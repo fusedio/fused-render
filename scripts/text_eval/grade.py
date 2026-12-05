@@ -159,7 +159,8 @@ def audit(rid):
     result = next((r for r in rows if r.get("type") == "result"), {})
     init = next((r for r in rows if r.get("subtype") == "init"), {})
     for r in rows:
-        for block in (r.get("message") or {}).get("content") or []:
+        msg = r.get("message") if isinstance(r.get("message"), dict) else {}
+        for block in msg.get("content") or []:
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_use":
@@ -241,7 +242,8 @@ def main():
     for r in order:
         rid, task = r["rid"], r["task"]
         out = GRADE / f"{rid}.json"
-        if out.exists():
+        transcript = OUT / "meta" / "transcripts" / f"{rid}.jsonl"
+        if out.exists() or not transcript.exists() or '"type":"result"' not in transcript.read_text():
             continue
         work = GRADE / rid
         work.mkdir(exist_ok=True)

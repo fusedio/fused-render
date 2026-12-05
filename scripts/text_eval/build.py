@@ -14,6 +14,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 OUT = Path(os.environ.get("TEXTABL_DIR", Path.home() / "work" / "fused-render-textabl"))
 MAIN = "dc4d7539f"
+MAIN_REPO = Path(subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=HERE,
+                                capture_output=True, text=True, check=True).stdout.strip()).parent
 REPLICATES = 3
 
 TASKS = {
@@ -96,8 +98,8 @@ def check_only_text_differs(trees):
 
 
 def replicate_settings(rid, others):
-    deny = ["//Users/amanbagrecha/work/fused-render/**", "//Applications/**",
-            f"/{os.environ.get('TEXTABL_SCRATCH', '/private/tmp/claude-501/-Users-amanbagrecha-work-fused-render')}/**",
+    deny = [f"/{MAIN_REPO}/**", "//Applications/**",
+            *([f"/{os.environ['TEXTABL_SCRATCH']}/**"] if os.environ.get("TEXTABL_SCRATCH") else []),
             f"/{OUT}/conditions/**", f"/{OUT}/meta/**", f"/{OUT}/grading/**",
             *(f"/{OUT}/runs/{o}/**" for o in others if o != rid)]
     return {"autoMemoryEnabled": False, "claudeMdExcludes": [str(Path.home() / ".claude" / "CLAUDE.md")],

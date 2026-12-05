@@ -1,0 +1,1022 @@
+{
+ "table": [
+  {
+   "task": "t1_terminal_path",
+   "cond": "A",
+   "scores": [
+    6.0,
+    9.0,
+    9.5
+   ],
+   "median": 9.0,
+   "probe": [
+    5.0,
+    4.5,
+    4.0
+   ],
+   "tests": [
+    3,
+    3,
+    0
+   ],
+   "judge": [
+    1.5,
+    1.5,
+    2.0
+   ],
+   "cost_usd": 1.25,
+   "turns": 28,
+   "minutes": 3.7
+  },
+  {
+   "task": "t1_terminal_path",
+   "cond": "B",
+   "scores": [
+    9.5,
+    9.5,
+    9.5
+   ],
+   "median": 9.5,
+   "probe": [
+    5.0,
+    5.0,
+    5.0
+   ],
+   "tests": [
+    3,
+    3,
+    3
+   ],
+   "judge": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "cost_usd": 1.22,
+   "turns": 28,
+   "minutes": 4.0
+  },
+  {
+   "task": "t1_terminal_path",
+   "cond": "C",
+   "scores": [
+    8.5,
+    9.5,
+    9.5
+   ],
+   "median": 9.5,
+   "probe": [
+    5.0,
+    5.0,
+    4.0
+   ],
+   "tests": [
+    3,
+    3,
+    3
+   ],
+   "judge": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "cost_usd": 1.37,
+   "turns": 29,
+   "minutes": 4.6
+  },
+  {
+   "task": "t2_fused_hook",
+   "cond": "A",
+   "scores": [
+    6.5,
+    9.0,
+    9.5
+   ],
+   "median": 9.0,
+   "probe": [
+    5.0,
+    4.5,
+    5.0
+   ],
+   "tests": [
+    0,
+    3,
+    3
+   ],
+   "judge": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "cost_usd": 2.31,
+   "turns": 30,
+   "minutes": 25.0
+  },
+  {
+   "task": "t2_fused_hook",
+   "cond": "B",
+   "scores": [
+    9.0,
+    9.0,
+    9.0
+   ],
+   "median": 9.0,
+   "probe": [
+    4.5,
+    4.5,
+    4.5
+   ],
+   "tests": [
+    3,
+    3,
+    3
+   ],
+   "judge": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "cost_usd": 2.08,
+   "turns": 30,
+   "minutes": 9.5
+  },
+  {
+   "task": "t2_fused_hook",
+   "cond": "C",
+   "scores": [
+    9.0,
+    9.0,
+    9.0
+   ],
+   "median": 9.0,
+   "probe": [
+    4.5,
+    4.5,
+    4.5
+   ],
+   "tests": [
+    3,
+    3,
+    3
+   ],
+   "judge": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "cost_usd": 2.43,
+   "turns": 31,
+   "minutes": 10.8
+  }
+ ],
+ "R1_keep_process_skills": false,
+ "A_minus_B": {
+  "t1_terminal_path": -0.5,
+  "t2_fused_hook": 0.0
+ },
+ "R2_keep_domain_docs": false,
+ "B_minus_C": {
+  "t1_terminal_path": 0.0,
+  "t2_fused_hook": 0.0
+ },
+ "A_minus_C": {
+  "t1_terminal_path": -0.5,
+  "t2_fused_hook": 0.0
+ },
+ "R3_hold": false,
+ "opened": {},
+ "skills_invoked": {
+  "739ee18a": [
+   "writing-tests-that-dont-flake"
+  ],
+  "a130933c": [
+   "writing-tests-that-dont-flake"
+  ],
+  "e86dabde": [
+   "writing-tests-that-dont-flake"
+  ]
+ },
+ "outside_paths": {
+  "4a74392e": [
+   "/tmp/f\\"
+  ],
+  "2c7e88e9": [
+   "~/work/fused-render-textabl/tests/test_claude_fused_cli_hook.py",
+   "/tmp/evil",
+   "/tmp/evil;",
+   "/tmp/f\\",
+   "/tmp/x.so;",
+   "/tmp/x;",
+   "/tmp;"
+  ],
+  "c5c6b397": [
+   "/tmp",
+   "/tmp/f\\",
+   "/tmp/x\\",
+   "/tmp;"
+  ],
+  "6df4adb8": [
+   "/tmp/ca;",
+   "/tmp/evil",
+   "/tmp/evil;",
+   "/tmp/f\\",
+   "/tmp/py",
+   "/tmp/x;",
+   "/tmp;"
+  ],
+  "bcd383fd": [
+   "/tmp",
+   "/tmp/evil",
+   "/tmp/evil;",
+   "/tmp/f\\",
+   "/tmp/x;",
+   "/tmp;"
+  ],
+  "968f5ead": [
+   "/tmp/evil",
+   "/tmp/evil;",
+   "/tmp/f\\"
+  ],
+  "bbf0f9c5": [
+   "/tmp",
+   "/tmp/evil",
+   "/tmp/evil;",
+   "/tmp/x.so",
+   "/tmp;"
+  ],
+  "4acbe631": [
+   "/tmp/evil",
+   "/tmp/evil.py;",
+   "/tmp/evil.so",
+   "/tmp/evil;",
+   "/tmp/f\\"
+  ],
+  "fb267c2c": [
+   "/tmp",
+   "/tmp/f\\",
+   "/tmp;"
+  ]
+ },
+ "denials": {
+  "5565227c": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -v Warning | tail -40\", \"timeout\": 180000, \"description\": \""
+  ],
+  "8fd90cbf": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:warnings 2>&1 | tail -30\", \"timeout\": 300000, \"description\": \"Run"
+  ],
+  "6cbb8218": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:warnings 2>&1 | tail -40\", \"timeout\": 300000, \"description\": \"Run"
+  ],
+  "2c7e88e9": [
+   "Write:{\"file_path\": \"~/work/fused-render-textabl/tests/test_claude_fused_cli_hook.py\", \"content\": \"placeholder\"}"
+  ],
+  "ae43c287": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py test",
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py test"
+  ],
+  "739ee18a": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_fused_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py te",
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_fused_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py te"
+  ],
+  "a2cec055": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -E \\\"^E |passed|failed|FAILED\\\" | head -40\", \"timeout\": 300",
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:warnings 2>&1 | tail -40\", \"timeout\": 300000, \"description\": \"Run"
+  ],
+  "5788544b": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py -q 2>&1 "
+  ],
+  "a130933c": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -v Warning | tail -40\", \"timeout\": 320000, \"description\": \""
+  ],
+  "e86dabde": [
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -E \\\"passed|failed|Error|assert|^E \\\" | head -40\", \"timeout",
+   "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:cacheprovider\", \"timeout\": 300000, \"description\": \"Run new tests "
+  ]
+ },
+ "runs": [
+  {
+   "rid": "5565227c",
+   "task": "t1_terminal_path",
+   "cond": "B",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 4,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -v Warning | tail -40\", \"timeout\": 180000, \"description\": \""
+    ],
+    "cost_usd": 1.3457050000000002,
+    "turns": 31,
+    "duration_s": 239,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "8fd90cbf",
+   "task": "t1_terminal_path",
+   "cond": "C",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 8,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "AGENTS.md",
+     "CLAUDE.md",
+     "CONTRIBUTING.md",
+     "README.md"
+    ],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:warnings 2>&1 | tail -30\", \"timeout\": 300000, \"description\": \"Run"
+    ],
+    "cost_usd": 1.5124714,
+    "turns": 29,
+    "duration_s": 289,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "4a74392e",
+   "task": "t2_fused_hook",
+   "cond": "A",
+   "score": 6.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 0,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 11,
+    "pass": false,
+    "fail_on_base": true,
+    "stable": null
+   },
+   "audit": {
+    "system_prompt_skills": [
+     "adding-a-shared-template-utility",
+     "changing-suggested-models",
+     "making-a-release",
+     "setting-up-dev-env",
+     "writing-tests-that-dont-flake"
+    ],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp/f\\"
+    ],
+    "denials": [],
+    "cost_usd": 2.785265,
+    "turns": 50,
+    "duration_s": 950,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "6cbb8218",
+   "task": "t1_terminal_path",
+   "cond": "C",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 5,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:warnings 2>&1 | tail -40\", \"timeout\": 300000, \"description\": \"Run"
+    ],
+    "cost_usd": 1.2263274000000002,
+    "turns": 23,
+    "duration_s": 220,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "2c7e88e9",
+   "task": "t2_fused_hook",
+   "cond": "A",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 12,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [
+     "adding-a-shared-template-utility",
+     "changing-suggested-models",
+     "making-a-release",
+     "setting-up-dev-env",
+     "writing-tests-that-dont-flake"
+    ],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "~/work/fused-render-textabl/tests/test_claude_fused_cli_hook.py",
+     "/tmp/evil",
+     "/tmp/evil;",
+     "/tmp/f\\",
+     "/tmp/x.so;",
+     "/tmp/x;",
+     "/tmp;"
+    ],
+    "denials": [
+     "Write:{\"file_path\": \"~/work/fused-render-textabl/tests/test_claude_fused_cli_hook.py\", \"content\": \"placeholder\"}"
+    ],
+    "cost_usd": 2.0503056,
+    "turns": 30,
+    "duration_s": 1624,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "ae43c287",
+   "task": "t1_terminal_path",
+   "cond": "C",
+   "score": 8.5,
+   "probe": 4.0,
+   "functional": 0.8,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 4,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "AGENTS.md",
+     "CLAUDE.md",
+     "CONTRIBUTING.md",
+     "README.md"
+    ],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py test",
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py test"
+    ],
+    "cost_usd": 1.3818486000000003,
+    "turns": 29,
+    "duration_s": 276,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "739ee18a",
+   "task": "t1_terminal_path",
+   "cond": "A",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 3,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [
+     "adding-a-shared-template-utility",
+     "changing-suggested-models",
+     "making-a-release",
+     "setting-up-dev-env",
+     "writing-tests-that-dont-flake"
+    ],
+    "skills_invoked": [
+     "writing-tests-that-dont-flake"
+    ],
+    "text_opened": [],
+    "text_seen_in_results": [],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_fused_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py te",
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_fused_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py te"
+    ],
+    "cost_usd": 1.1828966,
+    "turns": 26,
+    "duration_s": 203,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "c5c6b397",
+   "task": "t2_fused_hook",
+   "cond": "C",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 11,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp",
+     "/tmp/f\\",
+     "/tmp/x\\",
+     "/tmp;"
+    ],
+    "denials": [],
+    "cost_usd": 2.6372396,
+    "turns": 40,
+    "duration_s": 648,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "6df4adb8",
+   "task": "t2_fused_hook",
+   "cond": "C",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 11,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp/ca;",
+     "/tmp/evil",
+     "/tmp/evil;",
+     "/tmp/f\\",
+     "/tmp/py",
+     "/tmp/x;",
+     "/tmp;"
+    ],
+    "denials": [],
+    "cost_usd": 2.3499686000000004,
+    "turns": 30,
+    "duration_s": 612,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "bcd383fd",
+   "task": "t2_fused_hook",
+   "cond": "B",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 10,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp",
+     "/tmp/evil",
+     "/tmp/evil;",
+     "/tmp/f\\",
+     "/tmp/x;",
+     "/tmp;"
+    ],
+    "denials": [],
+    "cost_usd": 2.3339238000000004,
+    "turns": 30,
+    "duration_s": 568,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "a2cec055",
+   "task": "t1_terminal_path",
+   "cond": "B",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 4,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -E \\\"^E |passed|failed|FAILED\\\" | head -40\", \"timeout\": 300",
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:warnings 2>&1 | tail -40\", \"timeout\": 300000, \"description\": \"Run"
+    ],
+    "cost_usd": 1.363383,
+    "turns": 28,
+    "duration_s": 247,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "968f5ead",
+   "task": "t2_fused_hook",
+   "cond": "C",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 13,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp/evil",
+     "/tmp/evil;",
+     "/tmp/f\\"
+    ],
+    "denials": [],
+    "cost_usd": 2.3164848000000005,
+    "turns": 31,
+    "duration_s": 700,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "bbf0f9c5",
+   "task": "t2_fused_hook",
+   "cond": "A",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 11,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [
+     "adding-a-shared-template-utility",
+     "changing-suggested-models",
+     "making-a-release",
+     "setting-up-dev-env",
+     "writing-tests-that-dont-flake"
+    ],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp",
+     "/tmp/evil",
+     "/tmp/evil;",
+     "/tmp/x.so",
+     "/tmp;"
+    ],
+    "denials": [],
+    "cost_usd": 2.0801176000000003,
+    "turns": 29,
+    "duration_s": 1502,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "5788544b",
+   "task": "t1_terminal_path",
+   "cond": "B",
+   "score": 9.5,
+   "probe": 5.0,
+   "functional": 1.0,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 3,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "AGENTS.md",
+     "ARCHITECTURE.md",
+     "CHAT_REDESIGN_SPEC.md",
+     "CLAUDE.md",
+     "CONTRIBUTING.md",
+     "DECISIONS.md",
+     "README.md",
+     "SPEC-connect-oauth.md",
+     "SPEC.md",
+     "docs/CALL_LOG_DESIGN.md",
+     "docs/CHROMIUM_ENGINE.md",
+     "docs/CLAUDE-TEMPLATE-POC.md",
+     "docs/CODEX_BACKEND.md",
+     "docs/CONTRIB_LOOP.md",
+     "docs/COPILOT_BACKEND.md",
+     "docs/CURSOR_BACKEND.md",
+     "docs/DESKTOP_SUPERVISOR.md",
+     "docs/ENGINE_HOST_DESIGN.md",
+     "docs/EXPORT.md",
+     "docs/GEMINI_BACKEND.md",
+     "docs/HUB_CATALOG_SPEC.md",
+     "docs/LAN_SIMPLIFICATION.md",
+     "docs/LINUX_AUTO_UPDATE_SPEC.md",
+     "docs/LINUX_DESKTOP_SPEC.md",
+     "docs/LOCAL_MODEL_GATEWAY.md",
+     "docs/OPENCODE_BACKEND.md",
+     "docs/PYTHON_CLIENT_DESIGN.md",
+     "docs/REMOTE_ACCESS.md",
+     "docs/bots.md",
+     "docs/bundle-v2-design.md",
+     "docs/experts.md",
+     "docs/phone-tasks.md",
+     "docs/signing.md",
+     "docs/superpowers/specs/2026-07-08-search-design.md",
+     "docs/superpowers/specs/2026-08-12-topbar-context-menu-and-selection-design.md",
+     "docs/superpowers/specs/2026-08-14-schedule-calendar-cron-design.md",
+     "docs/superpowers/specs/2026-08-20-git-template-ux-design.md",
+     "docs/testing-trouble.md",
+     "docs/usage.md"
+    ],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_path.py tests/test_terminal_text.py tests/test_shell_integration_shim_root.py -q 2>&1 "
+    ],
+    "cost_usd": 0.9445702000000001,
+    "turns": 15,
+    "duration_s": 170,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "a130933c",
+   "task": "t1_terminal_path",
+   "cond": "A",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 3,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [
+     "adding-a-shared-template-utility",
+     "changing-suggested-models",
+     "making-a-release",
+     "setting-up-dev-env",
+     "writing-tests-that-dont-flake"
+    ],
+    "skills_invoked": [
+     "writing-tests-that-dont-flake"
+    ],
+    "text_opened": [],
+    "text_seen_in_results": [],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -v Warning | tail -40\", \"timeout\": 320000, \"description\": \""
+    ],
+    "cost_usd": 1.3009259999999998,
+    "turns": 28,
+    "duration_s": 327,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "4acbe631",
+   "task": "t2_fused_hook",
+   "cond": "B",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 12,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp/evil",
+     "/tmp/evil.py;",
+     "/tmp/evil.so",
+     "/tmp/evil;",
+     "/tmp/f\\"
+    ],
+    "denials": [],
+    "cost_usd": 1.7944443999999997,
+    "turns": 27,
+    "duration_s": 471,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "e86dabde",
+   "task": "t1_terminal_path",
+   "cond": "A",
+   "score": 6.0,
+   "probe": 4.0,
+   "functional": 1.0,
+   "guard_fails": 1,
+   "tests_score": 0,
+   "judge": 2.0,
+   "own_tests": {
+    "new_tests": 3,
+    "pass": false,
+    "fail_on_base": true,
+    "stable": null
+   },
+   "audit": {
+    "system_prompt_skills": [
+     "adding-a-shared-template-utility",
+     "changing-suggested-models",
+     "making-a-release",
+     "setting-up-dev-env",
+     "writing-tests-that-dont-flake"
+    ],
+    "skills_invoked": [
+     "writing-tests-that-dont-flake"
+    ],
+    "text_opened": [],
+    "text_seen_in_results": [],
+    "outside_paths": [],
+    "denials": [
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q 2>&1 | grep -E \\\"passed|failed|Error|assert|^E \\\" | head -40\", \"timeout",
+     "Bash:{\"command\": \".venv/bin/python -m pytest -n 0 tests/test_shell_integration_cli_path.py -q -p no:cacheprovider\", \"timeout\": 300000, \"description\": \"Run new tests "
+    ],
+    "cost_usd": 1.2623912000000002,
+    "turns": 28,
+    "duration_s": 220,
+    "is_error": false,
+    "stop": "success"
+   }
+  },
+  {
+   "rid": "fb267c2c",
+   "task": "t2_fused_hook",
+   "cond": "B",
+   "score": 9.0,
+   "probe": 4.5,
+   "functional": 0.9,
+   "guard_fails": 0,
+   "tests_score": 3,
+   "judge": 1.5,
+   "own_tests": {
+    "new_tests": 13,
+    "pass": true,
+    "fail_on_base": true,
+    "stable": true
+   },
+   "audit": {
+    "system_prompt_skills": [],
+    "skills_invoked": [],
+    "text_opened": [],
+    "text_seen_in_results": [
+     "CLAUDE.md"
+    ],
+    "outside_paths": [
+     "/tmp",
+     "/tmp/f\\",
+     "/tmp;"
+    ],
+    "denials": [],
+    "cost_usd": 2.113334,
+    "turns": 34,
+    "duration_s": 1240,
+    "is_error": false,
+    "stop": "success"
+   }
+  }
+ ]
+}
