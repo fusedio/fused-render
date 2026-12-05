@@ -2423,14 +2423,18 @@ html.settings-modal-frame .settings-page {
   padding: 16px 0 0;
 }
 
-html.settings-modal-frame .settings-header {
+/* `.settings-page >` so these outrank Claude Code's and Skills' own
+   full-width column (`.cc-page > .settings-header`, claude-config.css). */
+html.settings-modal-frame .settings-page > .settings-header {
   flex: none;
+  width: auto;
   max-width: none;
   margin: 0 24px 20px;
 }
 
-html.settings-modal-frame .settings-body {
+html.settings-modal-frame .settings-page > .settings-body {
   flex: 1 1 auto;
+  width: auto;
   min-height: 0;
   max-width: none;
   margin: 0;
@@ -2438,8 +2442,9 @@ html.settings-modal-frame .settings-body {
   align-items: stretch;
 }
 
-html.settings-modal-frame .settings-nav {
+html.settings-modal-frame .settings-page .settings-nav {
   position: static;
+  align-self: stretch;
   overflow-y: auto;
   padding-bottom: 24px;
 }
@@ -2460,7 +2465,7 @@ html.settings-modal-frame .cc-skill-aside {
 }
 
 @container (max-width: 720px) {
-  html.settings-modal-frame .settings-nav {
+  html.settings-modal-frame .settings-page .settings-nav {
     flex: none;
     overflow-y: hidden;
     padding-bottom: 4px;
