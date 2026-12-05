@@ -43,6 +43,7 @@ import {
   type RingMarkInput,
   heldThroughTab,
   holdThroughTab,
+  settleTabHold,
 } from "./claude-rail-lib";
 import { favLike, isBlockedChat } from "./rail-peek-lib";
 
@@ -1145,5 +1146,12 @@ describe("holdThroughTab", () => {
     expect(heldThroughTab("k2", 1500)).toBe(false);
     expect(heldThroughTab(null, 1500)).toBe(false);
     expect(heldThroughTab("k1", 2600)).toBe(false);
+  });
+
+  it("shrinks to a beat once the hop lands", () => {
+    holdThroughTab("k1", 1000);
+    settleTabHold(1100);
+    expect(heldThroughTab("k1", 1400)).toBe(true);
+    expect(heldThroughTab("k1", 1600)).toBe(false);
   });
 });

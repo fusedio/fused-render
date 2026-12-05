@@ -1081,6 +1081,7 @@ export function dragging(e: { buttons: number }): boolean {
 // keyboard, each of which closes a temp card. The card the tag was pressed in
 // is held through them: for that chat only, and only briefly.
 const TAB_HOLD_MS = 1500;
+const TAB_SETTLE_MS = 400;
 let tabHold: { key: string; until: number } | null = null;
 
 /** The place tag of chat `key`'s card is opening a tab (RailPeek). */
@@ -1092,4 +1093,11 @@ export function holdThroughTab(key: string, now = Date.now()): void {
  *  (ClaudeRail's place change and frame blur, FavouritePeek's page hop). */
 export function heldThroughTab(key: string | null, now = Date.now()): boolean {
   return !!tabHold && key !== null && tabHold.key === key && now < tabHold.until;
+}
+
+/** The hop the hold was for has landed (the rail's place changed, window B's
+ *  path moved): the hold shrinks to the beat the frame's blur needs, so a
+ *  real press outside right after still closes the card. */
+export function settleTabHold(now = Date.now()): void {
+  if (tabHold) tabHold = { key: tabHold.key, until: Math.min(tabHold.until, now + TAB_SETTLE_MS) };
 }

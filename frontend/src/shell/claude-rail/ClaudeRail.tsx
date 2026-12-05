@@ -257,6 +257,7 @@ import {
   placeLabel,
   placeRoot,
   heldThroughTab,
+  settleTabHold,
   capSections,
   moreLabel,
   sectionSlots,
@@ -1060,7 +1061,8 @@ export function ClaudeRail({
     // pinned window is its slot's (`ListSlotCard`), not this card.
     const c = cardRef.current;
     if (c?.pop && !c.held) shutPopRef.current();
-    if (!heldThroughTab(intent.current)) intent.dismiss();
+    if (heldThroughTab(intent.current)) settleTabHold();
+    else intent.dismiss();
   }, [root, intent]);
   const baseSeatsRef = useRef(baseSeats);
   baseSeatsRef.current = baseSeats;
