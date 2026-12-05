@@ -2425,11 +2425,18 @@ html.settings-modal-frame .settings-page {
 
 /* `.settings-page >` so these outrank Claude Code's and Skills' own
    full-width column (`.cc-page > .settings-header`, claude-config.css). */
+/* The head keeps the same scrollbar room as the column under it (a gutter
+   on a box that never scrolls), so its right edge — the search, New skill —
+   lines up with the rows' wherever scrollbars take space. 4px of padding
+   (given back by the margin) keeps focus rings inside its clip. */
 html.settings-modal-frame .settings-page > .settings-header {
   flex: none;
   width: auto;
   max-width: none;
-  margin: 0 24px 20px;
+  margin: -4px 20px 16px;
+  padding: 4px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 html.settings-modal-frame .settings-page > .settings-body {
@@ -2487,6 +2494,33 @@ html.settings-modal-frame .templates-page > * {
   margin-right: 24px;
 }
 
+/* Its title line and tabs keep the list's scrollbar room too (see the
+   settings head above), so the tabs' rule ends where the table's do. */
+html.settings-modal-frame .templates-page > .templates-header,
+html.settings-modal-frame .templates-page > .templates-tabs {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+/* A border would paint across that room too: the tabs' rule is drawn inside
+   the box instead (an abs-pos child ends at the scrollbar room), the same 1px
+   under the tabs. */
+html.settings-modal-frame .templates-page > .templates-tabs {
+  position: relative;
+  border-bottom: 0;
+  padding-bottom: 1px;
+}
+
+html.settings-modal-frame .templates-page > .templates-tabs::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
+}
+
 html.settings-modal-frame .templates-page > .templates-tabpanel {
   flex: 1 1 auto;
   min-height: 0;
@@ -2503,6 +2537,18 @@ html.settings-modal-frame .templates-tabpanel > .templates-toolbar {
   margin: 0;
   padding: 18px 0 14px;
   background: var(--bg);
+}
+
+/* The table's column names stay too, under the toolbar: 64px is the toolbar's
+   one-line height (18 + 32 + 14). A toolbar wrapped onto two lines (a narrow
+   dialog) covers them instead — the toolbar is on top, nothing overlaps. */
+html.settings-modal-frame .templates-tabpanel .templates-table thead th {
+  position: sticky;
+  top: 64px;
+  z-index: 1;
+  background: var(--bg);
+  /* A collapsed border does not travel with a sticky cell: drawn as a shadow. */
+  box-shadow: inset 0 -1px 0 var(--border);
 }
 
 /* Templates takes the same column as every other settings page in the dialog
