@@ -18,10 +18,8 @@ the shell automatically at package time, so installed users never need Node.
 ## Tests that don't flake
 
 CI runs the suite on a loaded 4-vCPU runner, so a test that depends on how fast
-something happens eventually fails there. Read
-[`.claude/skills/writing-tests-that-dont-flake/SKILL.md`](.claude/skills/writing-tests-that-dont-flake/SKILL.md)
-before writing a test that waits on a thread, subprocess, file, server or timer,
-and prove a fix with `scripts/stress-test.sh <test id>`.
+something happens eventually fails there. Wait for the exact state a test
+asserts, never a sleep, and prove a fix with `scripts/stress-test.sh <test id>`.
 
 ## Real-weights reproducers
 
