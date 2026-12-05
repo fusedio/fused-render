@@ -582,14 +582,16 @@ describe("start → poll → done", () => {
     expect(controller.getState().queued).toEqual([]);
     expect(stranded).toEqual([]);
     expect(returned).toEqual([]);
-    // …and without the flag, the old road: handed back, no start.
+    // …and without the flag, the same road now (queue-drops, 2026-12-04): a
+    // late follow-up opens its own turn rather than coming back.
     const plain = makeController({
       start: () => ({ run_id: "r3" }),
       poll: () => poll({ done: true, text: "ok", segments: [text("ok")] }),
     });
     await plain.controller.sendFollowUp("alone", {});
-    expect(plain.agent.of("start")).toHaveLength(0);
-    expect(plain.returned.map((r) => r.text)).toEqual(["alone"]);
+    expect(plain.agent.of("start")).toHaveLength(1);
+    expect(plain.agent.of("start")[0]!.fields).toMatchObject({ message: "alone" });
+    expect(plain.returned).toEqual([]);
   });
 
   test("two `orStart` follow-ups with no run: the first opens the turn, the second follows it in", async () => {
@@ -1143,7 +1145,7 @@ describe("follow-ups (T:16024, D687)", () => {
     expect(made.agent.of("start").length).toBe(1);
     // The opening probe plus the follow-up's full set of re-probes.
     expect(made.agent.of("live_host").length).toBe(1 + SEND_TIMEOUT_PROBES);
-    expect(made.returned).toEqual([{ text: "and this" }]);
+    expect(made.returned).toEqual([{ text: "and this", refused: true }]);
     expect(users(controller).map((t) => t.text)).toEqual(["go"]);
     expect(controller.getState().trouble?.message).toBe("send timed out after 60s");
   });
@@ -1168,7 +1170,7 @@ describe("follow-ups (T:16024, D687)", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(made.agent.of("live_host").length).toBe(1);
-    expect(made.returned).toEqual([{ text: "and this" }]);
+    expect(made.returned).toEqual([{ text: "and this", refused: true }]);
     expect(controller.getState().trouble?.message).toBe("Could not send: Failed to fetch");
   });
 
@@ -1192,7 +1194,7 @@ describe("follow-ups (T:16024, D687)", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(made.agent.of("live_host").length).toBe(1);
-    expect(made.returned).toEqual([{ text: "and this" }]);
+    expect(made.returned).toEqual([{ text: "and this", refused: true }]);
     expect(users(controller).map((t) => t.text)).toEqual(["go"]);
     expect(controller.getState().trouble?.message).toBe("Could not send: cancelled while queued");
   });
@@ -1214,7 +1216,7 @@ describe("follow-ups (T:16024, D687)", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(made.agent.of("live_host").length).toBe(0);
-    expect(made.returned).toEqual([{ text: "and this" }]);
+    expect(made.returned).toEqual([{ text: "and this", refused: true }]);
     expect(users(controller).map((t) => t.text)).toEqual(["go"]);
     expect(controller.getState().trouble?.message).toBe("Could not send: send timed out after 60s");
   });
@@ -2252,16 +2254,17 @@ describe("follow-ups (T:16024, D687)", () => {
     expect(made.agent.of("start")[1].fields.message).toBe("with a new attachment dir");
   });
 
-  test("a follow-up with no run to attach to reports rather than vanishing", async () => {
-    const { controller } = makeController({ send: () => ({ sent: true as const }) });
+  test("a follow-up with no run to attach to opens its own turn rather than vanishing (queue-drops)", async () => {
+    const { controller, agent, returned } = makeController({
+      send: () => ({ sent: true as const }),
+      start: () => ({ run_id: "r9", session_id: "s9" }),
+      poll: () => poll({ done: true, text: "ok", segments: [text("ok")] }),
+    });
     await controller.sendFollowUp("nowhere to go");
-    expect(controller.getState().trouble?.message).toBe(
-      "Could not send: no run to attach this message to.",
-    );
-    // The failure's own row, and NOTHING else: the follow-up never got a
-    // bubble, because there was no run for it to join (T:13698 `addError`
-    // appends the row; the user's text is handed back, not logged).
-    expect(controller.getState().turns.map((t) => t.role)).toEqual(["error"]);
+    expect(controller.getState().trouble).toBeNull();
+    expect(agent.of("start").map((c) => c.fields.message)).toEqual(["nowhere to go"]);
+    expect(returned).toEqual([]);
+    expect(users(controller).map((t) => t.text)).toEqual(["nowhere to go"]);
   });
 });
 
@@ -4636,15 +4639,15 @@ describe("status during the start round-trip (D2, QA PR #1061 — closed as lega
 });
 
 describe("a follow-up that fails after Back stays quiet (D3, QA PR #1061)", () => {
-  test("no run to attach to, and the reader left during the wait: no trouble card, no hand-back", async () => {
+  test("the reader left while the follow-up was composing: no trouble card, the words handed back (never erased)", async () => {
     const { controller, returned } = makeController({ send: () => ({ sent: true as const }) });
     const pending = controller.sendFollowUp("nowhere to go");
-    // Back lands while the follow-up is still waiting for a run.
+    // Back lands while the follow-up is still composing.
     controller.newChat();
     await pending;
     expect(controller.getState().trouble).toBeNull();
     expect(controller.getState().turns).toEqual([]);
-    expect(returned.length).toBe(0);
+    expect(returned).toEqual([{ text: "nowhere to go", refused: true }]);
   });
 
   test("the inbox refuses after Back: the new transcript is not repainted", async () => {

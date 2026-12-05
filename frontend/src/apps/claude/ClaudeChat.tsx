@@ -58,7 +58,17 @@ import { watchStreamTeardown, watchTopOrigin } from "./shots";
 import type { Attachment, CaptureResult, Receipt } from "./shots/types";
 import { enhanceCodeBlocks } from "./protocol/markdown";
 import { createChatController } from "./protocol/run-controller";
-import { CHAT_SHARED_KEYS, acquireSharedChat, adoptKey, type HostSeat, type SharedChat } from "./protocol/chat-store";
+import {
+  CHAT_SHARED_KEYS,
+  acquireSharedChat,
+  adoptKey,
+  holdLine,
+  lineHolder,
+  releaseLine,
+  type HostSeat,
+  type OutboxHandoff,
+  type SharedChat,
+} from "./protocol/chat-store";
 import { finishedTailText, parseTailKey, streamingTailOf } from "./protocol/segments";
 import { createTyper, type Typer } from "./protocol/typer";
 import { createFrameClock } from "./ui/frameClock";
@@ -245,8 +255,6 @@ import {
   splitPending,
   popNewest,
   pushBack,
-  pushFront,
-  pushFrontAll,
   shiftOldestSendable,
   takeById,
 } from "./ui/outbox";
@@ -1531,6 +1539,13 @@ function ChatBody(props: ChatBodyProps) {
    * involved: this works the same with the flag on or off.
    */
   const journal = useRef<Map<string, { text: string; sid: string; hold?: true }>>(new Map());
+  /** Every id this mount has written or dropped. A flush rewrites only THESE
+   *  in the stored list and keeps the rest: another window on the same chat
+   *  journals its own lines under the same key, and a whole-list write from
+   *  here used to erase them (queue-drops, 2026-12-04). */
+  const journalSeen = useRef<Set<string>>(new Set());
+  /** This mount's seat id (`seat`, made further down), for the line registry. */
+  const seatIdRef = useRef("");
   const journalSid = useCallback(
     () => controllerRef.current?.getState().sessionId || params.get("session_id") || "",
     [params],
@@ -1559,7 +1574,9 @@ function ChatBody(props: ChatBodyProps) {
       for (const [id, e] of journal.current) {
         if (journalOwner(e) === owner) lines.push({ id, text: e.text, ...(e.hold ? { hold: true as const } : {}) });
       }
-      if (savePending(owner, lines)) journalWarned.current = false;
+      // MERGED: what other windows journalled under this key stays.
+      const others = loadPending(owner).filter((l) => !journalSeen.current.has(l.id));
+      if (savePending(owner, [...others, ...lines])) journalWarned.current = false;
       else if (!journalWarned.current) {
         journalWarned.current = true;
         controllerRef.current?.addNote(
@@ -1575,12 +1592,18 @@ function ChatBody(props: ChatBodyProps) {
       if (!id || !text) return;
       const entry = { text, sid: journalSid(), ...(hold ? { hold } : {}) };
       journal.current.set(id, entry);
+      journalSeen.current.add(id);
+      // THIS window holds the line now: a reload re-send in another window
+      // must leave it alone (`lineHolder`).
+      holdLine(id, seatIdRef.current);
       journalFlush(journalOwner(entry));
     },
     [journalSid, journalFlush, journalOwner],
   );
   const journalDrop = useCallback(
     (id: string) => {
+      // Acknowledged or handed back, whichever window held it.
+      releaseLine(id);
       const e = journal.current.get(id);
       if (!e) return;
       const owner = journalOwner(e);
@@ -1589,6 +1612,13 @@ function ChatBody(props: ChatBodyProps) {
     },
     [journalFlush, journalOwner],
   );
+  /** A line this window no longer holds but whose stored copy must stay —
+   *  handed to another window, or kept for the chat's next window: out of the
+   *  map and out of `journalSeen`, so no flush from here touches it again. */
+  const journalForget = useCallback((id: string) => {
+    journal.current.delete(id);
+    journalSeen.current.delete(id);
+  }, []);
   /** The drain, as a ref: `releaseSend` is declared before `dispatchSend` (a
    *  dep of the drain) and has to call it without a hook cycle. */
   const drainRef = useRef<() => void>(() => {});
@@ -1607,117 +1637,82 @@ function ChatBody(props: ChatBodyProps) {
     // THE DOOR IS OPEN — the next line waiting takes it, in the order typed.
     drainRef.current();
   }, []);
-  const [stranded, setStranded] = useState<{ text: string; seq: number } | null>(null);
+  const [stranded, setStranded] = useState<{ text: string; seq: number; landing?: true } | null>(null);
   const strandSeq = useRef(0);
   /** The controller, reachable from `strand` — which the controller's own
    *  `onStranded` calls, so it cannot close over the value directly. Assigned
    *  right after `createChatController` below. */
   const controllerRef = useRef<ReturnType<typeof createChatController> | null>(null);
   /**
-   * Words that have nowhere else to be — the follow-up the CLI never delivered
-   * (`onStranded`) and a send the controller refused before it ever reached
-   * `addUser` — go back in the BOX when the box is empty.
+   * Words that have nowhere else to be — a follow-up the CLI never delivered
+   * (`onStranded`), a send the controller or the server turned away, a line a
+   * Stop took back — go back in the BOX. Always the box, whether or not the
+   * reader is typing (queue-drops, 2026-12-04, owner's rule: every line ends
+   * in the transcript or in the box, never in a row of its own): the restore
+   * seat appends them on their own line.
    *
-   * NEVER INTO A BOX THE READER IS TYPING IN. The restore seat appends, and a
-   * failed send landing while the next line was half-typed put two messages
-   * into one box, sent together on the next Enter (multi-send QA 2026-09-19).
-   * With live typing the words become a "not sent" bubble in the outbox
-   * instead — parked, not merged — and a click on it (or ↑ in an empty box)
-   * brings them back when the reader is ready. It never drains on its own: the
-   * run may have READ these words before the stop (Claude Code answers
-   * `still_queued: []` for a consumed line), and re-sending them unasked is a
-   * duplicate the reader did not type.
+   * SEVERAL IN ONE BEAT ARE ONE DELIVERY. `stranded` is one value: two
+   * hand-backs before a render used to keep only the second, so the first
+   * line's words were lost. A value the composer has not been handed yet
+   * (`strandShown`) is extended, in order, instead of replaced.
    */
-  const strand = useCallback(
-    (text: string) => {
-      if (!text) return;
-      const typing = !!boxRef.current?.value.trim();
-      const c = controllerRef.current;
-      if (typing && c) {
-        const bubble = c.postOptimisticUser(text, "notSent");
-        setOutbox(
-          pushFront(outboxRef.current, {
-            id: `o${++outboxSeq.current}`,
-            text,
-            payload: { opts: {}, bubble, taken: NO_TAKEN },
-            notSent: true,
-          }),
-        );
-        return;
-      }
-      strandSeq.current += 1;
-      setStranded({ text, seq: strandSeq.current });
-    },
-    [boxRef, setOutbox],
-  );
+  const strandShown = useRef(0);
+  useEffect(() => {
+    if (stranded) strandShown.current = stranded.seq;
+  }, [stranded]);
+  const strand = useCallback((text: string, landing = false) => {
+    if (!text) return;
+    setStranded((prev) => {
+      const pending = prev && prev.seq > strandShown.current ? prev.text + "\n" : "";
+      strandSeq.current = Math.max(strandSeq.current, prev?.seq ?? 0) + 1;
+      return { text: pending + text, seq: strandSeq.current, ...(landing ? { landing: true as const } : {}) };
+    });
+  }, []);
   /**
-   * A STOP'S HAND-BACK, and it never touches the box (browser QA 2026-09-24:
-   * "C", "D" queued, Stop → both gone from the transcript). Every line Claude
-   * had not read — landed-but-unechoed follow-ups the controller strands
-   * (`still_queued`, `onStranded`) — becomes a "not sent · click to edit"
-   * bubble in place, in the order it was said, ahead of anything parked since.
-   * Whether the box is empty is not consulted: a stop is about the run, and the
-   * reader decides what to resend by pulling a bubble (↑ or a click). The
-   * pictures such a line carried take the tray road the controller already
-   * owns (`onSendReturned` → `attachBack`) — the strand names only words.
-   */
-  /**
-   * ONE ROW PER SEND ID (Bugbot rounds 2–3, PR #1323). A stop hands an
-   * unconfirmed follow-up back TWICE in one tick — `returnSend` (pictures) then
-   * `onStranded` (words) — and a `send` that fails on its own hands it back
-   * once, through `returnSend` only. The parked road in `onSendReturned` posts
-   * the row the moment it is handed back and records the send's id here;
-   * `strandAll` then skips a line whose id is recorded. Ids, never text: two
-   * identical lines are two sends with two ids and two payloads.
+   * ONE HAND-BACK PER SEND ID (Bugbot rounds 2–3, PR #1323). A stop hands an
+   * unconfirmed follow-up back TWICE in one tick — `returnSend` (pictures)
+   * then `onStranded` (words) — and the strand comes first. `strandAll`
+   * records the id; the return that follows finds it and gives back only the
+   * pictures. Ids, never text: two identical lines are two sends.
    */
   const postedForSend = useRef<Set<string>>(new Set());
   /** EVERY PARKED LINE'S SEND STILL OUT, by send id → its payload. More than
    *  one can be out at once (a follow-up releases the latch before its `send`
-   *  answers, and the next parked line drains behind it), so `onSendReturned`
-   *  looks its return up HERE, by the id the controller hands back — never
-   *  through the single "current dispatch" ref, which the later dispatch
-   *  overwrote. Set at dispatch, deleted in its `finally`. */
+   *  answers, and the next parked line drains behind it). Set at dispatch,
+   *  deleted in its `finally`. */
   const parkedBySendId = useRef<Map<string, OutboxPayload>>(new Map());
-  const postNotSent = useCallback(
-    (text: string, payload: OutboxPayload): OutboxEntry<OutboxPayload> | null => {
-      const c = controllerRef.current;
-      if (!c) return null;
-      return {
-        id: `o${++outboxSeq.current}`,
-        text,
-        payload: { ...payload, bubble: c.postOptimisticUser(text, "notSent") },
-        notSent: true as const,
-      };
-    },
-    [],
-  );
+  /** The chat a send was typed in (`paneEpoch` at dispatch), by send id: a hand-back that
+   *  arrives after Back or a session switch belongs to that chat, not the one now mounted. */
+  const sendEpoch = useRef<Map<string, number>>(new Map());
+  /**
+   * A STOP'S WORDS, IN TYPED ORDER. The outbox parks its lines the moment Stop
+   * is pressed (`stopOutbox`), but the lines the CLI held were typed BEFORE
+   * them and only come back with the `cancel` answer (`strandAll`). So the
+   * outbox's words wait here and follow the controller's; a stop that strands
+   * nothing lets them go when the status leaves `stopping`.
+   */
+  const stopBuffer = useRef<string[]>([]);
+  /** This window pressed Stop and the cancel answer has not been applied yet. */
+  const stopPending = useRef(false);
+  const flushStopBuffer = useCallback(() => {
+    for (const t of stopBuffer.current.splice(0)) strand(t);
+  }, [strand]);
   const strandAll = useCallback(
     (lines: readonly StrandedLine[]) => {
       if (!controllerRef.current) return;
-      const entries: OutboxEntry<OutboxPayload>[] = [];
       for (const line of lines) {
         if (line.clientId) journalDrop(line.clientId);
         if (!line.text) continue;
-        // ALREADY POSTED, BY ID: `onSendReturned` took this send back earlier
-        // (its `send` failed on its own) and posted its row then.
         if (line.sendId && postedForSend.current.has(line.sendId)) {
           postedForSend.current.delete(line.sendId);
           continue;
         }
-        // ONE INSERT, IN TYPED ORDER (Bugbot round 4). The controller strands
-        // BEFORE it fires `returnSend`, so a parked line's row is posted HERE,
-        // in its place among the others, with its own payload looked up by id
-        // — and the return that follows finds the id recorded and posts
-        // nothing. A landed line, or one the CLI named, rides NO_TAKEN.
-        const own = line.returned && line.sendId ? parkedBySendId.current.get(line.sendId) : null;
-        const row = postNotSent(line.text, own ?? { opts: {}, bubble: "", taken: NO_TAKEN });
-        if (!row) continue;
-        entries.push(row);
-        if (own && line.sendId) postedForSend.current.add(line.sendId);
+        strand(line.text);
+        if (line.returned && line.sendId) postedForSend.current.add(line.sendId);
       }
-      if (entries.length) setOutbox(pushFrontAll(outboxRef.current, entries));
+      flushStopBuffer();
     },
-    [setOutbox, postNotSent, journalDrop],
+    [strand, journalDrop, flushStopBuffer],
   );
 
   // One collapse policy per MOUNT, not per module: six compact mounts on the
@@ -1746,8 +1741,11 @@ function ChatBody(props: ChatBodyProps) {
   // (null) — and a private chat joins the registry the moment its first poll
   // names a session (`adoptKey`, below).
   const [seat] = useState(blankSeat);
+  seatIdRef.current = seat.id;
   const hiddenRef = useRef(!!props.seatHidden);
   hiddenRef.current = !!props.seatHidden;
+  /** `adoptOutbox`'s body, through a ref: it is defined further down. */
+  const adoptRef = useRef<(entries: OutboxEntry<OutboxPayload>[]) => void>(() => {});
   /** `onStop`'s outbox half, through a ref: it is defined further down. */
   const stopOutboxRef = useRef<() => void>(() => {});
   /** `leaveForSession`, through a ref: the swap watcher below needs it and
@@ -1837,60 +1835,34 @@ function ChatBody(props: ChatBodyProps) {
     // never revoked on this road, because those very thumbnails are what the
     // returned chips show (T:16693-16720).
     onSendDelivered: (clientId: string) => journalDrop(clientId),
-    onSendReturned: ({ attachments, sendId, text, refused, clientId }) => {
+    onSendReturned: ({ attachments, sendId, text, clientId }) => {
       // Handed back to the reader: it is theirs now, not the page's to
       // re-send after a reload.
       if (clientId) journalDrop(clientId);
-      // A REFUSED SEND OWES THE WORDS BACK. The composer cleared its box on
-      // the keystroke and the controller turned the message away before it
-      // ever reached `addUser`, so there is no bubble and no queue entry
-      // holding them: unless they come back to the box they are simply
-      // gone (Bugbot, PR #1074). The latch below makes this window hard to
-      // reach from the composer; ✓ Done and the walkthrough share the seat,
-      // and a refusal must never cost the user a sentence.
-      if (refused) strand(text);
-      // A DRAINED PARKED LINE THAT DID NOT GO (the host was gone, `send`
-      // answered nothing) is not dropped with its bubble: it comes back as
-      // a "not sent" row that keeps its words AND its pictures, for the
-      // reader to pull (Bugbot, PR #1323). Its `inFlight` entry is spent
-      // below like any other; the pictures stay on the row, not the tray.
-      // …LOOKED UP BY ITS OWN SEND ID (`parkedBySendId`): a return for any
-      // send that was not a parked line takes the ordinary road below.
+      // EVERY HAND-BACK OWES THE WORDS BACK, TO THE BOX (queue-drops,
+      // 2026-12-04): refused or failed, parked or typed straight in, the
+      // bubble is gone and nothing else holds them. A stop's strand already
+      // put this send's words there (`postedForSend`): only the pictures now.
       const sid = sendId || "";
-      const parked = sid ? (parkedBySendId.current.get(sid) ?? null) : null;
-      if (parked && !refused && text) {
-        // ONE ROW PER SEND ID (Bugbot rounds 3–4). A stop strands BEFORE it
-        // returns, so `strandAll` has already posted this line's row in
-        // typed order and recorded the id: nothing to post, the id is
-        // spent. A `send` that failed on its own strands nothing, so the
-        // row is posted here and the id recorded against a later stop.
-        if (postedForSend.current.has(sid)) {
-          postedForSend.current.delete(sid);
-        } else {
-          const row = postNotSent(text, parked);
-          if (row) {
-            setOutbox(pushFront(outboxRef.current, row));
-            postedForSend.current.add(sid);
-          }
-        }
-        returnedSends.current.add(sid);
-        if (attachments) inFlight.current.delete(attachments);
-        return;
+      if (text) {
+        // A reader who has since left that chat (Back, another session) is not
+        // handed its words in the next one: Back's own rule, words go with the
+        // conversation they were typed in.
+        const left = sid && sendEpoch.current.has(sid) && sendEpoch.current.get(sid) !== paneEpoch.current;
+        if (sid && postedForSend.current.has(sid)) postedForSend.current.delete(sid);
+        else if (!left) strand(text);
       }
-      // T:16068 — THE ROLL-BACK SIGNAL, and it NAMES ITS SEND: the agent saw
-      // none of THAT message, which is what its notes' `sent = 0` and its
-      // overview's revoke hang off. It used to be a counter, and a counter
-      // cannot tell "my send came back" from "a send came back while mine
-      // was still out" — a second submit inside the first send's capture
-      // window bumped it, and the first send rolled back a turn the agent
-      // had already taken (Bugbot, PR #1074).
-      if (sendId) returnedSends.current.add(sendId);
+      // T:16068 — THE ROLL-BACK SIGNAL, and it NAMES ITS SEND (Bugbot, PR #1074).
+      if (sid) returnedSends.current.add(sid);
       if (!attachments) return;
       const back = inFlight.current.get(attachments);
       if (!back) return;
       inFlight.current.delete(attachments);
       attachBack.current?.(back);
     },
+    // A window on this chat closed or left with lines it had parked: this
+    // window sends them now, in their order, after its own.
+    adoptOutbox: (entries: readonly unknown[]) => adoptRef.current(entries as OutboxEntry<OutboxPayload>[]),
     hidden: () => hiddenRef.current,
     // Stop pressed in ANOTHER window on this chat: this window's outbox
     // parks too (`stopOutbox`, below), as it would for its own Stop.
@@ -2033,6 +2005,8 @@ function ChatBody(props: ChatBodyProps) {
     },
     [bind, releaseOne],
   );
+  /** `handOffOutbox`, through a ref: the cleanup above runs before it is defined. */
+  const handOffRef = useRef<(from: SharedChat, closing?: boolean) => void>(() => {});
   /** A release the cleanup below scheduled and a re-run may take back. */
   const pendingRelease = useRef<SharedChat[] | null>(null);
   useEffect(() => {
@@ -2053,6 +2027,10 @@ function ChatBody(props: ChatBodyProps) {
     bind(sharedRef.current);
     if (autoFocusRef.current) sharedRef.current.setFront(seat.id);
     return () => {
+      // WHAT THIS WINDOW PARKED IS THE CHAT'S (queue-drops, 2026-12-04):
+      // another window on it takes the lines, or they wait on the chat for the
+      // next one — never a grey "queued" row nobody will send.
+      handOffRef.current(sharedRef.current, true);
       bound.current?.undo();
       bound.current = null;
       // NOT a dispose: the registry keeps the loop for any other mount on this
@@ -3956,21 +3934,11 @@ function ChatBody(props: ChatBodyProps) {
       // makes it a "not sent" row that still carries `taken`, and the pictures
       // return to the tray only when the reader pulls that row (Bugbot, PR
       // #1323 — handing them to the tray here split them from the text).
+      // The words to the box, the pictures to the tray — a parked line's too
+      // (queue-drops: no "not sent" rows).
       const parked = dispatchingParked.current;
-      const c = controllerRef.current;
-      if (parked && c && text) {
-        setOutbox(
-          pushFront(outboxRef.current, {
-            id: `o${++outboxSeq.current}`,
-            text,
-            payload: { ...parked, bubble: c.postOptimisticUser(text, "notSent") },
-            notSent: true,
-          }),
-        );
-      } else {
-        if (parked?.taken.items.length) attachBack.current?.(parked.taken.items);
-        strand(text);
-      }
+      if (parked?.taken.items.length) attachBack.current?.(parked.taken.items);
+      strand(text);
       const t = troubleFromError(err, liveBackend.current);
       controller.reportTrouble({ ...t, message: "This message was not sent: " + t.message });
     },
@@ -4060,6 +4028,7 @@ function ChatBody(props: ChatBodyProps) {
       // windows each counting `s1`, `s2`… would hand one's returned pictures
       // to the other (CodeRabbit, PR #2219).
       const sendId = `${seat.id}:s${++sendSeq.current}`;
+      sendEpoch.current.set(sendId, paneEpoch.current);
       sendHolder.current = sendId;
       // A WORDLESS send (notes or pictures alone) posts no optimistic row: its
       // bubble is the markers `stripBlocks` builds out of the composed wire,
@@ -4423,31 +4392,13 @@ function ChatBody(props: ChatBodyProps) {
             // read them as landed — receipts settled, blob URLs revoked — and
             // the row would carry NO_TAKEN. `done` then only unmarks the notes.
             const key = merged.attachments;
-            const items = key ? (inFlight.current.get(key) ?? []) : [];
+            const back = key ? (inFlight.current.get(key) ?? parked.taken.items) : parked.taken.items;
             if (key) inFlight.current.delete(key);
-            const kept: OutboxPayload = {
-              ...parked,
-              takeLater: false,
-              taken: {
-                opts: {
-                  ...(merged.blocks ? { blocks: merged.blocks } : {}),
-                  ...(merged.readDirs ? { readDirs: merged.readDirs } : {}),
-                  ...(key ? { attachments: key } : {}),
-                },
-                items: [...parked.taken.items, ...items],
-              },
-            };
-            controller.setOptimisticPending(parked.bubble, "notSent");
-            journalDrop(clientId);
-            setOutbox(
-              pushFront(outboxRef.current, {
-                id: parked.entryId,
-                text,
-                payload: kept,
-                notSent: true,
-              }),
-            );
-            taken = true; // keep the bubble: it is the "not sent" row now
+            if (back.length) attachBack.current?.(back);
+            // The words follow the CLI's own hand-back, in typed order (the
+            // stop's buffer), and the bubble goes in the `finally`.
+            if (controller.getState().status === "stopping") stopBuffer.current.unshift(text);
+            else strand(text);
             done(false);
             return;
           }
@@ -4516,6 +4467,7 @@ function ChatBody(props: ChatBodyProps) {
           if (dispatchingParked.current === parked) dispatchingParked.current = null;
           if (parked?.entryId) dispatching.current.delete(parked.entryId);
           parkedBySendId.current.delete(sendId);
+          sendEpoch.current.delete(sendId);
           if (counted) followUpsInFlight.current--;
           releaseSend(sendId);
           // THE TURN THIS SEND OPENED IS OVER and the controller's own gate is
@@ -4648,6 +4600,11 @@ function ChatBody(props: ChatBodyProps) {
   useEffect(() => {
     if (state.status === "idle" || state.status === "running") drainRef.current();
   }, [state.status, state.queuedKeys, state.adopting, state.adoptingRun, state.historyLoading]);
+  // A stop over with nothing handed back by the CLI: the outbox's words go to
+  // the box now (`stopBuffer`).
+  useEffect(() => {
+    if (state.status !== "stopping" && !stopPending.current && stopBuffer.current.length) flushStopBuffer();
+  }, [state.status, flushStopBuffer]);
   // A SESSION ID THAT ARRIVES AFTER THE LINE WAS SENT (a brand-new chat's first
   // turn): the lines kept under the run (`run:<id>`) or in memory only are
   // written under the session now, and the run's copy goes. A run id that
@@ -4699,6 +4656,10 @@ function ChatBody(props: ChatBodyProps) {
     const seenIds = new Set<string>();
     const stored = [...loadPending(sid), ...fromRun].filter((l) => {
       if (journal.current.has(l.id) || seenIds.has(l.id)) return false;
+      // ANOTHER LIVE WINDOW HOLDS IT (parked, or on the wire): re-sending it
+      // here would say it twice (queue-drops, 2026-12-04).
+      const holder = lineHolder(l.id);
+      if (holder && holder !== seat.id) return false;
       seenIds.add(l.id);
       return true;
     });
@@ -4746,7 +4707,7 @@ function ChatBody(props: ChatBodyProps) {
       // unsettled restore keeps them held until the session is done.
       drainRef.current();
     }
-  }, [state.sessionId, state.historyLoading, state.adopting, state.turns, state.inbox, state.taken, controller, dispatchSend, journalAdd, setOutbox]);
+  }, [state.sessionId, state.historyLoading, state.adopting, state.turns, state.inbox, state.taken, controller, dispatchSend, journalAdd, setOutbox, seat]);
   /**
    * PARKED PICTURES GO BACK TO THE TRAY when the outbox is emptied by a
    * navigation (Bugbot 4121249270): Back and Open session used to drop the
@@ -4755,12 +4716,76 @@ function ChatBody(props: ChatBodyProps) {
    * are the reader's files and come back as chips, exactly as a refused send's
    * do.
    */
-  const emptyOutbox = useCallback(() => {
+  const emptyOutbox = useCallback((toLanding = false) => {
     const items = outboxRef.current.flatMap((e) => e.payload.taken.items);
     if (items.length) attachBack.current?.(items);
-    for (const e of outboxRef.current) if (e.payload.opts.clientId) journalDrop(e.payload.opts.clientId);
+    // Whatever is still here (the chat being left had nobody to take it, and
+    // no stored copy to keep it): words to the box, never dropped.
+    for (const e of outboxRef.current) {
+      if (e.payload.opts.clientId) journalDrop(e.payload.opts.clientId);
+      if (e.payload.bubble) controllerRef.current?.dropOptimisticUser(e.payload.bubble);
+      strand(e.text, toLanding);
+    }
     setOutbox([]);
-  }, [setOutbox, journalDrop]);
+  }, [setOutbox, journalDrop, strand]);
+
+  /**
+   * THE OUTBOX GOES WITH ITS CHAT (queue-drops, 2026-12-04). A window closing,
+   * or moving to another conversation, gives the lines it parked to the chat
+   * they were typed in: another window on it takes them (`adoptOutbox`), or
+   * they wait there for the next window. Their stored copies stay (the next
+   * window on that chat after a reload re-sends them); this window just stops
+   * holding them.
+   */
+  const handOffOutbox = useCallback(
+    (from: SharedChat, closing = false) => {
+      const lines = outboxRef.current.filter((e) => !e.notSent);
+      if (!lines.length) return;
+      // A private chat with no session keeps no stored copy: nothing to wait
+      // in, so its lines stay here and `emptyOutbox` puts them in the box.
+      // A WINDOW THAT CLOSES (`closing`) never runs `emptyOutbox`: its lines
+      // wait on the chat (orphans) instead of dying with the component, even
+      // for a private chat; the chat keeps them while its run opens a session.
+      if (!closing && !from.key && !from.seats().some((x) => x.id !== seat.id)) {
+        // THIS WINDOW MAY BE CLOSING (unmount runs no `emptyOutbox`): a holder
+        // that stays set would make the chat's next window skip these lines as
+        // "held by a live window" and never send the stored copy.
+        for (const e of lines) {
+          const id = e.payload.opts.clientId;
+          if (id) releaseLine(id, seat.id);
+        }
+        return;
+      }
+      const handed: OutboxHandoff[] = lines.map((e) => {
+        const id = e.payload.opts.clientId;
+        if (id) journalForget(id);
+        return { ...(id ? { clientId: id } : {}), entry: e };
+      });
+      outboxRef.current = outboxRef.current.filter((e) => e.notSent);
+      setOutbox(outboxRef.current);
+      from.handOffOutbox(seat.id, handed);
+    },
+    [setOutbox, journalForget, seat],
+  );
+  handOffRef.current = handOffOutbox;
+  /** Lines another window on this chat handed over: at the back of this
+   *  window's outbox, journalled here now, drained in order. */
+  adoptRef.current = (entries) => {
+    if (!entries.length) return;
+    const taken: OutboxEntry<OutboxPayload>[] = entries.map((e) => {
+      const id = `o${++outboxSeq.current}`;
+      // Pictures the other window never took stay unread: this window's tray
+      // is not theirs.
+      const payload: OutboxPayload = e.payload.takeLater
+        ? { ...e.payload, takeLater: false, taken: NO_TAKEN, entryId: id }
+        : { ...e.payload, entryId: id };
+      const clientId = payload.opts.clientId;
+      if (clientId && e.text) journalAdd(clientId, e.text, e.hold);
+      return { ...e, id, payload };
+    });
+    setOutbox([...outboxRef.current, ...taken]);
+    drainRef.current();
+  };
 
   /**
    * ↑ IN AN EMPTY BOX, and a click on a queued bubble: the line comes back to
@@ -5099,29 +5124,41 @@ function ChatBody(props: ChatBodyProps) {
    * sent" — theirs to pull back (↑ or a click) and resend, never dropped.
    */
   const stopOutbox = useCallback(() => {
-    if (outboxRef.current.some((e) => !e.notSent)) {
-      const next = outboxRef.current.map((e) => {
-        if (e.notSent) return e;
-        // "Not sent" is the reader's to resend: a reload must not do it for them.
+    // STOP MEANS STOP: nothing parked goes out after it. The words go back to
+    // the box (behind the lines the CLI hands back, `stopBuffer`), the
+    // pictures to the tray, the bubbles away (queue-drops: no "not sent" rows).
+    const lines = outboxRef.current;
+    if (lines.length) {
+      for (const e of lines) {
         if (e.payload.opts.clientId) journalDrop(e.payload.opts.clientId);
-        if (e.payload.bubble) controller.setOptimisticPending(e.payload.bubble, "notSent");
-        return { ...e, notSent: true as const };
-      });
-      setOutbox(next);
+        if (e.payload.bubble) controller.dropOptimisticUser(e.payload.bubble);
+        if (e.payload.taken.items.length) attachBack.current?.(e.payload.taken.items);
+        if (e.text) stopBuffer.current.push(e.text);
+      }
+      setOutbox([]);
     }
     // …AND THE LINE THE DRAIN IS HOLDING RIGHT NOW (Bugbot 4122227255): it is
-    // on neither list yet, so it is named here and `dispatchSend` puts it back
-    // as "not sent" before the controller ever sees it.
+    // on neither list yet, so it is named here and `dispatchSend` hands it back
+    // before the controller ever sees it.
     for (const id of dispatching.current) cancelledDispatch.current.add(id);
-  }, [controller, setOutbox, journalDrop]);
+    // A stop that never reaches `stopping` (nothing live) still hands back.
+    if (controller.getState().status !== "stopping" && controller.getState().status !== "running") flushStopBuffer();
+  }, [controller, setOutbox, journalDrop, flushStopBuffer]);
   stopOutboxRef.current = stopOutbox;
   // STOP IS FOR EVERY WINDOW ON THIS CHAT: the run is shared, so each seat's
   // outbox parks with it (`onStopping`, this one's `stopOutbox` among them) —
   // a line parked in another window would otherwise drain the moment the run
   // went idle and start the turn the reader just stopped (CodeRabbit, PR #2219).
   const onStop = useCallback(() => {
-    void sharedRef.current.stop();
-  }, []);
+    // THIS WINDOW'S STOP IS ANSWERED WHEN `stop()` SETTLES (the cancel answer
+    // applied, or it failed): the buffered words follow the lines the CLI
+    // handed back, never ahead of them, whatever the status did meanwhile.
+    stopPending.current = true;
+    void sharedRef.current.stop().finally(() => {
+      stopPending.current = false;
+      if (controllerRef.current?.getState().status !== "stopping") flushStopBuffer();
+    });
+  }, [flushStopBuffer]);
   /**
    * CTRL+X WITH AN EMPTY BOX (or a click on the queued bubble): send the lines
    * that are waiting NOW, the way a typed Ctrl+X does — never Stop, which ends
@@ -5225,6 +5262,9 @@ function ChatBody(props: ChatBodyProps) {
     // mount straight back (the watcher above). `session_id` with a bare set —
     // newChat's own history rule: going home is a place the reader navigated
     // to — `run` with "replace".
+    // THE LINES PARKED HERE GO WITH THE CHAT BEING LEFT (`handOffOutbox`).
+    handOffOutbox(sharedRef.current);
+    reconciledFor.current = "";
     const home =
       sharedRef.current.key === null && sharedRef.current.controller === controller
         ? controller
@@ -5241,10 +5281,13 @@ function ChatBody(props: ChatBodyProps) {
     // (`Composer`'s `delivered`) restarts on the Home/chat remount, so every
     // Back appended them again.
     setStranded(null);
+    stopBuffer.current.length = 0;
     // …AND THE OUTBOX. Its bubbles sit in the transcript being emptied, and a
     // parked line belongs to the conversation it was typed into. Its pictures
-    // come back to the tray (`emptyOutbox`).
-    emptyOutbox();
+    // come back to the tray (`emptyOutbox`). Back's words land in the LANDING's
+    // composer (`stranded.landing`): `entered` is already false, and a chat's
+    // restore would not be passed.
+    emptyOutbox(true);
     // …AND SO DO THE QUEUED CHIPS AND THE LEADER THEY NAME. Both are memories of
     // the messages that were ON SCREEN: the chips sit under a transcript that is
     // being emptied, and the leader would file the next chat's first line under
@@ -5278,7 +5321,7 @@ function ChatBody(props: ChatBodyProps) {
     // own record rather than pouring the words into the landing's composer
     // (design-drafts-one-record.md §1), so there is no fill to strand and no
     // one-gesture focus counter to spend.)
-  }, [controller, swapShared, cardPolicy, leader, params, leaveNotes, enterNotes]);
+  }, [controller, swapShared, cardPolicy, leader, params, leaveNotes, enterNotes, handOffOutbox, emptyOutbox]);
   const onBack = useCallback(() => {
     void confirmLeave().then((ok) => {
       if (ok) backNow();
@@ -5300,6 +5343,11 @@ function ChatBody(props: ChatBodyProps) {
     // in, and this is a different one — and so do the queued chips, which sit
     // under a transcript that is about to be replaced.
     setStranded(null);
+    stopBuffer.current.length = 0;
+    // THE LINES PARKED HERE GO WITH THE CHAT BEING LEFT (`handOffOutbox`), and
+    // coming back to it re-reads what it left in the journal.
+    handOffOutbox(sharedRef.current);
+    reconciledFor.current = "";
     emptyOutbox();
     setWaitingSeeds([]);
     setAdmitAhead(null);
@@ -5313,7 +5361,7 @@ function ChatBody(props: ChatBodyProps) {
     // transcript until something else re-rendered (Bugbot, d9f041e11).
     leader.forget();
     params.set({ [QUEUED_PARAM]: null }, { history: "replace" });
-  }, [cardPolicy, leader, params, leaveNotes]);
+  }, [cardPolicy, leader, params, leaveNotes, handOffOutbox, emptyOutbox]);
   leaveRef.current = leaveForSession;
   enterRef.current = enterNotes;
   const openSessionNow = useCallback(
@@ -6736,7 +6784,7 @@ function ChatBody(props: ChatBodyProps) {
       // ONLY INSIDE A CONVERSATION. `card` is spread into `Home`'s composer as
       // well as the chat's, and a hand-back is about the turn that was running
       // — the landing has none.
-      ...(stranded && entered ? { restore: stranded } : {}),
+      ...(stranded && (stranded.landing ? !entered : entered) ? { restore: stranded } : {}),
       ...(props.extraParams ? { noSchedule: true } : {}),
       ...(props.settingsFixed ? { settingsFixed: true } : {}),
     }),

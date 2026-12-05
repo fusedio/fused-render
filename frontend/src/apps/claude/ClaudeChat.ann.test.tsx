@@ -44,7 +44,13 @@ const { isMac } = await import("@platform/lib/platform");
 // session id one test left in its 30 s grace must not hand the next test its
 // controller.
 const { _registry: chatRegistry } = await import("./protocol/chat-store");
-afterEach(() => chatRegistry().disposeAll());
+// Words handed back to a box are the chat's draft (`@platform/lib/drafts`, one
+// syncer per key per document): left over, the next case's box would mount on them.
+const { resetDraftSyncers } = await import("@platform/lib/drafts");
+afterEach(() => {
+  chatRegistry().disposeAll();
+  resetDraftSyncers();
+});
 type Attachment = import("./shots/types").Attachment;
 type AttachApi = import("./ui/attachApi").AttachApi;
 
@@ -76,6 +82,8 @@ let cancelled = false;
 let stickyLive = false;
 /** `send` answers nothing (the host is gone): the follow-up FAILS on its own. */
 let failSend = false;
+/** `send` answers `{error: refuseSend}` while set: a LIVE host turning it away. */
+let refuseSend = "";
 /** Hold only the Nth `send` (1-based); null holds every send while `holdSend` is set. */
 let holdSendNth: number | null = null;
 let sendCount = 0;
@@ -194,6 +202,7 @@ function stubFetch(): void {
       }
       if (pollLive && action === "send") {
         if (failSend) return jsonRes({});
+        if (refuseSend) return jsonRes({ error: refuseSend });
         // HOLDABLE like `start`: the window between the inbox taking the bytes
         // and `{sent: true}` coming back is where an unconfirmed follow-up lives.
         sendCount += 1;
@@ -316,6 +325,7 @@ beforeEach(() => {
   pollLive = false;
   pollTaken = false;
   failSend = false;
+  refuseSend = "";
   holdSendNth = null;
   sendCount = 0;
   cancelStill = [];
@@ -1554,7 +1564,7 @@ test("a parked line drained while status is idle but the controller gate is stil
   }
 }, 20000);
 
-test("a parked line stopped before the inbox confirmed it comes back as ONE not-sent bubble", async () => {
+test("a parked line stopped before the inbox confirmed comes back to the box ONCE, never a row (queue-drops)", async () => {
   // Bugbot round 2 (PR #1323): a stop hands an unconfirmed follow-up back twice
   // in one tick — `returnSend` for its pictures, `onStranded` for its words —
   // and each posted a "not sent" row, so one line came back as two bubbles.
@@ -1588,15 +1598,14 @@ test("a parked line stopped before the inbox confirmed it comes back as ONE not-
   await settle(60);
   releaseSend();
   await settle(60);
-  // EXACTLY ONE "not sent" row for the one line, its words once in the log.
-  const tags = byClass(r, "turn-pending").map((n) => String(n.props.children));
-  expect(tags).toEqual(["not sent · click to edit"]);
+  // The words back in the box, once; no row of any kind holds them.
+  expect(byClass(r, "turn-pending")).toHaveLength(0);
   const bubbles = byClass(r, "bubble").map((n) => String(n.props["data-raw"]));
-  expect(bubbles.filter((b) => b === "second message")).toHaveLength(1);
-  expect(boxValue(r)).toBe("");
+  expect(bubbles.filter((b) => b === "second message")).toHaveLength(0);
+  expect(boxValue(r)).toBe("second message");
 });
 
-test("a parked line whose `send` FAILS on its own comes back as ONE not-sent bubble", async () => {
+test("a parked line whose `send` FAILS on its own comes back to the box ONCE (queue-drops)", async () => {
   // Bugbot round 3 (PR #1323): with no stop in play, the failed follow-up's
   // `returnSend` is the only hand-back — and the row it posts must not be
   // followed by a second one from any later strand.
@@ -1615,19 +1624,62 @@ test("a parked line whose `send` FAILS on its own comes back as ONE not-sent bub
   await act(async () => open());
   await settle(60);
   expect(runs.filter((c) => c.action === "send")).toHaveLength(1);
-  expect(byClass(r, "turn-pending").map((n) => String(n.props.children))).toEqual([
-    "not sent · click to edit",
-  ]);
-  // A stop afterwards strands nothing for it (the entry is gone) — still one.
+  expect(byClass(r, "turn-pending")).toHaveLength(0);
+  expect(boxValue(r)).toBe("second message");
+  // A stop afterwards strands nothing for it (the entry is gone) — still once.
   await act(async () => {
     r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
   });
   await settle(60);
-  expect(byClass(r, "turn-pending").map((n) => String(n.props.children))).toEqual([
-    "not sent · click to edit",
-  ]);
+  expect(byClass(r, "turn-pending")).toHaveLength(0);
+  expect(boxValue(r)).toBe("second message");
   expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"])).filter((b) => b === "second message"))
-    .toHaveLength(1);
+    .toHaveLength(0);
+});
+
+// REPRO (queue-drops, 2026-12-04) — FAILS on origin/main. A follow-up typed
+// straight into a live run (not parked) whose `send` the server turns away
+// ("no live session", "stop in progress", host gone) is dropped: the bubble
+// goes (`giveBack` → `dropTurn`), `returnSend` is not `refused`, and
+// `onSendReturned` keeps words only for refused or parked sends — so they are
+// in no bubble, no queue row, not in the box, and the journal is dropped too.
+test("queue-drops: a DIRECT follow-up whose `send` fails is never erased: it opens a fresh turn, or its words are back in the box", async () => {
+  pollLive = true;
+  const { r } = await mountChat();
+  await typeInBox(r, "first message");
+  await act(async () => {
+    r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(60);
+  failSend = true;
+  await typeInBox(r, "my follow-up words");
+  await pressEnterInBox(r);
+  await settle(200);
+  expect(runs.filter((c) => c.action === "send").length).toBeGreaterThan(0);
+  // The host answered nothing (gone): the line opened a fresh turn on its own
+  // bubble rather than vanishing behind a red card.
+  const reopened = started().some((c) => String(c.params.message ?? "").includes("my follow-up words"));
+  const inBox = boxValue(r).includes("my follow-up words");
+  expect(reopened || inBox).toBe(true);
+  expect(reopened && inBox).toBe(false);
+});
+
+test("queue-drops: a follow-up the server REFUSES (stop in progress) comes back to the box, never a row", async () => {
+  pollLive = true;
+  const { r } = await mountChat();
+  await typeInBox(r, "first message");
+  await act(async () => {
+    r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(60);
+  refuseSend = "stop in progress — try again in a moment";
+  await typeInBox(r, "refused words");
+  await pressEnterInBox(r);
+  await settle(200);
+  expect(boxValue(r)).toContain("refused words");
+  expect(JSON.stringify(r.toJSON())).toContain("Could not send: stop in progress");
+  expect(byClass(r, "turn-pending")).toHaveLength(0);
+  expect(byClass(r, "c-queue-text").map((n) => String(n.props.children))).not.toContain("refused words");
 });
 
 test("a stop hands lines back in the order they were typed, whichever road each took", async () => {
@@ -1653,29 +1705,23 @@ test("a stop hands lines back in the order they were typed, whichever road each 
   await settle();
   await act(async () => open());
   await settle(60);
-  // Three sends out: A confirmed, B held, C confirmed.
-  expect(runs.filter((c) => c.action === "send")).toHaveLength(3);
+  // A confirmed, B held — and C waits behind B: sends go out one at a time,
+  // in typed order (queue-drops).
+  expect(runs.filter((c) => c.action === "send").map((c) => String(c.params.message))).toEqual(["A", "B"]);
   await act(async () => {
     r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
   });
   await settle(60);
   releaseB();
   await settle(60);
-  const rows = byClass(r, "is-pending");
-  expect(rows.map((n) => String(n.findAllByProps({ className: "bubble" })[0]!.props["data-raw"])))
-    .toEqual(["A", "B", "C"]);
-  expect(byClass(r, "turn-pending")).toHaveLength(3);
+  // All three back in the box, in typed order; C never went out.
+  expect(boxValue(r)).toBe("A\nB\nC");
+  expect(byClass(r, "turn-pending")).toHaveLength(0);
   expect(byClass(r, "c-queue-row")).toHaveLength(0);
-  // ↑ pulls the newest — C — first.
-  await act(async () => {
-    r.root
-      .findByType("textarea")
-      .props.onKeyDown({ key: "ArrowUp", shiftKey: false, preventDefault() {} });
-  });
-  expect(boxValue(r)).toBe("C");
+  expect(runs.filter((c) => c.action === "send").map((c) => String(c.params.message))).toEqual(["A", "B"]);
 });
 
-test("two identical parked lines, one out and one waiting, each keep their own row on Stop", async () => {
+test("two identical parked lines, one out and one waiting, both come back to the box on Stop (queue-drops)", async () => {
   // Bugbot round 3: rows are owned by send id, never matched by text — two
   // "again"s are two sends, and a stop must leave exactly two "not sent" rows.
   pollLive = true;
@@ -1702,19 +1748,18 @@ test("two identical parked lines, one out and one waiting, each keep their own r
   // confirmed.
   await act(async () => open());
   await settle(60);
-  expect(runs.filter((c) => c.action === "send")).toHaveLength(2);
+  // The first is on the wire (held); the second waits its turn behind it.
+  expect(runs.filter((c) => c.action === "send")).toHaveLength(1);
   await act(async () => {
     r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
   });
   await settle(60);
   releaseSend();
   await settle(60);
-  expect(byClass(r, "turn-pending").map((n) => String(n.props.children))).toEqual([
-    "not sent · click to edit",
-    "not sent · click to edit",
-  ]);
+  expect(byClass(r, "turn-pending")).toHaveLength(0);
+  expect(boxValue(r)).toBe("again\nagain");
   expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"])).filter((b) => b === "again"))
-    .toHaveLength(2);
+    .toHaveLength(0);
 });
 
 test("Back with a line still PARKED empties the outbox: no bubble, no hint carried into the landing", async () => {
@@ -2345,7 +2390,7 @@ for (const flagOn of [false, true]) {
     expect(byClass(r, "bubble").map((n) => String(n.props["data-raw"]))).toContain("keep going");
   });
 
-  test(`${tag}: a plain Stop with a live follow-up still yields "not sent"`, async () => {
+  test(`${tag}: a plain Stop with a live follow-up hands its words back to the box`, async () => {
     const { r } = await liveChat();
     await typeInBox(r, "keep going");
     await pressEnterInBox(r);
@@ -2355,7 +2400,8 @@ for (const flagOn of [false, true]) {
       r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
     });
     await settle(300);
-    expect(hints(r)).toContain("not sent · click to edit");
+    expect(hints(r)).toEqual([]);
+    expect(boxValue(r)).toBe("keep going");
   });
 
   test(`${tag}: two mid-turn lines arrive in the order typed`, async () => {
@@ -2480,7 +2526,7 @@ for (const flagOn of [false, true]) {
     expect(hints(r)).not.toContain(heldTag);
   });
 
-  test(`${tag}: a plain Stop turns a held line into "not sent", and it never sends`, async () => {
+  test(`${tag}: a plain Stop hands a held line back to the box, and it never sends`, async () => {
     const { r } = await liveChat();
     await typeInBox(r, "held one");
     await pressCtrlEnterInBox(r);
@@ -2489,7 +2535,8 @@ for (const flagOn of [false, true]) {
       r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
     });
     await settle(1500);
-    expect(hints(r)).toEqual(["not sent · click to edit"]);
+    expect(hints(r)).toEqual([]);
+    expect(boxValue(r)).toBe("held one");
     expect([...sends(), ...started()].some((c) => String(c.params.message).includes("held one"))).toBe(false);
     expect(storeCells.get(PENDING_KEY)).toBeUndefined();
   });
@@ -2760,3 +2807,53 @@ test("the host's bar: a paused round or a live walkthrough on a page with nothin
   expect(hostBarMode({ ...base, paused: true, page: PAGE_A })).toBeNull();
   expect(hostBarMode({ ...base, paused: true, page: PAGE_A, waitedOut: true })).toBe("comment");
 });
+
+// REPRO (queue-drops review, 2026-12-04) — FAILS on origin/main. The outbox is
+// per MOUNT (`outboxRef`) but its "queued" bubble is posted on the SHARED
+// controller. A window that parks a line and then unmounts (popover closed, a
+// panel chat evicted past PANEL_CHAT_KEEP, a tab switch) takes the line with
+// it: nothing ever sends it, and every other window on the chat shows a grey
+// "queued" row for good.
+test("queue-drops: a line parked in a window that closes is sent, or at least not left queued in the other window", async () => {
+  pollLive = true;
+  stickyLive = true;
+  let releaseCancel!: () => void;
+  holdCancel = new Promise<void>((resolve) => {
+    releaseCancel = resolve;
+  });
+  const a = await mountChat({ session_id: "s1" });
+  const b = await mountChat({ session_id: "s1" });
+  // The run is B's (or one A adopted): A has no send of its own in flight.
+  await typeInBox(b.r, "first message");
+  await act(async () => {
+    b.r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(60);
+  // Stop in A; the cancel answer is held, so the run sits in `stopping`.
+  await act(async () => {
+    sendBtn(a.r).props.onClick?.({ preventDefault() {} });
+    a.r.root.findByType("form").props.onSubmit({ preventDefault: () => {} });
+  });
+  await settle(60);
+  // A line typed into a stopping run PARKS ("queued") in A's outbox.
+  await typeInBox(a.r, "parked line");
+  await pressEnterInBox(a.r);
+  await settle(60);
+  const stripB = () => byClass(b.r, "c-queue-text").map((n) => String(n.props.children));
+  expect(stripB()).toContain("parked line");
+  // A closes.
+  await act(async () => {
+    a.r.unmount();
+  });
+  // The stop lands and the run goes idle — the moment A would have drained it.
+  stickyLive = false;
+  releaseCancel();
+  await settle(3600);
+  const sentIt = runs.some(
+    (c) => (c.action === "send" || c.action === "start") && String(c.params.message ?? "").includes("parked line"),
+  );
+  // FAILS on origin/main: never sent, and B still shows it queued.
+  // A queue row going away is not recovery: it was sent, or its words are in
+  // the remaining window's box.
+  expect(sentIt || boxValue(b.r).includes("parked line")).toBe(true);
+}, 20000);

@@ -12,6 +12,7 @@ const {
   CHAT_SHARED_KEYS,
   sharedChatKey,
   SEND_RECORD_CAP,
+  lineHolder,
 } = await import("./chat-store");
 type HostSeat = import("./chat-store").HostSeat;
 type AcquireOpts = import("./chat-store").AcquireOpts;
@@ -744,5 +745,39 @@ describe("release now (a swap)", () => {
     expect(_registry().list()).toEqual([
       expect.objectContaining({ key: "s1", refcount: 1, grace: false }),
     ]);
+  });
+});
+
+describe("parked lines belong to the chat (queue-drops, 2026-12-04)", () => {
+  test("a closing window's lines go to the front seat, and the registry names it as their holder", () => {
+    const { shared } = setup("s1");
+    const got: unknown[][] = [];
+    shared.attachHost(makeSeat("a", [], { adoptOutbox: (e) => got.push(["a", ...e]) }));
+    shared.attachHost(makeSeat("b", [], { adoptOutbox: (e) => got.push(["b", ...e]) }));
+    expect(shared.handOffOutbox("b", [{ clientId: "c1", entry: "L1" }, { entry: "L2" }])).toBe(true);
+    expect(got).toEqual([["a", "L1", "L2"]]);
+    expect(lineHolder("c1")).toBe("a");
+  });
+
+  test("with no other seat they wait on the chat and the next seat to attach takes them", () => {
+    const { shared, ft } = setup("s1");
+    const off = shared.attachHost(makeSeat("a", [], { adoptOutbox: () => {} }));
+    expect(shared.handOffOutbox("a", [{ clientId: "c2", entry: "L" }])).toBe(false);
+    off();
+    expect(lineHolder("c2")?.startsWith("chat:")).toBe(true);
+    const got: unknown[] = [];
+    shared.attachHost(makeSeat("b", [], { adoptOutbox: (e) => got.push(...e) }));
+    ft.fire();
+    expect(got).toEqual(["L"]);
+    expect(lineHolder("c2")).toBe("b");
+  });
+
+  test("a chat disposed with orphans lets go of them: the journal's next window re-sends them", () => {
+    const { shared } = setup("s1");
+    shared.attachHost(makeSeat("a", [], { adoptOutbox: () => {} }));
+    shared.handOffOutbox("a", [{ clientId: "c3", entry: "L" }]);
+    expect(lineHolder("c3")).toBeTruthy();
+    _registry().disposeAll();
+    expect(lineHolder("c3")).toBeUndefined();
   });
 });

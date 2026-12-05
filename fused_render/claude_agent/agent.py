@@ -91,6 +91,7 @@ import datetime
 import io
 import hashlib
 import json
+import logging
 import os
 import queue
 import re
@@ -9091,6 +9092,67 @@ def _run_backend(run_dir: str) -> str:
     return _meta_backend(host if host.get("backend") in BACKENDS else _read("meta.json"))
 
 
+_send_log = logging.getLogger("fused_render.claude_agent.send")
+
+#: How long a follow-up waits for a run that is still STARTING to write its
+#: `host.json` (`_host_json_when_started`).
+_SEND_START_WAIT_SEC = 10.0
+#: Once the CLI has written rows, how much longer `_host_json_when_started`
+#: waits for a `host.json` that has not appeared (it is written right after
+#: the spawn; a reaped host's is gone for good).
+_SEND_STARTED_GRACE_SEC = 1.5
+
+
+def _host_json_when_started(run_dir: str, timeout: "float | None" = None) -> "dict | None":
+    """`host.json`, waiting for it while the run is still starting.
+
+    `_start` answers the page the moment the session host process exists,
+    and the host writes `host.json` only once its own interpreter is up and
+    has spawned the CLI — hundreds of ms, seconds on a busy machine. A
+    follow-up typed right after the opening message lands in exactly that
+    gap, and used to be refused as "no live session" (queue-drops,
+    2026-12-04: the page's own run, a red card, the words gone). So while the
+    run is STARTING — no `host.json` yet, nothing in `out.jsonl` yet, and the
+    process `_start` recorded still alive — this waits for it. A host that
+    already ran (rows in `out.jsonl`) and then went away answers at once.
+    """
+    path = os.path.join(run_dir, "host.json")
+    deadline = time.monotonic() + (_SEND_START_WAIT_SEC if timeout is None else timeout)
+    started_at = 0.0
+    while True:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                host = json.load(fh)
+            if isinstance(host, dict):
+                return host
+        except (OSError, ValueError):
+            pass
+        try:
+            started = os.path.getsize(os.path.join(run_dir, "out.jsonl")) > 0
+        except OSError:
+            # Not created yet: the host has not even opened it.
+            started = False
+        if not _alive(run_dir) or time.monotonic() >= deadline:
+            return None
+        if started:
+            # The CLI writes its first rows the moment it is spawned, a few
+            # ms BEFORE the host writes `host.json`; a host that already
+            # ran and removed it (reap) never writes it again. Give the
+            # first case a short grace, the second answers within it.
+            started_at = started_at or time.monotonic()
+            if time.monotonic() - started_at >= _SEND_STARTED_GRACE_SEC:
+                return None
+        time.sleep(0.05)
+
+
+def _send_refused(run_id: str, reason: str, detail: str = "") -> dict:
+    """A follow-up the server turned away, logged once at INFO so a page's
+    "Could not send" card has a server-side line to match (queue-drops,
+    2026-12-04). `detail` goes in the log line only."""
+    _send_log.info("send refused: %s (run_id=%s%s)", reason, run_id, f"; {detail}" if detail else "")
+    return {"error": reason}
+
+
 def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
          effort: str = "", permission_mode: str = "",
          terminal_hint: str = "", client_uuid: str = "", typed: str = "") -> dict:
@@ -9133,19 +9195,27 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     """
     run_dir = os.path.join(RUNS, run_id)
     if _bad_id(run_id) or not os.path.isdir(run_dir):
-        return {"error": "no such run"}
+        return _send_refused(run_id, "no such run")
     # NOT AHEAD OF A STOP STILL IN FLIGHT (`_start_pending_stop`): written
     # now, this message would be the turn the deferred interrupt ends.
     # Bounded: the stop's own wait can run ~40 s, past the request budget.
     if not _join_pending_stop(run_dir, timeout=_SEND_JOIN_WAIT_SEC):
-        return {"error": "stop in progress — try again in a moment"}
-    try:
-        with open(os.path.join(run_dir, "host.json"), encoding="utf-8") as fh:
-            host = json.load(fh)
-    except (OSError, ValueError):
-        return {"error": "no live session"}
-    if not isinstance(host, dict) or not _pid_alive(str(host.get("pid") or "")):
-        return {"error": "no live session"}
+        return _send_refused(run_id, "stop in progress — try again in a moment")
+    host = _host_json_when_started(run_dir)
+    # A STOP THAT ARRIVED DURING THAT WAIT is a startup stop: this message,
+    # written now, would be the turn its deferred interrupt ends (or be dropped
+    # unreported). Refused, so the page hands the words back to the box.
+    if host is not None and not _join_pending_stop(run_dir, timeout=0):
+        return _send_refused(run_id, "stop in progress — try again in a moment")
+    if host is None:
+        try:
+            out_size = os.path.getsize(os.path.join(run_dir, "out.jsonl"))
+        except OSError:
+            out_size = -1
+        return _send_refused(run_id, "no live session",
+                             f"no host.json, out.jsonl {out_size} bytes, process alive {_alive(run_dir)}")
+    if not _pid_alive(str(host.get("pid") or "")):
+        return _send_refused(run_id, "no live session", "host process gone")
     # THE SESSION'S OWN BACKEND, off the host (its host.json carries it) or
     # the run's meta (a Claude host written before the field existed) —
     # never the caller's say-so (invariant 8). It decides below which
@@ -9182,7 +9252,9 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     # `_start` (`meta.bot`).
     if not (meta.get("bot") and backend == "claude") \
             and not _backend_enabled(backend):
-        return _backend_disabled_error(backend)
+        refused = _backend_disabled_error(backend)
+        _send_log.info("send refused: %s (run_id=%s)", refused.get("error", "backend disabled"), run_id)
+        return refused
     wanted = set(_attach_dirs(read_dirs))
     granted = set(host.get("read_dirs") or [])
     # Copilot takes `--model` at spawn only (D7, caps.live_model_switch): a
@@ -9246,6 +9318,8 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
         host_changed = True
     if permission_mode:
         res = _set_mode(run_id, permission_mode)
+        if "error" in res:
+            _send_log.info("send refused: %s (run_id=%s)", res.get("error"), run_id)
         if "error" in res or res.get("respawn"):
             return res
     if host_changed:
