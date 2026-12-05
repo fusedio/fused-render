@@ -2328,7 +2328,7 @@
 .modal-dialog.settings-modal > .modal-head::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0 0 -1px;
   background: var(--scrim);
   opacity: 0;
   pointer-events: none;
@@ -2338,6 +2338,21 @@
 .modal-dialog.settings-modal.has-inner-modal > .modal-head::after {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* The scrims paint inside boxes, never on borders: the dialog's edge gets the
+   same scrim laid over it as an outline drawn on the border itself, and the
+   head's dim reaches over its rule (light borders stood out bright round a
+   dimmed dialog; dark ones hid it). Same colour as the page's scrim in either
+   theme, so the edge dims exactly as much as everything inside. */
+.modal-dialog.settings-modal {
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  transition: outline-color var(--dur-med) var(--ease-out);
+}
+
+.modal-dialog.settings-modal.has-inner-modal {
+  outline-color: var(--scrim);
 }
 
 .settings-modal .settings-modal-icon {
