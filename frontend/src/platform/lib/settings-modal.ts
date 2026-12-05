@@ -269,10 +269,11 @@ export function installSettingsFrame(teardown?: () => void): void {
   // The page's own dialogs, followed as they come and go (they are portals on
   // <body>): the window dims the modal's head under one.
   if (typeof MutationObserver === "function") {
+    // Checked in the observer's own callback (already one per batch of
+    // changes), not on the next frame: a frame that is not painting (a hidden
+    // window) would hold the head's state until it paints again.
     let shown = false;
-    let queued = false;
     const check = () => {
-      queued = false;
       const open = frameHasInnerModal(document);
       if (open === shown) return;
       shown = open;
@@ -282,11 +283,7 @@ export function installSettingsFrame(teardown?: () => void): void {
         /* window gone */
       }
     };
-    new MutationObserver(() => {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(check);
-    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", "inert", "aria-hidden", "class"] });
+    new MutationObserver(check).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", "inert", "aria-hidden", "class"] });
   }
   // ⌘W / ⌘K / ⌘T: the frame has the keyboard (settingsFrameKey). In the
   // BUBBLE phase, last: a page that takes the press itself (Preferences ›
