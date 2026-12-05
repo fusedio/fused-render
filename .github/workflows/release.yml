@@ -315,7 +315,7 @@ jobs:
             echo "PKG_PATH=$PKG_PATH" >> "$GITHUB_ENV"
             echo "pkg_url=https://${CDN_DOMAIN}/fused-render-dmgs/$(basename "$PKG_PATH")" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::installer pkg is unsigned, unnotarized or missing — not published (see docs/signing.md, Installer package)"
+            echo "::warning::installer pkg is unsigned, unnotarized or missing — not published (see https://github.com/fusedio/fused-render/blob/dc4d7539ff6c508360e3e6ded062acac00cda331/docs/signing.md, Installer package)"
           fi
           # Exposed as job outputs for the split-out bump-homebrew job and the
           # publish-download-page job (which needs every platform's URL at

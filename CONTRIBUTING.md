@@ -67,4 +67,4 @@ bash scripts/build_pkg.sh dist/FusedRender-<version>.dmg <its-cdn-url>   # → t
 ```
 
 Signing and notarization are credential-driven — see
-[docs/signing.md](docs/signing.md).
+[docs/signing.md](https://github.com/fusedio/fused-render/blob/dc4d7539ff6c508360e3e6ded062acac00cda331/docs/signing.md).
