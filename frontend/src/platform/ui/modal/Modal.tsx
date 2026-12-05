@@ -543,6 +543,7 @@ export function Modal({
     return () => dialog.removeEventListener("focusout", onFocusOut);
   }, []);
 
+  const askingBeforeClose = useRef(false);
   const attemptClose = useCallback(() => {
     // Armed is a latch, not a countdown: no timer re-clears it, so a press that
     // finds the guard already armed always closes. Rules live in dirty-guard.ts.
@@ -556,12 +557,18 @@ export function Modal({
       requestClose();
       return;
     }
+    // One question at a time: a second Escape or the ✕ while the first is
+    // still being answered would ask the caller's guard twice.
+    if (askingBeforeClose.current) return;
+    askingBeforeClose.current = true;
     void (async () => {
       let ok = true;
       try {
         ok = await beforeClose();
       } catch {
         ok = true;
+      } finally {
+        askingBeforeClose.current = false;
       }
       if (ok) requestClose();
     })();

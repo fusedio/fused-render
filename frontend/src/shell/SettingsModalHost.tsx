@@ -15,8 +15,7 @@ import {
 import Modal from "@platform/ui/modal/Modal";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { rereadPrefsNow } from "@platform/lib/prefs-reread";
-import { workspaceHost } from "@platform/lib/workspace-bridge";
-import type { SearchChord } from "@platform/lib/search-key";
+import { chordOf, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import {
   cancelAfterClose,
   closeSettingsModalThen,
@@ -28,6 +27,7 @@ import {
   onSettingsFrameReady,
   requestSettingsModalClose,
   signalSettingsFrameReady,
+  settingsFrameKey,
   settingsFrameSrc,
   settingsPathOf,
   showSettingsModal,
@@ -111,12 +111,7 @@ export default function SettingsModalHost() {
       },
       close: requestSettingsModalClose,
       ready: signalSettingsFrameReady,
-      forwardKey: (kind, chord) => {
-        // A new tab is a workspace's; in a plain window ⌘T is nothing, and
-        // the press is swallowed.
-        if (kind === "newtab" && !workspaceHost()) return;
-        closeSettingsModalThen(() => pressInWindow(chord));
-      },
+      forwardKey: (_kind, chord) => closeSettingsModalThen(() => pressInWindow(chord)),
       prefsChanged: rereadPrefsNow,
       // A hop out of the modal (the frame's own guard already said yes): the
       // window makes the hop, asking ITS guard; the page goes only if it went.
@@ -131,6 +126,10 @@ export default function SettingsModalHost() {
     };
     return () => {
       delete window._fusedSettingsModal;
+      // Unmounted under an open modal (a hop out to the setup wizard swaps the
+      // whole shell): the frame's page was torn down with its frame
+      // (SettingsFrame), and the store must not bring the modal back.
+      if (getSettingsModal()) hideSettingsModal();
     };
   }, []);
 
@@ -150,6 +149,24 @@ function SettingsModal({
   useLayoutEffect(() => {
     acquireOverlay();
     return () => releaseOverlay();
+  }, []);
+  // ⌘W / ⌘K / ⌘T WITH THE FOCUS ON THIS DOCUMENT (the ✕, the head): the same
+  // as from inside the frame (settingsFrameKey) — never the tab or the menu
+  // behind the modal. Window capture, ahead of the workspace's own keys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const kind = settingsFrameKey(e, searchHotkey());
+      if (!kind) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (kind === "close") requestSettingsModalClose();
+      else {
+        const chord = chordOf(e);
+        closeSettingsModalThen(() => pressInWindow(chord));
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, []);
   // Where the frame is now: the entry picked, until the page hops.
   const [here, setHere] = useState(state.href);
@@ -206,6 +223,14 @@ function SettingsFrame({
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [src] = useState(() => settingsFrameSrc(href));
+  // However the frame goes — the modal's close, a retry, the whole shell
+  // unmounting — its page unmounts first, while its document still exists
+  // (a layout cleanup runs before React removes the element), so the page's
+  // cleanups run as a hop away would have run them. Idempotent in the frame.
+  useLayoutEffect(() => {
+    const el = frameRef.current;
+    return () => teardown(el);
+  }, [attempt, frameRef]);
   useEffect(() => {
     setReady(false);
     setFailed(false);

@@ -177,7 +177,7 @@ const boot: { pathname: string; search: string } =
 // task UI. Same fixed-at-load contract as the prefix — the pages that honour it
 // carry it across their own replaceState writes (Scheduled's `?view=`, the peek
 // store's `?peek=`), so a refresh stays embedded.
-export const EMBED_PARAM = "embed";
+const EMBED_PARAM = "embed";
 
 // The query spelling alone — a framed shell route (`/tasks?embed=1`), never an
 // explorer pane/tab. Lets such a route keep its outbound explorer links on the

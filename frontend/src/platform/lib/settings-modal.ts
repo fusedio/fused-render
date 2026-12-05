@@ -6,13 +6,18 @@
 // flyout is unchanged, and a direct URL or any other link to these pages is
 // still the page.
 //
-// THE PAGE RUNS IN A FRAME (`<path>?embed=1`), not in the top document: these
+// THE PAGE RUNS IN A FRAME (`<path>`, the same address a tab shows), not in
+// the top document: these
 // pages keep their state in their own URL (`?tab=`, `?s=`, `?skill=`,
 // `?new=1`, written with replaceState), and in a workspace host the top URL
 // mirrors the active tab — drawn there, every tab switch inside Preferences
 // would rewrite the window's address. The frame element wears
 // `data-settings-modal="1"` before it loads, so the framed document knows from
-// its first line where it is (the WS_ROLE idiom, router.ts).
+// its first line where it is (the WS_ROLE idiom, router.ts). NOT `?embed=1`:
+// that flips IS_EMBED, and with it the explorer link prefix (`/explorer/embed/`,
+// view-only) and other page decisions — the framed page must be the page a
+// tab shows. A frame is chrome-free already (NO_SHELL_CHROME: not the top
+// document).
 //
 // THREE PARTS, all here so the rules are one module:
 //   - the door (`openSettingsModal`): the window that draws the modal (the
@@ -28,10 +33,8 @@ import { isMod } from "@platform/lib/platform";
 import { chordMatches, chordOf, followSearchHotkey, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { onPrefsWrittenElsewhere } from "@platform/lib/api";
 import {
-  EMBED_PARAM,
   confirmLeave,
   installNavSink,
-  keepQueryEmbed,
   navigateAsk,
   navigateUrl,
   rewriteLegacyUrl,
@@ -55,19 +58,10 @@ export function isSettingsModalHref(href: unknown): href is string {
   return SETTINGS_MODAL_PATHS.has(splitUrl(rewriteLegacyUrl(href)).path);
 }
 
-/** The frame's address for `href`: the same page, chrome-free (`?embed=1`). */
+/** The frame's address for `href`: the page as a tab shows it (legacy
+ *  spellings mapped). */
 export function settingsFrameSrc(href: string): string {
-  return keepQueryEmbed(rewriteLegacyUrl(href), true);
-}
-
-/** `url` with the embed flag taken off — the page as a window shows it. */
-export function withoutEmbed(url: string): string {
-  const { path, query, hash } = splitUrl(url);
-  const p = new URLSearchParams(query);
-  if (!p.has(EMBED_PARAM)) return url;
-  p.delete(EMBED_PARAM);
-  const q = p.toString();
-  return path + (q ? "?" + q : "") + hash;
+  return rewriteLegacyUrl(href);
 }
 
 /** Which settings page a pathname is, for the modal's head; null for none. */
@@ -91,27 +85,32 @@ export const IS_SETTINGS_FRAME: boolean = (function settingsFrame(): boolean {
 })();
 
 /** What a hop made inside the frame does:
- *   - `local`: ours, as is (a settings page, already embedded, replacing);
- *   - `reissue`: a settings page, made again embedded and replacing — the
+ *   - `local`: ours, as is (a settings page, replacing);
+ *   - `reissue`: a settings page that would push, made again replacing — the
  *     frame's hops never push, so the window's Back never steps the frame;
  *   - `leave`: anywhere else — the modal closes and the window makes the hop. */
 export type SettingsFrameHop = "local" | "reissue" | "leave";
 
 export function settingsFrameHop(href: string, call: NavCall): SettingsFrameHop {
   if (call.fn !== "navigateUrl" || !isSettingsModalHref(href)) return "leave";
-  const embedded = new URLSearchParams(splitUrl(href).query).get(EMBED_PARAM) === "1";
-  return embedded && call.opts?.replace === true ? "local" : "reissue";
+  return call.opts?.replace === true ? "local" : "reissue";
 }
 
 /** The popups whose Escape is their own (a menu, a select's list, a popover,
  *  a confirm): open in the frame, the press closes them, not the modal. */
 const POPUP_SELECTOR = "[role='menu'], [role='listbox'], [role='dialog'], [role='alertdialog']";
 
+/** A page holding work an Escape must not throw away (a live Skills draft,
+ *  whose leaving stops its task) wears this: Escape then does nothing, as it
+ *  does in a tab. The ✕ and the backdrop still close. */
+export const SETTINGS_KEEP_OPEN_ATTR = "data-settings-keep-open";
+
 /** Does the frame hold something an Escape belongs to? Asked in the capture
  *  phase, before any handler has closed it. A shut card that stays mounted
  *  (`inert`, `aria-hidden`) or one with no box holds nothing. */
 export function frameHoldsEscape(doc: Pick<Document, "querySelectorAll">, modalOpen: boolean): boolean {
   if (modalOpen) return true;
+  if (doc.querySelectorAll(`[${SETTINGS_KEEP_OPEN_ATTR}]`).length) return true;
   for (const el of Array.from(doc.querySelectorAll(POPUP_SELECTOR))) {
     if (el.closest?.("[inert], [aria-hidden='true']")) continue;
     if (el.getClientRects?.().length) return true;
@@ -119,20 +118,25 @@ export function frameHoldsEscape(doc: Pick<Document, "querySelectorAll">, modalO
   return false;
 }
 
+/** Input types that take typing (a field that may save on blur). */
+const NON_TEXT_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"]);
+
 /** What an Escape that reached the frame's window does: nothing (something
- *  inside spent it or held it), `blur` (the caret was in a text area or an
- *  editor — the first press leaves it, so a stray Escape never throws away
- *  what is being written), or `close`. */
+ *  inside spent it or held it), `blur` (the caret was in a text field, a text
+ *  area or an editor — the first press leaves it, so a stray Escape never
+ *  throws away what is being written; fields that save on blur save), or
+ *  `close`. */
 export function settingsEscapeAction(e: {
   key: string;
   defaultPrevented: boolean;
   isComposing?: boolean;
   held: boolean;
-  target: { tagName?: string; isContentEditable?: boolean } | null;
+  target: { tagName?: string; type?: string; isContentEditable?: boolean } | null;
 }): "close" | "blur" | null {
   if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.held) return null;
   const t = e.target;
   if (t && (t.tagName === "TEXTAREA" || t.isContentEditable)) return "blur";
+  if (t && t.tagName === "INPUT" && !NON_TEXT_INPUTS.has((t.type ?? "text").toLowerCase())) return "blur";
   return "close";
 }
 
@@ -209,7 +213,14 @@ export function settingsFrameKey(
 export function installSettingsFrame(teardown?: () => void): void {
   if (!IS_SETTINGS_FRAME || typeof window === "undefined") return;
   document.documentElement.classList.add("settings-modal-frame");
-  if (teardown) window._fusedSettingsFrameTeardown = teardown;
+  if (teardown) {
+    let done = false;
+    window._fusedSettingsFrameTeardown = () => {
+      if (done) return;
+      done = true;
+      teardown();
+    };
+  }
   window._fusedSettingsFrameConfirmLeave = confirmLeave;
   // THE SPINNER GOES WHEN THE PAGE HAS PAINTED, not when the frame's document
   // has loaded: the app draws only after /api/config answers.
@@ -238,22 +249,20 @@ export function installSettingsFrame(teardown?: () => void): void {
       /* window gone */
     }
   });
-  // ⌘W / ⌘K / ⌘T: the frame has the keyboard (settingsFrameKey).
+  // ⌘W / ⌘K / ⌘T: the frame has the keyboard (settingsFrameKey). In the
+  // BUBBLE phase, last: a page that takes the press itself (Preferences ›
+  // Keyboard recording a shortcut stops it in the capture phase) keeps it.
   followSearchHotkey();
-  window.addEventListener(
-    "keydown",
-    (e) => {
-      const kind = settingsFrameKey(e, searchHotkey());
-      if (!kind) return;
-      const api = apiOf(window.parent);
-      if (!api) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (kind === "close") api.close();
-      else api.forwardKey(kind, chordOf(e));
-    },
-    true,
-  );
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
+    const kind = settingsFrameKey(e, searchHotkey());
+    if (!kind) return;
+    const api = apiOf(window.parent);
+    if (!api) return;
+    e.preventDefault();
+    if (kind === "close") api.close();
+    else api.forwardKey(kind, chordOf(e));
+  });
   installNavSink((href, call) => {
     const hop = settingsFrameHop(href, call);
     if (hop === "local") return false;

@@ -1499,17 +1499,19 @@ in-app affordance to gate.
 ### 20.7 The settings modal (D1582)
 
 - **PF-10** The Settings menu's settings entries — Templates, Skills, Claude
-  Code, Integrations, Preferences — open as ONE modal over the window (plain and
-  tabs mode alike), not as a page or a tab; the menu has no Canvases entry
+  Code, Integrations, Preferences — open as ONE modal over the window, not as a
+  page or a tab; the menu has no Canvases entry
   (Canvases is its sidebar section and its route), Help › is unchanged,
   Shift+click on a row is a tab, and every other link or a typed URL is still
-  the page. The page runs in a frame at `<path>?embed=1` whose element carries
-  `data-settings-modal="1"`; its hops to another of the four pages stay in the
+  the page. The page runs in a frame at the address a tab shows (`<path>`, not
+  `?embed=1`) whose element carries `data-settings-modal="1"`; its hops to
+  another of these pages stay in the
   frame and replace, any other hop (a file, a template's "create") closes the
   modal and is made by the window. Escape closes it unless the frame spent it,
-  holds it (an open menu, list, popover or dialog) or is typing in a text area
-  (first press leaves it); ⌘W closes it too, ⌘K and ⌘T close it and then press
-  in the window; the ✕ and the scrim close it, and the focus goes back to the
+  holds it (an open menu, list, popover or dialog, a live Skills draft) or is
+  typing in a text field or area (first press leaves it); ⌘W closes it too, ⌘K
+  and ⌘T close it and then press in the window (from the frame or the modal's
+  head alike; a page recording a shortcut keeps the press); the ✕ and the scrim close it, and the focus goes back to the
   trigger. Opening another entry while one is up asks the old page's leave
   guard first. The spinner holds until the framed page has painted (a retry
   card after 15 s). Size: at most 1100 × 800 with 32px of window round it, the

@@ -22,7 +22,6 @@ import {
   settingsPathOf,
   showSettingsModal,
   subscribeSettingsModal,
-  withoutEmbed,
   type SettingsModalApi,
 } from "./settings-modal";
 
@@ -44,16 +43,10 @@ test("the settings pages are the modal's; Canvases, help and other pages are not
 });
 
 test("the frame's address is the page, chrome-free, its own query and hash kept", () => {
-  expect(settingsFrameSrc("/preferences")).toBe("/preferences?embed=1");
-  expect(settingsFrameSrc("/preferences?tab=integrations")).toBe("/preferences?tab=integrations&embed=1");
-  expect(settingsFrameSrc("/skills?embed=1")).toBe("/skills?embed=1");
-  expect(settingsFrameSrc("/preferences?s=x#y")).toBe("/preferences?s=x&embed=1#y");
-});
-
-test("withoutEmbed gives the page back as a window shows it", () => {
-  expect(withoutEmbed("/preferences?embed=1")).toBe("/preferences");
-  expect(withoutEmbed("/preferences?tab=lan&embed=1#a")).toBe("/preferences?tab=lan#a");
-  expect(withoutEmbed("/skills?skill=x")).toBe("/skills?skill=x");
+  // The address a tab shows, never `?embed=1` (IS_EMBED would change the page).
+  expect(settingsFrameSrc("/preferences")).toBe("/preferences");
+  expect(settingsFrameSrc("/preferences?tab=integrations")).toBe("/preferences?tab=integrations");
+  expect(settingsFrameSrc("/preferences?s=x#y")).toBe("/preferences?s=x#y");
 });
 
 test("the head names the page the frame is on", () => {
@@ -65,11 +58,11 @@ test("the head names the page the frame is on", () => {
 
 test("a hop inside the frame: settings pages stay in it, replacing; anything else leaves", () => {
   // Already embedded and replacing: the router's own push runs.
-  expect(settingsFrameHop("/skills?embed=1", { fn: "navigateUrl", url: "/skills?embed=1", opts: { replace: true } })).toBe("local");
+  expect(settingsFrameHop("/skills", { fn: "navigateUrl", url: "/skills", opts: { replace: true } })).toBe("local");
   // A page's plain link to another settings page (Claude Code's "Open Skills"):
   // made again, embedded and replacing, so the window's Back never steps it.
   expect(settingsFrameHop("/skills", { fn: "navigateUrl", url: "/skills" })).toBe("reissue");
-  expect(settingsFrameHop("/skills?embed=1", { fn: "navigateUrl", url: "/skills?embed=1" })).toBe("reissue");
+  expect(settingsFrameHop("/skills?skill=x", { fn: "navigateUrl", url: "/skills?skill=x" })).toBe("reissue");
   // Anywhere else closes the modal and runs in the window.
   expect(settingsFrameHop("/canvases", { fn: "navigateUrl", url: "/canvases" })).toBe("leave");
   // Templates' "Open" on a file is a file navigation: the window's.
@@ -82,8 +75,9 @@ const el = (rects: number, shut = false) => ({
   getClientRects: () => ({ length: rects }),
   closest: () => (shut ? {} : null),
 });
-const docWith = (els: ReturnType<typeof el>[]) => ({
-  querySelectorAll: () => els as unknown as NodeListOf<Element>,
+const docWith = (els: ReturnType<typeof el>[], keepOpen = false) => ({
+  querySelectorAll: (sel: string) =>
+    (sel.includes("data-settings-keep-open") ? (keepOpen ? [{}] : []) : els) as unknown as NodeListOf<Element>,
 });
 
 test("an open popup or dialog in the frame holds Escape; a hidden one does not", () => {
@@ -93,6 +87,8 @@ test("an open popup or dialog in the frame holds Escape; a hidden one does not",
   // A shut card left mounted (`inert`): the rail's bot card.
   expect(frameHoldsEscape(docWith([el(1, true)]), false)).toBe(false);
   expect(frameHoldsEscape(docWith([]), true)).toBe(true);
+  // A page holding work it must not drop (a live Skills draft) keeps Escape.
+  expect(frameHoldsEscape(docWith([], true), false)).toBe(true);
 });
 
 test("Escape closes the modal only when nothing inside spent or holds it", () => {
@@ -106,7 +102,10 @@ test("Escape closes the modal only when nothing inside spent or holds it", () =>
   // A text area or editor: the first press leaves it, the next closes.
   expect(settingsEscapeAction({ ...base, target: { tagName: "TEXTAREA" } })).toBe("blur");
   expect(settingsEscapeAction({ ...base, target: { tagName: "DIV", isContentEditable: true } })).toBe("blur");
-  expect(settingsEscapeAction({ ...base, target: { tagName: "INPUT" } })).toBe("close");
+  // A text field leaves first (a field that saves on blur saves); a checkbox closes.
+  expect(settingsEscapeAction({ ...base, target: { tagName: "INPUT" } })).toBe("blur");
+  expect(settingsEscapeAction({ ...base, target: { tagName: "INPUT", type: "number" } })).toBe("blur");
+  expect(settingsEscapeAction({ ...base, target: { tagName: "INPUT", type: "checkbox" } })).toBe("close");
 });
 
 test("the store: open, a second open is a new frame, close asks, hide ends it", () => {

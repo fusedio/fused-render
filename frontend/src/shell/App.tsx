@@ -1452,8 +1452,8 @@ export default function App({ config }: { config: Config }) {
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       )}
       {/* The Settings menu's settings pages, as a modal over the window
-          (D1582): the top shell document's, plain window or workspace host —
-          a workspace tab's frame climbs to it (platform/lib/settings-modal). */}
+          (D1582): the workspace host's — a tab's frame climbs to it
+          (platform/lib/settings-modal). */}
       {!NO_SHELL_CHROME && <SettingsModalHost />}
     </div>
   );
