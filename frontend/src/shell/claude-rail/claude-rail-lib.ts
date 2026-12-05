@@ -1073,3 +1073,23 @@ export function windowAHovers(o: {
 export function dragging(e: { buttons: number }): boolean {
   return e.buttons !== 0;
 }
+
+// A TAB A CARD'S PLACE TAG OPENED (Akshil, 2026-12-05: "click on top left
+// project folder tag shouldn't close the click/hover preview"): in a workspace
+// the tag opens (or switches to) the place's tab, and the rail follows that
+// tab — a place change, a new page path and the new tab's frame taking the
+// keyboard, each of which closes a temp card. The card the tag was pressed in
+// is held through them: for that chat only, and only briefly.
+const TAB_HOLD_MS = 1500;
+let tabHold: { key: string; until: number } | null = null;
+
+/** The place tag of chat `key`'s card is opening a tab (RailPeek). */
+export function holdThroughTab(key: string, now = Date.now()): void {
+  tabHold = { key, until: now + TAB_HOLD_MS };
+}
+
+/** Whether chat `key`'s card is held through a tab its place tag opened
+ *  (ClaudeRail's place change and frame blur, FavouritePeek's page hop). */
+export function heldThroughTab(key: string | null, now = Date.now()): boolean {
+  return !!tabHold && key !== null && tabHold.key === key && now < tabHold.until;
+}

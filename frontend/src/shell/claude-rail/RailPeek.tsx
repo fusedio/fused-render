@@ -151,7 +151,7 @@ import {
   taskChatTarget,
 } from "@shell/tasks-lib";
 import { NAV_EVENT, navigateUrl, rewriteLegacyUrl } from "@platform/lib/router";
-import { chipPlace, hasWhereTag, placeRoot, queuedEditHref, railScope, type RailHere, type RailPlace, type RailRow } from "./claude-rail-lib";
+import { chipPlace, hasWhereTag, holdThroughTab, placeRoot, queuedEditHref, railScope, type RailHere, type RailPlace, type RailRow } from "./claude-rail-lib";
 import { queueCaption } from "@platform/lib/queue";
 import { ForceStartButton } from "@shell/ForceStartButton";
 import { PlaceTags } from "./PlaceTags";
@@ -1426,6 +1426,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               },
             }
           : {})}
+        onTabDoor={() => holdThroughTab(head.t.key)}
         onNavigate={(href, o) => {
           // A door out closes the card, the Open button's way
           // (owner, 2026-11-06: "open in the fav window closes the

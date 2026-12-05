@@ -41,6 +41,8 @@ import {
   ringMarks,
   type RailPlace,
   type RingMarkInput,
+  heldThroughTab,
+  holdThroughTab,
 } from "./claude-rail-lib";
 import { favLike, isBlockedChat } from "./rail-peek-lib";
 
@@ -1132,5 +1134,16 @@ describe("dragging", () => {
     expect(dragging({ buttons: 1 })).toBe(true); // a text selection, a resize
     expect(dragging({ buttons: 2 })).toBe(true);
     expect(dragging({ buttons: 0 })).toBe(false); // a plain hover
+  });
+});
+
+// A place tag's tab door holds its card through the hop (Akshil, 2026-12-05).
+describe("holdThroughTab", () => {
+  it("holds that chat's card only, and only briefly", () => {
+    holdThroughTab("k1", 1000);
+    expect(heldThroughTab("k1", 1500)).toBe(true);
+    expect(heldThroughTab("k2", 1500)).toBe(false);
+    expect(heldThroughTab(null, 1500)).toBe(false);
+    expect(heldThroughTab("k1", 2600)).toBe(false);
   });
 });
