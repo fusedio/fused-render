@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 import zipfile
+from pathlib import PurePath
 
 from hypothesis import assume, given, strategies as st
 
@@ -10,7 +11,9 @@ from fused_render import zip_import
 
 METHODS = st.sampled_from([zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
 KINDS = st.sampled_from(["file", "dir", "link"])
-ENTRIES = st.lists(st.tuples(st.text("ab./\\", max_size=6), st.binary(max_size=24), KINDS), max_size=5)
+NAME = st.text("ab./\\", max_size=6)
+ENTRIES = st.lists(st.tuples(NAME, st.binary(max_size=24), KINDS), max_size=5) | st.lists(
+    st.tuples(NAME.map("a".__add__), st.binary(max_size=24), st.sampled_from(["file", "dir"])), max_size=5)
 
 
 def _zip(entries, method):
@@ -23,6 +26,10 @@ def _zip(entries, method):
                 info.external_attr = (stat.S_IFLNK | 0o777) << 16
             zf.writestr(info, b"" if kind == "dir" else data)
     return buf.getvalue()
+
+
+def _path(name):
+    return os.path.normpath(name.replace("\\", "/"))
 
 
 def _extract(data, max_entries=99, max_entry_bytes=10**6, max_total_bytes=10**6):
@@ -47,25 +54,27 @@ def _extract(data, max_entries=99, max_entry_bytes=10**6, max_total_bytes=10**6)
         return out, found, os.path.exists(stage)
 
 
-@given(ENTRIES, METHODS, st.integers(0, 6), st.integers(0, 24), st.integers(0, 60))
-def test_extraction_stays_in_the_stage_honours_the_caps_and_leaves_nothing_on_failure(
-    entries, method, max_entries, max_entry_bytes, max_total_bytes
-):
-    out, found, staged = _extract(_zip(entries, method), max_entries, max_entry_bytes, max_total_bytes)
-    files = [(n, d) for n, d, k in entries if k == "file" and not n.endswith("/")]
-    unsafe = [k for n, _, k in entries
-              if k == "link" or (p := (n + "/" * (k == "dir")).replace("\\", "/")).startswith("/")
-              or ".." in p.split("/")]
-    assert isinstance(out, zip_import.ZipRejected) == (len(entries) > max_entries or bool(unsafe))
+@given(ENTRIES, METHODS, st.tuples(*[st.integers(-1, 1)] * 3))
+def test_extraction_stays_in_the_stage_honours_the_caps_and_leaves_nothing_on_failure(entries, method, slack):
+    named = [(zipfile.ZipInfo(n + "/" * (k == "dir")).filename, d, k) for n, d, k in entries]
+    files = [(n, d) for n, d, k in named if k == "file" and not n.endswith("/")]
+    sizes = [len(d) for _, d in files]
+    need = (len(entries), max(sizes, default=0), sum(sizes))
+    caps = [max(0, n + s) for n, s in zip(need, slack)]
+    out, found, staged = _extract(_zip(entries, method), *caps)
+    unsafe = any(k == "link" or (p := n.replace("\\", "/")).startswith("/") or ".." in p.split("/")
+                 for n, _, k in named)
+    dirs = {".", *(str(q) for n, _, _ in named for q in PurePath(_path(n) + "/x" * n.endswith("/")).parents)}
+    fits = all(n <= c for n, c in zip(need, caps))
+    assert isinstance(out, zip_import.ZipRejected) == (len(entries) > caps[0] or unsafe)
+    assert isinstance(out, int) == (fits and not unsafe and all(_path(n) not in dirs for n, _ in files))
     assert all(k.split(os.sep)[0] != ".." for k in found)
     if isinstance(out, int):
-        assert out == sum(len(d) for _, d in files) <= max_total_bytes
-        assert all(len(d) <= max_entry_bytes for _, d in files)
-        assert found == {os.path.normpath(n.replace("\\", "/")): d for n, d in files}
+        assert out == sum(sizes) and found == {_path(n): d for n, d in files}
     else:
         assert not staged and not found
     if isinstance(out, zip_import.ZipTooLarge):
-        assert sum(len(d) for _, d in files) > max_total_bytes or any(len(d) > max_entry_bytes for _, d in files)
+        assert not fits
 
 
 @given(st.lists(st.binary(max_size=300), min_size=1, max_size=3), METHODS,

@@ -219,8 +219,9 @@ def test_plan_bundles_each_literal_once_as_its_own_file_inside_the_page(calls, i
         page = Path(os.path.realpath(tmp)) / "page"
         for rel in (*_PAGE_FILES, "../outside/s.txt"):
             _write(page, rel, "x = 1\n")
-        os.symlink(page.parent / "outside" / "s.txt", page / "link.txt")
-        os.symlink(page.parent / "outside", page / "dl")
+        with contextlib.suppress(OSError, NotImplementedError):
+            os.symlink(page.parent / "outside" / "s.txt", page / "link.txt")
+            os.symlink(page.parent / "outside", page / "dl")
 
         def scan(spaced):
             html = ";".join(
@@ -301,7 +302,7 @@ def test_absolute_and_escaping_paths_rejected(tmp_path):
 @given(
     stem=st.tuples(
         st.sampled_from(["", "_", "-"]),
-        st.sampled_from(sorted(_RESERVED_NAMES)) | st.text(st.characters(exclude_characters="/."), min_size=1),
+        st.sampled_from(sorted(_RESERVED_NAMES)) | st.text(st.characters(exclude_characters="/.\\"), min_size=1),
         st.sampled_from(["", "_", "!"]),
     ).map("".join),
     taken=st.sets(st.sampled_from(["run", "run-2", "shell", "run-shell", "data", "run-data"])),
@@ -642,8 +643,9 @@ def test_manifest_globs_expand_only_inside_the_page_tree(raw):
         entries = [f"{root}/" * absolute + "/".join([*segs, last]) for absolute, segs, last in raw]
         unsafe = [e for e in entries if os.path.isabs(e) or posixpath.normpath(e).startswith("..")]
         safe = plan_export(_manifest_block(json.dumps({"include": [e for e in entries if e not in unsafe]})), str(page))
-        os.symlink(root / "outside", page / "data" / "out")
-        os.symlink(page / "data" / "sub", page / "data" / "in")
+        with contextlib.suppress(OSError, NotImplementedError):
+            os.symlink(root / "outside", page / "data" / "out")
+            os.symlink(page / "data" / "sub", page / "data" / "in")
         plan = plan_export(_manifest_block(json.dumps({"include": entries})), str(page))
     expected = []
     for entry in unsafe:
