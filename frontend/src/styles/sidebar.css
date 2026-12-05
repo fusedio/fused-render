@@ -305,10 +305,9 @@ a.sidebar-rail-btn {
   background: var(--status-done);
 }
 
-/* THE GIT DOOR'S PUSH DOT (ClaudeRail; owner, 2026-11-24): commits a push
-   would move, in the running yellow (`--status-progress`) — was the
-   background-job blue until 2026-11-24. One dot only now (git-dock-lib
-   `gitDoorDot`): red > checking yellow > push yellow > green. */
+/* THE GIT ICON'S PUSH DOT (the task head's git menu; owner, 2026-11-24):
+   commits a push would move, in the running yellow (`--status-progress`) —
+   was the background-job blue until 2026-11-24. */
 .sidebar-rail-dot.is-push {
   background: var(--status-progress);
 }

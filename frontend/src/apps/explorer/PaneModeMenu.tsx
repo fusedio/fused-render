@@ -134,7 +134,7 @@ export default function PaneModeMenu({ path, query, onNavigate, variant = "tab" 
   }, [pos]);
 
   // Visibility/pending policy lives in lib/mode-visibility, shared with
-  // Preview, ListingPreviewPane and Open With so every surface offers the
+  // Preview and Open With so every surface offers the
   // same mode set for the same path. The default (and the trigger's
   // fallback) is `defaultMode`'s: the first UNCONDITIONAL entry (CT-12),
   // except a node file's preferred node template (PT-8), which is the default even

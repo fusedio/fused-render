@@ -226,8 +226,10 @@ function cssString(v: string): string {
 
 /** WHAT A SECTION A PIN SHOWS, as its word in the pin marks spells it
  *  (platform/lib/last-chat `aPins`): a task's card, the + New task card
- *  (a draft's ring is the same card), the Tasks / Bots / Git card, or one
- *  mode's card (`mode:<mode>`, mode-peek-store `modeKey`). */
+ *  (a draft's ring is the same card) or the Tasks card. `bots`, `git` and
+ *  `mode:<mode>` are words an older build stored for doors the rail no
+ *  longer draws: read here only so such a pin is let go (ClaudeRail
+ *  `pinDoorGone`). */
 export type APin = { kind: "task"; key: string } | { kind: "plus" | "tasks" | "bots" | "git" } | { kind: "mode"; mode: string };
 
 export function aPinWord(p: APin): string {

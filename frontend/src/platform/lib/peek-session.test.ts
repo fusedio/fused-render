@@ -20,7 +20,7 @@ describe("announcePaneSession", () => {
     expect(paneSessions()).toEqual([]);
   });
 
-  // THE NODE CHAT'S FRAME (CanvasWorkspace `preview-side-frame`) is another
+  // A CHAT IN ANOTHER FRAME (a tab's page) is another
   // document with its own module copy: its announcements reach the shell
   // through sessionStorage and the `storage` event.
   function withStorage(run: (store: Map<string, string>, area: Storage) => void, refuse = false): void {

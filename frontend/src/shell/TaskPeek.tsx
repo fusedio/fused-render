@@ -845,7 +845,7 @@ export function TaskPeek({
       seam.removeEventListener("pointerup", onUp);
       seam.removeEventListener("pointercancel", onUp);
       // Only a drag that MOVED records a width — a bare click on the seam
-      // leaves the panel exactly where it was (usePreviewPane's own rule).
+      // leaves the panel exactly where it was.
       if (settled) setPeekWidth(settled);
       applyResize();
     };

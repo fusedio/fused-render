@@ -1,6 +1,6 @@
-// The Git door's words and dots (ClaudeRail's Git door, claude-rail GitPeek),
-// pure — what the flag-off rail's Git section says in its hints, said once
-// here so the door, its card and the old section cannot drift.
+// A repository's words and dots, pure — the task head's git menu and the
+// place tags say them (shell/TaskGitMenu, claude-rail PlaceTags), said once
+// here so they cannot drift.
 import type { RailGitRepo } from "@platform/lib/api";
 
 /** THE CHECK'S DOT, always on while it has something to say (owner,
@@ -38,21 +38,6 @@ export function gitPullCount(r: RailGitRepo): number {
   return Math.max(r.upstream?.behind ?? 0, r.behind ?? 0);
 }
 
-export type GitDoorDot = "attention" | "running" | "unread" | "push";
-
-/** THE GIT DOOR'S DOT (owner, 2026-11-24): ONE dot, top-right, by priority —
- *  red (the last check failed) > yellow (checking) > yellow (something to
- *  push) > green (something to pull). Push wears the running yellow
- *  (owner's pick over the old background blue); the bottom-right second
- *  dot is gone. Null: nothing to say. */
-export function gitDoorDot(s: { checking: boolean; checked: boolean | null; repo: RailGitRepo }): GitDoorDot | null {
-  if (s.checked === false) return "attention";
-  if (s.checking) return "running";
-  if (gitPushCount(s.repo) > 0) return "push";
-  if (gitPullCount(s.repo) > 0) return "unread";
-  return null;
-}
-
 /** The push / pull counts in words, for the door's tooltip and label: what
  *  the upstream says ("2 to push", "1 to pull"), or an unpublished branch's
  *  "3 not pushed yet". The default branch's own counts are `gitCounts`'. */
@@ -65,14 +50,6 @@ export function gitSyncWords(r: RailGitRepo): string[] {
   if (pull > 0) out.push(`${pull} to pull`);
   return out;
 }
-
-/** The dots' words, for the door's `aria-label`. */
-export const GIT_DOT_WORDS: Record<GitDoorDot, string> = {
-  attention: "the last check did not reach the remote",
-  running: "checking for updates",
-  unread: "updates on the remote",
-  push: "commits to push",
-};
 
 /** "N ahead · M behind main" / "No remote" / the unknown default branch. */
 export function gitCounts(r: RailGitRepo): string {

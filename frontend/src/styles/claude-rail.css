@@ -73,9 +73,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  /* AT MOST TEN RINGS TALL (owner, 2026-11-05; ClaudeRail `--list-rows`,
-     claude-rail-lib LIST_ROWS_MAX): ten 28px seats, nine 4px gaps, the 4px
-     of wash padding — past that the list scrolls. */
+  /* AT MOST `--list-rows` RINGS TALL (ClaudeRail sets it; ten without):
+     that many 28px seats, the 4px gaps between them, the 4px of wash
+     padding — past that the list scrolls. */
   max-height: calc(var(--list-rows, 10) * 28px + (var(--list-rows, 10) - 1) * 4px + 4px);
   /* MORE ABOVE / BELOW (owner, 2026-11-05: "subtle indicators … you can
      scroll up and down"): the rings fade out at the edge there is more past

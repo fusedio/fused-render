@@ -1183,18 +1183,8 @@
     // POINTER only, and deliberately not keydown: a key reaching an embedded
     // preview means focus LEAKED into it, not that the reader aimed at it, and
     // lifting the suppression there let the page take the keyboard for good on
-    // the very keystroke the shell was about to rescue. A reader who really is
-    // driving this page with the keyboard got here by Tab, and the shell lifts
-    // the suppression for that (window.__fusedReleaseNoFocus below).
+    // that very keystroke.
     document.addEventListener("pointerdown", release, true);
-    // The same release, reachable from the EMBEDDER. Some deliberate acts are
-    // invisible in here: a reader tabbing into the pane presses Tab in the
-    // SHELL's document, so this page never sees a keydown and would bounce the
-    // focus it was just deliberately given — the two halves of the contract
-    // contradicting each other. The shell calls this the moment it recognises
-    // such an act (see usePaneFocusGuard). An app-internal global, not part of
-    // `fused`, for the same reason `__fusedFlushEdits` is.
-    window.__fusedReleaseNoFocus = release;
   }
 
   startNoFocus();

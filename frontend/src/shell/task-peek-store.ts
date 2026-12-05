@@ -1396,7 +1396,7 @@ export function syncPeekFromUrl(search: string): void {
 }
 
 /** The width a drag is producing. `persist` is false for the per-pointermove
- *  updates (usePreviewPane's own rule) — the settled width is written once. */
+ *  updates — the settled width is written once. */
 export function setPeekWidth(width: number, persist = true): void {
   const next = Math.round(width);
   // WHAT IS DRAWN AND WHAT IS REMEMBERED PART COMPANY HERE, and only here: the

@@ -408,11 +408,10 @@ export interface ClaudeChatProps {
    *  mount without the ann strip (`noAnnTools`, the node pane) the seat is
    *  drawn beside the ⋮ instead, so the camera is where it always is. */
   canvasShot?: CanvasShot;
-  /** The host's "hide this panel": the chat sits in a collapsible side pane
-   *  the host owns (the canvas page's Claude pane), and the pane's close
-   *  control rides the FIRST seat of this chat's top row — the explorer
-   *  sidebar's SideCloseButton, same glyph, same place (the header's left
-   *  end, on the seam the pane collapses toward). Absent: no button. */
+  /** The host's "hide this panel": the chat sits in a collapsible panel the
+   *  host owns (the workspace's right panel), and the panel's close control
+   *  rides the FIRST seat of this chat's top row (the header's left end, on
+   *  the seam the panel collapses toward). Absent: no button. */
   onHidePane?: () => void;
   /** BREAKOUT POSTURE: this chat is a research-only side chat that starts as a
    *  fresh session (see `ControllerDeps.breakout`). It never joins the folder

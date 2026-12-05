@@ -37,7 +37,6 @@ import {
   sectionProjects,
   railScope,
   readMark,
-  plusDoor,
   ringPress,
   ringMarks,
   type RailPlace,
@@ -999,19 +998,6 @@ describe("chipPlace / chipDoor (the where-chip's door)", () => {
   });
 });
 
-
-// ---- THE + AND A RING'S PRESS BY THE PANE (owner, 2026-11-05) --------------
-describe("plusDoor", () => {
-  it("pane open, a page with a home: the New task card all the same (owner, 2026-11-08: the + never focuses the expanded sidebar)", () => {
-    expect(plusDoor({ paneOpen: true, paneHome: true })).toBe("modal");
-  });
-  it("pane shut: the New task card, as today", () => {
-    expect(plusDoor({ paneOpen: false, paneHome: true })).toBe("modal");
-  });
-  it("no home to show: the card", () => {
-    expect(plusDoor({ paneOpen: true, paneHome: false })).toBe("modal");
-  });
-});
 
 describe("ringPress (a list ring's plain press)", () => {
   it("the card pins, pane open or shut (owner, 2026-11-08) — the pane is the Open door's alone", () => {

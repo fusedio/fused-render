@@ -17,8 +17,8 @@
 // LOADED ON FIRST USE (ShareBotHost.tsx): the composer's module and the bots
 // client stay out of the shell's first chunk.
 //
-// FED WITHOUT THE BOTS PAGE (BotPickList's rule): the store's quiet feed for
-// as long as the sheet is open.
+// FED WITHOUT THE BOTS PAGE: the store's quiet feed for as long as the sheet
+// is open.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, Folder, Loader2, XIcon } from "lucide-react";
 import { api, type Bot } from "@apps/bots/lib/api";

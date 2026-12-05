@@ -6,9 +6,9 @@
 // case below is about which rows a sweep claims, not about a rectangle on
 // screen.
 //
-// All of it is here rather than in an interaction test for the same reason
-// pane-math's is: a headless test cannot see layout, so the DOM wiring is kept
-// as thin as it can be and every DECISION it makes is one of these functions.
+// All of it is here rather than in an interaction test: a headless test cannot
+// see layout, so the DOM wiring is kept as thin as it can be and every DECISION
+// it makes is one of these functions.
 import { describe, expect, test } from "bun:test";
 import {
   MARQUEE_DRAG_SLOP,

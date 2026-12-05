@@ -1,48 +1,34 @@
-// THE RAIL (the owner's name for it, 2026-11-05): what stands at a page's
-// right edge while its Claude pane is shut (owner, 2026-10-26: "a very min
-// width column, like we have for the fused render left sidebar, just a single
-// width column with the button") — and, with favourites on, BESIDE THE OPEN
-// PANE too (below). Born on the canvas
-// page; since 2026-11-01 the app page and the explorer's file and folder
-// views draw the same rail (owner: "replicate that same behaviour in explorer
-// and app view — exact same behaviour"). WHERE it stands is a `RailPlace`
-// (claude-rail-lib): a canvas, a folder, a file — which decides whose chats
-// ride it and what the + makes a task on; everything below is the same on
-// each. The canvas-specific parts (a node narrows the rail; the foot's canvas
-// seat and the card's node chip select in the workbench) are the `canvas`
-// place's alone and are said so.
+// THE RAIL (the owner's name for it, 2026-11-05): the 48px column at the
+// window's right edge (owner, 2026-10-26: "a very min width column, like we
+// have for the fused render left sidebar, just a single width column with the
+// button"). WHERE it stands is a `RailPlace` (claude-rail-lib): a canvas, a
+// folder, a file — the active tab's page — which decides whose chats ride it
+// and what the + makes a task on; everything below is the same on each. The
+// canvas-specific parts (a node narrows the rail; the card's node chip
+// selects in the workbench) are the `canvas` place's alone and are said so.
 //
 // The same 48px column the global sidebar collapses to, in the same vocabulary
 // (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items, .sidebar-rail-scroll),
 // so the two edges of the window read as one idea. Top to bottom:
-//   - THE NAV DOORS: Bots, Tasks and the + (below), where a panel glyph
-//     once stood. On a page there is no glyph: the way back into the shut
-//     pane is the pull seam, and the + (the Show button went with the nav
-//     doors). Beside a workspace's panel (rail-panel.ts) there is no Bots or
-//     Tasks door; while that panel is CLOSED the Tasks door's seat is the
-//     panel glyph (platform/ui/PanelIcon, right half), "Show the panel" — the
-//     other half of the panel's own "Hide the panel": exactly one of the two
-//     is on screen (rail-panel `drawsShowPanel`).
+//   - THE PANEL BUTTON (platform/ui/PanelIcon, right half): "Show the panel" /
+//     "Hide the panel", the workspace's right panel's toggle (rail-panel.ts).
+//     No Tasks or Bots door stands here: those pages are icons on the LEFT
+//     rail.
 //   - NEW TASK, at the head of the list (owner, 2026-10-28: "the + icon
 //     should be at the top of the list and it should show a new task modal
 //     when we click it, instead of opening the sidebar"). It opens the Tasks
-//     page's own card (shell/NewJobModal) over the canvas, prefilled and
-//     locked on the clone —
-//     the pane stays shut, and the task lands on the rail through the pulse
-//     like any other. (Beside the OPEN pane it is the pane's new chat
-//     instead — below.)
-//   - EVERY LIVE CHAT ON THIS CANVAS, in the List view's order (owner,
+//     page's own card (shell/NewJobModal), prefilled and locked on the place,
+//     and the task lands on the rail through the pulse like any other.
+//   - EVERY LIVE CHAT OF THE PLACE, in the List view's order (owner,
 //     2026-10-27: "show all chats we have here, and when we hover we see
 //     recap, title — whatever we show in list view"; 2026-10-28: no archived
-//     rows, the List's sort — claude-rail-lib.ts). One status ring each — the
-//     Tasks page's own (`StatusIcon`: lane colour, unread fill, "!" when it is
-//     waiting on you) — and the hover is the list row's own caption: the same
-//     `data-hint-title` / `data-hint-reply` the row's title carries
-//     (platform/lib/hints), built from the same `cardTitleLine`. A press opens
-//     that chat where the Tasks page's door would (`taskHref`): the canvas
-//     chat on its session, or the node selected with its chat on its session.
-//     Scrolls on a short window (favourites on; off, it clips to the rings
-//     that fit).
+//     rows, the List's sort — claude-rail-lib.ts), then the other tabs' under
+//     a hairline, each section capped with a count item (`capSections`). One
+//     status ring each — the Tasks page's own (`StatusIcon`: lane colour,
+//     unread fill, "!" when it is waiting on you) — and the hover is the list
+//     row's own caption: the same `data-hint-title` / `data-hint-reply` the
+//     row's title carries (platform/lib/hints), built from the same
+//     `cardTitleLine`.
 //
 // THE WORKSPACE'S RAIL, AND ITS ONLY MOUNT (shell/workspace/WorkspaceHost):
 // at the window's right edge, past the host's right panel, open or shut. No
@@ -61,19 +47,17 @@
 // as favourites in all but the star — temporary favourites. The starred
 // stand newest star first.
 // The PINNED BOTS (`pinnedBots`, platform/lib/botsPulse `useBotsRows`) stand
-// under them, each a door to its page. The list stands beside the open pane
+// under them, each a door to its page. The list stands beside the open panel
 // on its HOME too (owner, 2026-11-06: the same rings whether a chat is open or
-// the pane is on Recent). While the rail stands the document carries its width
+// the panel is on Recent). While the rail stands the document carries its width
 // (`railUp`, `--claude-rail-w`) and the notification column and the shadcn
 // menus keep off it (platform/lib/rail-gutter).
 //
 // A SELECTED NODE SORTS THE RAIL (owner, 2026-11-10; it narrowed it from
 // 2026-10-29): every chat on the canvas stays, the node's first, then a
 // hairline, then the rest faded (claude-rail-lib `railRows`, `off`) — and the
-// + makes a task ON the node — the card
-// locked on the node's file, the target the node pane's own chats carry, so
-// the new task is filed under the node (`task.canvas.file`) and shows in the
-// node's Recent list once the pane opens.
+// + makes a task ON the node — the card locked on the node's file, so the new
+// task is filed under the node (`task.canvas.file`).
 //
 // AN OPEN FILE SORTS ITS FOLDER'S RAIL THE SAME WAY (owner, 2026-11-16: "let's
 // do the same with file explorer, when we open a file"): the explorer's file
@@ -81,16 +65,15 @@
 // folder page's own list — the file's chats first, the hairline, the folder's
 // and its other files' chats faded. The + still makes a task on the file.
 //
-// THE + WAITS WHERE THE PANE WAITS: the open pane has no chat to start one
-// from until the clone exists ("Loading editor…") or while the selected
-// node's file is still being written ("Saving <file>…"), so the + is held
-// for the same two waits. A task made before the node's file is on disk
-// would carry no pane record and miss the node's Recent list.
+// THE + WAITS FOR ITS PLACE (`NewTaskSeed.waiting`): until the clone exists
+// ("Loading the canvas…") or while the selected node's file is still being
+// written ("Saving <file>…") the + is held. A task made before the node's
+// file is on disk would have nothing to be filed under.
 //
 // A HOVER OPENS THE CHAT ITSELF (owner, 2026-10-30): resting on a ring — or
 // focusing it — opens
 // that chat as a live card beside the rail (RailPeek.tsx): the transcript to
-// scroll, the composer to type into, every seat the pane's chat has. The
+// scroll, the composer to type into, every seat a chat has. The
 // timings (open after 150ms, swap between rings without closing, 250ms of
 // grace to cross to the card, never close under a card that holds the
 // keyboard) are rail-peek-lib's `PeekIntent`; this file only reports the
@@ -109,8 +92,8 @@
 // press into the workbench frame, Escape, or the all-chats seat — only the
 // card's × and its Open do. (Until 2026-11-03 the hold was a second step, a
 // pin button in the card's head; the press does both now, `pin` below.) A
-// press on a ring never closes it. The ring's press no longer opens the pane;
-// the card's Open does, and a modified press still follows the link. THE PRESS LANDS IN THE
+// press on a ring never closes it. The card's Open opens the chat in the
+// panel, and a modified press still follows the link. THE PRESS LANDS IN THE
 // COMPOSER: a plain press puts the keyboard in the card's composer
 // (`focusComposerSoon`), ready to type. With no room for a card, the press
 // is the chat's door (`openChat`; the first such press included).
@@ -118,9 +101,9 @@
 // FAVOURITES (owner, 2026-11-03): the card's STAR (RailPeek) makes a chat a
 // favourite — server-side, global, so every rail lists the same ones (api
 // `setTaskFavourite`; `starred` on the pulse); the rail's normal list leaves
-// them out; the pane's Recent lists them (with their star) (owner, 2026-11-05). Which favourite's card
+// them out; the panel's Recent lists them (with their star) (owner, 2026-11-05). Which favourite's card
 // is OPEN is per window (2026-11-04, below). The consequences here:
-//   - THE RAIL'S LAST SECTION HOLDS THEM: under the Git seats, a ring for
+//   - THE RAIL'S LAST SECTION HOLDS THEM: a ring for
 //     every starred chat from ANY place (claude-rail-lib `favSeats` — not
 //     `onRail`), newest first. A starred chat on this place keeps its ring
 //     in the list above too (`onStarred`, below: a star moves nothing). The
@@ -2738,14 +2721,12 @@ export function ClaudeRail({
   const plusLabel = waiting ?? (newTask.on ? `New task on ${newTask.on}` : "New task");
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
-  // open — for +, Tasks, Bots and Search as well"): `.is-open` while the
-  // door's window stands (a hover's preview), `.is-pinned` beside it once a
-  // press holds it — the list rings' own two steps (claude-rail.css). The
-  // Bots door's window is its card (BotsPeek), as the Tasks door's. (Search
-  // moved to the left sidebar under Home — owner, 2026-11-26.)
+  // open"): `.is-open` while the door's window stands (a hover's preview),
+  // `.is-pinned` beside it once a press holds it — the list rings' own two
+  // steps (claude-rail.css).
   const doorOpen = (up: boolean, pinnedUp: boolean) => (up ? " is-open" + (pinnedUp ? " is-pinned" : "") : "");
   // …AND, BESIDE THE WORKSPACE'S PANEL, THE VIEW IT SHOWS (rail-panel.ts
-  // `doorLook`): the Tasks and mode doors (no Bots or Git door stands there).
+  // `doorLook`).
   const panelLook = (shown: boolean, up: boolean, pinnedUp: boolean) =>
     doorLook({ driven, shown, card: doorOpen(up, pinnedUp) });
   // NO TASKS DOOR STANDS ON THIS RAIL (owner, 2026-12-03: "remove the tasks
@@ -3744,9 +3725,9 @@ export function ClaudeRail({
             className="claude-rail-chats"
             role="list"
             aria-label={`Chats on ${node ? name : scope}`}
-            // AT MOST TEN RINGS TALL, then it scrolls (claude-rail-lib
-            // `LIST_ROWS_MAX`, claude-rail.css `.is-scroll`); the fades at
-            // its edges say there is more above / below (`listEdges`).
+            // CAPPED IN HEIGHT, then it scrolls (claude-rail.css `.is-scroll`);
+            // the fades at its edges say there is more above / below
+            // (`listEdges`).
             style={
               {
                 // A capped list is as tall as its two sections at their

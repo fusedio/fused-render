@@ -288,10 +288,8 @@ export function placeTags(
     // The chat's session alone on the plain doors (the node goes on the
     // node tag's own href with `focus=node`, which selects it): the page's
     // node is the workbench's selection, never a URL's (tasks-lib `taskHref`).
-    // `focus=view` on the plain doors: a tag's hop is a view move and never
-    // opens a shut pane (CanvasWorkspace `sideOpenFromUrl`; owner,
-    // 2026-11-07: "going from the file explorer to the canvas from a tag
-    // still opens the sidebar even when it was collapsed").
+    // `focus=view` on the plain doors: a tag's hop is a view move (owner,
+    // 2026-11-07).
     const file = scope.kind === "node" ? scope.file : undefined;
     const base = canvasPagePath(at.env, at.name, { sessionId, focus: "view" });
     const first: PlaceTag = {
@@ -408,7 +406,7 @@ export function nodeName(file: string): string {
  *   - on a canvas: the canvas as a whole, or one NODE. A row the server
  *     stamped names its node file; one that predates `task.canvas` is read
  *     off its target under the clone. The node's name is the file's stem, as
- *     the workbench names it (CanvasWorkspace `nodeHopFromUrl`).
+ *     the workbench names it.
  *   - in a folder: the folder as a whole, or one FILE under it (its path
  *     relative to the folder — a chat on `src/app.py` in an app says so).
  *   - on a file: always the whole — every row on a file rail is that file's.
@@ -834,11 +832,6 @@ export function favSeats(rows: readonly TaskPulseTask[], full: ReadonlyMap<strin
   return [...blocked, ...starred].map((pulse) => ({ pulse, row: full.get(pulse.key) ?? null }));
 }
 
-/** HOW MANY RINGS THE LIST SHOWS AT ONCE (owner, 2026-11-05: "max 10 tasks
- *  visible and it is scrollable"): the list's box is at most this many
- *  seats tall; past it the list scrolls (claude-rail.css `.is-scroll`). */
-export const LIST_ROWS_MAX = 10;
-
 /** THE PINNED BOTS (owner, 2026-11-05: "have the right sidebar go all the
  *  way and have bots below it — pinned bots show up there"): every pinned,
  *  un-hidden bot. In the pulse's order (the Bots page's own: pinned first)
@@ -1039,26 +1032,12 @@ export function ringMarks(o: RingMarkInput): {
   return { classes, hovers, favRing, titleOnly };
 }
 
-/** WHAT THE + DOES (ClaudeRail; owner, 2026-11-05): beside the OPEN pane,
- *  the pane's own home — its Recent chats and new-chat composer, the
- *  keyboard in it — where the page can show it (`paneHome`); else the New
- *  task card, as ever. */
-export function plusDoor(_o: { paneOpen: boolean; paneHome: boolean }): "pane" | "modal" {
-  // Owner, 2026-11-08: "any time you click the + we show the task modal only,
-  // and don't focus the expanded sidebar" — the pane-home door of 2026-11-05
-  // (beside the open pane the + opened the pane's Recent chats) is retired.
-  return "modal";
-}
-
 /** WHAT A LIST RING'S PLAIN PRESS DOES (ClaudeRail `pressRing`; owner,
  *  2026-11-08: "the behaviour of all the tasks is the same: click a task, the
  *  window opens — we remove the link between a task click and the expanded
  *  sidebar; the only link is Open"): the card pins (`"card"`) where the hover
- *  card has room — beside the OPEN pane as much as shut; the pane
- *  changes only by the card's Open door — else the chat's door (`"door"`).
- *  The pane press of 2026-11-05 (`"pane"`: the chat opening in the pane, no
- *  card) is retired. A favourite's ring is not asked: its press opens the
- *  favourite's card whatever the pane does. */
+ *  card has room, else the chat's door (`"door"`). A favourite's ring is not
+ *  asked: its press opens the favourite's card. */
 export function ringPress(o: { noRoom: boolean }): "card" | "door" {
   return o.noRoom ? "door" : "card";
 }

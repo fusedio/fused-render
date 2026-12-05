@@ -1,7 +1,7 @@
 // THE MCP COMPANION AS A DIALOG. `mcp` (the folder's MCP manifest and tools,
 // templates/mcp) was the third companion in the file preview's sidebar beside
 // Claude and Git. It left that column when the column's switcher became a tab
-// strip (SideChrome's SideTabs): two tabs read at a glance, three start to crowd
+// strip: two tabs read at a glance, three start to crowd
 // a column that is often 380px wide, and of the three MCP is the one you CONFIGURE
 // rather than work alongside — you set the manifest up, you check what it
 // publishes, you leave. That is a dialog's shape, and it is the shape App Doctor

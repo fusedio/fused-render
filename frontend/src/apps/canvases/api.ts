@@ -264,24 +264,23 @@ export function canvasNameFromPath(
  *  environment the canvas came from. */
 export const catalogPath = (env: WorkbenchEnv) => `/canvases?env=${env}`;
 
-/** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench beside
- *  the Claude chat, sync, the edit workflow), optionally on one NODE with
- *  one CHAT open: `?node=` + `node_file=` select the node (what
- *  CanvasWorkspace's `nodeFromUrl` reads; the stem is the UDF name, exactly
- *  as its `nodeHopFromUrl` derives it) and `session_id` is the conversation
- *  the right pane boots on — the node's chat when a node is named, the
- *  canvas chat otherwise (both read it off this page's URL). The Tasks
- *  page's door on a canvas task is built here (tasks-lib `taskHref`), so the
- *  page's own query grammar has one author. */
+/** The canvas EDITOR page (`/canvases/<env>/<name>`: the workbench, sync,
+ *  the edit workflow), optionally on one NODE with one CHAT named: `?node=`
+ *  + `node_file=` name the node the page stands on (what CanvasWorkspace's
+ *  `nodeFromUrl` reads; the stem is the UDF name) and `session_id` is the
+ *  conversation a task's door names — the window's right panel shows it; the
+ *  page itself draws no chat. The Tasks page's door on a canvas task is built
+ *  here (tasks-lib `taskHref`), so the page's own query grammar has one
+ *  author. */
 /** THE VIEW ASK ON THE CANVAS PAGE'S URL (`focus=`; the place tags,
  *  shell/claude-rail `placeTags`, 2026-11-06): what the page does to the
  *  workbench on arrival, once — `node` selects the URL's node (the
  *  workbench zooms to it), `canvas` deselects everything and fits the whole
- *  canvas in view, `view` nothing at all (the place's own tag: a view move
- *  that never opens a shut pane). Spent and dropped off the URL by CanvasWorkspace. Without
- *  it a URL naming a node only shows that node's CHAT in the pane: opening
- *  a task no longer selects or zooms (owner, 2026-11-06: "decouple the node
- *  selection and zoom-in from task opening"). */
+ *  canvas in view, `view` nothing at all (the place's own tag: a view
+ *  move). Spent and dropped off the URL by CanvasWorkspace. Without it a URL
+ *  naming a node leaves the workbench alone: opening a task no longer selects
+ *  or zooms (owner, 2026-11-06: "decouple the node selection and zoom-in from
+ *  task opening"). */
 export type CanvasFocus = "node" | "canvas" | "view";
 export const CANVAS_FOCUS_PARAM = "focus";
 

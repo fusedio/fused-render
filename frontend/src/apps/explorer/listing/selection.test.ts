@@ -317,7 +317,7 @@ describe("cameFromSelParam", () => {
 // The unified model, pinned at the source: neither half may be conditioned on
 // the preview pane again. A single click used to OPEN when the pane was off
 // and merely SELECT when it was on — two click models in one view, decided by
-// a layout state the user no longer even controls (listing/pane.ts). D460
+// a layout state the user did not even control. D460
 // deleted double-click entirely: a plain click both selects (on the press)
 // and opens (on the release), unconditionally, in every listing.
 describe("the listing rows wire both halves of the model", () => {

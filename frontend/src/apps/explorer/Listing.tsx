@@ -200,8 +200,7 @@ export default function Listing({
   useEffect(() => {
     if (new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
     const s = new URLSearchParams(getViewState(fsPath));
-    // No stored SORT → leave default sort + clean URL. (The stored string may
-    // still carry pane keys — those never ride the URL.)
+    // No stored SORT → leave default sort + clean URL.
     if (!s.get("sort")) return;
     const params = new URLSearchParams(location.search);
     params.set("sort", s.get("sort") || "name");
@@ -221,7 +220,6 @@ export default function Listing({
     setSortState(next);
     // Remember this folder's choice so returning to it later restores this sort.
     // Only sort/order are persisted — the in-folder search `q` stays transient.
-    // Merged into the saved string so the pane keys (resolvePane) survive.
     const saved = new URLSearchParams(getViewState(fsPath));
     saved.set("sort", next.sort);
     saved.set("order", next.order);

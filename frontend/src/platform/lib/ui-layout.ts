@@ -284,7 +284,6 @@ let flushAgain = false;
 /** Test seam: `_setUiLayoutForTest` turns the network off for good. */
 let offline = false;
 const listeners = new Set<() => void>();
-const readyWaiters: Array<() => void> = [];
 
 function applySafe(fn: Patch, d: UiLayoutDoc): UiLayoutDoc {
   try {
@@ -331,14 +330,6 @@ export function subscribeUiLayout(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** Run `fn` once the server's copy is in (now, if it already is). For work that
- *  must see the REAL document rather than the defaults — a migration over every
- *  entry (viewstate's purge) run from a module's init, before hydrate. */
-export function whenUiLayoutReady(fn: () => void): void {
-  if (uiLayoutReady) fn();
-  else readyWaiters.push(fn);
-}
-
 function adopt(server: UiLayoutDoc | null): void {
   let next = sanitizeUiLayout(server ?? { v: 1 });
   for (const fn of inflight.concat(queue)) next = applySafe(fn, next);
@@ -346,13 +337,6 @@ function adopt(server: UiLayoutDoc | null): void {
   const changed = !sameDoc(next, cache);
   cache = next;
   uiLayoutReady = true;
-  for (const fn of readyWaiters.splice(0)) {
-    try {
-      fn();
-    } catch (e) {
-      console.error("[fused] ui layout ready callback threw:", e);
-    }
-  }
   if (changed) listeners.forEach((fn) => fn());
 }
 
@@ -480,5 +464,4 @@ export function _setUiLayoutForTest(doc: UiLayoutDoc = { v: 1 }): void {
   mustCreate = false;
   cache = sanitizeUiLayout(doc);
   uiLayoutReady = true;
-  readyWaiters.splice(0).forEach((fn) => fn());
 }
