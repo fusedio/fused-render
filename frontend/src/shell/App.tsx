@@ -1263,8 +1263,8 @@ export default function App({ config }: { config: Config }) {
 
   // ONE sidebar for every route (it replaced the per-context pair: the
   // explorer's on fs routes, the shell app-switcher elsewhere). The shell no
-  // longer picks — GlobalSidebar carries nav, recents, bookmarks and the
-  // bottom Preferences menu itself.
+  // longer picks — GlobalSidebar carries nav, recents and the bottom
+  // Preferences menu itself.
   const sidebar = <GlobalSidebar config={config} />;
 
   // The setup wizard (shell/onboarding) is the whole window: no sidebar, no

@@ -95,9 +95,9 @@ export interface WorkspaceHostApi {
    *  on that address, D1585; a page another tab already shows — `win`, the
    *  frame's own window, says which tab asks — or, from the panel, a page for
    *  the left); false to let the frame push it itself (a hop on its own page:
-   *  a param, a mode, a subfolder). `hint`: what the hop's call says of its
-   *  target (`isDir`) and of itself (`replace`). */
-  takeHop?(url: string, role: WsRole, win?: Window, hint?: { isDir?: boolean; replace?: boolean; stay?: boolean }): boolean;
+   *  a param, a mode, a subfolder). `hint`: what the hop's call says of
+   *  itself (`replace`, `stay`). */
+  takeHop?(url: string, role: WsRole, win?: Window, hint?: { replace?: boolean; stay?: boolean }): boolean;
   /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
    *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
    *  absent `_mode` means there. True when another tab already shows that
@@ -123,8 +123,7 @@ export interface WorkspaceHostApi {
    *  (the host's sidebar, the other tabs' ★) re-reads them now. */
   bookmarksWritten?(from: Window): void;
   /** A tab's own armed bookmark changed (platform/lib/bookmarks, §56 WS-38;
-   *  null: it let go). The host's sidebar marks that bookmark's row while
-   *  this tab is the one on screen. */
+   *  null: it let go), while this tab is the one on screen. */
   tabArmed?(win: Window, arm: { id: string; url: string } | null): void;
   /** A staged ask ("Fix with AI", "Explain with AI"): the panel opens the
    *  Claude home of `file` and hands `prompt` to that one chat mount. */
@@ -330,15 +329,12 @@ function pathOf(url: string): string {
   return cut === -1 ? url : url.slice(0, cut);
 }
 
-/** What a hop's call says of its target and of itself, for the host's
- *  in-page rule (§56, D1585): the target is a folder (`isDir`, a listing row's
- *  or a crumb's hint), the hop replaces this page's own entry (`replace`), and
- *  the page asks to keep it in its tab (`stay`: the canvas card's open
- *  transition). */
-export function hopHintOf(call: NavCall | undefined): { isDir?: boolean; replace?: boolean; stay?: boolean } {
+/** What a hop's call says of itself, for the host's in-page rule (§56,
+ *  D1585): the hop replaces this page's own entry (`replace`), and the page
+ *  asks to keep it in its tab (`stay`: the canvas card's open transition). */
+export function hopHintOf(call: NavCall | undefined): { replace?: boolean; stay?: boolean } {
   if (!call) return {};
-  const hint: { isDir?: boolean; replace?: boolean; stay?: boolean } = {};
-  if (typeof call.opts?.isDir === "boolean") hint.isDir = call.opts.isDir;
+  const hint: { replace?: boolean; stay?: boolean } = {};
   if (call.fn === "navigateUrl" && call.opts?.replace === true) hint.replace = true;
   if (call.fn === "navigateUrl" && call.opts?.stay === true) hint.stay = true;
   return hint;

@@ -485,11 +485,9 @@ function explorerOf(path: string): string | null {
 }
 
 /** What a page's hop says about itself (router.ts `NavCall`'s opts): the
- *  target is a folder (`isDir`, the listing row's / crumb's hint; absent when
- *  the caller does not know), the hop replaces the page's own history entry
- *  (`replace`), and the page asks to keep it in its tab (`stay`). */
+ *  hop replaces the page's own history entry (`replace`), and the page asks
+ *  to keep it in its tab (`stay`). */
 export interface HopHint {
-  isDir?: boolean;
   replace?: boolean;
   stay?: boolean;
 }
@@ -502,9 +500,9 @@ export interface HopHint {
  *     Git too), a `view`, a Preferences section, a Claude Code tab, the Bots
  *     page's other bots and pages, a `/render` app's own params;
  *   - a section's own tabs: AI Models' tabs, the Community's pages;
- *   - in the explorer, a FOLDER: a subfolder, a crumb, the parent, a folder
- *     search's landing — from a folder or a file alike; also a hop whose kind
- *     the caller does not know (a path typed into the path box);
+ *   - in the explorer, a FOLDER or a FILE: a row, a subfolder, a crumb, the
+ *     parent, a search's landing, a path typed into the path box — from a
+ *     folder, a file or the explorer's home page (`/explorer`) alike;
  *   - a hop that replaces its own history entry (`replace`: a page moving
  *     itself — a deleted canvas to its catalog, a renamed one, a redirect);
  *   - any hop from the old `/new-tab` page, which IS the new tab (WS-44);
@@ -513,7 +511,7 @@ export interface HopHint {
  *     rules' one-tab-per-canvas still holds: a canvas another tab shows is
  *     that tab (the caller's `tabAlreadyOn`).
  * Everything else is CROSS-PAGE (an app, a canvas, another settings page, a
- * FILE opened from a listing, a link to another page) and opens by the open
+ * link to another page) and opens by the open
  * rules — a new tab, or the tab already on that address.
  * A PINNED tab (`pinned`; Home always) keeps only its own page (WS-7): even a
  * folder or a section's other tab is a new tab from it.
@@ -526,8 +524,11 @@ export function hopStaysInTab(from: string, to: string, hint?: HopHint, pinned =
   const b = decodePath(splitUrl(to).path);
   const section = sectionOf(a);
   if (section !== null && section === sectionOf(b)) return true;
-  const explorer = explorerOf(a);
-  return explorer !== null && explorer === explorerOf(b) && hint?.isDir !== false;
+  // In the explorer every hop stays: a folder and a FILE alike (owner,
+  // 2026-12-05: "if we open file from file explorer it should open in same
+  // tab"), from its home page (`/explorer`) too.
+  const explorer = explorerOf(b);
+  return explorer !== null && (explorer === explorerOf(a) || a.replace(/\/$/, "") === "/explorer");
 }
 
 /**
