@@ -23,8 +23,6 @@ changed in the move, and why:
   * **No raw `sql` action.** OpenIndex handed arbitrary duckdb statements to a
     trusted local page; behind an HTTP route that is an arbitrary read/write
     surface. `stats` and `lookup` remain.
-
-Specs live in `fused_render/index/specs/`.
 """
 
 from fused_render.index.config import IndexConfig, load_config, save_config

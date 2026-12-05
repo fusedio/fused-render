@@ -7,7 +7,7 @@
     "dev": "vite",
     "test": "bun test --parallel",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "build": "node scripts/check-boundaries.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/refuse-build-under-dev.mjs && node scripts/check-boundaries.mjs && tsc --noEmit && vite build",
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit"
   },

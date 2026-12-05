@@ -6,9 +6,8 @@ your filesystem and the ability to run Python on your behalf. That is the
 product, not a bug — but it means the security model differs from a typical
 web app's, and it's worth stating explicitly rather than leaving it implicit.
 
-This document describes the posture as designed. See `DECISIONS.md` (D-numbers
-referenced below) and `ARCHITECTURE.md` for the full rationale behind each
-choice.
+This document describes the posture as designed. The D-numbers below are rows
+of the retired `DECISIONS.md`: `git show dc4d7539f:DECISIONS.md`.
 
 ## Trust model
 

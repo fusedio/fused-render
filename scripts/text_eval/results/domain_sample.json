@@ -1,0 +1,802 @@
+[
+ {
+  "id": 0,
+  "path": "DECISIONS.md",
+  "claim": "| D76 | User templates + registry move under `~/.fused-render/templates/` (revises D50/D59/D73's path) | The user override channel nests one level down: `USER_TEMPLATES_DIR = home_dir()/templates` and `USER_REGISTRY = .../templates/registry.json` (server.py imports `home_dir` from `shell/storage.py` \u2014 server\u2192shell, still acyclic). The home dir is now a clean container of siblings: **`~/.fused-render/{bookmarks.json, templates/{<name>/, registry.json}}`**. Resolution rule, key grammar, precedence, per-entry validation \u2014 all unchanged (PT-6/CT-3/D73); only the two path constants + the paths quoted in docs/error strings move. **No auto-migration** \u2014 an existing user moves their own folders (owner call). | Owner call 2026-07-08. Once `bookmarks.json` (D75) landed in `~/.fused-render` and 1\u20132 more shell-state files are coming, user template folders + `registry.json` sitting loose at the home root mixed two unrelated concerns in one flat dir; a `templates/` subdir separates the template override channel from shell state so each is a clean namespace. Rejected auto-migrating on-disk template folders at startup (owner declined \u2014 moving a user's real files silently is surprising and risky, u"
+ },
+ {
+  "id": 1,
+  "path": "docs/CHROMIUM_ENGINE.md",
+  "claim": "* No login-keychain item (`--use-mock-keychain`): the profile's cookie"
+ },
+ {
+  "id": 2,
+  "path": "DECISIONS.md",
+  "claim": "| D161 | **The chat window becomes the permission prompt, via `--permission-prompt-tool` and a shipped one-tool MCP server; `--permission-mode acceptEdits` is dropped** | New `templates/claude/permission_server.py` \u2014 a stdlib-only stdio MCP server whose single `approve` tool writes each request to `perm/<id>.req.json` under the run dir and blocks until `agent.py` drops `<id>.res.json` next to it. `_start` generates the run's `mcp.json` (`command: sys.executable`, perm dir in argv, per-server `timeout` above the server's own wait) and spawns claude with `--mcp-config` + `--permission-prompt-tool mcp__fused_approvals__approve`. `poll` returns the run's whole request list (not just the unanswered ones, so a re-attaching frame rebuilds cards it never saw) and reports `phase: \"awaiting\"` while any is parked; a new `decide` action writes the verdict; `cancel` releases every parked request before killing the group. `template.html` renders each request as a card \u2014 tool name, a per-tool summary (Bash command, Edit `-`/`+`, Write content), and Allow / \"Allow all X in this reply\" / Deny \u2014 all through `textContent`. Three properties are load-bearing: the request id is **minted by us**, never t"
+ },
+ {
+  "id": 3,
+  "path": "DECISIONS.md",
+  "claim": "| D122 | **Open CORS (`Access-Control-Allow-Origin: *`) on the standalone tile daemons, gated by a per-daemon access token \u2014 distinct posture from D36's main-server guard** | The four persistent localhost tile daemons \u2014 `geotiff/tile_server.py`, `netcdf/grid_tile_server.py`, `map/vector_tile_server.py`, `zarr_aoi/tile_server.py` \u2014 each bind their own random port on `127.0.0.1` (so `runPython`'s ~700ms per-call subprocess cost doesn't cap MapLibre pan/zoom responsiveness) and answer every endpoint with `Access-Control-Allow-Origin: *`. Endpoints are read-only GETs (`/meta`, `/tile/{z}/{x}/{y}.png` or `.mvt`, `/hist`, `/value`/`/probe`, `/stats`; `map/`'s `/open` is the one POST, an async warm-up); templates run in the shell's iframe (a different port = different origin), so their `<img>`/`fetch`/MapLibre requests need the response readable cross-origin, which is why the D36 no-CORS trick can't be reused here. **Access control is a per-daemon token, not CORS.** Each daemon mints `secrets.token_urlsafe(32)` at startup, writes it into its state file (`~/.cache/fused-render-*/daemon.json`) next to the port, and returns it from `main(action=\"ensure\")` alongside the port. Every endpoint e"
+ },
+ {
+  "id": 4,
+  "path": "docs/CALL_LOG_DESIGN.md",
+  "claim": "| `POST /api/run` | `fused.runPython` | **yes, full detail** | The interesting one: params in, duration, result size, stdout, stderr, traceback. This *is* the feature. |"
+ },
+ {
+  "id": 5,
+  "path": "docs/ENGINE_HOST_DESIGN.md",
+  "claim": "child is brought up with `idle_timeout_s > 0`) retires any child whose"
+ },
+ {
+  "id": 6,
+  "path": "fused_render/index/specs/server-api.md",
+  "claim": "`disabled` differs from the other three in one way worth being explicit about: it is\nNOT permanent. The user can turn the preference back on. The client still walks rather\nthan polling, though, because there is no server signal to poll FOR \u2014 \"a preference\nchanged in another tab\" has no event, unlike a scan's own completion. Turning it back on\njust means the next uncovered answer reads `uncovered` again instead of `disabled`, and\nthe ordinary on-demand-scan path (\u00a77.2) takes over from there. Precedence: `disabled` is\nchecked after `mount`/`package` and before `ignored`, so an ignored folder is still\n`ignored` regardless of the toggle \u2014 that fact is about the scan config, not about\nwhether scanning can run at all."
+ },
+ {
+  "id": 7,
+  "path": "SPEC.md",
+  "claim": "earlier such family \u2014 `transformers_text` and its `_cuda`/`_rocm` siblings"
+ },
+ {
+  "id": 8,
+  "path": "SPEC.md",
+  "claim": "shape \u2014 only an explicit `provider` reaches them. They are also the AI gateway"
+ },
+ {
+  "id": 9,
+  "path": "docs/superpowers/specs/2026-08-20-git-template-ux-design.md",
+  "claim": "Stashes; tooltip keeps the plain-language explanation). Clicking it opens a"
+ },
+ {
+  "id": 10,
+  "path": "fused_render/index/specs/scan-incremental.md",
+  "claim": "already stops a churning directory from queueing scan after scan, independently."
+ },
+ {
+  "id": 11,
+  "path": "DECISIONS.md",
+  "claim": "| D880 | Finding H: ABANDON_S raised from 5.0s to 15.0s (index-search-wedge review) | Review finding H: 5.0s left under 2.3x headroom over `run_startup_warm`'s own measured cold-read cost (~2.2s for the first search of a fresh process against a 164k-entry home, before duckdb is even imported) \u2014 close enough that a merely slow-but-correct read against a bigger corpus than the one benchmarked, or a slower disk, could realistically trip the abandon path and hand the caller a spurious 503, not just a genuinely wedged mount. Raised to 15.0s, close to 7x headroom over the measured cold cost. Confirmed this does not slow down anyone else's recovery: the interactive lane permit and the pool-exhaustion count both release the moment `_bounded_index_read`'s `wait_for` fires (whatever the value), so raising `ABANDON_S` only changes how long the ONE caller whose own read is slow waits before its own request gets the 503 \u2014 it does not change how quickly the lane or pool clears for other, unrelated requests. Not asked to, and did not, touch the frontend: a `503 {\"error\": \"index read timed out\"}` is unchanged and however it degrades client-side today keeps doing so, just less often. | Rejected: le"
+ },
+ {
+  "id": 12,
+  "path": "SPEC.md",
+  "claim": "`loaded` is in the predicate beside `downloaded` because the two are read from"
+ },
+ {
+  "id": 13,
+  "path": "SPEC.md",
+  "claim": "Notifications, not only `error` (D662, broadening D586).** `jobs.ts` gains"
+ },
+ {
+  "id": 14,
+  "path": "fused_render/index/specs/scan-ignore.md",
+  "claim": "- `index-store.md` \u2014 how dropped directories leave the index."
+ },
+ {
+  "id": 15,
+  "path": "DECISIONS.md",
+  "claim": "| D200 | **Bare URLs are decorated where they stand \u2014 a mark that becomes an anchor \u2014 rather than rewritten into `[url](url)`** | Three choices, one gap (SPEC MD-24). **(a) Display-only, never a document rewrite.** The obvious alternative \u2014 convert a pasted or typed URL into `[url](url)` \u2014 changes what the file says in order to change how it looks, and it only ever helps URLs pasted *after* the feature ships. Decorating at render time instead leaves every note byte-identical and repairs the URLs already sitting in notes people wrote months ago. It also keeps the one rewrite this template does do (\u2318K, and paste-over-a-selection producing `[selected](url)`) as the only one, so \"does typing change my file?\" has a single answer. **(b) A mark, not a replacement widget.** Every other link surface here is a widget because it has markup to hide and a display text that differs from its source. A bare URL has neither: its display text already *is* its target, so a widget would swap those characters for an element rendering the identical characters \u2014 no visual gain, and the caret can no longer land inside the URL to edit it. `Decoration.mark` takes `tagName` and `attributes`, so the range bec"
+ },
+ {
+  "id": 16,
+  "path": "docs/CALL_LOG_DESIGN.md",
+  "claim": "- The payoff is the one thing local logging cannot give: **the same charts for"
+ },
+ {
+  "id": 17,
+  "path": "docs/COPILOT_BACKEND.md",
+  "claim": "| session/prompt reply | `{type:result, subtype:success\\|error_during_execution, is_error, result:<final text>, session_id, usage, stop_reason, num_turns}` \u2014 on EVERY stopReason incl. cancelled | `{type:system, subtype:turn_duration, durationMs}` |"
+ },
+ {
+  "id": 18,
+  "path": "SPEC.md",
+  "claim": "- **WS-56 A picture kept per page** (D1565). Tabs mode only, in the panel's"
+ },
+ {
+  "id": 19,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "| `contrib/proposals.py` | WS-B | Propose / Update / Withdraw / status refresh / A4 adoption trigger (\u00a717.5) |"
+ },
+ {
+  "id": 20,
+  "path": "SPEC.md",
+  "claim": "- **SV-4 Joined runs.** Two requests with the same key, `confirmed` and"
+ },
+ {
+  "id": 21,
+  "path": "SPEC.md",
+  "claim": "implicit \u2014 first-match-wins over registry order, filtered by availability \u2014"
+ },
+ {
+  "id": 22,
+  "path": "SPEC.md",
+  "claim": "read (D72) stops before the host, whose URL mirrors another tab."
+ },
+ {
+  "id": 23,
+  "path": "DECISIONS.md",
+  "claim": "- `minimal-install` (new job in `.github/workflows/test.yml`, after"
+ },
+ {
+  "id": 24,
+  "path": "DECISIONS.md",
+  "claim": "| D427 | **Canvases sits behind a preference now \u2014 `canvases_enabled` in `~/.fused-render/prefs.json`, default OFF, with a Canvases section on the Preferences page's Render tab as its only switch \u2014 and the flag gates the two ENTRY POINTS (the sidebar's primary row + rail icon, and the Settings menu entry), never the `/canvases` routes** | Canvases is the Workbench bridge: a Fused account, a listing of the canvases on it, and a per-canvas workspace with the live workbench embedded (D338/D339/D355). It is one of the two or three things a machine that uses it is FOR, and **nothing at all on a machine that does not** \u2014 and until now the shell had no way to say the second thing. D358's sign-in gate is a different question wearing the same shape: it answers \"is there an account behind this row\", which on a signed-in machine is always yes, so a user holding Fused credentials for some other reason got a permanent nav row and a permanent menu entry for a feature they never open. **The gates are therefore a conjunction, not a replacement, and the two entry points take different halves of it.** The primary row and the rail icon are `canvasesEnabled && canvasesLoggedIn` \u2014 both halves or neithe"
+ },
+ {
+  "id": 25,
+  "path": "SPEC.md",
+  "claim": "amendment) is opt-in and registered FOURTH rather than made a fallback"
+ },
+ {
+  "id": 26,
+  "path": "SPEC.md",
+  "claim": "is in `index/ignore.DEFAULT_IGNORE_NAMES`: `~/Fused` is indexed, an app cache"
+ },
+ {
+  "id": 27,
+  "path": "SPEC.md",
+  "claim": "offered, NW-7, it may also send SQL and tables to the local engine; that"
+ },
+ {
+  "id": 28,
+  "path": "docs/testing-trouble.md",
+  "claim": "1. The card names the failure in plain words \u2014 not an endpoint, not a CLI flag."
+ },
+ {
+  "id": 29,
+  "path": "SPEC.md",
+  "claim": "file, so the accelerator there answers nothing a reader could ask about a"
+ },
+ {
+  "id": 30,
+  "path": "docs/experts.md",
+  "claim": "- Subject, skills and (when ticked) memory together are capped at 1 MiB (`bots/package.TEXT_MAX_BYTES`):"
+ },
+ {
+  "id": 31,
+  "path": "SPEC.md",
+  "claim": "gate). Both hosts: an opening shows the last empty-query list at once (the"
+ },
+ {
+  "id": 32,
+  "path": "DECISIONS.md",
+  "claim": "The fix stays in the shared base class (`_manager.py`), not overridden per\nplatform: it scopes the sweep to entries whose name matches the manager's own\n`_DOWNLOAD_PREFIX`/`_DOWNLOAD_SUFFIX`, which is a no-op change in behavior on\nmac (the dedicated updates dir never held anything else) but is the whole fix\non Linux."
+ },
+ {
+  "id": 33,
+  "path": "docs/bots.md",
+  "claim": "- Status: `set_status(\"running\", step=n, step_cap=<bot.step_cap(meta)>)` per call; every"
+ },
+ {
+  "id": 34,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "touches a `marketplace` record, a Try copy, or an own/github record that"
+ },
+ {
+  "id": 35,
+  "path": "DECISIONS.md",
+  "claim": "`_teardown` needed zero changes for RELAUNCH, confirmed by re-reading its\nbranches: only `SERVER_DIED` (hard `job.close()`, no graceful shutdown) and\n`UPGRADE` (skips `_stop_pipe`, answers `upgrade_response` at the end) get\nspecial-cased; RELAUNCH \u2014 like the pre-existing `TRAY_EXIT` \u2014 automatically\ntakes the shared `_stop_pipe` -> `_safe_graceful_shutdown` -> `process.wait`\n-> `job.close()` path."
+ },
+ {
+  "id": 36,
+  "path": "fused_render/index/specs/server-api.md",
+  "claim": "check `runner.start` makes, before anything touches the path: the index refuses to scan"
+ },
+ {
+  "id": 37,
+  "path": "DECISIONS.md",
+  "claim": "| # | Decision | Choice | Rationale / rejected alternatives |"
+ },
+ {
+  "id": 38,
+  "path": "docs/experts.md",
+  "claim": "**Start** (`update.start`): commit a waiting hand edit (`commit_edits`) and \"Notes waiting\" over `inbox/`, make the\ntree, record `update` = `{files: the names present in the tree, lines: each listed conversation's transcript line\ncount now, dir: the tree}`, then spawn a fresh session with\n`spawn_helper(tree, PROMPT, \"auto\", model=<the expert's>, effort=<the expert's>, backend=<the expert's, settled>,\nexpert=\"<id>:update\")` on the expert's own model and effort (\u00a73 \"Which model and effort\"), and record its session\nid in `update`. A tree that could not be made or a spawn error clears\n`update`, removes the tree and is a 409 \"Learning could not start: \u2026\". The prompt's reader paragraph\n(`update.READERS`) is the agent's: Claude Code hands each transcript to a haiku subagent; Copilot and Cursor, with\nno such tool, read them themselves with the same grep commands."
+ },
+ {
+  "id": 39,
+  "path": "SPEC.md",
+  "claim": "(NW-3), and `fused-embed-pushed`, on which the page loads the saved"
+ },
+ {
+  "id": 40,
+  "path": "docs/superpowers/specs/2026-08-20-git-template-ux-design.md",
+  "claim": "not available from this view, rather than doing nothing visible."
+ },
+ {
+  "id": 41,
+  "path": "docs/experts.md",
+  "claim": "The stamp `<home>/experts_migration.json` is written even when there was nothing to move, so the delete can never\nrun later against experts in use; the moved root also carries `.state/migrated-from-specialists`, which stops a\nrun under another app home on the same workspace from deleting it. A run that raised is not stamped and is tried again on the next start."
+ },
+ {
+  "id": 42,
+  "path": "docs/LAN_SIMPLIFICATION.md",
+  "claim": "| `localNetworkDenied` | \"Fused Render needs Local Network access to reach your computer. It is turned off for this app.\" | **Open Settings** \u2192 `UIApplication.openSettingsURLString` (lands on the app's own settings page, which has the Local Network switch) |"
+ },
+ {
+  "id": 43,
+  "path": "SPEC.md",
+  "claim": "rather than by a list of known ones: an explicit value lands in the Jinja"
+ },
+ {
+  "id": 44,
+  "path": "DECISIONS.md",
+  "claim": "| D855 | Controls row owns a single `openMenu`; one shared outside-click/Escape listener replaces each menu's own (item 1) | Live measurement: clicking Publisher, then Sort, then Quant, then Fit left FOUR `.tp .dd` dropdowns open at once \u2014 each of `ControlMenu`/`SearchMenu` had its own independent `open` state and its own outside-`pointerdown`/Escape listener, so opening one never told another to close, and (unexplained by reading alone, but consistent with the symptom) neither listener was actually reaching a dismiss in the live page. Lifted `open` out of both components entirely: `SearchControls` now owns one `openMenu: MenuId | null` (`\"fit\" | \"params\" | \"quant\" | \"publisher\" | \"sort\"`), passes each menu `open`/`onOpenChange`/`rootRef` instead of managing its own state, and registers ONE document-level `mousedown` + `keydown` listener (added only while `openMenu` is non-null, removed when it closes) that closes the open menu when the event lands outside that menu's own root element (tracked via `rootRef`, keyed by the same `MenuId`) or on Escape \u2014 switched from `pointerdown` to `mousedown` per the brief's own reproduction (a dispatched `mousedown`+`click`). `SearchMenu`'s intern"
+ },
+ {
+  "id": 45,
+  "path": "DECISIONS.md",
+  "claim": "| D539 | **`gguf_sources.sources_for`'s cache entries now carry `paramsKnown` (was `params` available on the probe that produced them). A cached NEGATIVE result written WITHOUT `params` is no longer reused by a later call that DOES supply `params`; a POSITIVE result, and a negative written WITH `params`, are trusted regardless. (code review finding 6, on SPEC AI-23/D527)** | Without `params`, only the `base_model`-tag verification tier can confirm a candidate -- a genuine match the param-similarity fallback WOULD have found stays unconfirmed and the probe answers `()`. Caching that `()` under `repo_id` alone shadowed a later, better-informed call for the whole 7-day TTL: the later call supplies `params`, would find the same repo via similarity, but the cache answered from the strictly weaker prior probe instead. A positive result needs no such gate -- a confirmed `base_model` tag is real evidence regardless of whether `params` was ever supplied, and cannot be invalidated by having MORE information later. |"
+ },
+ {
+  "id": 46,
+  "path": "SPEC.md",
+  "claim": "- **WS-33 The panel's chat is open.** While it shows, its task counts as"
+ },
+ {
+  "id": 47,
+  "path": "docs/bots.md",
+  "claim": "**States** (`handoffs.py`). `received` (the row exists; the task is given or\nqueued behind the target's current turn) \u2192 `working` (the target's turn for\nthis hand-off runs) \u21c4 `blocked` (the target waits on the user at the Mac; the\nrow carries `blocked: {kind: question|approval|login, text \u2264 300}`) \u2192\n`done` | `failed` (fatal error, step cap, ended without a result, target\ndeleted, timeout) | `cancelled` (`handoff_stop`, or the user stopped the\ntarget). Terminal states are final: later events for the row are ignored.\n`Bot._handoff_finish` is the one writer of a terminal row."
+ },
+ {
+  "id": 48,
+  "path": "docs/CHROMIUM_ENGINE.md",
+  "claim": "file permissions guard the profile the way they guard the WKWebView store."
+ },
+ {
+  "id": 49,
+  "path": "DECISIONS.md",
+  "claim": "| D655 | **Search drops gitignore filtering entirely.** `fused_render/server/index_gitignore.py` and its tests are deleted; `server/walk.py`'s BFS walk no longer consults `.gitignore` at all; `routers/search.py` loses `_drop_gitignored`/`_nearest_repo`; `index/query.py` loses `_ignore_roots`/`_remember_oracle_rels`/`_recall_oracle_rels` and the `gitignore_filter`/`oracle_rels` parameters; `routers/index.py` loses every `filter_corpus` call site. `server/gitignore.py` keeps `git_bin`, `_spawn_kwargs`, `_repo_toplevel`, `_is_repo_root`, `_git_ignored` **and** `_IgnoreOracle`/`_empty_git_dir` \u2014 the oracle is NOT dead code: `appfile.py`'s `.fused` app-export feature (`_IgnoreRoots`) depends on it to exclude a folder's gitignored files (a build `dist/`, a `.venv`) from an exported bundle, entirely unrelated to search. `FsEntry.ignored` in `platform/lib/api.ts` (backing `/api/fs/list`'s dimming) is likewise untouched \u2014 it reads `_git_ignored`, not the deleted search-side filtering. | Sweeping `git check-ignore` over a live search corpus was the wrong mechanism for a background index: it added a subprocess-coordinated verdict pool (`_inflight`, `SWEEP_WAIT_MAX_S`, `VERDICT_MAX_AGE_S`, an "
+ },
+ {
+  "id": 50,
+  "path": "SPEC.md",
+  "claim": "**EVERY tag is a pill, in every state** (D475). The unavailable, unrecognised,"
+ },
+ {
+  "id": 51,
+  "path": "SPEC.md",
+  "claim": "server ALSO runs work of its own \u2014 a model download, a generation \u2014 and there"
+ },
+ {
+  "id": 52,
+  "path": "SPEC.md",
+  "claim": "noise, not \"hidden data\" (a `.py` extension search must not drown in"
+ },
+ {
+  "id": 53,
+  "path": "docs/superpowers/specs/2026-07-08-search-design.md",
+  "claim": "- Small search input atop bookmarks section in `Sidebar.tsx` (render only when bookmarks exist). Pure client over localStorage data."
+ },
+ {
+  "id": 54,
+  "path": "DECISIONS.md",
+  "claim": "in-process would leak into whatever else that worker imports next),"
+ },
+ {
+  "id": 55,
+  "path": "SPEC.md",
+  "claim": "box open or a query in it, it only puts the caret back (nothing typed is"
+ },
+ {
+  "id": 56,
+  "path": "SPEC.md",
+  "claim": "- **AI-9e** **A render shows the picture while it is being made, and it is one"
+ },
+ {
+  "id": 57,
+  "path": "SPEC.md",
+  "claim": "everything else keeps its qualifier on the long name only** (D381). A runner"
+ },
+ {
+  "id": 58,
+  "path": "docs/COPILOT_BACKEND.md",
+  "claim": "| `pending_perm {rpc_id \u2192 perm_id}` | request_permission | `.res.json` read; `session/cancel` (answer reject_once); `finally` (answer all reject_once) | Copilot blocked on RPC, card orphaned |"
+ },
+ {
+  "id": 59,
+  "path": "SPEC.md",
+  "claim": "rather than a third hand-rolled copy of `/api/ai/transcribe`'s own `path`"
+ },
+ {
+  "id": 60,
+  "path": "docs/GEMINI_BACKEND.md",
+  "claim": "Where it is HARDER: Gemini has no system-prompt flag and ACP's `session/new`\ntakes no instructions, so the prompt reaches the model as a `GEMINI.md` in an\nincluded directory (D8); its file tools read the WORKSPACE only, so a readable\ndirectory is a spawn-time `--include-directories` grant (D9, a respawn like\nCopilot's `--add-dir`); and a Google login whose token has lapsed starts the\nCLI's browser flow INSIDE `session/new` (D13)."
+ },
+ {
+  "id": 61,
+  "path": "SPEC.md",
+  "claim": "this process**: `mlx_whisper.transcribe(path)` calls openai-whisper's"
+ },
+ {
+  "id": 62,
+  "path": "SPEC.md",
+  "claim": "on every supported desktop platform, MLX on Apple Silicon and one"
+ },
+ {
+  "id": 63,
+  "path": "docs/LINUX_DESKTOP_SPEC.md",
+  "claim": "enabled (default on Ubuntu/Fedora/Debian \u2265 12, sometimes disabled by"
+ },
+ {
+  "id": 64,
+  "path": "SPEC.md",
+  "claim": "`cancel_requested`; the reporting page reads it back in the reply to the"
+ },
+ {
+  "id": 65,
+  "path": "fused_render/index/specs/index-store.md",
+  "claim": "OpenIndex had a relocatable index folder (`OpenIndex.location` + a `move_index`\naction). That is **not** ported: the home dir is already the app's one\nredirection point, and a second, index-only relocation channel would be a\nsecond answer to \"where is my data\"."
+ },
+ {
+  "id": 66,
+  "path": "docs/REMOTE_ACCESS.md",
+  "claim": "Status: draft (2026-11-24). Code: `fused_render/tunnel/` (`tailscale.py`,\n`host.py`), `fused_render/lan.py` (`_via`, `_classify`, `routes`,\n`_tailnet_probe`, `_log_refusal`), `frontend/src/shell/settings/lan.tsx`\n(`LanRemoteControl`, `TailscaleGuide`),\n`ios/FusedRender/{AppModel,Reachability,ManifestSync,RootView}.swift`.\nTests: `tests/test_lan_away.py`."
+ },
+ {
+  "id": 67,
+  "path": "SPEC.md",
+  "claim": "the install with no accelerator libraries in it \u2014 and that same pin runs on the"
+ },
+ {
+  "id": 68,
+  "path": "SPEC-connect-oauth.md",
+  "claim": "| Apple Calendar | `local-app`, Calendar.app on this Mac (macOS only) | none | native: calendars, events, search, event, create | every account Calendar.app syncs; recurring events once, as the rule |"
+ },
+ {
+  "id": 69,
+  "path": "SPEC.md",
+  "claim": "turning hyphens into spaces, which needs no table to stay current \u2014 except"
+ },
+ {
+  "id": 70,
+  "path": "SPEC.md",
+  "claim": "absent-row branch is the same two lines `fused.ai.image` has: read the"
+ },
+ {
+  "id": 71,
+  "path": "SPEC.md",
+  "claim": "- `FUSED_RENDER_SQL_MAX_RESULT_BYTES` (default 256 MiB): the server passes it"
+ },
+ {
+  "id": 72,
+  "path": "docs/CHROMIUM_ENGINE.md",
+  "claim": "Storage\") did, and its name is compile-time in Chromium. The windows only"
+ },
+ {
+  "id": 73,
+  "path": "SPEC.md",
+  "claim": "~23.6GB high-water pool during those renders \u2014 larger than torch's driver"
+ },
+ {
+  "id": 74,
+  "path": "DECISIONS.md",
+  "claim": "| D102 | Mounts \u2014 remote storage via rclone-managed mounts as local paths (`shell/mounts.py`, `/view/_mounts`) | A mount = a named remote-storage mount: an rclone remote spec (`s3remote:bucket/prefix`) + a mountpoint under `home_dir()/mounts/<name>`. Mount lifecycle goes through a detached `rclone rcd` daemon over its local HTTP API (`mount/mount`, `mount/unmount`, `mount/listmounts`), spawn-or-reuse via `home_dir()/rcd.json` \u2014 the tile-server daemon pattern. Mounts deliberately **survive server restarts** (rcd is `start_new_session`); a fresh server adopts them via listmounts, and per-mount opt-in `automount` remounts flagged ones at startup in a background thread. Unmount-while-busy (measured EBUSY when a tile daemon holds a file open) asks both daemon state files (`~/.cache/fused-render-geotiff-v2/daemon.json`, `~/.cache/fused-render-gridv2/daemon.json` \u2014 parallel implementations, both always handled) to `/quit`, retries once, then fails loudly; never force-unmounts. `/api/fs/walk` clamps to `WALK_MAX_ENTRIES_REMOTE` (2 000) under the mounts dir \u2014 every dir listed in a mount is a remote LIST call. Credentials live exclusively in rclone's config: S3-compatible remotes are created"
+ },
+ {
+  "id": 75,
+  "path": "ARCHITECTURE.md",
+  "claim": "- UI: table, row-count line (\"rows 0\u201399 of 12,345\"), Prev/Next buttons paging via `offset` param \u2192 `fused.params.set('offset', \u2026)` \u2192 onChange \u2192 refetch; the call site passes `offset`/`limit` as **numbers** (params are URL strings \u2014 `Number()` where read). Loading + error states."
+ },
+ {
+  "id": 76,
+  "path": "SPEC.md",
+  "claim": "speaks, generated state outside `.fused/` (\u00a747/D548), `pyproject.toml`/"
+ },
+ {
+  "id": 77,
+  "path": "SPEC.md",
+  "claim": "heard during one makes exactly one more; none starts before the document's"
+ },
+ {
+  "id": 78,
+  "path": "SPEC.md",
+  "claim": "saved answer). A tile run is saved like any other run, under a key that"
+ },
+ {
+  "id": 79,
+  "path": "SPEC.md",
+  "claim": "`approve: [file.py, \u2026]`, then prose for the model with one fixed"
+ },
+ {
+  "id": 80,
+  "path": "DECISIONS.md",
+  "claim": "No frontend change: grepped `frontend/src/platform/lib/fuzzy.ts` (a separate subsequence-based ranker for the live-streamed walk, unaffected) and every file in `frontend/src/apps/explorer/lib/` for `prefix`/`suffix`/`nm_exact`/`edge`/`suffix_before_prefix` \u2014 no reimplementation of the predicate/tier logic exists on the client; `home-search.ts` only mirrors the whitespace/glob grammar, confirmed by grep, not touched."
+ },
+ {
+  "id": 81,
+  "path": "DECISIONS.md",
+  "claim": "| D316 | **PARTIALLY SUPERSEDES D313's drop rule: gated repos come back into the Hub search results, carrying their gate (`gated`: \"auto\" \\| \"manual\" \\| null); private repos stay out. The rule is \"an engine here can run it\", not \"nothing further is asked of the user\"** | D313 dropped `gated` and `private` together, on one sentence \u2014 \"every card here works\" \u2014 and that sentence conflated two unlike things. A PRIVATE repo is unreachable: there is no step an ordinary account can take, no licence to accept, no queue to join, and it is visible at all only because this machine happens to hold a token that can see it. A GATED repo is a repo you get by **signing in and clicking accept**, which is a step the reader can take today; several of the most-searched-for models on the Hub sit behind exactly that, so the drop made a search that claims to cover the Hub quietly answer \"no such model\" for Llama. The owner's ruling is the line: gated is fine as long as the only thing between the user and the download is logging in. **The gate travels rather than the row being filtered on it**, which is what makes this different from restoring the pill D313 deleted. That pill named the problem and left a "
+ },
+ {
+  "id": 82,
+  "path": "docs/experts.md",
+  "claim": "settles, polling the listing every 15 s for at most 3 h, and tells the expert: once per distinct stall (a"
+ },
+ {
+  "id": 83,
+  "path": "DECISIONS.md",
+  "claim": "UpdateManager)`. The module-level singleton (`mac._manager`,"
+ },
+ {
+  "id": 84,
+  "path": "frontend/src/apps/claude/README.md",
+  "claim": "- `ChatPlaceholder.tsx` \u2014 the skeleton every chat wait shows (`ChatFramePlaceholder`; styles in `styles/chat-frame.css`)."
+ },
+ {
+  "id": 85,
+  "path": "docs/superpowers/specs/2026-08-14-schedule-calendar-cron-design.md",
+  "claim": "(marked missed, schedule rolls forward). No catch-up replay for recurring jobs."
+ },
+ {
+  "id": 86,
+  "path": "SPEC.md",
+  "claim": "- **MV-2** **A tokenizer section on the same page \u2014 how it splits text.** A"
+ },
+ {
+  "id": 87,
+  "path": "SPEC.md",
+  "claim": "repo folder (a name check plus one `isdir`), a folder carrying a decisive"
+ },
+ {
+  "id": 88,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "| `contrib/contributors.py` | WS-B | contributor list from local history (\u00a710) |"
+ },
+ {
+  "id": 89,
+  "path": "docs/CALL_LOG_DESIGN.md",
+  "claim": "subcommand printing the same rollup the template shows. This is the surface"
+ },
+ {
+  "id": 90,
+  "path": "SPEC.md",
+  "claim": "- **FP-11 Idle stop is unchanged.** Presence already counts events sockets"
+ },
+ {
+  "id": 91,
+  "path": "SPEC.md",
+  "claim": "`_resolve_model_id` reads the ONE recipe whose file `worker_base._cached_file`"
+ },
+ {
+  "id": 92,
+  "path": "SPEC.md",
+  "claim": "`catalog.default_for()` and `catalog.for_capability()` still answer over the"
+ },
+ {
+  "id": 93,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "project on GitHub, so it can't have a repository of its own.\" Identity from"
+ },
+ {
+  "id": 94,
+  "path": "docs/superpowers/specs/2026-08-20-git-template-ux-design.md",
+  "claim": "commit also wears a `previewing` pill, and a banner renders above the Commits"
+ },
+ {
+  "id": 95,
+  "path": "docs/LINUX_DESKTOP_SPEC.md",
+  "claim": "manylinux wheels (duckdb, pyarrow\u2026) have their own floors, as do the wheels a"
+ },
+ {
+  "id": 96,
+  "path": "DECISIONS.md",
+  "claim": "| D8 | Param\u2194URL sync | URL wins on load; first param write on a pristine history entry pushes one entry (flagged `fusedParamEntry` on `history.state`), every later write replaces \u2014 Back restores the as-loaded params, churn costs at most one entry per visit. **AMENDED BY D268:** \"first write\" means the first write attributable to a USER GESTURE; a write made before this document has seen any interaction (a page seeding a computed default at load) replaces instead and leaves the entry pristine, so the push is still there for the user's first real change. **EXTENDED BY D271:** a caller may ask for that same replace path explicitly (`set(k, v, {history: \"replace\"})`), because the gate is read when the write LANDS and a boot path continuing behind an `await` is already post-gesture | Was \"`replaceState` always, no entries\". First-change-push chosen over settle-debounce (timers/heuristics) and per-param opt-in (config burden). Flag on `history.state` travels with the entry, so after Back to the pristine entry the next *user-caused* write correctly pushes again. Read the last clause with D268: unqualified, it says a re-seed after Back re-pushes \u2014 which is exactly the trap D268 closes |"
+ },
+ {
+  "id": 97,
+  "path": "DECISIONS.md",
+  "claim": "| D358 | **Workbench canvases is PRIMARY NAV once this machine is signed in to Fused \u2014 a row under Tasks (and a rail icon under it collapsed) \u2014 while the settings menu keeps its entry, now spelled \"Workbench canvases\" in both places; the signed-in fact is a shared store the page publishes into, never a one-shot probe** | The sub-app was reachable only through the Settings popover, two clicks behind a trigger whose other entries are Templates/Mounts/Preferences \u2014 i.e. filed as machine setup, which is what it IS while you are signed out (the row would lead to a sign-in wall) and exactly what it is NOT once there is an account behind it: a canvas is then one of the two or three places this machine is FOR, alongside Home and Tasks. So the gate is `logged_in` ALONE, not `cli_found`: a missing CLI is a state the page itself explains, and hiding the concept for it would repeat the mistake the menu entry's own \"ungated like Tasks\" note already rejected. **The menu entry stays even while the row shows** \u2014 the menu is where someone looks for a destination by name, and dropping it would mean the renamed item the rename was asked for is missing in exactly the signed-in case people test \u2014 so th"
+ },
+ {
+  "id": 98,
+  "path": "DECISIONS.md",
+  "claim": "**`frontend/src/platform/ui/ErrorBanner.tsx`**: gained an optional\n`onExplain?: () => void` prop. The component itself still knows nothing\nabout what its `children` describe (it never has \u2014 a bare `{children}`\nwrapper), so the validation-vs-system distinction is entirely a CALL-SITE\ndecision: pass `onExplain` for a system/runtime error, never for a plain\ninput-validation message. When passed, renders a small `Button`\n(`variant=\"ghost\"`, `size=\"xs\"`, a `Sparkles` icon, \"Explain with AI\" label)\nbelow the existing children, inside the same bordered card \u2014 the exact\n`<div className=\"flex gap-2 pt-2\">` action-row shape `Preview.tsx`'s own\nsnapshot-error banner already uses for its Retry/Back-to-Live buttons, so\nthis isn't a new layout idiom."
+ },
+ {
+  "id": 99,
+  "path": "SPEC.md",
+  "claim": "refused with a 400 rather than searched for and returned empty \u2014 an empty"
+ },
+ {
+  "id": 100,
+  "path": "SPEC.md",
+  "claim": "on to write a transcript nobody was told about, still holding `GENERATE_LOCK`"
+ },
+ {
+  "id": 101,
+  "path": "docs/LOCAL_MODEL_GATEWAY.md",
+  "claim": "| `POST /v1/messages` | Anthropic messages shape, same semantics (phase 2; the router reserves the path and answers 501 until then) |"
+ },
+ {
+  "id": 102,
+  "path": "SPEC.md",
+  "claim": "Goal: an app folder's `.py` files are the app's capability; the page is one UI\nover them. A bot (OpenBot's `py` action, a Claude-harness bot, any local\nscript) can run one **without rendering the page**, with the page's own\nsemantics, so a bot that builds an app can also drive it at the lowest level\nthe app has. What a bot knows about those files is what the app's author\nwrote down in the app's `SKILL.md`, never something parsed out of the code.\nDesign pages: https://claude.ai/artifact/YaEJWf5qDuj3jUN4gAr6XJ (runner),\nhttps://claude.ai/artifact/PDhNwAeVBVfuAvNyrxicMz (SKILL.md discovery)."
+ },
+ {
+  "id": 103,
+  "path": "SPEC.md",
+  "claim": "by \"this disk has the model\" \u2014 the two stopped being one question at AI-7f: a"
+ },
+ {
+  "id": 104,
+  "path": "SPEC.md",
+  "claim": "start at all on macOS 14. **The app's own `MACOSX_DEPLOYMENT_TARGET` was"
+ },
+ {
+  "id": 105,
+  "path": "SPEC.md",
+  "claim": "maintainer's `whl/cpu` wheel links `libggml-metal.dylib`, so it reports device"
+ },
+ {
+  "id": 106,
+  "path": "SPEC.md",
+  "claim": "the features, Chromium does not) and a same-origin open that is no page"
+ },
+ {
+  "id": 107,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "**Switching (D13).** `market.py`:\n```python\ndef switch_to_link(root) -> dict     # marketplace \u2192 github: kind, marker, pushurl guard kept; mirror \u2192 origin/<b> (ff or non-ff); then one ff when clean & not ahead; Activity kind \"switch\" \"Following <who> directly now. You'll get every change, unreviewed.\"\ndef switch_to_reviewed(root, row) -> dict   # github \u2192 marketplace: refused with \"Propose or discard your changes first.\" when ahead > 0 or dirty; mirror \u2192 approved; HEAD \u2260 approved \u2192 reset --hard approved (no pin since \u00a716.16); Activity \"Switched to reviewed releases.\"\n```\nSwitching back is the opposite switch (Undo of a `switch` line \u2014 via\n`engine.restore` / `market.undo_switch` \u2014 was removed 2026-10-29, \u00a716.16).\nBoth are buttons on the Source panel too\n(`switch-link` on marketplace copies, `switch-reviewed` on github copies\nwhose repo has a row; both `confirm`). The prompts: `appfile_git.probe`\ngains state `switch-link` (a GitHub link opened for a repo whose copy is a\nmarketplace copy) with the sentence \"Follow <who> directly? You'll get every\nchange, unreviewed.\"; `marketplace.start_install` on a slug whose repo has a\n`github` copy returns `{\"status\": \"confirm\", \"switch\": \"reviewe"
+ },
+ {
+  "id": 108,
+  "path": "SPEC.md",
+  "claim": "Opening a node file of a cloned canvas (`~/Fused/canvas/<env>/user/<canvas>/udf_1.py`)\nopens **that node**, as the file's default view, with the file's code one mode\nswitch away. It is UDF development without the canvas on screen."
+ },
+ {
+  "id": 109,
+  "path": "SPEC.md",
+  "claim": "a network failure is `engine_error`, and a handler that throws still"
+ },
+ {
+  "id": 110,
+  "path": "DECISIONS.md",
+  "claim": "set once at class-body time \u2014 a plain assignment would freeze whatever"
+ },
+ {
+  "id": 111,
+  "path": "SPEC.md",
+  "claim": "Both the header entry points also carry a small status dot, coloured by the"
+ },
+ {
+  "id": 112,
+  "path": "SPEC.md",
+  "claim": "capability matches, and every entry carries `source` (`\"curated\"`/`\"cached\"`),"
+ },
+ {
+  "id": 113,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "a failed review stays on rung 2. The listing it embeds refreshes itself"
+ },
+ {
+  "id": 114,
+  "path": "SPEC.md",
+  "claim": "while that page is on screen, and it is lettered when the message goes,"
+ },
+ {
+  "id": 115,
+  "path": "SPEC.md",
+  "claim": "place it existed was the shared `JobRow` `RepoUpdatesDock.tsx` reuses from"
+ },
+ {
+  "id": 116,
+  "path": "ARCHITECTURE.md",
+  "claim": "**Directory views (SPEC PT-13/D65, revised D81):** every directory resolves through the registry like a file \u2014 the universal `/` key gives a plain folder `[\"_listing\"]` and `.zarr/` gives `[\"zarr\", \"_listing\"]`. The built-in listing is the `_listing` sentinel mode, so it rides the ordinary switcher and `_mode` selection: a plain folder shows the listing (single mode, no switcher); a `.zarr` store shows the zarr map with `_listing` a click away (`_mode=_listing`), `TemplatePreview` rendering `<Listing>` in the body for that mode. The old one-way `?listing=1` \"Browse contents\" button is **removed** (D81) \u2014 the switcher's `_listing` icon replaces it. Because embed hides the whole `.preview-header` (and switcher), a `.preview-browse-chip` corner button remains in embed only (`.preview-body` is `position: relative`), toggling the `_listing` mode (writing/deleting `_mode`) so an embedded directory can still reach its members. Annotate is not offered for `_listing` (no iframe)."
+ },
+ {
+  "id": 117,
+  "path": "DECISIONS.md",
+  "claim": "| D285 | **The whole-pane screenshot comes back as a BUTTON that captures on CLICK and attaches a visible chip \u2014 the same `<pane-shot>` wire block D208 defined, written by a control that answers every objection that deleted D208's toggle** | Both composers get `#viewshot`/`#hviewshot`, a camera pill beside the model/effort/approvals selects. A click runs `shotCapturePane` \u2014 `shotPane`'s bitmap encoded whole at `SHOT_VIEW_EDGE` 1600 / `SHOT_VIEW_BYTES` 900 KB (explicitly NOT `SHOT_MAX_EDGE`), uploaded as `<stamp>-view.<ext>` into the crops' own shots directory, so the same `Read(//<shots>/**)` pre-approval and the same pruning cover it \u2014 and the result lands in one module-level `paneShot` = `{view, viewNote, thumb}`, drawn by `renderAnn` as a chip in BOTH `.annchips` rows: the annotation chip's pill, with the thumbnail where the note's words would be and the same \u2715. `sendMessage` takes it into a local and clears it before anything is awaited, passes `{view, viewNote}` (never `thumb`, a blob URL) as `composeOutgoing`'s fourth argument, and shows it as the first row of the receipt; a send that never launches hands the picture BACK to the composer rather than revoking it. Bounded by th"
+ },
+ {
+  "id": 118,
+  "path": "SPEC.md",
+  "claim": "declining leaves the key off, so `segment.words || []` is the whole contract"
+ },
+ {
+  "id": 119,
+  "path": "DECISIONS.md",
+  "claim": "| D739 | **`_run_fsevents`'s \"keep every cached dir the journal didn't touch\" tail loop (scan.py, the credit for Window 2 of the same report \u2014 `files + reused` sitting near zero through an entire incremental walk and then leaping to ~total the instant this loop finishes) now beat-emits mid-loop instead of only once after it returns.** Reuses the exact gate already sitting a few lines above it in the same function (`now - last_beat >= 0.5`, same `last_beat` variable) rather than a second cadence \u2014 but the `time.time()` call itself sits behind a cheap `beat_i & 0xFFF == 0` integer check first (an int increment plus a bitwise-and per iteration, nothing else \u2014 no syscall, no allocation), so a loop over hundreds of thousands of cached dirs pays for `time.time()` roughly once every 4096 iterations rather than once per iteration, and a loop that finishes inside one beat interval (the common small-incremental-run case) still emits nothing beyond the pre-existing single post-loop emit. Per-iteration cost delta: one `int` add and one `&` comparison; everything else (the `time.time()` call, the subtraction, the `_emit`) is amortized behind that gate and unchanged in the common case. Driven wi"
+ },
+ {
+  "id": 120,
+  "path": "fused_render/index/specs/platform.md",
+  "claim": "- **Network filesystems** \u2014 directory-mtime reuse assumes a parent's mtime changes when"
+ },
+ {
+  "id": 121,
+  "path": "SPEC.md",
+  "claim": "closed on disconnect). Without `stream=1` the original single-JSON shape"
+ },
+ {
+  "id": 122,
+  "path": "docs/bots.md",
+  "claim": "`<bots_root>/.unmigrated/<id>/` (recorded; the stamp proceeds)."
+ },
+ {
+  "id": 123,
+  "path": "DECISIONS.md",
+  "claim": "botocore}` \u2014 every one a `[bundled]`-only distribution today (re-checked"
+ },
+ {
+  "id": 124,
+  "path": "docs/bots.md",
+  "claim": "| `question` | `blocked`, kind `login` when it is `channels.login_text`'s card (\"browser window\"), else `question` |"
+ },
+ {
+  "id": 125,
+  "path": "docs/LINUX_DESKTOP_SPEC.md",
+  "claim": "- Sub-frame vs main-frame cannot be told apart on WebKit2 4.1 navigation"
+ },
+ {
+  "id": 126,
+  "path": "SPEC.md",
+  "claim": "- **WS-45 Shift on the canvas doors.** In a host, Shift+click (or"
+ },
+ {
+  "id": 127,
+  "path": "SPEC-connect-oauth.md",
+  "claim": "`security`, the way `bots/browser.py` keeps the profile key. Linux and"
+ },
+ {
+  "id": 128,
+  "path": "SPEC.md",
+  "claim": "uncurated one. The capability inference is `ai_models`' own \u2014 the very reading the"
+ },
+ {
+  "id": 129,
+  "path": "docs/LAN_SIMPLIFICATION.md",
+  "claim": "The phone's probe is the ground truth for \"can the phone reach the\ncomputer\", but several causes live on the computer and the computer can\ndetect them without any phone involved. `lan.status()` grows a\n`warnings: [{code, message}]` list that `/api/prefs` carries and Preferences\nrenders under the switch, one banner per entry. Each check is a few lines in\n`lan.py` (or a small `lan_doctor.py`), run when sharing is switched on and\non every prefs read (cached for a few seconds)."
+ },
+ {
+  "id": 130,
+  "path": "DECISIONS.md",
+  "claim": "| D231 | **Without `uv`, a folder that declares dependencies gets a clear refusal \u2014 no `python -m venv` + pip fallback** | D230 makes `uv sync` the builder, and the builder it replaced (`ensure_requirements_venv`) degraded to `<python> -m venv` + pip when uv was absent. That fallback is deliberately NOT restored. It cannot honour a `uv.lock` \u2014 pip has no notion of one \u2014 so on exactly the machines with the least tooling it would resolve its own versions and produce a DIFFERENT environment than the one the user committed, silently, while PY-16 promises the opposite. It would also be a second builder to keep correct: its own marker discipline, its own sidecar digest, its own answer to the half-built-directory case, all exercised by nobody in CI and by almost nobody in the field. A wrong environment that looks right is worse than an error that names its own fix. **Scope of the loss is small and stated in the error:** every script whose folder has no `pyproject.toml` still runs on the app's own interpreter with the whole `[bundled]` stack (PY-17), which is most of them; only folders that declare their own dependencies are affected. All three packaged builds ship uv (`build_dmg.sh`, `bui"
+ },
+ {
+  "id": 131,
+  "path": "SPEC.md",
+  "claim": "(\"too many SQL engines\"), while a scope that already has an engine always"
+ },
+ {
+  "id": 132,
+  "path": "SPEC.md",
+  "claim": "floor, the panel closes and the stored width returns to the floor \u2014 only"
+ },
+ {
+  "id": 133,
+  "path": "docs/CURSOR_BACKEND.md",
+  "claim": "`session/request_permission` (D5) \u2014 so a mode switch is live and never"
+ },
+ {
+  "id": 134,
+  "path": "DECISIONS.md",
+  "claim": "`_updates_dir()` with a Linux-appropriate path rather than inheriting the"
+ },
+ {
+  "id": 135,
+  "path": "SPEC.md",
+  "claim": "- `ltx-video` runs `DistilledPipeline(low_memory=True)`, which FREES the"
+ },
+ {
+  "id": 136,
+  "path": "DECISIONS.md",
+  "claim": "| D469 | **`FINISHED_TTL_S`'s retention clock starts at first READ (`Job.first_read_at`, set by `list_jobs`), not at completion \u2014 a terminal row unread by anyone is bounded instead by a new `FINISHED_UNREAD_DROP_S` (10 min) backstop, and `error` stays exempt from both exactly as before.** | D462's 30s\u21923s cut opened a hole: a job that starts AND finishes entirely server-side (a scheduled run, or a Python reporter POSTing straight to `/api/jobs` with no `fused.trackJob()` handle) runs no JS, so it never calls `pingJobs()` \u2014 the one thing that nudges the shell's poll out of `POLL_IDLE_MS` (5s). A flat clock from `finished_at` could then expire the row entirely between two idle polls, so anything under roughly `POLL_IDLE_MS` of work could be born and swept with NOBODY ever having seen it \u2014 exactly the guarantee BG-6's \"noticed by someone who was not watching the corner\" sentence exists to give, and exactly what the 30s\u21923s cut had quietly dropped. Gating the clock on `list_jobs` (the same call the dock's poll and `fused.watchJob` both make) instead of on completion guarantees every reader who DOES look gets a full `FINISHED_TTL_S` from the moment they could first have seen the row. **Th"
+ },
+ {
+  "id": 137,
+  "path": "SPEC.md",
+  "claim": "strip says \"Cached\" (Fused answered from its cache) and the seconds, or"
+ },
+ {
+  "id": 138,
+  "path": "SPEC.md",
+  "claim": "an embed spelling) keeps the host on `/home` and is named `!<encoded>`."
+ },
+ {
+  "id": 139,
+  "path": "SPEC.md",
+  "claim": "it is waiting. One row per RENDER (`sys:ai-image:<uid>`), never per model \u2014 a"
+ },
+ {
+  "id": 140,
+  "path": "DECISIONS.md",
+  "claim": "| D283 | **The small-container step comes BACK \u2014 the companion column takes 50 % at 1000 px and under, 30 % above \u2014 because D282 deleted it on an argument that was arithmetically wrong. One step, not the ladder: the tiers and the 700 px gate stay deleted** | The owner, on a small browser window: the 30 % companion is too narrow there. **D282's stated reason for removing the step was that the 280 px column floor \"already says so\" \u2014 and it does not: 280 of 720 is 39 %, not 50 %.** A floor stops a column being unreadable; it does not give a cramped layout the half it needs. So `companionFrac(containerW)` replaces the bare constant, both surfaces call it (the file sidebar and the listing's pane \u2014 one function, so they cannot drift, which is the half of D282 that was right), and the threshold is **1000 px**: it shipped for one commit at 720 \u2014 `SMALL_W`'s old value, chosen because `preview.css` calls that width narrow \u2014 and the owner then asked for 50 % at \"a viewport a bit bigger than the current one\", their window being on the 30 % side of 720. 1000 is the old `PANE_MID_W`, the deleted ladder's FIRST boundary, so it is a number this codebase already reasoned about rather than a third i"
+ },
+ {
+  "id": 141,
+  "path": "SPEC.md",
+  "claim": "where the engine is ACTUALLY missing. `ActivityDock.tsx`'s terminal-job"
+ },
+ {
+  "id": 142,
+  "path": "SPEC.md",
+  "claim": "a throttled tab's `Date.now()` disagrees enough to show a job finishing in the"
+ },
+ {
+  "id": 143,
+  "path": "fused_render/index/specs/query.md",
+  "claim": "1. **No trimming**, otherwise. Leading/trailing whitespace next to an actual"
+ },
+ {
+  "id": 144,
+  "path": "DECISIONS.md",
+  "claim": "| # | Decision | Choice | Rationale / rejected alternatives |"
+ },
+ {
+  "id": 145,
+  "path": "docs/bots.md",
+  "claim": "- Approval: `_risk(name, args, obs)` decides; a `forever_rule` the bot already"
+ },
+ {
+  "id": 146,
+  "path": "docs/experts.md",
+  "claim": "going), `ended` (a follow-up on a turn that settled), `unavailable` (the session could not start; the sentence"
+ },
+ {
+  "id": 147,
+  "path": "docs/REMOTE_ACCESS.md",
+  "claim": "with no exception domain able to cover a relay of unknown name. It is in"
+ },
+ {
+  "id": 148,
+  "path": "SPEC.md",
+  "claim": "\u2190 Chats \u2014 asks first (WS-16's leave guard): \"This chat has unsent notes\""
+ },
+ {
+  "id": 149,
+  "path": "SPEC.md",
+  "claim": "branch has existed to prevent since D319. `runners/vad.py` also stays at the"
+ },
+ {
+  "id": 150,
+  "path": "docs/LAN_SIMPLIFICATION.md",
+  "claim": "| App grid (`/api/lan/apps`, `/a/<slug>`, `lan.html`) | `lan.py`, `frontend/src/lan/App.tsx` | ~500 | Yes |"
+ },
+ {
+  "id": 151,
+  "path": "fused_render/index/specs/scan-incremental.md",
+  "claim": "**State** lives in `fsevents.json` under the index dir, keyed by root:\n`{event_id, uuid, devs, updated}`. The event id is captured **before** scanning, so\nevents that land mid-scan are replayed \u2014 harmlessly re-checked \u2014 next time rather than\nmissed."
+ },
+ {
+  "id": 152,
+  "path": "docs/CALL_LOG_DESIGN.md",
+  "claim": "| Fast, warm, first-party readers | `INPROCESS_HELPERS` (`executor.py:66`, D72) \u2014 trusted first-party readers run in the server process instead of paying ~700 ms subprocess spawn per call. |"
+ },
+ {
+  "id": 153,
+  "path": "DECISIONS.md",
+  "claim": "| # | Decision | Choice | Rationale / rejected alternatives |"
+ },
+ {
+  "id": 154,
+  "path": "SPEC.md",
+  "claim": "to the server (debounced whole-document PUT for the layout; immediate POSTs"
+ },
+ {
+  "id": 155,
+  "path": "CHAT_REDESIGN_SPEC.md",
+  "claim": "- Error handling: delegate an `error` listener in capture phase on the `MarkdownView` container. On error, replace the img with the lucide `Globe` svg span and add the host to a module-level `Set`. Links to hosts in the Set render the Globe directly. No inline `onerror` attributes."
+ },
+ {
+  "id": 156,
+  "path": "SPEC.md",
+  "claim": "seconds-of-audio progress are identical**, because `fused.ai.transcribe` is"
+ },
+ {
+  "id": 157,
+  "path": "docs/CONTRIB_LOOP.md",
+  "claim": "comes from `gh.repo(full).private` (the existing `gh api repos/<full>` helper,"
+ },
+ {
+  "id": 158,
+  "path": "SPEC.md",
+  "claim": "- **SR-2a** `WALK_IGNORE_DIRS` (`node_modules`, `__pycache__`, `venv`,"
+ },
+ {
+  "id": 159,
+  "path": "docs/experts.md",
+  "claim": "(`{expert_id, public_sha, exported_at}`). The probe's `expert` block is `{state, existing: {id, name, face},"
+ }
+]

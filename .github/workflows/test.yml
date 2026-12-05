@@ -196,6 +196,17 @@ jobs:
       - name: Install fused-render (dev extra)
         run: pip install -e ".[dev]"
 
+      - name: Each changed test file passes on its own
+        if: github.event_name == 'pull_request' && matrix.python-version == '3.12'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          export TMPDIR="$RUNNER_TEMP/claude-tmp"
+          mkdir -p "$TMPDIR"
+          git diff -z --name-only --diff-filter=AM "$BASE" HEAD -- 'tests/test_*.py' |
+            xargs -0 -r -P "$(nproc)" -n 1 python -m pytest -n 0 -q -p no:cacheprovider
+
       # `-q`, not `-v`: `-v` prints one line per test, and there are >11,000 of
       # them, so it buried this job's actual output ~5:1 and pushed the log past
       # what the Actions UI will render in one piece. It bought nothing that is

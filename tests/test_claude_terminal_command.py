@@ -32,6 +32,7 @@ def agent(tmp_path, monkeypatch):
     runs = tmp_path / "runs"
     runs.mkdir()
     monkeypatch.setattr(mod, "RUNS", str(runs))
+    monkeypatch.setattr(mod, "_which", lambda name: "/usr/bin/" + name)
     return mod
 
 
@@ -80,6 +81,4 @@ def test_the_resume_flag_still_rides_along(agent, target, monkeypatch):
     command = agent._terminal_command(target, "sess-A")["command"]
     assert "--resume sess-A" in command
     assert "--plugin-dir /p" in command
-    assert "PATH=/bin/fused-bin:$PATH" in command
-    # Order: cd, then the env prefix, then the binary.
-    assert command.index("PATH=") < command.index("claude")
+    assert command.split(" && ", 1)[1].startswith("PATH=/bin/fused-bin:$PATH ")

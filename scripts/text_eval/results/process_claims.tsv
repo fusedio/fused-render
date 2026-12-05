@@ -1,0 +1,72 @@
+id	file	claim	class	action
+SD1	setting-up-dev-env	Fresh checkout needs a 3.12 venv and built shell; dev.sh builds both	restates	deleted (dev.sh)
+SD2	setting-up-dev-env	Start the server only via dev.sh, never python -m fused_render.cli or uvicorn	judgment	kept in AGENTS.md (dev-up.sh line)
+SD3	setting-up-dev-env	What dev.sh does, step by step	restates	deleted (dev.sh header)
+SD4	setting-up-dev-env	nohup + until-grep recipe to start and wait for ready	enforceable	converted: scripts/dev-up.sh
+SD5	setting-up-dev-env	Wait for ==> ready, not 'serving at' / Uvicorn running	restates	deleted (dev.sh header + dev-up.sh)
+SD6	setting-up-dev-env	First run 1-2 min, later 20-40 s; no fixed sleeps	restates	deleted
+SD7	setting-up-dev-env	grep -v filter for noisy vite log	restates	deleted
+SD8	setting-up-dev-env	zsh echo === trap	judgment	deleted (generic shell trivia, not repo-specific)
+SD9	setting-up-dev-env	Restart = rerun dev.sh (reaps this worktree's tree)	restates	deleted (dev.sh)
+SD10	setting-up-dev-env	Stop with dev.sh --cleanup	restates	kept in AGENTS.md (one clause)
+SD11	setting-up-dev-env	Never pkill -f dev.sh/vite/fused_render.cli or killall	enforceable	converted: .claude/settings.json deny
+SD12	setting-up-dev-env	pgrep shows 2-3 lines per tree	restates	deleted
+SD13	setting-up-dev-env	Python edit restarts via watchfiles	restates	deleted
+SD14	setting-up-dev-env	Frontend rebuild empties shell-dist for 3-6 s	restates	deleted
+SD15	setting-up-dev-env	Never npm run build / npx vite build while dev.sh is up	enforceable	converted: frontend/scripts/refuse-build-under-dev.mjs + deny npx vite build
+SD16	setting-up-dev-env	Both halves in one save used to kill the server; touch cli.py relaunches	restates	deleted (dev.sh holds the restart)
+SD17	setting-up-dev-env	Ports/state/workspace/log/pidfile table	restates	deleted (dev.sh)
+SD18	setting-up-dev-env	Worktrees: do not symlink shell-dist/node_modules/.venv	restates	deleted (dev.sh removes the symlinks)
+SD19	setting-up-dev-env	Tests-only setup: uv venv 3.12 + pip install -e + npm build	judgment	kept in AGENTS.md (one line)
+SD20	setting-up-dev-env	~1170 pass; suite is xdist-safe	restates	deleted (stale)
+SD21	setting-up-dev-env	pytest flock-slot budget, env knobs, nice	restates	deleted (tests/conftest.py)
+SD22	setting-up-dev-env	Reference table: 3.12 pinned (D214), extras, env vars	restates	deleted (pyproject, dev.sh)
+WT1	writing-tests-that-dont-flake	CI runs 4 xdist workers + coverage on a loaded runner	restates	deleted (test.yml)
+WT2	writing-tests-that-dont-flake	Wait for the exact state you assert, signalled by the code	judgment	kept (AGENTS.md + skill)
+WT3	writing-tests-that-dont-flake	R1 wait on the thing you assert, not an earlier thing	judgment	kept (skill)
+WT4	writing-tests-that-dont-flake	R2 test hook signals the state the code checks	judgment	kept (skill)
+WT5	writing-tests-that-dont-flake	R3 rendezvous (Barrier), not stopwatch	judgment	kept (skill)
+WT6	writing-tests-that-dont-flake	R4 assert how a wait is bounded	judgment	kept (skill)
+WT7	writing-tests-that-dont-flake	R5 lift production give-up timeouts in tests	judgment	kept (skill)
+WT8	writing-tests-that-dont-flake	R6 never a fixed sleep as handshake with a fake	enforceable	converted: tests/test_test_hygiene.py sleep ratchet (+ skill line)
+WT9	writing-tests-that-dont-flake	R7 publish terminal status last (fix the product)	judgment	kept (skill)
+WT10	writing-tests-that-dont-flake	R8 filter loopback traffic by per-test id	judgment	kept (skill)
+WT11	writing-tests-that-dont-flake	R9 never change the pytest process (setsid, nice, signals)	restates	deleted (tests/conftest.py guard enforces it)
+WT12	writing-tests-that-dont-flake	R9 never os.getpid() as a fake pid that may be signalled	restates	deleted (conftest raises on a signal aimed at the worker)
+WT13	writing-tests-that-dont-flake	R10 bun: count only asserted requests, reset memos, mock.module whole module, no zeroed setTimeout	judgment	kept (skill)
+WT14	writing-tests-that-dont-flake	Never fix a flake with skip/xfail/rerun	enforceable	converted partly: no flaky marks test; skip/xfail stays judgment
+WT15	writing-tests-that-dont-flake	Never raise a timeout without naming the race	judgment	kept (skill)
+WT16	writing-tests-that-dont-flake	Never add time.sleep before the assert	enforceable	converted: sleep ratchet
+WT17	writing-tests-that-dont-flake	Prove a fix: 20-30 runs under 4 CPU burners (bash recipe)	enforceable	converted: scripts/stress-test.sh
+WT18	writing-tests-that-dont-flake	Widen a narrow window with a temporary product sleep	judgment	deleted (folded into 'fails before')
+WT19	writing-tests-that-dont-flake	Show the test still guards by breaking the behaviour	judgment	kept (skill)
+WT20	writing-tests-that-dont-flake	Worker crash: run under -n 1+, never -n 0	judgment	kept (skill)
+ST1	adding-a-shared-template-utility	shared/ is one copy for templates and user .py	restates	deleted (folder contents)
+ST2	adding-a-shared-template-utility	Templates reach it via relative sys.path.insert	restates	deleted (templates' code)
+ST3	adding-a-shared-template-utility	User .py imports with no setup; both engines append	restates	deleted (test_child_shared_path_seeding.py, test_engine.py)
+ST4	adding-a-shared-template-utility	Stdlib only	enforceable	converted: tests/test_shared_template_modules.py
+ST5	adding-a-shared-template-utility	Never import fused_render	enforceable	converted: tests/test_shared_template_modules.py
+ST6	adding-a-shared-template-utility	appenv is the one channel; reads env per call	restates	kept as one line (tests/test_template_appenv.py checks the behaviour)
+ST7	adding-a-shared-template-utility	Import a sibling by path, not by name	enforceable	converted: tests/test_shared_template_modules.py
+ST8	adding-a-shared-template-utility	Path seeding in _child.py and engine.py, in lockstep	enforceable	converted: tests/test_shared_template_modules.py
+ST9	adding-a-shared-template-utility	export.py never copies shared/	judgment	kept (skill)
+ST10	adding-a-shared-template-utility	Only move a helper here once a second consumer needs it	judgment	kept (skill)
+MR1	making-a-release	Steps 1-9 (pull, branch, bump, PR, auto-merge, wait, pull, tag, push)	enforceable	converted: scripts/release.sh
+MR2	making-a-release	main is protected; bump goes through a PR	restates	deleted (branch protection; release.sh)
+MR3	making-a-release	Version lives only in __init__.py	restates	deleted (pyproject dynamic version)
+MR4	making-a-release	Tag must equal __version__	restates	deleted (release.yml build-pypi refuses a mismatch; release.sh checks)
+MR5	making-a-release	Common mistakes list	enforceable	converted: scripts/release.sh
+MR6	making-a-release	PyPI never takes a version twice; broken release ships as next patch	judgment	kept in AGENTS.md
+CM1	changing-suggested-models	Editing SUGGESTIONS is half; publish to the mirror too (D421)	judgment	kept (skill)
+CM2	changing-suggested-models	Every suggested id needs a mirror manifest; --check gates a release	enforceable	converted: scripts/release.sh runs --check when the catalog changed
+CM3	changing-suggested-models	Lists sorted smallest size_gb first; position 0 is the default	restates	deleted (test_ai_runtime.py)
+CM4	changing-suggested-models	Two id shapes; llamacpp-text needs a GGUF_RECIPES row	enforceable	converted: tests/test_ai_use_cases.py
+CM5	changing-suggested-models	Publish GGUF per file (--file) or pay 10-100x	judgment	kept (skill)
+CM6	changing-suggested-models	Route ids through catalog.mirror_id (D422 trap)	enforceable	converted: tests/test_ai_use_cases.py asserts mirror_id == recipe repo
+CM7	changing-suggested-models	Publish command lines	restates	deleted (script --help)
+CM8	changing-suggested-models	Never hand-write a manifest; generate from a real HF cache	judgment	kept (skill)
+CM9	changing-suggested-models	Live Range spot check (206)	judgment	kept (skill)
+CM10	changing-suggested-models	Removal: blobs stay, manifest later, recipe row goes with the entry	judgment	kept (skill)
+CM11	changing-suggested-models	Common mistakes list	restates	deleted (duplicates the above)
+HO1	.claude/handoffs/claude-chat-breakout-plan.md	Plan + task list for the Breakout feature (≈40 claims)	restates	deleted (shipped in #2086)
+CO1	CONTRIBUTING.md	Flake section (CI load, pointer to skill, conftest guard)	restates	shortened; points to stress-test.sh

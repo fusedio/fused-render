@@ -1,8 +1,9 @@
 # Contributing to fused-render
 
 For installing and running the released app, see the [README](README.md). This
-page covers building from source and the local development loop. The full
-design lives in `SPEC.md` / `ARCHITECTURE.md` / `DECISIONS.md`.
+page covers building from source and the local development loop. Code comments
+cite retired design docs (`SPEC`, `DECISIONS`, `ARCHITECTURE`, `docs/*.md`):
+read them with `git show dc4d7539f:<path>`.
 
 ## Building from source
 
@@ -17,14 +18,9 @@ the shell automatically at package time, so installed users never need Node.
 
 ## Tests that don't flake
 
-CI runs the suite on a loaded 4-vCPU runner (4 xdist workers + coverage), so a
-test that depends on how fast something happens will eventually fail there.
-Before writing a test that waits on a thread, subprocess, file, server or
-timer, measures time, or signals a pid, read
-[`.claude/skills/writing-tests-that-dont-flake/SKILL.md`](.claude/skills/writing-tests-that-dont-flake/SKILL.md):
-the race patterns that have actually broken `main`, the fix for each, and how
-to prove a fix under load. `tests/conftest.py` also stops a test from moving
-the pytest worker into a new session or signalling it.
+CI runs the suite on a loaded 4-vCPU runner, so a test that depends on how fast
+something happens eventually fails there. Wait for the exact state a test
+asserts, never a sleep, and prove a fix with `scripts/stress-test.sh <test id>`.
 
 ## Real-weights reproducers
 
@@ -71,4 +67,4 @@ bash scripts/build_pkg.sh dist/FusedRender-<version>.dmg <its-cdn-url>   # → t
 ```
 
 Signing and notarization are credential-driven — see
-[docs/signing.md](docs/signing.md).
+[docs/signing.md](https://github.com/fusedio/fused-render/blob/dc4d7539ff6c508360e3e6ded062acac00cda331/docs/signing.md).

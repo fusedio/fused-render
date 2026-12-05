@@ -39,7 +39,7 @@ the id itself says which one it is.
 Stdlib only, never imports `fused_render` (this file is loaded BY PATH from
 `claude_agent/agent.py`, the two session hosts and the test suite, in
 processes where the package is not importable — see the shared-utility
-rules in `.claude/skills/adding-a-shared-template-utility`). The one fact it
+rules in `tests/test_shared_template_modules.py`). The one fact it
 needs from the app, the home dir, comes through the `appenv` sibling, loaded
 by file location rather than by name so a user's own `appenv.py` cannot
 shadow it.

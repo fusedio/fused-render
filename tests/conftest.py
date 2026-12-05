@@ -158,6 +158,8 @@ def pytest_sessionfinish(session, exitstatus):
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
+for _var in [k for k in os.environ if k.startswith(("CLAUDE", "FUSED_CLAUDE_"))]:
+    del os.environ[_var]
 for _var, _prefix in (("FUSED_RENDER_HOME", "fused-render-tests-"),
                        ("FUSED_RENDER_DIR", "fused-render-tests-dir-"),
                        # SPEC §50: the log home is persistent (~/Library/Logs on

@@ -4,7 +4,7 @@ backend keeps its transcripts and its live-session registry.
 The shared file is stdlib-only and loaded BY PATH by `claude_agent/agent.py`,
 the two session hosts and `permission_server.py`, in processes where this
 package is not importable; it is deliberately not a package module (shared
-files never are — `.claude/skills/adding-a-shared-template-utility`). The app
+files never are, per `tests/test_shared_template_modules.py`). The app
 side cannot `from fused_render.templates.shared import agent_roots` for the
 same reason, so this module loads that one file the way `claude_spawn` loads
 agent.py and re-exports its names. Every reader in the app that used to

@@ -297,7 +297,7 @@ An agent editing a Fused canvas also gets the workbench plugin's
 skill: how to find a working example in the read-only copies of the user's, their
 team's and the public canvases kept beside the one it is editing.
 
-[docs/usage.md](https://github.com/fusedio/fused-render/blob/main/docs/usage.md) covers the execution engine and dependencies,
+[docs/usage.md](https://github.com/fusedio/fused-render/blob/dc4d7539ff6c508360e3e6ded062acac00cda331/docs/usage.md) covers the execution engine and dependencies,
 the AI Models page, preferences and export for hosted serving.
 
 ## Claude Code plugin
