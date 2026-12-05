@@ -256,6 +256,7 @@ import {
   placeName,
   placeLabel,
   placeRoot,
+  heldThroughTab,
   capSections,
   moreLabel,
   sectionSlots,
@@ -1046,6 +1047,10 @@ export function ClaudeRail({
   //
   // EXCEPT A FAVOURITE'S OPEN CARD (header): it was not opened on this place,
   // it is the reader's, and it travels (owner, 2026-11-03).
+  //
+  // AND A TAB THE CARD'S OWN PLACE TAG OPENED (claude-rail-lib
+  // `heldThroughTab`): the chat is that place's, so its ring stands on the new
+  // rail (a seat that is not there is pruned as ever).
   const root = placeRoot(place);
   const rootRef = useRef(root);
   useEffect(() => {
@@ -1055,7 +1060,7 @@ export function ClaudeRail({
     // pinned window is its slot's (`ListSlotCard`), not this card.
     const c = cardRef.current;
     if (c?.pop && !c.held) shutPopRef.current();
-    intent.dismiss();
+    if (!heldThroughTab(intent.current, "hop")) intent.dismiss();
   }, [root, intent]);
   const baseSeatsRef = useRef(baseSeats);
   baseSeatsRef.current = baseSeats;
@@ -1782,13 +1787,23 @@ export function ClaudeRail({
         // the page's workbench frame: closing the card here unmounted the chat
         // and the preview with it on the first click inside the preview.
         if (inFullModal(a)) return;
-        if (pinnedNow.current.task && !document.getElementById(PEEK_ID)?.contains(a)) intent.dismiss();
+        // …nor does the tab the card's place tag just opened taking the
+        // keyboard (claude-rail-lib `heldThroughTab`) — and that frame gives
+        // the keyboard back, so a real press into it later blurs the window
+        // again and closes the card (CodeRabbit on #2714).
+        if (pinnedNow.current.task && !document.getElementById(PEEK_ID)?.contains(a)) {
+          if (heldThroughTab(intent.current, "blur")) a.blur();
+          else intent.dismiss();
+        }
         if (pinnedNow.current.bot && !botHeldRef.current && !document.getElementById(BOT_PEEK_ID)?.contains(a)) botIntent.dismiss();
         // Only a TEMP card goes; a pinned one ignores the frame.
         if (pinnedNow.current.tasks && !tasksCardStore.state().held && !document.getElementById(TASKS_PEEK_ID)?.contains(a)) closeTasksCard();
         if (pinnedNow.current.pop && !cardRef.current?.held && !document.querySelector(".modal-popover")?.contains(a)) shutPopRef.current();
         const fav = pinnedNow.current.fav;
-        if (fav && favOpen() === fav && !hasFavPin(fav) && !document.getElementById(FAV_PEEK_ID)?.contains(a)) clearFavOpen(fav);
+        if (fav && favOpen() === fav && !hasFavPin(fav) && !document.getElementById(FAV_PEEK_ID)?.contains(a)) {
+          if (heldThroughTab(fav, "blur")) a.blur();
+          else clearFavOpen(fav);
+        }
       }, 0);
     };
     window.addEventListener("blur", onBlur);
