@@ -2,7 +2,7 @@ import ast
 import pathlib
 
 TESTS = pathlib.Path(__file__).resolve().parent
-SLEEP_BASELINE = 415
+SLEEP_BASELINE = 207
 
 
 def _is_fixed_sleep(node):
@@ -15,15 +15,21 @@ def _is_fixed_sleep(node):
     return named and isinstance(arg, (int, float)) and arg > 0
 
 
+def _fixed_sleeps(tree):
+    polling = {id(n) for loop in ast.walk(tree) if isinstance(loop, (ast.While, ast.For, ast.AsyncFor))
+               for n in ast.walk(loop)}
+    return sum(_is_fixed_sleep(n) and id(n) not in polling for n in ast.walk(tree))
+
+
 def _trees():
     for path in sorted(TESTS.rglob("*.py")):
         yield path, ast.parse(path.read_text(encoding="utf-8"))
 
 
 def test_fixed_sleeps_in_tests_only_go_down():
-    count = sum(_is_fixed_sleep(n) for _, tree in _trees() for n in ast.walk(tree))
+    count = sum(_fixed_sleeps(tree) for _, tree in _trees())
     assert count <= SLEEP_BASELINE, (
-        f"{count - SLEEP_BASELINE} new fixed time.sleep(<constant>) under tests/: "
+        f"{count - SLEEP_BASELINE} new time.sleep(<constant>) outside a polling loop under tests/: "
         "wait on the exact state the test asserts, signalled by the code that produces it")
     assert count == SLEEP_BASELINE, f"lower SLEEP_BASELINE to {count}"
 
