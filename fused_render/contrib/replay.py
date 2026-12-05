@@ -1040,12 +1040,6 @@ def _remove_untracked(root, rel) -> None:
         logger.warning("contrib: could not remove %s", path, exc_info=True)
 
 
-# Private spellings ownsync used before these went public.
-_protect_after_move = protect_after_move
-_unbackup_locked = unbackup_locked
-_undo_race_locked = undo_race_locked
-
-
 # ------------------------------------------------------- v3 moves (§17.3)
 #
 # A `github` copy's own branch is `fused/mine` (`HOME_BRANCH`, I4); its

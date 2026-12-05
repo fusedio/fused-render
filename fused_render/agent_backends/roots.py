@@ -42,7 +42,6 @@ _shared = _load()
 BACKENDS = _shared.BACKENDS
 DEFAULT_BACKEND = _shared.DEFAULT_BACKEND
 claude_dir = _shared.claude_dir
-copilot_dir = _shared.copilot_dir
 codex_dir = _shared.codex_dir
 gemini_dir = _shared.gemini_dir
 opencode_dir = _shared.opencode_dir

@@ -820,28 +820,6 @@ def _first_line(rec: dict) -> None:
         logger.exception("contrib: install line failed")
 
 
-def protect_fused_dir(app_dir, *, block=True) -> int:
-    """Skip-worktree every tracked `.fused/` path of a `github`/`own` copy
-    (§16.1, replay's module docstring) — whatever the flags, and never
-    undone. Takes the slot (an index write); `block=False` skips when it is
-    busy — the next sync re-protects. Answers how many paths were newly
-    protected."""
-    try:
-        rec = store.get(app_dir)
-        if not rec or not (is_github_like(rec.get("kind")) or rec.get("kind") == "own"):
-            return 0
-        root = follow.is_repo_root(app_dir)
-        if root is None:
-            return 0
-        with replay.slot(block=block) as held:
-            if not held:
-                return 0
-            return replay.protect_locked(root)
-    except Exception:  # noqa: BLE001 — housekeeping never fails its caller
-        logger.exception("contrib: protect_fused_dir failed for %s", app_dir)
-        return 0
-
-
 # ----------------------------------------------------------------- guards
 
 

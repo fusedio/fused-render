@@ -40,7 +40,6 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Optional
 
 from fused_render import claude_health, jobs
 

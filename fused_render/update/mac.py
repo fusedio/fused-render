@@ -86,7 +86,7 @@ import tempfile
 import threading
 import time
 
-from fused_render import __version__, _flavor, bundle_exec, installed, jobs
+from fused_render import __version__, _flavor, bundle_exec, installed
 from fused_render._branch import branch_suffix
 from fused_render.update import common
 # The shared state machine lives in its own module, `_manager.py`, named

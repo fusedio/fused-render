@@ -70,35 +70,6 @@ def _writable(path: str) -> bool:
     return os.access(os.path.dirname(path) or ".", os.W_OK)
 
 
-class _PathProbe:
-    """Result of an existence/shape probe. `parent_is_dir` is whether the path's
-    parent is a directory; `exists`/`is_dir`/`size`/`mtime` describe the path
-    itself (size/mtime are None when not probed)."""
-
-    __slots__ = ("parent_is_dir", "exists", "is_dir", "size", "mtime")
-
-    def __init__(self, parent_is_dir, exists, is_dir=False, size=None, mtime=None):
-        self.parent_is_dir = parent_is_dir
-        self.exists = exists
-        self.is_dir = is_dir
-        self.size = size
-        self.mtime = mtime
-
-
-def _probe_path(path: str) -> _PathProbe:
-    """Existence + shape of `path` with plain kernel stats. Used by
-    _fs_rename/_fs_copy."""
-    parent_is_dir = os.path.isdir(os.path.dirname(path) or ".")
-    if not os.path.exists(path):
-        return _PathProbe(parent_is_dir, False)
-    return _PathProbe(parent_is_dir, True, is_dir=os.path.isdir(path))
-
-
-def _mutation_result_payload(path: str, is_dir: bool) -> dict:
-    """The /api/fs/stat payload returned after a successful mutation."""
-    return _stat_payload(path, is_dir)
-
-
 def _stat_or_none(path: str) -> os.stat_result | None:
     """stat() for /api/fs/raw's 404 gate: None for missing paths and
     non-regular files alike (a directory has no raw bytes to serve)."""

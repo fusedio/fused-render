@@ -686,11 +686,6 @@ def _headless_session(path: str, token: Optional[str]) -> dict:
     return {m.get("id"): m for m in answers if isinstance(m, dict)}
 
 
-def _headless_models(path: str, token: Optional[str]) -> Optional[list]:
-    """`models.list`'s raw model dicts, or None when it could not tell."""
-    return _models_of(_headless_session(path, token).get(_RPC_MODELS))
-
-
 def _models_of(reply) -> Optional[list]:
     result = reply.get("result") if isinstance(reply, dict) else None
     models = result.get("models") if isinstance(result, dict) else None
@@ -982,7 +977,6 @@ _CACHE_NAME = "copilot-health.json"
 _LOCK = threading.Lock()
 #: 2: the snapshot carries `models` (2026-10-23); a 1 re-measures once.
 _CACHE_VERSION = 2
-_MAX_AGE_S = 60.0
 
 
 def _cache_path() -> str:

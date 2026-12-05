@@ -746,24 +746,6 @@ def _install_github(row: dict) -> dict:
     return {"ok": True, "state": done.get("action") or "installed", "path": done["path"]}
 
 
-def _already_there(row: dict) -> str | None:
-    """Where an app the user did NOT tick already lives, else None: it is trusted like one installed now.
-    Bundled rows are found by app id (no extraction); a copy found that way is the same app whatever its
-    edits, so it counts."""
-    src = row["source"]
-    kind = src.get("kind")
-    if kind == "bundled":
-        return appfile.workspace_app_with_id(row["app_id"]) if row["app_id"] else None
-    if kind == "starter":
-        key = _str(src.get("key"))
-        return os.path.join(bpaths.apps_root(), key) if key and _starter_installed(key) else None
-    if kind == "marketplace":
-        return (_market_copy(_str(src.get("slug"))) or {}).get("path")
-    if kind == "github":
-        return _github_clone(_str(src.get("url")))  # a clone only: an app id match counts for nothing
-    return None
-
-
 def _routines(rows) -> list[dict]:
     """The file's routines as definitions only (store.ROUTINE_PUBLIC_KEYS), paused: every imported routine
     waits for the user to switch it on (routine_update recomputes `next` then)."""

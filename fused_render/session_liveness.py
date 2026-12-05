@@ -42,7 +42,6 @@ from __future__ import annotations
 import glob
 import json
 import os
-import re
 from datetime import datetime, timezone
 
 _EPOCH = datetime.fromtimestamp(0, timezone.utc)

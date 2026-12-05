@@ -99,7 +99,6 @@ from AppKit import (
     NSImageSymbolConfiguration,
     NSImageSymbolScaleLarge,
     NSLayoutAttributeLeading,
-    NSLayoutAttributeTrailing,
     NSTitlebarAccessoryViewController,
     NSView,
     NSDistributedNotificationCenter,
@@ -142,7 +141,6 @@ from WebKit import (
 )
 
 from fused_render import __version__, _flavor, window_policy
-from fused_render._view_url_codec import app_page_path, view_url_path
 from fused_render.logs import log_dir
 
 logger = logging.getLogger(__name__)
@@ -1694,9 +1692,6 @@ class WindowManager:
         the successor places each window by that saved frame. Main thread."""
         for w in list(self._windows):
             w.save_frame()
-
-    def has_windows(self) -> bool:
-        return bool(self._windows)
 
     # ---- what the launcher asks (main thread unless noted) -----------------
 

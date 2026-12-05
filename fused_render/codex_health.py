@@ -35,7 +35,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -571,7 +570,6 @@ def add_to_shell_path() -> dict:
 _CACHE_NAME = "codex-health.json"
 _LOCK = threading.Lock()
 _CACHE_VERSION = 1
-_MAX_AGE_S = 60.0
 
 
 def _cache_path() -> str:

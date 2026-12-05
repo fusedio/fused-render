@@ -332,10 +332,6 @@ def _server_origin():
     return bpaths.server_origin()
 
 
-def _server_origin_quiet():
-    return bpaths.server_origin_quiet()
-
-
 def _slug(name):
     return bpaths.slug(name)
 

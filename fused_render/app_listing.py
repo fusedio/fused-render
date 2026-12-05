@@ -35,7 +35,6 @@ _TITLE_RE = re.compile(rb"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 # `entry_title`): the tag belongs at the top of the document, and an unbounded
 # read per candidate would turn the workspace walk into a full-file scan of
 # every page on every listing.
-FUSED_META_NAME = "fused-app"
 _FUSED_META_RE = re.compile(
     # The value must END there (closing quote, or unquoted then a space,
     # `/` or `>`): `name="fused-app-id"` is the app id tag, not the marker.

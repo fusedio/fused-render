@@ -2132,11 +2132,6 @@ def _copy_facts(path: str) -> tuple:
     return (holds, latest)
 
 
-def _holds_conversation(path: str) -> bool:
-    """Does this Claude transcript carry at least one conversation row?"""
-    return _copy_facts(path)[0]
-
-
 _MERGED_SIG: dict = {}
 
 

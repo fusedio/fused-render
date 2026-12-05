@@ -2646,7 +2646,7 @@ def holds_conversation(path: str) -> bool:
     leaves two `<sid>.jsonl` files, one of them a handful of lines with nothing
     to show; this is how a reader tells them apart. Stops at the first hit,
     which in a real transcript is a few lines in. `agent.py` keeps its own copy
-    (`_holds_conversation`): it is loaded by path and imports nothing of
+    (`_copy_facts`): it is loaded by path and imports nothing of
     fused_render."""
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as fh:

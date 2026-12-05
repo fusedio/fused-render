@@ -924,7 +924,7 @@ def test_the_appkit_backend_forwards_multiple_to_the_panel(monkeypatch):
         choose_file=lambda **kw: seen.update(kw) or ["/Users/ada/a.png"],
         choose_directory=lambda **kw: "/Users/ada",
         PanelNotAnswered=TimeoutError)
-    monkeypatch.setitem(sys.modules, "fused_render.menubar_pin", fake)
+    monkeypatch.setattr("fused_render.menubar_pin", fake, raising=False)
     assert dirpicker._pick_appkit(None, "Pick", files=True, types=["png"],
                                   multiple=True) == ["/Users/ada/a.png"]
     assert seen["multiple"] is True and seen["types"] == ["png"]

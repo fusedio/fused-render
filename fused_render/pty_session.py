@@ -825,20 +825,6 @@ class PtySessionRegistry:
         session.kill()
         return True
 
-    def reap_dead(self) -> None:
-        """Drop sessions whose child has exited from the registry so a new
-        session can be created in their place. Live subscribers already got
-        the {"exit": code} frame from the reader thread; this only affects
-        `create`'s cap accounting and what `list()` reports.
-
-        Called from both `create()` and `list()` (each under the same lock
-        this acquires, via `_reap_dead_locked`) — a dead session otherwise
-        lingered in the registry for the life of the process, kept
-        appearing in `GET /api/terminal`, and let a client "verify" a cached
-        id that actually belonged to an exited shell."""
-        with self._lock:
-            self._reap_dead_locked()
-
     def _reap_dead_locked(self) -> None:
         dead = [sid for sid, s in self._sessions.items() if not s.alive]
         for sid in dead:

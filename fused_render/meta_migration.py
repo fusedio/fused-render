@@ -37,7 +37,6 @@ import json
 import logging
 import os
 import re
-import threading
 
 from fused_render import app_git
 from fused_render.app_listing import (
@@ -244,10 +243,3 @@ def run_once(root: str) -> None:
     except Exception:
         # No stamp file is written on failure, so the next startup retries.
         logger.warning("meta migration failed", exc_info=True)
-
-
-def run_once_in_background(root: str) -> None:
-    """`run_once` on a daemon thread — startup must not wait on a workspace
-    walk plus git calls."""
-    threading.Thread(target=run_once, args=(root,), daemon=True,
-                     name="fused-meta-migration").start()

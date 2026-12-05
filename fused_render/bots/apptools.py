@@ -95,7 +95,6 @@ DEFAULT_ENTRYPOINT = "main"
 _JSON_SCALARS = (str, int, float, bool)
 _SIMPLE_TYPES = {"str": str, "int": int, "float": float, "bool": bool, "list": list, "dict": dict}
 _OPAQUE = object()
-CHILD_TIMEOUT_S = 300  # the child's own bound (app_mcp's backend stops at 300 s); run_tool gives up first
 
 
 class AppManifestError(ValueError):
@@ -284,13 +283,6 @@ def _native_build_app_tool_spec(manifest: AppManifest, tool: AppTool) -> AppTool
                                "the manifest's entrypoint must exist in the target file.")
     params = [p for p in _params_from_funcdef(fn) if p.name not in tool.pinned]
     return AppToolSpec(tool=tool, params=params, path=path.resolve(), app_dir=Path(manifest.app_dir))
-
-
-def call_params(tool, kwargs) -> dict:
-    """Caller args overlaid by pins: applied last, so no argument can override a pin."""
-    params = dict(kwargs)
-    params.update(tool.pinned)
-    return params
 
 
 def _native_run_app_tool(spec: AppToolSpec, kwargs) -> Any:

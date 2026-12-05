@@ -134,7 +134,6 @@ _CLI_MODE_OF = {v: k for k, v in _GEMINI_MODES.items()}
 #: updates have been quiet for a beat — bounded, in case it never is.
 _REPLAY_QUIET_S = float(os.environ.get("FUSED_GEMINI_HOST_REPLAY_QUIET_SECONDS", "0.4"))
 _REPLAY_SETTLE_S = float(os.environ.get("FUSED_GEMINI_HOST_REPLAY_SETTLE_SECONDS", "10"))
-_EDIT_TOOLS = frozenset({"Edit", "Write"})
 _FD_CLOSE_CAP = 65536
 
 _EVENT_PATH = "/api/tasks/queue/event"

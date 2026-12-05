@@ -147,11 +147,6 @@ _KIND_TO_TOOL = {"execute": "Bash", "read": "Read", "fetch": "WebFetch",
                  "search": "Grep"}
 # What `rawInput` field each kind is shown by: a call is not raised before
 # it starts, but a card or a result for one still needs its input.
-_INPUT_KEYS = {"execute": ("command", "cmd"),
-               "edit": ("file_path", "path", "filePath", "file"),
-               "delete": ("file_path", "path", "filePath", "file"),
-               "read": ("file_path", "path", "filePath", "file"),
-               "fetch": ("url",), "search": ("pattern", "query", "searchTerm")}
 _MCP_SERVER = "fused_render"
 #: A task's expert tools whose card the permission server raises itself for
 #: this host (`server_asks`, permission_server `_EXPERT_CARDED`): the
@@ -169,7 +164,6 @@ _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
 # kept, bounded, for an update that trails the reply.
 _REPLAY_QUIET_S = float(os.environ.get("FUSED_CURSOR_HOST_REPLAY_QUIET_SECONDS", "0.2"))
 _REPLAY_SETTLE_S = float(os.environ.get("FUSED_CURSOR_HOST_REPLAY_SETTLE_SECONDS", "5"))
-_EDIT_TOOLS = frozenset({"Edit", "Write"})
 _FD_CLOSE_CAP = 65536
 
 _EVENT_PATH = "/api/tasks/queue/event"
@@ -611,16 +605,6 @@ def _unquote_title(title: str) -> str:
     if len(t) >= 2 and t.startswith("`") and t.endswith("`"):
         return t[1:-1].replace("\\`", "`")
     return t
-
-
-def _input_complete(kind: str, raw) -> bool:
-    """Whether `rawInput` carries the field `kind` is shown by — a kind with
-    no such field (`other`, `think`, "") is complete as it is."""
-    keys = _INPUT_KEYS.get(str(kind or ""))
-    if not keys:
-        return True
-    raw = raw if isinstance(raw, dict) else {}
-    return any(isinstance(raw.get(k), str) and raw.get(k) for k in keys)
 
 
 def _merge_input(old, new) -> dict:

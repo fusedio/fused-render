@@ -38,7 +38,6 @@ from fused_render.supervisor.paths import linux_runtime_dir
 # before a single payload byte is read.
 _HEADER_LEN = 12
 _MAX_PATH_UNITS = 32_767
-_MAX_FRAME = _HEADER_LEN + _MAX_PATH_UNITS * 2
 
 _CLIENT_READ_DEADLINE_S = 5.0  # DoS guard: a slow/hung client is dropped, not awaited
 _SELECT_TICK_S = 0.25          # how often the accept loop re-checks the stop flag

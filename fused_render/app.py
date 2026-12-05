@@ -21,11 +21,9 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 import webbrowser
 
-from fused_render import _flavor, _platform, bundle_exec, desktop_probe, relaunch_windows
+from fused_render import _flavor, bundle_exec, desktop_probe, relaunch_windows
 from fused_render._branch import branch_dir, branch_port
 from fused_render.logs import log_dir, setup_logging, uvicorn_fast_kwargs, uvicorn_log_config
 
@@ -2532,7 +2530,6 @@ def main() -> None:
         from PyObjCTools import AppHelper
 
         from fused_render import window_policy
-        from fused_render.shell import prefs as prefs_mod
         from fused_render.shell.prefs import native_windows_enabled
 
         def _apply_windows(on: bool) -> None:

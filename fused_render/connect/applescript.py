@@ -40,7 +40,6 @@ import threading
 
 logger = logging.getLogger(__name__)
 
-KIND = "local-app"
 TOOL_TIMEOUT = 55.0
 #: The consent probe may sit behind the macOS prompt until the user answers it.
 PROBE_TIMEOUT = 180.0

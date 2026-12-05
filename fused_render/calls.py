@@ -113,7 +113,6 @@ BUCKETS_MAX = 512
 # Retention: age first, then a directory-size backstop. D68 chose the system
 # temp dir for the app log precisely because "nothing prunes the directory";
 # this store is durable instead, so the pruning is code.
-DEFAULT_RETENTION_DAYS = 14
 DEFAULT_MAX_BYTES = 200 * 1024 * 1024
 RETENTION_DAYS_ENV = "FUSED_RENDER_CALLS_RETENTION_DAYS"
 DISABLE_ENV = "FUSED_RENDER_CALLS"

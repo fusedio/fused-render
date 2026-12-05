@@ -1989,18 +1989,6 @@ def agent_traits(model_id: str) -> dict:
     }
 
 
-def tool_family(model_id: str) -> str:
-    return agent_traits(model_id)["tool_family"]
-
-
-def context_for(model_id: str) -> int:
-    return agent_traits(model_id)["context"]
-
-
-def supports_tools(model_id: str) -> bool:
-    return agent_traits(model_id)["tools"]
-
-
 def local_agent_models() -> list[dict]:
     """`[{id, label, context, max_output, tools}]` — every INSTALLED text
     model the resolved text runner can load, smallest first as the curation

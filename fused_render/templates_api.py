@@ -29,7 +29,6 @@ import os
 import re
 import secrets
 import shutil
-import stat as stat_mod
 import time
 import urllib.parse
 import zipfile
@@ -719,16 +718,7 @@ IMPORT_TTL_SEC = 900  # staged imports expire after 15 minutes (SPEC §2.6/2.7)
 MAX_TOTAL_UNCOMPRESSED = 50 * 1024 * 1024  # 50 MB across the whole zip
 MAX_ENTRY_UNCOMPRESSED = 25 * 1024 * 1024  # 25 MB per single entry
 MAX_ENTRIES = 2000  # zip-bomb entry-count guard
-_COPY_CHUNK = 64 * 1024  # bounded read size during extraction (zip-bomb guard)
 _IMPORT_ID_RE = re.compile(r"^[0-9a-f]{8,}$")  # secrets.token_hex output shape
-
-
-# The unpack guards live in `zip_import` — one implementation shared with community.py's
-# showcase-repo download, which also unpacks an untrusted archive and needs exactly the
-# same protections. Aliased here so this module's call sites (and its tests) keep their
-# existing names; the behaviour is unchanged.
-_ImportTooLarge = zip_import.ZipTooLarge
-_is_symlink_entry = zip_import.is_symlink_entry
 
 
 def _staging_root() -> str:
@@ -738,13 +728,6 @@ def _staging_root() -> str:
 def _sweep_stale_staging() -> None:
     """Remove staging dirs older than the TTL (opportunistic, best-effort)."""
     zip_import.sweep_stale_staging(_staging_root(), IMPORT_TTL_SEC)
-
-
-def _reject_reason(info: zipfile.ZipInfo, staging_dir: str) -> str | None:
-    """Why this zip entry is unsafe to extract, or None if it is safe. Guards
-    zip-slip (absolute paths, `..` escapes, out-of-root targets) and symlink
-    entries (SPEC §2.6)."""
-    return zip_import.reject_reason(info, staging_dir)
 
 
 def _parse_recommendations(staging_dir: str, warnings: list) -> dict:

@@ -56,7 +56,7 @@ envelope. LAN (`lan.py`) does not allow-list `/v1`.
   emitted as `delta.content`, a complete call is emitted as
   `delta.tool_calls[{index, id, type:"function", function{name, arguments}}]`
   and the final `finish_reason` becomes `tool_calls`. The family comes from
-  `catalog.tool_family(model)` (new field, defaulting by name prefix). A model
+  `catalog.agent_traits(model)["tool_family"]` (new field, defaulting by name prefix). A model
   whose template has no `tools` branch is listed with `fused.tools: false`
   and a request naming `tools` for it → 400.
 - **Context**: `/v1/models` reports `fused.context` from the catalog's new

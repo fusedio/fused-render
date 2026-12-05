@@ -67,7 +67,6 @@ import uuid
 import AVFoundation as AVF
 import CoreAudio as CA
 import Foundation
-import objc
 
 from fused_render.capture import _darwin_mux, _pause
 from fused_render.capture._darwin import _AAC, _QUALITY_HIGH

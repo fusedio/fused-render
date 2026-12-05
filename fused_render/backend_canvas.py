@@ -24,7 +24,7 @@ test or a dev build pointing at another share of the same canvas.
 from __future__ import annotations
 
 import os
-from urllib.parse import quote, urlencode
+from urllib.parse import quote
 
 CANVAS_HOST = "https://udf.ai"
 #: The public canvas's path: `fc_public/<canvas name>`.
@@ -37,12 +37,6 @@ ENV_OVERRIDE = "FUSED_RENDER_MARKETPLACE_API"
 def api_base() -> str:
     """The base in force: the env override, else `API_BASE`. Read per call."""
     return (os.environ.get(ENV_OVERRIDE) or API_BASE).strip().rstrip("/")
-
-
-def udf_url(name: str, ext: str = "json", **params) -> str:
-    """`<base>/<name>.<ext>?k=v…` (None params dropped)."""
-    query = {k: v for k, v in params.items() if v is not None}
-    return f"{api_base()}/{name}.{ext}" + (f"?{urlencode(query)}" if query else "")
 
 
 def github_link_url(repo: str) -> str:

@@ -812,11 +812,9 @@ def create_repo(name: str, *, description: str, private: bool = False) -> str:
 # what proposals already use: the review check's result on a head commit,
 # and retitling the one open pull request a later publish reuses.
 
-#: A check run's `status` while it has not finished, and the conclusions that
-#: count as passing. Everything else that finished is a fail (§18.0 M3: the
-#: review fails closed — "cancelled", "timed_out", "action_required" and
-#: "stale" are no better than "failure").
-CHECK_PENDING = ("queued", "in_progress", "waiting", "requested", "pending")
+#: The check run conclusions that count as passing. Everything else that
+#: finished is a fail (§18.0 M3: the review fails closed — "cancelled",
+#: "timed_out", "action_required" and "stale" are no better than "failure").
 CHECK_PASSING = ("success", "neutral", "skipped")
 
 
@@ -1255,10 +1253,6 @@ class FakeGitHub:
         with self._txn() as st:
             st["me"] = None
         forget_identity()
-
-    def set_org(self, org: str, roles: dict) -> None:
-        with self._txn() as st:
-            st["orgs"][org.lower()] = {k.lower(): v for k, v in roles.items()}
 
     def fail_next(self, method: str, reason: str, times: int = 1) -> None:
         """Make the next `times` calls of backend `method` raise `reason`."""
