@@ -31,9 +31,8 @@
 //     `cardTitleLine`.
 //
 // THE WORKSPACE'S RAIL, AND ITS ONLY MOUNT (shell/workspace/WorkspaceHost):
-// at the window's right edge, past the host's right panel, open or shut. No
-// page draws a rail of its own: the pages' side panes are gone, and Claude's
-// chats live in that one panel (rail-panel.ts).
+// at the window's right edge, past the host's right panel, open or shut.
+// Claude's chats live in that one panel (rail-panel.ts).
 //   - A LIST RING'S PRESS PINS ITS CARD while the panel is closed (claude-
 //     rail-lib `ringPress`; owner, 2026-11-08); beside the open panel it
 //     drives the panel (`railDrives`). A favourite's ring is its card's.
@@ -99,7 +98,7 @@
 // is the chat's door (`openChat`; the first such press included).
 //
 // FAVOURITES (owner, 2026-11-03): the card's STAR (RailPeek) makes a chat a
-// favourite — server-side, global, so every rail lists the same ones (api
+// favourite — server-side, global, so every window lists the same ones (api
 // `setTaskFavourite`; `starred` on the pulse); the rail's normal list leaves
 // them out; the panel's Recent lists them (with their star) (owner, 2026-11-05). Which favourite's card
 // is OPEN is per window (2026-11-04, below). The consequences here:
@@ -163,7 +162,7 @@
 //
 // A PRESS CLEARS THE DOT (owner, 2026-11-01: "if I click on the item it
 // should unread and go away"): a plain press on a ring — whether it opens
-// the card or the pane — is the reader opening that chat, and opening a
+// the card or the panel — is the reader opening that chat, and opening a
 // thread is what clears its badge everywhere else (ScheduleTaskViews
 // `openBorrowed`, task-open-read.ts). The write is the List's whole-task
 // read; the ring goes hollow at once and stays so until the pulse confirms
@@ -379,8 +378,7 @@ import PanelIcon from "@platform/ui/PanelIcon";
  *  document's `--claude-rail-w` is its width, and every fixed surface on the
  *  window's right edge — the notification column (notifications.css), the
  *  shadcn menus and popovers (platform/lib/rail-gutter `railGutter`) — keeps
- *  off it. A hidden rail says nothing. Counted: a page's rail and the shell's
- *  fallback never stand together, but the count makes that a fact, not a hope. */
+ *  off it. A hidden rail says nothing. Counted, so the width is held while any rail stands. */
 let railsUp = 0;
 function railUp(): () => void {
   // A test renderer's document has no root element: nothing to say it to.
@@ -522,13 +520,13 @@ interface Card {
 type DraftRead = { kind: "card"; card: Omit<Card, "seq"> } | { kind: "gone" } | { kind: "unknown" };
 
 /** What the +'s New task card is about, from the page: the page knows what
- *  the pane's own composer would make a task on, and the rail restates it. */
+ *  the panel's own composer would make a task on, and the rail restates it. */
 export interface NewTaskSeed {
   /** The locked target (`NewJobModal lockTarget`): the clone or the node's
    *  file on a canvas, the folder on the app page, the folder or the file in
    *  the explorer. Null while the page cannot say yet. */
   target: string | null;
-  /** Why the + is held, or null: the open pane has no chat to start one from
+  /** Why the + is held, or null: the open panel has no chat to start one from
    *  until the clone exists ("Loading the canvas…") or while the selected
    *  node's file is still being written ("Saving <file>…"), so the + waits
    *  for the same two waits. */
@@ -580,7 +578,7 @@ let heldBotOrder: string[] = [];
 
 /** IS THE +'s CARD MID-CREATE? (Modal's `data-busy`; CodeRabbit on #2220.)
  *  Read off the card, not its ✕ — the card hides its ✕ while it shows a chat,
- *  and an idle card must still give way to the Tasks or Bots card. True with
+ *  and an idle card must still give way to another card. True with
  *  no card standing, as the missing ✕ used to read. */
 function popBusy(rail: HTMLElement | null): boolean {
   const card = rail?.ownerDocument.querySelector(".modal-popover .modal-dialog");
@@ -756,7 +754,7 @@ export function ClaudeRail({
    *  it to deselect, back to the whole canvas. */
   onSelectNode?: (udfName: string | null) => void;
   /** The cards' place tags' press (claude-rail-lib `RailHere.tag`): the
-   *  node selected and zoomed to, or the canvas fit — the pane's chat
+   *  node selected and zoomed to, or the canvas fit — the panel's chat
    *  untouched (CanvasWorkspace `selectFromTag`). */
   onTagSelect?: (udfName: string | null, sessionId?: string | null) => void;
   /** A card opened by a press is up (`true`) or gone (`false`): the page
@@ -800,7 +798,7 @@ export function ClaudeRail({
   const name = place.kind === "canvas" ? place.name : placeName(place);
   // Drafts and scheduled rows ride the rail (owner, 2026-10-30): the rail is
   // the List's order in rings, drafts included (claude-rail-lib
-  // `sessionless`) — every page's rail, so it is set here, not by the page.
+  // `sessionless`) — so it is set here, not by the page.
   const seatPlace = useMemo((): RailPlace => ({ ...place, sessionless: true }), [place]);
   const seatOthers = useMemo(
     (): RailPlace[] => otherPlaces.map((p) => ({ ...p, sessionless: true })),
@@ -815,13 +813,13 @@ export function ClaudeRail({
   // FOLLOWED LIVE, not read once (owner, 2026-10-30: "if I make the draft in
   // the card it doesn't update instantly … the sidebar should get updates
   // instantly as well"): the rail subscribes to the listing feed the Tasks
-  // page and the pane's own Recent list follow (`subscribeListing`, the
+  // page and the panel's own Recent list follow (`subscribeListing`, the
   // `/api/tasks/changes` long-poll, refcounted to one transport per
   // document), so a draft typed into the card's composer, a rename, a chip
   // — anything the listing carries — reaches the rings the moment the
   // server announces it. The read used to be a one-shot `getTasks` repeated
   // when a row's STATUS moved, which a draft never moves: the dot waited for
-  // the next pane open. The pulse poll stands down while the feed is live,
+  // the next panel open. The pulse poll stands down while the feed is live,
   // as it does for every other follower. A failed read keeps the rows on
   // screen (the feed says `failed`; the last good rows are still the best
   // answer).
@@ -868,7 +866,7 @@ export function ClaudeRail({
   const favs = useMemo(() => favSeats(rows, full), [rows, full]);
   // THE BLOCKED ARE AT THEIR HEAD (claude-rail-lib `favSeats`, rail-peek-lib
   // `favLike`; owner, 2026-11-05): favourites in every way bar the star —
-  // window B's hover, the favourite's card, the pane hand-over — drawn with
+  // window B's hover, the favourite's card, the panel hand-over — drawn with
   // `.is-blocked` and no star. How many, for the rail's standing (`railShown`:
   // the fallback never stands for them alone).
   const blockedCount = useMemo(() => favs.filter((s) => !s.pulse.starred).length, [favs]);
@@ -880,7 +878,7 @@ export function ClaudeRail({
   const botRows = useBotsRows(botsOffered);
   // …IN AN ORDER SET ONCE PER PAGE LOAD (claude-rail-lib `holdOrder`; owner,
   // 2026-11-09): a press on a bot no longer reshuffles the foot. Held at the
-  // module, not the mount, so a view switch (a new page rail) keeps it too;
+  // module, not the mount, so a view switch keeps it too;
   // dropped while the foot is off (no Bots offered), so it seeds afresh
   // (`holdBotOrder`).
   const bots = useMemo(() => {
@@ -1079,8 +1077,8 @@ export function ClaudeRail({
   // change when we filter tasks based on the selected node, only when we
   // click a task item". A press on a ring, either door; nothing else moves
   // it, and it survives the rail narrowing to a node and widening again.
-  // Shared with the pane's Recent chats list (platform/lib/last-chat), so
-  // the mark holds across the pane opening and shutting. THE FAVOURITES'
+  // Shared with the panel's Recent chats list (platform/lib/last-chat), so
+  // the mark holds across the panel opening and shutting. THE FAVOURITES'
   // SECTION KEEPS ITS OWN (header, `setLastFav`).
   const lastPressed = useLastChat();
   const railRef = useRef<HTMLElement | null>(null);
@@ -1161,12 +1159,12 @@ export function ClaudeRail({
         }
       : null;
   const hereOf = useCallback(() => hereRef.current, []);
-  // In the layout phase: a hop swaps one page's rail for the next in one
-  // commit, and the favourite's card must never see neither.
+  // In the layout phase: a hop remounts the rail in one
+  // commit, and the favourite's card must never see it missing.
   useLayoutEffect(() => {
     const el = railRef.current;
     // …and its chat door, for the favourite card's Open (fav-peek-store
-    // `railDoor`): the PAGE's pane door, not a bare navigation — and not
+    // `railDoor`): the chat's panel door, not a bare navigation — and not
     // this rail's `openChat`, whose last-picked mark is the list's (a
     // favourite's door moves the favourites' mark, FavouritePeek). A
     // favourite always has a conversation (only a started chat can be
@@ -1260,7 +1258,7 @@ export function ClaudeRail({
   // the router's leave guard let it: RailPeek, rail-peek-lib `onHop`), the
   // chat is handed to the favourite's card in this window (the open key is
   // sessionStorage: it survives the hop, and the card stands on the next
-  // page's rail). The same hand-over as the ring's press (`openFavourite`),
+  // page). The same hand-over as the ring's press (`openFavourite`),
   // a keyboard press asking for the card's focus the same way.
   const onChipLeave = useMemo(() => {
     const seatOf = (key: string) => seatsRef.current.find((s) => s.pulse.key === key);
@@ -1286,11 +1284,10 @@ export function ClaudeRail({
     intent.prune(live);
     setKept((k) => (k.every((key) => live.has(key)) ? k : k.filter((key) => live.has(key))));
   }, [seatKeys, intent]);
-  // …the pane's own chat included (owner, 2026-11-08: "why is the same task
+  // …the panel's own chat included (owner, 2026-11-08: "why is the same task
   // blank in window A when the sidebar shows it, while window B works? it
-  // should work in window A as well"): the chat stands in the pane and in
-  // the card at once, the favourite's card's rule of 2026-11-05. The
-  // one-chat-one-composer exclusion (`paneSids`) is retired.
+  // should work in window A as well"): the chat stands in the panel and in
+  // the card at once, the favourite's card's rule of 2026-11-05.
   const keptSeats = useMemo(
     () => kept.map((k) => seats.find((s) => s.pulse.key === k)).filter((s): s is NonNullable<typeof s> => !!s),
     [kept, seats],
@@ -1541,7 +1538,7 @@ export function ClaudeRail({
   // and one is up at a time. A pinned bot's card says so to the shell
   // (fav-peek-store `setBotCard`: the favourite's card shows no hover, the
   // favourites' rings hover nothing); a favourite OPENING — a ring's press,
-  // a star, a chip hand-over, the pane's collapse — closes the bot's card;
+  // a star, a chip hand-over, the panel's collapse — closes the bot's card;
   // and the two HOVERS close each other (a favourite's hover up while a
   // bot's is, or the other way round, would be two cards in one spot).
   const botUp = botKey !== null && botPinned ? botKey : null;
@@ -2068,7 +2065,7 @@ export function ClaudeRail({
   // rail, the first rail after a page with none, the rail after a reload.
   // Its task's card on its ring when this view lists the chat — else the
   // window is gone, the pin with it ("we just close the window if it is not
-  // in the next view"); the + card, the Tasks / Bots / Git card on its door. Once per
+  // in the next view"); the + card on its door. Once per
   // mount, after the pulse's first answer (an empty list before it says
   // nothing about which chats this view has).
   const aRestored = useRef(false);
@@ -2112,10 +2109,9 @@ export function ClaudeRail({
       openPlusPinnedRef.current();
       return true;
     }
-    // A Bots, Git or mode card pinned before those doors left the rail has
-    // no door to come back on. The Bots mark is done with here; a Git or mode
-    // one waits for the orphan rule below, which lets every one of them go
-    // (`pinDoorGone`).
+    // A Bots, Git or mode card pinned earlier has no door to come back on:
+    // the Bots mark is done with here, the others go by the orphan rule
+    // below (`pinDoorGone`).
     if (pin.kind === "bots") return true;
     if (pin.kind !== "tasks") return false;
     if (tasksCard.up) {
@@ -2133,19 +2129,16 @@ export function ClaudeRail({
   // in the next view", for the free pin too. A build of 2026-11-18 let a
   // pinned task float on through views that did not list it; it does not.)
   // Window A's pin answers to THIS rail: a pinned task whose chat has no ring
-  // here — in the list or among the favourites — and a pinned Tasks / Bots /
-  // Git / + card whose door this rail does not draw, go. Window B's pins are
-  // never asked: a favourite's ring and a bot's face stand in every rail.
+  // here — in the list or among the favourites — and a pinned Tasks / + card
+  // whose door this rail does not draw, go. Window B's pins are never asked: a favourite's ring and a bot's face stand on this rail.
   //
   // AT ONCE, with no wait (owner, 2026-11-19, of a build that held the
   // verdict for a moment: "don't add deliberate wait because you think we need
-  // it"). The list is judged once the pulse answered, the Git door once its
-  // repo did.
+  // it"). The list is judged once the pulse answered.
   // EACH PIN ON ITS OWN (many pins, 2026-11-24): the pins whose ring or door
   // this rail lacks go; every other pin stays.
-  // No Bots, Git or mode door stands on this rail (the Bots page is a tab on
-  // the left, Git and the modes are the tab page's own): a card pinned on one
-  // before goes at once, as any pin whose door left.
+  // A card pinned earlier on a Bots, Git or mode door goes at once, as any
+  // pin whose door left.
   const pinDoorGone = (door: string): boolean => {
     const pin = readAPin(door);
     return pin !== null && (pin.kind === "git" || pin.kind === "mode" || pin.kind === "bots");
@@ -2256,11 +2249,9 @@ export function ClaudeRail({
   // no-op on a card that is not up, and cancels the open that was coming.
   // …ON ITS ARRIVAL ONLY (owner, 2026-11-17: "sometimes when i switch between
   // bots, task, + etc window jumps"): the list's card or the + COMING puts the
-  // door cards down, never one of them GOING. Until then this ran on any
-  // change with either still up, so a quick + → ring → Bots closed the Bots
-  // card it had just opened: the ring's card going (the Bots card's own rule)
-  // re-ran this while the + was still fading out, and window A was left with
-  // nothing up and its pin gone.
+  // door cards down, never one of them GOING: the ring's card going would
+  // otherwise re-run this while the + was still fading out, and window A was
+  // left with nothing up and its pin gone.
   const aCameSeen = useRef<{ peekKey: string | null; popSeq: number | null }>({ peekKey: null, popSeq: null });
   useEffect(() => {
     const was = aCameSeen.current;
@@ -2357,7 +2348,7 @@ export function ClaudeRail({
   // claude-rail-lib `windowAHovers`): while any window A card is pinned —
   // the list's chat card, the + popover, the Tasks card — or a draft's modal
   // card is up, none of window A's doors previews on a hover: not the list's
-  // rings, not the +, not a draft's ring, not the Tasks door. Each door's own
+  // rings, not the +, not a draft's ring. Each door's own
   // machine already sits still for its own pinned card; this is the rule
   // across them. Read at the hover, off this render's state.
   // FREE PINS — WITH ANY WINDOW OPEN, A HOVER SAYS THE TITLE ONLY (owner,
@@ -2634,7 +2625,7 @@ export function ClaudeRail({
   onOpenChatRef.current = onOpenChat;
   // A RING'S ORDINARY PRESS (header): the card, shown now and pinned, with
   // the keyboard on its way to the composer — or, with no room for a card,
-  // the chat in the pane. Also a favourite's press that the server refused
+  // the chat in the panel. Also a favourite's press that the server refused
   // (`openFavourite`), which lands a round trip later: hence the ref.
   /** FREE PINS: `key` is pinned — ITS window comes to the front and takes
    *  the keyboard, in whichever section it was pinned. False when it is not
@@ -2657,11 +2648,11 @@ export function ClaudeRail({
     // the rail, so "no room for a card" must not send its ring to the door.
     if (raisePinOf(t.key)) return;
     const how = ringPress({ noRoom });
-    // BESIDE THE OPEN PANE the press is the same press (owner, 2026-11-08:
+    // BESIDE THE OPEN PANEL the press is the same press (owner, 2026-11-08:
     // "if the sidebar is expanded we don't show window A — we will instead
     // show window A, and not change the expanded sidebar unless the user
-    // clicks Open from window A"): the card pins; the pane keeps its chat —
-    // the pane's own chat included, mounted again in the card.
+    // clicks Open from window A"): the card pins; the panel keeps its chat —
+    // the panel's own chat included, mounted again in the card.
     if (how === "card") {
       // A DRAFT'S RING, with the nav doors (owner, 2026-11-07: "drafts open
       // should open in the new thing we added"): the New task popover on
@@ -2761,7 +2752,7 @@ export function ClaudeRail({
   // dynamic with height, let it occupy as much height as possible for tasks
   // and then show max 5 tasks then a more button … if there is no space then
   // first the inactive tabs will shrink till 2+2 and then active tabs"). The
-  // room is the list's own box plus the leftover under the Git door
+  // room is the list's own box plus the leftover under it
   // (`.claude-rail-room`): what the list could stand in, whatever it draws
   // now — so a change of slots never moves the measure it came from.
   const roomRef = useRef<HTMLDivElement | null>(null);
@@ -2785,8 +2776,7 @@ export function ClaudeRail({
     const room = slotsThatFit(listRoomPx, others > 0);
     return capSections(baseSeats, sectionSlots(baseSeats.length - others, others, room));
   }, [baseSeats, listRoomPx]);
-  // …AND THE COUNT ITEM IS A DOOR TO THE TASKS PAGE, the Tasks door's rules
-  // to the letter (hover previews the card, a press pins it) — on the
+  // …AND THE COUNT ITEM IS A DOOR TO THE TASKS PAGE (hover previews the card, a press pins it) — on the
   // Project view, filtered to the section's folders: the active tab's one, or
   // every other tab's ("for active it is only one project … for inactive tabs
   // it is filtered on folders/canvases of all inactive tabs open"). It never
@@ -2795,7 +2785,7 @@ export function ClaudeRail({
   // panel its hover says its name only (WS-41) and its press still shows the
   // card, whose Open opens the Tasks tab seeded (WS-49).
   // A section with no folder to name (its tasks carry no project): no seed —
-  // its count item opens the Tasks page as the Tasks door does.
+  // its count item opens the Tasks page.
   const sectionSeeds = useMemo((): Record<RailSection, TasksSeed | null> => {
     const of = (section: RailSection, places: readonly RailPlace[]): TasksSeed | null => {
       const projects = sectionProjects(places, baseSeats.filter((x) => sectionOf(x) === section));
@@ -2813,8 +2803,8 @@ export function ClaudeRail({
   };
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, seed: TasksSeed | null) => {
     hideHint();
-    // NO TASKS DOOR ON THE RAIL: the card stands
-    // level with the count item pressed instead — the item is its door. A
+    // The card stands level with the count item pressed — the item is its
+    // door. A
     // HELD card keeps where it stands (only its content swaps, below).
     if (!(tasksCardStore.state().up && tasksCardStore.state().held)) {
       const el = railRef.current;
@@ -2829,9 +2819,9 @@ export function ClaudeRail({
     const mine = st.up && sameTasksSeed(tasksCardSeed(), seed);
     setTasksCardSeed(seed);
     if (st.up && st.pinned) {
-      // Pinned on another view (the Tasks door's, the other section's): the
+      // Pinned on another view (the other section's): the
       // card swaps to this one where it stands. Pinned on this one: the
-      // Tasks door's own toggle — a temp card closes, a held one is raised.
+      // the card's own toggle — a temp card closes, a held one is raised.
       if (!mine || st.held) {
         if (st.held) raiseDoorPin("tasks", focusTasksCard);
         return;
@@ -2866,7 +2856,7 @@ export function ClaudeRail({
             if (!tasksCardStore.state().up) setTasksCardSeed(null);
           }}
           onKeyDown={(e) => {
-            // Escape lets a PREVIEW go, as on the Tasks door.
+            // Escape lets a PREVIEW go.
             if (e.key === "Escape" && up && !tasksCard.held) {
               e.preventDefault();
               closeTasksCard(true);
@@ -2899,7 +2889,7 @@ export function ClaudeRail({
   );
   // SCROLL, NEVER POSITIONS (owner, 2026-11-05: "it is just moving scroll,
   // not moving positions"): a new place starts the list at its top; the
-  // list's active ring — the last selected, the chat the pane gave back on
+  // list's active ring — the last selected, the chat the panel gave back on
   // collapsing — is scrolled into the box when it stands outside it, to the
   // bottom edge when it is below (the 14th ring as the 10th row), the top
   // when above. Rings in view are left where they are.
@@ -3214,7 +3204,7 @@ export function ClaudeRail({
                     // rail-lib `ringMarks`). The open favourite's ring — the
                     // foot's, or the list's a moment after its star — has its
                     // card up already: nothing more to open.
-                    // WHATEVER THE PANE SHOWS (owner, 2026-11-05: "if the
+                    // WHATEVER THE PANEL SHOWS (owner, 2026-11-05: "if the
                     // expanded sidebar is open with a fav task, we don't
                     // open and focus the expanded sidebar"): the press
                     // opens window B, the chat in both if need be.
@@ -3660,15 +3650,13 @@ export function ClaudeRail({
         lastPointer.current = null;
       }}
     >
-      {/* THE NAV DOORS' TOP: Bots, Tasks and the +, in
-          that order, where the panel glyph stood — on every page rail,
-          always; no hairline between them (owner, 2026-11-08). Beside a
-          workspace's panel: the show-panel button (closed panel only) and
-          the + (rail-panel.ts). */}
+      {/* THE NAV DOORS' TOP: the show-panel button (closed panel
+          only) and the + (rail-panel.ts); no hairline between them (owner,
+          2026-11-08). */}
       <div className="claude-rail-nav">
         {/* THE SHOW-PANEL BUTTON (rail-panel `drawsShowPanel`; owner,
             2026-12-03: "instead show the expand sidebar icon, to expand the
-            sidebar"): the Tasks door's seat, beside the workspace's CLOSED
+            sidebar"): its seat is beside the workspace's CLOSED
             panel. A plain button — no card, no preview: its press opens the
             panel on its home (`openHome`, the active tab's Claude home). */}
         <button

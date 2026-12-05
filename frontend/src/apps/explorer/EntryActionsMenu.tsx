@@ -45,9 +45,8 @@
 //     "open"; the explorer stays where it was. Its URL is still the caller's
 //     (Preview.tsx owns the `_mode` stamp rule).
 //   * MCP config opens the parent folder's `mcp` template in a dialog
-//     (McpDialog) rather than in the sidebar, whose two remaining companions are
-//     tabs now (SideChrome's SideTabs). The dialog's open state lives in
-//     Preview.tsx because Open With → MCP has to reach it too.
+//     (McpDialog). The dialog's open state lives in Preview.tsx because Open
+//     With → MCP has to reach it too.
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useState, type ReactNode } from "react";
 import { Plug, Stethoscope, Users } from "lucide-react";
@@ -91,8 +90,7 @@ export interface EntryActionsMenuProps {
   // — mirrors AppPage.tsx's `snapshot` and its Export control's use of it: export
   // the snapshot's OWN extracted tree, never the live folder, while one is
   // previewed. Absent on a surface with no snapshot machinery (the folder
-  // listing, whose snapshot view never renders this menu — `paneEnabled`), where
-  // the export is the live folder.
+  // listing), where the export is the live folder.
   snapshotSha?: string | null;
   snapshotResolved?: ResolvedSnapshot | null;
   snapshotPending?: boolean;
@@ -113,8 +111,7 @@ export interface EntryActionsMenuProps {
   // through to `AppDoctorModal` — see that component's own doc comment. Each
   // caller (Listing.tsx, Preview.tsx) knows its OWN page's Git view; this hook
   // has none to show, so it neither builds this nor defaults it. `undefined`
-  // on a surface with none (a snapshot/panel pane), where the row falls back
-  // to navigating instead.
+  // on a surface with none, where the row falls back to navigating instead.
   onOpenGit?: () => void;
 }
 

@@ -18,18 +18,10 @@ export { ChatFramePlaceholder } from "./ChatPlaceholder";
  *  functions. */
 export { draftChatUrl, draftHref } from "./ui/list-rows";
 
-/** The canvas page's shot contract and the framed chat's ask (`shots/canvas-shot`). */
+/** The canvas page's shot contract (`shots/canvas-shot`). */
 export {
-  CANVAS_SHOT_FROM_PARENT,
-  requestCanvasShotFromParent,
   type CanvasShot,
   type CanvasShotAnswer,
   type CanvasShotBy,
-  type CanvasShotFraming,
   type CanvasShotWhat,
 } from "./shots/canvas-shot";
-
-/** The shot viewer, for a host that draws a framed chat's pictures itself
- *  (CanvasWorkspace `fused-shot-view`). */
-export { ShotViewer } from "./ui/ShotViewer";
-export type { Viewable } from "./ui/attachApi";

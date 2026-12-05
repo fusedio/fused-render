@@ -189,8 +189,8 @@
      (`.chat-mount.preview-frame`, ChatMount in content-pane claude) is in
      flow — as a block child of the content stack this box took the chat's
      full height (min-height auto) and the document grew past the viewport,
-     so the chat's header and composer scrolled out of a framed embed (the
-     canvas node pane, 2026-10-26). As a flex column it is pinned to the
+     so the chat's header and composer scrolled out of a framed embed
+     (2026-10-26). As a flex column it is pinned to the
      stack's height and the chat's own list scrolls. */
   min-height: 0;
   display: flex;

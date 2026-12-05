@@ -67,8 +67,8 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { useRestartFlow } from "@platform/lib/restart-store";
 import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
 
-// The Bots and Tasks glyphs live in shell/nav-icons.tsx (the Claude rail
-// wears them too).
+// The Bots and Tasks glyphs live in shell/nav-icons.tsx (beside the Git
+// glyph the tab strip and the task head wear).
 
 // The Inbox tray icon lived here. Inbox is GONE, not merely unadvertised
 // (Akshil, 2026-08-18: "why do we have sessions route? i thought we remove
@@ -433,8 +433,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     if (tasksActive) markTasksSeen();
   }, [tasksActive, pulse]);
   // The rail's Tasks and Bots icons each open that page's tab (owner,
-  // 2026-12-03; below), dotted from the same stores as the Claude rail's
-  // doors. No poll where the server runs no bots (Windows).
+  // 2026-12-03; below), dotted from the Tasks and Bots pulses. No poll where the server runs no bots (Windows).
   const botsPulse = useBotsPulse(botsAvailable(config));
 
   // Everything that is not primary nav lives in the bottom menu: the settings
@@ -533,7 +532,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const hereApp = appPathFromPath(herePath);
   const hereCanvas = canvasNameFromPath(herePath);
   const tasksHere = herePath === "/tasks";
-  // The Claude rail's own doors' dots and words (sidebar-rail-lib).
+  // The Tasks and Bots icons' dots and words (sidebar-rail-lib).
   const railDot = (cls: string | null) =>
     cls ? <span className={"sidebar-rail-dot " + cls} aria-hidden="true" /> : undefined;
   const tasksTip = pulseTitle(pulse);

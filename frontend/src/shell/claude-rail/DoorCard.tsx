@@ -7,7 +7,7 @@
 //     the rail; none, and the door opens its page until the window, the rail
 //     or the row changes shape (FavouritePeek's rule);
 //   - a PREVIEW never outlives its rail; a pinned card follows the reader to
-//     the next page's rail;
+//     the next page;
 //   - stands left of the rail, its top level with the door, at WINDOW A'S
 //     SIZE — the remembered `canvasRailPeek` (rail-peek-lib `railCardSize`),
 //     which its grips write too — clamped inside the row and keeping CLEAR of
@@ -127,8 +127,8 @@ export interface DoorCardProps {
    *  `smallCardShown`). */
   onVisible?: (visible: boolean) => void;
   /** A HELD card whose door the rail stops drawing keeps standing where it
-   *  stood (the Tasks card in a workspace: the open panel takes the Tasks
-   *  door away, WS-49). Off: the card waits, hidden, for its door. */
+   *  stood (the Tasks card in a workspace: the open panel has no door for
+   *  it, WS-49). Off: the card waits, hidden, for its door. */
   standsWithoutDoor?: boolean;
   children: (api: DoorCardApi) => ReactNode;
 }
@@ -186,7 +186,7 @@ export function DoorCard({
     setNoRoom(false);
   }, [favBox]);
   // A PREVIEW NEVER OUTLIVES ITS RAIL; a pinned card follows the reader to the
-  // next page's rail (header). With the pin (rail-pin-lib `hopKeeps`), only a
+  // next page (header). With the pin (rail-pin-lib `hopKeeps`), only a
   // HELD card follows: a temp one goes with the hop too.
   const railWas = useRef(rail);
   useEffect(() => {
@@ -245,8 +245,8 @@ export function DoorCard({
   const door = doorNow();
   // A HELD card whose door is not drawn keeps the box it last stood in
   // (`standsWithoutDoor`): the workspace's Tasks card pinned while the
-  // open panel takes the rail's Tasks door away (WS-41, WS-49) — it stands,
-  // and is level with its door again once the panel closes. Such a card with
+  // open panel has no door for it (WS-41, WS-49) — it stands, and is level
+  // with its door again once the panel closes. Such a card with
   // no box yet (restored pinned on a load with the panel open) stands at the
   // rail's top meanwhile.
   const keepsBox = standsWithoutDoor && card.held;

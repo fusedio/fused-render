@@ -1618,19 +1618,12 @@ async function probeAppFolder() {
 
 /* The ONE writer of `previewed`, and the only thing that speaks to the shell.
  * Refuses while the capability is absent, so the state cannot be set by anything
- * the user cannot see the result of.
- *
- * `silent` (finding 7, second review round) is for exactly one caller,
- * `_fusedSnapshotCleared` below: the shell calling THIS frame to say its own
- * `_snapshot` is already gone. Hopping back there would just echo a write
- * the shell already made — at best redundant, at worst (a shell that has
- * since moved to a different sha) a stale "and now nothing" landing after a
- * newer "now THIS commit" and clobbering it. */
-function preview(sha, silent) {
+ * the user cannot see the result of. */
+function preview(sha) {
   const next = (canPreview && sha) ? sha : null;
   if (previewed === next) return;
   previewed = next;
-  if (!silent) hopSnapshot();
+  hopSnapshot();
   void draw(true);
 }
 
@@ -1641,28 +1634,6 @@ function hopSnapshot() {
     window._fusedSelectSnapshot(previewed);
   }
 }
-
-/* FINDING 7 (second review round): the reverse of the hop above. The content
- * pane can drop `_snapshot` on its own — its own "Back to live" banner, or a
- * sibling Listing.tsx's — with no click ever landing in THIS frame, so
- * `previewed` (and the banner/Checkout button it draws) would go on
- * describing a version the pane next door no longer shows. Exposed on this
- * window for the shell to call directly through the iframe's `contentWindow`
- * (same-origin), the same idiom `_fusedSelectSnapshot`/`_fusedFsChanged`
- * already use in the OTHER direction (child frame -> ancestor); this is
- * ancestor -> child, so it is a plain global the shell reaches into rather
- * than one this frame calls upward.
- *
- * Routed through `preview()`'s own `silent` flag rather than writing
- * `previewed` here directly — this stays the state's ONE writer, so a
- * future assignment cannot forget the hop (or forget to skip it here) as
- * one more scattered site to keep in sync. Fails safe on its own: if
- * `previewed` is already null (this frame's own "Back to live" beat the
- * shell here, or there was never anything previewed) `preview()`'s own
- * early return makes this a no-op rather than a redundant repaint. */
-window._fusedSnapshotCleared = function () {
-  preview(null, true);
-};
 
 function pollRevTarget() {
   const has = !!revMarkedFrame() && hasAppFolder;
@@ -1678,10 +1649,10 @@ function pollRevTarget() {
        exactly the "ONE writer of `previewed`" invariant that function's own
        comment claims for itself, falsified by the next function down. Doing
        it here the same way keeps that comment true rather than merely
-       asserted: `preview(null, false)` already repaints (`void draw(true)`),
+       asserted: `preview(null)` already repaints (`void draw(true)`),
        so this returns instead of falling through to the unconditional
        repaint below and drawing twice. */
-    preview(null, false);
+    preview(null);
     return;
   }
   /* Repaint either way: the rows gain or lose their preview control. */

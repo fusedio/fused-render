@@ -486,7 +486,7 @@ test("the seats are absent on a chat-only mount with no host getter at all", asy
 });
 
 test("`noAnnTools` with a URL-carried annmode=1 boots DISARMED, and stays so", async () => {
-  // The canvas node pane (`_noann=1`): the chat is pinned to its chat view, so
+  // A `noAnnTools` mount (a rail window, a card): the chat is pinned to its chat view, so
   // an armed mode would have no toggle to undo it. `bootFromParam` arms AFTER
   // the hook's mount-time disarm (it waits for the target), which is why the
   // armed state itself is watched (CodeRabbit, #1880).

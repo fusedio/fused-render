@@ -57,7 +57,7 @@ export interface DoorCardStore {
   useCard(): DoorCardState;
   /** Hear every change of the card's state, outside React. */
   subscribe(fn: () => void): () => void;
-  /** A card mounted (while the rail flag is on): counted until the answer
+  /** A card mounted: counted until the answer
    *  runs, once. */
   registerCard(): () => void;
   /** The card found room beside the rail (true) or none (false, until the

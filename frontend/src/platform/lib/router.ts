@@ -765,7 +765,7 @@ function navigateAsk(
   // page that does not exist. IS_SNAPSHOT is read once at boot, so the live
   // session survives the drop; a RELOAD or a copied link is where it bites,
   // bringing back the breadcrumb walking up into the snapshot cache's
-  // internals and the preview pane inside the preview pane. Carried on FILE
+  // internals and the full chrome inside the column. Carried on FILE
   // hops as well as folder ones: the framed listing opens files too, and the
   // chrome the flag suppresses is the same chrome on a file view.
   //
@@ -789,9 +789,7 @@ function navigateAsk(
   }
   // `opts.mode` picks the destination's template mode (`_mode`) — a caller
   // that wants the destination opened in a specific view rather than its own
-  // default (the preview pane's expand button carries the mode it is showing).
-  // Its other producer, the explorer's "Open as app", is gone with the app
-  // concept (D264).
+  // default (Open With → Claude, the Git doctor's repo link, a model card).
   // `opts.q` carries a query straight onto the destination folder's own box —
   // the file view's merged field pushes here once its query is already
   // committed (typed, or gate-open by itself for a non-escaping pattern), and

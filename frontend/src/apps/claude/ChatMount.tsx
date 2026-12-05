@@ -4,7 +4,6 @@
 // with a per-mount memory params store for the hosts that are not the page's
 // own URL.
 import { Component, lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
-import type { CanvasShot } from "./shots/canvas-shot";
 import type { AnnPage } from "./ann/types";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { ChatFramePlaceholder } from "./ChatPlaceholder";
@@ -212,14 +211,13 @@ export interface ChatMountProps {
   prChip?: boolean;
   /** Fold `← Chats` and the menu into the identity row (folder sidebar). */
   mergedHead?: boolean;
-  /** The chat head's place tags (ClaudeChat `pageRoot` / `onSelectNode`;
-   *  shell/claude-rail PlaceTags). */
+  /** The chat head's place tags (ClaudeChat `pageRoot`; shell/claude-rail
+   *  PlaceTags). */
   pageRoot?: string | null;
   /** ClaudeChat `placeInHead` (a chat on no page). */
   placeInHead?: boolean;
   /** ClaudeChat `noBack` (a pane with no ← in its head). */
   noBack?: boolean;
-  onSelectNode?: (udfName: string | null, sessionId?: string | null) => void;
   /** `session_id` on the frame URL (cards, peek). */
   sessionId?: string;
   /**
@@ -274,11 +272,8 @@ export interface ChatMountProps {
   noFocus?: boolean;
   /** `_preview=1` (IS_PREVIEW thumbnails). */
   preview?: boolean;
-  /** `_noann=1` — no annotate seats, no narrow-view toggle (ClaudeChat). */
+  /** No annotate seats, no narrow-view toggle (ClaudeChat). */
   noAnnTools?: boolean;
-  /** The host can photograph its canvas on request (`shots/canvas-shot`):
-   *  the Screenshot seat takes that picture (ClaudeChat). */
-  canvasShot?: CanvasShot;
   /** The host pane's close button at the top row's left end (ClaudeChat). */
   onHidePane?: () => void;
   /** BREAKOUT POSTURE (a shell breakout card): a research-only side chat that
@@ -411,7 +406,6 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.pageRoot !== undefined ? { pageRoot: props.pageRoot } : {})}
         {...(props.placeInHead ? { placeInHead: true } : {})}
         {...(props.noBack ? { noBack: true } : {})}
-        {...(props.onSelectNode ? { onSelectNode: props.onSelectNode } : {})}
         {...(props.headerExtra ? { headerExtra: props.headerExtra } : {})}
         {...(props.headGitHost ? { headGitHost: props.headGitHost } : {})}
         {...(props.headStatusHost ? { headStatusHost: props.headStatusHost } : {})}
@@ -432,7 +426,6 @@ export function ChatMount(props: ChatMountProps) {
         autoFocus={!props.preview && !props.noFocus}
         {...(props.preview ? { preview: true } : {})}
         {...(props.noAnnTools ? { noAnnTools: true } : {})}
-        {...(props.canvasShot ? { canvasShot: props.canvasShot } : {})}
         {...(props.onHidePane ? { onHidePane: props.onHidePane } : {})}
         {...(props.breakout ? { breakout: true } : {})}
         {...(props.breakoutContext ? { breakoutContext: props.breakoutContext } : {})}

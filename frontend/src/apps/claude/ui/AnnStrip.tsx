@@ -114,10 +114,10 @@ export interface AnnStripProps {
    * `blocked`'s face with a reason. Absent everywhere else.
    */
   disabledWhy?: string;
-  /** The camera's capture under way, drawn on its seat ("Capturing…" /
-   *  "Saving…", the glyph pulsing — which is what a folded seat still shows).
+  /** The camera's capture under way, drawn on its seat ("Capturing…", the
+   *  glyph pulsing — which is what a folded seat still shows).
    *  Absent: the seat only goes inert while `capturing`, as before. */
-  shotFace?: { capturing: boolean; saving: boolean };
+  shotFace?: { capturing: boolean };
   onScreenshot(): void;
   /** T:6122 `annCapable` — nothing to annotate: all three seats go, the camera
    *  included, because the pane it would photograph is the pane there is none
@@ -287,16 +287,13 @@ function ctaClass(mode: AnnMode): string {
   return "c-anncta" + (busy ? " busy" : "");
 }
 
-/** THE CAMERA, on its own: the strip's first seat, and — on a canvas page's
- *  node chat, which has no strip (`_noann=1`) but does have a picture to take
- *  (`canvasShot`) — the one seat drawn beside the ⋮ instead. One markup so the
- *  two read as the same button. Wrap it in `.c-anncta` to get the seat's face. */
-export function ScreenshotSeat({
+/** THE CAMERA, on its own: the strip's first seat. Wrap it in `.c-anncta`
+ *  to get the seat's face. */
+function ScreenshotSeat({
   label,
   inert = false,
   disabled = false,
   capturing = false,
-  saving = false,
   onClick,
 }: {
   label: string;
@@ -304,10 +301,8 @@ export function ScreenshotSeat({
   inert?: boolean;
   disabled?: boolean;
   /** The shutter is open: the word turns to "Capturing…" so a shot that takes
-   *  seconds (a host's picture of its workbench) is seen to be under way. */
+   *  a moment is seen to be under way. */
   capturing?: boolean;
-  /** …and then "Saving…" while the picture goes to the shots dir. */
-  saving?: boolean;
   onClick?: () => void;
 }) {
   return (
@@ -321,20 +316,13 @@ export function ScreenshotSeat({
       disabled={disabled}
       onClick={onClick}
     >
-      <ScreenshotGlyph capturing={capturing} saving={saving} />
+      <ScreenshotGlyph capturing={capturing} />
     </button>
   );
 }
 
-/** The seat's face — glyph and word — for a trigger that is not this button. */
-export function ScreenshotGlyph({
-  capturing = false,
-  saving = false,
-}: {
-  capturing?: boolean;
-  /** The second half of a host shot: taken, now being saved. */
-  saving?: boolean;
-}) {
+/** The seat's face — glyph and word. */
+function ScreenshotGlyph({ capturing = false }: { capturing?: boolean }) {
   return (
     <>
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -344,7 +332,7 @@ export function ScreenshotGlyph({
         />
         <circle cx="8" cy="9" r="2.4" />
       </svg>
-      <span className="c-lbl">{saving ? "Saving…" : capturing ? "Capturing…" : "Screenshot"}</span>
+      <span className="c-lbl">{capturing ? "Capturing…" : "Screenshot"}</span>
     </>
   );
 }
@@ -475,7 +463,7 @@ export function AnnStrip({
           label={disabledWhy || shotLabelFor(paneNoun)}
           inert={aria.screenshot || blocked}
           disabled={capturing || aria.screenshot || blocked}
-          {...(shotFace ? { capturing: shotFace.capturing || shotFace.saving, saving: shotFace.saving } : {})}
+          {...(shotFace ? { capturing: shotFace.capturing } : {})}
           onClick={onScreenshot}
         />
       ) : null}

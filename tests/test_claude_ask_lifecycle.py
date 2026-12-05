@@ -119,21 +119,17 @@ def test_the_folder_listing_carries_no_ask_plumbing(listing):
         assert gone not in listing, gone
 
 
-def test_previews_cross_navigation_pull_stands_down_for_the_folder_peek(preview):
-    """"Fix with Claude" navigates to a directory — the repo root — which
-    mounts `_listing` mode in THIS file's own main body. Without standing
-    down there the same way the window._fusedClaudeAsk installer already
-    does (both installed by this same file, both racing the child
-    <Listing>'s own independent pull), this file's pull could win the race
-    and consume the staged ask itself instead of leaving the folder-target
-    case to the installer the Lockstep contract actually intends."""
-    fn = preview[preview.index("// The other side of a \"Fix with Claude\" staged"):]
-    # `askVersion` (finding 17b) joined the dependency array alongside the
-    # three this test originally pinned — a re-stage while this surface
-    # never left `fsPath` changes none of the other three, and without it
-    # the effect would never re-run. See pending-claude-ask.ts's own header.
-    fn = fn[:fn.index("}, [fsPath, claudeAskReady, suppressForListing, askVersion]);") + 1]
-    assert "if (suppressForListing) return;" in fn
+def test_preview_never_stands_down_for_the_folder_listing(preview):
+    """The `_listing` guard is gone with the listing's own pane and its copy
+    of this hook (2026-12-05): with nothing else in the window to take a
+    staged ask, a directory at `_mode=_listing` takes it itself (into its
+    Claude mode), and the installer is installed once."""
+    assert "suppressForListing" not in preview
+    install = preview[preview.index("    window._fusedClaudeAsk = (text: unknown) => {"):]
+    assert install.index("  }, []);") < install.index("useEffect(")
+    pull = preview[preview.index("// The other side of a \"Fix with Claude\" staged"):]
+    pull = pull[:pull.index("}, [fsPath, claudeAskReady, askVersion]);")]
+    assert "takePendingClaudeAsk(fsPath)" in pull
 
 
 def test_the_shared_take_primitive_reads_and_clears_in_one_step():
@@ -221,18 +217,6 @@ def test_preview_falls_back_to_the_content_mode_switch_with_no_sidebar(preview):
     assert 'void setMode("claude");' in action
     assert "setSide(" not in action
     assert "const claudeAskReady = claudeEntryReady(" in preview
-
-
-def test_preview_suppresses_its_own_hook_while_hosting_the_folder_peek(preview):
-    """A directory browsed at `_mode=_listing` mounts Preview's OWN embedded
-    `<Listing>` in the SAME window. Preview does not claim
-    `window._fusedClaudeAsk` while that Listing owns the screen (the guard
-    dates from the listing's own pane and its copy of this hook, both gone
-    since 2026-12-04; Preview.tsx still stands down there)."""
-    assert 'const suppressForListing = entry.mode === "_listing";' in preview
-    install = preview[preview.index("useEffect(() => {\n    if (suppressForListing) return;"):]
-    install = install[:install.index("}, [suppressForListing]);")]
-    assert "window._fusedClaudeAsk = (text: unknown) => {" in install
 
 
 def test_the_action_ref_is_updated_every_render_not_gated_on_a_dep_array(preview):

@@ -317,9 +317,8 @@ test("no ResizeObserver: it falls back to the window query", () => {
   }
 });
 
-// `chatViewOnly` (`_noann=1`, the canvas node pane): the chat alone on screen
-// at EVERY width, pane mounted but never shown. A wide node pane used to split
-// into code + chat past 800px, duplicating the host's Code tab (PR #1880).
+// `chatViewOnly` (`noAnnTools`): the chat alone on screen at EVERY width, pane
+// mounted but never shown (PR #1880).
 test("chatViewOnly pins the narrow CHAT view at any width, and `paneview` cannot leave it", () => {
   const p = fakeParams();
   p.store.set({ paneview: "preview" });

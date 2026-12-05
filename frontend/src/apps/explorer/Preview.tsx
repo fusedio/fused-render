@@ -84,37 +84,10 @@ import { placeRoot } from "@shell/claude-rail/claude-rail-lib";
 import { useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 import { runOrCopyInTerminal } from "@platform/lib/runOrCopyInTerminal";
-import { CANVAS_SHOT_FROM_PARENT, ChatMount } from "@apps/claude";
+import { ChatMount } from "@apps/claude";
 
 /** The chat's mode key in `templates` (and what a chat door's `_side` says). */
 const CHAT_MODE = "claude";
-// `?_noann=1` on this document's URL (an embed a host frames): the content-pane
-// chat renders without its annotate seats (ChatMount `noAnnTools`).
-const NO_ANN_TOOLS = new URLSearchParams(location.search).get("_noann") === "1";
-// `?_canvasshot=1`: the host is a canvas page that can photograph its
-// workbench on request (CanvasWorkspace's `fused-canvas-shot`) — the chat's
-// Screenshot seat takes that picture (ChatMount `canvasShot`).
-const CANVAS_SHOT = new URLSearchParams(location.search).get("_canvasshot") === "1";
-// `?_hidepane=1`: the host frames this chat in a pane it can shut (the canvas
-// page's Claude pane): the chat draws the pane's close at its top row's left
-// end, and a click asks the parent to shut it (`fused-canvas-hide-pane`).
-const HIDE_PANE = new URLSearchParams(location.search).get("_hidepane") === "1";
-const hidePaneInParent = () => {
-  window.parent.postMessage({ type: "fused-canvas-hide-pane" }, location.origin);
-};
-// …and, in that pane, the chat head's place tag asks the editor to select
-// the node (apps/claude ui/PlaceTag; CanvasWorkspace `fused-canvas-select-node`).
-// `?_canvas=<env>:<name>` (CanvasWorkspace `nodeEmbedSrc`): the canvas this
-// node pane stands in — the tag's place root, and named in the ask so the
-// editor acts for its own canvas only.
-const FRAME_CANVAS = (() => {
-  const v = new URLSearchParams(location.search).get("_canvas");
-  const i = v ? v.indexOf(":") : -1;
-  return v && i > 0 ? { env: v.slice(0, i), name: v.slice(i + 1) } : null;
-})();
-const selectNodeInParent = (udfName: string | null, sessionId?: string | null) => {
-  window.parent.postMessage({ type: "fused-canvas-select-node", udfName, sessionId: sessionId ?? null, ...FRAME_CANVAS }, location.origin);
-};
 // `?_saveon=blur`: the host frames this document as a canvas node's code pane
 // (CanvasWorkspace). Forwarded onto the CONTENT frame's render URL, where the
 // code template reads it and saves on blur / Shift+Enter instead of 250 ms
@@ -1179,17 +1152,7 @@ function TemplatePreview({
       return true;
     };
   });
-  // A directory's `_listing` mode embeds its OWN `<Listing>` (the folder
-  // peek, below) — the same window, a CHILD component — and that component
-  // installs its own copy of this pair for its OWN companion pane
-  // (Listing.tsx, gated on `paneEnabled`). Two installers in one window would
-  // just be a last-mount-wins race for the property assignment, so this one
-  // stands down entirely while `_listing` owns the screen, and reclaims the
-  // export the moment the mode moves to anything else (including back to a
-  // route this component itself can serve, like `claude` or `git` directly).
-  const suppressForListing = entry.mode === "_listing";
   useEffect(() => {
-    if (suppressForListing) return;
     window._fusedClaudeAsk = (text: unknown) => {
       if (typeof text !== "string" || !text) return false;
       return claudeAskActionRef.current(text);
@@ -1197,11 +1160,10 @@ function TemplatePreview({
     return () => {
       delete window._fusedClaudeAsk;
     };
-    // The only thing this effect needs to re-run for is `suppressForListing`
-    // itself — everything the wrapper function DOES is read fresh out of
-    // `claudeAskActionRef.current` at call time (see that ref's own comment),
-    // so the wrapper never goes stale just by staying installed.
-  }, [suppressForListing]);
+    // Installed once: everything the wrapper function DOES is read fresh out
+    // of `claudeAskActionRef.current` at call time (see that ref's own
+    // comment), so the wrapper never goes stale just by staying installed.
+  }, []);
   // A still-pending ask abandoned by a file navigation that lands BETWEEN
   // storing the seed (once `claudeAskReady` confirmed it was about to be
   // delivered) and the switch actually completing — the target changes out
@@ -1221,36 +1183,23 @@ function TemplatePreview({
   // already mounted — the whole reason this file's copy of the pull exists.
   // Gated on `claudeAskReady` (not merely mounted) for the same reason the
   // installer above is: nothing may be handed to a surface whose Claude
-  // entry cannot actually show it yet. ALSO gated on `suppressForListing`,
-  // for the same reason the installer above stands down there: a directory
-  // is exactly the target "Fix with Claude" navigates to (the repo root),
-  // which mounts `_listing` mode — `claudeAskReady` can be true there, so
-  // without this gate this file's own pull would win
-  // the race against the child `<Listing>`'s independent pull and consume
-  // the staged ask itself, `void setMode("claude")`-ing over the folder
-  // listing wholesale instead of leaving it to whichever installer the
-  // Lockstep contract actually intends for a directory target.
+  // entry cannot actually show it yet.
   // `askVersion` (finding 17b, code review 2026-08-27): the case
-  // `[fsPath, claudeAskReady, suppressForListing]` alone misses is a SECOND
-  // stage for the SAME path while this surface never left it — the common
+  // `[fsPath, claudeAskReady]` alone misses is a SECOND stage for the SAME path while this surface never left it — the common
   // one, since the user is usually already looking at the very repo whose
-  // card just failed. None of those three deps change, so without this the
+  // card just failed. Neither of those deps changes, so without this the
   // effect would never re-run and the prompt would sit unseen until it
-  // expires. `pending-claude-ask.ts`'s own header has the full reasoning;
-  // Listing.tsx's copy of this hook does the identical thing, independently
-  // (the "Lockstep" its own comment names) — this file's own subscription
-  // must not be merged into that one.
+  // expires. `pending-claude-ask.ts`'s own header has the full reasoning.
   const askVersion = useSyncExternalStore(
     subscribePendingClaudeAsk,
     pendingClaudeAskVersion,
     pendingClaudeAskVersion,
   );
   useEffect(() => {
-    if (suppressForListing) return;
     if (!claudeAskReady) return;
     const prompt = takePendingClaudeAsk(fsPath);
     if (prompt) claudeAskActionRef.current(prompt);
-  }, [fsPath, claudeAskReady, suppressForListing, askVersion]);
+  }, [fsPath, claudeAskReady, askVersion]);
 
   // `_listing` sentinel (D81): the shell's built-in directory listing, mounted
   // in place of the preview iframe — no iframe, no `_file`. Every directory
@@ -1258,23 +1207,6 @@ function TemplatePreview({
   // single `_listing` mode), so the preview header is uniform across files and
   // dirs.
   const isListing = entry.mode === "_listing";
-  // Whether the listing's right preview pane is showing — and it is now the same
-  // question as "is this a listing at all". The pane has no on/off state to read
-  // (no toggle, no `preview` param, no saved key) and, since D282, no width gate
-  // either: a Listing that can have a pane has one. This used to measure THIS body
-  // with the same ResizeObserver the listing used, so the two could not disagree
-  // about whether 700px had been reached; with the threshold deleted there is
-  // nothing to measure and nothing to agree on.
-  //
-  // Used for the one thing the pane displaces: .preview-browse-chip, whose
-  // corner is INSIDE the pane when there is one (see its comment below) — an
-  // embed-only control now, but an embedded listing can have a pane too. **So the
-  // chip no longer appears over a listing at any width**, where a narrow embed
-  // used to get one; a `.zarr` folder's embed reaches its map through the chip
-  // only while showing the MAP (the `isListing` half), not while showing the
-  // listing. The top-bar mode control is not displaced but removed — for an
-  // explorer folder it is gone whether the pane is open or not; see headerActions.
-  const listingPaneOpen = isListing;
   // Tab title (App's StatView owns the actual document.title write, and it
   // also feeds the default bookmark name and the Recents row — see
   // Breadcrumb.tsx / recents.ts): only a "_render" entry is the file's OWN
@@ -1998,21 +1930,8 @@ function TemplatePreview({
                      model call for a fold nobody reads as it is of the keyboard
                      (ChatMount's `recap`). */
                   {...(IS_PREVIEW ? { preview: true, noFocus: true } : { recap: true })}
-                  {...(NO_ANN_TOOLS
-                    ? // `_noann=1`: a host framing this route where the chat's
-                      // pane must stay out of reach (the canvas node pane) asks
-                      // for no annotate seats and no view toggle. Read off this
-                      // document's URL, the embed's own.
-                      { noAnnTools: true }
-                    : {})}
-                  {...(CANVAS_SHOT ? { canvasShot: CANVAS_SHOT_FROM_PARENT } : {})}
-                  {...(HIDE_PANE ? { onHidePane: hidePaneInParent } : {})}
-                  {...(HIDE_PANE && FRAME_CANVAS ? { onSelectNode: selectNodeInParent } : {})}
-                  // The head's place tags: this file's own page — or, in the
-                  // canvas pane, the canvas the pane stands in, so the node's
-                  // tag selects its node in the editor and the Canvas tag
-                  // fits the canvas.
-                  pageRoot={FRAME_CANVAS ? `canvas:${FRAME_CANVAS.env}:${FRAME_CANVAS.name}` : placeRoot({ kind: "file", file: fsPath })}
+                  // The head's place tags: this file's own page.
+                  pageRoot={placeRoot({ kind: "file", file: fsPath })}
                   {...(nativeAsk && claudeAskReady
                     ? { initialAsk: nativeAsk }
                     : {})}
@@ -2106,42 +2025,24 @@ function TemplatePreview({
             the way back out of a mode you navigated into is the browser's Back
             button, which costs the view nothing to provide.
 
-            Not while the listing's preview pane is open: the chip pins to this
-            element's top-right corner, and with the pane on, that corner is
-            INSIDE the pane — the chip lands in the pane's header row, where it
-            reads as pane chrome. It is not (it switches the FOLDER's mode, not
-            the previewed file's), so a bare mode name like "Claude" sitting
-            there is a mystery button.
-
-            **That guard now bites in `_listing` mode ALWAYS**, because since D282
-            a listing always has a pane — `listingPaneOpen` is exactly `isListing`.
-            So the chip only ever renders over a NON-listing mode, and its label is
-            unconditionally "Browse contents"; the `isListing` label branches
-            ("Back", the counterpart's own name) were unreachable and are deleted
-            rather than left as a suggestion that they can happen.
-
-            **The direction that is now unreachable is listing → the other mode.**
-            In an embed the whole `.preview-header` and its switcher are hidden, so
-            this chip was the only control there: a `.zarr` folder embedded at any
-            width can go map → listing and then has nothing to click back with. It
-            is a dead end, not a degradation, and it is left standing on purpose —
-            the fix is either a chip that does not sit under the pane's corner or a
-            pane the embed does not get, and re-gating either on a WIDTH is what
-            D282 removed. Recorded in D282 for the owner to rule on.
+            Never over a listing (D282): the chip only renders over a
+            NON-listing mode, so its label is unconditionally "Browse contents".
+            In an embed the whole `.preview-header` is hidden, so a `.zarr`
+            folder embedded can go map → listing and has nothing to click back
+            with (recorded in D282 for the owner to rule on).
 
             **Under a FOREIGN host the chip navigates the TOP WINDOW instead**
-            (D331). An embed framed by a non-explorer page (the canvases
-            workspace's chat pane) is a component in someone else's layout: an
-            in-place `_mode` swap there turns the host's chat column into a
-            chrome-free listing — half a browsing surface where the host put a
-            conversation — and walks straight into the dead end above. "Browse
+            (D331). An embed framed by a non-explorer page is a component in
+            someone else's layout: an in-place `_mode` swap there turns the
+            host's column into a chrome-free listing and walks straight into
+            the dead end above. "Browse
             contents" under that host means "take me to the real explorer for
             this folder", so the whole page goes to the view-prefixed URL (a
             plain location.assign: the host is a different document, and Back
-            returns to it). Inside the explorer's own surfaces (panel panes,
-            tabs — IS_FOREIGN_EMBED is false there) the in-place switch stays:
-            those panes own their layout and a top nav would blow it away. */}
-        {toggleListing && !listingPaneOpen && (
+            returns to it). Inside the explorer's own surfaces (tabs —
+            IS_FOREIGN_EMBED is false there) the in-place switch stays: they
+            own their layout and a top nav would blow it away. */}
+        {toggleListing && !isListing && (
           <button
             type="button"
             className="preview-browse-chip"
@@ -2391,23 +2292,6 @@ export default function Preview({
   remoteUrl,
   remoteContent,
 }: PreviewProps) {
-  // Flush relay for a host framing THIS document (the canvas node pane, two
-  // frames up from the editor): the host asks this window, and the ask goes
-  // down to the shown content frame's own `__fusedFlushEdits` (the code
-  // template's), the way the mode switch above flushes before a remount. No
-  // editor up, or no buffer to flush: `{ok: true}`.
-  useEffect(() => {
-    const w = window as Window & { __fusedFlushEdits?: () => Promise<{ ok: boolean }> };
-    w.__fusedFlushEdits = async () => {
-      const frame = document.querySelector<HTMLIFrameElement>(".preview-body iframe.is-shown");
-      const flush = frame?.contentWindow && (frame.contentWindow as any).__fusedFlushEdits;
-      if (typeof flush !== "function") return { ok: true };
-      return flush();
-    };
-    return () => {
-      delete w.__fusedFlushEdits;
-    };
-  }, []);
   // The merged field, for a plain FILE — same condition as `usePreviewFileMenu`'s
   // own `ownsBar`, and as `Header`'s own `actionsInTopbar` check just below:
   // this IS the explorer's own file view, so its bar is the one the field

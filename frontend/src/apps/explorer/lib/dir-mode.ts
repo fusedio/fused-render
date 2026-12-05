@@ -15,10 +15,10 @@
 // parent app folder. Nothing here is git-specific — `useDirMode(dir, mode)` takes
 // the mode as a parameter, which is why a second folder-bound companion needed a
 // new CALLER and not a new module.
-// Both companion sidebars borrow it: the file preview's from the file's PARENT
-// (apps/explorer/Preview.tsx), the listing pane's from the folder it is BROWSING
-// (apps/explorer/Listing.tsx). The listing pane borrows `claude` the same way —
-// its chat is the folder view's companion, aimed at whichever row is selected.
+// The callers: the file preview borrows `git` from the file's PARENT
+// (apps/explorer/Preview.tsx), the listing `mcp` from the folder it is BROWSING
+// (apps/explorer/Listing.tsx), and the task head's git menu `git` from the
+// task's folder (shell/TaskGitMenu.tsx).
 //
 // Borrowing asks the server the same two questions every other mode surface
 // asks, about the directory instead of about the subject:
@@ -30,7 +30,7 @@
 //
 // NOTHING HERE RELAXES EITHER ANSWER, and that is the point of going through the
 // server rather than hard-coding "files in a repo get a git tab". A user registry
-// that drops `git` from "/" drops it from these sidebars too, and a gate that
+// that drops `git` from "/" drops it from these callers too, and a gate that
 // says false hides it exactly as it would on the folder's own mode menu — the
 // verdict policy is lib/mode-visibility's ONE policy, so an entry hides only on
 // an EXPLICIT denial and a failed probe cannot silently empty a switcher.
@@ -48,12 +48,11 @@ interface DirModes {
   conditions: Record<string, boolean>;
 }
 
-// Per-directory cache, because the callers ask for one answer REPEATEDLY. The
-// listing pane is keyed on the previewed row and remounts on every selection
-// change; the file preview remounts on every file opened. The directory under
-// both of them stays put, so without a cache arrow-keying down a folder would
-// re-stat and re-gate that folder once per keystroke — and the git gate forks a
-// `git rev-parse` each time.
+// Per-directory cache, because the callers ask for one answer REPEATEDLY: the
+// file preview remounts on every file opened while the directory under it
+// stays put, so without a cache a walk through a folder would re-stat and
+// re-gate that folder once per file — and the git gate forks a `git
+// rev-parse` each time.
 //
 // TTL'd rather than permanent: the answer is not immutable (a `git init`, a
 // registry edit) and a shell tab can live for days, so a stale "no repository
@@ -98,21 +97,6 @@ export interface DirMode {
   // when the directory does not offer the mode at all — an unknown mode, an
   // explicit gate denial, or a probe that failed outright.
   entry: TemplateEntry | null;
-  // The directory's entry as the STAT reported it, gate verdict or not: non-null
-  // whenever the registry binds the mode here, including when the gate went on to
-  // deny it. `entry` is what may be FRAMED; this is what the mode IS.
-  //
-  // It exists for one job, and the job earns the extra field: the companion
-  // switchers list a mode they cannot show as a DISABLED row (lib/preview-side,
-  // listing/pane-side), and a disabled row has to wear the mode's real icon —
-  // "the same thing, switched off" rather than a different-looking thing. Read
-  // off `entry`, those rows fell through to templateModeIcon's last-resort letter
-  // box, so the Git row was the Git logo inside a repository and a boxed "G" one
-  // folder outside it.
-  //
-  // Null while `pending` (the stat has not answered, so there is nothing to know
-  // yet), and null when the directory does not bind the mode at all.
-  bound: TemplateEntry | null;
   // The probe is still in flight.
   //
   // Callers list the placeholder as a PENDING switcher entry rather than waiting
@@ -125,8 +109,8 @@ export interface DirMode {
   // itself, not a settled verdict. Distinct from a plain "not offered" (`entry:
   // null, failed: false`, which is a genuine denial or absence): a caller that
   // auto-closes on "not offered" must not treat a transient failure the same
-  // way, or a flaky request silently and permanently shuts a column the reader
-  // never got an honest answer from (shell/useAppPagePaneTab.ts's own history).
+  // way, or a flaky request silently and permanently shuts something the
+  // reader never got an honest answer from.
   // `loadDirModes`'s cache evicts a rejection on the spot, so the ordinary close
   // + reopen cycle already re-probes for free — this field exists only so a
   // caller can tell the two apart, not to add a retry mechanism of its own.
@@ -136,19 +120,18 @@ export interface DirMode {
 // Shared, so a caller that re-renders without changing directory does not get a
 // fresh object and a pointless commit. Used for the one "nothing here" answer
 // that carries no binding either and was never even asked: no directory to ask.
-const ABSENT: DirMode = { entry: null, bound: null, pending: false, failed: false };
+const ABSENT: DirMode = { entry: null, pending: false, failed: false };
 
 // A REJECTED probe's settled state — same shape as ABSENT except the flag that
 // tells a caller not to read it as a settled "no such mode here".
-const FAILED: DirMode = { entry: null, bound: null, pending: false, failed: true };
+const FAILED: DirMode = { entry: null, pending: false, failed: true };
 
 function placeholderFor(mode: string): DirMode {
-  return { entry: { mode, path: null, icon: null }, bound: null, pending: true, failed: false };
+  return { entry: { mode, path: null, icon: null }, pending: true, failed: false };
 }
 
 // `dir === null` switches the whole thing off and makes no request — how callers
-// skip the probe on the surfaces that cannot show a borrowed mode at all (an
-// embedded listing, a panel pane, the app builder).
+// skip the probe where they have no use for the borrowed mode.
 export function useDirMode(dir: string | null, mode: string): DirMode {
   const [state, setState] = useState<DirMode>(() =>
     dir === null ? ABSENT : placeholderFor(mode)
@@ -163,15 +146,12 @@ export function useDirMode(dir: string | null, mode: string): DirMode {
     loadDirModes(dir).then(
       (r) => {
         if (!alive) return;
-        // The binding is what the stat says; `entry` is that binding only if the
-        // gate also allows it. A DENIED mode therefore settles as
-        // `{ entry: null, bound: <the entry> }` — not offered, but still known,
-        // which is what lets a disabled switcher row wear its real icon.
+        // `entry` is the stat's binding only if the gate also allows it.
         const bound = r.templates.find((e) => e.mode === mode) ?? null;
         setState(
           bound && isModeVisible(bound, r.conditions)
-            ? { entry: bound, bound, pending: false, failed: false }
-            : { entry: null, bound, pending: false, failed: false }
+            ? { entry: bound, pending: false, failed: false }
+            : { entry: null, pending: false, failed: false }
         );
       },
       () => {
