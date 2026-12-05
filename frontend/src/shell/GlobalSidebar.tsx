@@ -2,17 +2,18 @@
 // left ICON RAIL, never expanded (owner, 2026-12-03: "we cannot expand the
 // sidebar, it will always be left rail"; SidebarFrame). The Fused mark (Home)
 // on top, then Tasks, Bots, AI Models, Community, a hairline, RECENT (apps and
-// canvases in one list, last opened first) and the first seven favourites
-// above the setup ring and Settings, fitted to the window's height with no
-// scroll (shell/sidebar-rail-lib `fitTabsRail`) — the last of them a "more"
-// button when not every favourite is drawn (RailFavsMenu). Settings opens a
-// menu holding everything else (Config, Templates, Preferences, …).
+// canvases in one list, last opened first) above the setup ring and
+// Settings, fitted to the window's height with no scroll
+// (shell/sidebar-rail-lib `fitTabsRail`). No favourites (owner, 2026-12-05:
+// "bookmarks need to be removed from bottom left sidebar rail"; the tab
+// strip's + menu still lists them). Settings opens a menu holding everything
+// else (Config, Templates, Preferences, …).
 //
 // Lives in the shell layer on purpose: it composes platform chrome
 // (SidebarFrame) with app-owned pieces (canvases, AI models, bots), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { MoreHorizontal, Store } from "lucide-react";
+import { Store } from "lucide-react";
 import { SidebarFrame } from "@platform/ui/sidebar/SidebarFrame";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
 import { botsAvailable, type Config } from "@platform/lib/api";
@@ -27,33 +28,22 @@ import {
   type PrefsMenuEntry,
 } from "@shell/settings-menu";
 import { SetupProgressRing, useSetupMeter } from "@shell/onboarding/SetupProgress";
-import { notifyBookmarksChanged, useBookmarksVersion, useUrlVersion } from "@platform/lib/hooks";
-import {
-  armBookmark,
-  allBookmarks,
-  isBookmarkMissing,
-  setBookmarkIcon,
-  type Bookmark,
-} from "@platform/lib/bookmarks";
-import IconPicker from "@platform/ui/IconPicker";
+import { useUrlVersion } from "@platform/lib/hooks";
 import { AppStar } from "@platform/ui/AppStar";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
 import { appPageUrl, appPathFromPath, type CurrentApp } from "@shell/current-apps-lib";
 import {
   botsRailDot,
   fitTabsRail,
-  railFavourites,
   railRecents,
   refitTabsRail,
-  shiftClickBookmark,
   tabsRail,
   tasksRailDot,
 } from "@shell/sidebar-rail-lib";
-import RailFavsMenu, { RAIL_FAVS_MORE_LABEL } from "@shell/RailFavsMenu";
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { favouritePageUrl, hostOnHome } from "@shell/workspace/workspace-lib";
+import { hostOnHome } from "@shell/workspace/workspace-lib";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { useAiRuntime } from "@apps/ai_models/lib/aiRuntime";
 import { isAiModelsPath, tabHref } from "@apps/ai_models/routes";
@@ -91,10 +81,6 @@ const AI_MODELS_ICON = (
 // A shop front (lucide Store) for the Marketplace: where community apps are
 // browsed and installed, sized like the lucide Tasks glyph above.
 const MARKETPLACE_ICON = <Store size={16} strokeWidth={1.9} aria-hidden="true" />;
-// The favourites' "more" (lucide MoreHorizontal), the rail's last favourite
-// seat on overflow (RailFavsMenu).
-const MORE_ICON = <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />;
-const FAVS_MORE_KEY = "favs-more";
 
 // The rail's Settings icon and its pop-up menu. The popover is a sibling of
 // SidebarFrame rather than nested inside the icon's markup, its open/closed
@@ -340,11 +326,6 @@ function RailAppIcon({ app }: { app: CurrentApp }) {
 // there is nothing to carry (see `tabHref`).
 const AI_MODELS_HOME = tabHref("playground", "");
 
-/** Favourites, each on the page it opens (workspace-lib `favouritePageUrl`). */
-function onTheirPages(favs: readonly Bookmark[]): Bookmark[] {
-  return favs.map((b) => ({ ...b, url: favouritePageUrl(b.url) }));
-}
-
 export default function GlobalSidebar({ config }: { config: Config }) {
   // Re-render on any nav/url change (active-item highlight).
   useUrlVersion();
@@ -470,33 +451,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // to show (never started, or finished).
   const setupMeter = useSetupMeter(config);
 
-  // THE DESK (the apps and canvases Recent lists) and the bookmarks (the
-  // favourites), each re-read when it changes.
-  useBookmarksVersion();
+  // THE DESK (the apps and canvases Recent lists), re-read when it changes.
   const desk = useDeskAppsOrdered(true);
-  // Every favourite the rail can show (a missing one left out), in the
-  // bookmarks' order — the rail's favourites and the more button's list —
-  // EACH ON ITS PAGE (workspace-lib `favouritePageUrl`): one saved while a
-  // chat was a pane of its page opens the page, not that old chat again
-  // (href, arm, open and the active mark all read the mapped url).
-  const favourites = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing));
   // The page on screen — the host's ACTIVE TAB's own URL (the host's adds
   // `_tabs`).
   const here = currentPageUrl();
   const [railCanvasMenu, setRailCanvasMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
-  // The icon picker of the favourite whose rail icon was clicked while its
-  // page is the one on screen (below).
-  const [railIconPick, setRailIconPick] = useState<{ id: string; top: number; left: number } | null>(null);
-  // The favourites' more list (below): up or not, and the
-  // button it stands by — kept while it closes, for its exit.
-  const [favsMenuOpen, setFavsMenuOpen] = useState(false);
-  const [favsMenuAnchor, setFavsMenuAnchor] = useState<HTMLElement | null>(null);
-  const closeFavsMenu = useCallback(() => setFavsMenuOpen(false), []);
-  const pickRailIcon = (emoji: string | null) => {
-    const target = railIconPick;
-    if (!target) return;
-    void setBookmarkIcon(target.id, emoji).then(() => notifyBookmarksChanged());
-  };
 
   // The rail's foot: the setup meter and Settings.
   const setupDoor: SidebarRailItem | null = setupMeter
@@ -525,8 +485,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // "We cannot expand the sidebar, it will always be left rail. Instead of
   // expand icon on top left we have fused icon which is now our pinned home."
   // Top to bottom: the Fused mark (Home, the frame's head), Tasks, Bots, AI
-  // Models, Community, a hairline, RECENT, the favourites, the setup ring and
-  // Settings. No Search and no "+" doors (the tab strip's + menu has both).
+  // Models, Community, a hairline, RECENT, the setup ring and Settings (no
+  // favourites since owner, 2026-12-05). No Search and no "+" doors (the tab strip's + menu has both).
   // Each icon lights while its page is the host's ACTIVE TAB (`here`).
   const herePath = here.split(/[?#]/, 1)[0];
   const hereApp = appPathFromPath(herePath);
@@ -640,58 +600,9 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         : {}),
     };
   });
-  // FAVOURITES: at most seven seats (D1577: "for bookmarks let's add a cap
-  // of 7"), every bookmark ("we remove pin behaviour in bookmark favourites
-  // and show all of them, as icons"; there are no pins at all since owner,
-  // 2026-12-04), out of their folders in the bookmarks' order, a missing one
-  // left out — the + menu's list (sidebar-rail-lib `railFavourites`). WHEN
-  // NOT EVERY ONE IS DRAWN (past seven, or the height fit took some), the
-  // last seat is the "more" button (owner, 2026-12-04: "only on overflow",
-  // like Chrome's »), which opens the whole list (RailFavsMenu) — the
-  // arithmetic is sidebar-rail-lib `railFavsShown`.
-  const tabsFavs: SidebarRailItem[] = favourites.map((b: Bookmark) => ({
-    key: "pin:" + b.id,
-    label: b.name,
-    icon: <span className={"sidebar-rail-bm-glyph" + (b.icon ? " custom-icon" : "")}>{b.icon ?? "★"}</span>,
-    href: b.url,
-    active: b.url === here,
-    // Armed (Update-bookmark tracking), and a tab of its own, as Recent's
-    // icons (above).
-    //
-    // ALREADY ON ITS PAGE, a click picks its ICON instead (owner, 2026-12-03:
-    // "when I am on a bookmarked page and I click on the bookmark icon again
-    // give me icon selector"); a second click closes it. The picker stands
-    // beside the rail, level with the icon (it draws 20px under its anchor).
-    onClick: (e: ReactMouseEvent<HTMLElement>) => {
-      if (b.url === here) {
-        const rect = e.currentTarget.getBoundingClientRect();
-        setRailIconPick((cur) => (cur?.id === b.id ? null : { id: b.id, top: rect.top - 20, left: rect.right + 8 }));
-        return;
-      }
-      setRailIconPick(null);
-      armBookmark(b.id, b.url);
-      pageTab(b.url)();
-    },
-  }));
-  const tabsFavsMore: SidebarRailItem = {
-    key: FAVS_MORE_KEY,
-    label: RAIL_FAVS_MORE_LABEL,
-    icon: MORE_ICON,
-    // Lit while its list is up, as the strip's + is beside its menu.
-    active: favsMenuOpen,
-    menuOpen: favsMenuOpen,
-    // An action, no page: the list stands by the pressed button (its
-    // backdrop takes the next press, so this never runs while it is up).
-    onClick: (e: ReactMouseEvent<HTMLElement>) => {
-      setRailIconPick(null);
-      setFavsMenuAnchor(e.currentTarget);
-      setFavsMenuOpen(true);
-    },
-  };
   const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];
   // THE HEIGHT FIT: the frame measures its item column (`onRailSpace`) and
-  // Recent and the favourites give up icons at the same rate — whole icons, no
-  // scroll (sidebar-rail-lib `fitTabsRail`). Measured before the first paint,
+  // Recent gives up icons — whole icons, no scroll (sidebar-rail-lib `fitTabsRail`). Measured before the first paint,
   // so no icon shows and then goes.
   //
   // A RESIZE RE-RENDERS THIS SIDEBAR ONLY WHEN THE FIT CHANGES (D1572): the
@@ -700,7 +611,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // frame's callback asks for a render only when the fit it gives differs
   // from the one on screen (`refitTabsRail`) — every other frame costs one
   // sum and no render.
-  const tabsParts = { top: tabsTop, recents: tabsRecents, favs: tabsFavs, more: tabsFavsMore, foot: tabsFoot };
+  const tabsParts = { top: tabsTop, recents: tabsRecents, foot: tabsFoot };
   const railPx = useRef<number | null>(null);
   const tabsFit = fitTabsRail(tabsParts, railPx.current);
   const railShown = useRef({ parts: tabsParts, fit: tabsFit });
@@ -712,59 +623,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);
   }, []);
 
-  const railItems = tabsRail(tabsParts, tabsFit.recents, tabsFit.favs);
-
-  // SHIFT+CLICK ON A FAVOURITE: the host's capture handler opens the new tab
-  // and stops the click before the icon's own handler, which arms the
-  // bookmark (Update-bookmark tracking) — arm it here first (window capture
-  // runs before the host's document capture).
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (e.button !== 0 || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-      const a = (e.target as Element | null)?.closest?.("a[href]");
-      if (!a || !a.closest("#sidebar")) return;
-      const b = shiftClickBookmark(a, onTheirPages(allBookmarks()));
-      if (b) armBookmark(b.id, b.url);
-    };
-    window.addEventListener("click", onClick, true);
-    return () => window.removeEventListener("click", onClick, true);
-  }, []);
-  // The more button gone from the rail (the window grew, a favourite was
-  // removed): its list goes with it rather than stand by nothing.
-  const favsMoreShown = railItems.some((it) => it.key === FAVS_MORE_KEY);
-  useEffect(() => {
-    if (!favsMoreShown) setFavsMenuOpen(false);
-  }, [favsMoreShown]);
+  const railItems = tabsRail(tabsParts, tabsFit);
 
   return (
     <>
-      {railIconPick && (
-        // A bookmark stores one emoji (bookmarks.ts): the Emoji tab only.
-        <IconPicker
-          anchor={railIconPick}
-          tabs={["emoji"]}
-          // A favourite's rail icon is the toggle: its own click decides, so a
-          // second click closes rather than the mousedown closing and the
-          // click reopening.
-          toggleSelector=".sidebar-rail-btn:has(.sidebar-rail-bm-glyph)"
-          onPick={(pick) => pickRailIcon(pick.kind === "emoji" ? pick.emoji : null)}
-          onRemove={() => pickRailIcon(null)}
-          onClose={() => setRailIconPick(null)}
-        />
-      )}
-      <RailFavsMenu
-        anchor={favsMenuAnchor}
-        open={favsMenuOpen && favsMoreShown}
-        favourites={favourites}
-        here={here}
-        // What the favourite's rail icon does for a page not on screen.
-        onOpen={(b) => {
-          setRailIconPick(null);
-          armBookmark(b.id, b.url);
-          pageTab(b.url)();
-        }}
-        onClose={closeFavsMenu}
-      />
       {railCanvasMenu && (
         <CanvasRowMenu
           key={railCanvasMenu.app.path + "@" + railCanvasMenu.x + "," + railCanvasMenu.y}

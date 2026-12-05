@@ -1,8 +1,6 @@
 // The sidebar's rail (sidebar-rail-lib.ts, GlobalSidebar): Recent's order and
-// cap, every favourite, the more button on overflow, the dots, and the height
-// fit.
+// cap, the dots, the height fit, and no favourites.
 import { describe, expect, test } from "bun:test";
-import type { Bookmark } from "@platform/lib/bookmarks";
 import type { CurrentApp } from "@shell/current-apps-lib";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,14 +11,10 @@ import {
   RAIL_SEP_PX,
   botsRailDot,
   fitTabsRail,
-  railFavSeats,
-  railFavourites,
-  railFavsShown,
   railRecents,
   railStackPx,
   recentAt,
   refitTabsRail,
-  shiftClickBookmark,
   tabsRail,
   tasksRailDot,
   type RailSlot,
@@ -42,13 +36,6 @@ const canvas = (n: number): CurrentApp => ({
   path: `/w/canvas${n}`,
   name: `canvas${n}`,
   canvas: { env: "prod", name: `canvas${n}` },
-});
-
-const fav = (n: number): Bookmark => ({
-  id: `b${n}`,
-  name: `b${n}`,
-  url: `/explorer/view/b${n}`,
-  created_at: 0,
 });
 
 const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
@@ -95,46 +82,6 @@ describe("railRecents", () => {
   });
 });
 
-describe("railFavourites / railFavSeats / railFavsShown — the favourites and the more button", () => {
-  test("every favourite in the sidebar's order, uncapped; a missing one is left out and costs no seat", () => {
-    const all = range(12).map(fav);
-    const out = railFavourites(all, (id) => id === "b3");
-    expect(out.map((b) => b.id)).toEqual(["b0", "b1", "b2", ...range(8).map((i) => `b${i + 4}`)]);
-  });
-
-  test("seats: one per favourite, at most seven (D1577's cap)", () => {
-    expect(railFavSeats(0)).toBe(0);
-    expect(railFavSeats(4)).toBe(4);
-    expect(railFavSeats(7)).toBe(7);
-    expect(railFavSeats(12)).toBe(7);
-  });
-
-  const M = "more";
-  const favs = (n: number) => range(n).map((i) => `f${i}`);
-  test("everything fits: every icon, never a more", () => {
-    expect(railFavsShown(favs(4), M, 4)).toEqual(favs(4));
-    expect(railFavsShown(favs(7), M, 7)).toEqual(favs(7));
-    expect(railFavsShown([], M, 0)).toEqual([]);
-  });
-
-  test("past the cap: six icons and more, last", () => {
-    expect(railFavsShown(favs(8), M, 7)).toEqual([...favs(6), M]);
-    expect(railFavsShown(favs(30), M, 7)).toEqual([...favs(6), M]);
-    // Seats past the cap are never drawn.
-    expect(railFavsShown(favs(30), M, 9)).toEqual([...favs(6), M]);
-  });
-
-  test("the height fit left k seats for more favourites than k: k−1 icons and more; k = 0: nothing", () => {
-    expect(railFavsShown(favs(5), M, 3)).toEqual(["f0", "f1", M]);
-    expect(railFavsShown(favs(5), M, 1)).toEqual([M]);
-    expect(railFavsShown(favs(5), M, 0)).toEqual([]);
-  });
-
-  test("no more offered: an overflow just clips", () => {
-    expect(railFavsShown(favs(9), undefined, 7)).toEqual(favs(7));
-  });
-});
-
 describe("the Tasks and Bots dots (the Claude rail's doors' rules)", () => {
   const tp = { attention: 0, blocked: 0, running: 0, unseen: 0 };
   test("Tasks: red waits on the reader, yellow runs, green is unseen news — not on the Tasks page", () => {
@@ -154,44 +101,21 @@ describe("the Tasks and Bots dots (the Claude rail's doors' rules)", () => {
 
 type Slot = RailSlot & { key: string };
 const slots = (prefix: string, n: number): Slot[] => range(n).map((i) => ({ key: `${prefix}${i}` }));
-// Tasks, Bots, AI Models, Community / setup ring, Settings — and the
-// favourites' more button.
-const parts = (r: number, f: number) => ({
-  top: slots("top", 4),
-  recents: slots("r", r),
-  favs: slots("f", f),
-  more: { key: "more" } as Slot,
-  foot: slots("foot", 2),
-});
+// Tasks, Bots, AI Models, Community / setup ring, Settings.
+const parts = (r: number) => ({ top: slots("top", 4), recents: slots("r", r), foot: slots("foot", 2) });
 
 describe("tabsRail", () => {
-  test("order and seams: top, a hairline, Recent, the favourites pushed to the bottom behind a hairline, the foot", () => {
-    const out = tabsRail(parts(2, 2), 2, 2);
-    expect(out.map((s) => s.key)).toEqual(["top0", "top1", "top2", "top3", "r0", "r1", "f0", "f1", "foot0", "foot1"]);
+  test("order and seams: top, a hairline, Recent, the foot pushed to the bottom with no hairline", () => {
+    const out = tabsRail(parts(2), 2);
+    expect(out.map((s) => s.key)).toEqual(["top0", "top1", "top2", "top3", "r0", "r1", "foot0", "foot1"]);
     const marks = out.map((s) => `${s.dividerBefore ? "|" : ""}${s.pinBottom ? "v" : ""}`);
-    expect(marks).toEqual(["", "", "", "", "|", "", "|v", "", "|", ""]);
-  });
-
-  test("no favourites: the foot takes the push and no hairline (today's pinned-favourites rule)", () => {
-    const out = tabsRail(parts(1, 0), 1, 0);
-    expect(out.find((s) => s.key === "foot0")).toMatchObject({ pinBottom: true, dividerBefore: false });
-  });
-
-  test("overflow: the more button takes the last favourite seat, and it is the group's last item", () => {
-    const out = tabsRail(parts(1, 9), 1, 7);
-    expect(out.map((s) => s.key)).toEqual(["top0", "top1", "top2", "top3", "r0", ...range(6).map((i) => `f${i}`), "more", "foot0", "foot1"]);
-    // Squeezed to one seat: the more button alone, pushed to the bottom behind the hairline.
-    const one = tabsRail(parts(0, 9), 0, 1);
-    expect(one.find((s) => s.key === "more")).toMatchObject({ dividerBefore: true, pinBottom: true });
-    expect(one.some((s) => /^f\d/.test(s.key))).toBe(false);
-    // Everything shown: no more button.
-    expect(tabsRail(parts(1, 3), 1, 3).some((s) => s.key === "more")).toBe(false);
+    expect(marks).toEqual(["", "", "", "", "|", "", "v", ""]);
   });
 
   test("no Recent: no dangling hairline under Community", () => {
-    const out = tabsRail(parts(0, 1), 0, 1);
-    expect(out.map((s) => s.key)).toEqual(["top0", "top1", "top2", "top3", "f0", "foot0", "foot1"]);
-    expect(out.filter((s) => s.dividerBefore).map((s) => s.key)).toEqual(["f0", "foot0"]);
+    const out = tabsRail(parts(0), 0);
+    expect(out.map((s) => s.key)).toEqual(["top0", "top1", "top2", "top3", "foot0", "foot1"]);
+    expect(out.some((s) => s.dividerBefore)).toBe(false);
   });
 });
 
@@ -208,138 +132,64 @@ describe("railStackPx / fitTabsRail — the height fit", () => {
     expect(railStackPx([{}, { dividerBefore: true, pinBottom: true }])).toBe(28 + 4 + 4 + 9 + 4 + 28);
   });
 
-  test("everything fits: all 7 Recent and every favourite seat — seven at most, the more button in the last", () => {
-    const p = parts(7, 12);
-    expect(fitTabsRail(p, 10_000)).toEqual({ recents: 7, favs: 7 });
-    // Not measured yet: every seat (the layout effect corrects it before paint).
-    expect(fitTabsRail(p, null)).toEqual({ recents: 7, favs: 7 });
-    expect(tabsRail(p, 7, 7).filter((s) => /^(f\d|more$)/.test(s.key)).map((s) => s.key)).toEqual([
-      ...range(6).map((i) => `f${i}`),
-      "more",
-    ]);
-    const few = parts(7, 4);
-    expect(fitTabsRail(few, 10_000)).toEqual({ recents: 7, favs: 4 });
+  test("everything fits: every Recent icon; not measured yet, every icon too", () => {
+    expect(fitTabsRail(parts(7), 10_000)).toBe(7);
+    expect(fitTabsRail(parts(7), null)).toBe(7);
   });
 
-  test("the more button is a seat like an icon: the same height, so the fit's sums are unchanged", () => {
-    const p = parts(7, 12);
-    const noMore = { ...p, more: undefined };
-    for (let f = 0; f <= 7; f++) expect(railStackPx(tabsRail(p, 3, f))).toBe(railStackPx(tabsRail(noMore, 3, f)));
-    // Squeezed: Recent and the favourite SEATS still shrink at the same rate, a tie Recent's to pay.
-    expect(fitTabsRail(p, railStackPx(tabsRail(p, 7, 7)) - 1)).toEqual({ recents: 6, favs: 7 });
-    expect(fitTabsRail(p, railStackPx(tabsRail(p, 6, 7)) - 1)).toEqual({ recents: 6, favs: 6 });
-    expect(fitTabsRail(p, railStackPx(tabsRail(p, 3, 3)))).toEqual({ recents: 3, favs: 3 });
-  });
-
-  test("short, Recent the longer list: it alone gives up icons until the two are level", () => {
-    const p = parts(7, 3);
-    const full = railStackPx(tabsRail(p, 7, 3));
+  test("short: Recent gives up whole icons, down to none (its hairline gone with its last icon)", () => {
+    const p = parts(7);
+    const full = railStackPx(tabsRail(p, 7));
+    expect(fitTabsRail(p, full)).toBe(7);
+    expect(fitTabsRail(p, full - 1)).toBe(6);
     // Two icons' worth (32px each) short of everything.
-    expect(fitTabsRail(p, full - 60)).toEqual({ recents: 5, favs: 3 });
-    expect(railStackPx(tabsRail(p, 5, 3))).toBeLessThanOrEqual(full - 60);
-  });
-
-  test("the two lists shrink at the SAME RATE, half the room each (owner, 2026-12-03): one icon in turn, Recent first on a tie", () => {
-    const p = parts(7, 7);
-    const at = (r: number, f: number) => railStackPx(tabsRail(p, r, f));
-    expect(fitTabsRail(p, at(7, 7))).toEqual({ recents: 7, favs: 7 });
-    expect(fitTabsRail(p, at(7, 7) - 1)).toEqual({ recents: 6, favs: 7 });
-    expect(fitTabsRail(p, at(6, 7) - 1)).toEqual({ recents: 6, favs: 6 });
-    expect(fitTabsRail(p, at(6, 6) - 1)).toEqual({ recents: 5, favs: 6 });
-    expect(fitTabsRail(p, at(3, 3))).toEqual({ recents: 3, favs: 3 });
-    expect(fitTabsRail(p, at(1, 1) - 1)).toEqual({ recents: 0, favs: 1 });
-    // A list shorter than its half leaves the rest to the other.
-    const q = parts(7, 2);
-    expect(fitTabsRail(q, railStackPx(tabsRail(q, 4, 2)))).toEqual({ recents: 4, favs: 2 });
-    expect(fitTabsRail(q, railStackPx(tabsRail(q, 2, 2)) - 1)).toEqual({ recents: 1, favs: 2 });
-  });
-
-  test("shortest: both down to none (Recent's hairline gone with its last icon) — whole icons only", () => {
-    const p = parts(7, 3);
-    const bare = railStackPx(tabsRail(p, 0, 0));
-    expect(fitTabsRail(p, bare)).toEqual({ recents: 0, favs: 0 });
+    expect(fitTabsRail(p, full - 60)).toBe(5);
+    expect(fitTabsRail(p, railStackPx(tabsRail(p, 0)))).toBe(0);
     // Even less room than the fixed icons: nothing more to give, nothing scrolls.
-    expect(fitTabsRail(p, 10)).toEqual({ recents: 0, favs: 0 });
+    expect(fitTabsRail(p, 10)).toBe(0);
   });
 
   test("the result never overflows the room it was given", () => {
-    const p = parts(7, 9);
-    for (let space = 300; space < 1000; space += 7) {
-      const { recents, favs } = fitTabsRail(p, space);
-      const used = railStackPx(tabsRail(p, recents, favs));
-      if (recents + favs > 0) expect(used).toBeLessThanOrEqual(space);
-      // …level once both have given: a favourite seat goes only while they
-      // are the longer list, a Recent icon only while Recent is not the shorter.
-      if (favs < 7) expect(favs).toBeGreaterThanOrEqual(recents);
-      if (recents < 7) expect(favs).toBeLessThanOrEqual(recents + 1);
-      // Nine favourites never fit in seven seats: the more button is always the last one drawn.
-      const drawn = tabsRail(p, recents, favs).filter((s) => /^(f\d|more$)/.test(s.key));
-      expect(drawn).toHaveLength(favs);
-      if (favs > 0) expect(drawn[drawn.length - 1].key).toBe("more");
+    const p = parts(7);
+    for (let space = 200; space < 800; space += 7) {
+      const r = fitTabsRail(p, space);
+      if (r > 0) expect(railStackPx(tabsRail(p, r))).toBeLessThanOrEqual(space);
+      if (r < 7) expect(railStackPx(tabsRail(p, r + 1))).toBeGreaterThan(space);
     }
   });
 });
 
 describe("refitTabsRail — a resize re-renders only when the fit changes", () => {
   test("the same fit at a new height: null (no render); a different one: the new fit", () => {
-    const p = parts(7, 3);
-    const full = railStackPx(tabsRail(p, 7, 3));
+    const p = parts(7);
+    const full = railStackPx(tabsRail(p, 7));
     const shown = fitTabsRail(p, full + 100);
-    expect(shown).toEqual({ recents: 7, favs: 3 });
-    // Every height down to the full stack keeps the same fit: no render.
+    expect(shown).toBe(7);
     for (let px = full + 100; px >= full; px--) expect(refitTabsRail(shown, p, px)).toBeNull();
-    // One px short of it: Recent loses an icon.
-    expect(refitTabsRail(shown, p, full - 1)).toEqual({ recents: 6, favs: 3 });
+    expect(refitTabsRail(shown, p, full - 1)).toBe(6);
   });
 
   test("dragging through every height: a render exactly where fitTabsRail's answer changes, and the result is its answer", () => {
-    const p = parts(7, 5);
+    const p = parts(7);
     let shown = fitTabsRail(p, 900);
     let renders = 0;
     const heights = [...range(700).map((i) => 900 - i), ...range(700).map((i) => 201 + i)];
     for (const px of heights) {
       const next = refitTabsRail(shown, p, px);
-      if (next) {
+      if (next !== null) {
         renders++;
         shown = next;
       }
-      expect(shown).toEqual(fitTabsRail(p, px));
+      expect(shown).toBe(fitTabsRail(p, px));
     }
-    // 12 icons can go and come back: at most one render per icon each way.
-    expect(renders).toBeLessThanOrEqual(24);
-    expect(shown).toEqual({ recents: 7, favs: 5 });
+    // 7 icons can go and come back: at most one render per icon each way.
+    expect(renders).toBeLessThanOrEqual(14);
+    expect(shown).toBe(7);
   });
 
   test("compared with what is SHOWN: a desk that changed since the last measure is never 'no change'", () => {
-    const before = parts(2, 2);
-    const shown = fitTabsRail(before, 10_000);
-    // The desk grew: at the same height the fit is a new one.
-    expect(refitTabsRail(shown, parts(5, 2), 10_000)).toEqual({ recents: 5, favs: 2 });
-  });
-});
-
-describe("shiftClickBookmark: the favourite a Shift+click landed on", () => {
-  type El = { sel: string[]; parent: El | null; attrs?: Record<string, string> };
-  const el = (sel: string[], parent: El | null = null, attrs: Record<string, string> = {}): El => ({ sel, parent, attrs });
-  const dom = (e: El) => ({
-    closest(s: string): unknown {
-      for (let at: El | null = e; at; at = at.parent) if (s.split(",").some((one) => at!.sel.includes(one.trim()))) return dom(at);
-      return null;
-    },
-    getAttribute: (n: string) => e.attrs?.[n] ?? null,
-  });
-  const pins = [{ id: "b1", url: "/explorer/view/a" }];
-  test("a rail icon by its address", () => {
-    const icon = el([".sidebar-rail-btn"], null, { href: "/explorer/view/a" });
-    expect(shiftClickBookmark(dom(icon), pins)).toEqual({ id: "b1", url: "/explorer/view/a" });
-  });
-  test("nothing for another entry, an address off this server, or a link off the rail", () => {
-    expect(shiftClickBookmark(dom(el([".sidebar-rail-btn"], null, { href: "/marketplace" })), pins)).toBeNull();
-    expect(shiftClickBookmark(dom(el(["a"], null, { href: "/explorer/view/a" })), pins)).toBeNull();
-    expect(shiftClickBookmark(dom(el([".sidebar-rail-btn"], null, { href: "https://x.org" })), pins)).toBeNull();
-    // A row carrying a bookmark id (the old expanded Favourites) is not the rail.
-    const row = el([".bookmark-row[data-id]"], null, { "data-id": "b9" });
-    expect(shiftClickBookmark(dom(el(["a[href]"], row, { href: "/explorer/view/a" })), pins)).toBeNull();
+    const shown = fitTabsRail(parts(2), 10_000);
+    expect(refitTabsRail(shown, parts(5), 10_000)).toBe(5);
   });
 });
 
@@ -350,16 +200,16 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
 
   test("the fitted rail in a rail-only frame; no expanded sidebar, no second rail", () => {
     expect(TABS.length).toBeGreaterThan(0);
-    expect(SIDEBAR).toContain("const railItems = tabsRail(tabsParts, tabsFit.recents, tabsFit.favs);");
+    expect(SIDEBAR).toContain("const railItems = tabsRail(tabsParts, tabsFit);");
     expect(SIDEBAR).toContain("<SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />");
     // A resize renders the sidebar again only when the fit on screen changes.
     expect(SIDEBAR).toContain("const tabsFit = fitTabsRail(tabsParts, railPx.current);");
     expect(SIDEBAR).toContain("if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);");
     // Nothing of the expanded sidebar or the rail outside a host is left.
     expect(SIDEBAR).not.toMatch(/isWorkspaceHost|NavItem|BookmarksSection|<CurrentAppsSection|pinnedBookmarks|railExtras/);
-    // Every favourite the rail can show, read once for the rail and the more
-    // button's list (no pins since owner, 2026-12-04), each on its page.
-    expect(SIDEBAR).toContain("const favourites = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing));");
+    // No favourites on the rail (owner, 2026-12-05: "bookmarks need to be
+    // removed from bottom left sidebar rail"): no bookmarks read, no more list.
+    expect(SIDEBAR).not.toMatch(/@platform\/lib\/bookmarks|RailFavsMenu|tabsFavs|IconPicker/);
   });
 
   test("order: Tasks, Bots, AI Models, Community; the Fused mark is Home; no Search and no + doors", () => {
@@ -374,13 +224,7 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     expect(TABS).not.toContain('key: "new-app"');
     expect(TABS).not.toContain('key: "new-canvas"');
     expect(TABS).not.toContain("scrolls: true");
-    // Every favourite (no pins), and the more button the seats end in on overflow.
-    expect(TABS).toContain("const tabsFavs: SidebarRailItem[] = favourites.map(");
-    expect(TABS).toContain("favs: tabsFavs, more: tabsFavsMore,");
-    expect(TABS).toContain("label: RAIL_FAVS_MORE_LABEL,");
-    // …each on its PAGE, the rail and the more list alike (`favourites`, above):
-    // one saved on a chat pane opens no chat.
-    expect(SIDEBAR).toContain("favourites={favourites}");
+    expect(TABS).toContain("const tabsParts = { top: tabsTop, recents: tabsRecents, foot: tabsFoot };");
   });
 
   test("the Fused mark lights on Home as the host reads it (hostOnHome), a /render tab on a /home host included", () => {
@@ -402,30 +246,9 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     for (const href of ['"/tasks"', '"/bots"', "AI_MODELS_HOME", "marketplaceHref"]) {
       expect(TABS).toContain(`onClick: pageTab(${href}),`);
     }
-    // …and every Recent icon and favourite too (owner, 2026-12-03: "from
-    // left sidebar don't replace the tab, always a new tab from recents").
+    // …and every Recent icon too (owner, 2026-12-03: "from left sidebar
+    // don't replace the tab, always a new tab from recents").
     expect(TABS).toContain("onClick: pageTab(href),");
-    expect(TABS).toContain("pageTab(b.url)();");
-    expect(TABS).not.toContain("void navigateUrl(b.url);");
-  });
-
-  test("the more button opens the whole list beside the rail; a row does what the favourite's icon does", () => {
-    expect(TABS).toContain("key: FAVS_MORE_KEY,");
-    expect(TABS).toContain("menuOpen: favsMenuOpen,");
-    // The list: every favourite, closed with its button gone.
-    const MENU_USE = SIDEBAR.slice(SIDEBAR.indexOf("<RailFavsMenu"), SIDEBAR.indexOf("onClose={closeFavsMenu}"));
-    expect(SIDEBAR).toContain("      <RailFavsMenu\n        anchor={favsMenuAnchor}");
-    expect(MENU_USE).toContain("open={favsMenuOpen && favsMoreShown}");
-    expect(MENU_USE).toContain("favourites={favourites}");
-    expect(MENU_USE).toContain("armBookmark(b.id, b.url);\n          pageTab(b.url)();");
-    const MENU = readFileSync(join(import.meta.dir, "RailFavsMenu.tsx"), "utf8");
-    expect(MENU).toContain('export const RAIL_FAVS_MORE_LABEL = "All favourites";');
-    // Right of the button, its bottom level with the button's.
-    expect(MENU).toContain('side="right"\n        align="end"');
-    expect(MENU).toContain('aria-current={current ? "page" : undefined}');
-    expect(MENU).toContain('{b.icon ?? "★"}');
-    // The page on screen: the row only closes the list.
-    expect(MENU).toMatch(/if \(current\) \{\s*how\.current = "here";\s*return;\s*\}/);
   });
 
   test('"Project" appears nowhere on the rail', () => {

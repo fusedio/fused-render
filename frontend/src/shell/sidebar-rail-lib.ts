@@ -1,6 +1,5 @@
 // The sidebar's rail (GlobalSidebar): its lists and its height fit. Pure, so
 // the caps, the order and the fit are testable without rendering the shell.
-import type { Bookmark } from "@platform/lib/bookmarks";
 import type { BotsPulse } from "@platform/lib/botsPulse";
 import type { CurrentApp } from "@shell/current-apps-lib";
 import type { TasksPulse } from "@shell/tasks-lib";
@@ -10,11 +9,10 @@ import type { TasksPulse } from "@shell/tasks-lib";
 // The sidebar is ALWAYS this rail (platform/ui/sidebar/SidebarFrame): the
 // Fused mark (Home) on top, then Tasks, Bots, AI Models,
 // Community, a hairline, RECENT — apps and canvases in ONE list, last opened
-// first — and every favourite bottom-anchored above the setup ring and
-// Settings. No "+" doors, no Search, no scroll box: on a short window Recent
-// gives up icons first (down to none), then the favourites are clipped,
-// whole icons only (`fitTabsRail`) — and when not every favourite is drawn,
-// the last seat is a "more" button (`railFavsShown`).
+// first — then the setup ring and Settings, bottom-anchored. No favourites
+// (owner, 2026-12-05: "bookmarks need to be removed from bottom left sidebar
+// rail"), no "+" doors, no Search, no scroll box: on a short window Recent
+// gives up icons (down to none), whole icons only (`fitTabsRail`).
 
 /** At most this many Recent icons, whatever the height. */
 export const RAIL_RECENTS_MAX = 7;
@@ -41,40 +39,6 @@ export function railRecents(desk: readonly CurrentApp[], canvases: boolean): Cur
     .sort((x, y) => Number(y.opened) - Number(x.opened) || y.at - x.at || x.i - y.i)
     .slice(0, RAIL_RECENTS_MAX)
     .map((x) => x.a);
-}
-
-/** At most seven favourite SEATS on the rail (D1577, owner,
- *  2026-12-03: "for bookmarks let's add a cap of 7") — Recent's cap. Still
- *  the cap; what changed (owner, 2026-12-04: a "more" item "only on
- *  overflow", as Chrome's » on its bookmarks bar) is that on overflow the
- *  LAST seat is the more button (`railFavsShown`): six icons and more. */
-export const RAIL_FAVS_MAX = 7;
-
-/** Every favourite the rail can show, in order: the + menu's list
- *  (shell/workspace/newtab-lib) — `all` is the bookmarks flattened out of
- *  their folders in the sidebar's order (bookmarks `allBookmarks`), a missing
- *  one left out, so it never costs a seat. Not capped: the cap is in seats
- *  (`railFavSeats`), and the more button's list is this one whole. */
-export function railFavourites(all: readonly Bookmark[], missing: (id: string) => boolean): Bookmark[] {
-  return all.filter((b) => !missing(b.id));
-}
-
-/** The seats the favourites ask the height fit for: one per favourite, at
- *  most seven (`RAIL_FAVS_MAX`) — the more button sits in one of them. */
-export function railFavSeats(count: number): number {
-  return Math.min(Math.max(0, count), RAIL_FAVS_MAX);
-}
-
-/** What the favourites group draws in `seats` seats (the fit's answer, at
- *  most `railFavSeats`): every favourite when they all fit; else the first
- *  `seats − 1` and `more` LAST, in the seat of the one it stands for — so the
- *  group is never taller than the fit allowed. No seat, nothing (not even
- *  more); never a more when everything is shown. Without `more` (none
- *  offered) an overflow just clips. */
-export function railFavsShown<T>(favs: readonly T[], more: T | undefined, seats: number): T[] {
-  const n = Math.min(Math.max(0, seats), RAIL_FAVS_MAX);
-  if (favs.length <= n || more === undefined) return favs.slice(0, n);
-  return n === 0 ? [] : [...favs.slice(0, n - 1), more];
 }
 
 // THE RAIL'S GEOMETRY, as sidebar.css draws it — restated so the fit is plain
@@ -111,62 +75,32 @@ export function railStackPx(items: readonly RailSlot[]): number {
   return px + Math.max(0, children - 1) * RAIL_GAP_PX;
 }
 
-/** The rail with `r` Recent icons and `f` favourite seats, its
- *  groups' hairlines and the bottom push set: the first Recent icon starts
- *  the section under Community; the first favourite is pushed to the bottom
- *  behind a hairline; under favourites the foot (setup ring, Settings) takes
- *  a hairline, with none it takes the push. `favs` is every favourite
- *  (`railFavourites`), `more` the more button the seats end in on overflow
- *  (`railFavsShown`). */
+/** The rail with `r` Recent icons, its hairline and the bottom push set:
+ *  the first Recent icon starts the section under Community behind a
+ *  hairline; the foot (setup ring, Settings) is pushed to the bottom. */
 export function tabsRail<T extends RailSlot>(
-  {
-    top,
-    recents,
-    favs,
-    more,
-    foot,
-  }: { top: readonly T[]; recents: readonly T[]; favs: readonly T[]; more?: T; foot: readonly T[] },
+  { top, recents, foot }: { top: readonly T[]; recents: readonly T[]; foot: readonly T[] },
   r: number,
-  f: number,
 ): T[] {
   const rs = recents.slice(0, Math.max(0, r)).map((it, i) => (i === 0 ? { ...it, dividerBefore: true } : it));
-  const fs = railFavsShown(favs, more, f).map((it, i) =>
-    i === 0 ? { ...it, dividerBefore: true, pinBottom: true } : it,
-  );
-  const ft = foot.map((it, i) => (i === 0 ? { ...it, pinBottom: fs.length === 0, dividerBefore: fs.length > 0 } : it));
-  return [...top, ...rs, ...fs, ...ft];
+  const ft = foot.map((it, i) => (i === 0 ? { ...it, pinBottom: true } : it));
+  return [...top, ...rs, ...ft];
 }
 
-/** How many Recent icons and favourite seats fit `space` px (the rail's
- *  item column, measured): the two lists SHRINK AT THE SAME RATE, each to half of
- *  the room (owner, 2026-12-03: "the recents and the bookmarks should have
- *  50% height, basically both should shrink at same rate") — the list
- *  showing MORE icons gives one up, a tie is Recent's to pay, so the two are
- *  never more than one apart once both have given, and a list shorter than
- *  its half leaves the rest to the other. Whole icons only, never a scroll.
- *  A seat is an icon or the more button, the same 28px, so the more button
- *  changes no sum (owner, 2026-12-04). A `space` of null (not measured yet)
- *  fits every seat. */
-export type RailFit = { recents: number; favs: number };
 export type RailParts = {
   top: readonly RailSlot[];
   recents: readonly RailSlot[];
-  favs: readonly RailSlot[];
-  more?: RailSlot;
   foot: readonly RailSlot[];
 };
 
-export function fitTabsRail(parts: RailParts, space: number | null): RailFit {
+/** How many Recent icons fit `space` px (the rail's item column, measured):
+ *  whole icons only, never a scroll. A `space` of null (not measured yet)
+ *  fits every icon. */
+export function fitTabsRail(parts: RailParts, space: number | null): number {
   let r = parts.recents.length;
-  // Seats, not favourites: past seven the group is six and the more button.
-  let f = railFavSeats(parts.favs.length);
-  if (space === null) return { recents: r, favs: f };
-  const fits = () => railStackPx(tabsRail(parts, r, f)) <= space;
-  while (r + f > 0 && !fits()) {
-    if (r >= f) r--;
-    else f--;
-  }
-  return { recents: r, favs: f };
+  if (space === null) return r;
+  while (r > 0 && railStackPx(tabsRail(parts, r)) > space) r--;
+  return r;
 }
 
 /** A RESIZE RE-RENDERS THE RAIL ONLY WHEN ITS FIT CHANGES (D1572: resize
@@ -176,9 +110,9 @@ export function fitTabsRail(parts: RailParts, space: number | null): RailFit {
  *  else null — nothing to draw again. Compared with what is SHOWN, not with
  *  a remembered answer, so a desk that changed between two measurements is
  *  never mistaken for "no change". */
-export function refitTabsRail(shown: RailFit, parts: RailParts, space: number): RailFit | null {
+export function refitTabsRail(shown: number, parts: RailParts, space: number): number | null {
   const next = fitTabsRail(parts, space);
-  return next.recents === shown.recents && next.favs === shown.favs ? null : next;
+  return next === shown ? null : next;
 }
 
 // THE TASKS AND BOTS ICONS' DOTS (`.sidebar-rail-dot`): red waits on the
@@ -197,19 +131,4 @@ export function tasksRailDot(
 
 export function botsRailDot(p: Pick<BotsPulse, "waiting" | "running" | "unread">): RailDot | null {
   return p.waiting > 0 ? "is-attention" : p.running > 0 ? "is-running" : p.unread > 0 ? "is-unread" : null;
-}
-
-/** The bookmark a Shift+click on a rail icon landed on (the workspace host
- *  arms it before opening the new tab): the first favourite at the icon's
- *  address. Null for anything else, or an address that is not this
- *  server's. */
-export function shiftClickBookmark(
-  link: { closest(selector: string): unknown; getAttribute(name: string): string | null },
-  pins: readonly { id: string; url: string }[],
-): { id: string; url: string } | null {
-  const href = link.getAttribute("href");
-  if (!href || !href.startsWith("/") || href.startsWith("//")) return null;
-  if (!link.closest(".sidebar-rail-btn")) return null;
-  const pin = pins.find((b) => b.url === href);
-  return pin ? { id: pin.id, url: href } : null;
 }
