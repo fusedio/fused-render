@@ -224,20 +224,21 @@ describe("hopStaysInTab: a page's own hops stay in its tab, another page is a ne
     expect(hopStaysInTab("/marketplace", "/marketplace/app/x")).toBe(true);
     expect(hopStaysInTab("/ai-models/local", "/marketplace")).toBe(false);
   });
-  test("in the explorer a folder (a subfolder, a crumb, the parent) stays; a FILE is another page", () => {
-    expect(hopStaysInTab(DIR, DIR + "/sub", { isDir: true })).toBe(true);
-    expect(hopStaysInTab(DIR + "/sub", DIR, { isDir: true })).toBe(true);
-    expect(hopStaysInTab(DIR + "/a.md", DIR, { isDir: true })).toBe(true);
-    expect(hopStaysInTab(DIR, DIR + "/a.md", { isDir: false })).toBe(false);
-    expect(hopStaysInTab(DIR + "/a.md", DIR + "/b.md", { isDir: false })).toBe(false);
-    // A typed path (its kind unknown) is the path box's: it stays.
+  test("in the explorer a folder and a FILE alike stay in the tab, from its home page too", () => {
+    expect(hopStaysInTab(DIR, DIR + "/sub")).toBe(true);
+    expect(hopStaysInTab(DIR + "/sub", DIR)).toBe(true);
+    expect(hopStaysInTab(DIR + "/a.md", DIR)).toBe(true);
+    expect(hopStaysInTab(DIR, DIR + "/a.md")).toBe(true);
+    expect(hopStaysInTab(DIR + "/a.md", DIR + "/b.md")).toBe(true);
+    expect(hopStaysInTab("/explorer", DIR + "/a.md")).toBe(true);
+    expect(hopStaysInTab("/explorer/", DIR + "/a.md")).toBe(true);
     expect(hopStaysInTab(DIR, "/explorer/view/tmp")).toBe(true);
   });
   test("another page: an app, a canvas, another settings page, the explorer from elsewhere", () => {
     expect(hopStaysInTab("/canvases", "/canvases/prod/c1")).toBe(false);
     expect(hopStaysInTab("/canvases/prod/c1", "/canvases/prod/c2")).toBe(false);
     expect(hopStaysInTab("/claude-config", "/skills")).toBe(false);
-    expect(hopStaysInTab("/apps/Users/me/a", DIR, { isDir: true })).toBe(false);
+    expect(hopStaysInTab("/apps/Users/me/a", DIR)).toBe(false);
     expect(hopStaysInTab("/apps/Users/me/a", "/apps/Users/me/b")).toBe(false);
     expect(hopStaysInTab(DIR, "/apps/Users/me/proj")).toBe(false);
     expect(hopStaysInTab(DIR, "/render?path=/a/index.html")).toBe(false);
@@ -245,11 +246,11 @@ describe("hopStaysInTab: a page's own hops stay in its tab, another page is a ne
   });
   test("a hop replacing its own entry (a deleted canvas's catalog), and the old /new-tab page's pick, stay", () => {
     expect(hopStaysInTab("/canvases/prod/c1", "/canvases?env=prod", { replace: true })).toBe(true);
-    expect(hopStaysInTab(NEW_TAB_URL, FILE, { isDir: false })).toBe(true);
+    expect(hopStaysInTab(NEW_TAB_URL, FILE)).toBe(true);
   });
   test("a pinned tab (Home) keeps only its own page", () => {
     expect(hopStaysInTab("/home", "/home?q=x", undefined, true)).toBe(true);
-    expect(hopStaysInTab(DIR, DIR + "/sub", { isDir: true }, true)).toBe(false);
+    expect(hopStaysInTab(DIR, DIR + "/sub", undefined, true)).toBe(false);
     expect(hopStaysInTab(DIR, DIR + "?_mode=git", undefined, true)).toBe(true);
     // AI Models is one tab across its sub-pages: its own hop stays.
     expect(hopStaysInTab("/ai-models/local", "/ai-models/engines", undefined, true)).toBe(true);

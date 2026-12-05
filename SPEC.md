@@ -13561,14 +13561,14 @@ off side.
   page (a param, a hash, a mode — Listing ⇄ Git too —, an app's `view`, a
   Preferences section, a Claude Code tab, the Bots page's pages, a `/render`
   app's own params); a section's own sub-pages (AI Models' tabs, the
-  Community's pages); in the explorer a FOLDER — a subfolder, a crumb, the
-  parent, a folder search's landing, from a folder or a file view — or a path
-  whose kind the caller does not know (typed into the path box); a hop that
+  Community's pages); in the explorer a FOLDER or a FILE — a row, a
+  subfolder, a crumb, the parent, a search's landing, a path typed into the
+  path box, from a folder view, a file view or the explorer's home page
+  (D1591); a hop that
   replaces its own entry (a deleted canvas going to its catalog, a rename, a
   redirect); and any pick in an old `/new-tab` page. Anything else is another
   page and opens by the rule above — an app, a canvas (from the Canvases page
-  too), another settings page, a FILE opened from a listing or a search, a
-  link to another page — and the asking tab stays where it is. A pinned tab
+  too), another settings page, a link to another page — and the asking tab stays where it is. A pinned tab
   keeps only its very page (WS-7). An in-page hop onto a page another tab
   already shows shows that tab instead (WS-46).
 - **WS-6 Closing** (D1575). Every tab of the strip closes, the last one too
@@ -13620,12 +13620,9 @@ off side.
   that never expands, top to bottom: the Fused mark (Home, where the Expand
   button stood; lit while Home is the page), Tasks, Bots, AI Models,
   Community, a separator, Recent (the desk's apps and canvases together, by
-  last open, as many whole icons as fit, at most 7), the first seven
-  favourites as icons (D1577) — and when not every favourite is drawn (more
-  than seven, or the height fit dropped some) the last favourite seat is a
-  "…" button, "All favourites", whose menu beside the rail lists every
-  favourite in order, the current page's marked, a row opening its page as
-  the icon does (D1586) — the setup ring, Settings. There are no pinned
+  last open, as many whole icons as fit, at most 7), the setup ring,
+  Settings. No favourites on it (D1591; the + menu's Favourites ▸ lists
+  them). There are no pinned
   bookmarks and no bookmark of Home (D1586): a stored `pinned` is dropped and
   the row kept in place, a Home bookmark is removed, a new bookmark lands on
   top of the list. No Search and no "+" on it (⌘K and the +

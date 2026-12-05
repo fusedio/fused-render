@@ -669,8 +669,8 @@ export default function WorkspaceHost({
   const pend = (id: string, arm: ArmedBookmark, hop: number | null, load = false) => {
     setArms(id, [...(R.arms.get(id) ?? []), { arm, hop, load }]);
   };
-  // ARM A TAB (WS-38): the sidebar armed a bookmark in THIS document and
-  // opened its page; the tab showing it is armed in its own.
+  // ARM A TAB (WS-38): the + menu or the new tab page armed a bookmark in
+  // THIS document and opened its page; the tab showing it is armed in its own.
   const sendArm = (id: string, arm: ArmedBookmark) => {
     const win = frames.get(id)?.contentWindow;
     if (!win) return;
