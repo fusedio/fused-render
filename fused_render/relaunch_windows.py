@@ -114,6 +114,21 @@ RESTARTING_HTML = (
 )
 
 
+def has_snapshot(path: str, *, max_age_s: float, now: float | None = None) -> bool:
+    """Would `take_snapshot` reopen anything? Reads without consuming: a
+    launch asks this to know it is a relaunch before the snapshot is taken
+    (the session restore then stands aside, SPEC §56 WS-57)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.loads(f.read())
+        at = float(data["at"])
+        windows = data["windows"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    now = time.time() if now is None else now
+    return isinstance(windows, list) and bool(windows) and 0 <= now - at <= max_age_s
+
+
 def take_snapshot(path: str, *, max_age_s: float, now: float | None = None,
                   on_age=None) -> list[str]:
     """Consume the snapshot: the file is deleted BEFORE it is parsed, so it is
@@ -146,3 +161,97 @@ def take_snapshot(path: str, *, max_age_s: float, now: float | None = None,
         on_age(now - at)
     return [w for w in windows
             if isinstance(w, str) and w.startswith("/") and not w.startswith("//")]
+
+
+# ---- "Continue where you left off": the last session's windows -------------
+#
+# SPEC §56 WS-57 (D1592). Unlike the relaunch snapshot above, the session file
+# is SAVED AS YOU GO — on every host window's URL change (debounced) and on
+# every window close, not only at quit — so a crash, a force-quit or a SIGKILL
+# still brings the last windows back. It is never consumed: the next launch
+# reads it and the next save overwrites it. And it is never written EMPTY:
+# closing the last window (or quitting with none open) leaves the last
+# window's strip in it, so the next launch brings that window back rather
+# than nothing.
+
+
+def session_targets(open_targets: list[str], closed_target: str | None = None) -> list[str] | None:
+    """What the session file should hold after a change: the host windows
+    still open (``open_targets``, in order), else — none left — the window
+    that just closed (``closed_target``), else None: leave the file as it is
+    (a non-host window closed with no host open, or nothing changed)."""
+    if open_targets:
+        return list(open_targets)
+    if closed_target:
+        return [closed_target]
+    return None
+
+
+def write_session(path: str, targets: list[str] | None, *, now: float | None = None) -> bool:
+    """Record ``targets`` as the session, atomically (temp file + rename, so a
+    crash mid-write leaves the old file whole). An empty list or None writes
+    NOTHING and leaves the file as it is. Never raises; True if written."""
+    if not targets:
+        return False
+    payload = {"at": time.time() if now is None else now, "windows": list(targets)}
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp, path)
+    except OSError:
+        logger.warning("could not record the session's windows", exc_info=True)
+        _remove(tmp)
+        return False
+    return True
+
+
+def read_session(path: str) -> list[str]:
+    """The session's window paths, oldest-used first — WITHOUT consuming the
+    file (the next save overwrites it). [] when there is no file or it is
+    unreadable (garbage, a wrong shape): the launch then opens Home. Only
+    origin-free paths come back (see `take_snapshot`)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.loads(f.read())
+        windows = data["windows"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return []
+    if not isinstance(windows, list):
+        return []
+    return [w for w in windows
+            if isinstance(w, str) and w.startswith("/") and not w.startswith("//")
+            and "\\" not in w]
+
+
+# ---- a restore that never survived (SPEC §56 WS-57) ---------------------------
+#
+# The session file is not consumed on read, so a tab that crashes the app at
+# boot would crash every launch after. A marker is written before a launch
+# restores the session and removed once the session has stood a while (or at
+# quit); a launch that FINDS it skips that one restore and opens Home.
+
+
+def take_restore_marker(path: str) -> bool:
+    """Was the last restore interrupted (its marker still there)? Removes the
+    marker either way, so only ONE restore is skipped. Never raises."""
+    if not os.path.exists(path):
+        return False
+    _remove(path)
+    return True
+
+
+def mark_restoring(path: str) -> None:
+    """A restore starts now. Never raises."""
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        logger.debug("could not mark the session restore", exc_info=True)
+
+
+def clear_restoring(path: str) -> None:
+    """The restored session stood (or the app quit cleanly). Never raises."""
+    _remove(path)

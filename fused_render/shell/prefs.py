@@ -527,6 +527,11 @@ def task_summary_titles_enabled() -> bool:
 _TASKS_VIEW_TAB_RE = re.compile(r"^[a-z_]{1,24}$")
 MAX_TASKS_VIEW_TABS = 8
 MAX_PINNED_TASKS = 500
+#: The workspace's shared pinned tabs (SPEC §56 WS-58): one list for every
+#: window, each a page's same-origin path+query.
+MAX_PINNED_TABS = 50
+MAX_PINNED_TAB_URL = 8 * 1024
+_PINNED_TAB_BAD = re.compile(r"[\\\x00-\x1f\x7f]")
 
 
 def bots_autostage() -> bool:
@@ -567,6 +572,28 @@ def pinned_tasks() -> list[str]:
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(t for t in value if isinstance(t, str) and t))[:MAX_PINNED_TASKS]
+
+
+def is_pinned_tab_url(value) -> bool:
+    """A pinned tab's page: a same-origin path+query — one leading ``/``
+    (never ``//``), no backslash or control character (frontend workspace-lib
+    `isPlainPath`), and not Home (tab 0 is always pinned and never listed)."""
+    if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
+        return False
+    if len(value) > MAX_PINNED_TAB_URL or _PINNED_TAB_BAD.search(value):
+        return False
+    path = value.split("?", 1)[0].split("#", 1)[0]
+    return path not in ("/", "/home")
+
+
+def pinned_tabs() -> list[str]:
+    """The workspace's pinned tabs, shared by every window, in strip order
+    (Home is not listed: it is always tab 0). ``[]`` when unset or
+    unreadable; never raises."""
+    value = read_prefs().get("pinned_tabs")
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(t for t in value if is_pinned_tab_url(t)))[:MAX_PINNED_TABS]
 
 
 # ---- S3 bucket indexes kept on this machine (remote_buckets) -----------------
@@ -1290,6 +1317,8 @@ def _prefs_response() -> dict:
                  "clear_enabled": bots_clear_enabled()},
         "tasks_view_tabs": tasks_view_tabs(),
         "pinned_tasks": pinned_tasks(),
+        # The workspace's pinned tabs, one list for every window (WS-58).
+        "pinned_tabs": pinned_tabs(),
         # Local-network sharing of ~/Fused/local (lan.py): the STORED switch plus
         # the live listener state (url once it is up, error when it is not), so
         # the Preferences section can show the address a phone types.
@@ -1695,6 +1724,17 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                               f"{MAX_PINNED_TASKS} non-empty task keys"},
                     status_code=400)
             prefs["pinned_tasks"] = list(dict.fromkeys(value))
+            changed = True
+        if "pinned_tabs" in body:
+            value = body.get("pinned_tabs")
+            if (not isinstance(value, list) or len(value) > MAX_PINNED_TABS
+                    or not all(is_pinned_tab_url(t) for t in value)):
+                return JSONResponse(
+                    {"error": "'pinned_tabs' must be a list of at most "
+                              f"{MAX_PINNED_TABS} same-origin page paths ('/…', not Home)"},
+                    status_code=400)
+            # Order kept, repeats dropped (two windows pinning at once).
+            prefs["pinned_tabs"] = list(dict.fromkeys(value))
             changed = True
         if "claude_strict_mcp_enabled" in body:
             value = body.get("claude_strict_mcp_enabled")
@@ -2192,3 +2232,84 @@ def post_chromium_reopen_windows(x_fused: str | None = Header(default=None)):
     if reopen is None or not reopen():
         return JSONResponse({"error": "no window host in this process"}, status_code=409)
     return _chromium_windows_state()
+
+
+# ---- the workspace's shared pins, by atomic ops (SPEC §56 WS-58) --------------
+#
+# A window never writes the whole `pinned_tabs` list from its own copy: two
+# windows changing it at once (a pin here, an unpin there; every restored
+# window merging its own URL's pins at a launch) would each write the list
+# they last saw and drop the other's change. Each change is an OP applied to
+# the stored list under the prefs lock instead — exact strings; the client
+# matches its tab to the list's own spelling first.
+
+PIN_OPS = ("add", "remove", "order", "merge")
+
+
+def apply_pin_op(cur: list[str], body) -> list[str] | None:
+    """``cur`` after the op ``body`` (None when ``body`` is no valid op):
+
+    - ``{"op": "add", "url": u, "index": i}`` — ``u`` at ``i`` (clamped), unless
+      it is there already (then nothing moves);
+    - ``{"op": "remove", "urls": [...]}`` — those go;
+    - ``{"op": "order", "urls": [...]}`` — those that are in the list take the
+      seats they hold now, in the given order; the rest stay where they are;
+    - ``{"op": "merge", "urls": [...]}`` — the missing ones join at the end, in
+      order (add-only: a launch's windows each bring their own pins).
+
+    The answer holds pinnable urls only, deduped, at most MAX_PINNED_TABS (an
+    add or a merge past it adds nothing)."""
+    if not isinstance(body, dict) or body.get("op") not in PIN_OPS:
+        return None
+    op = body["op"]
+    out = [u for u in dict.fromkeys(cur) if is_pinned_tab_url(u)]
+    if op == "add":
+        url, index = body.get("url"), body.get("index", len(out))
+        if not is_pinned_tab_url(url) or not isinstance(index, int) or isinstance(index, bool):
+            return None
+        if url not in out and len(out) < MAX_PINNED_TABS:
+            i = max(0, min(index, len(out)))
+            out.insert(i, url)
+        return out
+    urls = body.get("urls")
+    if (not isinstance(urls, list) or len(urls) > MAX_PINNED_TABS
+            or not all(is_pinned_tab_url(u) for u in urls)):
+        return None
+    if op == "remove":
+        gone = set(urls)
+        return [u for u in out if u not in gone]
+    if op == "merge":
+        for u in urls:
+            if u not in out and len(out) < MAX_PINNED_TABS:
+                out.append(u)
+        return out
+    # order
+    wanted = [u for u in dict.fromkeys(urls) if u in out]
+    seats = [i for i, u in enumerate(out) if u in set(wanted)]
+    for seat, u in zip(seats, wanted):
+        out[seat] = u
+    return out
+
+
+@router.post("/api/prefs/pinned-tabs")
+def post_pinned_tabs(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """One change of the shared pins (`apply_pin_op`), atomic against every
+    other prefs write; answers the whole prefs payload, as a PUT does, so the
+    page can tell its other windows (api.ts `postPinOp`)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    with _PREFS_LOCK:
+        prefs = read_prefs()
+        cur = prefs.get("pinned_tabs")
+        nxt = apply_pin_op(cur if isinstance(cur, list) else [], body)
+        if nxt is None:
+            return JSONResponse(
+                {"error": "expected {op: 'add', url, index} or {op: 'remove'|'order'|'merge', "
+                          f"urls: [...]}} with same-origin page paths (not Home), at most "
+                          f"{MAX_PINNED_TABS}"},
+                status_code=400)
+        if nxt != cur:
+            prefs["pinned_tabs"] = nxt
+            _store(prefs)
+    return _prefs_response()

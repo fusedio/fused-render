@@ -792,6 +792,11 @@ def follow_page(manager, window, key: str, view) -> None:
                 window, window_policy.frame_autosave_name(window.key, window.view))
         window.sync_edit_button()
         window.sync_nav_buttons()
+        # The session file follows every window's address (SPEC §56 WS-57):
+        # a host's URL is its whole strip. Debounced by the listener.
+        changed = getattr(manager, "session_changed", None)
+        if changed is not None:
+            changed()
     elif key in ("canGoBack", "canGoForward"):
         window.sync_nav_buttons()
 
@@ -834,6 +839,10 @@ class _Window:
         # it says so, so a window still booting gets the old new-window
         # behaviour. Plain attribute: the server thread may read it.
         self.workspace_host = False
+        # …and whether its page has said at all: a window still booting may
+        # yet be a host, and counts as its session's window meanwhile when its
+        # URL could be a host's (`WindowManager.host_snapshot_urls`).
+        self.role_known = False
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                  | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
         w, h = DEFAULT_SIZE
@@ -898,6 +907,7 @@ class _Window:
         """Mark this window a workspace host (tabs mode) or not; the titlebar
         takes the tab strip's colour while it is one. Main thread only."""
         self.workspace_host = on
+        self.role_known = True
         if self.ns is not None:
             self.ns.setBackgroundColor_(_dynamic_titlebar_color(strip=on))
 
@@ -1211,6 +1221,13 @@ def _run_print_panel(win, frame) -> None:
         win.ns, None, None, None)
 
 
+def _selector_name(sel) -> str:
+    """A menu item's action as a plain string (PyObjC hands a SEL as bytes)."""
+    if isinstance(sel, bytes):
+        return sel.decode("ascii", "replace")
+    return str(sel or "")
+
+
 class _MenuTarget(NSObject):
     """Receiver of the main menu's app-specific items. The Edit menu's items
     target nil and reach the web view through the responder chain."""
@@ -1305,6 +1322,29 @@ class _MenuTarget(NSObject):
     def quitApp_(self, _s):
         self._m.quit()
 
+    # ---- recently closed (SPEC §56 WS-61) ------------------------------------
+
+    def reopenClosedTab_(self, _s):
+        # ⌥⇧T heard natively (a host page takes the key itself, in every one
+        # of its documents, and the menu then never sees it) or the item
+        # clicked: the front host reopens the newest entry, else a window.
+        NSApp.activateIgnoringOtherApps_(True)
+        self._m.reopen_closed_tab()
+
+    def reopenClosedWindow_(self, _s):
+        # Also the Dock menu's item, where the app may be inactive.
+        NSApp.activateIgnoringOtherApps_(True)
+        self._m.reopen_closed_window()
+
+    @objc.typedSelector(b"Z@:@")
+    def validateMenuItem_(self, item):
+        # Greyed with nothing to reopen. Every other item of ours is enabled,
+        # as it was with no validation at all.
+        try:
+            return self._m.can_reopen(_selector_name(item.action()))
+        except Exception:  # noqa: BLE001 — a menu must never fail to open
+            return True
+
 
 class WindowManager:
     """All open windows of this app, one server behind them.
@@ -1321,6 +1361,15 @@ class WindowManager:
         # until then.
         self.show_launcher = show_launcher
         self._windows: list[_Window] = []
+        # True while `close_all` tears every window down (quit, the windows
+        # preference going off, the engine switch): those closes are the
+        # app's, not the user's — no recently closed entry, no session save.
+        self._closing_all = False
+        # app.py's session saver (SPEC §56 WS-57): called on every window's
+        # address change (``closed=False``) and on every window the user
+        # closed (``closed=True``, ``closed_url`` its address when it was a
+        # host). Main thread.
+        self.on_session_change = None
         # The `native_windows_enabled` preference, applied live by app.py
         # (`set_enabled`). The manager itself is never torn down once built:
         # the main menu and the activation policy it installed stay, and
@@ -1474,6 +1523,17 @@ class WindowManager:
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.leave_to, win, url)
+        elif verdict == "window" and url:
+            # A host reopening a closed window (WS-61): a new window, the
+            # asking one left a host as it is.
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.open, url)
+        elif verdict == "reopen":
+            # A Reopen Closed Tab the host did not take: as a window.
+            from PyObjCTools import AppHelper
+
+            AppHelper.callAfter(self.reopen_closed_as_window)
 
     def host_window(self, prefer: "_Window | None" = None) -> "_Window | None":
         """The window a tab goes to: ``prefer`` when it is a live host, else
@@ -1536,15 +1596,17 @@ class WindowManager:
 
     def dock_menu(self) -> NSMenu:
         """The custom items of the Dock icon's right-click menu (AppKit adds
-        the window list, Hide and Quit itself): one "New Window", the same
-        action as File → New Window and the same target. Built once and kept
+        the window list, Hide and Quit itself): "New Window", the same
+        action as File → New Window and the same target, and "Reopen Closed
+        Window" (WS-61), File's own. Built once and kept
         — AppKit does not retain the menu the delegate returns."""
         if getattr(self, "_dock_menu", None) is None:
             menu = NSMenu.alloc().init()
-            it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
-                "New Window", b"newWindow:", "")
-            it.setTarget_(self._menu_target)
-            menu.addItem_(it)
+            for title, action in (("New Window", b"newWindow:"),
+                                  ("Reopen Closed Window", b"reopenClosedWindow:")):
+                it = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, "")
+                it.setTarget_(self._menu_target)
+                menu.addItem_(it)
             self._dock_menu = menu
         return self._dock_menu
 
@@ -1552,6 +1614,64 @@ class WindowManager:
         """A macOS Dock-icon click on the running app: `focus_or_open_home`.
         A new window is File → New Window."""
         self.focus_or_open_home()
+
+    # ---- recently closed (SPEC §56 WS-61) ------------------------------------
+
+    def can_reopen(self, action: str) -> bool:
+        """Is the menu item with ``action`` enabled? The two Reopen items only
+        while the recently closed list has something for them; every other
+        item always."""
+        if action not in ("reopenClosedTab:", "reopenClosedWindow:"):
+            return True
+        from fused_render.shell import recently_closed
+
+        return recently_closed.has("window" if action == "reopenClosedWindow:" else None)
+
+    def reopen_closed_tab(self) -> None:
+        """File → Reopen Closed Tab: the front host window takes the newest
+        entry (a tab back into its strip, a window as a new window — the page
+        decides, `window_policy.host_reopen_script`); with no host window
+        open, the newest entry opens as a window. Main thread."""
+        win = self.host_window()
+        if win is not None and win.webview is not None:
+            try:
+                win.webview.evaluateJavaScript_completionHandler_(
+                    window_policy.host_reopen_script(), None)
+                win.show()
+                return
+            except Exception:  # noqa: BLE001 — a reopen is never lost to the host
+                logger.exception("could not hand the reopen to the workspace host")
+        self.reopen_closed_as_window()
+
+    def reopen_closed_window(self) -> None:
+        """File → Reopen Closed Window / the Dock menu's: the newest closed
+        WINDOW (tab entries stay) opens again on its strip. Main thread."""
+        self.reopen_closed_as_window("window")
+
+    def reopen_closed_as_window(self, kind: str | None = None) -> "_Window | None":
+        """Take the newest entry (of ``kind``) off the recently closed list and
+        open it as a NEW window: a window on its whole strip, a tab on its
+        page (with no host to take it). None with nothing to reopen."""
+        from fused_render.shell import recently_closed
+
+        entry = recently_closed.pop(kind)
+        if entry is None:
+            return None
+        path = entry.get("path") if entry.get("kind") == "window" else entry.get("url")
+        if not isinstance(path, str) or not path.startswith("/"):
+            return None
+        return self.open(f"http://127.0.0.1:{self.port}{path}")
+
+    def session_changed(self, closed: bool = False, closed_url: str | None = None) -> None:
+        """A window's address changed, or a window the user closed went
+        (``closed``): app.py's session saver hears it (WS-57). Main thread."""
+        listener = self.on_session_change
+        if listener is None:
+            return
+        try:
+            listener(closed=closed, closed_url=closed_url)
+        except Exception:  # noqa: BLE001 — a save never breaks a window
+            logger.exception("session save hook failed")
 
     def show_tasks(self) -> None:
         """Window → Tasks (⌘⇧T): a window already on the Tasks page comes to
@@ -1672,19 +1792,24 @@ class WindowManager:
         return urls
 
     def host_snapshot_urls(self) -> list[str]:
-        """`snapshot_urls`, workspace host windows only (tabs mode): what an
-        ordinary quit records for the next launch (app.py `_save_session`).
-        An app's run window or a popup is not a tab strip to bring back.
-        Main thread only."""
+        """`snapshot_urls`, workspace host windows only (tabs mode): the
+        session app.py records as you go and at quit (SPEC §56 WS-57). An
+        app's run window or a popup is not a tab strip to bring back. A
+        window whose page has not said what it is yet (booting — a launch's
+        restored windows) counts when its URL could be a host's
+        (`window_policy.could_be_host`), so a save made while they boot never
+        drops them. Main thread only."""
         urls = []
         for w in list(self._windows):
-            if w.ns is None or not w.workspace_host:
+            if w.ns is None or getattr(w, "_popup", False):
+                continue
+            if not w.workspace_host and getattr(w, "role_known", True):
                 continue
             try:
                 u = w.current_url()
             except Exception:  # noqa: BLE001 — one dead window must not lose the rest
                 continue
-            if u:
+            if u and (w.workspace_host or window_policy.could_be_host(u, self.port)):
                 urls.append(u)
         return urls
 
@@ -1855,24 +1980,51 @@ class WindowManager:
             self._windows.append(win)
 
     def _forget(self, win: _Window) -> None:
-        if win in self._windows:
+        """A window is going (``windowWillClose_``). One the USER closed — the
+        red button, ⌘W on Home alone, File → Close Window; not `close_all`'s
+        — that was a workspace host goes on the recently closed list as its
+        whole strip (WS-60), and the session is saved at once (WS-57). Its
+        address is read before `teardown` blanks the page."""
+        known = win in self._windows
+        if known:
             self._windows.remove(win)
+        by_user = known and not self._closing_all and not getattr(win, "_popup", False)
+        closed_url = None
+        if by_user and getattr(win, "workspace_host", False):
+            try:
+                closed_url = win.current_url()
+            except Exception:  # noqa: BLE001 — the close goes on regardless
+                closed_url = None
         win.teardown()
+        if not by_user:
+            return
+        if closed_url:
+            from fused_render.relaunch_windows import targets_from_urls
+            from fused_render.shell import recently_closed
+
+            for path in targets_from_urls([closed_url], self.port):
+                recently_closed.push_window(path)
+        self.session_changed(closed=True, closed_url=closed_url)
 
     def close_all(self) -> None:
         """Close and destroy every window (quit path). Main thread only —
         it drives AppKit. Each close runs the full ``teardown`` via the
-        window delegate; anything already gone is torn down directly."""
+        window delegate; anything already gone is torn down directly. These
+        closes are the app's: nothing goes on the recently closed list."""
         if not NSThread.isMainThread():
             logger.warning("close_all called off the main thread; skipped")
             return
-        for win in list(self._windows):
-            try:
-                win.close()
-            except Exception:  # noqa: BLE001 — still tear it down
-                logger.debug("close failed; tearing down directly", exc_info=True)
-            self._forget(win)
-        self._windows.clear()
+        self._closing_all = True
+        try:
+            for win in list(self._windows):
+                try:
+                    win.close()
+                except Exception:  # noqa: BLE001 — still tear it down
+                    logger.debug("close failed; tearing down directly", exc_info=True)
+                self._forget(win)
+            self._windows.clear()
+        finally:
+            self._closing_all = False
 
     def shutdown_engines(self) -> None:
         """Quit path, after `close_all`: stop the Chromium engine if it was
@@ -1922,6 +2074,10 @@ def _build_main_menu(target) -> NSMenu:
     submenu("File", [
         item("New Window", b"newWindow:", "n"),
         item("Open…", b"openDocument:", "o"),
+        sep(),
+        # ⌥⇧T, not ⌘⇧T (that is Window → Tasks): SPEC §56 WS-61.
+        item("Reopen Closed Tab", b"reopenClosedTab:", "T", _ALT | _SHIFT),
+        item("Reopen Closed Window", b"reopenClosedWindow:"),
         sep(),
         item("Close Window", b"performClose:", "w", tgt=None),
         sep(),

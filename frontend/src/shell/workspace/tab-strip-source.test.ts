@@ -79,7 +79,7 @@ describe("a tab fits its name and shrinks when the bar is full", () => {
   });
   test("a × close holds each tab at its own width until the pointer leaves the bar", () => {
     expect(STRIP).toContain('<div className="ws-strip-bar" onPointerLeave={() => setHold(null)}>');
-    expect(STRIP).toContain("style={held?.has(t.id) ? { maxWidth: held.get(t.id) } : undefined}");
+    expect(STRIP).toContain("style={held?.has(t.id) ? { maxWidth: held.get(t.id) } : liftStyle(t)}");
   });
 });
 
@@ -113,5 +113,44 @@ describe("the chevron is the bar's first thing: Chrome's tab search", () => {
     // A row's × only where the strip draws one: not Home's, not a pinned tab's.
     expect(SEARCH).toContain("{t.closable && !t.home && (");
     expect(SEARCH).toContain("No tabs match");
+  });
+});
+
+describe("a tab is dragged along its own group (WS-59)", () => {
+  test("a press is a click until it travels; the release of a drag is no click", () => {
+    expect(STRIP).toContain("const step = pressMove(d, e);");
+    expect(STRIP).toContain('if (step === "ignore" || step === "wait") return;');
+    const click = STRIP.slice(STRIP.indexOf("onClick={() => {"));
+    expect(click.indexOf("if (dragged.current) {")).toBeLessThan(click.indexOf("onSelect(t.id);"));
+  });
+  test("Home is never lifted, the × never starts a drag, a drag holds no width", () => {
+    expect(STRIP).toContain("if (!onReorder || t.home || e.button !== 0");
+    expect(STRIP).toContain('if ((e.target as Element).closest?.(".ws-tab-close")) return;');
+    expect(STRIP).toContain("const group = tabs.filter((x) => !x.home && x.pinned === me.pinned)");
+  });
+  test("the others slide only while a drag is on; the dragged tab rides above, opaque", () => {
+    expect(rule(".ws-strip.is-dragging > .ws-tab:not(.is-dragged)")).toContain("transform 150ms");
+    expect(rule(".ws-strip > .ws-tab.is-dragged")).toContain("z-index: 2;");
+    expect(rule(".ws-strip > .ws-tab.is-dragged:not(.is-active)")).toContain("var(--ws-strip-bg);");
+  });
+  test("a press ends however it ends, and leaves nothing lifted", () => {
+    // endDrag drops the drawn lift first, whatever the press was.
+    const end = STRIP.slice(STRIP.indexOf("const endDrag = (commit: boolean) => {"));
+    expect(end.indexOf("setLift(null);")).toBeLessThan(end.indexOf("if (!d || !d.moved) return;"));
+    // The dragged tab's own element holds the pointer.
+    expect(STRIP).toContain("tabEls.get(d.id)?.setPointerCapture(e.pointerId);");
+    // A tab gone mid-drag ends it.
+    expect(STRIP).toContain("if (d && !tabIds.split");
+    // No native image or text drag can cancel it.
+    expect(STRIP).toContain("draggable={false}");
+    expect(STRIP).toContain("onDragStart={(e) => e.preventDefault()}");
+    // The slot follows the pointer, the drawing stays in the group.
+    expect(STRIP).toContain("d.to = dragSlot(d.mids, d.from, d.center + dx);");
+  });
+  test("the drop is the host's, clamped there, a replace of the URL", () => {
+    expect(HOST).toContain("const dest = clampReorder(st.order.length, pinnedCount(), from, to);");
+    const reorder = HOST.slice(HOST.indexOf("const reorder = (id: string, to: number) => {"));
+    expect(reorder.slice(0, reorder.indexOf("};"))).toContain("replaceMirror();");
+    expect(reorder.slice(0, reorder.indexOf("};"))).not.toContain("pushMirror");
   });
 });

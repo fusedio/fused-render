@@ -287,15 +287,16 @@ def _dock_manager(mw):
     return m
 
 
-def test_dock_menu_is_one_new_window_item_on_the_main_menu_target():
+def test_dock_menu_is_new_window_and_reopen_closed_window_on_the_main_menu_target():
     mw = _mw()
     m = _dock_manager(mw)
     menu = mw.WindowManager.dock_menu(m)
     items = list(menu.itemArray())
-    assert [i.title() for i in items] == ["New Window"]
-    assert items[0].action() == "newWindow:"
-    assert items[0].keyEquivalent() == ""
-    assert items[0].target() is m._menu_target
+    # Reopen Closed Window: SPEC §56 WS-61 (D1592).
+    assert [i.title() for i in items] == ["New Window", "Reopen Closed Window"]
+    assert [i.action() for i in items] == ["newWindow:", "reopenClosedWindow:"]
+    assert all(i.keyEquivalent() == "" for i in items)
+    assert all(i.target() is m._menu_target for i in items)
 
 
 def test_dock_menu_is_built_once():

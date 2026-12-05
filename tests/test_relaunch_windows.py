@@ -2,6 +2,8 @@
 and the quit-ordering that makes sure it is taken before the windows close."""
 import json
 
+import pytest
+
 import fused_render.app as app_mod
 import fused_render.relaunch_windows as rw
 
@@ -273,3 +275,110 @@ def test_one_window_failing_to_navigate_does_not_strand_the_others():
     app_mod.navigate_restored([("http://127.0.0.1:1/a", _Boom("x")),
                                ("http://127.0.0.1:1/b", good)])
     assert good.loaded == ["http://127.0.0.1:1/b"]
+
+
+# ---- the last session's windows (SPEC §56 WS-57) ----------------------------
+
+
+def test_session_targets_keep_the_last_window_closed():
+    # Windows still open: those.
+    assert rw.session_targets(["/a", "/b"], "/c") == ["/a", "/b"]
+    # The last host window closed: that one (the next launch brings it back).
+    assert rw.session_targets([], "/c") == ["/c"]
+    # Nothing open and nothing closed (a non-host window went): leave the file.
+    assert rw.session_targets([], None) is None
+
+
+def test_session_is_read_without_being_consumed(tmp_path):
+    p = str(tmp_path / "s.json")
+    assert rw.write_session(p, ["/home?_tabs=%2Fhome,.", "/tasks"], now=5.0)
+    assert rw.read_session(p) == ["/home?_tabs=%2Fhome,.", "/tasks"]
+    # A second launch (a crash, a force-quit) reads the same windows again.
+    assert rw.read_session(p) == ["/home?_tabs=%2Fhome,.", "/tasks"]
+
+
+def test_session_is_never_written_empty(tmp_path):
+    p = str(tmp_path / "s.json")
+    rw.write_session(p, ["/last"])
+    assert rw.write_session(p, []) is False
+    assert rw.write_session(p, None) is False
+    assert rw.read_session(p) == ["/last"]
+
+
+def test_session_write_is_atomic(tmp_path, monkeypatch):
+    p = str(tmp_path / "s.json")
+    rw.write_session(p, ["/old"])
+    real_dump = rw.json.dump
+
+    def crash(*a, **k):  # a crash mid-write
+        real_dump({"windows": ["/half"]}, a[1])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(rw.json, "dump", crash)
+    assert rw.write_session(p, ["/new"]) is False
+    monkeypatch.setattr(rw.json, "dump", real_dump)
+    assert rw.read_session(p) == ["/old"]
+    assert [f.name for f in tmp_path.iterdir()] == ["s.json"]
+
+
+@pytest.mark.parametrize("raw", [
+    "", "garbage{", "[]", '{"windows": "x"}', '{"at": 1}', "null", '{"windows": [1, null]}',
+])
+def test_a_garbage_session_reopens_nothing(tmp_path, raw):
+    p = tmp_path / "s.json"
+    p.write_text(raw)
+    assert rw.read_session(str(p)) == []
+
+
+def test_session_paths_never_name_another_origin(tmp_path):
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"at": 1, "windows": [
+        "/ok", "//evil.example/x", "https://evil.example/", "/\\evil.example", 7]}))
+    assert rw.read_session(str(p)) == ["/ok"]
+
+
+def test_has_snapshot_reads_without_consuming(tmp_path):
+    p = str(tmp_path / "r.json")
+    assert rw.has_snapshot(p, max_age_s=100) is False
+    rw.write_snapshot(p, ["/a"], now=1000.0)
+    assert rw.has_snapshot(p, max_age_s=100, now=1010.0) is True
+    assert rw.has_snapshot(p, max_age_s=100, now=1200.0) is False  # stale
+    assert rw.take_snapshot(p, max_age_s=100, now=1010.0) == ["/a"]
+
+
+def test_app_reads_the_session_without_consuming_it_and_never_clears_it():
+    """app.py wiring (the closures in `main()` need AppKit): the launch reads
+    the session with `read_session`, and every save goes through
+    `write_session` (never empty), not the relaunch snapshot's one-shot pair."""
+    import inspect
+
+    src = inspect.getsource(app_mod)
+    assert "read_session(LAST_SESSION_FILE)" in src
+    assert "take_snapshot(LAST_SESSION_FILE" not in src
+    assert "write_snapshot(LAST_SESSION_FILE" not in src
+    assert "relaunch_windows.write_session(\n                LAST_SESSION_FILE" in src
+    assert "manager.on_session_change = _session_changed" in src
+
+
+def test_a_restore_that_never_stood_is_skipped_once(tmp_path):
+    marker = str(tmp_path / "restoring-session")
+    assert rw.take_restore_marker(marker) is False
+    rw.mark_restoring(marker)
+    # The app died before the session stood: the next launch skips it once…
+    assert rw.take_restore_marker(marker) is True
+    # …and the one after restores again.
+    assert rw.take_restore_marker(marker) is False
+    rw.mark_restoring(marker)
+    rw.clear_restoring(marker)  # stood (or a clean quit)
+    assert rw.take_restore_marker(marker) is False
+
+
+def test_app_marks_the_restore_and_drops_the_reopened_window_from_the_list():
+    import inspect
+
+    src = inspect.getsource(app_mod)
+    restore = src[src.index("def _restore_session"):src.index("_appkit_terminate = ")]
+    assert restore.index("take_restore_marker(RESTORING_MARKER)") < restore.index("read_session(")
+    assert "mark_restoring(RESTORING_MARKER)" in restore
+    assert "recently_closed.drop_window(path)" in restore
+    assert "clear_restoring(RESTORING_MARKER)" in src[src.index("def _save_session"):]

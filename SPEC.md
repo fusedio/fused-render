@@ -14311,8 +14311,8 @@ off side.
   once it has; one nobody takes is handed back and opens a window. With no
   host window (none open, the flag off, a window still booting) everything
   opens a window as before, and a window opened on a page shows it as its
-  tab (WS-8). Launch and relaunch restores are unchanged, and so are the
-  Linux app's WebKitGTK windows.
+  tab (WS-8). Relaunch restores are unchanged (a launch's session restore is
+  WS-57), and so are the Linux app's WebKitGTK windows.
 - **WS-53 Pinned tabs** (D1559; owner, 2026-12-02, Chrome's pinned tabs).
   Right-click a tab: the app's context menu (the left sidebar's) with Pin, or
   Unpin, and Close (any tab, the last too; a pinned one at once). Pinned tabs are
@@ -14322,6 +14322,105 @@ off side.
   (D1586) and fixed (D1575, superseding "Home may be unpinned"): it has no
   menu, never unpins, closes or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
+  The pins are every window's (WS-58, D1592); a tab is dragged along its
+  own group (WS-59).
+- **WS-57 Continue where you left off** (D1592; owner, 2026-12-05). The
+  desktop app keeps its workspace host windows in
+  `last-session-windows.json` (APP_SUPPORT), each window's host path — its
+  whole strip — and never an origin (the port may change between
+  launches). SAVED AS YOU GO: on every window's address change (debounced
+  1 s, off the hot path) and at once on every window the user closes, and at
+  quit; so a restart, a crash, a force-quit or a SIGKILL brings the last
+  windows back. Written atomically (temp file + rename); read on launch
+  WITHOUT consuming it (the next save overwrites it); a garbage file reopens
+  nothing and the launch opens Home. NEVER WRITTEN EMPTY: closing the last
+  window keeps that window in it, and a quit with no window open leaves it
+  as it was — the next launch brings back the last window closed, not
+  nothing and not a plain Home. A window still booting (its page has not
+  said whether it is a host) counts while its address could be a host's,
+  and nothing is saved before the launch has opened what it opens, so a
+  restoring launch never overwrites the file half done. A restore that does
+  not stand 30 s (the app died, a tab crashing it at boot) is not replayed:
+  the next launch skips it once (a marker written before the restore) and
+  opens Home. A window the restore reopens leaves the recently closed list
+  (WS-60), so Reopen Closed Window never opens it twice. A plain launch
+  reopens the session in place of Home; a document or deep-link launch
+  reopens it too and opens the link on top (once, as before); a relaunch
+  reopens its predecessor's windows (its own snapshot, unchanged) and
+  `<scheme>://launch` (no window, D128) none. An app's run window and a
+  popup are never part of it. Native windows only: a browser restores no
+  window.
+- **WS-58 One pin list for every window** (D1592). The pins are the
+  `pinned_tabs` pref (`GET /api/prefs`): each a page's same-origin
+  path+query, Home never listed, one per page, at most 50. A window changes
+  it by one OP at a time (`POST /api/prefs/pinned-tabs`: add, remove, order,
+  merge), applied to the stored list atomically, never by writing its copy
+  of the list — so windows changing it at once never undo each other. Every window's
+  strip is Home, then the shared pins in their order, then that window's
+  own tabs. Pin, unpin, a pin moved (WS-59) or a pinned tab closed in ANY
+  window — a browser tab of the app included — changes every open window
+  live (the prefs channel, and a re-read when a window comes back): a pin
+  joins their pins at the same place (a window's own tab already on that
+  page becomes it — one tab per page, WS-5 — never a second); an unpinned
+  tab stays in the window that unpinned it, as its own tab, and leaves the
+  others; a pinned tab closed (still the second ⌘W, WS-6) leaves every
+  window. Each window keeps its own shown tab; one whose shown pin went
+  elsewhere shows its right neighbour, else its left, as a close does. A
+  pin switching its own modes is still that pin (WS-7). Only the reader's
+  own close of a pin unpins it; a tab the host closes on its own never does.
+  A pin the server refused stays in its window as that window's own tab. The
+  strip paints with the pins from its first frame (the list is read before
+  the first render). Pins an address names that the list lacks — a restored
+  session, a bookmarked or copied URL's `_pinned` — join the list at its end
+  when the window boots (add-only, so every window a launch restores keeps
+  its own; until the server has answered, a list without them closes none
+  of them), the list's order kept; `_pinned` stays in every
+  window's URL so it describes itself (WS-8). On a traversal an entry's
+  pin the list no longer has comes back as the window's own tab. A pin whose
+  file or canvas is gone shows its own error page.
+- **WS-59 Drag a tab to move it** (D1592; Chrome's rules). A press on a tab
+  that travels 5px lifts it; it follows the pointer along its own
+  group (drawn within it, opaque, above its neighbours) while the others
+  slide aside to show where it lands — the slot read off the pointer, so a
+  tab wider than its group's end tab still reaches that end — and a press
+  that does not travel is a click, as before. A press released where the
+  tab never hears it (over a frame, outside the window) ends there: a later
+  hover lifts nothing. Home never moves and nothing
+  goes before it; a pin moves among the pins (the shared order: every
+  window, WS-58), any other tab among the window's own tabs; a drop past the
+  boundary stops at the edge of the tab's own group — a drag never pins or
+  unpins. On the drop every tab is in its seat in one frame (the dragged one
+  settles from where it was let go); the shown tab stays shown; the URL's
+  `_tabs` follows as a replace, never a history step, and Back / Forward
+  never undo it: a traversal keeps the live order of the tabs the entry
+  shares with the strip (only which tabs, and the shown one, follow the
+  entry). Not to another window or out of the window. The keyboard, the menu and closing are unchanged.
+- **WS-60 Recently closed** (D1592; Chrome's). One list for the app,
+  newest first, at most 25, kept on disk (`recently-closed.json` in the
+  shell's state, `GET /api/workspace/closed`) so it survives a restart;
+  paths only. A tab closed in a strip by its ×, ⌘W, Delete, its menu's
+  Close or the tab search's × goes on it with its page, its strip index,
+  whether it was pinned and the window it came from; a desktop window the
+  user closed (the red button, ⌘W on Home alone, File → Close Window) goes on
+  it with its host path, its whole strip. The app closing its windows to
+  quit, relaunch, switch engines or turn windows off adds nothing, nor does
+  a tab the host closes on its own (a tab yielding to another on its page).
+- **WS-61 Reopen** (D1592). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
+  Tasks) reopens the newest entry, wherever the keyboard is in the window
+  (the host or any tab's frame, read by its physical key — it types "ˇ" on a
+  Mac — a text field's focus included, and taken so nothing is typed): a tab
+  goes back into THIS window's strip at its old index, clamped into its own
+  group — a pin comes back a pin, among the shared pins of every window —
+  and a page the strip already shows is shown instead of opened twice (the
+  open rules; a closed pin found as a window's own tab is pinned again); a
+  window opens a new window on its strip (in a browser, a new browser tab
+  on it). The desktop app's File menu has Reopen Closed Tab (⌥⇧T) and
+  Reopen Closed Window (the newest window entry; tab entries stay), the
+  Dock menu Reopen Closed Window, each greyed with nothing to reopen. A
+  press a page took never reaches the menu, so one press reopens one thing;
+  the menu's own item sends the reopen to the front host window, and with
+  no window open (the menu-bar app) the newest entry opens as a window (a
+  tab's on its page).
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 

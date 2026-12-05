@@ -1052,16 +1052,27 @@ RELAUNCH_WINDOWS_FILE = os.path.join(APP_SUPPORT_DIR, "relaunch-windows.json")
 # unrelated launch would be a surprise.
 RELAUNCH_SNAPSHOT_MAX_AGE_S = 2 * RELAUNCH_DEADLINE_S
 
-# "Continue where you left off": the workspace host windows open at
-# an ordinary quit, recorded just before they close (`_close_windows`) and
-# reopened by the next plain launch in place of the Home window. A host's URL
-# IS its whole strip (`_tabs`, `_pinned`, the active tab), and a host mounts
-# only its active tab's frame (WorkspaceHost TM-5), so every other tab comes
-# back in the strip and loads when first clicked. Same format and helpers as
-# RELAUNCH_WINDOWS_FILE, but no age limit — yesterday's tabs are the point —
-# and still one-shot (read deletes it), so a tab that crashes the app at boot
-# is not replayed on every launch after.
+# "Continue where you left off" (SPEC §56 WS-57, D1592): the workspace host
+# windows, SAVED AS YOU GO — on every host window's address change (debounced,
+# SESSION_SAVE_DELAY_S) and every window close, and at quit — and reopened by
+# the next launch in place of the Home window (a document or deep-link launch
+# too, the link opening on top). A host's URL IS its whole strip (`_tabs`,
+# `_pinned`, the active tab), and a host mounts only its active tab's frame
+# (WorkspaceHost TM-5), so every other tab comes back in the strip and loads
+# when first clicked. No age limit — yesterday's tabs are the point. Read
+# without consuming it (the next save overwrites it), so a crash, a
+# force-quit or a SIGKILL brings the last windows back; and never written
+# empty, so closing every window (or quitting with none) brings back the last
+# one closed (relaunch_windows `write_session`).
 LAST_SESSION_FILE = os.path.join(APP_SUPPORT_DIR, "last-session-windows.json")
+#: Written before a launch restores the session, removed once it has stood
+#: SESSION_SURVIVE_S (or at quit): a launch that finds it skips one restore —
+#: the last one crashed the app (relaunch_windows `take_restore_marker`).
+RESTORING_MARKER = os.path.join(APP_SUPPORT_DIR, "restoring-session")
+SESSION_SURVIVE_S = 30.0
+#: How long a window's address must stand still before the session is saved:
+#: a tab switch writes the URL several times in a burst.
+SESSION_SAVE_DELAY_S = 1.0
 
 #: Fallback for where the menu-bar icon is seeded the first time the app
 #: launches, in points from the right edge of the screen (see the autosave-name
@@ -2096,6 +2107,9 @@ def main() -> None:
                 # HERE: the bootstrap reopens the windows the predecessor
                 # recorded once the server is ready — relaunch_windows.py.)
                 logger.info("launch deep link: ensuring app/server only, no tab")
+                # …and no session restore either (WS-57): the page that
+                # linked here is the surface.
+                state["launch_only"] = True
                 continue
             app_dir = openurls_app_folder(raw)
             if app_dir is not None:
@@ -2208,38 +2222,98 @@ def main() -> None:
         except Exception:
             logger.debug("closing windows on quit failed", exc_info=True)
 
+    def _write_session(manager, closed_url: str | None = None) -> bool:
+        """Record the open workspace host windows (LAST_SESSION_FILE) — or,
+        none left, the host window that just closed (``closed_url``); with
+        neither the file is left as it is, never emptied
+        (relaunch_windows `session_targets`). Main thread (asks WebKit for
+        each URL)."""
+        try:
+            open_targets = relaunch_windows.targets_from_urls(manager.host_snapshot_urls(), port)
+            closed = relaunch_windows.targets_from_urls([closed_url], port) if closed_url else []
+            return relaunch_windows.write_session(
+                LAST_SESSION_FILE,
+                relaunch_windows.session_targets(open_targets, closed[0] if closed else None))
+        except Exception:
+            logger.warning("could not record the session's windows", exc_info=True)
+            return False
+
+    def _session_changed(closed: bool = False, closed_url: str | None = None) -> None:
+        """`WindowManager.on_session_change`: save as you go (WS-57). A close
+        saves at once — a quit may follow straight after; an address change
+        once the windows' addresses have stood still SESSION_SAVE_DELAY_S
+        (a tab switch rewrites the URL in a burst). Nothing before the
+        launch has decided what to open (`session_live`: a save then could
+        catch the restore half done) and nothing once a quit has recorded
+        the session. Main thread."""
+        if not state.get("session_live") or state.get("session_saved") or state.get("quitting"):
+            return
+        manager = state.get("windows")
+        if manager is None:
+            return
+        state["session_gen"] = gen = state.get("session_gen", 0) + 1
+        if closed:
+            _write_session(manager, closed_url)
+            return
+        from PyObjCTools import AppHelper
+
+        def _later() -> None:
+            if state.get("session_gen") != gen or state.get("session_saved") \
+                    or state.get("quitting"):
+                return
+            _write_session(manager)
+
+        AppHelper.callLater(SESSION_SAVE_DELAY_S, _later)
+
     def _save_session(manager) -> None:
-        """Record the open workspace host windows for the next launch
-        (LAST_SESSION_FILE). Once per quit: both quit entrances run
-        `_close_windows`, and the second would find no windows and erase
-        the first's record. No host open (tabs off, or every host window
-        closed before quitting) clears the file, so the next launch opens
-        Home as it always did. Main thread (asks WebKit for each URL)."""
+        """Record the open workspace host windows for the next launch, at
+        quit (LAST_SESSION_FILE). Once per quit: both quit entrances run
+        `_close_windows`, and the second would find no windows. No host open
+        (every host window closed before quitting) leaves the file as the
+        last close wrote it, so the next launch brings back the last window
+        closed. Main thread (asks WebKit for each URL)."""
         if state.get("session_saved"):
             return
         state["session_saved"] = True
-        try:
-            targets = relaunch_windows.targets_from_urls(manager.host_snapshot_urls(), port)
-            logger.info("quit: recording %d tab window(s) for the next launch", len(targets))
-            relaunch_windows.write_snapshot(LAST_SESSION_FILE, targets)
-        except Exception:
-            logger.warning("could not record the open tabs for the next launch",
-                           exc_info=True)
+        relaunch_windows.clear_restoring(RESTORING_MARKER)
+        if _write_session(manager):
+            logger.info("quit: recorded the tab windows for the next launch")
 
     def _restore_session() -> bool:
-        """Reopen the host windows the last quit recorded (`_save_session`),
-        each on its own URL — its whole tab strip, pins included; only the
-        active tab loads. Native windows only; anything else leaves the
-        file for a later launch. True if anything opened."""
+        """Reopen the host windows the session recorded (WS-57), each on its
+        own URL — its whole tab strip, pins included; only the active tab
+        loads. Native windows only; anything else leaves the file for a
+        later launch. The file stays (the next save overwrites it); a garbage
+        one opens nothing. True if anything opened."""
         manager = state.get("windows")
         if manager is None or not getattr(manager, "enabled", False):
             return False
-        paths = relaunch_windows.take_snapshot(LAST_SESSION_FILE, max_age_s=float("inf"))
+        # The last restore never stood (the app died within
+        # SESSION_SURVIVE_S of it): skip this one, Home opens instead.
+        if relaunch_windows.take_restore_marker(RESTORING_MARKER):
+            logger.warning("launch: the last session restore did not survive; "
+                           "opening Home instead of restoring it this once")
+            return False
+        paths = relaunch_windows.read_session(LAST_SESSION_FILE)
+        if not paths:
+            return False
+        relaunch_windows.mark_restoring(RESTORING_MARKER)
+        stood = threading.Timer(SESSION_SURVIVE_S,
+                                lambda: relaunch_windows.clear_restoring(RESTORING_MARKER))
+        stood.daemon = True
+        stood.start()
+        try:
+            from fused_render.shell import recently_closed
+        except Exception:  # noqa: BLE001 — the restore never waits on the list
+            recently_closed = None
         for path in paths:
+            # The last window closed is both the session and the newest
+            # closed window: reopened here, it leaves that list (WS-60).
+            if recently_closed is not None:
+                recently_closed.drop_window(path)
             _open_target(f"http://127.0.0.1:{port}" + path)
-        if paths:
-            logger.info("launch: reopened %d tab window(s) from the last quit", len(paths))
-        return bool(paths)
+        logger.info("launch: reopened %d tab window(s) from the last session", len(paths))
+        return True
 
     _appkit_terminate = make_appkit_terminate_hook(state, reply=_reply_to_appkit)
 
@@ -2364,8 +2438,22 @@ def main() -> None:
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(state["pill"].server_ready)
+        # The last session's windows (`_restore_session`, WS-57) — on a plain
+        # launch in place of Home, and on a document / deep-link launch too,
+        # the link then opening on top of them (below). Not after a relaunch
+        # (its predecessor's windows are the relaunch snapshot's, below), not
+        # for `<scheme>://launch` (no window by design, D128).
+        relaunched = bool(state.get("restored")) or relaunch_windows.has_snapshot(
+            RELAUNCH_WINDOWS_FILE, max_age_s=RELAUNCH_SNAPSHOT_MAX_AGE_S)
+        session_restored = False
+        if (not relaunched and not state.get("launch_only")
+                and not os.environ.get("FUSED_RENDER_NO_BROWSER")):
+            session_restored = _restore_session()
         pending, state["pending"] = state["pending"], []
         for target in pending:
+            # A Dock click while booting asked for "a window": the session's are.
+            if session_restored and target == url:
+                continue
             _open_target(target)
         pending_apps, state["pending_apps"] = state["pending_apps"], []
         if pending_apps:
@@ -2403,13 +2491,14 @@ def main() -> None:
                 RELAUNCH_WINDOWS_FILE, max_age_s=RELAUNCH_SNAPSHOT_MAX_AGE_S):
             state["docs"] = True
             _open_target(f"http://127.0.0.1:{port}" + path)
-        # Home window only when this launch wasn't a document double-click —
-        # and the last quit's tab windows instead when it left any
-        # (`_restore_session`). A document / deep-link launch leaves
-        # them recorded: its page would race a host still booting.
-        if not state["docs"] and not os.environ.get("FUSED_RENDER_NO_BROWSER"):
-            if not _restore_session():
-                _open_target(url)
+        # Home window only when this launch wasn't a document double-click
+        # and the session brought back no window (above).
+        if (not state["docs"] and not session_restored
+                and not os.environ.get("FUSED_RENDER_NO_BROWSER")):
+            _open_target(url)
+        # From here on every window change is saved (WS-57): the launch has
+        # opened what it opens (each restored window counts while it boots).
+        state["session_live"] = True
 
     class FusedRenderStatusApp(rumps.App):
         def __init__(self):
@@ -2554,6 +2643,8 @@ def main() -> None:
 
                     manager = state["windows"] = WindowManager(
                         port, quit=_do_quit, show_launcher=_show_launcher)
+                    # Save as you go (WS-57).
+                    manager.on_session_change = _session_changed
                 except Exception:
                     logger.exception("windows unavailable; falling back to browser tabs")
                     return

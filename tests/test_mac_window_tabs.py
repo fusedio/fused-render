@@ -142,3 +142,157 @@ def test_file_new_window_opens_a_window_even_with_a_host(monkeypatch):
     target = mw._MenuTarget.alloc().initWithManager_(m)
     target.newWindow_(None)
     assert m.opened == [APP + "/"] and not host.scripts
+
+
+# ---- save as you go + recently closed (SPEC §56 WS-57, WS-60, WS-61, D1592) ----
+
+
+def _reopen_manager(mw, *windows):
+    m = _manager(mw, *windows)
+    for name in ("reopen_closed_tab", "reopen_closed_window", "reopen_closed_as_window",
+                 "can_reopen", "session_changed", "host_snapshot_urls", "_forget"):
+        setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
+    m._closing_all = False
+    m.saves = []
+    m.on_session_change = lambda closed=False, closed_url=None: m.saves.append((closed, closed_url))
+    return m
+
+
+def test_a_host_reopening_a_closed_window_opens_a_new_one(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _win(host=True)
+    m = _reopen_manager(mw, w)
+    m.workspace_message(w, "window:/home?_tabs=%2Fhome,%2Ftasks")
+    assert m.opened == [APP + "/home?_tabs=%2Fhome,%2Ftasks"]
+    assert w.workspace_host is True  # the asking window stays a host
+
+
+def test_reopen_goes_to_the_front_host_else_opens_the_newest_as_a_window(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    host = _win(host=True)
+    m = _reopen_manager(mw, host)
+    rc.push({"kind": "tab", "url": "/apps/x", "index": 2, "pinned": False})
+    m.reopen_closed_tab()
+    # The host takes it (and pops the entry itself, through the API).
+    assert len(host.scripts) == 1 and "fused:ws-native-reopen" in host.scripts[0]
+    assert m.opened == [] and rc.has()
+    # No host window: the newest entry opens as a window.
+    m2 = _reopen_manager(mw)
+    m2.reopen_closed_tab()
+    assert m2.opened == [APP + "/apps/x"] and not rc.has()
+    m2.reopen_closed_tab()  # nothing left: nothing opens
+    assert m2.opened == [APP + "/apps/x"]
+
+
+def test_reopen_closed_window_skips_tab_entries(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    m = _reopen_manager(mw)
+    rc.push_window("/home?_tabs=%2Fhome,.")
+    rc.push({"kind": "tab", "url": "/apps/x", "index": 2, "pinned": False})
+    assert m.can_reopen("reopenClosedWindow:") and m.can_reopen("reopenClosedTab:")
+    m.reopen_closed_window()
+    assert m.opened == [APP + "/home?_tabs=%2Fhome,."]
+    assert not m.can_reopen("reopenClosedWindow:") and m.can_reopen("reopenClosedTab:")
+    assert m.can_reopen("newWindow:")  # every other item stays enabled
+
+
+def _closing_win(url, host=True):
+    w = _win(host=host)
+    w._popup = False
+    w.role_known = True
+    w.current_url = lambda: url
+    w.torn = 0
+    w.teardown = lambda: setattr(w, "torn", w.torn + 1)
+    return w
+
+
+def test_a_user_closed_host_goes_on_the_list_and_saves_the_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    w = _closing_win(APP + "/home?_tabs=%2Fhome,%2Ftasks")
+    m = _reopen_manager(mw, w)
+    m._forget(w)
+    assert w.torn == 1 and m._windows == []
+    assert rc.entries()[0]["path"] == "/home?_tabs=%2Fhome,%2Ftasks"
+    assert m.saves == [(True, APP + "/home?_tabs=%2Fhome,%2Ftasks")]
+    # An app's run window (no host): saved, never listed.
+    page = _closing_win(APP + "/explorer/embed/Users/me/a.html", host=False)
+    m = _reopen_manager(mw, page)
+    m._forget(page)
+    assert len(rc.entries()) == 1 and m.saves == [(True, None)]
+
+
+def test_the_apps_own_teardown_lists_and_saves_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    w = _closing_win(APP + "/tasks")
+    m = _reopen_manager(mw, w)
+    m._closing_all = True  # quit, relaunch, the windows preference off
+    m._forget(w)
+    assert rc.entries() == [] and m.saves == []
+
+
+def test_a_booting_window_counts_toward_the_session():
+    mw = _mw()
+    host = _closing_win(APP + "/home?_tabs=%2Fhome,.")
+    booting = _closing_win(APP + "/tasks", host=False)
+    booting.role_known = False
+    app_window = _closing_win(APP + "/explorer/embed/Users/me/a.html", host=False)
+    app_window.role_known = False
+    page = _closing_win(APP + "/apps", host=False)  # said "page": not a strip
+    m = _reopen_manager(mw, host, booting, app_window, page)
+    assert m.host_snapshot_urls() == [APP + "/home?_tabs=%2Fhome,.", APP + "/tasks"]
+
+
+def test_file_menu_has_the_reopen_items_and_option_shift_t(monkeypatch):
+    mw = _mw()
+    monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(
+        setWindowsMenu_=lambda m: None, setHelpMenu_=lambda m: None))
+    m = _reopen_manager(mw)
+    target = mw._MenuTarget.alloc().initWithManager_(m)
+    main = mw._build_main_menu(target)
+    file_menu = next(i.submenu() for i in main.itemArray() if i.submenu() and i.submenu().title() == "File")
+    items = {i.title(): i for i in file_menu.itemArray() if not i.isSeparatorItem()}
+    tab, win = items["Reopen Closed Tab"], items["Reopen Closed Window"]
+    assert tab.action() == "reopenClosedTab:" and win.action() == "reopenClosedWindow:"
+    # ⌥⇧T, no ⌘ (⌘⇧T stays Window → Tasks).
+    assert tab.keyEquivalent() == "T"
+    assert tab.keyEquivalentModifierMask() == mw._ALT | mw._SHIFT
+    assert win.keyEquivalent() == ""
+    tasks = next(i for w in main.itemArray() if w.submenu() for i in w.submenu().itemArray()
+                 if i.title() == "Tasks")
+    assert tasks.keyEquivalent() == "T"
+
+
+def test_the_reopen_items_grey_with_nothing_to_reopen(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from AppKit import NSMenuItem
+
+    from fused_render.shell import recently_closed as rc
+
+    m = _reopen_manager(mw)
+    target = mw._MenuTarget.alloc().initWithManager_(m)
+
+    def item(action):
+        return NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("x", action, "")
+
+    assert target.validateMenuItem_(item(b"reopenClosedTab:")) is False
+    assert target.validateMenuItem_(item(b"reopenClosedWindow:")) is False
+    assert target.validateMenuItem_(item(b"newWindow:")) is True
+    rc.push({"kind": "tab", "url": "/a", "index": 1, "pinned": False})
+    assert target.validateMenuItem_(item(b"reopenClosedTab:")) is True
+    assert target.validateMenuItem_(item(b"reopenClosedWindow:")) is False
