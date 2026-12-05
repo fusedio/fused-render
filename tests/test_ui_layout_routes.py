@@ -19,9 +19,6 @@ def _doc():
     return {
         "v": 1,
         "sidebar": {"width": 240, "collapsed": False},
-        "bookmarksCollapsed": True,
-        "currentAppsCollapsed": False,
-        "canvasesCollapsed": True,
         "explorerSide": {"hidden": False, "width": None, "maximized": True},
         "viewState": {"/Users/me/Fused": "?view=grid", "/tmp": ""},
         "tasks": {"view": "board", "calRange": "week"},
@@ -84,6 +81,16 @@ def test_put_requires_fused_header(tmp_path, monkeypatch):
     assert client.put("/api/ui-layout", json=_doc()).status_code == 403
 
 
+def test_retired_sidebar_fold_keys_are_accepted_and_dropped(tmp_path, monkeypatch):
+    """The expanded sidebar's section folds: an older bundle still PUTs them
+    (and an older file still holds them). Never a 400, never stored."""
+    client = _client(tmp_path, monkeypatch)
+    old = {**_doc(), "bookmarksCollapsed": True, "currentAppsCollapsed": False,
+           "canvasesCollapsed": "yes"}
+    assert client.put("/api/ui-layout", headers=FUSED, json=old).status_code == 200
+    assert client.get("/api/ui-layout").json()["layout"] == _doc()
+
+
 def test_put_invalid_is_400(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     base = _doc()
@@ -95,7 +102,6 @@ def test_put_invalid_is_400(tmp_path, monkeypatch):
         {**base, "sidebar": {"width": 401, "collapsed": False}},
         {**base, "sidebar": {"width": 240.5, "collapsed": False}},
         {**base, "sidebar": {"width": 240, "collapsed": 0}},
-        {**base, "bookmarksCollapsed": "yes"},
         {**base, "explorerSide": {"width": -1}},
         {**base, "explorerSide": {"hidden": 1}},
         {**base, "viewState": {"/a": "view=grid"}},

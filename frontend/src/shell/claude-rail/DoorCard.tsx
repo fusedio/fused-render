@@ -1,6 +1,6 @@
 // WINDOW A'S CHASSIS FOR A NAV DOOR'S CARD (owner, 2026-11-07 / 2026-11-09):
-// the Tasks card (TasksPeek), the Bots card (BotsPeek) and the Git card
-// (GitPeek, 2026-11-10) are one kind of
+// the Tasks card (TasksPeek), and the Bots and Git cards that stood beside it
+// (their components are gone; their stores remain), are one kind of
 // thing — a page's content in window A's frame, off one of the rail's nav
 // doors — and this is the frame: everything that is not the content. It was
 // the Tasks card's body until the Bots card wanted the very same behaviour

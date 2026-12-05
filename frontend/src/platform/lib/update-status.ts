@@ -10,6 +10,7 @@ import { useSyncExternalStore } from "react";
 
 import { getConfig, updateCheck, updateInstall, type UpdateStatus } from "@platform/lib/api";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
+import { restartInFlight, type RestartStage } from "@platform/lib/restart-flow";
 
 const POLL_IDLE_MS = 60_000;
 const POLL_BUSY_MS = 2_000;
@@ -306,6 +307,16 @@ export function updateRelevant(status: UpdateStatus | null): boolean {
     status.state === "installed" ||
     status.state === "error"
   );
+}
+
+/** An update is waiting on the reader or under way — what the rail's dot on
+ *  Settings shows. The status bar's Updates chip (shell/UpdatesDock) is where
+ *  it is acted on. */
+export function updateWaiting(status: UpdateStatus | null, stage: RestartStage): boolean {
+  if (!status) return false;
+  if (status.state === "available") return !status.check_only;
+  if (status.state === "installing" || status.state === "error") return true;
+  return status.state === "installed" && (stage === "ready" || restartInFlight(stage));
 }
 
 // Shared label text — the badge row, the popover row, and the rail dot's

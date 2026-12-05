@@ -5,10 +5,9 @@
 // user edits it or sends it, and SENDING is what walks the tour on to the reply
 // it just produced. The two "where the next thing lives" steps follow.
 //
-// Steps 1–3 point at the PLAYGROUND'S OWN CONTROLS. The tour auto-fires on
-// /ai-models/* and playground is the default tab, so the model rail, the
-// composer and the response block are mounted for the visit this tour is
-// written for. If the user landed on another subtab, those elements are not in
+// Steps 1–3 point at the PLAYGROUND'S OWN CONTROLS. The tour starts on
+// /ai-models/playground (`startPath`), so the model rail, the composer and the
+// response block are mounted for the visit this tour is written for. If the user landed on another subtab, those elements are not in
 // the DOM and `presentSteps` (registry.ts) simply drops them — a tour never
 // breaks on an absent target.
 //

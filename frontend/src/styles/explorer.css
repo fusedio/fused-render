@@ -568,7 +568,7 @@ html.ws-framed #breadcrumb {
 }
 
 /* ---- a side column's HEADER STRIP, and there are two of them --------------
-   The file preview's sidebar (.preview-side-header, preview.css) and the folder
+   The app page's Claude pane (.preview-side-header, preview.css) and the folder
    listing's preview pane (.pane-header, below) are the SAME bar: the way OUT of
    the column at its left end, the mode pill at its right, over a full-height
    frame. The two components already share their buttons (SideChrome.tsx); this is
@@ -980,35 +980,23 @@ html.ws-framed #breadcrumb {
   background: rgba(var(--tint), 0.08);
 }
 
-/* The PAGE-LEVEL split (shell/App.tsx StatView): this view's own column, and
-   then the preview sidebar's when a file preview opens one
-   (apps/explorer/PreviewSidebar). Always rendered, so with no sidebar it is
-   simply the single-column layout it was. Sits directly inside #main, which is a
-   flex COLUMN — hence the flex/min-height here, and `row` for the split. */
+/* The view's row (shell/App.tsx StatView): this view's own column. Sits
+   directly inside #main, which is a flex COLUMN — hence the flex/min-height
+   here. */
 .stat-split {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
 }
 
-/* The left column: the crumb bar, then #content. The bar lives IN here rather
-   than spanning the window, so it ends at the divider and the sidebar's own
-   header row is the top of the window on its side — same arrangement, and the
-   same reason, as .listing-main over a folder. */
+/* The column: the crumb bar, then #content — the same arrangement as
+   .listing-main over a folder. */
 .stat-main {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-
-/* Portal target for the sidebar (preview-side-slot.ts). `display: contents` so
-   the divider and the column it holds become flex children of .stat-split
-   itself — and so the slot, empty on every route that has no sidebar, costs the
-   layout nothing whatsoever. */
-.stat-side-slot {
-  display: contents;
 }
 
 #content {
@@ -1207,9 +1195,8 @@ html.ws-framed #breadcrumb {
   touch-action: none;
 }
 
-/* Accent on hover/drag — the same affordance as the left sidebar's resize
-   handle (.sidebar-resize-handle, sidebar.css): every draggable seam in the
-   app lights up the same way.
+/* Accent on hover/drag: every draggable seam in the app lights up the same
+   way.
 
    A 1px LINE and not the 5px box (Akshil, 2026-09-10). The rule used to paint
    the divider's whole hit area, so the seam jumped from a hairline to a 5px
@@ -1259,11 +1246,16 @@ html.ws-framed #breadcrumb {
   position: relative;
 }
 
-/* FULL SCREEN for the folder pane (lib/side-maximized-store): the slot is lifted
-   over the viewport, see `.preview-side.maximized` in preview.css for the why
-   (z-index, fixed containing block, the status-bar padding). The slot's inline
-   flex-basis is a percentage, hence !important; the seam is hidden because
-   there is nothing beside it. */
+/* FULL SCREEN for the folder pane (lib/side-maximized-store; toggled from the
+   chat's ⋮ menu): the slot is lifted over the viewport instead of being
+   remounted, so the chat keeps its state. No ancestor up to #root sets
+   transform, filter, contain or will-change, so `fixed` resolves against the
+   viewport. The status bar stays visible on top of it: where `#main` has a
+   `.status-bar` the content is padded up by `--status-bar-h`, and
+   notifications.css lifts the bar above this overlay. z-index 950 sits below
+   every modal overlay (1000, 1100), so a dialog opened from inside it still
+   covers it. The slot's inline flex-basis is a percentage, hence !important;
+   the seam is hidden because there is nothing beside it. */
 .listing-pane-slot.maximized {
   position: fixed;
   inset: 0;
@@ -3352,7 +3344,7 @@ table.listing-table .icon {
    shell — folder brightest, generic file dimmest. Only html leans toward the
    accent yellow: those files launch as apps, so they get to stand out. The
    SVG is a block so it has no inline-baseline gap; the parent .icon span lives
-   in a flex row (td.name / .sidebar-item) that vertically centres it. */
+   in a flex row (td.name) that vertically centres it. */
 .file-icon {
   display: block;
   width: 16px;

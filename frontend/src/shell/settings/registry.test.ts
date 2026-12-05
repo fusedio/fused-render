@@ -228,15 +228,14 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
-  test("Experimental flags: one card, Tabs first", () => {
+  test("Experimental flags: one card, and no group at all when nothing in it is available", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["workspace-tabs", "chromium-windows"]);
-    const tabsOn = ctx({}, { workspace_tabs: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["workspace-tabs"]);
-    // Without the capability the Chromium row is simply missing.
-    expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows"]);
+    // Without a capability its row is simply missing; with none, so is the group.
+    expect(sectionsOf(visibleSettings(ctx()), "features")).toEqual([]);
+    expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
   });
 });
 

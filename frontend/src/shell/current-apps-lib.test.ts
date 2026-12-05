@@ -30,30 +30,10 @@ const B = "/Users/me/Fused/showcase/b";
 const L = "/Users/me/elsewhere/linked";
 
 describe("currentApps", () => {
-  it("keeps the store's order and marks running by containment", () => {
-    const out = currentApps([entry(A), entry(B), entry(L, "linked")], [B + "/sub"]);
+  it("keeps the store's order and each row's kind", () => {
+    const out = currentApps([entry(A), entry(B), entry(L, "linked")]);
     expect(out.map((a) => a.path)).toEqual([A, B, L]);
-    expect(out.map((a) => a.running)).toEqual([false, true, false]);
     expect(out[2].kind).toBe("linked");
-  });
-
-  it("counts the tasks WAITING on each folder, and defaults to none", () => {
-    // "· 2 queued" on the sidebar row (the project queue). A COUNT and not a
-    // flag, because the row prints the number — two tasks waiting on one folder
-    // is the ordinary case the moment the queue is on.
-    const out = currentApps(
-      [entry(A), entry(B)],
-      [A],
-      new Set(),
-      [B + "/sub", B + "/other", A + "/x"],
-    );
-    expect(out.map((a) => a.queued)).toEqual([1, 2]);
-    // Containment is the same test the running dot uses: a task on a subfolder
-    // belongs to the app.
-    expect(out[1].running).toBe(false);
-    // A caller that predates the queue — and every suite — still answers 0
-    // rather than being rewritten to say so.
-    expect(currentApps([entry(A)], []).map((a) => a.queued)).toEqual([0]);
   });
 });
 
@@ -61,7 +41,7 @@ describe("the displayed order", () => {
   it("is the server's array, drawn as it arrives (by recency, server-sorted)", () => {
     // No client numbering: whatever order GET /api/current-apps answers in is
     // the order on screen — the server sorts by newest task activity.
-    const out = currentApps([entry(L, "linked"), entry(B), entry(A)], []);
+    const out = currentApps([entry(L, "linked"), entry(B), entry(A)]);
     expect(out.map((a) => a.path)).toEqual([L, B, A]);
   });
 });
@@ -81,20 +61,6 @@ describe("CurrentAppsSection's half of the order", () => {
     ]) {
       expect(SECTION).not.toContain(gone);
     }
-  });
-
-  it("keeps the cross: the row's ✕ hides the app and archives its tasks", () => {
-    expect(SECTION).toContain("current-app-archive");
-    expect(SECTION).toContain("await removeCurrentApp(app.path);");
-  });
-
-  it("keeps the fold in the ui-layout doc, not in localStorage", () => {
-    // The accordion store (platform/ui/sidebar/sidebar-accordion.ts) owns the
-    // doc's `currentAppsCollapsed` flag; the section only asks it.
-    expect(SECTION).toContain('const collapsed = !useSidebarSectionOpen(sectionKey);');
-    expect(SECTION).toContain("setSidebarSectionOpen(sectionKey, collapsed)");
-    // The old key's import is ui-layout.ts's, with the rest of the layout.
-    expect(SECTION).not.toContain("fused-render:current-apps-collapsed");
   });
 
   it("reads the desk from its own endpoint, not from the pulse", () => {
@@ -178,24 +144,6 @@ describe("app page codec", () => {
   });
 });
 
-// bugbot, PR #969: Current Apps read a project as live off `status ===
-// "in_progress"` alone, while tasksPulse already counts a needs_attention row
-// (a run parked on a card) as running too — the Tasks rail could say work was
-// in flight while the same project's Current Apps row sat idle. Source-text
-// checked, like the order describe above, since the reading lives
-// inline in the component rather than in a pure export.
-describe("CurrentAppsSection's running projects", () => {
-  const SECTION = readFileSync(
-    new URL("./CurrentAppsSection.tsx", import.meta.url),
-    "utf8",
-  );
-
-  it("counts needs_attention as live, via the same inFlight helper tasks-lib uses", () => {
-    expect(SECTION).toContain("inFlight(statusColumn(r.status))");
-    expect(SECTION).not.toContain('r.status === "in_progress"');
-  });
-});
-
 describe("lastUsed", () => {
   it("the later of the last open and the newest task activity", () => {
     expect(lastUsed({ opened_at: 50, active_at: 20, added_at: 5 })).toBe(50);
@@ -268,7 +216,7 @@ describe("the desk memo (first paint after a reload)", () => {
     // nothing thrown, and the row that lost its icon has none to draw.
     let rows: ReturnType<typeof currentApps> = [];
     expect(() => {
-      rows = currentApps(back, []);
+      rows = currentApps(back);
     }).not.toThrow();
     expect(rows.map((r) => r.path)).toEqual([A, B]);
     expect(rows[0].iconUrl ?? null).toBeNull();

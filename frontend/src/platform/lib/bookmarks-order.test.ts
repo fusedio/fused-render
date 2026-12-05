@@ -12,9 +12,7 @@ import {
   hydrateBookmarks,
   isHomeBookmarkUrl,
   loadBookmarks,
-  moveItem,
   refreshBookmarks,
-  takeLastAddedBookmarkId,
   type BookmarkItem,
 } from "@platform/lib/bookmarks";
 
@@ -64,7 +62,6 @@ afterAll(() => {
 
 beforeEach(() => {
   puts = 0;
-  takeLastAddedBookmarkId();
 });
 
 describe("an old payload's pins", () => {
@@ -81,15 +78,6 @@ describe("an old payload's pins", () => {
     expect(puts).toBe(1);
     expect(JSON.stringify(server)).not.toContain("pinned");
   });
-
-  test("a former pin moves like any row: to the top, into a folder", async () => {
-    await seed([bm("p1", { pinned: true }), bm("a"), folder("f", [bm("x")])]);
-    await moveItem("a", null, 0);
-    expect(ids(loadBookmarks())).toEqual(["a", "p1", "f"]);
-    await moveItem("p1", "f", 1);
-    const f = loadBookmarks().find((it) => it.id === "f");
-    expect(f && "children" in f ? ids(f.children) : []).toEqual(["x", "p1"]);
-  });
 });
 
 describe("addBookmark", () => {
@@ -98,8 +86,6 @@ describe("addBookmark", () => {
     await addBookmark("one", "/explorer/view/one");
     await addBookmark("two", "/explorer/view/two");
     expect(loadBookmarks().map((it) => it.name)).toEqual(["two", "one", "f", "a"]);
-    // The sidebar scrolls the newest row into view.
-    expect(takeLastAddedBookmarkId()).toBe(loadBookmarks()[0].id);
   });
 
   test("dedupes the name as before", async () => {
@@ -108,12 +94,11 @@ describe("addBookmark", () => {
     expect(loadBookmarks()[0].name).toBe("a-1");
   });
 
-  test("refuses Home — no write, nothing to scroll to", async () => {
+  test("refuses Home — no write", async () => {
     await seed([bm("a")]);
     for (const url of ["/home", "/home?x=1", "/", "/?_tabs=1", "/home#top"]) await addBookmark("Home", url);
     expect(puts).toBe(0);
     expect(ids(loadBookmarks())).toEqual(["a"]);
-    expect(takeLastAddedBookmarkId()).toBeNull();
   });
 });
 

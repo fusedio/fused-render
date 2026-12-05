@@ -1,5 +1,5 @@
-// Is the in-app search up (SPEC §57)? One per document that draws it — a workspace host (WorkspaceHost mounts it
-// over the whole window) or a plain shell window (App) — so its doors (the sidebar's Search row, the + menu's
+// Is the in-app search up (SPEC §57)? One per document that draws it — the workspace host (WorkspaceHost mounts it
+// over the whole window) — so its doors (the sidebar's Search row, the + menu's
 // Search row, the shortcut) open it without a prop chain. It also keeps what had the keyboard when it opened: a
 // close with nothing picked hands it back there.
 import { useSyncExternalStore } from "react";

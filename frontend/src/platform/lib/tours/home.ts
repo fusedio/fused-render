@@ -1,22 +1,13 @@
-// The Home tour (/home). Four steps, not six: the search box, the strips as ONE
-// region, one card inside them, and the sidebar's bookmarks. Three separate
-// strip steps said the same thing three times — a new user is learning that the
-// page is rows of cards, not learning each row.
+// The Home tour (/home). Three steps: the search box, the strips as ONE region,
+// and one card inside them. Three separate strip steps said the same thing
+// three times — a new user is learning that the page is rows of cards, not
+// learning each row.
 import type { Tour } from "./registry";
 
 export const homeTour: Tour = {
   id: "home",
   title: "Home",
   matches: (pathname) => pathname === "/home",
-  // Hold the auto-start until the apps strip has SETTLED — a real card or its
-  // empty state on screen. "No skeletons" alone is not settled: before the
-  // section mounts at all the check is vacuously true, and firing then runs the
-  // tour without its card step and marks it seen — skipping "Open an app"
-  // forever. The caller retries.
-  readyWhen: () =>
-    !!document.querySelector(
-      "#home-sec-apps .app-pcard:not(.home-skel-card), #home-sec-apps .fh-empty"
-    ),
   startPath: "/home",
   steps: () => [
     {
@@ -49,16 +40,6 @@ export const homeTour: Tour = {
       popover: {
         title: "Open an app",
         description: "Click a card to open the app.",
-      },
-    },
-    {
-      // The heading row, not the whole section: the section flex-grows over the
-      // sidebar's free height, so spotlighting it lights a mostly-empty column
-      // and reads as pointing at nothing.
-      element: ".sidebar-bookmarks .sidebar-heading",
-      popover: {
-        title: "Favourites",
-        description: "Save any view here for one-click return.",
       },
     },
   ],

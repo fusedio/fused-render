@@ -1,6 +1,6 @@
 // The tour registry: one entry per surface, plus the pure helpers the runtime
 // (./index.ts) and the tests share. DOM-free and driver-free on purpose — the
-// matching, the seen-key gating and the step filtering are the parts worth
+// matching and the step filtering are the parts worth
 // testing, and none of them needs a document.
 import type { DriveStep } from "driver.js";
 import { homeTour } from "./home";
@@ -44,8 +44,7 @@ export interface FollowUp {
 }
 
 export interface Tour {
-  /** Stable id — half of the localStorage seen key, so renaming one replays
-      the tour for everyone. */
+  /** Stable id. */
   id: string;
   /** Human name, shown in the sidebar's replay menu. */
   title: string;
@@ -63,37 +62,16 @@ export interface Tour {
       view, and whose home directory that is only the server knows. */
   startPath: string | (() => string | Promise<string>);
   steps(): FlowStep[];
-  /** False for a tour that only ever runs from the replay menu (explorer):
-      its steps are chrome a returning user already knows, and firing it on a
-      first folder view would spend the one first-run moment on the listing. */
-  autoStart?: boolean;
-  /** Auto-start holds off while this is false — for a page whose chrome is up
-      but whose CONTENT is still loading (home: skeleton cards). Without it the
-      tour fires with the loading-dependent steps filtered out, marks itself
-      seen, and those steps are skipped forever. The caller retries. */
-  readyWhen?: () => boolean;
   /** A do-it continuation, possibly chained — see FollowUp. */
   followUp?: FollowUp;
 }
 
-// Order is the replay menu's order: the three auto-firing surface tours in the
-// order a new user meets them, then the explorer walkthrough.
+// Order is the Help menu's order: the three surface tours in the order a new
+// user meets them, then the explorer walkthrough.
 export const TOURS: Tour[] = [homeTour, tasksTour, aiTour, explorerTour];
 
 export function tourById(id: string): Tour | null {
   return TOURS.find((t) => t.id === id) ?? null;
-}
-
-/** The tour that should fire on a first visit to `pathname`, if any. */
-export function autoStartTourFor(pathname: string): Tour | null {
-  return TOURS.find((t) => t.autoStart !== false && t.matches(pathname)) ?? null;
-}
-
-// v2 keys are deliberately fresh: the old single `fused.tour.seen` said nothing
-// about which of these four a user has met, so existing users get each new tour
-// once rather than none of them.
-export function seenKey(id: string): string {
-  return `fused.tour.v2.${id}`;
 }
 
 /** Steps whose target is on screen right now. A tour never breaks on a step

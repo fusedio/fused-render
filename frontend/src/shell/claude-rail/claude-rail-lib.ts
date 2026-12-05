@@ -1039,16 +1039,6 @@ export function ringMarks(o: RingMarkInput): {
   return { classes, hovers, favRing, titleOnly };
 }
 
-/** THE SHELL'S FALLBACK RAIL (shell/claude-rail/FallbackRail; owner,
- *  2026-11-05: "pages without a page-level rail must show the rail when
- *  there are fav tasks"): mounted while NO page rail is mounted
- *  (fav-peek-store `registerPageRail` — one count, so a page rail and the
- *  fallback never stand together). The rail carries Tasks, the + and Bots on
- *  every page (owner, 2026-11-07), so it stands wherever no page rail does. */
-export function fallbackRailUp(o: { pageRails: number }): boolean {
-  return o.pageRails === 0;
-}
-
 /** WHAT THE + DOES (ClaudeRail; owner, 2026-11-05): beside the OPEN pane,
  *  the pane's own home — its Recent chats and new-chat composer, the
  *  keyboard in it — where the page can show it (`paneHome`); else the New

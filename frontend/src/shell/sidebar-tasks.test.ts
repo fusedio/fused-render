@@ -3,8 +3,8 @@
 //
 // Two halves, both here: the DERIVATION (tasks-lib.tasksPulse and the dismissal
 // it is gated on — pure, so it is exercised directly) and the WIRING (which mark
-// each collapse state draws, where the numbers come from, and the CSS that the
-// count chip is shared rather than approximated). The second half is read out of
+// the rail draws, where the numbers come from, and the CSS that the count chip
+// is shared rather than approximated). The second half is read out of
 // the source, the way the rest of this suite reads claims a DOM-less test cannot
 // otherwise hold.
 import { describe, expect, it } from "bun:test";
@@ -19,7 +19,6 @@ import {
   attentionLabel,
   inFlight,
   pulseTitle,
-  queuedLabel,
   statusColumn,
   runningLabel,
   sameSeen,
@@ -35,10 +34,6 @@ const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
 // the sidebar's Tasks row wore, read from the same pulse.
 const RAIL = readFileSync(join(SHELL, "claude-rail/ClaudeRail.tsx"), "utf8");
 const STORE = readFileSync(join(SHELL, "tasksPulse.ts"), "utf8");
-const BOOKMARKS = readFileSync(
-  join(SHELL, "../apps/explorer/sidebar/BookmarksSection.tsx"),
-  "utf8",
-);
 const SCHEDULED = readFileSync(join(SHELL, "Scheduled.tsx"), "utf8");
 const SIDEBAR_CSS = readFileSync(join(SHELL, "../styles/sidebar.css"), "utf8");
 
@@ -256,7 +251,7 @@ describe("the sidebar's tasks pulse", () => {
     expect(sameSeen(a, { x: 1, y: 3 })).toBe(false);
   });
 
-  it("says the same sentence in both collapse states", () => {
+  it("says the same sentence wherever it is drawn", () => {
     // The tooltip names the STATE, not the dismissal, so a dot and a chip on the
     // same entry cannot quote different numbers.
     expect(runningLabel(1)).toBe("1 running");
@@ -465,29 +460,10 @@ describe("one nav dot, worn by two rows", () => {
     expect(dot.slice(0, dot.indexOf("}"))).toContain("position: absolute");
   });
 
-  it("keeps the waiting label red under prefers-reduced-motion too", () => {
-    // bugbot, PR #984. The reduced-motion block drops the shimmer and paints the
-    // label with `-webkit-text-fill-color`, which OUTRANKS `color` on the text it
-    // fills — so the yellow fill stated for `.sidebar-running` overruled the red
-    // `color` on `.sidebar-running.is-attention`, and the one label that says
-    // somebody is being waited on came out looking like "3 running". Both
-    // variants have to name their hue in the property that actually paints.
-    const media = SIDEBAR_CSS.slice(
-      SIDEBAR_CSS.indexOf("@media (prefers-reduced-motion: reduce) {"),
-      SIDEBAR_CSS.indexOf("/* -- The nav dot"),
-    );
-    expect(media).toMatch(
-      /\.sidebar-running \{[^}]*-webkit-text-fill-color: var\(--status-progress\)/,
-    );
-    expect(media).toMatch(
-      /\.sidebar-running\.is-attention \{[^}]*-webkit-text-fill-color: var\(--status-failed\)/,
-    );
-  });
-
-  it("wears the bookmark folder's count chip rather than a lookalike", () => {
-    // The folder row's nested count is where this shape was settled. The skin is
-    // stated ONCE and all three counts wear it; a second hand-tuned 10.5px pill is
-    // how two counts in one sidebar end up half a pixel and one shade apart.
+  it("states the count chip's skin once", () => {
+    // One count shape, stated once: a second hand-tuned 10.5px pill is how two
+    // counts end up half a pixel and one shade apart. The Schedule's Beta tag
+    // wears it under `.sidebar-beta-chip`.
     const chip = SIDEBAR_CSS.slice(SIDEBAR_CSS.indexOf(".sidebar-count-chip {"));
     const body = chip.slice(0, chip.indexOf("}"));
     for (const decl of [
@@ -499,86 +475,7 @@ describe("one nav dot, worn by two rows", () => {
     ]) {
       expect(body).toContain(decl);
     }
-    expect(BOOKMARKS).toContain('className="sidebar-count-chip folder-count"');
-    expect(BOOKMARKS).toContain('className="sidebar-count-chip recents-count"');
-    expect(SIDEBAR).toContain('className="sidebar-count-chip"');
-    // And the folder row's own class keeps ONLY what is peculiar to it — its
-    // placement over the hover actions and the fade that hands them the slot.
-    const folder = SIDEBAR_CSS.slice(SIDEBAR_CSS.indexOf(".folder-count {"));
-    const folderBody = folder.slice(0, folder.indexOf("}"));
-    expect(folderBody).toContain("position: absolute");
-    expect(folderBody).not.toContain("font-size");
-    expect(folderBody).not.toContain("background:");
-  });
-
-  it("shimmers while work is in flight, and states it flatly when motion is off", () => {
-    // The animation is load-bearing: it is what separates "2 running" as a live
-    // readout from a number that might be stale.
-    expect(SIDEBAR_CSS).toContain("animation: sidebar-running-shimmer");
-    expect(SIDEBAR_CSS).toContain("@keyframes sidebar-running-shimmer");
-    expect(SIDEBAR_CSS).toContain("background-clip: text");
-
-    // AND THE WORDS NEVER VANISH (Akshil, 2026-08-18). A band that sweeps toward
-    // the page colour takes each letter down to a whisper as it passes — a blink,
-    // not a shimmer, with the readout barely there for a third of the cycle.
-    // Every stop is the full status hue or the status hue mixed toward `--fg`, so
-    // the travelling band is BRIGHTER than the resting ink and the animation's
-    // floor is the flat, fully readable label.
-    const grad = SIDEBAR_CSS.slice(
-      SIDEBAR_CSS.indexOf(".sidebar-running {"),
-      SIDEBAR_CSS.indexOf("@keyframes sidebar-running-shimmer"),
-    );
-    expect(grad).toContain("color-mix(in srgb, var(--status-progress) 65%, var(--fg))");
-    expect(grad).not.toContain("var(--bg)");
-    expect(grad).not.toContain("transparent)");
-    // The sweep is a background POSITION and nothing else: no opacity in the
-    // cycle, no colour keyframes — nothing that can take the element towards
-    // invisible on its way past.
-    const frames = SIDEBAR_CSS.slice(SIDEBAR_CSS.indexOf("@keyframes sidebar-running-shimmer"));
-    const cycle = frames.slice(0, frames.indexOf("\n}"));
-    expect(cycle).toContain("background-position");
-    expect(cycle).not.toContain("opacity");
-    expect(cycle).not.toContain("color");
-
-    // AND IT NEVER GOES AWAY EITHER (Akshil, screenshot, 2026-08-18: the label
-    // animated in and out). With `background-clip: text` plus a transparent fill,
-    // the glyphs are a window onto the background — so anywhere the background
-    // does not reach, the letters are not drawn at all. Two holes, both closed:
-    //
-    // 1. THE SWEEP RAN OFF THE BOX. `no-repeat` and a travel from 150% to -150%
-    //    left the gradient entirely outside the element for most of the cycle,
-    //    blanking the label and bringing it back. Every stop of the travel must
-    //    stay inside 0%-100%, where a 300%-wide image still covers the box.
-    const stops = [...cycle.matchAll(/background-position:\s*(-?\d+)%/g)].map((m) =>
-      Number(m[1]),
-    );
-    expect(stops.length).toBeGreaterThanOrEqual(2);
-    for (const stop of stops) {
-      expect(stop).toBeGreaterThanOrEqual(0);
-      expect(stop).toBeLessThanOrEqual(100);
-    }
-    // ...with the fill repeating, so not even a rounding error at the ends of the
-    // travel can expose an unpainted letter.
-    expect(grad).toContain("background-repeat: repeat");
-    expect(grad).not.toContain("no-repeat");
-
-    // 2. THE GLYPHS OVERFLOWED THE CLIP BOX. At `line-height: 1` the painted area
-    //    is shorter than the type it is clipped to, and the descender of the "g"
-    //    in "running" came out chipped. The box has to hold the whole glyph.
-    const lh = grad.match(/line-height:\s*([\d.]+)/);
-    expect(lh).not.toBe(null);
-    expect(Number(lh![1])).toBeGreaterThanOrEqual(1.4);
-    expect(grad).toMatch(/padding:\s*\d+px/);
-
-    // The blanket reduced-motion rule runs an animation ONCE at 0.01ms, which
-    // would park this gradient wherever it stopped — a readout whose ink depends
-    // on an animation frame. So the gradient is dropped and the ink is the flat
-    // status hue: the same label the moving version rests on.
-    const rm = SIDEBAR_CSS.slice(SIDEBAR_CSS.indexOf("@media (prefers-reduced-motion: reduce)"));
-    expect(rm).toContain(".sidebar-running");
-    expect(rm).toContain("animation: none");
-    expect(rm).toContain("background-image: none");
-    expect(rm).toContain("-webkit-text-fill-color: var(--status-progress)");
+    expect(SCHEDULED).toContain('className="sidebar-count-chip sidebar-beta-chip');
   });
 });
 
@@ -722,7 +619,6 @@ describe("the sidebar's queued count", () => {
     // filter and now the count too, so one state has one name on every surface.
     // One builder for the word (platform/lib/queue.waitingLabel) so the rail,
     // the lane header and the chat's own card cannot spell it three ways.
-    expect(queuedLabel(2)).toBe("2 queued");
     expect(pulseTitle({ running: 2, attention: 0, blocked: 0, queued: 1, doneUnread: 0, unseen: 0 }))
       .toBe("2 running · 1 queued");
     expect(pulseTitle({ running: 0, attention: 0, blocked: 0, queued: 0, doneUnread: 1, unseen: 0 }))

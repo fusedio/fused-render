@@ -1,50 +1,14 @@
-// What the collapsed rail shows below its nav icons (GlobalSidebar): the
-// desk's apps, then its canvases, then the favourites — each capped so the
-// rail stays a column of doors, not a second sidebar. Pure, so the caps, the
-// split and the gates are testable without rendering the shell.
-//
-// …and, in a WORKSPACE HOST (tabs mode, `workspace_tabs_enabled`), the
-// tabs-mode rail's own lists and its height fit (the second half below).
+// The sidebar's rail (GlobalSidebar): its lists and its height fit. Pure, so
+// the caps, the order and the fit are testable without rendering the shell.
 import type { Bookmark } from "@platform/lib/bookmarks";
 import type { BotsPulse } from "@platform/lib/botsPulse";
 import type { CurrentApp } from "@shell/current-apps-lib";
 import type { TasksPulse } from "@shell/tasks-lib";
 
-// Seven of each (owner, 2026-11-09: was 5 / 5 / 3); the rail's middle
-// scrolls on a short window (sidebar.css `.sidebar-rail-scroll`). The
-// favourites take the tabs-mode rail's cap (`RAIL_FAVS_MAX`, below).
-export const RAIL_APPS_MAX = 7;
-export const RAIL_CANVASES_MAX = 7;
-
-/** The three groups in the order their sections show them, capped. `desk` is
- *  the whole desk in section order; it splits on `canvas` exactly as the
- *  sections do (CurrentAppsSection `inSection`). The canvases group follows
- *  the Canvases section's own gate (`canvases`: the feature on, owner 2026-10-22 — no
- *  sign-in half, so a new machine sees the group with the switch).
- *  `favourites` (`railFavourites`) are the FIRST SEVEN, in the seat the
- *  pinned bookmarks had: there are no pins any more (owner, 2026-12-04:
- *  "keep bookmark, remove pins"), so this rail shows what the tabs-mode one
- *  does, without its "more" button. */
-export function railExtras({
-  desk,
-  favourites,
-  canvases,
-}: {
-  desk: CurrentApp[];
-  favourites: readonly Bookmark[];
-  canvases: boolean;
-}): { apps: CurrentApp[]; canvases: CurrentApp[]; favourites: Bookmark[] } {
-  return {
-    apps: desk.filter((a) => a.canvas === null).slice(0, RAIL_APPS_MAX),
-    canvases: canvases ? desk.filter((a) => a.canvas !== null).slice(0, RAIL_CANVASES_MAX) : [],
-    favourites: favourites.slice(0, RAIL_FAVS_MAX),
-  };
-}
-
-// ---- the tabs-mode rail (owner, 2026-12-03) ---------------------------------
+// ---- the rail (owner, 2026-12-03) -------------------------------------------
 //
-// In a workspace host the sidebar is ALWAYS this rail (platform/lib/
-// sidebarstate): the Fused mark (Home) on top, then Tasks, Bots, AI Models,
+// The sidebar is ALWAYS this rail (platform/ui/sidebar/SidebarFrame): the
+// Fused mark (Home) on top, then Tasks, Bots, AI Models,
 // Community, a hairline, RECENT — apps and canvases in ONE list, last opened
 // first — and every favourite bottom-anchored above the setup ring and
 // Settings. No "+" doors, no Search, no scroll box: on a short window Recent
@@ -79,7 +43,7 @@ export function railRecents(desk: readonly CurrentApp[], canvases: boolean): Cur
     .map((x) => x.a);
 }
 
-/** At most seven favourite SEATS on the tabs-mode rail (D1577, owner,
+/** At most seven favourite SEATS on the rail (D1577, owner,
  *  2026-12-03: "for bookmarks let's add a cap of 7") — Recent's cap. Still
  *  the cap; what changed (owner, 2026-12-04: a "more" item "only on
  *  overflow", as Chrome's » on its bookmarks bar) is that on overflow the
@@ -130,7 +94,7 @@ export interface RailSlot {
 }
 
 /** The least height a flat run of rail items takes (no scroll boxes — the
- *  tabs-mode rail has none): each icon, the push and hairline it asks for,
+ *  rail has none): each icon, the push and hairline it asks for,
  *  and the gap between every two children. */
 export function railStackPx(items: readonly RailSlot[]): number {
   let children = 0;
@@ -147,13 +111,13 @@ export function railStackPx(items: readonly RailSlot[]): number {
   return px + Math.max(0, children - 1) * RAIL_GAP_PX;
 }
 
-/** The tabs-mode rail with `r` Recent icons and `f` favourite seats, its
+/** The rail with `r` Recent icons and `f` favourite seats, its
  *  groups' hairlines and the bottom push set: the first Recent icon starts
  *  the section under Community; the first favourite is pushed to the bottom
  *  behind a hairline; under favourites the foot (setup ring, Settings) takes
- *  a hairline, with none it takes the push — the old pinned favourites'
- *  rules exactly. `favs` is every favourite (`railFavourites`), `more` the
- *  more button the seats end in on overflow (`railFavsShown`). */
+ *  a hairline, with none it takes the push. `favs` is every favourite
+ *  (`railFavourites`), `more` the more button the seats end in on overflow
+ *  (`railFavsShown`). */
 export function tabsRail<T extends RailSlot>(
   {
     top,
@@ -205,8 +169,8 @@ export function fitTabsRail(parts: RailParts, space: number | null): RailFit {
   return { recents: r, favs: f };
 }
 
-/** A RESIZE RE-RENDERS THE RAIL ONLY WHEN ITS FIT CHANGES (D1572: resize cost
- *  in tabs mode). The measured height moves every frame of a window drag;
+/** A RESIZE RE-RENDERS THE RAIL ONLY WHEN ITS FIT CHANGES (D1572: resize
+ *  cost). The measured height moves every frame of a window drag;
  *  the fit only every icon or so. Given the fit on screen (`shown`), the
  *  parts it was fitted from and the new height: the new fit when it differs,
  *  else null — nothing to draw again. Compared with what is SHOWN, not with
@@ -236,19 +200,16 @@ export function botsRailDot(p: Pick<BotsPulse, "waiting" | "running" | "unread">
   return p.waiting > 0 ? "is-attention" : p.running > 0 ? "is-running" : p.unread > 0 ? "is-unread" : null;
 }
 
-/** The bookmark a Shift+click in the sidebar landed on (a workspace host arms
- *  it before opening the new tab): a row's id (the expanded Favourites), else
- *  the first pinned bookmark at the link's address (a collapsed rail icon).
- *  Null for anything else, or an address that is not this server's. */
+/** The bookmark a Shift+click on a rail icon landed on (the workspace host
+ *  arms it before opening the new tab): the first favourite at the icon's
+ *  address. Null for anything else, or an address that is not this
+ *  server's. */
 export function shiftClickBookmark(
   link: { closest(selector: string): unknown; getAttribute(name: string): string | null },
   pins: readonly { id: string; url: string }[],
 ): { id: string; url: string } | null {
   const href = link.getAttribute("href");
   if (!href || !href.startsWith("/") || href.startsWith("//")) return null;
-  const row = link.closest(".bookmark-row[data-id]") as { getAttribute(name: string): string | null } | null;
-  const id = row?.getAttribute("data-id") ?? null;
-  if (id) return { id, url: href };
   if (!link.closest(".sidebar-rail-btn")) return null;
   const pin = pins.find((b) => b.url === href);
   return pin ? { id: pin.id, url: href } : null;

@@ -105,9 +105,8 @@ export interface EntryActionsMenuProps {
   // companion (not an app, a mount) — the row is then listed disabled with the
   // reason, since a menu that changes shape per file reads as broken; `pending`
   // while the parent's probe is out. OMITTED (undefined) by a surface that never
-  // probes the parent at all — a panel/tab pane (Preview's `splitCapable` is
-  // false there) — so the menu says nothing about MCP rather than "not an app"
-  // over a folder that may well be one.
+  // probes the parent at all (a file's Preview) — so the menu says nothing about
+  // MCP rather than "not an app" over a folder that may well be one.
   mcp?: { available: boolean; pending: boolean; reason?: string };
   onOpenMcp: () => void;
   // G1 (FIXES-round-3.md): App Doctor's "Open in git" row, handed straight

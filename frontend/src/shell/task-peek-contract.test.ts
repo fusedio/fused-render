@@ -152,10 +152,9 @@ describe("the markup adds nothing where no peek is hosted", () => {
     expect(read("AppPage.tsx")).toContain('const peekable = tab === "tasks";');
   });
 
-  it("tucks the sidebar on collapse (the peek's motion)", () => {
-    expect(SIDEBAR).toContain("const collapsing = tuckOnCollapse && sidebarCollapsed");
-    expect(SIDEBAR).toContain("tuckOnCollapse?: boolean;");
-    expect(read("GlobalSidebar.tsx")).toContain("        tuckOnCollapse\n");
+  it("leaves the sidebar alone: it is the rail, with no collapse to tuck", () => {
+    expect(SIDEBAR).not.toContain("tuckOnCollapse");
+    expect(read("GlobalSidebar.tsx")).not.toContain("tuckOnCollapse");
   });
 });
 

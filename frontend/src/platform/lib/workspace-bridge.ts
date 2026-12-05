@@ -2,9 +2,9 @@
 // one of its frames — reaches the host that owns the tabs. Platform layer and
 // DOM-light so `apps/*` can use it; the host's own code is shell/workspace.
 //
-// A window is a host or not for its whole life: the flag comes from
-// /api/config, which main.tsx awaits before the first render, and the host is
-// marked there — before any frame exists — so a frame's module-init reads
+// A window is a host or not for its whole life: every top-level non-embed
+// window is one, marked by main.tsx before the first render — before any
+// frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
 import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, type NavCall, type WsRole } from "./router";
@@ -197,9 +197,9 @@ export interface WorkspaceHostImpl extends WorkspaceHostApi {
 let hostOn = false;
 let impl: WorkspaceHostImpl | null = null;
 
-/** Should this window be a workspace host? Top level, not an embed, flag on. */
-export function shouldHostWorkspace(config: { workspace_tabs_enabled?: boolean | null }): boolean {
-  if (config.workspace_tabs_enabled !== true || IS_EMBED) return false;
+/** Should this window be a workspace host? Top level and not an embed. */
+export function shouldHostWorkspace(): boolean {
+  if (IS_EMBED) return false;
   try {
     return typeof window !== "undefined" && window === window.top;
   } catch {
@@ -378,7 +378,7 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
  *  each listening for itself as ⌘T does, each handing the press to the host,
  *  which draws the one search over the whole window. A nested frame inside a
  *  tab (a template's page, an app's) is no frame of the host and hears
- *  neither key. Nothing outside a workspace (App installs the plain window's). */
+ *  neither key. Nothing outside a workspace. */
 export function installWorkspaceSearchKey(): void {
   if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
   if (hostOn) followSearchHotkey();
@@ -503,7 +503,7 @@ export function usePanelChat(on: boolean): WsPanelChat | null {
 /** A page in a tab frame: say what its rail would show (null on unmount).
  *  No-op anywhere else. */
 export function publishWorkspacePlace(info: WsPublishedPlace | null): void {
-  if (WS_ROLE !== "tab" && WS_ROLE !== "home") return;
+  if (WS_ROLE !== "tab") return;
   try {
     workspaceHost()?.publishPlace?.(window, info);
   } catch {
@@ -523,7 +523,7 @@ function flushPublishers(): void {
   publishWorkspacePlace(top?.info ?? null);
 }
 export function useWorkspacePlace(info: WsPublishedPlace | null, rank = 0): void {
-  const inTab = WS_ROLE === "tab" || WS_ROLE === "home";
+  const inTab = WS_ROLE === "tab";
   const json = inTab ? JSON.stringify(info) : "";
   const token = useRef({}).current;
   useEffect(() => {
@@ -613,7 +613,7 @@ export function isNewTabShift(e: OpenGesture): boolean {
 }
 
 /** The host a gesture opens a new tab in: `host` for a Shift-new-tab gesture,
- *  else null — no host (flag off, a plain browser) or another gesture — and
+ *  else null — no host (an embed window, the phone page) or another gesture — and
  *  the caller takes its own path, unchanged. Call with `workspaceHost()`. */
 export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): WorkspaceHostApi | null {
   return host && isNewTabShift(e) ? host : null;
@@ -650,7 +650,7 @@ export function openFileInWorkspaceTab(fsPath: string): boolean {
 /** The workspace host of this window's TOP document, from any depth: the
  *  host's own facade, else the top's — from one of its frames or a document
  *  nested inside one (an embed preview, a page's own iframe). Null when the
- *  top is no host (flag off, a plain page) or not ours to read. A NEW TAB is
+ *  top is no host (an embed window, the phone page) or not ours to read. A NEW TAB is
  *  the window's whichever document asks for it; a page's own hop is not
  *  (`workspaceHost`, the host's direct frames only). */
 export function topWorkspaceHost(): WorkspaceHostApi | null {
@@ -668,7 +668,7 @@ export function topWorkspaceHost(): WorkspaceHostApi | null {
 /** OPEN `url` IN A NEW TAB (§56 WS-51), what every "Open in new tab" and
  *  new-window door asks first: in a workspace, an in-app page opens as a tab
  *  of the host (a chat door in its panel) and the answer is true; anywhere
- *  else — no host (flag off), another origin, `/api/…` — false, and the
+ *  else — no host (an embed window), another origin, `/api/…` — false, and the
  *  caller keeps its own `window.open`. Resolved against THIS document, so a
  *  relative url means what it means here. */
 export function openInNewTab(url: string): boolean {

@@ -3,8 +3,7 @@
 //
 // The rail READS the repository (rail-git.ts, for the page's path — it is
 // the one that knows the page's path and its Git panel's door) and draws the
-// door; the card is the shell's (GitPeek, mounted once). A mounted rail
-// publishes what it read here, and the card draws it. A module store, the
+// door. A mounted rail publishes what it read here. A module store, the
 // shape of platform/lib/terminalDockStore.
 //
 // PER RAIL, KEYED BY THE RAIL'S ELEMENT (owner, 2026-11-10: an explorer split
@@ -16,7 +15,6 @@
 // its first read answers, and a pinned card follows the reader to it
 // (DoorCard) — it must not close on a rail that simply has not answered yet.
 // The card goes once the answer is "no repository".
-import { useSyncExternalStore } from "react";
 import type { RailGitRepo, RailGitSyncOp } from "@platform/lib/api";
 
 export interface RailGitDoor {
@@ -40,12 +38,6 @@ export interface RailGitDoor {
 export type RailGitEntry = RailGitDoor | "reading";
 
 const entries = new Map<HTMLElement, RailGitEntry>();
-const listeners = new Set<() => void>();
-
-function emit() {
-  for (const l of [...listeners]) l();
-}
-
 /** What `rail` read: its repository, `"reading"` (the first read still out),
  *  or null (no repository here, no path, gone). */
 export function publishRailGit(rail: HTMLElement, value: RailGitEntry | null): void {
@@ -53,7 +45,6 @@ export function publishRailGit(rail: HTMLElement, value: RailGitEntry | null): v
   if (was === value) return;
   if (value) entries.set(rail, value);
   else entries.delete(rail);
-  emit();
 }
 
 export function railGitOf(rail: HTMLElement | null): RailGitDoor | null {
@@ -66,39 +57,6 @@ export function railGitMaybe(rail: HTMLElement | null): boolean {
   return !!rail && entries.has(rail);
 }
 
-function subscribe(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => {
-    listeners.delete(fn);
-  };
-}
-
-/** `rail`'s git, live: null while it has no repository (or no rail). */
-export function useRailGitDoor(rail: HTMLElement | null): RailGitDoor | null {
-  const get = () => railGitOf(rail);
-  return useSyncExternalStore(subscribe, get, get);
-}
-
-/** `railGitMaybe`, live. */
-export function useRailGitMaybe(rail: HTMLElement | null): boolean {
-  const get = () => railGitMaybe(rail);
-  return useSyncExternalStore(subscribe, get, get);
-}
-
-/** The most recent rail with a repository (or a read out), or null. */
-export function railGitAnyRail(): HTMLElement | null {
-  let last: HTMLElement | null = null;
-  for (const k of entries.keys()) last = k;
-  return last;
-}
-
-/** `railGitAnyRail`, live: the Git card is registered while ANY mounted rail
- *  has a repository (Bugbot on #2236: a split whose top rail has none left
- *  the other rail's door with no card behind it). */
-export function useRailGitAnyRail(): HTMLElement | null {
-  return useSyncExternalStore(subscribe, railGitAnyRail, railGitAnyRail);
-}
-
 /** How many rails hold a repository now (tests). */
 export function railGitCount(): number {
   return entries.size;
@@ -107,5 +65,4 @@ export function railGitCount(): number {
 /** Test-only. */
 export function resetRailGitStoreForTests(): void {
   entries.clear();
-  emit();
 }

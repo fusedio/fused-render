@@ -328,16 +328,15 @@ OPEN_LINK_IN_NEW_TAB = "Open Link in New Tab"
 
 # ---- tabs mode: new-window opens become tabs of a workspace host -------------
 #
-# SPEC §56 WS-52 (D1557). With `workspace_tabs_enabled` on, a window whose top
-# document is the workspace host (frontend shell/workspace) shows its pages as
-# tabs. Every native way of opening an in-app page "in a new window" opens a
+# SPEC §56 WS-52 (D1557). A window whose top document is the workspace host
+# (frontend shell/workspace) shows its pages as tabs. Every native way of opening an in-app page "in a new window" opens a
 # tab of a host window instead; the frontend does the same for itself (WS-51),
 # so this is the second net under it and the door for the opens only the
 # native side sees (the menu-bar Dock, Finder, the File menu; never the
 # launcher, whose picks always take a window, D1571).
 # Whether a window IS a host is what its page says at boot
-# (`workspace_message`): the flag is decided per page load, so the preference
-# alone cannot answer.
+# (`workspace_message`): an embed window (`?embed=1`) is not one, so only the
+# page can answer.
 
 #: The page → native channel (`window.webkit.messageHandlers.<name>`), and the
 #: event the native side dispatches on a host's top document (frontend

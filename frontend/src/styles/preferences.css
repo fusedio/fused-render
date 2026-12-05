@@ -1,67 +1,5 @@
 /* ---- Preferences page (SPEC §20) ------------------------------------------ */
 
-/* Bottom-left entry: pinned to the sidebar's bottom edge, muted until hover. */
-/* Footer: Templates and Preferences as equal columns, each a
-   centered icon over a small muted label. Deliberately understated (D80) —
-   the label just disambiguates the icons. Fused account (D125) no longer
-   gets its own column — its signed-in dot moved onto Preferences — which is
-   what keeps this back down to a single row instead of the 2×2 grid a 4th
-   entry needed. */
-.sidebar-footer {
-  margin-top: auto;
-  padding: 6px;
-  border-top: 1px solid var(--border);
-  flex: 0 0 auto;
-  display: flex;
-  gap: 4px;
-}
-
-.sidebar-footer .prefs-link {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  border-radius: 6px;
-  background: none;
-  border: none;
-  font: inherit;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-
-.sidebar-footer .prefs-link .icon {
-  margin: 0;
-  display: flex;
-}
-
-.sidebar-footer .prefs-label {
-  font-size: 10.5px;
-  line-height: 1;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sidebar-footer .prefs-link:hover,
-.sidebar-footer .prefs-link.active {
-  color: var(--fg);
-  background: rgba(var(--tint), 0.06);
-}
-
-/* Shell-ctx settings list (super-app step 2): Templates /
-   Preferences as regular sidebar rows pinned to the bottom edge — the same
-   list treatment as the sub-app list at the top. */
-.sidebar-settings {
-  margin-top: auto;
-  padding-top: 6px;
-  border-top: 1px solid var(--border);
-  flex: 0 0 auto;
-}
-
 /* File-explorer homepage (/explorer): hero + bookmark/recents card grids.
    The hero reuses the /apps .home-hero chassis; it carries no brand row —
    just the search composer — and .files-hero adjusts what differs. */
@@ -877,11 +815,6 @@
   color: var(--accent);
 }
 
-.fh-card-emoji {
-  font-size: 17px;
-  line-height: 1;
-}
-
 .fh-card-text {
   display: flex;
   flex-direction: column;
@@ -964,11 +897,6 @@
 .fhb-card .fh-card-name {
   font-size: 14px;
   font-weight: 650;
-}
-
-.fhb-card-head .bookmark-missing-badge {
-  flex: 0 0 auto;
-  margin-left: auto;
 }
 
 /* File body: the live preview filling the card bottom. */
@@ -1492,8 +1420,8 @@
   top: 0;
 }
 
-/* The nav's headings are the sidebar's (.sidebar-heading, styles/sidebar.css):
-   the same word for the same destination, in the same type. */
+/* The nav's headings: small-caps muted type, the same word for the same
+   destination. */
 .settings-nav-section {
   display: flex;
   flex-direction: column;

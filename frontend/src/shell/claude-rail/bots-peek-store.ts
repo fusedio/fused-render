@@ -1,9 +1,9 @@
 // THE BOTS CARD OFF THE RAIL'S BOTS DOOR (owner, 2026-11-09: "the bot in the
 // top right corner of the rail has no window A popover — let's have one which
 // first shows the bots, and on a click shows that bot's chat; window A
-// behaviour like the Tasks card's"). The card is the shell's (BotsPeek,
-// mounted once beside TasksPeek); the door is every rail's own (ClaudeRail's
-// Bots link). This store is where the two meet — door-card-store's, the same
+// behaviour like the Tasks card's"). The card's component is gone (nothing
+// mounts a Bots card: the Bots page is a tab); the door is every rail's own
+// (ClaudeRail's Bots link). This store is where the two meet — door-card-store's, the same
 // one the Tasks card runs on (tasks-peek-store), so the two doors behave as
 // one: window A's timings, a press pins, the door's toggle or the × closes,
 // a plain link where no card can stand (`botsDoorAction`).

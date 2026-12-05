@@ -1,41 +1,22 @@
-// First-run onboarding tours (driver.js). One spotlight walkthrough per
-// surface, each with its own seen key, each firing on the first visit to the
-// route it is about — and all of them replayable from the sidebar's Tours menu.
+// Onboarding tours (driver.js). One spotlight walkthrough per surface, each
+// run from the sidebar's Help menu.
 // The registry and the pure helpers live in ./registry; this file is the driver
 // runtime around them.
 import { driver, type Driver, type DriveStep } from "driver.js";
 import "driver.js/dist/driver.css";
-import { NO_SHELL_CHROME, navigateUrl } from "@platform/lib/router";
-import { presentSteps, seenKey, type FlowStep, type FollowUp, type Tour } from "./registry";
+import { navigateUrl } from "@platform/lib/router";
+import { presentSteps, type FlowStep, type FollowUp, type Tour } from "./registry";
 
 export {
   TOURS,
-  autoStartTourFor,
   tourById,
   type FlowStep,
   type FollowUp,
   type Tour,
 } from "./registry";
 
-function markSeen(id: string): void {
-  try {
-    localStorage.setItem(seenKey(id), "1");
-  } catch {
-    /* localStorage may be unavailable; the tour just replays next time */
-  }
-}
-
-function hasSeen(id: string): boolean {
-  try {
-    return localStorage.getItem(seenKey(id)) === "1";
-  } catch {
-    return false;
-  }
-}
-
 // The one live driver instance, shared across tours. runTour is a no-op while
-// any tour is on screen, so a delayed auto-start can never stack on a manual
-// replay (and vice versa).
+// any tour is on screen, so a second pick can never stack on a tour still up.
 let active: ReturnType<typeof driver> | null = null;
 
 // A tour's follow-up (tasks: "now make one") continues INSIDE UI that only
@@ -277,17 +258,11 @@ function runTour(id: string, flow: FlowStep[], followUp?: FollowUp): void {
       },
     };
   }
-  // Seen the moment it fires, not on teardown: driver's onDestroyed is gated on
-  // internal animation state that never settles in every environment (observed:
-  // it silently skips, letting the tour refire forever). Firing once IS the
-  // "seen once" contract — abandoning counts as seeing it, and the replay menu
-  // ignores the key anyway.
-  markSeen(id);
   d.drive();
 }
 
-/** Manual replay (the sidebar's Tours menu): always runs, ignoring the seen
-    key, using whatever of the tour's steps are currently on screen.
+/** Run a tour (the sidebar's Help menu), using whatever of its steps are
+    currently on screen.
 
     Asked for from somewhere else — "AI Models" picked while reading Home — it
     goes to the tour's own page FIRST. The old shape simply found none of the
@@ -325,28 +300,4 @@ export function startTour(tour: Tour): void {
   const steps = presentSteps(tour.steps());
   if (steps.length === 0) return;
   runTour(tour.id, steps, tour.followUp);
-}
-
-// First-run auto-start for one tour: only for a fresh, non-embed user with the
-// expanded sidebar mounted. Called after paint so the route's own chrome
-// exists. Returns true when there is nothing left to do (tour started, already
-// seen, or embed) and false when the shell chrome simply isn't on screen yet —
-// the caller retries on the next route change.
-export function maybeAutoStartTour(tour: Tour): boolean {
-  if (NO_SHELL_CHROME) return true;
-  if (hasSeen(tour.id)) return true;
-  if (!document.querySelector("#sidebar")) return false;
-  // A collapsed sidebar is a rail with none of the sidebar targets
-  // (.sidebar-bookmarks, .sidebar-prefs-trigger) — starting there would run a
-  // truncated walkthrough AND mark it seen. The brand row exists only in the
-  // expanded frame, so it is the expansion check.
-  if (!document.querySelector(".sidebar-brand")) return false;
-  // Chrome is up but the page's content may not be (home: skeleton cards) —
-  // firing now would run without the loading-dependent steps AND mark the tour
-  // seen, skipping them forever. False = "not yet", and the caller retries.
-  if (tour.readyWhen && !tour.readyWhen()) return false;
-  const steps = presentSteps(tour.steps());
-  if (steps.length === 0) return false;
-  runTour(tour.id, steps, tour.followUp);
-  return true;
 }

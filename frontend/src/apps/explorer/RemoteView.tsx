@@ -52,7 +52,6 @@ import { isSidebarMode } from "@platform/lib/mode-visibility";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
 import Listing from "@apps/explorer/Listing";
 import Preview, { type RemoteContent } from "@apps/explorer/Preview";
-import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
 
 const POLL_MS = 500;
 const SETTINGS_URL = "/preferences?s=canvases";
@@ -739,7 +738,6 @@ export function RemoteView({ location, home }: { location: string; home: string 
         <BreadcrumbBar fsPath={location} home={home} renderedTitle={renderedTitle} />
         <div id="content">{content}</div>
       </div>
-      <PreviewSideSlot />
     </div>
   );
 }

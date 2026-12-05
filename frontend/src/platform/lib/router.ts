@@ -206,37 +206,52 @@ export const IS_EMBED =
   IS_QUERY_EMBED;
 
 // AM I A FRAME OF A WORKSPACE HOST? (D1514, shell/workspace) — and which one:
-// Home (tab 0), another tab, or the right panel. The host sets `data-ws-role`
+// a tab (Home included), or the right panel. The host sets `data-ws-role`
 // on the iframe ELEMENT before it sets `src`, so the answer is on the frame,
 // not in its URL: a URL marker would be dropped by the first in-app hop
 // (navigate() starts a fresh query). Null at top level, under bun (no window),
 // and when the parent is cross-origin. Read once — a document cannot be
 // re-parented.
-export type WsRole = "home" | "tab" | "panel";
+export type WsRole = "tab" | "panel";
 export const WS_ROLE: WsRole | null = (function wsRole(): WsRole | null {
   try {
     if (typeof window === "undefined") return null;
     const el = window.frameElement as HTMLElement | null | undefined;
     const role = el?.dataset?.wsRole;
-    return role === "home" || role === "tab" || role === "panel" ? role : null;
+    return role === "tab" || role === "panel" ? role : null;
   } catch {
     return null;
   }
 })();
 export const IS_WS_FRAME = WS_ROLE !== null;
-// A page in a tab (or Home) of a workspace host carries `ws-framed` on <html>:
-// CSS reads it to give the row under the strip the active tab's colour
+// A page in a tab (Home included) of a workspace host carries `ws-framed` on
+// <html>: CSS reads it to give the row under the strip the active tab's colour
 // (base.css `--chrome-toolbar-bg`). Not the panel: it has its own heads.
-if ((WS_ROLE === "tab" || WS_ROLE === "home") && typeof document !== "undefined") {
+if (WS_ROLE === "tab" && typeof document !== "undefined") {
   document.documentElement.classList.add("ws-framed");
 }
 
-// NO SHELL CHROME HERE: no sidebar, status bar, terminal drawer, fallback rail,
-// card hosts or notifiers. An embed draws none (its host owns them), and
-// neither does a workspace frame — it is a whole normal PAGE, with its page
-// chrome (breadcrumb, top bar, mode menu), but the window's chrome is the
-// host's. Page-level decisions keep asking IS_EMBED.
-export const NO_SHELL_CHROME = IS_EMBED || IS_WS_FRAME;
+// THE TOP DOCUMENT OF ITS WINDOW? A shell page loaded in a frame that is
+// neither an embed nor a workspace frame (nothing in the app frames one; a
+// frame that navigated itself onto a shell route could) is not the window's
+// chrome either. True with no DOM (bun) and wherever `window.top` is absent;
+// false if asking throws.
+const IS_TOP_DOCUMENT: boolean = (function isTopDocument(): boolean {
+  try {
+    return typeof window === "undefined" || !window.top || window === window.top;
+  } catch {
+    return false;
+  }
+})();
+
+// NO SHELL CHROME HERE: no sidebar, status bar, terminal drawer, card hosts or
+// notifiers. An embed draws none (its host owns them), and neither does a
+// workspace frame — it is a whole normal PAGE, with its page chrome
+// (breadcrumb, top bar, mode menu), but the window's chrome is the host's —
+// nor any other document that is not the top of its window. A top-level
+// non-embed document is the workspace host (main.tsx). Page-level decisions
+// keep asking IS_EMBED.
+export const NO_SHELL_CHROME = IS_EMBED || IS_WS_FRAME || !IS_TOP_DOCUMENT;
 
 // Is `win` a workspace host? Its pathname only MIRRORS its active tab, so the
 // ancestor climbs below must stop there rather than read it as a route.
@@ -255,10 +270,10 @@ function isWorkspaceHostWin(win: Window): boolean {
 const PREVIEW_PARAM = "_preview";
 
 // A same-origin ancestor frame carrying the thumbnail stamp. Inheritance is
-// the point: a PREVIEWED page may itself embed other apps (the tutorial
-// example iframes the sine app via /embed/ and the full shell via /view/),
-// and those nested shells load with no flag of their own — so a card peek at
-// the tutorial recorded opens of the apps INSIDE it. Any ancestor being a
+// the point: a PREVIEWED page may itself embed other apps (an app page that
+// iframes another app via /explorer/embed/), and those nested shells load
+// with no flag of their own — so a card peek at such a page recorded opens of
+// the apps INSIDE it. Any ancestor being a
 // thumbnail makes this whole subtree a thumbnail, whatever prefix it loaded
 // under. Cross-origin ancestors (or no DOM at all, in tests) read as "no".
 function ancestorIsPreview(): boolean {
@@ -389,16 +404,13 @@ export function isPanelPath(pathname: string): boolean {
 // a pane IS a browsing context, and everything in it should behave. The one
 // thing it must not do is grow the listing's own preview pane: the user already
 // answered the layout question by splitting, and half of a window is not two
-// readable columns. Exactly the argument Preview.tsx makes for the FILE
-// sidebar's `splitCapable`.
+// readable columns.
 //
-// So why not `IS_EMBED`, which is what `splitCapable` uses? Because it is too
-// coarse for THIS surface: it is also every TAB (Tabs.tsx frames the same
-// /embed shells), and a tab is full-window — there is no split, nothing was
-// answered, and its folder listing should keep the pane it has always had. It
-// is also bookmark cards and any external embed. `splitCapable` can afford the
-// looseness (a tab's file view genuinely doesn't want a second split either);
-// a folder listing cannot.
+// So why not `IS_EMBED`? Because it is too coarse for THIS surface: it is also
+// every TAB (Tabs.tsx frames the same /embed shells), and a tab is
+// full-window — there is no split, nothing was answered, and its folder
+// listing should keep the pane it has always had. It is also bookmark cards
+// and any external embed.
 //
 // And the panes themselves carry NOTHING to tell the two apart: Panel and Tabs
 // both build their iframe src through layout-codec's `embedSrc`, byte for byte

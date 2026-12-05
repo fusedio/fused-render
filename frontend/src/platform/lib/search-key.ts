@@ -6,7 +6,7 @@
 // `KeyboardEvent.code` with `Key`/`Digit` dropped. `cmd` is the platform's primary modifier: ⌘ on a Mac, Ctrl off
 // it (there is no ⌘ there, and the Windows key belongs to the OS) — `platform.ts isMod`'s rule.
 //
-// One cache per document that matches keys (a workspace host, or a plain shell window): read once through the
+// One cache per document that matches keys (the workspace host): read once through the
 // shared prefs GET, then kept current by the prefs channel (a write in any tab or window) and the focus re-read.
 // A workspace's frames never read it: they hand the chord to the host, which matches it (workspace-bridge
 // `installWorkspaceSearchKey`).

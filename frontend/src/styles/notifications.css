@@ -190,7 +190,7 @@
    reaches the window's bottom edge. While one is up, the bar sits above it;
    960 stays below the modal overlays (1000, 1100), and the bar's `.dl-panel`
    (2001) still opens above everything. */
-#main:has(.preview-side.maximized, .listing-pane-slot.maximized) > .status-bar {
+#main:has(.listing-pane-slot.maximized) > .status-bar {
   z-index: 960;
 }
 
@@ -1961,9 +1961,8 @@
 /* ---- Updates chip + popover (shell/UpdatesDock.tsx) --------------------
    Left of System in `.status-bar-start`. The label is a version at rest
    ("v0.6.22") and a short state word otherwise, never long enough to need
-   the 18ch cap lifted. The panel reuses the sidebar UpdateCard's button,
-   bar and spinner classes (styles/sidebar.css) so the two surfaces read as
-   one feature. */
+   the 18ch cap lifted. The panel's button, bar and spinner are the
+   `.update-card-*` classes in styles/sidebar.css. */
 .upd-panel {
   width: min(300px, calc(100vw - 32px));
   padding: 8px 10px 10px;

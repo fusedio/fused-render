@@ -503,18 +503,6 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
 
 
-def workspace_tabs_enabled() -> bool:
-    """Whether the window is a WORKSPACE (D1514, SPEC §56): pages open as
-    tabs on the left, each a normal page in its own frame; Home is the Fused
-    icon on the left. Read by the shell once per load through /api/config, so
-    flipping it reloads the window. DEFAULT ON (owner, 2026-12-03: "turn
-    these flags on by default for the user … it is stable enough"): only a
-    stored `false` is off, so an install that never touched the switch gets
-    the workspace and one that turned it off keeps its choice.
-    """
-    return read_prefs().get("workspace_tabs_enabled") is not False
-
-
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -1291,9 +1279,6 @@ def _prefs_response() -> dict:
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
-        # Tabs on the left, one panel on the right
-        # (`workspace_tabs_enabled`; on by default).
-        "workspace_tabs": {"enabled": workspace_tabs_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1674,13 +1659,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["canvas_shot_slow_fallback_enabled"] = value
             changed = True
-        if "workspace_tabs_enabled" in body:
-            value = body.get("workspace_tabs_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'workspace_tabs_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["workspace_tabs_enabled"] = value
-            changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
             if not isinstance(value, bool):
@@ -2056,7 +2034,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'project_queue_enabled', "
                           "'chat_recap_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'workspace_tabs_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

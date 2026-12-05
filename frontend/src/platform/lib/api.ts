@@ -45,10 +45,6 @@ export interface Config {
   // always true off Windows, and on Windows only with pywinpty installed (the
   // `[cli]` extra). Absent from an older server: treated as available.
   terminal_available?: boolean;
-  // Is this window a workspace (tabs on the left, D1514; the
-  // `workspace_tabs_enabled` pref)? Here, not only in Prefs, because the shell
-  // decides before its first render. Absent (older server) reads as off.
-  workspace_tabs_enabled?: boolean;
   // Self-update state (fused_render/update/mac.py) — present only when the
   // packaged mac app started the update manager; absent on dev servers and
   // the Linux package (it updates through its supervisor).
@@ -1658,9 +1654,6 @@ export interface Prefs {
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).
   // Optional: absent (older server) reads as off.
   canvas_shot?: { slow_fallback: boolean };
-  // Tabs and side panel (`workspace_tabs_enabled`, shell/prefs.py; off by
-  // default, D1514). Optional: absent (older server) reads as off.
-  workspace_tabs?: { enabled: boolean };
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
@@ -2259,10 +2252,6 @@ export function putCanvasShotSlowFallbackEnabled(enabled: boolean): Promise<Pref
   return putJson<Prefs>("/api/prefs", { canvas_shot_slow_fallback_enabled: enabled });
 }
 
-export function putWorkspaceTabsEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { workspace_tabs_enabled: enabled });
-}
-
 /** One PUT per Bots page-wide switch (`Prefs.bots`). */
 export function putBotsPref(
   key: "bots_autostage" | "bots_sounds" | "bots_clear_enabled",
@@ -2283,7 +2272,7 @@ export function putPinnedTasks(keys: string[]): Promise<Prefs> {
 
 // ---- UI layout (shell/ui_layout.py, ~/.fused-render/ui_layout.json) ---------
 // The per-machine layout the shell used to keep in a dozen localStorage keys
-// (D1386): sidebar width and fold, the two sidebar section folds, the explorer
+// (D1386): sidebar width and fold, the explorer
 // companion pane's shut/width/full-screen, per-folder listing sort, the Tasks
 // page's view / calendar range / board lanes / group folds, and the New task
 // form's recent folders. Whole-document, last-write-wins (home_layout.py's
@@ -2294,10 +2283,6 @@ export interface UiLayoutDoc {
   sidebar?: { width: number; collapsed: boolean };
   /** The workspace's right panel width (shell/workspace/panel-width.ts). */
   workspace?: { rightWidth: number };
-  bookmarksCollapsed?: boolean;
-  currentAppsCollapsed?: boolean;
-  /** The sidebar's Canvases section fold (the desk's canvas half). */
-  canvasesCollapsed?: boolean;
   explorerSide?: { hidden?: boolean; width?: number | null; maximized?: boolean };
   /** canonical fs path → "?sort=..&order=.." (platform/lib/viewstate.ts). */
   viewState?: Record<string, string>;
@@ -3869,19 +3854,6 @@ export async function removeCurrentApp(
   });
   if (!r.ok) throw httpError(await r.json().catch(() => null), r.status);
   return r.json();
-}
-
-/** Rename the app's FOLDER on disk. The server settles the move the same way
- *  an out-of-band move is settled: stores repointed, Claude sessions carried
- *  along. Answers the new canonical path. */
-export function renameCurrentApp(
-  path: string,
-  name: string,
-): Promise<{ ok: boolean; path: string }> {
-  return postJson<{ ok: boolean; path: string }>("/api/current-apps/rename", {
-    path,
-    name,
-  });
 }
 
 /** Mark every message of every task under the app's folder read — clears the

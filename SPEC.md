@@ -13440,19 +13440,21 @@ closed, killed after 2 s, directory removed) by `refuse_new()` +
 
 ## 56. Workspace — Tabs On The Left, One Panel On The Right (D1514)
 
-Behind `workspace_tabs_enabled` (Settings › Experimental flags › "Tabs and side
-panel", default off), a window becomes a workspace: its pages open as tabs on
-the left, and one panel on the right shows what the rail opens there. Off,
-nothing here exists and nothing changes.
+A window is a workspace: its pages open as tabs on the left, and one panel on
+the right shows what the rail opens there. It is the only mode (D1589): the
+switch "Tabs and side panel" and `workspace_tabs_enabled` are gone, and the
+plain window they turned off (the expandable sidebar, a page's own Claude | Git
+side pane on a file) no longer exists. Where a rule below says "tabs mode
+only", "with the flag on" or "off the flag", read it as always: there is no
+off side.
 
-- **WS-1 Flag.** Only a stored `true` is on. `GET /api/prefs` answers
-  `workspace_tabs: {enabled}`; `PUT` takes a boolean or answers 400.
-  `/api/config` carries `workspace_tabs_enabled`, because the shell decides
-  before its first render. A window is a host or not for its whole life, so
-  the switch reloads the top window after a successful save — switched off
-  from inside a tab, onto that tab's own URL (no `_tabs` / `_right`).
-- **WS-2 Host and frames.** A window is a host when the flag is on, it is the
-  top window and not an embed. It keeps the window's chrome (sidebar, status
+- **WS-1 No flag (D1589).** `workspace_tabs_enabled` is not a preference:
+  `/api/prefs` and `/api/config` do not carry it, a `PUT` of it is an unknown
+  key, and a `false` left in `prefs.json` is read by nothing. A window is a
+  host or not for its whole life.
+- **WS-2 Host and frames.** A window is a host when it is the
+  top window and not an embed. A shell page in a frame that is neither an
+  embed nor one of the host's own (no `data-ws-role`) draws no window chrome. It keeps the window's chrome (sidebar, status
   bar, terminal drawer, card hosts, notifiers) and draws its page column as a
   tab strip over a stack of frames, one per tab. A frame loads the page's
   ordinary URL (no embed spelling) and keeps its page chrome; it draws none of

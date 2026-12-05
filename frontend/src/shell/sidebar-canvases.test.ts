@@ -1,7 +1,7 @@
 // The sidebar's Canvases entry: one destination, named the same in every place
 // it appears, offered at all only once the feature is turned on (D427) — the
 // feature flag ALONE, with no sign-in half since 2026-10-22 (owner: on a new
-// machine the section has to appear the moment the flag is flipped) — and
+// machine the canvases have to appear the moment the flag is flipped) — and
 // never lit twice at once (D358, renamed in D372).
 //
 // Read out of the source, the way sidebar-tasks.test.ts reads its own wiring
@@ -24,10 +24,10 @@ const APP = readFileSync(join(SHELL, "App.tsx"), "utf8");
 describe("the sidebar's Canvases entry", () => {
   it("has no 'Canvases' menu entry and says 'Workbench Canvases' on the page", () => {
     // No settings-menu item (owner, 2026-12-04: "remove canvases from this
-    // list"): the Canvases SECTION lists the canvases and its "+ Canvas" row
-    // opens the catalog. Anchored on the `label:` form because the bare word
-    // also appears as a route, a CSS class and a component name.
-    const named = SETTINGS_MENU.match(/label(?::|=)\s*"Canvases"/g) ?? [];
+    // list"): the rail's Recent lists the canvases. Anchored on the `label:`
+    // form because the bare word also appears as a route, a CSS class and a
+    // component name.
+    const named = (SIDEBAR + SETTINGS_MENU).match(/label(?::|=)\s*"Canvases"/g) ?? [];
     expect(named.length).toBe(0);
     expect(SIDEBAR).toMatch(/const menuEntries = settingsMenuEntries\(\);/);
     // Nav says the short name — it sits under Home/Tasks, where "Workbench" was
@@ -38,18 +38,16 @@ describe("the sidebar's Canvases entry", () => {
     expect(PAGE).toMatch(/<h1 className="canvases-title">Workbench Canvases<\/h1>/);
   });
 
-  it("shows the Canvases section behind the feature flag alone, and no nav row", () => {
+  it("lists canvases on the rail's Recent behind the feature flag alone, and no nav row", () => {
     // ONE gate (owner, 2026-10-22): the feature is offered. It was the
     // conjunction with "there is an account" (D427 over D358) until a new
-    // machine turned the flag on and saw nothing — the section the reader had
-    // just enabled waited on a sign-in that happens INSIDE it (the "+ Canvas"
-    // row opens the catalog, which hosts the sign-in). It guards the Canvases
-    // SECTION (the desk's canvas half, CurrentAppsSection); there is no
-    // primary row and no rail icon any more.
+    // machine turned the flag on and saw nothing — the canvases the reader had
+    // just enabled waited on a sign-in that happens in the catalog. It guards
+    // the canvases in Recent (the desk's canvas half); there is no primary row
+    // and no rail icon of its own.
     expect(SIDEBAR).not.toMatch(/useCanvasesLoggedIn|canvasesLoggedIn/);
     expect(SIDEBAR).toMatch(/const canvasesEnabled = useCanvasesFeature\(\)/);
-    expect(SIDEBAR).toMatch(/const canvasesInNav = canvasesEnabled;/);
-    expect(SIDEBAR).toMatch(/\{canvasesInNav && <CurrentAppsSection section="canvases" \/>\}/);
+    expect(SIDEBAR).toMatch(/railRecents\(desk, canvasesEnabled\)/);
     expect(SIDEBAR).not.toMatch(/id="canvases-link"/);
     expect(SIDEBAR).not.toMatch(/key: "canvases"/);
   });
@@ -61,8 +59,8 @@ describe("the sidebar's Canvases entry", () => {
     // App.tsx's routing consults it.
     expect(APP).not.toMatch(/canvasesEnabled|useCanvasesFeature/);
     expect(APP).toMatch(/const isCanvases = pathname === "\/canvases"/);
-    // The section is the one entry point left (the menu entry is gone,
-    // owner 2026-12-04), so the flag hides it alone.
+    // The canvases in Recent are the one entry point left (the menu entry
+    // is gone, owner 2026-12-04), so the flag hides them alone.
     expect(SETTINGS_MENU).not.toMatch(/href: "\/canvases"/);
   });
 

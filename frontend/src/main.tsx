@@ -185,7 +185,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // before any frame mounts: its frames read the mark at their module init.
     // While no host layout is mounted (the setup wizard owns the window) a
     // page request is an ordinary hop.
-    const hosting = shouldHostWorkspace(config);
+    const hosting = shouldHostWorkspace();
     if (hosting) {
       bootWorkspaceHost((url) => void navigateUrl(url));
       // THE NATIVE BOT TILE (SPEC §56 WS-50) lands in this, the window's top
@@ -203,7 +203,7 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // ⌘T: a new tab, from the host or any of its frames (none outside one).
     installWorkspaceNewTabKey();
     // ⌘K (Settings › Keyboard): the window's in-app search, the same way
-    // (SPEC §57; a plain window's is App's).
+    // (SPEC §57).
     installWorkspaceSearchKey();
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();

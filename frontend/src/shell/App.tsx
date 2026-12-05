@@ -19,7 +19,7 @@
 // on each route() call (fresh iframes, fresh fetches, dropped local state).
 import { canonFsPath } from "@platform/lib/path-url";
 import { tasksSeedOf } from "@shell/tasks-tab-lib";
-import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useReducer, useState } from "react";
 import { subscribeJobDismissed, type Job } from "@platform/lib/jobs";
 import { useThemedIconSrc } from "@platform/lib/app-icon-src";
 import {
@@ -60,7 +60,6 @@ import {
 } from "@platform/lib/hooks";
 import { useScheduleEvents } from "@platform/lib/scheduleEvents";
 import { basename } from "@platform/lib/format";
-import { autoStartTourFor, maybeAutoStartTour } from "@platform/lib/tours";
 import { useThemePresetSync, useThemeSync } from "@platform/lib/theme";
 import { installHints } from "@platform/lib/hints";
 import GlobalSidebar from "@shell/GlobalSidebar";
@@ -72,11 +71,7 @@ import { FavouritePeekSlots } from "@shell/claude-rail/FavouritePeek";
 import { ListCardHost } from "@shell/claude-rail/ListCardHost";
 import { TasksPeek } from "@shell/claude-rail/TasksPeek";
 import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
-import { BotsPeek } from "@shell/claude-rail/BotsPeek";
-import { GitPeek } from "@shell/claude-rail/GitPeek";
-import { ModePeek } from "@shell/claude-rail/ModePeek";
 import { BotCardHostSlots } from "@shell/claude-rail/BotCardHost";
-import { FallbackRail } from "@shell/claude-rail/FallbackRail";
 import { ShareAppHost } from "@platform/ui/ShareAppModal";
 import { UninstallAppHost } from "@platform/ui/UninstallAppModal";
 import InstallLinkPage from "@shell/InstallLinkPage";
@@ -105,16 +100,13 @@ import { TaskStatusNotifier } from "@shell/useTaskStatusNotify";
 import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
 import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
-import { chordMatches, followSearchHotkey, installSearchKey, searchHotkey } from "@platform/lib/search-key";
-import InAppSearch from "@shell/search/InAppSearch";
-import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
+import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
 import { BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
 import EmbedStrip from "@apps/explorer/EmbedStrip";
 import Listing from "@apps/explorer/Listing";
 import Preview from "@apps/explorer/Preview";
-import { PreviewSideSlot } from "@apps/explorer/PreviewSidebar";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -457,21 +449,10 @@ function StatView({
       );
     }
   }
-  // The PAGE-LEVEL split: this view's own column on the left — its bar and its
-  // content, one above the other — and, when a file preview opens one, the
-  // sidebar's column on the right (Preview's `_side`, apps/explorer/
-  // PreviewSidebar). The wrapper is unconditional so opening the sidebar cannot
-  // restructure the tree above `#content` and remount the view.
-  //
-  // The bar is INSIDE the left column, which is the whole point: it ends at the
-  // divider instead of spanning the window over both columns, so the sidebar's
-  // own header row is the top of the window on its side rather than a bar-height
-  // below the left one. Same shape as the listing and its preview pane over a
-  // folder (.listing-split / .listing-main), for the same reason.
-  //
-  // The slot stands empty on every route that has no sidebar — every folder,
-  // every embed pane — and `display: contents` on an empty
-  // element costs the layout nothing (explorer.css).
+  // The view's row (`.stat-split`, explorer.css): its own column — its bar and
+  // its content, one above the other. Same shape as the listing and its
+  // preview pane over a folder (.listing-split / .listing-main); the folder's
+  // reopen pull measures this row (SideChrome).
   return (
     <div className="stat-split">
       <div className="stat-main">
@@ -491,7 +472,6 @@ function StatView({
         <EmbedStrip fsPath={fsPath} isDir={isDir} />
         <div id="content">{content}</div>
       </div>
-      <PreviewSideSlot />
     </div>
   );
 }
@@ -583,14 +563,6 @@ function ExpertFileView({ fsPath }: { fsPath: string }) {
       </div>
     </div>
   );
-}
-
-function isTopWindow(): boolean {
-  try {
-    return window === window.top;
-  } catch {
-    return false;
-  }
 }
 
 export default function App({ config }: { config: Config }) {
@@ -757,29 +729,6 @@ export default function App({ config }: { config: Config }) {
     return () => window.removeEventListener(SHORTCUTS_OPEN_EVENT, onOpen);
   }, []);
 
-  // THE IN-APP SEARCH IN A PLAIN WINDOW (SPEC §57): the top shell document of a
-  // window that is no workspace host (a host draws its own, WorkspaceHost, and
-  // its frames hand the key to it) — not an embed or a pane inside a page,
-  // which could only cover itself. The stored shortcut (⌘K) toggles it; it
-  // does not open over a modal or an overlay.
-  const searchHere = !wsHost && !NO_SHELL_CHROME && isTopWindow();
-  useEffect(() => {
-    if (!searchHere) return;
-    followSearchHotkey();
-    return installSearchKey((chord, blocked, from) => {
-      // The setup wizard owns the window (its tree draws no search): the key is not ours, nor consumed.
-      if (location.pathname === ONBOARDING_PATH) return false;
-      if (!chordMatches(chord, searchHotkey())) return false;
-      if (isSearchOpen()) {
-        closeSearch();
-        return true;
-      }
-      if (blocked) return false;
-      openSearch(from);
-      return true;
-    });
-  }, [searchHere]);
-
   // Bare "/" focuses the Claude chat — the one on screen, or the side pane a
   // file/folder view opens for it (lib/chat-focus). Any route.
   // CAPTURE phase: the explorer's type-to-search listens on the same document
@@ -802,7 +751,7 @@ export default function App({ config }: { config: Config }) {
     else history.replaceState(null, "", "/home");
   }
   // A NEW TAB'S PAGE is only ever a workspace tab's (SPEC §56 WS-44): anywhere
-  // else — a copied address, the flag switched off — it is Home. A host may
+  // else — an embed, the right panel — it is Home. A host may
   // sit on it (it mirrors its active tab) and keeps its query and state.
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
     history.replaceState(null, "", "/home");
@@ -1027,41 +976,6 @@ export default function App({ config }: { config: Config }) {
                                   ? undefined
                                   : null,
   );
-
-  // First-run onboarding tours: the registry picks the tour this route is
-  // about, and it fires after paint so the route's own chrome is mounted
-  // (maybeAutoStartTour no-ops in embed / if already seen). Keyed on
-  // `pathname`, not mount-once: App never remounts, and every route change is
-  // both a new tour to consider and a retry for one whose chrome wasn't up yet
-  // (a first visit can land on the chrome-free "/"). The ref is the per-tour
-  // version of the old single `tourPending` — it stops the retries for a tour
-  // that has run, so a browser refusing the "seen" write can't restart it on
-  // every navigation, while leaving the other tours still armed.
-  //
-  // Not on the setup wizard's route (shell/onboarding): two first-run moments
-  // must not fire on top of each other. Keyed on pathname already, so the
-  // tour for wherever the wizard lets go fires on that navigation.
-  const firedTours = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    // Not in a host either: the page a tour is about is in a frame, so the
-    // sidebar-only steps would run and the whole tour be marked seen.
-    if (NO_SHELL_CHROME || wsHost || pathname === ONBOARDING_PATH) return;
-    const tour = autoStartTourFor(pathname);
-    if (!tour || firedTours.current.has(tour.id)) return;
-    // Retries IN PLACE, not only on the next route change: a tour can be held
-    // back by content still loading (maybeAutoStartTour returns false while
-    // home's apps strip is skeletons), and the user may just sit on the page.
-    // Bounded so a browser refusing the "seen" write, or a page whose content
-    // never settles, doesn't poll forever.
-    let tries = 10;
-    let id: ReturnType<typeof setTimeout>;
-    const attempt = () => {
-      if (maybeAutoStartTour(tour)) firedTours.current.add(tour.id);
-      else if (--tries > 0) id = setTimeout(attempt, 600);
-    };
-    id = setTimeout(attempt, 600);
-    return () => clearTimeout(id);
-  }, [pathname, wsHost]);
 
   // Route fade (A5). Every route hard-remounts on the nav epoch, so a cross-fade
   // between old and new content is impossible — instead #content plays a short
@@ -1403,12 +1317,8 @@ export default function App({ config }: { config: Config }) {
       <ModelConflictNotifier />
       {!NO_SHELL_CHROME && sidebar}
       <div id="main">
-        {/* THE SHELL'S FALLBACK RAIL (shell/claude-rail FallbackRail): the
-            favourites' rail on a page that draws no Claude rail of its own.
-            The two wrappers are `display: contents` — the page laid out as
-            ever — until it stands, when they become the page's column and
-            the rail beside it (claude-rail.css). Always in the tree, so the
-            rail coming and going never remounts the page. */}
+        {/* A frame or an embed: the page in two wrappers that are
+            `display: contents` (claude-rail.css) — the page laid out as ever. */}
         {wsHost ? (
           // UNKEYED: a Back across the host's own tab entries bumps the epoch,
           // and a remount here would reload every tab. It reconciles in place.
@@ -1416,7 +1326,6 @@ export default function App({ config }: { config: Config }) {
         ) : (
           <div className="shell-main-row">
             <div className="shell-main-col">{main}</div>
-            {!NO_SHELL_CHROME && <FallbackRail />}
           </div>
         )}
         {/* Three sections, not three surfaces: ModelsDock is the shell's
@@ -1523,20 +1432,6 @@ export default function App({ config }: { config: Config }) {
           too, drawn here so a hop keeps it — words, open chat and all
           (owner, 2026-11-09). */}
       {!NO_SHELL_CHROME && <PlusCardHost />}
-      {/* The Bots card off the rail's Bots door (shell/claude-rail BotsPeek):
-          window A's too, mounted once here for the same reason — its list's
-          search and scroll survive a hop (owner, 2026-11-09). Not in a
-          workspace host: its rail has no Bots door, and the card goes with
-          the door (SPEC §56 WS-50). */}
-      {!NO_SHELL_CHROME && !wsHost && <BotsPeek />}
-      {/* The Git card off the rail's Git door (shell/claude-rail GitPeek):
-          window A's too, mounted once here for the same reason (owner,
-          2026-11-10: Git moved off the status bar onto the rail). */}
-      {!NO_SHELL_CHROME && <GitPeek />}
-      {/* The mode card off the rail's mode doors (shell/claude-rail ModePeek):
-          window A's too, mounted once here for the same reason (owner,
-          2026-11-20: a file's other modes as doors above Git). */}
-      {!NO_SHELL_CHROME && <ModePeek />}
       {/* The pinned bot's card (shell/claude-rail BotCardHost): window B's
           other card, mounted once here for the favourite's reason — a page's
           view switch remounts its rail, and a card that lived there
@@ -1561,11 +1456,6 @@ export default function App({ config }: { config: Config }) {
       {/* And for "Share with bot…" (the explorer's file menus):
           platform/lib/share-bot's openShareBot store. */}
       <ShareBotHost />
-      {searchHere && (
-        // A pick is this window's navigation: Home the front door, Bots and a
-        // bot their pages (`row.url`).
-        <InAppSearch home={config.home} onPick={(row) => void navigateUrl(row.url || "/")} />
-      )}
       {shortcutsOpen && (
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       )}

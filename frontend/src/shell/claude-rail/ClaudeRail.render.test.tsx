@@ -30,11 +30,8 @@ const { resetRailZoneForTests } = await import("./rail-zone");
 const { railGitCount, railGitOf, resetRailGitStoreForTests } = await import("./rail-git-store");
 const { gitCardRail, gitCardState, gitCardStore, registerGitCard, resetGitCardForTests } = await import("./git-peek-store");
 const { resetRailGitCacheForTests } = await import("./rail-git");
-const { GitPeek, GIT_FOLLOW_MS } = await import("./GitPeek");
 const { modeCardStore, railModesOf, resetModeCardsForTests } = await import("./mode-peek-store");
 const { _setUiLayoutForTest } = await import("@platform/lib/ui-layout");
-const { DoorCard } = await import("./DoorCard");
-const { RAIL_COLD_OPEN_MS } = await import("./rail-zone-lib");
 const { botsCardState, registerBotsCard, resetBotsCardForTests } = await import("./bots-peek-store");
 const { registerTasksCard, resetTasksCardForTests, tasksCardState } = await import("./tasks-peek-store");
 const { resetFlagsForTests: resetClaudeFlagsForTests } = await import("@apps/claude/feature-flag");
@@ -797,9 +794,8 @@ describe("ClaudeRail's mode doors (owner, 2026-11-20)", () => {
 });
 
 // THE GIT SECTION BECOMES A DOOR (owner, 2026-11-10, the rail flag): under
-// the rings, a hairline and one Git door seat; the page's repository goes to
-// the shell's Git card by rail (rail-git-store.ts, GitPeek). Flag off, the
-// rail's Git section of before.
+// the rings, a hairline and one Git door seat; the page's repository is
+// published by rail (rail-git-store.ts).
 describe("ClaudeRail's Git door (owner, 2026-11-10)", () => {
   const REPO = {
     root: DIR,
@@ -975,135 +971,6 @@ describe("ClaudeRail's Git door (owner, 2026-11-10)", () => {
     expect(gitDoor(right)).toHaveLength(1);
     act(() => off());
   });
-
-  test("a same-repo hop mounts a NEW rail in one commit: the door never goes, and the pinned card follows (QA, 2026-11-10)", async () => {
-    installPortalContainer();
-    const doc = (globalThis as unknown as { document: Record<string, unknown> }).document;
-    (doc.body as { createNodeMock: unknown }).createNodeMock = () => fakeEl();
-    const hadGetById = "getElementById" in doc;
-    doc.getElementById ??= () => null;
-    const FILE = `${DIR}/f.py`;
-    // The file's own read never answers: the first frame is the cache's.
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail") && !String(url).includes("f.py")
-        ? Promise.resolve(new Response(JSON.stringify({ ok: true, repo: REPO }), { status: 200 }))
-        : new Promise<Response>(() => {});
-    try {
-      const Hop = ({ at }: { at: string }) => (
-        <>
-          <ClaudeRail
-            key={at}
-            paneOpen={false}
-            place={{ kind: "folder", dir: DIR }}
-            newTask={{ target: DIR, waiting: null, on: null }}
-            activeSessionId={null}
-            onOpen={() => {}}
-            onOpenChat={() => {}}
-            onPullStart={() => {}}
-            git={{ path: at, onOpenGit: () => {} }}
-          />
-          <GitPeek />
-        </>
-      );
-      let r!: ReactTestRenderer;
-      await act(async () => {
-        r = create(<Hop at={DIR} />, { createNodeMock: () => fakeEl() });
-      });
-      mounted.push(r);
-      await settle();
-      expect(gitCardState().ready).toBe(true);
-      await pressGit(r);
-      // Pinned: the press, then its pin (a press alone is a temp card).
-      act(() => gitCardStore.setHeld(true));
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true, held: true });
-      // The hop: rail A unmounts, rail B mounts, one commit.
-      act(() => r.update(<Hop at={FILE} />));
-      expect(gitDoor(r)).toHaveLength(1);
-      expect(items(r)).toContain("sidebar-rail-sep is-tight");
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-      await settle();
-      expect(gitDoor(r)).toHaveLength(1);
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-      // Beside the new rail, on its (seeded) repository.
-      const card = r.root.findByType(DoorCard);
-      expect(card.props.rail).toBe(favPeekState().rail);
-      expect(railGitOf(card.props.rail)?.repo.branch).toBe("feature");
-      // …and still there once the follow window is over.
-      await act(async () => {
-        await new Promise((res) => setTimeout(res, GIT_FOLLOW_MS + 50));
-      });
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-    } finally {
-      for (const m of mounted.splice(0)) act(() => m.unmount());
-      removePortalContainer();
-      if (!hadGetById) delete doc.getElementById;
-    }
-  });
-
-  test("a split whose TOP rail has no repository: the other rail's door still previews and pins, the card on its repo (Bugbot on #2236)", async () => {
-    installPortalContainer();
-    const doc = (globalThis as unknown as { document: Record<string, unknown> }).document;
-    (doc.body as { createNodeMock: unknown }).createNodeMock = () => fakeEl();
-    const hadGetById = "getElementById" in doc;
-    doc.getElementById ??= () => null;
-    (globalThis as { fetch: unknown }).fetch = (url: string) =>
-      String(url).includes("/api/git/rail")
-        ? Promise.resolve(
-            new Response(JSON.stringify({ ok: true, repo: String(url).includes("left") ? { ...REPO, branch: "left" } : null }), { status: 200 }),
-          )
-        : new Promise<Response>(() => {});
-    try {
-      const rail = (at: string) => (
-        <ClaudeRail
-          key={at}
-          paneOpen={false}
-          place={{ kind: "folder", dir: DIR }}
-          newTask={{ target: DIR, waiting: null, on: null }}
-          activeSessionId={null}
-          onOpen={() => {}}
-          onOpenChat={() => {}}
-          onPullStart={() => {}}
-          git={{ path: at }}
-        />
-      );
-      let r!: ReactTestRenderer;
-      await act(async () => {
-        r = create(
-          <>
-            {rail(`${DIR}/left`)}
-            {rail(`${DIR}/right`)}
-            <GitPeek />
-          </>,
-          { createNodeMock: () => fakeEl() },
-        );
-      });
-      mounted.push(r);
-      await settle();
-      // The top rail (the right, mounted last) has no repository; the left has.
-      expect(railGitOf(favPeekState().rail)).toBeNull();
-      expect(gitDoor(r)).toHaveLength(1);
-      expect(gitCardState().ready).toBe(true);
-      expect(gitDoor(r)[0]!.props["aria-haspopup"]).toBe("dialog");
-      // A hover previews (a cold rail's wait: the pointer came from outside)…
-      await act(async () => {
-        gitDoor(r)[0]!.props.onPointerEnter({ pointerType: "mouse", buttons: 0 });
-        await new Promise((res) => setTimeout(res, RAIL_COLD_OPEN_MS + 20));
-      });
-      expect(gitCardState()).toMatchObject({ up: true, pinned: false });
-      // …and a press pins it, beside the left rail, on its repository.
-      await pressGit(r);
-      expect(gitCardState()).toMatchObject({ up: true, pinned: true });
-      const card = r.root.findByType(DoorCard);
-      expect(card.props.rail).toBe(gitCardRail());
-      expect(railGitOf(card.props.rail)?.repo.branch).toBe("left");
-      expect(card.findAll((n) => n.props?.className === "git-panel-branch-name")[0]!.children).toEqual(["left"]);
-    } finally {
-      for (const m of mounted.splice(0)) act(() => m.unmount());
-      removePortalContainer();
-      if (!hadGetById) delete doc.getElementById;
-    }
-  });
-
 });
 
 describe("ClaudeRail on a canvas with a node selected (owner, 2026-11-10)", () => {
