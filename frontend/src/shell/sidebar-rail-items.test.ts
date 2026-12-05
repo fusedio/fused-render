@@ -167,6 +167,8 @@ describe("refitTabsRail — a resize re-renders only when the fit changes", () =
     expect(shown).toBe(7);
     for (let px = full + 100; px >= full; px--) expect(refitTabsRail(shown, p, px)).toBeNull();
     expect(refitTabsRail(shown, p, full - 1)).toBe(6);
+    // Down to no Recent icon: 0 is an answer, not "no change".
+    expect(refitTabsRail(shown, p, railStackPx(tabsRail(p, 0)))).toBe(0);
   });
 
   test("dragging through every height: a render exactly where fitTabsRail's answer changes, and the result is its answer", () => {
@@ -204,7 +206,8 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     expect(SIDEBAR).toContain("<SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />");
     // A resize renders the sidebar again only when the fit on screen changes.
     expect(SIDEBAR).toContain("const tabsFit = fitTabsRail(tabsParts, railPx.current);");
-    expect(SIDEBAR).toContain("if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);");
+    // `!== null`: a fit of 0 (no Recent icon) is a change too.
+    expect(SIDEBAR).toContain("if (refitTabsRail(fit, parts, px) !== null) setRailRefit((n) => n + 1);");
     // Nothing of the expanded sidebar or the rail outside a host is left.
     expect(SIDEBAR).not.toMatch(/isWorkspaceHost|NavItem|BookmarksSection|<CurrentAppsSection|pinnedBookmarks|railExtras/);
     // No favourites on the rail (owner, 2026-12-05: "bookmarks need to be

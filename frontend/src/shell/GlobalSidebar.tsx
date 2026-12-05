@@ -620,7 +620,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const onRailSpace = useCallback((px: number) => {
     railPx.current = px;
     const { parts, fit } = railShown.current;
-    if (refitTabsRail(fit, parts, px)) setRailRefit((n) => n + 1);
+    if (refitTabsRail(fit, parts, px) !== null) setRailRefit((n) => n + 1);
   }, []);
 
   const railItems = tabsRail(tabsParts, tabsFit);
