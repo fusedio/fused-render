@@ -1,5 +1,4 @@
-// The flag's own contract — same idiom check as task-peek-flag.test.ts's
-// "the flag module" describe block. The DECISION this flag gates (whether a
+// The flag's own contract — an idiom check of the flag module. The DECISION this flag gates (whether a
 // terminal session's finished-task notice fires) is tested in
 // task-status-notify.test.ts, since `notificationForTransition` is pure and
 // takes the flag's value as a plain argument rather than reading this module

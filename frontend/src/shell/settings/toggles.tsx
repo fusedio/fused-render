@@ -9,10 +9,7 @@ import {
   putAppSharingEnabled,
   putCanvasesEmbedProxy,
   putCanvasesEnabled,
-  putRailExtrasEnabled,
-  putLeftRailPeekEnabled,
   putWorkspaceTabsEnabled,
-  putRailSectionCapEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
   putMonitorEnabled,
@@ -20,8 +17,6 @@ import {
   putReaderEnabled,
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
-  putBreakoutEnabled,
-  putExpertsEnabled,
   putTaskSummaryTitlesEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
@@ -29,17 +24,13 @@ import {
 } from "@platform/lib/api";
 import { publishContribFlags } from "@platform/lib/contrib-flags";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
-import { publishRailExtras } from "../claude-rail/rail-extras-flag";
-import { publishLeftRailPeek } from "../left-rail/left-rail-peek-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
-import { publishExpertsEnabled } from "@platform/lib/experts-flag";
 import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
   publishChatRecapEnabled,
-  publishBreakoutEnabled,
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
@@ -64,33 +55,6 @@ export function ProjectQueueControl({ prefs, onChange }: PrefControlProps) {
       // refreshed by a mount; a composer already on screen would keep
       // admitting (or not) by the old answer until a navigation.
       after={(next) => publishProjectQueueEnabled(next.queue?.enabled === true)}
-      onChange={onChange}
-    />
-  );
-}
-
-// Breakout side chats: research-only side chats seeded with messages from a conversation. Opt-in beta.
-export function BreakoutControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="breakout"
-      checked={prefs.breakout?.enabled === true}
-      put={putBreakoutEnabled}
-      after={(next) => publishBreakoutEnabled(next.breakout?.enabled === true)}
-      onChange={onChange}
-    />
-  );
-}
-
-// Experts (docs/experts.md): their Bots rows, the task tools and the
-// breakout's "With". Published so an open page shows or drops them at once.
-export function ExpertsControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="experts"
-      checked={prefs.experts?.enabled === true}
-      put={putExpertsEnabled}
-      after={(next) => publishExpertsEnabled(next.experts?.enabled === true)}
       onChange={onChange}
     />
   );
@@ -288,36 +252,6 @@ export function CanvasesEmbedProxyControl({ prefs, onChange }: PrefControlProps)
   );
 }
 
-// RAIL EXTRAS (owner, 2026-11-23): one switch for the rail's mode doors and
-// free pins.
-export function RailExtrasControl({ prefs, onChange }: PrefControlProps) {
-  const on = prefs.rail_extras?.enabled === true;
-  return (
-    <PrefToggleRow
-      id="rail-extras"
-      checked={on}
-      put={putRailExtrasEnabled}
-      after={(next) => publishRailExtras(next.rail_extras)}
-      onChange={onChange}
-    />
-  );
-}
-
-// SIDEBAR PREVIEWS (owner, 2026-11-27): the collapsed left sidebar's hover
-// cards (shell/left-rail).
-export function LeftRailPeekControl({ prefs, onChange }: PrefControlProps) {
-  const on = prefs.left_rail_peek?.enabled === true;
-  return (
-    <PrefToggleRow
-      id="left-rail-peek"
-      checked={on}
-      put={putLeftRailPeekEnabled}
-      after={(next) => publishLeftRailPeek(next.left_rail_peek)}
-      onChange={onChange}
-    />
-  );
-}
-
 // TABS AND SIDE PANEL (D1514): a window is a workspace host or not for its
 // whole life (the shell reads the flag from /api/config before its first
 // render), so a saved change reloads the TOP window — this page may itself be
@@ -340,27 +274,6 @@ export function WorkspaceTabsControl({ prefs, onChange }: PrefControlProps) {
         } catch {
           // A cross-origin top (an external page framing this one): reload
           // what we can reach.
-          window.location.reload();
-        }
-      }}
-      onChange={onChange}
-    />
-  );
-}
-
-// RAIL: THREE TASKS PER SECTION (owner, 2026-11-30): the workspace host
-// reads it from /api/config with the tabs flag, once — so a saved change
-// reloads the top window, as its parent's does.
-export function RailSectionCapControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="rail-section-cap"
-      checked={prefs.rail_section_cap?.enabled === true}
-      put={putRailSectionCapEnabled}
-      after={() => {
-        try {
-          (window.top ?? window).location.reload();
-        } catch {
           window.location.reload();
         }
       }}

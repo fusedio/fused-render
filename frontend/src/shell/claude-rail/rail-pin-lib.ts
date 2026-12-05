@@ -125,13 +125,6 @@ export function hopKeeps(mode: CardMode): boolean {
   return mode === "pinned";
 }
 
-/** A PRESS INTO A FRAME (the canvas or app iframe — heard as the window's
- *  blur): it counts as outside for a temp card and is ignored by a pinned
- *  one, every card alike. */
-export function frameBlurCloses(mode: CardMode): boolean {
-  return mode === "temp";
-}
-
 /** The parts of an element the classifier reads (an Element in the browser;
  *  a stub in a test). */
 export interface PressTarget {
@@ -159,14 +152,6 @@ export type PressWhere = "inside" | "own" | "view" | "outside";
 
 export const BRIDGE_SELECTOR = ".claude-rail-peek-bridge";
 
-/** THE LEFT SIDEBAR'S CARDS (shell/left-rail; owner, 2026-11-27) wear the rail
- *  card's classes and `.is-left`: they are NOT this rail's view — a press in
- *  one is outside for a temp Claude-rail card, as a press on the left sidebar
- *  itself always was. */
-export const LEFT_CARD_SELECTOR = ":is(.claude-rail-peek, .claude-rail-peek-bridge).is-left";
-/** This rail's own bridges (never a left card's). */
-export const RAIL_BRIDGE_SELECTOR = ".claude-rail-peek-bridge:not(.is-left)";
-
 /** THE RAIL'S VIEW: the rail itself and every window off it — the fixed
  *  wrapper every card stands in (`.claude-rail-peek`: a task's, a
  *  favourite's, a bot's, Tasks / Bots / Git) and the + New task popover. */
@@ -175,7 +160,6 @@ export const RAIL_VIEW_SELECTORS: readonly string[] = [".claude-rail", ".claude-
 /** Is this element in the rail's view (`RAIL_VIEW_SELECTORS`)? */
 export function inRailView(el: PressTarget | null): boolean {
   if (!el) return false;
-  if (el.closest(LEFT_CARD_SELECTOR)) return false;
   for (const s of RAIL_VIEW_SELECTORS) if (el.closest(s)) return true;
   return false;
 }
@@ -205,7 +189,6 @@ export function pressVerdict(
   if (o.pressedInside) return "inside";
   if (!el) return "outside";
   for (const s of o.cardSelectors) if (el.closest(s)) return "inside";
-  if (el.closest(LEFT_CARD_SELECTOR)) return "outside";
   if (el.closest(BRIDGE_SELECTOR)) return "inside";
   for (const s of o.ownSelectors) if (el.closest(s)) return "own";
   return inRailView(el) ? "view" : "outside";
@@ -241,24 +224,8 @@ function cssString(v: string): string {
   return v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-/** THE PIN BUTTON'S WORDS (design.md "Pin icon"). */
-export function pinWords(pinned: boolean): string {
-  return pinned ? "Unpin" : "Pin";
-}
-
-/** WHERE A PINNED WINDOW A LANDS when the view changed under the task it
- *  shows — a page hop, a page with no rail in between, a reload (owner,
- *  2026-11-16: "if the same task item is present in the rail in the next view
- *  we don't change anything"; and, the same day, of a task the next view does
- *  not list: "we just close the window"):
- *    - "ring":  its ring is in the list — the card stays on it, pinned;
- *    - "close": no ring — the window goes, the pin with it. */
-export function pinnedTaskLands(o: { inList: boolean }): "ring" | "close" {
-  return o.inList ? "ring" : "close";
-}
-
-/** WHAT A PINNED WINDOW A SHOWS, as the window's mark spells it
- *  (platform/lib/last-chat `aPinned`): a task's card, the + New task card
+/** WHAT A SECTION A PIN SHOWS, as its word in the pin marks spells it
+ *  (platform/lib/last-chat `aPins`): a task's card, the + New task card
  *  (a draft's ring is the same card), the Tasks / Bots / Git card, or one
  *  mode's card (`mode:<mode>`, mode-peek-store `modeKey`). */
 export type APin = { kind: "task"; key: string } | { kind: "plus" | "tasks" | "bots" | "git" } | { kind: "mode"; mode: string };

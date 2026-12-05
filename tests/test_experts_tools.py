@@ -90,11 +90,9 @@ def test_breakout_records_the_task(client, used, canvas):
     assert _post(client, "breakout", {"run_id": "run1", "expert": "Canvas", "reason": "x" * 301})[0] == 400
 
 
-def test_flag_off_404_and_posts_need_x_fused(client, used, monkeypatch):
+def test_posts_need_x_fused(client, used):
     status, _, _ = client.post("/api/experts/tools/pull", {"run_id": "run1"}, headers={"X-Fused": ""})
     assert status == 403
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    assert _post(client, "pull", {"run_id": "run1"})[0] == 404
 
 
 # ------------------------------------------------------- permission server ---

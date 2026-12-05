@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 
 const { ClaudeChat, annotationsForTests } = await import("./ClaudeChat");
-const { publishBreakoutEnabled, resetFlagsForTests } = await import("./feature-flag");
+const { resetFlagsForTests } = await import("./feature-flag");
 const { Kebab } = await import("./ui/Kebab");
 const { createMemoryParamsStore } = await import("./params/store");
 const { resetListingFeedForTests } = await import("@shell/tasksPulse");
@@ -1083,9 +1083,6 @@ test("no Breakout button in the bar: the kebab carries the item in the merged he
   const onBreakout = () => {};
   const merged = await mountChat({ mergedHead: true, onBreakout, initialSessionId: "sess-abc12345" });
   await settle(20);
-  // The flag is opt-in: the stubbed prefs read leaves it off until published.
-  await act(async () => publishBreakoutEnabled(true));
-  await settle(20);
   expect(byClass(merged.r, "c-anntools").length).toBe(0);
   expect(byClass(merged.r, "c-breakout").length).toBe(0);
   expect(kebabOf(merged.r).props.breakout.picking).toBe(false);
@@ -1097,13 +1094,8 @@ test("no Breakout button in the bar: the kebab carries the item in the merged he
   expect(kebabOf(strip.r).props.breakout).toBeDefined();
 });
 
-test("the kebab has no Breakout item while the flag is off (default) or without onBreakout", async () => {
-  const strip = await mountChat({ onBreakout: () => {}, initialSessionId: "sess-abc12345" });
-  await settle(20);
-  expect(kebabOf(strip.r).props.breakout).toBeUndefined();
+test("the kebab has no Breakout item without onBreakout", async () => {
   const none = await mountChat({ initialSessionId: "sess-abc12345" });
-  await settle(20);
-  await act(async () => publishBreakoutEnabled(true));
   await settle(20);
   expect(kebabOf(none.r).props.breakout).toBeUndefined();
 });
@@ -1156,8 +1148,6 @@ describe("breakout pick mode", () => {
     if (capture) doc.addEventListener = (t, fn) => void (t === "keydown" && capture.push(fn));
     try {
       const m = await mountChat({ initialSessionId: "sess-abc12345", onBreakout: (req: Opened) => void opened.push(req) });
-      await settle(20);
-      await act(async () => publishBreakoutEnabled(true));
       await settle(20);
       return { ...m, opened };
     } finally {
@@ -1267,9 +1257,9 @@ describe("breakout pick mode", () => {
     expect(picked(r)).toBe(2);
   });
 
-  test("no right-click pick without onBreakout, or while the flag is off", async () => {
+  test("no right-click pick without onBreakout", async () => {
     historyTurns = HISTORY;
-    const off = await mountChat({ initialSessionId: "sess-abc12345", onBreakout: () => {} });
+    const off = await mountChat({ initialSessionId: "sess-abc12345" });
     await settle(20);
     expect(idleTurns(off.r).length).toBe(0);
   });
@@ -1280,8 +1270,6 @@ describe("breakout pick mode", () => {
       historyTurns = HISTORY;
       const opened: Record<string, unknown>[] = [];
       const { r } = await mountChat({ initialSessionId: "sess-abc12345", initialAsk: "go", onBreakout: (req: Record<string, unknown>) => void opened.push(req) });
-      await settle(20);
-      await act(async () => publishBreakoutEnabled(true));
       await settle(20);
       toggle(r);
       act(() => byClass(r, "breakout-sel-start")[0]!.props.onClick());
@@ -1422,9 +1410,6 @@ describe("breakout pick mode", () => {
     });
     await settle(20);
     const last = () => seen[seen.length - 1];
-    expect(last()?.available).toBe(false); // flag off
-    await act(async () => publishBreakoutEnabled(true));
-    await settle(20);
     expect(last()).toMatchObject({ available: true, picking: false });
     const first = last()!.toggle;
     act(() => last()!.toggle());

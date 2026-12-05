@@ -21,20 +21,10 @@ Three things reach it: the user, in its main chat (§3); tasks, through their ex
 code's "update"), a background session once a day or on Learn now, that folds what waits in its inbox (notes, and
 pointers to the tasks, breakouts and chats that involved it) into memory and skills (§5, §6).
 
-**The switch.** `shell/prefs.experts_enabled()`: env `FUSED_RENDER_EXPERTS` `"1"` or `"0"` wins both ways,
-else only a stored `experts_enabled: true` in `prefs.json` is on. Off by default (the "Experts" switch
-on the Experimental flags page of Preferences, under Bots; `shell/settings/registry.ts`). Off
-means:
-
-- every `/api/experts*` request is the unknown-path 404 before routing (`flag.off_middleware`);
-- no rows, no Expert card under + New bot, no "With" in the breakout pick bar (`platform/lib/experts-flag.ts`,
-  off until the server says on); no task tools, no seeding, no timer; an `expert` start is refused.
-
-On, it also turns Breakout on (`prefs.breakout_enabled`, `agent._breakout_pref`): an expert's breakout is the
-plain one. Switching on through `PUT /api/prefs` seeds the shipped experts and starts the timer at once;
-switching off stops the timer (`prefs._experts_switched`). Whether the flag is on or off, once the root folder
-exists, an expert's sessions never list as tasks (`tasks._expert_session`,
-`paths.hidden_from_tasks`).
+**No switch.** Experts are always on (D1588; the "Expert bots" switch, `experts_enabled` and the env
+`FUSED_RENDER_EXPERTS` are gone, and a stored value is ignored). Breakout is always on with them (the "Breakout
+side chats" switch and `breakout_enabled` are gone too): an expert's breakout is the plain one. Once the root
+folder exists, an expert's sessions never list as tasks (`tasks._expert_session`, `paths.hidden_from_tasks`).
 
 ## 2. The folder
 
@@ -256,8 +246,8 @@ other four build the expert of the app the task is building (§19):
     expert_skill_delete  expert, skill                             remove one skill of an owned expert
 
 **When they are offered** (`agent._record_experts`, at `_start`): a Claude, Copilot or Cursor task
-(`_EXPERT_BACKENDS`; not a breakout, not an expert's own session) while the server has an origin and the flag is
-on, whether or not any expert exists yet (so `expert_create` can make the first). The answer is written into the run dir as `experts.on` (`{root, all,
+(`_EXPERT_BACKENDS`; not a breakout, not an expert's own session) while the server has an origin,
+whether or not any expert exists yet (so `expert_create` can make the first). The answer is written into the run dir as `experts.on` (`{root, all,
 here}`; `all` is every expert's name and `about`); `_claude_argv`, `_copilot_argv` or `_cursor_argv` then stamps
 `FUSED_RENDER_EXPERT_ORIGIN` into the permission server's env, which is what makes it list the seven schemas
 (Copilot: the permission server rides `--additional-mcp-config` for that run, pane or not; Cursor: the host
@@ -387,7 +377,7 @@ A clean learning run moves the entries it was given to `inbox-archive/` (§6); t
 
 ## 6. Learning (the update)
 
-**When it is due** (`update.due`, checked by `scheduler.tick` every 600 s while the app runs with the flag on): at
+**When it is due** (`update.due`, checked by `scheduler.tick` every 600 s while the app runs): at
 least 24 h since the last run ended, at least one inbox file, and no run of that home going. Sessions open in
 the home do not hold it back. **Learn now** (`POST …/update`) skips the 24 h but not the rest: with nothing waiting
 it answers `{"started": false}` (the button is disabled then); with a run going it is a 409 "The expert is already
@@ -536,8 +526,8 @@ services and local app tools: the bots' roster (`bots/apptools.registry()`), wit
   reference copies. `"folder": "canvases"`: it gets the canvas copies folder (`canvases.canvases_base()`, created if missing), so a task in a canvas copy is told to pull its guidance.
 - `data` — "Data": the datasets the user's tasks can reach (today the `fused-asset` bucket). No folder.
 
-**When they are created** (`seed.seed`): only while both Experts and Canvases are on (their subjects need the
-S3 tools and canvas copies): at server startup, and when either switch is turned on. Each key is installed once;
+**When they are created** (`seed.seed`): only while Canvases are on (their subjects need the
+S3 tools and canvas copies): at server startup, and when Canvases are turned on. Each key is installed once;
 `.state/seeded.json` lists the keys done, so one the user deletes stays deleted and a key shipped later is still
 installed. A shipped expert whose name the user has already given one of their own is marked done and not
 installed, so a taken name never stops the server starting. The skills are the files in `skills/` turned into Claude Code skills (`seed._skill`): the `# Title`
@@ -547,7 +537,7 @@ installed expert.
 ## 10. HTTP API
 
 `experts/routes.py` and `experts/tools.py`; the tools router is included first so its literal paths win.
-All return the unknown-path 404 while the flag is off. Writes need `X-Fused: 1` (403 otherwise). Errors are
+Writes need `X-Fused: 1` (403 otherwise). Errors are
 `{"error": "<sentence>"}`: 400 a bad body, 404 an unknown expert ("no such expert"), 409 a taken name or a
 busy expert. Handlers are plain `def`s (the threadpool), since they read files and run git. The phone door
 (`lan.py`) passes none of them.
@@ -638,29 +628,27 @@ and `expert_canvas` (§14).
 **Bots page.** `state/store.ts` reads `/api/experts` with each poll at most every 10 s (`EXPERTS_MS`), and
 right after an expert action (`actExpert`), never on the phone; each row becomes a `Bot` of kind `expert`
 carrying the row (`asBot`), status `running` while `working`. The rail's Bots card (`BotsPeek`) lists them too and
-opens an expert's chat floating over the page (`BotChat` renders `ExpertChat`; the quiet feed reads `/api/experts`
-once the switch is known on). The sidebar's Bots pulse counts a working expert as running. In the list (`BotList.tsx`) a row shows the face, name, EXPERT badge (tooltip "Expert: <about>"), the
+opens an expert's chat floating over the page (`BotChat` renders `ExpertChat`; the quiet feed reads `/api/experts`). The sidebar's Bots pulse counts a working expert as running. In the list (`BotList.tsx`) a row shows the face, name, EXPERT badge (tooltip "Expert: <about>"), the
 last reply as one plain line (else `about`), its time, and never an unread dot or badge: learning is background work, so a learning run neither marks the row
 nor moves it (`new` is read by the Learning tab alone). The row's menu pins it to the top of the list (`POST
 /api/experts/<id>/pin {pinned}`, kept in the home's `state.json`, not the manifest; the row carries `pinned`). A
 pinned expert stands on the Claude rail like a pinned bot: `platform/lib/botsPulse.ts` reads `/api/experts` beside
-`/api/bots/pulse` while the switch is on (`expertPulseRow`: `expert: true`, `running` while working, never unread), the
+`/api/bots/pulse` (`expertPulseRow`: `expert: true`, `running` while working, never unread), the
 Bots page publishes the same rows while it feeds, and the ring opens the expert's chat in the bot card. Hide, mark as read and thread search do not apply.
 
 **Without bots (Windows).** The server runs no bots there (`/api/config` `bots_available` false; `/api/bots*` answers
-503), but experts are task sessions, not bots, so the Bots page still opens while the flag is on and lists them
+503), but experts are task sessions, not bots, so the Bots page still opens and lists them
 alone. `platform/lib/bots-available.ts` `useBotsMissing` / `readBotsMissing` (only an explicit `bots_available:
 false`; a failed config read counts as bots being there) drive it:
-- No pulse poll (`ClaudeRail.tsx` `useBotsPulse`). A `/bots` URL goes Home only once the flag is known off
-  (`experts-flag.ts` `useExpertsFlagKnown`; `shell/App.tsx`).
+- No pulse poll (`ClaudeRail.tsx` `useBotsPulse`). A `/bots` URL stays on the Bots page.
 - The poll (`store.ts` `pollOnce`) never asks `/api/bots`, and a bare `/bots` lands on an expert. The builds feed
   does not start (`apps/bots/App.tsx`).
 - The list (`BotList.tsx`) drops the usage meter, Browsers, Builds and Apps. **+** is "New expert", and opens
   `ExpertDialog.tsx` directly (`Dialogs.tsx`), with no preset chooser to step back to.
 - The sidebar has no Bots row (the Claude rail carries it), so the way in is the rail's Bots door, which still shows
-  while the flag is on (`ClaudeRail.tsx` `botsDoor`, with no dot). Bot cards and pinned bots stay off.
+  (`ClaudeRail.tsx` `botsDoor`, with no dot). Bot cards and pinned bots stay off.
 
-- **+ New bot** (`PresetPicker.tsx`) shows an Expert card while the flag is on; it opens `ExpertDialog.tsx`:
+- **+ New bot** (`PresetPicker.tsx`) shows an Expert card; it opens `ExpertDialog.tsx`:
   face, Name, "What it knows", "Folder (optional)" ("A task working in this folder gets its guidance by
   itself"), once a second expert-capable agent is on in Preferences, "Agent" (Claude, Copilot or Cursor, §3), then
   "Model" (the agent catalog's list with each Claude model's word, Sonnet by default) and "Thinking" (the
@@ -714,9 +702,7 @@ with the task's last exchange, the `reason` as its question.
 
 ## 12. Developer settings
 
-    FUSED_RENDER_EXPERTS          "1" forces the switch on, "0" off; anything else defers to the stored pref
-
-That is the only one; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTENDED` (§3),
+There is none; `FUSED_RENDER_EXPERT_ORIGIN` (§4), `FUSED_EXPERT_UNATTENDED` (§3),
 `FUSED_RENDER_RUN_ID` (§3, a Copilot or Cursor session's servers) and `FUSED_RENDER_EXPERT_CARD` (§4, a Cursor
 task's permission server) are the app's.
 
@@ -840,8 +826,7 @@ launch spec, the session door, the card and its fold are covered by tests with t
 
 ## 15. Coming from specialists
 
-Experts were called specialists until 2026-11-23. `experts/migrate.py` (`run_once`, from the startup hook before the
-switch is read and before seeding) moves a machine across once:
+Experts were called specialists until 2026-11-23. `experts/migrate.py` (`run_once`, from the startup hook before seeding) moves a machine across once:
 
 - `<workspace>/specialists` is renamed to `<workspace>/experts`. Whatever was already in `<workspace>/experts` is
   deleted first.
@@ -851,8 +836,8 @@ switch is read and before seeding) moves a machine across once:
 - The chats are carried to the new folder (`claude_session_move.relocate`), and the transcript paths in
   `state.json` and the inbox pointer files are repointed. A main or earlier chat that did not come across is dropped
   from `state.json`, so the page shows no chat it cannot open.
-- `specialists_enabled` in prefs.json becomes `experts_enabled`. An `experts_enabled` stored before this ran was the
-  switch of the expert bots removed in #2426 and is dropped.
+- prefs.json is not touched: the old `specialists_enabled` and `experts_enabled` keys mean nothing since the
+  switch went (D1588) and are left where they are.
 
 The stamp `<home>/experts_migration.json` is written even when there was nothing to move, so the delete can never
 run later against experts in use; the moved root also carries `.state/migrated-from-specialists`, which stops a
@@ -964,8 +949,6 @@ file; **Install expert** makes a new expert and opens it. Nothing is installed b
   is the home's own, never the file's.
 - Memory comes only when the page's "Include what it remembers" is ticked (on by default when the file has
   it). Skills and memory are committed as "Installed from <file>".
-- With the switch off the routes answer the unknown-path 404 like every `/api/experts` route, and the page
-  says experts are switched off.
 - An app's packed file installs through the same function with two differences (§19): an update's target is
   the app's own expert (`owned.local`), not `_find_match`'s pick, and a new install (`default_agent=True`) runs
   on the user's default agent with its default model and effort, never the package's, with the owning app's id
@@ -986,7 +969,7 @@ bot (docs/bots.md §13 is the bots' side and the page contract; `experts/appdoor
 `experts/routes.py`, `botTurn` in `static/runtime.js`). The bots backend does not know an expert (§1), so before
 this a page saw none and a send by name answered "no such bot".
 
-- **The roster.** `GET /api/bots/roster` appends `appdoor.roster()` while the switch is on: one row per expert
+- **The roster.** `GET /api/bots/roster` appends `appdoor.roster()`: one row per expert
   in the bots' row shape with `kind: "expert"`, `description` its `about`, `busy` and `status` (`running` |
   `idle`) from `appdoor.busy`, `updated` the time of its chat's last reply, `owner` the `{app_id}` of the app
   that owns it or null (§19). Memory, skills, the inbox, `folder`
@@ -1094,7 +1077,7 @@ the folder when the expert has none. So Export, Share or Pack from a Try copy, a
 the author's own app writes nothing there while the home stands. An installed copy never packs, for anyone: a
 `.fused` recipient reads as the app's owner, and their Export would otherwise rewrite the author's file from
 their copy and make the next update of the app read as diverged. Anywhere else the file already in the app is
-left alone. With Experts switched off, or an app with no id, nothing is written.
+left alone. For an app with no id, nothing is written.
 
 - The package is §17's export without memory (`package.write_to(id, path, memory=False, origin_id=declared)`),
   so its lineage is always the declared id.
@@ -1144,8 +1127,7 @@ left alone. With Experts switched off, or an app with no id, nothing is written.
   `expert-<id>.fusedexpert` is in `written`, so a publish with nothing changed says nothing) and
   "<name> was not packed: <why>." for every refusal (`platform/lib/experts.ts packedExpertLines`).
 
-**Apply** (`owned.apply(app_dir)`) is the only installer of an app's expert. With Experts switched off every
-row is `off`, and an app with no id is a `missing` row with an error. For each declared id, under its lock:
+**Apply** (`owned.apply(app_dir)`) is the only installer of an app's expert. An app with no id is a `missing` row with an error. For each declared id, under its lock:
 
 1. The source Mac: nothing (`ready`) but the adoption of a source with no home.
 2. The app's expert is here and this folder is not its home and cannot adopt it (another folder is its home):
@@ -1276,9 +1258,7 @@ stops the turn that same handle started with `send()`; `restore()` posts `POST /
 {expert: declared}` and resolves the fresh handle from that answer's rows.
 The routes take the app from `X-Fused-Page` (`routers/tasks._page_scope`, the bots' door's rule), so a page
 acts only on its own app, and a page outside an app gets a plain 400 sentence from the runtime;
-`?app=` is the shell's. While Experts is off the route is the unknown-path 404, and only the app's entry page
-knows what it declares: the runtime reads the page's own meta lines and answers each as `off` (`mine()` null
-when they declare none, and null for a name, since names are not known while off). Local only: a hosted page
+`?app=` is the shell's. Local only: a hosted page
 has no experts. The roster row of an owned expert carries `owner: {app_id}` (null for any other).
 
 **Trust model.** The page/shell split on the `/api/experts/owned` routes (a page reads and restores its own
@@ -1294,8 +1274,7 @@ restore that does not end `ready` says why in a toast. "New expert for this app"
 "Use an expert you have" are the owner's alone (`ownsApp`: a reader's or trier's copy must not get its tracked
 entry page edited); the user's experts behind the second are read each time the menu opens. Pack expert shows
 to the owner while a ready expert's original is on this Mac and this folder is its home (`source`, the only
-place pack writes) and says what it wrote, what it refused, or that the expert is already packed. Nothing is
-drawn or fetched while Experts is off. The Bots page shows "from <App>" on an owned expert (§11), from the row's
+place pack writes) and says what it wrote, what it refused, or that the expert is already packed. The Bots page shows "from <App>" on an owned expert (§11), from the row's
 `app_name`: the expert's home folder (`owned.home_of`), else the workspace app with that id (one walk, kept 30 s).
 
 **Edges.**

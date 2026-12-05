@@ -469,36 +469,21 @@ export function FilesSearch({
   compact,
   autoFocus = true,
   resultsHost,
-  onGo,
-  clearKey,
-  initialAi = true,
   lead,
 }: {
   home: string;
   initialQuery: string;
-  /** THE BOX IN A CARD'S HEAD (the sidebar's Home card, shell/left-rail
-   *  LeftPeek): given, this box draws only itself where it is mounted and its
+  /** THE BOX IN A CARD'S HEAD (a new tab's page, shell/workspace NewTab):
+   *  given, this box draws only itself where it is mounted and its
    *  results — notes, banners, the list — in `resultsHost` (null: not drawn
    *  yet, no results drawn). It then keeps to itself: no page-wide "typing
    *  goes to the box", no `?q=` on the page's address, no "All files" (the
    *  card's Open is that). */
   resultsHost?: HTMLElement | null;
-  /** Where a picked row goes (Enter, the open row, the keyboard's pick) —
-   *  the page by default (`navigate`); the Home card opens it in the card.
-   *  Rows that are links (`a[href]`) are the caller's to catch. */
-  onGo?: (fsPath: string, opts?: { isDir?: boolean }) => void;
-  /** A new value empties the box, as its Clear does (the Home card's Back
-   *  out of the results). */
-  clearKey?: number;
-  /** `initialQuery` was a committed AI search (a `?q=` the page wrote), so
-   *  it runs one again. False: an instant search handed over (the Home
-   *  card's Open, `qmode=instant`) — its query is typed, no model call. */
-  initialAi?: boolean;
   /** Rows ahead of the results, first in the keyboard list (SearchLeadRows). */
   lead?: SearchLeadRows;
-  /** The caret starts in the box (the page's own posture). Off for a box in
-   *  a hover card (the shell's sidebar search preview), which must not take
-   *  the keyboard until the reader presses into it. */
+  /** The caret starts in the box (the page's own posture). Off for a box
+   *  that must not take the keyboard until the reader presses into it. */
   autoFocus?: boolean;
   /** Shorter placeholder for a one-column widget. */
   compact?: boolean;
@@ -515,7 +500,7 @@ export function FilesSearch({
   onScanRequested: () => void;
 }) {
   const inCard = resultsHost !== undefined;
-  const go = (fsPath: string, opts?: { isDir?: boolean }) => (onGo ? onGo(fsPath, opts) : navigate(fsPath, opts));
+  const go = (fsPath: string, opts?: { isDir?: boolean }) => navigate(fsPath, opts);
   const [query, setQuery] = useState(initialQuery);
   const [ai, setAi] = useState<AiPhase>(AI_OFF);
   const [picked, setPicked] = useState<RowId | null>(null);
@@ -1041,14 +1026,6 @@ export function FilesSearch({
     setPicked(null);
     syncQueryParam(null);
   };
-  const clearNow = useRef(clear);
-  clearNow.current = clear;
-  const clearSeen = useRef(clearKey);
-  useEffect(() => {
-    if (clearSeen.current === clearKey) return;
-    clearSeen.current = clearKey;
-    clearNow.current();
-  }, [clearKey]);
 
   const edit = (value: string) => {
     setQuery(value);
@@ -1082,7 +1059,7 @@ export function FilesSearch({
   useEffect(() => {
     if (ranInitial.current) return;
     ranInitial.current = true;
-    if (initialAi && initialQuery.trim()) runAi(initialQuery);
+    if (initialQuery.trim()) runAi(initialQuery);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

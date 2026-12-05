@@ -17,32 +17,34 @@ import type { RailPlace } from "./claude-rail-lib";
 
 const { ClaudeRail } = await import("./ClaudeRail");
 const { RailPeek } = await import("./RailPeek");
-const { BotPeek } = await import("./BotPeek");
 const { BotCardHost } = await import("./BotCardHost");
-const { DoorCard } = await import("./DoorCard");
 const { TaskHead } = await import("@shell/TaskHead");
 const { publishTasks, rememberListing, forgetListing, resetListingFeedForTests } = await import("@shell/tasksPulse");
-const { favPeekState, resetFavPeekStoreForTests, resetFavHoverForTests } = await import("./fav-peek-store");
-const { publishBots, resetBotsPulseForTests } = await import("@platform/lib/botsPulse");
+const { resetFavPeekStoreForTests, resetFavHoverForTests } = await import("./fav-peek-store");
+const { resetBotsPulseForTests } = await import("@platform/lib/botsPulse");
 const { setBotsAvailableForTests } = await import("@platform/lib/bots-available");
-const { aPinned, botOpen, favOpen, favPinned, setAPinned, setBotOpen, setFavOpen, setFavPinned } = await import("@platform/lib/last-chat");
+const { aPins, addAPin, addFavPin, botPins, dropAPin, dropBotPin, dropFavPin, favOpen, favPins, setFavOpen } = await import("@platform/lib/last-chat");
+/** Every pin let go, one at a time (the live path). */
+const dropAllPins = () => {
+  for (const w of aPins()) dropAPin(w);
+  for (const k of favPins()) dropFavPin(k);
+  for (const b of botPins()) dropBotPin(b);
+};
 const { dropSharedPrefsRead } = await import("@platform/lib/api");
-const { botCardState, resetBotCardForTests } = await import("./bot-card-store");
+const { resetBotCardForTests } = await import("./bot-card-store");
 const { resetRailZoneForTests } = await import("./rail-zone");
 const { botsCardState, botsCardStore, registerBotsCard, resetBotsCardForTests } = await import("./bots-peek-store");
 const { registerTasksCard, resetTasksCardForTests, tasksCardState, tasksCardStore } = await import("./tasks-peek-store");
-const { forgetGitCardRail, gitCardIntent, gitCardState, gitCardStore, resetGitCardForTests, setGitCardRail, GIT_CARD_KEY } =
-  await import("./git-peek-store");
+const { resetGitCardForTests } = await import("./git-peek-store");
 const { resetFlagsForTests: resetClaudeFlagsForTests } = await import("@apps/claude/feature-flag");
 const { getPlusCard, plusHostElement, registerPlusHost, resetPlusCardStoreForTests } = await import("./plus-card-store");
 const { doorSelector, ringSelector, botRingSelector, viewPress } = await import("./rail-pin-lib");
 const { PLUS_DOOR } = await import("./plus-pop-lib");
-const { setWindowPosMark, windowPosMark } = await import("@platform/lib/last-chat");
-const { commitWindowPos, resetRailMoveForTests, windowBox } = await import("./rail-move-store");
+const { pinPosIds } = await import("@platform/lib/last-chat");
+const { resetRailMoveForTests } = await import("./rail-move-store");
+const { resetRailSlotsForTests } = await import("./rail-slots-store");
 const { RAIL_HEAD_SELECTOR } = await import("./rail-move-lib");
-const { windowABox, resetCardSnap } = await import("./card-snap");
-const { _setUiLayoutForTest } = await import("@platform/lib/ui-layout");
-const { snapGuide } = await import("./card-snap");
+const { resetCardSnap } = await import("./card-snap");
 
 const DIR = "/home/me/apps/demo";
 const OTHER = "/home/me/apps/other";
@@ -183,10 +185,11 @@ beforeEach(() => {
   resetBotsCardForTests();
   resetGitCardForTests();
   resetPlusCardStoreForTests();
-  setAPinned(null);
+  // FREE PINS: a pinned window is a slot of its own (rail-slots-store) — one
+  // left by a test would stand over the next test's rail.
+  resetRailSlotsForTests();
+  dropAllPins();
   setFavOpen(null);
-  setFavPinned(null);
-  setBotOpen(null);
   (globalThis as { fetch: unknown }).fetch = () => new Promise<Response>(() => {});
   setBotsAvailableForTests(true);
 });
@@ -204,10 +207,11 @@ afterEach(() => {
   resetBotsCardForTests();
   resetGitCardForTests();
   resetPlusCardStoreForTests();
-  setAPinned(null);
+  // FREE PINS: a pinned window is a slot of its own (rail-slots-store) — one
+  // left by a test would stand over the next test's rail.
+  resetRailSlotsForTests();
+  dropAllPins();
   setFavOpen(null);
-  setFavPinned(null);
-  setBotOpen(null);
   setBotsAvailableForTests(null);
   viewPress.inside = false;
   (globalThis as { fetch: unknown }).fetch = realFetch;
@@ -393,48 +397,10 @@ describe("the task ring's card (window A)", () => {
     expect(shownKey(r)).toBeNull();
   });
 
-  test("the pin icon PINS (outside presses and the frame ignored), again is temp, then an outside press closes", async () => {
-    const r = await mount({});
-    await press(listRing(r, "a"));
-    await act(async () => peek(r)!.props.pinCtl.onToggle());
-    expect(peek(r)!.props.held).toBe(true);
-    expect(peek(r)!.props.pinCtl.pinned).toBe(true);
-    await pressAt(NOWHERE);
-    await frameBlur();
-    expect(shownKey(r)).toBe("a");
-    await act(async () => peek(r)!.props.pinCtl.onToggle());
-    expect(peek(r)!.props.held).toBe(false);
-    expect(shownKey(r)).toBe("a");
-    await pressAt(NOWHERE);
-    expect(shownKey(r)).toBeNull();
-  });
-
   test("a press into the frame closes a temp card", async () => {
     const r = await mount({});
     await press(listRing(r, "a"));
     await frameBlur();
-    expect(shownKey(r)).toBeNull();
-  });
-
-  test("its own ring toggles a TEMP card closed (owner, 2026-11-19); a pinned one stays up, pinned", async () => {
-    const r = await mount({});
-    await press(listRing(r, "a"));
-    expect(shownKey(r)).toBe("a");
-    await press(listRing(r, "a"));
-    expect(shownKey(r)).toBeNull();
-    expect(aPinned()).toBeNull();
-    await press(listRing(r, "a"));
-    await pinIcon(r);
-    await press(listRing(r, "a"));
-    await press(listRing(r, "a"), 2);
-    expect(shownKey(r)).toBe("a");
-    expect(peek(r)!.props.held).toBe(true);
-    expect(aPinned()).toBe("task:" + chat("a").key);
-    // Unpinned: temp again, the mark gone; its ring now closes it.
-    await pinIcon(r);
-    expect(peek(r)!.props.held).toBe(false);
-    expect(aPinned()).toBeNull();
-    await press(listRing(r, "a"));
     expect(shownKey(r)).toBeNull();
   });
 
@@ -443,21 +409,10 @@ describe("the task ring's card (window A)", () => {
     await press(listRing(r, "a"), 1);
     await press(listRing(r, "a"), 2);
     expect(shownKey(r)).toBeNull();
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     await press(listRing(r, "b"), 2);
     expect(shownKey(r)).toBe("b");
     expect(peek(r)!.props.held).toBe(false);
-  });
-
-  test("THE PIN IS THE WINDOW'S: another ring of a pinned window swaps what it shows, still pinned", async () => {
-    const r = await mount({});
-    await press(listRing(r, "a"));
-    await pinIcon(r);
-    expect(peek(r)!.props.held).toBe(true);
-    await press(listRing(r, "b"));
-    expect(shownKey(r)).toBe("b");
-    expect(peek(r)!.props.held).toBe(true);
-    expect(aPinned()).toBe("task:" + chat("b").key);
   });
 
   test("no × with the pin: the head's first button is the pin", async () => {
@@ -485,17 +440,17 @@ describe("the favourite's card (window B)", () => {
     const r = await mount({ chats: starred() });
     await press(footRing(r, "f"));
     expect(favOpen()).toBe("f");
-    expect(favPinned()).toBeNull();
+    expect(favPins()).toEqual([]);
     await pressAt(NOWHERE);
     expect(favOpen()).toBeNull();
     // A double-click is two clicks: open, then close — temp.
     await press(footRing(r, "f"), 1);
     await press(footRing(r, "f"), 2);
     expect(favOpen()).toBeNull();
-    expect(favPinned()).toBeNull();
+    expect(favPins()).toEqual([]);
     await press(footRing(r, "f"));
     // The pin icon (FavouritePeek `togglePin`: the window's pin mark).
-    await act(async () => setFavPinned("f"));
+    await act(async () => addFavPin("f"));
     await pressAt(NOWHERE);
     await frameBlur();
     await escapeOnBody();
@@ -504,9 +459,9 @@ describe("the favourite's card (window B)", () => {
     await press(footRing(r, "f"), 1);
     await press(footRing(r, "f"), 2);
     expect(favOpen()).toBe("f");
-    expect(favPinned()).toBe("f");
+    expect(favPins()).toEqual(["f"]);
     // The pin icon again: temp; the ring closes it.
-    await act(async () => setFavPinned(null));
+    await act(async () => dropFavPin("f"));
     await press(footRing(r, "f"), 1);
     expect(favOpen()).toBeNull();
     await press(footRing(r, "f"));
@@ -553,7 +508,7 @@ describe("window A and window B (rows 3, 4, 6)", () => {
     expect(shownKey(r)).toBe("a");
     await press(footRing(r, "f"));
     expect(favOpen()).toBe("f");
-    expect(favPinned()).toBeNull();
+    expect(favPins()).toEqual([]);
     await pressAt(at(".claude-rail-peek"));
     expect(shownKey(r)).toBe("a");
     expect(peek(r)!.props.held).toBe(false);
@@ -569,7 +524,7 @@ describe("window A and window B (rows 3, 4, 6)", () => {
     await pressAt(onRail(ringSelector(".claude-rail-chats", "a")));
     await pressAt(at(".claude-rail-peek"));
     expect(favOpen()).toBe("f");
-    expect(favPinned()).toBeNull();
+    expect(favPins()).toEqual([]);
     await pressAt(NOWHERE);
     expect(favOpen()).toBeNull();
   });
@@ -580,101 +535,13 @@ describe("window A and window B (rows 3, 4, 6)", () => {
     await pinIcon(r);
     await pressAt(onRail(ringSelector(".claude-rail-favs", "f")));
     await press(footRing(r, "f"));
-    await act(async () => setFavPinned("f"));
+    await act(async () => addFavPin("f"));
     expect(shownKey(r)).toBe("a");
     expect(favOpen()).toBe("f");
     await pressAt(onRail(ringSelector(".claude-rail-chats", "b")));
     await pressAt(NOWHERE);
     expect(shownKey(r)).toBe("a");
     expect(favOpen()).toBe("f");
-  });
-});
-
-describe("the bot ring's card (window B)", () => {
-  const BOT = { id: "b1", status: "idle", seq: 1, pinned: true, name: "Helper" };
-  const ring = (r: ReactTestRenderer) => r.root.find((n) => n.type === "a" && n.props["data-bot-id"] === "b1");
-
-  const botPinIcon = (r: ReactTestRenderer) => act(async () => r.root.findByType(BotPeek).props.pinCtl.onToggle());
-
-  test("temp: no mark for a reload, one press outside or Escape closes, the rail does not; pinned by the pin icon: the mark, outside ignored", async () => {
-    const r = await mount({});
-    await act(async () => {
-      publishBots([BOT] as never);
-    });
-    await press(ring(r));
-    expect(botCardState()).toMatchObject({ key: "b1", pinned: true, held: false });
-    expect(botOpen()).toBeNull();
-    expect(r.root.findByType(BotPeek).props.pinCtl.pinned).toBe(false);
-    // The rail and window A's card are the view.
-    await pressAt(onRail());
-    await pressAt(onRail(ringSelector(".claude-rail-chats", "a")));
-    await pressAt(at(".claude-rail-peek"));
-    expect(botCardState()).toMatchObject({ key: "b1", held: false });
-    await pressAt(NOWHERE);
-    expect(botCardState().key).toBeNull();
-    // Escape's one rule: temp closes on it, pinned (below) does not.
-    await press(ring(r));
-    await escapeOnBody();
-    expect(botCardState().key).toBeNull();
-    // A double-click is two clicks: open, then close.
-    await press(ring(r), 1);
-    await press(ring(r), 2);
-    expect(botCardState().key).toBeNull();
-    await press(ring(r));
-    expect(botCardState()).toMatchObject({ key: "b1", held: false });
-    await botPinIcon(r);
-    expect(botCardState()).toMatchObject({ key: "b1", held: true });
-    await escapeOnBody();
-    expect(botCardState()).toMatchObject({ key: "b1", held: true });
-    expect(botOpen()).toBe("b1");
-    await pressAt(NOWHERE);
-    expect(botCardState().key).toBe("b1");
-    // Its ring: a pinned window stays pinned.
-    await press(ring(r), 1);
-    await press(ring(r), 2);
-    expect(botCardState()).toMatchObject({ key: "b1", held: true });
-    // The pin icon again: temp, the mark gone.
-    await botPinIcon(r);
-    expect(botCardState().held).toBe(false);
-    expect(botOpen()).toBeNull();
-    // Its ring closes a temp card; an outside press does too.
-    expect(botCardState()).toMatchObject({ key: "b1", held: false });
-    await press(ring(r), 1);
-    expect(botCardState().key).toBeNull();
-    await press(ring(r), 1);
-    expect(botCardState()).toMatchObject({ key: "b1", held: false });
-    await pressAt(NOWHERE);
-    expect(botCardState().key).toBeNull();
-  });
-
-  test("row 15 / 13: a page hop keeps a pinned bot card and closes a temp one", async () => {
-    const Host = ({ n }: { n: number }) => <BotCardHost key="host" data-n={n} />;
-    const r = await mount({ bots: false, extra: <Host n={1} /> });
-    await act(async () => {
-      publishBots([BOT] as never);
-    });
-    await press(ring(r));
-    await botPinIcon(r);
-    loc.pathname = "/elsewhere";
-    await act(async () => r.update(<><Rail /><Host n={2} /></>));
-    await settle();
-    expect(botCardState()).toMatchObject({ key: "b1", held: true });
-    await act(async () => r.root.findByType(BotPeek).props.pinCtl.onToggle());
-    loc.pathname = "/third";
-    await act(async () => r.update(<><Rail /><Host n={3} /></>));
-    await settle();
-    expect(botCardState().key).toBeNull();
-  });
-
-  test("a reload pins the window's open bot back — pinned", async () => {
-    setBotOpen("b1");
-    const r = await mount({});
-    await act(async () => {
-      publishBots([BOT] as never);
-      await tick();
-    });
-    void r;
-    expect(botCardState()).toMatchObject({ key: "b1", pinned: true, held: true });
   });
 });
 
@@ -701,7 +568,7 @@ describe("the Tasks, Bots and Git doors' cards (window A)", () => {
     expect(tasksCardState().up).toBe(false);
     await press(door(), 1);
     expect(tasksCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     // The pin icon (DoorCard `togglePin`).
     await act(async () => tasksCardStore.setHeld(true));
     expect(tasksCardState()).toMatchObject({ up: true, held: true });
@@ -711,7 +578,7 @@ describe("the Tasks, Bots and Git doors' cards (window A)", () => {
     // before the pin, leaves a pinned one up.
     await escapeOnBody();
     expect(tasksCardState().up).toBe(true);
-    expect(aPinned()).toBe("tasks");
+    expect(aPins()).toEqual(["tasks"]);
     // Its own door: a pinned window stays pinned, a click or a detail-2 one.
     await press(door(), 1);
     await press(door(), 2);
@@ -719,7 +586,7 @@ describe("the Tasks, Bots and Git doors' cards (window A)", () => {
     // The pin icon again: temp; its door closes it.
     await act(async () => tasksCardStore.setHeld(false));
     expect(tasksCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     await press(door(), 1);
     expect(tasksCardState().up).toBe(false);
     await press(door(), 1);
@@ -751,64 +618,6 @@ describe("the Tasks, Bots and Git doors' cards (window A)", () => {
     off();
   });
 
-  test("Git: temp closes outside and on its rail going; pinned stays through both", async () => {
-    const r = await mount({});
-    void r;
-    await act(async () => {
-      gitCardIntent().press(GIT_CARD_KEY);
-    });
-    expect(gitCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    await pressAt(NOWHERE);
-    expect(gitCardState().up).toBe(false);
-    const railEl = fakeEl() as unknown as HTMLElement;
-    await act(async () => {
-      setGitCardRail(railEl);
-      gitCardIntent().press(GIT_CARD_KEY);
-      forgetGitCardRail(railEl);
-    });
-    expect(gitCardState().up).toBe(false);
-    await act(async () => {
-      setGitCardRail(railEl);
-      gitCardIntent().press(GIT_CARD_KEY);
-      gitCardStore.setHeld(true);
-    });
-    await pressAt(NOWHERE);
-    await act(async () => forgetGitCardRail(railEl));
-    expect(gitCardState()).toMatchObject({ up: true, held: true });
-  });
-
-  test("row 14: a hop keeps a pinned Tasks card and closes a temp one (DoorCard); its head's pin toggles the hold", async () => {
-    let api: { pin: { pinned: boolean; onToggle: () => void } | null } | null = null;
-    const card = (
-      <DoorCard store={tasksCardStore} href="/tasks" className="t" ariaLabel="Tasks" subOpen={false}>
-        {(a) => {
-          api = a;
-          return null;
-        }}
-      </DoorCard>
-    );
-    // The card first: it is the shell's, mounted once — a hop swaps the rail
-    // beside it, never the card itself.
-    let r!: ReactTestRenderer;
-    await act(async () => {
-      r = create(<>{card}<Rail /></>, { createNodeMock: () => fakeEl() });
-    });
-    mounted.push(r);
-    await settle();
-    await press(r.root.find((n) => n.type === "a" && n.props["data-rail-door"] === "tasks"));
-    expect(api!.pin).toEqual({ pinned: false, onToggle: expect.any(Function) });
-    await act(async () => api!.pin!.onToggle());
-    expect(tasksCardState().held).toBe(true);
-    await act(async () => r.update(<>{card}<Rail railKey="two" /></>));
-    await settle();
-    expect(favPeekState().rail).not.toBeNull();
-    expect(tasksCardState().up).toBe(true);
-    await act(async () => api!.pin!.onToggle());
-    expect(tasksCardState()).toMatchObject({ up: true, held: false });
-    await act(async () => r.update(<>{card}<Rail railKey="three" /></>));
-    await settle();
-    expect(tasksCardState().up).toBe(false);
-  });
 });
 
 describe("the + and a draft's ring (window A's popover)", () => {
@@ -867,28 +676,6 @@ describe("the + and a draft's ring (window A's popover)", () => {
     off();
   });
 
-  test("the +: the pin icon holds (outside presses, the frame and its own door ignored); unpinned, its door closes it", async () => {
-    answer();
-    const off = registerPlusHost();
-    const r = await mount({});
-    await pressPlus(r, 1);
-    await popPinIcon();
-    expect(card()!.held).toBe(true);
-    const before = signal();
-    await pressAt(NOWHERE);
-    await frameBlur();
-    await pressPlus(r, 1);
-    await pressPlus(r, 2);
-    expect(signal()).toBe(before);
-    expect(card()).toMatchObject({ pop: true, held: true });
-    // Unpinned (temp again): its own door closes it (owner, 2026-11-19).
-    await popPinIcon();
-    expect(card()!.held).toBe(false);
-    await pressPlus(r, 1);
-    expect(signal()).toBe(before + 1);
-    off();
-  });
-
   test("the +: a lone detail-2 click opens it temp (no double-click pin)", async () => {
     answer();
     const off = registerPlusHost();
@@ -896,43 +683,6 @@ describe("the + and a draft's ring (window A's popover)", () => {
     await pressPlus(r, 2);
     expect(card()).toMatchObject({ pop: true, pinned: true, door: PLUS_DOOR });
     expect(card()!.held).toBeFalsy();
-    off();
-  });
-
-  test("the +, pinned and moved (owner, 2026-11-17): it floats at window A's position — no box published, the right grips on — and docks with the unpin", async () => {
-    answer();
-    const off = registerPlusHost();
-    const r = await mount({});
-    await pressPlus(r, 1);
-    type Pop = {
-      place: (w: { width: number; height: number }) => unknown;
-      onBox?: unknown;
-      move?: { className: string };
-      resize?: { grips?: readonly string[] };
-    };
-    const pop = () => drawn()!.popover as Pop;
-    // Temp: the head does not grab.
-    expect(pop().move!.className).not.toContain("is-movable");
-    await act(async () => (drawn()!.pinNode as ReactElement<{ onToggle: () => void }>).props.onToggle());
-    expect(pop().move!.className).toContain("is-movable");
-    expect(pop().onBox).toBeDefined();
-    await act(async () => commitWindowPos("a", { left: 150, top: 90 }));
-    await settle();
-    expect(pop().move!.className).toContain("is-floating");
-    expect(pop().place({ width: 420, height: 640 })).toEqual({ left: 150, top: 90, width: 420, height: 640 });
-    // Floating, its box feeds no docked placement (card-snap) — only the
-    // live box window B's head drag snaps to (rail-move-store, round 3).
-    resetCardSnap();
-    (pop().onBox as (b: unknown) => void)({ left: 150, top: 90, width: 420, height: 640 });
-    expect(windowABox()).toBeNull();
-    expect(windowBox("a")).toEqual({ left: 150, top: 90, width: 420, height: 640 });
-    expect(pop().resize!.grips).toContain("br");
-    // The unpin: docked again, the position gone with the pin.
-    await act(async () => (drawn()!.pinNode as ReactElement<{ onToggle: () => void }>).props.onToggle());
-    await settle();
-    expect(windowPosMark("a")).toBeNull();
-    expect(pop().move!.className).not.toContain("is-floating");
-    expect(pop().resize!.grips).toBeUndefined();
     off();
   });
 
@@ -997,13 +747,13 @@ describe("a pinned task card across a hop and a list change (rows 13, 16–18)",
     const r = await mount({ chats: [chat("a"), chat("o", { project: OTHER, target: OTHER })] });
     await press(listRing(r, "a"));
     await pinIcon(r);
-    expect(aPinned()).toBe("task:" + chat("a").key);
+    expect(aPins()).toEqual(["task:" + chat("a").key]);
     await act(async () => r.update(<><Rail railKey="next" place={{ kind: "folder", dir: OTHER }} /><BotCardHost /></>));
     await act(async () => {
       await tick(30);
     });
     expect(shownKey(r)).toBeNull();
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     expect(getPlusCard()).toBeNull();
     off();
   });
@@ -1011,7 +761,7 @@ describe("a pinned task card across a hop and a list change (rows 13, 16–18)",
   test("a pinned + New task card comes back pinned on the next rail (the mark `plus`)", async () => {
     const off = registerPlusHost();
     answerSeed();
-    setAPinned("plus");
+    addAPin("plus");
     const r = await mount({});
     await act(async () => {
       await tick(30);
@@ -1022,7 +772,7 @@ describe("a pinned task card across a hop and a list change (rows 13, 16–18)",
   });
 
   test("a reload (a fresh rail, the mark kept): the pinned task's card comes back on its ring, pinned", async () => {
-    setAPinned("task:" + chat("a").key);
+    addAPin("task:" + chat("a").key);
     const r = await mount({});
     await settle();
     expect(shownKey(r)).toBe("a");
@@ -1032,20 +782,20 @@ describe("a pinned task card across a hop and a list change (rows 13, 16–18)",
   test("a reload with the mark on a task this view does not list: nothing opens, the mark goes", async () => {
     const off = registerPlusHost();
     answerSeed();
-    setAPinned("task:gone");
+    addAPin("task:gone");
     const r = await mount({});
     await act(async () => {
       await tick(30);
     });
     expect(shownKey(r)).toBeNull();
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     expect(getPlusCard()).toBeNull();
     off();
   });
 
   test("a reload with the mark on the Tasks card: it comes back pinned once its card is mounted", async () => {
     const off = registerTasksCard();
-    setAPinned("tasks");
+    addAPin("tasks");
     await mount({});
     await settle();
     expect(tasksCardState()).toMatchObject({ up: true, held: true });
@@ -1065,7 +815,7 @@ describe("a pinned task card across a hop and a list change (rows 13, 16–18)",
     });
     expect(shownKey(r)).toBeNull();
     expect(getPlusCard()).toBeNull();
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     off();
   });
 
@@ -1082,7 +832,7 @@ describe("a pinned task card across a hop and a list change (rows 13, 16–18)",
     });
     expect(shownKey(r)).toBeNull();
     expect(getPlusCard()).toBeNull();
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     off();
   });
 
@@ -1123,19 +873,6 @@ describe("the pin's seat in the shared head", () => {
     act(() => r.unmount());
   });
 
-  test("the list card's head: the pin, hollow, its hint \"Pin\"; pressed, \"Unpin\"", async () => {
-    const r = await mount({});
-    await press(listRing(r, "a"));
-    const pins = peek(r)!.findAll((n) => n.type === "button" && String(n.props.className).includes("rail-pin-btn"));
-    expect(pins).toHaveLength(1);
-    expect(pins[0]!.props["aria-pressed"]).toBe(false);
-    expect(pins[0]!.props["data-hint"]).toBe("Pin");
-    await act(async () => pins[0]!.props.onClick());
-    const now = peek(r)!.findAll((n) => n.type === "button" && String(n.props.className).includes("rail-pin-btn"))[0]!;
-    expect(now.props["aria-pressed"]).toBe(true);
-    expect(now.props.className).toContain("is-pinned");
-    expect(now.props["data-hint"]).toBe("Unpin");
-  });
 });
 
 // The bot ring selector is the classifier's too (used by the rail's own
@@ -1197,26 +934,6 @@ describe("a pinned window moves by its head (owner, 2026-11-17)", () => {
       await tick();
     });
   }
-  async function pinList(r: ReactTestRenderer, key = "a") {
-    await press(listRing(r, key));
-    await act(async () => peek(r)!.props.pinCtl.onToggle());
-    await settle();
-  }
-
-  test("a head drag floats the pinned list card at window A's position; no box is published while it floats", async () => {
-    const r = await mount({});
-    await pinList(r);
-    const docked = { ...styleOf(listBox(r)) };
-    expect(windowABox()).not.toBeNull();
-    await dragHead(listBox(r), -300, 50);
-    await settle();
-    const want = { left: docked.left - 300, top: docked.top + 50 };
-    expect(JSON.parse(windowPosMark("a") ?? "null")).toEqual(want);
-    expect(styleOf(listBox(r))).toMatchObject(want);
-    expect(listBox(r).props.className).toContain("is-floating");
-    // Window B places itself as if this one were not there (card-snap.ts).
-    expect(windowABox()).toBeNull();
-  });
 
   test("a press that never passes the threshold moves nothing; a hover or temp card never moves", async () => {
     const r = await mount({});
@@ -1224,230 +941,16 @@ describe("a pinned window moves by its head (owner, 2026-11-17)", () => {
     const temp = { ...styleOf(listBox(r)) };
     await dragHead(listBox(r), -300, 50);
     await settle();
-    expect(windowPosMark("a")).toBeNull();
     expect(styleOf(listBox(r))).toMatchObject({ left: temp.left, top: temp.top });
     await act(async () => peek(r)!.props.pinCtl.onToggle());
     await settle();
     await dragHead(listBox(r), 2, 2);
-    expect(windowPosMark("a")).toBeNull();
+    expect(pinPosIds()).toEqual([]);
     // …nor does a press on a control in the head.
     await dragHead(listBox(r), -300, 50, { closest: () => ({}) });
-    expect(windowPosMark("a")).toBeNull();
+    expect(pinPosIds()).toEqual([]);
   });
 
-  test("the position is the window's: a swap to another ring and to the Tasks door keeps it", async () => {
-    const off = registerTasksCard();
-    let api: { visible: boolean } | null = null;
-    const card = (
-      <DoorCard store={tasksCardStore} href="/tasks" className="t" ariaLabel="Tasks" subOpen={false}>
-        {(a) => {
-          api = a;
-          return null;
-        }}
-      </DoorCard>
-    );
-    const r = await mount({ extra: card });
-    await pinList(r);
-    await act(async () => commitWindowPos("a", { left: 120, top: 60 }));
-    await settle();
-    expect(styleOf(listBox(r))).toMatchObject({ left: 120, top: 60 });
-    // Another ring of the pinned window: it swaps, pinned, at the same place.
-    await press(listRing(r, "b"));
-    await settle();
-    expect(shownKey(r)).toBe("b");
-    expect(peek(r)!.props.held).toBe(true);
-    expect(styleOf(listBox(r))).toMatchObject({ left: 120, top: 60 });
-    // The Tasks door: the card swaps to the door's, still at the window's place.
-    await press(r.root.find((n) => n.type === "a" && n.props["data-rail-door"] === "tasks"));
-    await settle();
-    expect(tasksCardState()).toMatchObject({ up: true, held: true });
-    expect(aPinned()).toBe("tasks");
-    expect(windowPosMark("a")).not.toBeNull();
-    expect(styleOf(boxOf(r, tasksCardStore.id))).toMatchObject({ left: 120, top: 60 });
-    expect(api!.visible).toBe(true);
-    off();
-  });
-
-  test("unpinned, the card docks and the position goes with the pin; a double-click on the head docks and keeps the pin", async () => {
-    const r = await mount({});
-    await pinList(r);
-    const docked = { ...styleOf(listBox(r)) };
-    await act(async () => commitWindowPos("a", { left: 120, top: 60 }));
-    await settle();
-    // The double-click on the bare head: docked, still pinned.
-    await act(async () => {
-      listBox(r).props.onDoubleClick({ target: HEAD, currentTarget: boxEl(listBox(r)) });
-    });
-    await settle();
-    expect(windowPosMark("a")).toBeNull();
-    expect(peek(r)!.props.held).toBe(true);
-    expect(styleOf(listBox(r))).toMatchObject({ left: docked.left, top: docked.top });
-    // Floating again, then the unpin: docked at once, the mark cleared.
-    await act(async () => commitWindowPos("a", { left: 120, top: 60 }));
-    await settle();
-    expect(styleOf(listBox(r))).toMatchObject({ left: 120, top: 60 });
-    await act(async () => peek(r)!.props.pinCtl.onToggle());
-    await settle();
-    expect(aPinned()).toBeNull();
-    expect(windowPosMark("a")).toBeNull();
-    expect(styleOf(listBox(r))).toMatchObject({ left: docked.left, top: docked.top });
-  });
-
-  test("a reload brings the pinned window back where it floated (the mark)", async () => {
-    setAPinned("task:a");
-    setWindowPosMark("a", JSON.stringify({ left: 210, top: 140 }));
-    const r = await mount({});
-    await settle();
-    expect(shownKey(r)).toBe("a");
-    expect(peek(r)!.props.held).toBe(true);
-    expect(styleOf(listBox(r))).toMatchObject({ left: 210, top: 140 });
-  });
-
-  test("window B: a floating bot card publishes no box for window A to keep clear of; pressed last, window A steps over it", async () => {
-    const BOT = { id: "b1", status: "idle", seq: 1, pinned: true, name: "Helper" };
-    const r = await mount({});
-    await act(async () => {
-      publishBots([BOT] as never);
-    });
-    const botRing = r.root.find((n) => n.type === "a" && n.props["data-bot-id"] === "b1");
-    // The pin icon is the only way to pin (2026-11-17: no double-click pin).
-    await press(botRing);
-    await act(async () => r.root.findByType(BotPeek).props.pinCtl.onToggle());
-    await settle();
-    expect(botOpen()).toBe("b1");
-    expect(favPeekState().favBox).not.toBeNull();
-    await act(async () => commitWindowPos("b", { left: 40, top: 30 }));
-    await settle();
-    // Window B lets its box go a beat after it stops standing there
-    // (fav-peek-store `FAV_BOX_RELEASE_MS`).
-    await act(async () => {
-      await new Promise((done) => setTimeout(done, 120));
-    });
-    expect(favPeekState().favBox).toBeNull();
-    expect(styleOf(boxOf(r, r.root.findByType(BotPeek).props.id as string))).toMatchObject({ left: 40, top: 30 });
-    // Window A, opened after it: on top at once (rail-move-lib `raised`; a
-    // card coming up takes the front, or its hover opened UNDER a window
-    // floating beside the rail — owner, 2026-11-17).
-    const botBox = () => boxOf(r, r.root.findByType(BotPeek).props.id as string);
-    expect(botBox().props.className).toContain("is-front");
-    await press(listRing(r, "a"));
-    expect(listBox(r).props.className).toContain("is-front");
-    expect(botBox().props.className).not.toContain("is-front");
-    // …a press inside the other one hands the front back, and a press inside
-    // this one takes it again.
-    await act(async () => botBox().props.onPointerDownCapture());
-    expect(listBox(r).props.className).not.toContain("is-front");
-    expect(botBox().props.className).toContain("is-front");
-    await act(async () => listBox(r).props.onPointerDownCapture());
-    expect(listBox(r).props.className).toContain("is-front");
-  });
-
-});
-
-describe("floating windows (round 3 B; owner, 2026-11-17)", () => {
-  let hadInner: { w: unknown; h: unknown } = { w: undefined, h: undefined };
-  beforeEach(() => {
-    hadInner = { w: win.innerWidth, h: win.innerHeight };
-    resetRailMoveForTests();
-    resetCardSnap();
-    _setUiLayoutForTest();
-  });
-  afterEach(() => {
-    win.innerWidth = hadInner.w;
-    win.innerHeight = hadInner.h;
-    resetRailMoveForTests();
-    resetCardSnap();
-    _setUiLayoutForTest();
-  });
-
-  type Style = { left: number; top: number; width: number; height?: number };
-  const boxOf = (r: ReactTestRenderer, id: string): Style =>
-    r.root.find((n) => n.type === "div" && n.props.id === id && n.props.role === "dialog").props.style as Style;
-  const listStyle = (r: ReactTestRenderer) => boxOf(r, peek(r)!.props.id as string);
-  const botStyle = (r: ReactTestRenderer) => boxOf(r, r.root.findByType(BotPeek).props.id as string);
-  const BOT = { id: "b1", status: "idle", seq: 1, pinned: true, name: "Helper" };
-  const botRing = (r: ReactTestRenderer) => r.root.find((n) => n.type === "a" && n.props["data-bot-id"] === "b1");
-  /** Window B: the bot's card, opened and PINNED. */
-  async function openBot(r: ReactTestRenderer) {
-    await act(async () => {
-      publishBots([BOT] as never);
-    });
-    await press(botRing(r), 1);
-    await settle();
-  }
-
-  test("back where I left it: a window shrink squeezes the floating card, the stored spot stays, and it returns as the room does", async () => {
-    win.innerWidth = 1400;
-    win.innerHeight = 900;
-    const r = await mount({});
-    await press(listRing(r, "a"));
-    await act(async () => peek(r)!.props.pinCtl.onToggle());
-    await settle();
-    await act(async () => commitWindowPos("a", { left: 900, top: 200 }));
-    await settle();
-    expect(listStyle(r)).toMatchObject({ left: 900, top: 200, width: 420, height: 640 });
-    const resize = async (w: number, h: number) => {
-      win.innerWidth = w;
-      win.innerHeight = h;
-      await act(async () => {
-        for (const fn of [...(winL.get("resize") ?? [])]) fn({ type: "resize" });
-        await tick();
-      });
-    };
-    await resize(1000, 700);
-    expect(listStyle(r)).toMatchObject({ left: 1000 - 420, top: 700 - 640, height: 640 });
-    expect(JSON.parse(windowPosMark("a") ?? "null")).toEqual({ left: 900, top: 200 });
-    await resize(1400, 900);
-    expect(listStyle(r)).toMatchObject({ left: 900, top: 200 });
-    expect(JSON.parse(windowPosMark("a") ?? "null")).toEqual({ left: 900, top: 200 });
-  });
-
-  test("the edge magnet: a head drag within 12px of window B's card lands flush with it, the guide along the edge until the release", async () => {
-    const r = await mount({});
-    await openBot(r);
-    await press(listRing(r, "a"));
-    await act(async () => peek(r)!.props.pinCtl.onToggle());
-    await settle();
-    const b = { ...botStyle(r) } as Required<Style>;
-    const a = { ...listStyle(r) } as Required<Style>;
-    const el = {
-      contains: () => true,
-      getBoundingClientRect: () => rect(a.left, a.top, a.width, a.height),
-      addEventListener() {},
-      removeEventListener() {},
-      setPointerCapture() {},
-      hasPointerCapture: () => false,
-      releasePointerCapture() {},
-    };
-    const node = r.root.find((n) => n.type === "div" && n.props.id === peek(r)!.props.id && n.props.role === "dialog");
-    const HEAD = { closest: (sel: string) => (sel === RAIL_HEAD_SELECTOR ? {} : null) };
-    const fire = (type: string, e: Record<string, unknown>) => {
-      for (const fn of [...(winL.get(type) ?? [])]) fn({ type, ...e });
-    };
-    // Left, so the card's right edge stops 5px short of window B's left
-    // edge; and up 37px, clear of every edge across.
-    const dx = b.left - 5 - (a.left + a.width) - 200;
-    await act(async () => {
-      node.props.onPointerDown({ button: 0, pointerId: 3, clientX: 500, clientY: 300, currentTarget: el, target: HEAD });
-    });
-    await act(async () => {
-      fire("pointermove", { pointerId: 3, clientX: 500 + dx, clientY: 337 });
-      await tick();
-    });
-    // 200px further left than flush: nothing near, no guide.
-    expect(snapGuide()).toBeNull();
-    await act(async () => {
-      fire("pointermove", { pointerId: 3, clientX: 500 + dx + 200, clientY: 337 });
-      await tick();
-    });
-    expect(snapGuide()).toMatchObject({ x: b.left });
-    await act(async () => {
-      fire("pointerup", { pointerId: 3 });
-      await tick();
-    });
-    expect(JSON.parse(windowPosMark("a") ?? "null")).toEqual({ left: b.left - a.width, top: a.top + 37 });
-    expect(snapGuide()).toBeNull();
-  });
 });
 
 describe("the pin on the door of a pinned window (owner, 2026-11-18)", () => {
@@ -1462,17 +965,6 @@ describe("the pin on the door of a pinned window (owner, 2026-11-18)", () => {
     expect(marksIn(listRing(r, "a"))).toHaveLength(1);
     expect(marks(r)).toHaveLength(1);
     await act(async () => peek(r)!.props.pinCtl.onToggle());
-    expect(marks(r)).toHaveLength(0);
-  });
-
-  test("window B: the pinned favourite's ring in the favourites, never the list's ring on the same chat", async () => {
-    const r = await mount({ chats: [chat("a"), chat("f", { starred: true })] });
-    await press(footRing(r, "f"));
-    expect(marks(r)).toHaveLength(0);
-    await act(async () => setFavPinned("f"));
-    expect(marksIn(footRing(r, "f"))).toHaveLength(1);
-    expect(marks(r)).toHaveLength(1);
-    await act(async () => setFavPinned(null));
     expect(marks(r)).toHaveLength(0);
   });
 

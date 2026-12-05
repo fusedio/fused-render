@@ -1,8 +1,8 @@
 """`/api/experts*`: the Bots page's routes and the session MCP servers' door.
 
-With the switch off every path is the unknown-path 404 (`flag.off_middleware`). Writes need `X-Fused: 1`. Errors are
-`{"error": sentence}`: 400 a bad body, 404 an unknown expert, 409 a taken name or a busy expert. Routes are
-plain `def`s (FastAPI's threadpool): they read files and run git, never on the event loop.
+Writes need `X-Fused: 1`. Errors are `{"error": sentence}`: 400 a bad body, 404 an unknown expert, 409 a taken
+name or a busy expert. Routes are plain `def`s (FastAPI's threadpool): they read files and run git, never on the
+event loop.
 """
 from __future__ import annotations
 

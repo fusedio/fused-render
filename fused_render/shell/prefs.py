@@ -87,7 +87,6 @@ locally like shell/bookmarks.py's guard is.
 import logging
 import os
 import re
-import sys
 import threading
 import time
 
@@ -443,31 +442,6 @@ def contrib_remix_enabled() -> bool:
     return read_prefs().get("contrib_remix_enabled") is True
 
 
-def task_peek_enabled() -> bool:
-    """Whether the Tasks page opens a task in a SIDE PANEL beside the list
-    instead of navigating to the Explorer — ALWAYS, since 2026-09-20 (Akshil:
-    "remove the flag of ... sidebar peek"). The switch is gone from
-    Preferences and the PUT no longer accepts `task_peek_enabled`; a stored
-    value from an older build is ignored, so nobody is stranded on the
-    navigate-away path with no way back. Kept as a function, and kept in the
-    GET payload as `task_peek.enabled`, because the client's flag module still
-    reads it — a server that sends nothing reads as ON there too.
-    """
-    return True
-
-
-def project_peek_enabled() -> bool:
-    """Whether the APP PAGE's Tasks tab (`/apps/<folder>?_tab=tasks`) opens a
-    task in the same side panel `/tasks` does — ALWAYS, since 2026-09-21
-    (Akshil: the flag came off once the surface settled). The switch is gone
-    from Preferences and the PUT no longer accepts `project_peek_enabled`; a
-    stored value from the flagged build is ignored. Kept as a function, and
-    kept in the GET payload as `task_peek.project`, because the client's type
-    still names it — a server that sends nothing reads as ON there too.
-    """
-    return True
-
-
 def notify_terminal_sessions_enabled() -> bool:
     """Whether a finished-task notification fires for a session started from
     an INTERACTIVE TERMINAL (`claude` typed by hand) rather than only one
@@ -517,24 +491,6 @@ def chat_recap_enabled() -> bool:
     return read_prefs().get("chat_recap_enabled") is not False
 
 
-def experts_enabled() -> bool:
-    """Whether Experts are on. DEFAULT ON (owner, 2026-12-03: "turn these flags on by default"). Env
-    `FUSED_RENDER_EXPERTS` "1"/"0" wins both ways; else only a stored `false` is off. Off, no Bots rows,
-    no routes, no task tools, no timers."""
-    env = os.environ.get("FUSED_RENDER_EXPERTS")
-    if env in ("1", "0"):
-        return env == "1"
-    return read_prefs().get("experts_enabled") is not False
-
-
-def breakout_enabled() -> bool:
-    """Whether Breakout (research-only side chats seeded from selected messages)
-    is available (default off — opt-in beta). Off, no Breakout buttons render
-    and the agent refuses `breakout` starts. Only a stored `true` is on, or
-    Experts on (an expert's breakout is the plain one)."""
-    return experts_enabled() or read_prefs().get("breakout_enabled") is True
-
-
 def canvas_shot_slow_fallback_enabled() -> bool:
     """Whether a canvas screenshot that the native still could not take
     (Screen Recording denied, the window behind another) may fall back to
@@ -545,48 +501,6 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     Same idiom as `project_queue_enabled`: only a stored `true` is on.
     """
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
-
-
-def rail_extras_enabled() -> bool:
-    """Whether the Claude rail's extras are on (owner, 2026-11-23; the
-    expandable rail it also held was removed 2026-11-30): a file page's other
-    views (the mode menu's entries, the active one left out) as doors above
-    Git, each previewing the file that way in a rail card; and FREE PINS — a
-    pinned rail window keeps its exact place and size and the rail's column
-    goes to a second, non-pinned window (up to four windows). DEFAULT ON
-    (owner, 2026-12-03: "turn these flags on by default … it is stable
-    enough"): only a stored `false` is off, the `is not False` idiom of
-    `chat_recap_enabled`. The three switches it replaced (file views on the rail, the
-    expandable rail, free rail pins) are ignored if still on disk.
-    """
-    return read_prefs().get("rail_extras_enabled") is not False
-
-
-def left_rail_peek_enabled() -> bool:
-    """Whether the collapsed LEFT sidebar's icons preview their page in a
-    hover card (owner, 2026-11-27: "Left sidebar preview"): Home, Search, AI
-    Models, Community, each project, canvas and favourite get the Claude
-    rail's window A card — hover to preview, a press inside keeps it, its pin
-    holds it — while a click on the icon still navigates. Default off: only a
-    stored `true` was on.
-
-    TURNED OFF AND HIDDEN (owner, 2026-11-30): off for everybody — a stored
-    `true` is ignored and Settings no longer draws its row. The code and the
-    PUT key stay so it can come back by restoring the read below.
-    """
-    return False
-
-
-def rail_section_cap_enabled() -> bool:
-    """Whether a workspace's rail caps each of its two sections (the active
-    tab's tasks, the other tabs') at three slots, the third a count item that
-    opens the Tasks page on that section's projects (owner, 2026-11-30;
-    SPEC §56 WS-27). Only means something with `workspace_tabs_enabled`, and
-    is read with it through /api/config, so flipping it reloads the window.
-    DEFAULT ON (owner, 2026-12-03, with `workspace_tabs_enabled`): only a
-    stored `false` is off.
-    """
-    return read_prefs().get("rail_section_cap_enabled") is not False
 
 
 def workspace_tabs_enabled() -> bool:
@@ -1359,13 +1273,6 @@ def _prefs_response() -> dict:
         # `available` is "this process has native windows on macOS", and
         # `engine` is the download state the page shows next to the toggle.
         "chromium_windows": _chromium_windows_state(),
-        # A task on the Tasks page opens in a side panel beside the list —
-        # always, since 2026-09-20 (`task_peek_enabled`). Still sent, because
-        # the client's flag module reads it.
-        # …and `project`: the APP PAGE's Tasks tab does the same — always,
-        # since 2026-09-21 (`project_peek_enabled`). Still sent, because the
-        # client's type names it.
-        "task_peek": {"enabled": task_peek_enabled(), "project": project_peek_enabled()},
         # Whether a finished-task notification fires for a session that
         # entered from an interactive terminal (default off, opt-in) — see
         # `notify_terminal_sessions_enabled`'s own doc comment for why this
@@ -1381,25 +1288,12 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
-        # Breakout side chats (opt-in beta, `breakout_enabled`).
-        "breakout": {"enabled": breakout_enabled()},
-        # Experts (`experts_enabled`, on by default; env can force it).
-        "experts": {"enabled": experts_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
-        # The rail's extras — mode doors, free pins
-        # (`rail_extras_enabled`; on by default).
-        "rail_extras": {"enabled": rail_extras_enabled()},
-        # The collapsed left sidebar's hover previews
-        # (`left_rail_peek_enabled`; off by default).
-        "left_rail_peek": {"enabled": left_rail_peek_enabled()},
         # Tabs on the left, one panel on the right
         # (`workspace_tabs_enabled`; on by default).
         "workspace_tabs": {"enabled": workspace_tabs_enabled()},
-        # A workspace rail's three slots a section and its count items
-        # (`rail_section_cap_enabled`; on by default).
-        "rail_section_cap": {"enabled": rail_section_cap_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1618,19 +1512,16 @@ def _forced_by(env_name: str, override) -> str | None:
     return os.environ.get(env_name) if override is not None else None
 
 
-def _experts_switched() -> None:
-    """On (the env can hold it on whatever was stored): seed the shipped experts and start the daily update;
-    off: stop it. Best-effort: never fails the preference write."""
+def _canvases_on_for_experts() -> None:
+    """Canvases just turned on: seed the shipped experts (they wait for Canvases) and make sure the daily update
+    runs (idempotent; the server's startup already started it). Best-effort: never fails the preference write."""
     try:
-        if experts_enabled():
-            from fused_render.experts import scheduler, seed
+        from fused_render.experts import scheduler, seed
 
-            seed.seed()
-            scheduler.start()
-        elif "fused_render.experts.scheduler" in sys.modules:
-            sys.modules["fused_render.experts.scheduler"].stop()
+        seed.seed()
+        scheduler.start()
     except Exception:  # noqa: BLE001
-        logger.exception("experts: switching on/off failed")
+        logger.exception("experts: seeding after Canvases turned on failed")
 
 
 @router.get("/api/prefs")
@@ -1776,20 +1667,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
             changed = True
-        if "breakout_enabled" in body:
-            value = body.get("breakout_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'breakout_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["breakout_enabled"] = value
-            changed = True
-        if "experts_enabled" in body:
-            value = body.get("experts_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'experts_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["experts_enabled"] = value
-            changed = True
         if "canvas_shot_slow_fallback_enabled" in body:
             value = body.get("canvas_shot_slow_fallback_enabled")
             if not isinstance(value, bool):
@@ -1797,33 +1674,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["canvas_shot_slow_fallback_enabled"] = value
             changed = True
-        if "rail_extras_enabled" in body:
-            value = body.get("rail_extras_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'rail_extras_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["rail_extras_enabled"] = value
-            changed = True
-        if "left_rail_peek_enabled" in body:
-            value = body.get("left_rail_peek_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'left_rail_peek_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["left_rail_peek_enabled"] = value
-            changed = True
         if "workspace_tabs_enabled" in body:
             value = body.get("workspace_tabs_enabled")
             if not isinstance(value, bool):
                 return JSONResponse({"error": "'workspace_tabs_enabled' must be a boolean"},
                                     status_code=400)
             prefs["workspace_tabs_enabled"] = value
-            changed = True
-        if "rail_section_cap_enabled" in body:
-            value = body.get("rail_section_cap_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'rail_section_cap_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["rail_section_cap_enabled"] = value
             changed = True
         if "task_summary_titles_enabled" in body:
             value = body.get("task_summary_titles_enabled")
@@ -2198,10 +2054,9 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'native_windows_enabled', 'chromium_windows_enabled', "
                           "'task_notify_terminal_sessions', "
                           "'project_queue_enabled', "
-                          "'chat_recap_enabled', 'breakout_enabled', 'experts_enabled', "
+                          "'chat_recap_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
-                          "'rail_extras_enabled', 'left_rail_peek_enabled', "
-                          "'workspace_tabs_enabled', 'rail_section_cap_enabled', "
+                          "'workspace_tabs_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
@@ -2221,11 +2076,9 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 status_code=400,
             )
         _store(prefs)
-    if isinstance(body.get("experts_enabled"), bool):
-        # AFTER the write, like `lan_enabled`.
-        _experts_switched()
-    elif body.get("canvases_enabled") is True:
-        _experts_switched()  # the shipped experts wait for Canvases too (experts/seed.py)
+    if body.get("canvases_enabled") is True:
+        # AFTER the write, like `lan_enabled`: the shipped experts wait for Canvases (experts/seed.py).
+        _canvases_on_for_experts()
     if body.get("canvases_embed_proxy") is False:
         # AFTER the write, like `lan_enabled`: stop the listener now rather
         # than at the next status read. Turning it ON is left to status,

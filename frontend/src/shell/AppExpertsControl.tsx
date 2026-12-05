@@ -6,13 +6,12 @@
 // writes the packed file a publish would, offered to the owner while a ready expert's original lives on this Mac and
 // this folder is its home (`source`): the only place pack writes. In the header, never on the Overview tab (owner rule), and a direct `> button` of
 // `.app-page-actions` so it takes the header's 36px size and folds to its icon with Share and Open
-// (app-page-fit.ts). Nothing is drawn or fetched while Experts is switched off; the user's own experts (for "Use an
+// (app-page-fit.ts). The user's own experts (for "Use an
 // expert you have") are read each time the menu opens, never on the page's mount.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GraduationCap, Loader2 } from "lucide-react";
 import { navigateUrl } from "@platform/lib/router";
 import { notify } from "@platform/lib/notifications";
-import { useExpertsEnabled } from "@platform/lib/experts-flag";
 import {
   listExperts,
   ownedExperts,
@@ -52,7 +51,6 @@ import { APP_PAGE_FIT_LABEL } from "./app-page-fit";
 const NOT_READY: Record<string, string> = {
   pending: "installing…",
   missing: "not on this Mac",
-  off: "Experts is switched off",
 };
 
 // The server's own refusal as said (a name taken, an expert another app owns), ended with one full stop.
@@ -67,12 +65,10 @@ function notBackSentence(row: OwnedExpert | undefined, fallbackName: string): st
   const why = plainSentence(row?.error);
   if (why) return `${name} could not be restored. ${why}.`;
   if (row?.state === "pending") return `${name} is still being installed. It shows here once it is ready.`;
-  if (row?.state === "off") return `${name} waits until Experts is switched on.`;
   return `${name} could not be restored.`;
 }
 
 export function AppExpertsControl({ dir, name, owner }: { dir: string; name: string; owner: boolean }) {
-  const on = useExpertsEnabled();
   const [rows, setRows] = useState<OwnedExpert[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,12 +99,12 @@ export function AppExpertsControl({ dir, name, owner }: { dir: string; name: str
     setRows(null);
     setListFailed(false);
     setMine(null);
-    if (on) load();
+    load();
     return () => {
       listSeq.current++;
       mineSeq.current++;
     };
-  }, [on, load]);
+  }, [load]);
 
   const loadMine = useCallback(() => {
     const seq = ++mineSeq.current;
@@ -117,8 +113,6 @@ export function AppExpertsControl({ dir, name, owner }: { dir: string; name: str
       () => seq === mineSeq.current && setMine((m) => m ?? []),
     );
   }, []);
-
-  if (!on) return null;
 
   const ready = (rows ?? []).filter((r) => r.state === "ready" && r.expert);
   // The server refuses any other folder too; it is never offered there.

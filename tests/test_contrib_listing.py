@@ -315,7 +315,6 @@ def _with_expert(w, monkeypatch):
     """The app names an expert of its own (experts/owned.py), committed and pushed: a copy level with GitHub."""
     from fused_render.experts import owned, paths, store
 
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "1")
     for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
         monkeypatch.setenv(var, "test")
     for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):

@@ -4286,10 +4286,8 @@ input.schedule-when-field {
 }
 /* -- The toolbar folds its words before it clips them ------------------------
    EVERY SELECTOR HERE IS SCOPED TO `[data-fit]`, the attribute shell/row-fit.ts
-   writes and which exists only while `task_peek_enabled` is on
-   (shell/task-peek-flag.ts). That is the flag's contract: a reader who has
-   opted out of the side peek gets the toolbar this page has always had, down to
-   how it shrinks. Unscoped, these rules changed it for them — the search
+   writes. A toolbar without it gets the toolbar this page has always had, down
+   to how it shrinks. Unscoped, these rules changed it — the search
    floored at 72px where it used to collapse to nothing, the row stopped
    shrinking, and the filter group's minimum moved.
 

@@ -235,3 +235,21 @@ export function tasksRailDot(
 export function botsRailDot(p: Pick<BotsPulse, "waiting" | "running" | "unread">): RailDot | null {
   return p.waiting > 0 ? "is-attention" : p.running > 0 ? "is-running" : p.unread > 0 ? "is-unread" : null;
 }
+
+/** The bookmark a Shift+click in the sidebar landed on (a workspace host arms
+ *  it before opening the new tab): a row's id (the expanded Favourites), else
+ *  the first pinned bookmark at the link's address (a collapsed rail icon).
+ *  Null for anything else, or an address that is not this server's. */
+export function shiftClickBookmark(
+  link: { closest(selector: string): unknown; getAttribute(name: string): string | null },
+  pins: readonly { id: string; url: string }[],
+): { id: string; url: string } | null {
+  const href = link.getAttribute("href");
+  if (!href || !href.startsWith("/") || href.startsWith("//")) return null;
+  const row = link.closest(".bookmark-row[data-id]") as { getAttribute(name: string): string | null } | null;
+  const id = row?.getAttribute("data-id") ?? null;
+  if (id) return { id, url: href };
+  if (!link.closest(".sidebar-rail-btn")) return null;
+  const pin = pins.find((b) => b.url === href);
+  return pin ? { id: pin.id, url: href } : null;
+}

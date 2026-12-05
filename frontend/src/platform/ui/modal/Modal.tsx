@@ -24,7 +24,6 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -276,7 +275,7 @@ export interface ModalProps {
      *  anchor again. Absent: no grips. */
     /** WHERE IT STANDS, THE CALLER'S WAY (owner, 2026-11-08: the +'s card is
      *  window A's and must keep clear of window B's card, as the rail's own
-     *  cards do — rail-peek-lib `placeClear`): asked for the box on every
+     *  cards do — rail-slots-lib `placeColumn`): asked for the box on every
      *  measure, with the size wanted; null falls back to `popoverPlacement`
      *  above. `placeKey` re-measures when it changes (window B's box). */
     place?: (want: { width: number; height: number }) => PopoverBox | null;
@@ -331,12 +330,11 @@ export interface ModalProps {
     onBox?: (box: { left: number; top: number; width: number; height: number } | null) => void;
     /** THE CALLER MOVES THE CARD BY ITS HEAD (the rail's pinned window,
      *  claude-rail useCardMove; owner, 2026-11-17): the dialog's pointerdown
-     *  and double-click go to it, and its class to the layer. Where the card
+     *  goes to it, and its class to the layer. Where the card
      *  then stands is the caller's `place`. Absent: no such handlers. */
     move?: {
       className: string;
       onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
-      onDoubleClick: (e: ReactMouseEvent<HTMLElement>) => void;
       /** The layer's z-index, when the caller stacks it itself (the rail's
        *  free pins: last pressed on top); absent, its class rules. */
       zIndex?: number | null;
@@ -939,7 +937,7 @@ export function Modal({
               },
               onPointerEnter: () => popover.onPointerEnter?.(),
               onPointerLeave: () => popover.onPointerLeave?.(),
-              ...(popover.move ? { onPointerDown: popover.move.onPointerDown, onDoubleClick: popover.move.onDoubleClick } : {}),
+              ...(popover.move ? { onPointerDown: popover.move.onPointerDown } : {}),
             }
           : {})}
       >

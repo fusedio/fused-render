@@ -348,7 +348,7 @@ export function TaskCards({
   // `openPeek` answers false wherever there is no peek, which is the whole of
   // "everything that opens a task from outside /tasks keeps today's behaviour"
   // (.claude-design/task-side-peek/design.md).
-  // The feature's own switch (task-peek-flag.ts). Off, the wall is the wall it
+  // Is a peek hosted here (`usePeekHost`)? Off, the wall is the wall it
   // has always been: its own modal popup, and no marks of the peek's on a card.
   const peekOn = usePeekHost();
   // Unconditional: `host` flips in a layout effect, so a conditional call adds
@@ -514,7 +514,7 @@ function TaskCard({
    * because the body says something different for each (below). */
   template: string | null | undefined;
   onPeek: (task: Task) => void;
-  /** The side peek exists on this page at all (`task_peek_enabled`). */
+  /** The side peek is hosted on this page (`usePeekHost`). */
   peekOn?: boolean;
   /** This card's task is the one in the side peek — it wears the halo and its
    * hover fill stands down (styles/task-peek.css). */

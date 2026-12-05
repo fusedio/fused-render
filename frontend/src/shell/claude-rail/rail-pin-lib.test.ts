@@ -7,12 +7,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   BRIDGE_SELECTOR,
-  LEFT_CARD_SELECTOR,
-  RAIL_BRIDGE_SELECTOR,
   cardMode,
   cardStep,
   doorSelector,
-  frameBlurCloses,
   hopDropsOpen,
   hopKeeps,
   inFullModal,
@@ -20,8 +17,6 @@ import {
   inRailView,
   outsideCloses,
   pinToggle,
-  pinWords,
-  pinnedTaskLands,
   aPinWord,
   readAPin,
   pressVerdict,
@@ -39,7 +34,7 @@ import {
   resetBotCardForTests,
   setBotCardHeld,
 } from "./bot-card-store";
-import { aPinned, botOpen, setAPinned, setBotOpen } from "@platform/lib/last-chat";
+import { aPins, addAPin, botPins, dropAPin, dropBotPin, hasAPin } from "@platform/lib/last-chat";
 import type { Timers } from "./rail-peek-lib";
 
 const MODES: readonly CardMode[] = ["closed", "hover", "temp", "pinned"];
@@ -126,21 +121,12 @@ describe("ringClick: every rail icon toggles its temp card closed; a pinned card
   });
 });
 
-describe("pinToggle, the frame's blur, the pin's words", () => {
+describe("pinToggle, the pin's words", () => {
   test("hover / temp → pin, pinned → unpin, closed → nothing", () => {
     expect(pinToggle("hover")).toBe("pin");
     expect(pinToggle("temp")).toBe("pin");
     expect(pinToggle("pinned")).toBe("unpin");
     expect(pinToggle("closed")).toBeNull();
-  });
-  test("a press into a frame closes a temp card only", () => {
-    expect(frameBlurCloses("temp")).toBe(true);
-    expect(frameBlurCloses("pinned")).toBe(false);
-    expect(frameBlurCloses("hover")).toBe(false);
-  });
-  test("the hint is the one word — the pin icon is the only pin (2026-11-17)", () => {
-    expect(pinWords(false)).toBe("Pin");
-    expect(pinWords(true)).toBe("Unpin");
   });
 });
 
@@ -182,14 +168,6 @@ describe("pressVerdict: what an outside press is (design.md 'Outside')", () => {
     expect(inRailView(at())).toBe(false);
     expect(inRailView(null)).toBe(false);
   });
-  test("THE LEFT SIDEBAR'S CARDS ARE NOT THIS RAIL'S VIEW (shell/left-rail): a press in one is outside", () => {
-    expect(pressVerdict(at(".claude-rail-peek", LEFT_CARD_SELECTOR), o)).toBe("outside");
-    expect(pressVerdict(at(BRIDGE_SELECTOR, LEFT_CARD_SELECTOR), o)).toBe("outside");
-    expect(inRailView(at(".claude-rail-peek", LEFT_CARD_SELECTOR))).toBe(false);
-    // …while the card's own boxes still come first.
-    expect(pressVerdict(at(card, LEFT_CARD_SELECTOR), o)).toBe("inside");
-    expect(RAIL_BRIDGE_SELECTOR).toBe(".claude-rail-peek-bridge:not(.is-left)");
-  });
   test("a frame in a full modal (a chat's file preview) is the modal's, not the page's frame", () => {
     expect(inFullModal(at(FULL_MODAL_SELECTOR))).toBe(true);
     expect(inFullModal(at(".modal-popover"))).toBe(false);
@@ -207,15 +185,6 @@ describe("pressVerdict: what an outside press is (design.md 'Outside')", () => {
   test("selectors quote a key", () => {
     expect(ringSelector(".claude-rail-chats", 'a"b')).toBe('.claude-rail-chats [data-task-key="a\\"b"]');
     expect(doorSelector("plus")).toBe('[data-rail-door="plus"]');
-  });
-});
-
-describe("pinnedTaskLands: a pinned window A after a change of view", () => {
-  test("its ring is in the list: it stays on the ring", () => {
-    expect(pinnedTaskLands({ inList: true })).toBe("ring");
-  });
-  test("no ring in the next view: the window closes (not the +)", () => {
-    expect(pinnedTaskLands({ inList: false })).toBe("close");
   });
 });
 
@@ -284,46 +253,46 @@ describe("door-card-store: the hold", () => {
   });
 });
 
-describe("door-card-store: window A's mark follows the hold", () => {
-  test("held writes the card's word; the unpin and a close let go only a mark that still names it", () => {
-    setAPinned(null);
+describe("door-card-store: section A's pins follow the hold", () => {
+  test("held adds the card's word; the unpin and a close drop only that word", () => {
+    for (const w of aPins()) dropAPin(w);
     const store = createDoorCardStore("k", "id", "tasks");
     store.resetForTests(manualTimers());
     store.intent().press("k");
-    expect(aPinned()).toBeNull();
+    expect(hasAPin("tasks")).toBe(false);
     store.setHeld(true);
-    expect(aPinned()).toBe("tasks");
+    expect(aPins()).toEqual(["tasks"]);
     store.setHeld(false);
-    expect(aPinned()).toBeNull();
+    expect(aPins()).toEqual([]);
     store.setHeld(true);
-    // Another card took the window meanwhile: its mark is not this one's to clear.
-    setAPinned("plus");
+    // Another card pinned meanwhile: its pin is not this one's to drop.
+    addAPin("plus");
     store.close();
-    expect(aPinned()).toBe("plus");
-    setAPinned(null);
+    expect(aPins()).toEqual(["plus"]);
+    dropAPin("plus");
     store.resetForTests();
   });
 });
 
 describe("bot-card-store with the pin model", () => {
-  test("a press is temp; the hold is the pin's; a swap to another bot is temp; the window's mark follows the hold only", () => {
+  test("a press is temp; a swap to another bot is temp; the non-pin never writes the window's mark (free pins: the pin's press does)", () => {
     resetBotCardForTests(manualTimers());
-    setBotOpen(null);
+    for (const b of botPins()) dropBotPin(b);
     botCardIntent().press("b1");
     expect(botCardState()).toMatchObject({ key: "b1", pinned: true, held: false });
     // Row 19: a temp card is not what a reload brings back.
-    expect(botOpen()).toBeNull();
+    expect(botPins()).toEqual([]);
     setBotCardHeld(true);
     expect(botCardState().held).toBe(true);
-    expect(botOpen()).toBe("b1");
+    expect(botPins()).toEqual([]);
     // Row 2 in window B: another bot's card swaps in temp.
     botCardIntent().press("b2");
     expect(botCardState()).toMatchObject({ key: "b2", pinned: true, held: false });
-    expect(botOpen()).toBeNull();
+    expect(botPins()).toEqual([]);
     setBotCardHeld(true);
     botCardIntent().dismiss();
     expect(botCardState()).toMatchObject({ key: null, pinned: false, held: false });
-    expect(botOpen()).toBeNull();
+    expect(botPins()).toEqual([]);
     resetBotCardForTests();
   });
 });

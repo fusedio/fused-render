@@ -35,20 +35,19 @@ import {
   favOpenVerdict,
   keepAlive,
   peekPlacement,
-  placeClear,
   railOnChipLeave,
   onHop,
   railOnStarred,
   railOpenFav,
   starMarkStep,
   starOutcome,
-  type Box,
   type StarMark,
   type Timers,
   rowOf,
   railInset,
 } from "./rail-peek-lib";
 import type { TaskPulseTask } from "@platform/lib/api";
+import { placeColumn } from "./rail-slots-lib";
 
 const ROW = { left: 0, top: 40, width: 1400, height: 900 };
 const RAIL = { left: 1352, top: 40, width: 48, height: 900 };
@@ -222,10 +221,10 @@ describe("dragResize, the edges", () => {
 
 describe("bottomClear", () => {
   const fav = { left: 964, top: 600, width: 380, height: 332 };
-  it("a card standing above the favourite's stops where placeClear would end it: a gap and the inset over its top", () => {
+  it("a card standing above the favourite's stops where placeColumn would end it: a gap and the inset over its top", () => {
     expect(bottomClear({ left: 924, top: 100, width: 420, height: 400 }, fav)).toBe(600 - PEEK_GAP - PEEK_INSET);
-    // …the same bottom placeClear gives a card above the favourite's.
-    const placed = placeClear(ring(48), RAIL, { left: 0, top: 0, width: 1400, height: 900 }, fav, PEEK_MAX_HEIGHT)!;
+    // …the same bottom placeColumn gives a card above the favourite's.
+    const placed = placeColumn(ring(48), RAIL, { left: 0, top: 0, width: 1400, height: 900 }, fav, PEEK_MAX_HEIGHT)!;
     expect(placed.top + placed.height).toBeLessThanOrEqual(600 - PEEK_GAP - PEEK_INSET);
   });
   it("none beside it, over it, or with no favourite's card", () => {
@@ -711,48 +710,6 @@ describe("PeekIntent", () => {
   });
 });
 
-// ---- The favourite's card beside the rail's (placeClear) -------------------
-
-describe("placeClear", () => {
-  // The favourite's card: 380 wide, its bottom on the rail's foot.
-  const fav = (top: number): Box => ({ left: RAIL.left - PEEK_GAP - 380, top, width: 380, height: ROW.top + ROW.height - PEEK_INSET - top });
-  const hit = (a: Box, b: Box) =>
-    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
-
-  it("is the plain placement with no favourite's card up", () => {
-    expect(placeClear(ring(60), RAIL, ROW, null, PEEK_MAX_HEIGHT)).toEqual(peekPlacement(ring(60), RAIL, ROW));
-  });
-
-  it("stands above the favourite's card when the room there holds a usable card", () => {
-    const avoid = fav(500);
-    const box = placeClear(ring(60), RAIL, ROW, avoid, PEEK_MAX_HEIGHT)!;
-    expect(box.left + box.width).toBe(RAIL.left - PEEK_GAP);
-    expect(box.top + box.height).toBeLessThanOrEqual(avoid.top - PEEK_GAP);
-    expect(hit(box, avoid)).toBe(false);
-  });
-
-  it("stands to the favourite's LEFT, level with its ring, when the room above is under a card (a ~700px window)", () => {
-    const row = { left: 0, top: 40, width: 1400, height: 640 };
-    const rail = { ...RAIL, height: 640 };
-    const avoid: Box = { left: RAIL.left - PEEK_GAP - 380, top: 160, width: 380, height: 512 };
-    const box = placeClear(ring(80), rail, row, avoid, PEEK_MAX_HEIGHT)!;
-    expect(box.left + box.width).toBe(avoid.left - PEEK_GAP);
-    expect(box.width).toBe(PEEK_WIDTH);
-    // The usual ring alignment: level with the ring, pushed up only as far as
-    // the row's bottom needs (a 640 card in a 640 row).
-    expect(box.top).toBe(row.top + PEEK_INSET);
-    expect(placeClear(ring(80), rail, row, avoid, 400)!.top).toBe(80);
-    expect(hit(box, avoid)).toBe(false);
-  });
-
-  it("overlaps only as the last resort: no room above, none to the left", () => {
-    const row = { left: 600, top: 40, width: 800, height: 500 };
-    const avoid: Box = { left: RAIL.left - PEEK_GAP - 380, top: 100, width: 380, height: 432 };
-    const box = placeClear(ring(60), RAIL, row, avoid, PEEK_MAX_HEIGHT)!;
-    expect(box).toEqual(peekPlacement(ring(60), RAIL, row)!);
-  });
-});
-
 // ---- The star (starMarkStep, starOutcome, railOnStarred) --------------------
 
 const pulseRow = (starred: boolean, key = "k1"): TaskPulseTask => ({ key, starred }) as unknown as TaskPulseTask;
@@ -1151,10 +1108,10 @@ describe("the favourite's hover and open cards stand in one place", () => {
   const base = { width: 360, maxHeight: 400, align: "bottom" as const };
   it("both modes use one wish and the rail as anchor: same box, whatever ring is hovered", () => {
     const wish = favCardWish(base, null, 900);
-    const open = placeClear(rail, rail, row, null, wish);
-    expect(placeClear(rail, rail, row, null, favCardWish(base, null, 900))).toEqual(open);
+    const open = peekPlacement(rail, rail, row, wish);
+    expect(peekPlacement(rail, rail, row, favCardWish(base, null, 900))).toEqual(open);
     // anchoring a hover on its ring is what used to move the card
-    expect(placeClear(ring, rail, row, null, wish)).not.toEqual(open);
+    expect(peekPlacement(ring, rail, row, wish)).not.toEqual(open);
   });
 });
 

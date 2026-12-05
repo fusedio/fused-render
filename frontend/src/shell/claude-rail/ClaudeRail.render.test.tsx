@@ -17,7 +17,11 @@ const { favPeekState, resetFavPeekStoreForTests } = await import("./fav-peek-sto
 const { publishBots, resetBotsPulseForTests } = await import("@platform/lib/botsPulse");
 const { setBotsAvailableForTests, setLauncherAvailableForTests } = await import("@platform/lib/bots-available");
 const { announcePaneSession } = await import("@platform/lib/peek-session");
-const { botOpen, setAPinned, setBotOpen, setFavOpen } = await import("@platform/lib/last-chat");
+const { aPins, dropAPin, setFavOpen } = await import("@platform/lib/last-chat");
+/** Every section A pin let go (the live path, one at a time). */
+const dropAPins = () => {
+  for (const w of aPins()) dropAPin(w);
+};
 const { dropSharedPrefsRead } = await import("@platform/lib/api");
 const { BotPeek, CHAT_LINGER_MS } = await import("./BotPeek");
 const { BotCardHost } = await import("./BotCardHost");
@@ -28,7 +32,6 @@ const { gitCardRail, gitCardState, gitCardStore, registerGitCard, resetGitCardFo
 const { resetRailGitCacheForTests } = await import("./rail-git");
 const { GitPeek, GIT_FOLLOW_MS } = await import("./GitPeek");
 const { modeCardStore, railModesOf, resetModeCardsForTests } = await import("./mode-peek-store");
-const { publishRailExtras, resetRailExtrasFlagForTests } = await import("./rail-extras-flag");
 const { _setUiLayoutForTest } = await import("@platform/lib/ui-layout");
 const { DoorCard } = await import("./DoorCard");
 const { RAIL_COLD_OPEN_MS } = await import("./rail-zone-lib");
@@ -36,7 +39,6 @@ const { botsCardState, registerBotsCard, resetBotsCardForTests } = await import(
 const { registerTasksCard, resetTasksCardForTests, tasksCardState } = await import("./tasks-peek-store");
 const { resetFlagsForTests: resetClaudeFlagsForTests } = await import("@apps/claude/feature-flag");
 const { TaskHead: TaskHeadC } = await import("@shell/TaskHead");
-const { aPins } = await import("@platform/lib/last-chat");
 const { resetRailSlotsForTests } = await import("./rail-slots-store");
 const { resetRailMoveForTests, windowPos } = await import("./rail-move-store");
 const { RAIL_HEAD_SELECTOR } = await import("./rail-move-lib");
@@ -165,8 +167,6 @@ afterEach(() => {
   // for every later suite in the process once a mounted flag has joined it.
   dropSharedPrefsRead();
   resetClaudeFlagsForTests();
-  // Rail extras: its switch.
-  resetRailExtrasFlagForTests();
   for (const [name, was] of saved) {
     if (was === MISSING) delete g[name];
     else g[name] = was;
@@ -185,9 +185,6 @@ async function mountRail(o: {
   git?: { path: string; onOpenGit?: () => void };
   /** The file's other modes (ClaudeRail `fileModes`). */
   fileModes?: { path: string; modes: string[]; onOpen?: (mode: string) => void };
-  /** Rail extras (`rail_extras_enabled`: mode doors,
-   *  free pins); OFF unless said. */
-  extras?: boolean;
   /** Mount the shell's bot card (BotCardHost) beside the rail, as App does. */
   botHost?: boolean;
   /** The rail's place; the demo folder unless said. */
@@ -201,7 +198,6 @@ async function mountRail(o: {
    *  and what its `openHome` / `hide` do (nothing unless said). */
   panel?: { open: boolean; openHome?: () => void; hide?: () => void };
 }) {
-  publishRailExtras({ enabled: o.extras ?? false });
   const rows = o.chats ?? [];
   rememberListing(rows);
   publishTasks(rows as unknown as TaskPulseTask[]);
@@ -285,13 +281,14 @@ describe("ClaudeRail beside the pane", () => {
     expect(favPeekState().rail).not.toBeNull();
   });
 
-  test("a server without Bots (Windows): Tasks stands, no Bots door, no pinned bots (Bugbot, #2175/#2177)", async () => {
+  test("a server without Bots (Windows): Tasks stands, the Bots door stands for the experts, no pinned bots (Bugbot, #2175/#2177)", async () => {
     setBotsAvailableForTests(false);
     resetBotsPulseForTests();
     publishBots([{ id: "b1", status: "idle", seq: 1, pinned: true, name: "Helper" }]);
     const r = await mountRail({ paneOpen: false });
     expect(byLabel(r, "Tasks").length).toBe(1);
-    expect(byLabel(r, "Bots").length).toBe(0);
+    // The Bots page still opens there, for the experts alone (docs/experts.md).
+    expect(byLabel(r, "Bots").length).toBe(1);
     expect(r.root.findAll((n) => n.props?.className === "claude-rail-bots").length).toBe(0);
     resetBotsPulseForTests();
   });
@@ -517,19 +514,6 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     });
   };
 
-  test("a reload on the Bots page pins the window's open bot again too (CodeRabbit on #2201)", async () => {
-    setBotOpen("b1");
-    loc.pathname = "/bots/b1";
-    const r = await mountRail({ paneOpen: false });
-    await act(async () => {
-      publishBots([BOT]);
-      await new Promise((res) => setTimeout(res, 0));
-    });
-    expect(r.root.findByType(BotPeek).props.shown?.id).toBe("b1");
-    expect(botOpen()).toBe("b1");
-    setBotOpen(null);
-  });
-
   test("a rail leaving lets go of a bot hover it held, and never of a pinned card (CodeRabbit on #2201)", async () => {
     const r = await mountRail({ paneOpen: false, botHost: false });
     await act(async () => {
@@ -547,32 +531,6 @@ describe("ClaudeRail's bot card (BotPeek; owner, 2026-11-05)", () => {
     mounted.splice(mounted.indexOf(r), 1);
     expect(spy).toEqual(["pointer", "focus"]);
     intent.leaveRing = leave;
-  });
-
-  test("a reload pins the window's open bot again, once the pulse lists it", async () => {
-    setBotOpen("b1");
-    const r = await mountRail({ paneOpen: false });
-    await act(async () => {
-      publishBots([BOT]);
-      await new Promise((res) => setTimeout(res, 0));
-    });
-    expect(r.root.findByType(BotPeek).props.shown?.id).toBe("b1");
-    expect(r.root.findByType(BotPeek).props.pinned).toBe(true);
-    setBotOpen(null);
-  });
-
-  test("the window's open bot is forgotten where the rail cannot show it: a favourite's card holds window B", async () => {
-    setBotOpen("b1");
-    const fav = { ...chat("f"), starred: true } as Task;
-    setFavOpen(fav.key);
-    const r = await mountRail({ paneOpen: false, chats: [fav] });
-    await act(async () => {
-      publishBots([BOT]);
-      await new Promise((res) => setTimeout(res, 0));
-    });
-    expect(r.root.findByType(BotPeek).props.shown).toBeNull();
-    expect(botOpen()).toBeNull();
-    setFavOpen(null);
   });
 
   test("a pinned bot's ring opens its card: a dialog's door, and the press shows the card on that bot", async () => {
@@ -688,8 +646,7 @@ describe("ClaudeRail's Bots door and its card (BotsPeek; owner, 2026-11-09)", ()
 // the Git door and in its group, one door per mode the page hands, each with
 // its own window A card (mode-peek-store, ModePeek) — the Git door's rules.
 describe("ClaudeRail's mode doors (owner, 2026-11-20)", () => {
-  // Behind Rail extras: on here unless a test says otherwise.
-  const mountDoors = (o: Parameters<typeof mountRail>[0]) => mountRail({ extras: true, ...o });
+  const mountDoors = (o: Parameters<typeof mountRail>[0]) => mountRail(o);
   const FILE = DIR + "/index.html";
   const REPO = {
     root: DIR,
@@ -704,7 +661,6 @@ describe("ClaudeRail's mode doors (owner, 2026-11-20)", () => {
   let repo: unknown = null;
   const reset = () => {
     resetModeCardsForTests();
-    resetRailExtrasFlagForTests();
     resetRailGitCacheForTests();
     resetRailGitStoreForTests();
     resetGitCardForTests();
@@ -766,18 +722,6 @@ describe("ClaudeRail's mode doors (owner, 2026-11-20)", () => {
       "claude-rail-nav claude-rail-mode-doors",
       "claude-rail-nav claude-rail-git-door",
     ]);
-  });
-
-  test("Rail extras off: no door, no hairline, nothing published", async () => {
-    const r = await mountDoors({
-      paneOpen: false,
-      extras: false,
-      fileModes: { path: FILE, modes: ["code", "reader"] },
-    });
-    await settle();
-    expect(doors(r)).toHaveLength(0);
-    expect(items(r)).not.toContain("sidebar-rail-sep is-tight");
-    expect(railModesOf(favPeekState().rail)).toBeNull();
   });
 
   test("no modes: no door, no hairline, nothing published", async () => {
@@ -885,9 +829,9 @@ describe("ClaudeRail's Git door (owner, 2026-11-10)", () => {
     resetGitCardForTests();
     resetBotsCardForTests();
     resetTasksCardForTests();
-    // A pinned card's window mark (last-chat `aPinned`) would pin it back on
-    // the next test's rail.
-    setAPinned(null);
+    // A pinned card's mark (last-chat `aPins`) would pin it back on the next
+    // test's rail.
+    dropAPins();
   });
   const settle = () =>
     act(async () => {
@@ -1373,7 +1317,7 @@ describe("ClaudeRail's ring hover: the task's row, not a title tooltip (owner, 2
 });
 
 // NO EXPANDABLE RAIL (owner, 2026-11-30: "the right rail need not be
-// expandable"): with Rail extras off or on, the rail is the 48px column — no
+// expandable"): the rail is the 48px column — no
 // expand button, no titled rows, no resize seam — and says that width to the
 // document (`railUp`).
 describe("ClaudeRail: the rail never expands", () => {
@@ -1401,18 +1345,16 @@ describe("ClaudeRail: the rail never expands", () => {
     else delete doc.documentElement;
   });
 
-  for (const extras of [false, true]) {
-    test(`Rail extras ${extras ? "on" : "off"}: no expand button, the seam is the pull, 48px said`, async () => {
-      const r = await mountRail({ paneOpen: false, chats: [chat("a")], extras });
-      expect(byLabel(r, "Expand rail").length + byLabel(r, "Collapse rail").length).toBe(0);
-      expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
-      expect(String(aside(r).props.className)).not.toContain("is-expanded");
-      expect(aside(r).props.style).toBeUndefined();
-      expect(navOrder(r)).toEqual(["Bots", "Tasks", "New task"]);
-      expect(seam(r)).toBe(1);
-      expect(said.get("--claude-rail-w")).toBe("48px");
-    });
-  }
+  test("no expand button, the seam is the pull, 48px said", async () => {
+    const r = await mountRail({ paneOpen: false, chats: [chat("a")] });
+    expect(byLabel(r, "Expand rail").length + byLabel(r, "Collapse rail").length).toBe(0);
+    expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
+    expect(String(aside(r).props.className)).not.toContain("is-expanded");
+    expect(aside(r).props.style).toBeUndefined();
+    expect(navOrder(r)).toEqual(["Bots", "Tasks", "New task"]);
+    expect(seam(r)).toBe(1);
+    expect(said.get("--claude-rail-w")).toBe("48px");
+  });
 });
 
 // MANY PINS (rail-slots-lib "FREE PINS"; owner, 2026-11-24: "we should allow
@@ -1435,10 +1377,10 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
     doc.getElementById ??= () => null;
     resetRailSlotsForTests();
     resetRailMoveForTests();
-    setAPinned(null);
+    dropAPins();
   });
   afterEach(async () => {
-    setAPinned(null);
+    dropAPins();
     // The marks' own settle (a 0ms timer) runs here, not in the next suite —
     // before the body goes, as the cards it re-renders portal into it.
     await act(async () => {
@@ -1462,7 +1404,7 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
   };
 
   test("two list tasks pinned at once: each pin's press keeps its card mounted, and neither closes the other", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [chat("a"), chat("b"), chat("c")], extras: true });
+    const r = await mountRail({ paneOpen: false, chats: [chat("a"), chat("b"), chat("c")] });
     await press(r, "a");
     const freeA = peekOn(r, "a")!;
     expect(freeA.props.id).toBe("claude-rail-peek");
@@ -1516,7 +1458,7 @@ describe("free pins: many pins at once (owner, 2026-11-24)", () => {
   });
 
   test("a non-pin's head drag pins it — the same card — and the drag goes on as that pin's own", async () => {
-    const r = await mountRail({ paneOpen: false, chats: [chat("a"), chat("b")], extras: true });
+    const r = await mountRail({ paneOpen: false, chats: [chat("a"), chat("b")] });
     await press(r, "a");
     const free = peekOn(r, "a")!;
     const box = free.find((n) => typeof n.type === "string" && n.props.role === "dialog");

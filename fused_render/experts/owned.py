@@ -97,12 +97,6 @@ def _lock(declared_id: str) -> threading.Lock:
         return _LOCKS.setdefault(declared_id, threading.Lock())
 
 
-def _on() -> bool:
-    from fused_render.shell.prefs import experts_enabled
-
-    return bool(experts_enabled())
-
-
 def _norm(app_dir: str) -> str:
     return os.path.normpath(os.path.abspath(os.path.expanduser(str(app_dir or ""))))
 
@@ -745,7 +739,7 @@ def _in_try_copy(app_dir: str) -> bool:
 def resolve(app_dir: str) -> list[dict]:
     """One row per declared id: `{declared, state, expert, name, source, packed, error}`.
 
-    `state`: `off` (experts switched off), `ready` (this Mac has the app's expert; `expert` is its `fused.bots`
+    `state`: `ready` (this Mac has the app's expert; `expert` is its `fused.bots`
     roster row), `removed` (the user deleted it), `pending` (not here yet, and the app carries a readable packed
     file of that expert that apply has not failed on: the next apply installs it), `missing` (anything else).
     `source`: this Mac's expert IS the declared id (the author's) AND this folder is its home or would adopt it
@@ -759,7 +753,6 @@ def resolve(app_dir: str) -> list[dict]:
     ids = declared(app_dir)
     if not ids:
         return []
-    on = _on()
     app = app_id_of(app_dir)
     active = set(applied_ids(ids, lambda d: _has_packed(app_dir, d)))
     trial = None
@@ -772,9 +765,6 @@ def resolve(app_dir: str) -> list[dict]:
         row = {"declared": d, "state": "missing", "expert": None,
                "name": _summary(idx)["name"] if packed else None,
                "source": s is not None and s.id == d and belongs(s, app_dir), "packed": packed, "error": None}
-        if not on:
-            rows.append({**row, "state": "off", "name": s.name if s else row["name"]})
-            continue
         if s is not None:
             rows.append({**row, "state": "ready", "expert": appdoor.row(s), "name": s.name})
             continue
@@ -849,7 +839,7 @@ def pack(app_dir: str) -> dict:
         app_dir = _norm(app_dir)
         ids = declared(app_dir)
         app = app_id_of(app_dir) if ids else None
-        if not ids or not app or not _on():
+        if not ids or not app:
             return out
         for d in ids:
             s = None
@@ -989,8 +979,6 @@ def apply(app_dir: str) -> list[dict]:
         if not ids or _in_try_copy(app_dir):
             # A Try copy never applies, whoever asks (an open, an install, a restore).
             return rows
-        if not _on():
-            return [_row(d, "off") for d in ids]
         app = app_id_of(app_dir)
         active = set(applied_ids(ids, lambda d: _has_packed(app_dir, d)))
         for d in ids:

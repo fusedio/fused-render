@@ -14,8 +14,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { getPrefsShared } from "@platform/lib/api";
 import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
-import { useBotsAvailable, useLauncherAvailable } from "@platform/lib/bots-available";
-import { useExpertsEnabled } from "@platform/lib/experts-flag";
+import { useLauncherAvailable } from "@platform/lib/bots-available";
 import { isMac } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
@@ -54,12 +53,6 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   const shortcutLabel = useRef<HTMLSpanElement | null>(null);
   const shortcut = useSearchKeyLabel();
   const launcherOn = useLauncherAvailable(true);
-  // The Bots row only where the app offers Bots (the + menu's gate, WS-50): the server sends it everywhere, but
-  // without Bots it opens a page that is not there.
-  const botsOn = useBotsAvailable(true);
-  const expertsOn = useExpertsEnabled();
-  const offersBots = useRef(botsOn || expertsOn);
-  offersBots.current = botsOn || expertsOn;
   const picks = useRef(onPick);
   picks.current = onPick;
 
@@ -80,7 +73,9 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       shortcut: label,
       mac: isMac,
       home,
-      showBots: () => offersBots.current,
+      // The Bots row everywhere: the Bots page always opens (the experts
+      // stand there even where the server runs no bots, docs/experts.md).
+      showBots: () => true,
     });
     view.current = v;
     v.shown();
@@ -102,9 +97,6 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   useEffect(() => {
     if (shortcutLabel.current) shortcutLabel.current.textContent = shortcut;
   }, [shortcut]);
-  useEffect(() => {
-    view.current?.refresh();
-  }, [botsOn, expertsOn]);
 
   // Where the keyboard goes when it closes, however it closes (Esc, the scrim, the shortcut again, a pick): after
   // a pick, where the mount says; else back to what had it when it opened, still there and shown.

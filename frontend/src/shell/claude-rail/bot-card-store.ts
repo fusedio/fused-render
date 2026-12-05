@@ -8,9 +8,9 @@
 // store is where the two meet, as tasks-peek-store is for the Tasks card:
 //   - ONE INTENT MACHINE (`botCardIntent`, rail-peek-lib's PeekIntent — the
 //     rail's rings report pointer, focus and presses; the card its own);
-//   - the card's state (`useBotCardState`: which bot, pinned, held, no room),
-//     and the window's mark (last-chat `botOpen`) kept in step with a pin, so
-//     a reload can pin it back (ClaudeRail's restore);
+//   - the card's state (`useBotCardState`: which bot, pinned, held, no room);
+//     the pinned bots' mark (last-chat `botPins`) is written by the pin's
+//     press (BotCardHost), not here;
 //   - the rings, by bot id (`setBotRing`), which the card's placement and the
 //     keyboard's way back read whichever rail drew them;
 //   - the card's handle (`registerBotCardHandle`), for the rail's press that
@@ -18,11 +18,9 @@
 //   - the press-inside flag and the pressed ring's href, which the rail's
 //     outside-press rule and the no-room fallback read.
 import { useSyncExternalStore } from "react";
-import { setBotOpen } from "@platform/lib/last-chat";
 import { setBotCard } from "./fav-peek-store";
 import { PeekIntent, type Timers } from "./rail-peek-lib";
 import { railPace } from "./rail-zone";
-import { railExtrasNow } from "./rail-extras-flag";
 
 export interface BotCardState {
   /** The bot whose card is up (a hover's preview or pinned), by id. */
@@ -49,20 +47,11 @@ function write(patch: Partial<BotCardState>): void {
   for (const fn of [...subs]) fn();
 }
 
-/** HOVER / TEMP / PIN (rail-pin-lib): a press makes the card TEMP (pinned,
- *  not held), only the pin icon or a double-click holds it, a swap to
- *  another bot is temp again, and the window's mark (`botOpen`, what a
- *  reload pins back) follows the HOLD — a temp card does not come back after
- *  a reload.
- *
- *  The window's mark for a reload. FREE PINS
- *  (rail-slots-lib): the mark is the PINNED bot's, written by the pin's press
- *  (BotCardHost) and read by the shell's pinned host — this card is the
- *  non-pin, never held, and must not clear it. */
-function markOpen(): void {
-  if (railExtrasNow()) return;
-  setBotOpen(state.key && state.pinned && state.held ? state.key : null);
-}
+// HOVER / TEMP / PIN (rail-pin-lib): a press makes the card TEMP (pinned,
+// not held), and a swap to another bot is temp again. The window's mark for
+// a reload (FREE PINS, rail-slots-lib) is the PINNED bot's, written by the
+// pin's press (BotCardHost) and read by the shell's pinned host — this card
+// is the non-pin, never held, and never writes it.
 
 let warm: () => void = () => {};
 /** What a ring's arrival warms (BotPeek `preloadBotChat`): set by the host. */
@@ -82,11 +71,9 @@ export function botCardIntent(): PeekIntent {
         show: (key) => {
           // Another bot's card is a new card: temp (the pin is per card).
           write(key === null ? { key, pinned: false, held: false } : key !== state.key ? { key, held: false } : { key });
-          markOpen();
         },
         pin: (on) => {
           write(on ? { pinned: true } : { pinned: false, held: false });
-          markOpen();
         },
         warm: () => warm(),
       },
@@ -114,7 +101,6 @@ export function useBotCardState(): BotCardState {
 
 export function setBotCardHeld(held: boolean): void {
   write({ held });
-  markOpen();
 }
 
 export function setBotCardNoRoom(noRoom: boolean): void {

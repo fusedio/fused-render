@@ -158,7 +158,6 @@ describe("the caller moves the card (popover.move) and owns its drag (resize.gri
     });
     const anchor = createRef<HTMLElement>();
     const down: unknown[] = [];
-    const dbl: unknown[] = [];
     const resized: unknown[] = [];
     const asked: unknown[] = [];
     let r!: ReactTestRenderer;
@@ -170,7 +169,7 @@ describe("the caller moves the card (popover.move) and owns its drag (resize.gri
           popover={{
             anchor,
             size: { width: 420, height: 640 },
-            move: { className: " is-movable is-floating", onPointerDown: (e) => down.push(e), onDoubleClick: (e) => dbl.push(e) },
+            move: { className: " is-movable is-floating", onPointerDown: (e) => down.push(e) },
             resize: {
               minWidth: 360,
               minHeight: 240,
@@ -188,18 +187,16 @@ describe("the caller moves the card (popover.move) and owns its drag (resize.gri
         </Modal>,
       );
     });
-    return { r, down, dbl, resized, asked };
+    return { r, down, resized, asked };
   }
 
-  test("the layer wears the caller's class; the dialog's pointerdown and double-click are the caller's", () => {
+  test("the layer wears the caller's class; the dialog's pointerdown is the caller's", () => {
     const m = mountMoved();
     const overlay = m.r.root.find((n) => typeof n.type === "string" && String(n.props.className ?? "").includes("modal-overlay"));
     expect(overlay.props.className).toContain("modal-popover is-movable is-floating");
     const dialog = m.r.root.find((n) => n.props.role === "dialog");
     act(() => dialog.props.onPointerDown({ button: 0 }));
-    act(() => dialog.props.onDoubleClick({}));
     expect(m.down).toHaveLength(1);
-    expect(m.dbl).toHaveLength(1);
     act(() => m.r.unmount());
   });
 

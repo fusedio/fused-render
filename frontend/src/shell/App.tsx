@@ -45,7 +45,6 @@ import { ENV_NAMES, canvasNameFromPath } from "@apps/canvases/api";
 import {
   appIconUrl,
   getAppIcon,
-  botsAvailable,
   terminalAvailable,
   statPath,
   type Config,
@@ -76,7 +75,6 @@ import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
 import { BotsPeek } from "@shell/claude-rail/BotsPeek";
 import { GitPeek } from "@shell/claude-rail/GitPeek";
 import { ModePeek } from "@shell/claude-rail/ModePeek";
-import { LeftPeek } from "@shell/left-rail/LeftPeek";
 import { BotCardHostSlots } from "@shell/claude-rail/BotCardHost";
 import { FallbackRail } from "@shell/claude-rail/FallbackRail";
 import { ShareAppHost } from "@platform/ui/ShareAppModal";
@@ -102,7 +100,6 @@ import TerminalDrawer from "@shell/TerminalDrawer";
 import { pokeOnChatActivity, pokeTasks } from "@shell/tasksPulse";
 import { PEEK_PARAM } from "@shell/task-peek-store";
 import type { TasksScope } from "@shell/Scheduled";
-import { useTaskPeekEnabled } from "@shell/task-peek-flag";
 import { TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { TaskStatusNotifier } from "@shell/useTaskStatusNotify";
 import { TeardownNotifier } from "@shell/teardown-notice";
@@ -134,7 +131,6 @@ import {
   isAiModelsPath,
 } from "@apps/ai_models/routes";
 import { isBotsPath } from "@apps/bots/routes";
-import { useExpertsFlagKnown } from "@platform/lib/experts-flag";
 
 // The boot-time "send a fresh install to the wizard" decision is made once
 // per page load (App's render below), not on every re-render — a user who
@@ -168,11 +164,6 @@ const ExpertFilePage = lazy(() => import("@apps/bots/file/ExpertFilePage"));
 /** Params that belong to a PAGE rather than to a route — see `useNavEpoch`.
  *  Module-level so the array identity is stable across renders. */
 const PAGE_PARAMS: readonly string[] = [PEEK_PARAM];
-/** …and the list when the side peek is off: EMPTY, so a traversal is judged on
- *  the whole URL exactly as it was before the feature existed. Nothing else
- *  pushes a same-path entry today, so the two lists behave identically in
- *  practice — but "in practice" is not the flag's contract. */
-const NO_PAGE_PARAMS: readonly string[] = [];
 /** On the setup wizard's route, its `?step=`: each step the wizard moves to
  *  is a pushed entry so browser Back walks the steps, and the wizard follows
  *  a Back/Forward between them itself (OnboardingWizard). Judged on the whole
@@ -613,9 +604,6 @@ export default function App({ config }: { config: Config }) {
   // A hop INSIDE the shown tab moves the host's address by a replace, which
   // announces no navigation: this render is what re-reads the terminal's cwd.
   const [, hostPagePath] = useReducer((n: number) => n + 1, 0);
-  // …and only while the feature is on (shell/task-peek-flag.ts): off, the epoch
-  // is judged on the whole URL, which is what it did before any of this.
-  const taskPeekOn = useTaskPeekEnabled();
   // THE TASK PEEK'S PARAM IS NOT A ROUTE (shell/task-peek-store.ts). Opening,
   // swapping and closing the peek each push an entry so Back can undo them —
   // and every one of those entries is the SAME page. Left in the epoch, a Back
@@ -623,7 +611,7 @@ export default function App({ config }: { config: Config }) {
   // is how a reader lost their search text, their filters, their expanded rows
   // and their scroll position by pressing Back once.
   const onWizard = location.pathname === ONBOARDING_PATH;
-  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : taskPeekOn ? PAGE_PARAMS : NO_PAGE_PARAMS);
+  const epoch = useNavEpoch(onWizard ? ONBOARDING_PAGE_PARAMS : PAGE_PARAMS);
 
   // TERMINAL JOBS, ON THEIR WAY FROM Activity TO Notifications (D586,
   // broadened by D662 to every terminal state — done/error/cancelled, not
@@ -821,22 +809,9 @@ export default function App({ config }: { config: Config }) {
   }
   // The server runs no bots on Windows, but the Bots page still opens there for
   // the experts (task sessions, not bots: docs/experts.md; the page
-  // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`). So a
-  // bookmarked /bots URL goes Home only once the experts flag is KNOWN off
-  // — not on the first render, before the prefs read has answered.
-  const botsOn = botsAvailable(config);
-  const expertsKnown = useExpertsFlagKnown();
-  const botsPageOn = botsOn || expertsKnown !== false;
+  // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`), so a
+  // bookmarked /bots URL always opens it.
   const terminalOn = terminalAvailable(config);
-  // Not in a host: the frame showing the page rewrites itself, and the mirror
-  // follows (a rewrite here would drop `_tabs`). Nor in a workspace TAB (SPEC
-  // §56 WS-50): the host puts a tab that lands on a page another tab shows
-  // back where it stood (WS-46) — Home is always one — so the rewrite would
-  // run again on every return, for ever. The tab keeps its `/bots` address
-  // and says it is unrecognized here; the reader closes it.
-  if (!wsHost && WS_ROLE !== "tab" && !botsPageOn && isBotsPath(location.pathname)) {
-    history.replaceState(null, "", "/home");
-  }
   // A fresh install's first load lands on the setup wizard instead (its own
   // route, shell/onboarding). Once per page load and only from the front
   // door: a deep link (a bookmark, an app URL from the CLI) is honoured, and
@@ -939,7 +914,7 @@ export default function App({ config }: { config: Config }) {
   // Preferences pages are sub-paths (apps/bots/routes.ts), asked through the
   // app's own predicate so the route is spelled once. test_shell_routes.py
   // derives this page's paths from that module, as it does for AI Models.
-  const isBots = isBotsPath(pathname) && botsPageOn;
+  const isBots = isBotsPath(pathname);
   // `/canvases/<env>/<name>` (see canvasNameFromPath): the old one-segment
   // `/canvases/<name>` matches nothing and falls to the "Unrecognized URL"
   // branch below, deliberately unredirected.
@@ -1531,12 +1506,12 @@ export default function App({ config }: { config: Config }) {
       {/* The open favourite's chat card, beside whichever page's Claude rail
           is up (shell/claude-rail FavouritePeek): mounted once here so a hop
           between pages never remounts it. */}
-      {/* …one card per slot, with free pins on (owner, 2026-11-18; many pins
+      {/* …one card per slot, free pins (owner, 2026-11-18; many pins
           2026-11-24): the favourite's window is its non-pin and one card per
           pin, and a pin's press hands the non-pin's card the pin — so pinning
           never remounts the chat the reader pinned. */}
       {!NO_SHELL_CHROME && <FavouritePeekSlots />}
-      {/* The list's chat card, with free pins on (shell/claude-rail
+      {/* The list's chat card (free pins; shell/claude-rail
           ListCardHost): the rail builds it, the shell draws it, so a pinned
           list task is never remounted by a page hop. */}
       {!NO_SHELL_CHROME && <ListCardHost />}
@@ -1562,10 +1537,6 @@ export default function App({ config }: { config: Config }) {
           window A's too, mounted once here for the same reason (owner,
           2026-11-20: a file's other modes as doors above Git). */}
       {!NO_SHELL_CHROME && <ModePeek />}
-      {/* The collapsed left sidebar's hover cards (shell/left-rail LeftPeek;
-          "Left sidebar preview", `left_rail_peek_enabled`, default off): mounted
-          once here so a held card survives a hop, like the cards above. */}
-      {!NO_SHELL_CHROME && <LeftPeek />}
       {/* The pinned bot's card (shell/claude-rail BotCardHost): window B's
           other card, mounted once here for the favourite's reason — a page's
           view switch remounts its rail, and a card that lived there

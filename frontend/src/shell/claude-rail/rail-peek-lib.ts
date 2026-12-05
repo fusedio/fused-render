@@ -229,19 +229,6 @@ export function peekPlacement(anchor: Box, rail: Box, bounds: Box, wish: number 
   return { left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
 }
 
-/** WHERE THE RAIL'S CARD STANDS WITH THE FAVOURITE'S CARD UP (`avoid`, its
- *  box; FavouritePeek): the two must not cover each other. In order:
- *    1. ABOVE IT — the row ends a gap over the favourite's top — when that
- *       leaves a usable card (PEEK_MIN_HEIGHT);
- *    2. BESIDE IT, TO ITS LEFT — the favourite's left edge stands in for the
- *       rail's, the top level with the ring as always — when the row leaves
- *       a card at least PEEK_MIN_WIDTH wide there (a window under ~880px
- *       tall, the common laptop);
- *    3. OVER IT, the last resort — the plain placement, the favourite's card
- *       on top (claude-rail.css z-index) — rather than "no room" and every
- *       ring press opening the pane.
- *  With no favourite's card up, or one wholly below the row, the plain
- *  placement. */
 /** THE ANCHOR STAYS IN ITS SCROLLED BOX (owner, 2026-11-05: "when I open a
  *  click preview in the collapsed rail of something that can scroll past
  *  10 items, it should stick at the 1st item and the 10th item — top
@@ -257,18 +244,6 @@ export function clampAnchor(anchor: Box, scroller: Box | null): Box {
   const hi = Math.max(lo, scroller.top + scroller.height - anchor.height);
   const top = Math.min(hi, Math.max(lo, anchor.top));
   return top === anchor.top ? anchor : { ...anchor, top };
-}
-
-export function placeClear(anchor: Box, rail: Box, row: Box, avoid: Box | null, wish: number | PeekWish): Box | null {
-  if (avoid && avoid.top < row.top + row.height) {
-    const above = avoid.top - PEEK_GAP - row.top;
-    if (above >= PEEK_MIN_HEIGHT + 2 * PEEK_INSET) {
-      return peekPlacement(anchor, rail, { left: row.left, top: row.top, width: row.width, height: above }, wish);
-    }
-    const beside = peekPlacement(anchor, { ...rail, left: avoid.left }, row, wish);
-    if (beside) return beside;
-  }
-  return peekPlacement(anchor, rail, row, wish);
 }
 
 /** Which grip a resize drag holds: one of the card's LEFT corners (`tl`,
@@ -361,8 +336,8 @@ export function dragMaxWidth(start: Box, bounds: Box): number {
 }
 
 /** The bottom the rail's card may be dragged down to with the favourite's
- *  card up (`avoid`): where `placeClear` would let it end when it stands
- *  above the favourite (its first choice — the two share the rail's column):
+ *  card up (`avoid`): where `placeColumn` (rail-slots-lib) would let it end
+ *  when it stands above the favourite (the two share the rail's column):
  *  a gap and the inset over the favourite's top, so the release does not
  *  pull it back up; none when it stands beside it or (the last resort) over
  *  it. */

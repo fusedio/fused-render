@@ -4,21 +4,16 @@
 // asks (`railPace`). Unwatched — no rail mounted, a unit test of one store —
 // the pace is each machine's usual wait.
 //
-// A ZONE PER RAIL (owner, 2026-11-27: the collapsed LEFT sidebar's hover
-// cards, shell/left-rail): `createRailZoneWatch` makes one zone and its
-// watcher for a selector; the Claude rail's is the default instance below,
-// the left sidebar's its own (left-rail-zone.ts) — a pointer reading a left
-// card does not heat the Claude rail, nor the reverse.
+// `createRailZoneWatch` makes one zone and its watcher for a selector; the
+// Claude rail's is the default instance below.
 import { RailZone, type HoverPace } from "./rail-zone-lib";
 
 /** The zone (rail-zone-lib header): the rail itself and its own cards — the
  *  chat cards, the door cards, the bot card, the favourite's (all
  *  `.claude-rail-peek`), the bridges between them and the rail, and the +'s
  *  New task card (a popover). A shut card takes no pointer, so it is never
- *  entered. The LEFT sidebar's cards wear the same classes and `.is-left`
- *  (shell/left-rail): they are the left zone's, not this one's. */
-export const RAIL_ZONE_SELECTOR =
-  ".claude-rail, .claude-rail-peek:not(.is-left), .claude-rail-peek-bridge:not(.is-left), .modal-popover .new-task-dialog";
+ *  entered. */
+export const RAIL_ZONE_SELECTOR = ".claude-rail, .claude-rail-peek, .claude-rail-peek-bridge, .modal-popover .new-task-dialog";
 
 export interface PointerDoc {
   addEventListener(type: "pointerover" | "pointerout" | "pointerdown", fn: (e: PointerEvent) => void, capture: boolean): void;

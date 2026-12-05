@@ -494,7 +494,7 @@ def packed_experts(fused_path: str, manifest: dict | None = None, target_dir: st
     source here; the file does not bring it back), ``elsewhere`` (this app's
     expert is here at home in another folder of the app, ``target_dir`` being
     where the install lands: apply there leaves it alone; ``provider`` names
-    that folder), ``off`` (Experts are switched off). Taken from this app's
+    that folder). Taken from this app's
     OWN expert (`owned.local`), never from lineage alone, and from its home
     as apply reads it (`owned.home_of`)."""
     try:
@@ -535,8 +535,6 @@ def _probe_packed(fused_path: str, manifest: dict, owned, app_id: str | None, d:
         p = expertfile.probe(copy)
         row = {"id": d, "name": p.get("name") or d, "about": p.get("about") or "",
                "skills": len(p.get("skills") or [])}
-        if not owned._on():
-            return {**row, "state": "off"}
         s = owned.local(app_id, d) if app_id else None
         if s is None:
             gone = app_id and (owned._tombstoned_for(d, app_id) or owned._source_was_here(d, app_id))

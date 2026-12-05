@@ -2421,7 +2421,7 @@ export function TaskList({
   // …and the row whose conversation is open in the side peek RIGHT NOW, which
   // is a different claim from `selected` above and outranks it visually (the
   // halo, styles/task-peek.css). Null everywhere the peek is not hosted.
-  // IS THE FEATURE ON AND ON THIS PAGE (task-peek-flag.ts, `task_peek_enabled`).
+  // IS THE PEEK HOSTED ON THIS PAGE (`usePeekHost`).
   // Off, every line below that mentions the peek stands down and the list is
   // byte-for-byte the list this page has always rendered.
   const peekOn = usePeekHost();
@@ -3523,7 +3523,7 @@ function TaskNode({
   chatHref?: string | null;
   /** `chat` variant only: the press itself. Absent = an inert row. */
   onChatPress?: () => void;
-  /** The side peek exists on this page at all (`task_peek_enabled`). Off, this
+  /** The side peek is hosted on this page (`usePeekHost`). Off, this
    *  row renders exactly as it did before the feature: no walk attribute, no
    *  halo, no quick door. */
   peekOn?: boolean;
@@ -6504,7 +6504,7 @@ function TaskCard({
   /** What the mark stands for: the server's count less anything cleared here since,
    * which the board merges (taskUnread) rather than the card re-deriving. */
   unread: number;
-  /** The side peek exists on this page at all (`task_peek_enabled`). */
+  /** The side peek is hosted on this page (`usePeekHost`). */
   peekOn?: boolean;
   /** This card's task is the one in the side peek — halo on, hover fill off
    * (styles/task-peek.css). */

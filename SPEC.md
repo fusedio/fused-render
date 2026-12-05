@@ -13748,11 +13748,9 @@ nothing here exists and nothing changes.
   stood above the active tab's faded rest). A ring's hover row says the
   chat's own folder or canvas before its title, as the task head's place
   pill (on every rail). CAPPED SECTIONS (Akshil,
-  2026-11-30; behind its own flag `rail_section_cap_enabled`, Settings ›
-  Experimental flags › "Rail: capped task sections", drawn only while
-  tabs are on, default off, read once per load through `/api/config` so
-  the switch reloads the window; off, the list is every task of every tab
-  as above): each of the two sections draws at most SIX slots — up to six
+  2026-11-30; always on in a host since D1588, its switch "Rail: capped
+  task sections" and `rail_section_cap_enabled` removed): each of the two
+  sections draws at most SIX slots — up to six
   tasks as they are; with more, the first five and a COUNT ITEM for the
   rest ("2+" … capped "9+"), faded in the other tabs' section. The slots
   FOLLOW THE RAIL'S HEIGHT (the list's box plus the leftover under the Git
@@ -13786,21 +13784,15 @@ nothing here exists and nothing changes.
   file — the file in its parent. A published place wins. A faded ring's
   card names its own place; its click opens its chat in the panel and
   never switches the tab. A switch starts the list at its top.
-- **WS-28 Left cards in a host.** With "Left sidebar preview" on, every
-  sidebar entry keeps its hover card, and a press inside one holds it until
-  one press outside. Only a favourite's card has a pin, the left cards' rule
-  everywhere; in a host, only while the sidebar is collapsed (a pinned
-  favourite's icon) or while that card is already held. Every other card has
-  none, and a head drag pins nothing. A click on any other entry opens its
-  page by WS-5 (a new tab, or the tab already on it, D1585) and puts its card
-  down; its card's Open does the same.
+- **WS-28 No left cards (D1588).** The left sidebar's hover cards ("Left
+  sidebar preview", off for everybody since 2026-11-30) are removed: an
+  entry has its tooltip and its click, nothing else. WS-39 and WS-42's
+  card rules went with them.
 - **WS-29 A favourite's click.** A plain click on a favourite — its icon on
   the COLLAPSED sidebar and its row in the EXPANDED one alike — opens it by
   WS-5 (a new tab, or the tab on exactly its address, D1585) and arms it
-  (Update-bookmark); it shows no card. Shift+click the same, armed too. Its hover card stays; on the collapsed sidebar
-  that card has a pin (a press inside holds it), in the expanded one none.
-  The card's Open opens it by WS-5, Shift+Open too. A favourite with no card (another site, `/api`)
-  and every favourite with the preview off open on click as before; folder
+  (Update-bookmark); it shows no card. Shift+click the same, armed too. It
+  has no hover card (WS-28). Folder
   rows are unchanged.
 - **WS-30 The shown entry.** The entry whose page the active tab shows (a
   favourite: its url equals the tab's) opens no card on hover or
@@ -13844,28 +13836,15 @@ nothing here exists and nothing changes.
   one, and a hop the tab's leave guard refuses takes its arm with it. The
   host holds no arm of its own: each tab tells it what it follows, and a
   favourite's row is marked (active, changed `*`) from the tab on screen.
-- **WS-39 Left cards keep their clicks.** In a host every left card that
-  shows a page keeps what is opened in it: a folder, a file or a link opens
-  in the card, and Back (in its head once it has gone somewhere) walks it.
-  Open opens the view the card is on by WS-5 (a new tab, or the tab on that
-  address, D1585), Shift+Open too; a card still on the page it came up on uses the entry's own Open (a
-  favourite's arms it). The Search row's card takes the keyboard in its
-  search box when the row's click brings it up.
+- **WS-39 (removed, D1588).** Left cards kept their clicks; there are no
+  left cards (WS-28).
 - **WS-40 No Back in the panel.** A chat in the panel has no back arrow: its
   × hides the panel, and the rail's + shows the folder's chats; the list it
   was opened from, when it was the Tasks tab, is still on the left. The +
   card has no pin beside the panel, by button or by a drag of its head.
-- **WS-42 Shift on a left card.** While a left card is up in a host,
-  holding Shift turns its Open into "Open in new tab" (letting go, or the window
-  losing focus, turns it back), and a Shift+click in a preview (a shielded frame or a
-  project's still) opens the card's view in a new tab instead of acting on
-  the page under it — every card's, a favourite's, a project's, a canvas's,
-  Home's, AI Models', Community's, the canvases catalog's. The "+ New app"
-  card is not a page: Shift leaves its Open as it is. A canvas
-  tab's label drops the page title's "Canvas: " (its glyph says it). The
-  "+ New app" card's starter chips wrap, and the "+ Canvas" card's
-  reference-canvases note sits on its own line: no left card scrolls
-  sideways. A canvas's right-click menu is the same on its collapsed icon as
+- **WS-42 Canvas labels and menus.** (Its Shift rules for left cards went
+  with the cards, D1588.) A canvas
+  tab's label drops the page title's "Canvas: " (its glyph says it). A canvas's right-click menu is the same on its collapsed icon as
   on its expanded row, and its first entry, Open, opens the canvas on
   this page; in a host the second, "Open in new tab", opens it in a new tab;
   it has no "Open in Explorer".

@@ -1,7 +1,7 @@
 // THE SHARED TASK HEAD'S HOSTS (design.md "One task head, everywhere"): each
 // host draws `TaskHead`. The Tasks page's panel is
 // MOUNTED in TaskPeek.head.test.tsx; these three are read off the source, the
-// way task-peek-flag.test.ts pins the panel's own head — their mounts need a
+// way task-peek-contract.test.ts pins the panel's own head — their mounts need a
 // rail card's chassis, the New task card's whole form, and the Cards wall.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

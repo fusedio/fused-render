@@ -142,7 +142,6 @@ import { TaskWorkspace } from "./TaskWorkspace";
 import { TasksSkeleton } from "./TasksSkeleton";
 import { missingFolders } from "./useMissingFolders";
 import { TOOLBAR_MERGE_LEVEL, useToolbarFit } from "./row-fit";
-import { useTaskPeekEnabled } from "./task-peek-flag";
 import { TaskPeek, useTaskPeekHost, useTaskPeekLayout } from "./TaskPeek";
 import { TaskPeekFrame, useTaskPeekSlot } from "./TaskPeekFrame";
 import {
@@ -1608,28 +1607,19 @@ export default function Scheduled({
   // there navigates exactly as it did — the same rule that leaves the sidebar's
   // task list and the notifications alone
   // (.claude-design/task-side-peek/design.md).
-  // THE FLAG (task-peek-flag.ts, `task_peek_enabled`): default ON since
-  // 2026-09-17, and OFF — the switch, or the first frames before the prefs read
-  // lands — means this page is the page it has always been: no panel, no
-  // `?peek=`, no measured fit, no walk attributes. Read here and handed down,
-  // so there is one answer for the whole page.
   // IN THE RAIL'S CARD (header) the card is the peek host — its views stamp
   // their items, fit their rows and send presses through `openPeek`, which
   // the card answers — and this page hosts none of its own.
-  const peekFlag = useTaskPeekEnabled();
   // …AND IN A WORKSPACE TAB (header) the window's right panel is the peek:
-  // the views stamp their items and send their presses to it, whatever the
-  // page's own peek switch says.
-  const peekOn = peekFlag || inCard || wsTab;
-  // The toolbar folds its words before it clips them (shell/row-fit.ts) — and
-  // only while the feature is on, since the ladder arrived with it.
-  const [toolbar, toolbarRef] = useToolbarFit(peekOn);
+  // the views stamp their items and send their presses to it.
+  // The toolbar folds its words before it clips them (shell/row-fit.ts).
+  const [toolbar, toolbarRef] = useToolbarFit();
   // SCOPED OR NOT, THE SAME PEEK (2026-09-20). Until then the app page's Tasks
   // tab stayed disarmed and every press there navigated; now that tab hosts
   // the very same panel, portalled into the frame the app page draws around
   // itself (TaskPeekFrame.tsx `useTaskPeekSlot`). The sidebar's task list and
   // the notifications are still outside any frame and still navigate.
-  const peekable = peekFlag && !inCard && !wsTab && !dialog;
+  const peekable = !inCard && !wsTab && !dialog;
   useTaskPeekHost(peekable);
   const peek = useTaskPeekLayout(peekable);
   // Where a Scheduled mounted inside SOMEONE ELSE'S frame puts its panel: the
@@ -1954,7 +1944,7 @@ export default function Scheduled({
           <div
             className="schedule-toolbar"
             ref={toolbarRef}
-            {...(peekOn ? { "data-fit": toolbar.level } : {})}
+            data-fit={toolbar.level}
           >
             {/* The view toggle leads, at the far left of every view — it is the
                 one control that must never change address, and anchoring it to
@@ -2125,7 +2115,6 @@ export default function Scheduled({
               resetKey={selectionKey}
               allTasks={inScope}
               emptyLabel={emptyLabel}
-              peekOn={peekOn}
               home={home}
               onReload={reload}
               onNewTask={() => askForm({ kind: "new", at: null })}

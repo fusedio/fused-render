@@ -73,7 +73,7 @@ async function render(tasks: Task[], onReload = () => {}, onOpenDraft?: (t: Task
   await act(async () => {
     r = create(
       createElement(TaskWorkspace, {
-        tasks, allTasks: tasks, emptyLabel: "Nothing.", peekOn: false, onReload, onNewTask: () => {},
+        tasks, allTasks: tasks, emptyLabel: "Nothing.", onReload, onNewTask: () => {},
         ...(onOpenDraft ? { onOpenDraft } : {}),
       }),
     );

@@ -112,7 +112,7 @@ def api_claude_sessions():
             continue
         for jsonl_path in glob.glob(os.path.join(root, "*", "*.jsonl")):
             cwd = _session_cwd(jsonl_path)
-            if not cwd or not os.path.isdir(cwd) or sp_paths.flag_on_and_inside(cwd):
+            if not cwd or not os.path.isdir(cwd) or sp_paths.inside_a_home(cwd):
                 continue
             try:
                 mtime = os.path.getmtime(jsonl_path)
@@ -225,7 +225,7 @@ def api_home_claude_sessions(limit: int = HOME_SESSION_LIMIT):
         # Mark before the probe: repeated sessions for a stale folder cannot
         # become valid during this one request and should not repeat the syscall.
         seen.add(cwd)
-        if not os.path.isdir(cwd) or sp_paths.flag_on_and_inside(cwd):
+        if not os.path.isdir(cwd) or sp_paths.inside_a_home(cwd):
             continue
         folders.append({
             "path": canonical_fs_path(cwd),

@@ -1,19 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import {
-  aPinned,
   aPins,
   addAPin,
   addBotPin,
   addFavPin,
-  adoptLegacyWindowBoxes,
-  botOpen,
   botPinId,
   botPins,
   dropAPin,
   dropBotPin,
   dropFavPin,
   favPinId,
-  favPinned,
   favPins,
   hasAPin,
   isPinnedId,
@@ -23,11 +19,7 @@ import {
   pinPosRaw,
   pinnedIds,
   serialisePinList,
-  setAPinned,
-  setBotOpen,
-  setFavPinned,
   setPinPosRaw,
-  setWindowPosMark,
   clearFavOpen,
   favOpen,
   favOpenedAtMs,
@@ -251,6 +243,12 @@ describe("last-chat", () => {
 // its own box; what the earlier build wrote still reads.
 describe("the pin marks", () => {
   const settle = () => new Promise((r) => setTimeout(r, 0));
+  /** Every pin let go, one at a time (the live path). */
+  const dropAll = () => {
+    for (const w of aPins()) dropAPin(w);
+    for (const k of favPins()) dropFavPin(k);
+    for (const b of botPins()) dropBotPin(b);
+  };
   it("a list is stored as the bare word while it has one item, as JSON past that, and reads back either way", () => {
     expect(serialisePinList([])).toBeNull();
     expect(serialisePinList(["task:k1"])).toBe("task:k1");
@@ -266,36 +264,30 @@ describe("the pin marks", () => {
     expect(parsePinList("[oops")).toEqual(["[oops"]);
     for (const l of [[], ["x"], ["x", "y", "z"], ["[odd"]]) expect(parsePinList(serialisePinList(l))).toEqual(l);
   });
-  it("adds and drops one pin without touching the others; the scalar face is the newest, and its set replaces all", async () => {
-    setAPinned(null);
+  it("adds and drops one pin without touching the others", async () => {
+    dropAll();
     addAPin("task:k1");
     addAPin("git");
     addAPin("task:k1");
     expect(aPins()).toEqual(["task:k1", "git"]);
     // The same list while nothing changed (a hook's snapshot).
     expect(aPins()).toBe(aPins());
-    expect(aPinned()).toBe("git");
     expect(hasAPin("task:k1")).toBe(true);
     dropAPin("task:k1");
     expect(aPins()).toEqual(["git"]);
-    setAPinned("plus");
-    expect(aPins()).toEqual(["plus"]);
-    setAPinned(null);
+    dropAPin("git");
     expect(aPins()).toEqual([]);
     addFavPin("f1");
     addFavPin("f2");
     expect(favPins()).toEqual(["f1", "f2"]);
-    expect(favPinned()).toBe("f2");
     dropFavPin("f1");
     expect(favPins()).toEqual(["f2"]);
-    setFavPinned(null);
     addBotPin("b1");
     addBotPin("b2");
     expect(botPins()).toEqual(["b1", "b2"]);
-    expect(botOpen()).toBe("b2");
     dropBotPin("b2");
     expect(botPins()).toEqual(["b1"]);
-    setBotOpen(null);
+    dropAll();
     await settle();
   });
   it("a pin's id says its section and whether it is pinned now", async () => {
@@ -311,9 +303,7 @@ describe("the pin marks", () => {
     expect(pinnedIds()).toEqual(["tasks", "fav:k", "bot:b"]);
     expect(isPinnedId("fav:k")).toBe(true);
     expect(isPinnedId("bot:k")).toBe(false);
-    setAPinned(null);
-    setFavPinned(null);
-    setBotOpen(null);
+    dropAll();
     await settle();
   });
   it("each pin's box is its own; a pin let go has its box cleared a moment later", async () => {
@@ -329,36 +319,9 @@ describe("the pin marks", () => {
     // …then gone; the other pin's box stays.
     expect(pinPosRaw("task:k1")).toBeNull();
     expect(pinPosRaw("git")).toBe('{"left":9,"top":9,"width":400,"height":500}');
-    setAPinned(null);
+    dropAll();
     await settle();
     setPinPosRaw("git", null);
     expect(pinPosIds()).toEqual([]);
-  });
-  it("THE EARLIER BUILD'S WINDOW BOX is adopted by the section's one pin — never by one of many", async () => {
-    const raw = '{"left":40,"top":50,"width":420,"height":640}';
-    setAPinned("task:k1");
-    setWindowPosMark("a", raw);
-    setFavPinned("f1");
-    setWindowPosMark("b", '{"left":5,"top":6}');
-    adoptLegacyWindowBoxes();
-    expect(pinPosRaw("task:k1")).toBe(raw);
-    // A box with no size (a pin dragged before free pins) is adopted as it is.
-    expect(pinPosRaw("fav:f1")).toBe('{"left":5,"top":6}');
-    // A pin with a box of its own keeps it.
-    setWindowPosMark("a", '{"left":0,"top":0,"width":420,"height":640}');
-    adoptLegacyWindowBoxes();
-    expect(pinPosRaw("task:k1")).toBe(raw);
-    // Two pins in a section: neither takes the window's box.
-    setPinPosRaw("task:k1", null);
-    addAPin("git");
-    adoptLegacyWindowBoxes();
-    expect(pinPosRaw("task:k1")).toBeNull();
-    expect(pinPosRaw("git")).toBeNull();
-    setAPinned(null);
-    setFavPinned(null);
-    await settle();
-    setPinPosRaw("fav:f1", null);
-    setWindowPosMark("a", null);
-    setWindowPosMark("b", null);
   });
 });

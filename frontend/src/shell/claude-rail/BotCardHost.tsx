@@ -27,7 +27,6 @@ import { useFavPeekState } from "./fav-peek-store";
 import { viewPress } from "./rail-pin-lib";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { addBotPin, botPinId, dropBotPin, useBotPins } from "@platform/lib/last-chat";
-import { useRailExtras } from "./rail-extras-flag";
 import { freezeFromDock } from "./rail-move-store";
 import { pinSlot, registerPinFocus, syncSlots, useSlots, type Slot } from "./rail-slots-store";
 import { PIN_BOT_ID, pinDomId, usePinHasBox } from "./use-pin-box";
@@ -35,19 +34,17 @@ import { PIN_BOT_ID, pinDomId, usePinHasBox } from "./use-pin-box";
 export { BOT_PEEK_ID };
 
 /** THE BOT'S WINDOW, ONE CARD PER SLOT (rail-slots-store "THE SLOTS OF A CHAT
- *  WINDOW"): with free pins on, the free slot and one slot per pinned bot —
- *  as many as the reader pinned (owner, 2026-11-24) — each keyed by its
- *  slot's id, so a pin's press never remounts the card it pins. The slots
- *  follow this window's pinned bots (`botPins`). Off, the one card. */
+ *  WINDOW"): the free slot and one slot per pinned bot — as many as the
+ *  reader pinned (owner, 2026-11-24) — each keyed by its slot's id, so a
+ *  pin's press never remounts the card it pins. The slots follow this
+ *  window's pinned bots (`botPins`). */
 const FREE_X: Slot = { id: "x", pin: null, closing: false };
 export function BotCardHostSlots() {
-  const freePins = useRailExtras();
   const slots = useSlots("bot");
   const ids = useBotPins();
   useLayoutEffect(() => {
-    if (freePins) syncSlots("bot", ids);
-  }, [freePins, ids]);
-  if (!freePins) return <BotCardHost key="x" slot={FREE_X} />;
+    syncSlots("bot", ids);
+  }, [ids]);
   return (
     <>
       {slots.map((s) => (
@@ -68,13 +65,12 @@ export function BotCardHost({ slot = FREE_X }: { slot?: Slot } = {}) {
   const card = useBotCardState();
   const intent = botCardIntent();
   const ref = useRef<BotPeekHandle | null>(null);
-  const freePins = useRailExtras();
   // ONE SLOT, BY ROLE (rail-slots-store): the FREE slot is this host as it
   // always was — the store's card, the rings' hovers and presses; a pinned
   // slot shows ITS pinned bot (`slot.pin`, one of last-chat `botPins`) and
   // takes no part in the non-pin's rules. The pin's press hands the free
   // slot the pin: the card the reader pinned is never remounted.
-  const isFree = !freePins || slot.pin === null;
+  const isFree = slot.pin === null;
   const pinRole = !isFree;
   const pinnedId = pinRole ? slot.pin : null;
   const pinId = pinnedId !== null ? botPinId(pinnedId) : null;
@@ -226,23 +222,11 @@ export function BotCardHost({ slot = FREE_X }: { slot?: Slot } = {}) {
           // card, the non-pin, is a fresh slot's from here on and is put
           // down.
           const id = botCardIntent().current;
-          if (freePins) {
-            if (!id) return;
-            freezeFromDock("b", botPinId(id));
-            pinSlot("bot", slot.id, id);
-            addBotPin(id);
-            botCardIntent().dismiss();
-            return;
-          }
-          if (card.held) {
-            setBotCardHeld(false);
-            return;
-          }
-          // The pin from the keyboard pins too (a pointer's press inside the
-          // card already did, `onPressInside`), so the reload mark follows —
-          // the task card's pin, the same way.
-          if (id && !botCardIntent().isPinned) botCardIntent().press(id);
-          setBotCardHeld(true);
+          if (!id) return;
+          freezeFromDock("b", botPinId(id));
+          pinSlot("bot", slot.id, id);
+          addBotPin(id);
+          botCardIntent().dismiss();
         },
       }}
     />

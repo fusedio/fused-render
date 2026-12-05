@@ -110,14 +110,10 @@ describe("visibility", () => {
     for (const gone of ["canvases-rail-peek", "tasks-favourites", "tasks-unified-head"]) expect(ids).not.toContain(gone);
   });
 
-  test("Rail extras is one top-level switch in place of three, and task icons are always on", () => {
+  test("the rail's extras, capped sections, the left sidebar preview, experts and breakouts are always on (or gone): no switches", () => {
     const all = SETTINGS.map((s) => s.id as string);
-    for (const gone of ["tasks-icons", "rail-mode-doors", "rail-expand", "rail-free-pins"]) expect(all).not.toContain(gone);
-    const row = SETTINGS.find((s) => s.id === "rail-extras")!;
-    expect(row.label).toBe("Rail extras");
-    expect("child" in row).toBe(false);
-    expect("parent" in row).toBe(false);
-    expect(visibleSettings(ctx()).map((s) => s.id as string)).toContain("rail-extras");
+    for (const gone of ["tasks-icons", "rail-mode-doors", "rail-expand", "rail-free-pins", "rail-extras", "rail-section-cap", "left-rail-peek", "experts", "breakout"])
+      expect(all).not.toContain(gone);
   });
 
   test("the nav has no Claude Code section; it is the Claude Code page", () => {
@@ -232,14 +228,13 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
-  test("Experimental flags: one card, Rail extras first", () => {
+  test("Experimental flags: one card, Tabs first", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "experts", "chromium-windows"]);
-    // The rail's three-slot switch is drawn under Tabs, only while Tabs is on.
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["workspace-tabs", "chromium-windows"]);
     const tabsOn = ctx({}, { workspace_tabs: { enabled: true } } as unknown as Partial<Prefs>);
-    expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["rail-extras", "workspace-tabs", "rail-section-cap", "experts"]);
+    expect(sectionsOf(visibleSettings(tabsOn), "features")[0].entries.map((e) => e.id)).toEqual(["workspace-tabs"]);
     // Without the capability the Chromium row is simply missing.
     expect(sectionsOf(visibleSettings(ctx()), "features").map((s) => s.section)).toEqual(["Other"]);
   });

@@ -500,9 +500,6 @@ def test_resolve_states(tmp_path, monkeypatch):
         ("pending", "Canvas", False, True, None)]
     os.unlink(os.path.join(app, owned.packed_name(d)))
     assert [(r["state"], r["packed"], r["error"]) for r in owned.resolve(app)] == [("missing", False, None)]
-    monkeypatch.setenv("FUSED_RENDER_EXPERTS", "0")
-    assert [r["state"] for r in owned.resolve(app)] == ["off"] and owned.apply(app) == [
-        {"declared": d, "state": "off"}]
 
 
 def test_a_failed_apply_is_missing_with_its_error_never_pending_forever(tmp_path, monkeypatch):

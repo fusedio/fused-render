@@ -127,7 +127,7 @@ const wall = (tasks: Task[]) => render(createElement(TaskCards, { tasks, onReloa
 const detailed = (tasks: Task[]) =>
   render(
     createElement(TaskWorkspace, {
-      tasks, allTasks: tasks, emptyLabel: "Nothing.", peekOn: false, onReload: () => {}, onNewTask: () => {},
+      tasks, allTasks: tasks, emptyLabel: "Nothing.", onReload: () => {}, onNewTask: () => {},
     }),
   );
 

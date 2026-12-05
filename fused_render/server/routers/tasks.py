@@ -3374,9 +3374,9 @@ def _bot_session(task: dict) -> bool:
 
 def _expert_session(task: dict) -> bool:
     """A transcript of an expert's own session (its main chat, a breakout, an update; all run in its home):
-    a conversation on the Bots page or a breakout card, not a task. Hidden whether the flag is on or off: a
-    string test on the transcript's cwd, then the experts root must exist, so a user who never turned
-    experts on has nothing hidden. `paths` imports nothing heavy."""
+    a conversation on the Bots page or a breakout card, not a task. A string test on the transcript's cwd,
+    then the experts root must exist, so a machine without one has nothing hidden. `paths` imports nothing
+    heavy."""
     if not task["path"]:
         return False
     try:

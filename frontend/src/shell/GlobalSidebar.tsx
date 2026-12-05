@@ -17,18 +17,15 @@
 // Lives in the shell layer on purpose: it composes both platform chrome
 // (SidebarFrame) and explorer-owned sections (Bookmarks), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { MoreHorizontal, Search, Store } from "lucide-react";
 import { SidebarFrame, NavItem } from "@platform/ui/sidebar/SidebarFrame";
 import { setSidebarSectionOpen } from "@platform/ui/sidebar/sidebar-accordion";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
-import { SidebarDoorContext, type SidebarDoorLookup } from "@platform/ui/sidebar/sidebar-doors";
-import { botsAvailable, rawUrl, type Config } from "@platform/lib/api";
-import { useBotsAvailable } from "@platform/lib/bots-available";
-import { useExpertsEnabled } from "@platform/lib/experts-flag";
+import { botsAvailable, type Config } from "@platform/lib/api";
 import { FusedMark } from "@platform/ui/FusedMark";
 import { openSearch, useSearchOpen } from "@shell/search/search-store";
-import { embedUrlForFsPath, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { navigateUrl } from "@platform/lib/router";
 import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
 import { isBrowserHandledClick } from "@platform/lib/appEntry";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
@@ -62,6 +59,7 @@ import {
   railFavourites,
   railRecents,
   refitTabsRail,
+  shiftClickBookmark,
   tabsRail,
   tasksRailDot,
 } from "@shell/sidebar-rail-lib";
@@ -71,7 +69,6 @@ import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
 import { hostOnHome } from "@shell/workspace/workspace-lib";
 import { displayName } from "@platform/lib/flavor";
-import { useTaskPeekEnabled } from "@shell/task-peek-flag";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { useAiRuntime } from "@apps/ai_models/lib/aiRuntime";
 import { isAiModelsPath, tabHref } from "@apps/ai_models/routes";
@@ -92,26 +89,6 @@ import UpdateCard, { updateCardActive } from "@shell/UpdateCard";
 import { useRestartFlow } from "@platform/lib/restart-store";
 import { useUpdateStatus } from "@platform/lib/update-status";
 import { useSidebarArrowNav } from "@shell/sidebarArrowNav";
-import { useLeftRailPeek } from "@shell/left-rail/left-rail-peek-flag";
-import {
-  leftDoorFor,
-  publishLeftItems,
-  setLeftPeekBlocked,
-  setLeftRail,
-  useLeftPeek,
-  type LeftPeekItem,
-} from "@shell/left-rail/left-peek-store";
-import {
-  appShow,
-  bookmarkFrameSrc,
-  canvasShow,
-  leftCardOnHover,
-  leftEntryPress,
-  leftSearchRowShown,
-  shiftClickBookmark,
-  withQueryEmbed,
-  type LeftEntryKind,
-} from "@shell/left-rail/left-peek-lib";
 
 // House — the Home page (/home): search hero + the three recency strips.
 const HOME_ICON = (
@@ -438,36 +415,7 @@ function RailAppIcon({ app }: { app: CurrentApp }) {
 // there is nothing to carry (see `tabHref`).
 const AI_MODELS_HOME = tabHref("playground", "");
 
-// The "+" glyph of the New app and Canvas entries, in a card's head.
-const NEW_GLYPH = (
-  <span className="sidebar-rail-new-glyph" aria-hidden="true">
-    +
-  </span>
-);
-
-/** Publish the left cards' facts after each render (left-peek-store
- *  `publishLeftItems`): with the switch on, collapsed or expanded; with the
- *  switch off, nothing — once — so every card goes. */
-function useLeftRailPublish(items: LeftPeekItem[], on: boolean): void {
-  const wasOn = useRef(false);
-  useLayoutEffect(() => {
-    if (on) publishLeftItems(items);
-    else if (wasOn.current) publishLeftItems([]);
-    wasOn.current = on;
-  });
-}
-
-/** The expanded sidebar's rows' hooks (platform sidebar-doors): a row's key →
- *  its card's door, as a row (left-peek-store `leftDoorFor`). A new function
- *  each render, so the rows re-read the cards' state with the sidebar. */
-const rowDoorLookup = (): SidebarDoorLookup => (key) => leftDoorFor(key, "row");
-
 export default function GlobalSidebar({ config }: { config: Config }) {
-  // See `tuckOnCollapse` below.
-  const taskPeekOn = useTaskPeekEnabled();
-  // SIDEBAR PREVIEWS (shell/left-rail): read up here, the desk read below
-  // follows it.
-  const leftPeekOn = useLeftRailPeek();
   // Re-render on any nav/url change (active-item highlight).
   useUrlVersion();
   // Up/Down step through the Projects + Bookmarks rows (sidebarArrowNav.ts).
@@ -515,12 +463,13 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // A WORKSPACE HOST (D1514) draws no Home row and no Search row: it draws
   // only the rail, whose head — the Fused mark — is Home (owner, 2026-12-03;
   // the tabs-mode rail below). Outside a host the Search row stands under
-  // Home (the window's in-app search, SPEC §57; the Home row keeps the Home
-  // card, Search has none).
+  // Home (the window's in-app search, SPEC §57).
   const workspace = isWorkspaceHost();
   const homeRow = !workspace;
   const searchOpen = useSearchOpen();
-  const searchRow = leftSearchRowShown({ workspace });
+  // The Search row stands everywhere, on every platform: the in-app search
+  // is always there to open (SPEC §57).
+  const searchRow = true;
   const tasksActive = pathname === "/tasks";
   // PREFIX, unlike Canvases above: /ai-models/<tab> is the same page seen
   // through a different tab, not a second destination, so every one of the five
@@ -595,10 +544,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // pulses run either way (the Tasks visit stamp above; the dots read the
   // same stores). No poll where the server runs no bots (Windows).
   const botsPulse = useBotsPulse(botsAvailable(config));
-  // The tabs-mode Bots icon's gate: the + menu's (NewTabMenu `botsOn ||
-  // expertsOn`) — the server's bots, or the experts without them (Windows).
-  const botsOffered = useBotsAvailable(true);
-  const expertsOn = useExpertsEnabled();
 
   // Everything that is not primary nav lives in the bottom menu: the settings
   // pages and the Help flyout (shell/settings-menu, shared with the tab
@@ -647,10 +592,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // (the feature on, nothing more).
   const { collapsed: sidebarCollapsed } = useSidebarState();
   useBookmarksVersion();
-  // …and while Left sidebar preview is on, in both layouts: every project and
-  // canvas has its card, collapsed or expanded, so a held one survives the
-  // switch.
-  const desk = useDeskAppsOrdered(sidebarCollapsed || leftPeekOn);
+  const desk = useDeskAppsOrdered(sidebarCollapsed);
   // Every favourite the rail can show (a missing one left out), in the
   // sidebar's order — both rails' favourites and the more button's list.
   const favourites = railFavourites(allBookmarks(), isBookmarkMissing);
@@ -767,8 +709,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   }));
   // The favourites, in the seat the pinned bookmarks had (owner, 2026-12-04:
   // "keep bookmark, remove pins" — the first seven, as the tabs-mode rail
-  // draws them, without its more button). The "pin:" key is the favourites'
-  // key among the sidebar's hover cards (left-peek), not a pin.
+  // draws them, without its more button). The "pin:" key prefix is only a
+  // key, not a pin.
   const railFavs: SidebarRailItem[] = extras.favourites.map((b, i) => ({
     key: "pin:" + b.id,
     label: b.name,
@@ -867,19 +809,17 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       active: tasksHere,
       badge: railDot(tasksRailDot(pulse, tasksHere)),
     },
-    ...(botsOffered || expertsOn
-      ? [
-          {
-            key: "bots",
-            label: botsTip ? `Bots — ${botsTip}` : "Bots",
-            icon: BOTS_ICON,
-            href: "/bots",
+    // Always: the Bots page opens everywhere — the experts stand there even
+    // where the server runs no bots (Windows; docs/experts.md).
+    {
+      key: "bots",
+      label: botsTip ? `Bots — ${botsTip}` : "Bots",
+      icon: BOTS_ICON,
+      href: "/bots",
       onClick: pageTab("/bots"),
-            active: isBotsPath(herePath),
-            badge: railDot(botsRailDot(botsPulse)),
-          },
-        ]
-      : []),
+      active: isBotsPath(herePath),
+      badge: railDot(botsRailDot(botsPulse)),
+    },
     {
       key: "ai-models",
       label: "AI Models",
@@ -1065,130 +1005,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     },
   ];
 
-  // SIDEBAR PREVIEWS (shell/left-rail; `left_rail_peek_enabled`, default
-  // off): every entry below gets a hover card — the collapsed rail's icons
-  // and the expanded sidebar's rows alike, one card per key — what it shows,
-  // and its own click for the card's Open. Off, nothing is published and
-  // every entry is exactly what it was. The setup ring and Settings have none
-  // (their tooltip stays).
-  const leftItems: LeftPeekItem[] = [];
-  if (leftPeekOn) {
-    // Shift on a card's Open (a host): `href` in a NEW TAB (owner,
-    // 2026-11-29: Shift reads "Open in new tab" on every card), else `go`.
-    const openOr =
-      (href: string, go: () => Promise<boolean> | void) =>
-      (o?: { newTab?: boolean }) => {
-        const host = o?.newTab ? workspaceHost() : null;
-        if (host) {
-          host.openPage(href, { newTab: true });
-          return;
-        }
-        return go();
-      };
-    const goTo = (href: string) => openOr(href, () => navigateUrl(href));
-    // IN A WORKSPACE HOST (SPEC §56 WS-28…WS-31; left-peek-lib): a
-    // favourite's card opens on a click; Search's click is the in-app search
-    // (SPEC §57). The entry whose page is on screen opens no card,
-    // and only a favourite's card has a pin (LeftPeek `canHold`) — host or
-    // not, both. Outside a host the rest reads as today.
-    // `active` here is the HOST's mark (the entry the active tab shows, WS-30):
-    // outside a host each entry keeps the mark main gives it — its own below
-    // (projects, canvases, favourites), else its rail item's (`railActive`).
-    const rules = (kind: LeftEntryKind, active: boolean) => ({
-      ...(workspace ? { active: !leftCardOnHover({ active }) } : {}),
-      clickShowsCard: leftEntryPress({ workspace, peekOn: true, kind, hasCard: true, active, collapsed: sidebarCollapsed }) === "card",
-    });
-    // THE HOME CARD (owner, 2026-11-27): the home folder's listing, a file
-    // search in its head (typing swaps the listing for the results), and its
-    // Open is the file explorer at ~ — the row's own click stays /home. In a
-    // workspace host, where no Home row stands, the Search row carries it.
-    const homeCard = {
-      show: { kind: "frame" as const, src: embedUrlForFsPath(config.home, "?_side=off"), searchHome: config.home },
-      onOpen: goTo(viewUrlForFsPath(config.home)),
-    };
-    if (homeRow) leftItems.push({ key: "home", title: "Home", icon: HOME_ICON, ...homeCard, ...rules("other", homeActive) });
-    // In a host the Search row carries the Home card (no Home row stands).
-    else if (searchRow) leftItems.push({ key: "search", title: "Search", icon: SEARCH_ICON, ...homeCard, ...rules("search", false) });
-    leftItems.push({ key: "ai-models", title: "AI Models", icon: AI_MODELS_ICON, show: { kind: "frame", src: withQueryEmbed(AI_MODELS_HOME), spin: true }, onOpen: goTo(AI_MODELS_HOME), ...rules("other", aiModelsActive) });
-    leftItems.push({ key: "marketplace", title: "Community", icon: MARKETPLACE_ICON, show: { kind: "frame", src: withQueryEmbed(marketplaceHref), spin: true }, onOpen: goTo(marketplaceHref), ...rules("other", marketplaceActive) });
-    // The "+" rows: the page each one leads to — their own click is unchanged.
-    leftItems.push({
-      key: "new-app",
-      title: "New app",
-      icon: NEW_GLYPH,
-      show: { kind: "compose" },
-      onOpen: () => {
-        setSidebarSectionOpen("projects", true);
-        setRailComposing(true);
-      },
-      ...rules("other", false),
-    });
-    if (canvasesInNav)
-      leftItems.push({
-        key: "new-canvas",
-        title: "Canvases",
-        icon: NEW_GLYPH,
-        show: { kind: "frame", src: withQueryEmbed("/canvases") },
-        onOpen: openOr("/canvases", () => railGo("canvases", "/canvases")),
-        ...rules("other", pathname === "/canvases"),
-      });
-    // Every project and canvas on the desk (the rail draws the first seven;
-    // the expanded sections every one), and every favourite.
-    for (const app of desk.filter((a) => !a.canvas))
-      leftItems.push({
-        key: "app:" + app.path,
-        title: app.name,
-        icon: <RailAppIcon app={app} />,
-        show: appShow({ path: app.path, entry: app.entry, rawUrl, embedUrl: embedUrlForFsPath }),
-        active: onAppPath === app.path,
-        onOpen: openOr(appPageUrl(app.path), () => railGo("projects", appPageUrl(app.path))),
-        ...rules("other", onAppPath === app.path),
-      });
-    for (const app of canvasesInNav ? desk.filter((a) => a.canvas) : []) {
-      const href = canvasRowHref(app) ?? appPageUrl(app.path);
-      leftItems.push({
-        key: "canvas:" + app.path,
-        title: app.name,
-        icon: <CanvasTile name={app.canvas?.name ?? app.name} size={24} />,
-        show: canvasShow({ path: app.path, embedUrl: embedUrlForFsPath }),
-        active: !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name,
-        onOpen: openOr(href, () => railGo("canvases", href)),
-        ...rules("other", !!app.canvas && !!onCanvas && onCanvas.env === app.canvas.env && onCanvas.name === app.canvas.name),
-      });
-    }
-    for (const b of allBookmarks()) {
-      const src = bookmarkFrameSrc(b.url);
-      if (src)
-        leftItems.push({
-          key: "pin:" + b.id,
-          title: b.name,
-          icon: <span className={"sidebar-rail-bm-glyph" + (b.icon ? " custom-icon" : "")}>{b.icon ?? "★"}</span>,
-          show: { kind: "frame", src },
-          active: b.url === here,
-          // Armed as the row's own click arms it; Shift on Open (a host): a
-          // new tab, as Shift+click on the row.
-          onOpen: (o) => {
-            armBookmark(b.id, b.url);
-            const host = o?.newTab ? workspaceHost() : null;
-            if (host) {
-              host.openPage(b.url, { newTab: true });
-              return;
-            }
-            return railGo("favourites", b.url);
-          },
-          ...rules("bookmark", b.url === here),
-        });
-    }
-  }
-  // THE PAGE YOU ARE ON HAS NO CARD (owner, 2026-11-27: "if the page is
-  // active it shouldn't popup"): an entry lit as the current page opens
-  // nothing on hover — it keeps its active look and its tooltip. Projects,
-  // canvases and favourites say so themselves (the rail shows only the first
-  // few); the rest take the rail item's own `active`.
-  const railActive = new Map(railItems.map((r) => [r.key, r.active === true] as const));
-  for (const it of leftItems) if (railActive.get(it.key)) it.active = true;
-  // Published with the switch on; off, the empty list puts every card down.
-  useLeftRailPublish(leftItems, leftPeekOn);
   // SHIFT+CLICK ON A FAVOURITE IN A HOST: the host's capture handler opens
   // the new tab and stops the click before the row's own handler, which arms
   // the bookmark (Update-bookmark tracking) — arm it here first (window
@@ -1205,25 +1021,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     window.addEventListener("click", onClick, true);
     return () => window.removeEventListener("click", onClick, true);
   }, [workspace]);
-  // The Settings menu or the favourites' more list open: no card over it,
-  // and a preview goes.
-  useEffect(() => {
-    if (leftPeekOn) setLeftPeekBlocked(prefsPos !== null || favsMenuOpen);
-  }, [leftPeekOn, prefsPos, favsMenuOpen]);
   // The more button gone from the rail (the window grew, a favourite was
   // removed): its list goes with it rather than stand by nothing.
   const favsMoreShown = railItems.some((it) => it.key === FAVS_MORE_KEY);
   useEffect(() => {
     if (!favsMoreShown) setFavsMenuOpen(false);
   }, [favsMoreShown]);
-  // Re-read the cards' state (ready, up) for the icons' attributes.
-  useLeftPeek();
-  const rail: SidebarRailItem[] = leftPeekOn
-    ? railItems.map((item) => {
-        const door = leftDoorFor(item.key, "rail");
-        return door ? { ...item, door } : item;
-      })
-    : railItems;
 
   return (
     <>
@@ -1268,22 +1071,18 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         />
       )}
       {/* `tuckOnCollapse` is the task side peek's motion (it collapses this
-          panel on the reader's behalf), so it rides that feature's flag —
-          shell/task-peek-flag.ts. Off, the collapse is the one this sidebar has
-          always had. */}
-      <SidebarDoorContext.Provider value={leftPeekOn ? rowDoorLookup() : null}>
+          panel on the reader's behalf). */}
       <SidebarFrame
         title="Render"
         homeHref={frontDoor}
-        rail={rail}
-        tuckOnCollapse={taskPeekOn}
-        onRailEl={leftPeekOn ? setLeftRail : undefined}
+        rail={railItems}
+        tuckOnCollapse
         railOnly={workspace}
         railHead={workspace ? railHead : undefined}
         onRailSpace={workspace ? onRailSpace : undefined}
       >
         <div className="sidebar-section sidebar-group">
-          {homeRow && <NavItem href="/home" id="home-link" label="Home" icon={HOME_ICON} active={homeActive} doorKey="home" />}
+          {homeRow && <NavItem href="/home" id="home-link" label="Home" icon={HOME_ICON} active={homeActive} />}
           {searchRow && (
             <NavItem
               id="search-link"
@@ -1291,7 +1090,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
               icon={SEARCH_ICON}
               active={searchOpen}
               onClick={() => openSearch()}
-              doorKey="search"
             />
           )}
           {/* No Canvases row (owner, 2026-10-20): the Canvases section below
@@ -1303,7 +1101,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
             icon={AI_MODELS_ICON}
             active={aiModelsActive}
             extra={residentDot}
-            doorKey="ai-models"
           />
           <NavItem
             href={marketplaceHref}
@@ -1313,7 +1110,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
             active={marketplaceActive}
             extra={marketplaceDot}
             title={marketplaceTip || undefined}
-            doorKey="marketplace"
             trailing={
               // The updates count, in the chip the Tasks and Bots rows wear
               // for theirs.
@@ -1359,7 +1155,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           />
         </div>
       </SidebarFrame>
-      </SidebarDoorContext.Provider>
       {prefsPos && (
         <PreferencesPopover
           pos={prefsPos}

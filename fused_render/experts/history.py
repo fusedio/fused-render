@@ -259,14 +259,12 @@ def land(home: str, tree: str, files: Sequence[str], message: str) -> str:
 
 
 def turn_ended(target: str, session_id: str) -> bool:
-    """`agent._poll`'s one call after a clean turn of any session, with the switch on. A turn in a home is committed
+    """`agent._poll`'s one call after a clean turn of any session. A turn in a home is committed
     here (True: the agent commits nothing); a learning run's is only marked, for its watcher to land
     (`update.ended`). A conversation that involves an expert (a task recorded by its tool call, a breakout, the
     main chat; never a learning run) gets its inbox pointer back if a run removed it."""
-    from fused_render.experts import flag, paths, store, update
+    from fused_render.experts import paths, store, update
 
-    if not flag.on():
-        return False
     tree = paths.spec_of_learn(target)
     spec = store.get(paths.spec_of_path(target) or tree or "")
     if spec is None:

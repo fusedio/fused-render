@@ -365,15 +365,6 @@ const ENTRIES = [
     keywords: "approvals permission mode default auto plan ask accept edits",
   },
   {
-    id: "breakout",
-    group: "tasks",
-    section: "Running",
-    label: "Breakout side chats",
-    description: "A research-only side chat forked from any point of a conversation. It can read and search but not run commands or edit files, except Markdown notes in the chat's handoff folder. Drafts come back into the composer.",
-    keywords: "breakout fork side chat research read-only",
-    badge: "Beta",
-  },
-  {
     id: "claude-max-sessions",
     group: "tasks",
     section: "Running",
@@ -482,33 +473,6 @@ const ENTRIES = [
   },
 
   // ── Experimental flags ─────────────────────────────────────────────────────────────
-  // RAIL EXTRAS (shell/claude-rail/rail-extras-flag; owner, 2026-11-23): one
-  // switch for the rail's extra features — a file's other views as doors above
-  // Git, and free (exact place and size) pinned windows. With
-  // the rail's other switches gone it is no section of its own (a section of
-  // one row is never drawn): the flags are one untitled card.
-  {
-    id: "rail-extras",
-    group: "features",
-    section: "Other",
-    label: "Rail extras",
-    description: "Two rail additions: a file's other views (Code, Reader and so on) show as icons above Git, hover to preview, click to keep open; a pinned rail window keeps its exact place and size while other chats open in a second window, up to four at once.",
-    keywords: "rail extras mode view preview code reader door icon file git pin pinned window float move four windows",
-  },
-  // SIDEBAR PREVIEWS (shell/left-rail; owner, 2026-11-27): the collapsed
-  // left sidebar's icons get the Claude rail's hover card. A switch of its
-  // own, beside Rail extras. TURNED OFF AND HIDDEN (owner, 2026-11-30): the
-  // server reads it off for everybody and the row is never drawn; drop
-  // `available` (and restore `left_rail_peek_enabled()`) to bring it back.
-  {
-    id: "left-rail-peek",
-    group: "features",
-    section: "Other",
-    available: () => false,
-    label: "Left sidebar preview",
-    description: "With the left sidebar collapsed, hovering one of its icons previews that page in a card beside it: Home, Search, AI Models, Community, your projects, canvases and favourites. A click still opens the page; a press inside the card keeps it open, and its pin holds it.",
-    keywords: "sidebar left rail collapsed preview hover card peek icon home search models community project canvas favourite pin",
-  },
   // WORKSPACE (D1514): pages as tabs on the left, one panel on the right.
   // Read once per window load, so the switch reloads the window.
   {
@@ -518,30 +482,6 @@ const ENTRIES = [
     label: "Tabs and side panel",
     description: "Pages open as tabs on the left, Home is the Fused icon on the left, and Tasks and Bots are tabs too. Claude's chats open in one panel on the right. The window reloads when you switch it.",
     keywords: "tabs tab strip workspace panel side right left pages split window",
-  },
-  // THREE SLOTS A SECTION (owner, 2026-11-30; SPEC §56 WS-27): the tabs
-  // rail's cap and its count items. Means something only with tabs on, so
-  // the row is drawn only then; read once per window load like its parent.
-  {
-    id: "rail-section-cap",
-    group: "features",
-    section: "Other",
-    label: "Rail: capped task sections",
-    description: "With tabs on, the right rail shows up to five tasks for the active tab and five for the other tabs, as its height allows, then a count that opens Tasks filtered to those projects. On a short rail the other tabs shrink first, then the active tab, down to two tasks and the count each. The window reloads when you switch it.",
-    keywords: "rail tabs tasks three five cap count more section project filter side panel height",
-    child: true,
-    parent: { id: "workspace-tabs", on: (prefs) => prefs.workspace_tabs?.enabled === true },
-  },
-  // EXPERTS (docs/experts.md): a kind of bot on the Bots page, and
-  // the task tools and the breakout's "With". Off by default; off, nothing of
-  // it exists.
-  {
-    id: "experts",
-    group: "features",
-    section: "Other",
-    label: "Expert bots",
-    description: "A kind of bot on the Bots page that knows one subject and keeps its own memory and skills. Tasks get its guidance, send it notes, and can open a breakout with it. Once a day it updates its memory from what they did.",
-    keywords: "expert bot memory skills breakout notes update learn",
   },
   {
     id: "monitor",

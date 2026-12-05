@@ -1078,25 +1078,11 @@ def _default_backend_pref() -> str:
     return wanted if wanted in enabled else enabled[0]
 
 
-def _breakout_pref() -> bool:
-    """Whether Breakout is on: `breakout_enabled` stored True in
-    `<home>/prefs.json` (off by default), or Experts on (their breakout is
-    the plain one); a stdlib read for the same reason as `_backend_enabled`."""
-    if _experts_pref():
-        return True
-    try:
-        with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
-            prefs = json.load(fh)
-    except (OSError, ValueError):
-        return False
-    return isinstance(prefs, dict) and prefs.get("breakout_enabled") is True
-
-
 def _breakout_recorded(session_id: str) -> bool:
     """Whether `session_id` is a breakout the server recorded
     (`tasks_store.is_breakout`): `claude-sessions/breakouts.json` under the
     GLOBAL home (`FUSED_RENDER_HOME`, never branch-nested — tasks_store's
-    STATE_DIR). A stdlib read for the same reason as `_breakout_pref`; missing
+    STATE_DIR). A stdlib read for the same reason as `_backend_enabled`; missing
     or unreadable reads as not recorded."""
     root = os.environ.get("FUSED_RENDER_HOME") or os.path.expanduser("~/.fused-render")
     try:
@@ -2990,21 +2976,6 @@ _SERVER_CARD_BACKENDS = ("cursor",)
 _EXPERT_CARD_ENV = "FUSED_RENDER_EXPERT_CARD"
 
 
-def _experts_pref() -> bool:
-    """The `experts` flag: env FUSED_RENDER_EXPERTS "1"/"0" wins, else
-    `experts_enabled` stored True in prefs.json (stdlib read, as
-    `_breakout_pref`)."""
-    env = os.environ.get("FUSED_RENDER_EXPERTS")
-    if env in ("1", "0"):
-        return env == "1"
-    try:
-        with open(os.path.join(_home_dir(), "prefs.json"), encoding="utf-8") as fh:
-            prefs = json.load(fh)
-    except (OSError, ValueError):
-        return False
-    return isinstance(prefs, dict) and prefs.get("experts_enabled") is True
-
-
 def _inside_experts_root(file: str) -> bool:
     """A string test against the server's loaded `paths` (False when none)."""
     paths = sys.modules.get("fused_render.experts.paths")
@@ -3021,14 +2992,14 @@ def _read_run_json(run_dir: str, name: str) -> "dict | None":
 
 
 def _record_experts(run_dir: str, file: str) -> None:
-    """Give a task run the expert tools when the flag is on, even with no
+    """Give a task run the expert tools even with no
     expert yet (`expert_create` makes the first one for the app being
     built): record the root (for the read rules), and for the prompt every
     expert's name and subject, the names of those that help in `file`'s
     folder, and the app enclosing it with the experts it owns (`app`,
     `mine`: experts/tools.py `task_context`)."""
     store = sys.modules.get("fused_render.experts.store")
-    if not (_origin() and store is not None and _experts_pref()):
+    if not (_origin() and store is not None):
         return
     rows = store.all()
     tools = sys.modules.get("fused_render.experts.tools")
@@ -7578,9 +7549,6 @@ def _start(file: str, message: str, session_id: str, model: str,
     # `breakout_resume` is a LATER turn of a breakout that already exists (its
     # live host is gone, so the page starts a new one): same policy, and the
     # session is continued.
-    if breakout and not _breakout_pref():
-        return {"error": "Breakout is off — turn it on in Preferences › Chats & tasks",
-                "reason": "breakout_disabled"}
     # An EXPERT's breakout (`expert` names one) is not research-only: it
     # runs as the expert on the expert's own agent (`_EXPERT_BACKENDS`),
     # so the Claude-only rule of the plain breakout does not bind it.
@@ -7613,7 +7581,7 @@ def _start(file: str, message: str, session_id: str, model: str,
         # launch spec comes from the server. Its breakout passed the breakout
         # checks above, then runs as the expert, not research-only.
         launch = sys.modules.get("fused_render.experts.launch")
-        if launch is None or not _experts_pref():
+        if launch is None:
             return {"error": "Experts are off", "reason": "experts_disabled"}
         if backend not in _EXPERT_BACKENDS or fork_at:
             return {"error": "an expert chat runs on Claude, Copilot or Cursor and cannot be forked",
@@ -7626,7 +7594,7 @@ def _start(file: str, message: str, session_id: str, model: str,
         # whatever the request's pills said: fixed per expert, never per turn.
         if "model" in sp_spec:
             model, effort = str(sp_spec.get("model") or ""), str(sp_spec.get("effort") or "")
-    elif _inside_experts_root(file) and _experts_pref():
+    elif _inside_experts_root(file):
         return {"error": "This folder is an expert's home; open it from the "
                          "Bots page.", "reason": "expert_home"}
     if fork_at:

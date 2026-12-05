@@ -54,7 +54,7 @@
      `ClaudeChat` and is never loaded for the legacy iframe chat), so
      `var(--c-panel)` would resolve to nothing half the time. `--bg-alt`
      already follows light/dark and every preset.
-     `task-peek-flag.test.ts` pins the two files to each other. */
+     `task-peek-contract.test.ts` pins the two files to each other. */
   --peek-chat-bg: var(--bg-alt);
 }
 

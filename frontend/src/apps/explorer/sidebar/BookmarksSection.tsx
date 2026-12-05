@@ -3,10 +3,9 @@
 // folders, drag-reorder, inline rename, icon picker, hover card. Renders both
 // as the explorer sidebar's Bookmarks section and as the /explorer homepage's
 // launcher (FilesHome).
-import { activateHow, sidebarDoorProps, useSidebarDoor } from "@platform/ui/sidebar/sidebar-doors";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { navigateUrl, rootedFsPath, VIEW_PREFIX } from "@platform/lib/router";
-import { currentPageUrl, isWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { currentPageUrl } from "@platform/lib/workspace-bridge";
 import { isRemoteLocation } from "@platform/lib/remote";
 // Folder-as-tabs entry (TM-8): composeFolderTabsUrl builds the `_tab` url
 // from a folder's children. This sidebar -> Tabs import is the documented
@@ -209,10 +208,6 @@ interface BookmarkRowProps {
 
 // Template for a bookmark row (top-level or, with child=true, inside a folder).
 function BookmarkRow({ b, child, parentId, active, dirty, missing, isRenaming, onNameClick, onRename, onDelete, onCommitRename, onCancelRename, onGlyphClick, onMouseEnter, onMouseLeave, registerRef, dragProps, fsDropPath }: BookmarkRowProps) {
-  // The sidebar owner's hover card for this bookmark, if it offers one (the
-  // shell's "Left sidebar preview", platform sidebar-doors): its hooks ride on the
-  // row, and while the card can stand this section's own hover tip stays away.
-  const door = useSidebarDoor("pin:" + b.id);
   return (
     <div
       className={"bookmark-row" + (child ? " child-row" : "") + (active ? " active" : "") + (missing ? " missing" : "")}
@@ -225,16 +220,8 @@ function BookmarkRow({ b, child, parentId, active, dirty, missing, isRenaming, o
       data-fs-drop-path={fsDropPath ?? undefined}
       data-fs-drop-announce={fsDropPath ? "1" : undefined}
       draggable={dragProps ? "true" : "false"}
-      {...sidebarDoorProps(door)}
-      ref={
-        door?.ref
-          ? (el: HTMLDivElement | null) => {
-              registerRef(el);
-              door.ref?.(el);
-            }
-          : registerRef
-      }
-      onMouseEnter={door?.quietTip ? undefined : onMouseEnter}
+      ref={registerRef}
+      onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       {...dragProps}
     >
@@ -253,14 +240,6 @@ function BookmarkRow({ b, child, parentId, active, dirty, missing, isRenaming, o
           href={b.url}
           draggable={false}
           onClick={(e) => {
-            // The sidebar's owner took the click (the favourite's card came
-            // up instead of the page: a workspace host, sidebar-doors). Asked
-            // only in a host: elsewhere this link never told its door of a
-            // click, and its card is left as it was.
-            if (isWorkspaceHost() && door?.onActivate?.(activateHow(e)) === true) {
-              e.preventDefault();
-              return;
-            }
             onNameClick(e);
           }}
         >
