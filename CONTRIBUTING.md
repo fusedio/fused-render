@@ -1,8 +1,9 @@
 # Contributing to fused-render
 
 For installing and running the released app, see the [README](README.md). This
-page covers building from source and the local development loop. The full
-design lives in `SPEC.md` / `ARCHITECTURE.md` / `DECISIONS.md`.
+page covers building from source and the local development loop. Code comments
+cite retired design docs (`SPEC`, `DECISIONS`, `ARCHITECTURE`, `docs/*.md`):
+read them with `git show dc4d7539f:<path>`.
 
 ## Building from source
 
