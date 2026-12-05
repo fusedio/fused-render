@@ -710,7 +710,7 @@ export type NavCall =
       fsPath: string;
       opts?: { isDir?: boolean; mode?: string; sel?: string | null; q?: string };
     }
-  | { fn: "navigateUrl"; url: string; opts?: { isDir?: boolean; replace?: boolean } };
+  | { fn: "navigateUrl"; url: string; opts?: { isDir?: boolean; replace?: boolean; stay?: boolean } };
 
 export type NavSink = (href: string, call: NavCall) => boolean;
 
@@ -948,7 +948,7 @@ export function spaLinkProps(
   };
 }
 
-export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boolean }): Promise<boolean> {
+export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boolean; stay?: boolean }): Promise<boolean> {
   // Like navigate(), but preserves the full url (incl. query string) — used
   // when opening a bookmark, whose url carries saved view params. Callers
   // that know the target's kind (e.g. Home's post-create hop into the app
@@ -956,6 +956,9 @@ export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boo
   // destination paints the right scaffold instead of the file one.
   // `replace` swaps the current history entry instead of adding one (in-page
   // tab switches, where Back should leave the page); the nav event still fires.
+  // `stay`: in a workspace tab, this hop stays in the tab even though it goes
+  // to another page (the canvas card's open transition grows the card into
+  // the canvas here, workspace-lib `hopStaysInTab`); outside one it is moot.
   // Resolves `true` once pushed (the nav event already dispatched), `false`
   // when the leave guard refused the hop (`guarded`).
   const state = opts && typeof opts.isDir === "boolean" ? { fsDir: opts.isDir } : null;

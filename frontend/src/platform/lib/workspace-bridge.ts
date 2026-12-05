@@ -97,7 +97,7 @@ export interface WorkspaceHostApi {
    *  the left); false to let the frame push it itself (a hop on its own page:
    *  a param, a mode, a subfolder). `hint`: what the hop's call says of its
    *  target (`isDir`) and of itself (`replace`). */
-  takeHop?(url: string, role: WsRole, win?: Window, hint?: { isDir?: boolean; replace?: boolean }): boolean;
+  takeHop?(url: string, role: WsRole, win?: Window, hint?: { isDir?: boolean; replace?: boolean; stay?: boolean }): boolean;
   /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
    *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
    *  absent `_mode` means there. True when another tab already shows that
@@ -331,12 +331,15 @@ function pathOf(url: string): string {
 
 /** What a hop's call says of its target and of itself, for the host's
  *  in-page rule (§56, D1585): the target is a folder (`isDir`, a listing row's
- *  or a crumb's hint) and the hop replaces this page's own entry (`replace`). */
-export function hopHintOf(call: NavCall | undefined): { isDir?: boolean; replace?: boolean } {
+ *  or a crumb's hint), the hop replaces this page's own entry (`replace`), and
+ *  the page asks to keep it in its tab (`stay`: the canvas card's open
+ *  transition). */
+export function hopHintOf(call: NavCall | undefined): { isDir?: boolean; replace?: boolean; stay?: boolean } {
   if (!call) return {};
-  const hint: { isDir?: boolean; replace?: boolean } = {};
+  const hint: { isDir?: boolean; replace?: boolean; stay?: boolean } = {};
   if (typeof call.opts?.isDir === "boolean") hint.isDir = call.opts.isDir;
   if (call.fn === "navigateUrl" && call.opts?.replace === true) hint.replace = true;
+  if (call.fn === "navigateUrl" && call.opts?.stay === true) hint.stay = true;
   return hint;
 }
 
