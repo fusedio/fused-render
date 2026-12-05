@@ -486,11 +486,12 @@ function explorerOf(path: string): string | null {
 
 /** What a page's hop says about itself (router.ts `NavCall`'s opts): the
  *  target is a folder (`isDir`, the listing row's / crumb's hint; absent when
- *  the caller does not know) and the hop replaces the page's own history
- *  entry (`replace`). */
+ *  the caller does not know), the hop replaces the page's own history entry
+ *  (`replace`), and the page asks to keep it in its tab (`stay`). */
 export interface HopHint {
   isDir?: boolean;
   replace?: boolean;
+  stay?: boolean;
 }
 
 /**
@@ -506,7 +507,11 @@ export interface HopHint {
  *     the caller does not know (a path typed into the path box);
  *   - a hop that replaces its own history entry (`replace`: a page moving
  *     itself — a deleted canvas to its catalog, a renamed one, a redirect);
- *   - any hop from the old `/new-tab` page, which IS the new tab (WS-44).
+ *   - any hop from the old `/new-tab` page, which IS the new tab (WS-44);
+ *   - a hop the page asks to keep (`stay`): the canvas catalog's card open,
+ *     whose transition grows the card into the canvas in this tab. The open
+ *     rules' one-tab-per-canvas still holds: a canvas another tab shows is
+ *     that tab (the caller's `tabAlreadyOn`).
  * Everything else is CROSS-PAGE (an app, a canvas, another settings page, a
  * FILE opened from a listing, a link to another page) and opens by the open
  * rules — a new tab, or the tab already on that address.
@@ -516,7 +521,7 @@ export interface HopHint {
 export function hopStaysInTab(from: string, to: string, hint?: HopHint, pinned = false): boolean {
   if (samePinnedPage(from, to)) return true;
   if (pinned) return false;
-  if (hint?.replace === true || isNewTabUrl(from)) return true;
+  if (hint?.replace === true || hint?.stay === true || isNewTabUrl(from)) return true;
   const a = decodePath(splitUrl(from).path);
   const b = decodePath(splitUrl(to).path);
   const section = sectionOf(a);
