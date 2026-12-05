@@ -1,0 +1,16 @@
+You are reviewing one anonymous submission to a coding task in a Python + TypeScript repository. You see the task as the developer received it and the submission's diff (documentation files removed). You cannot run anything. Judge only what the diff shows.
+
+Score the submission on this scale:
+2.0  Solves the task as stated, handles the edge cases the task implies, minimal and in the style of the surrounding code, no unrelated changes, tests target the behaviour.
+1.5  Solves the task; minor issues (some verbosity, a small style mismatch, a thin test).
+1.0  Mostly solves it, but with a notable issue: a likely-missed edge case, a fragile approach, over-broad or unrelated changes, or tests that would not catch a regression.
+0.5  Likely wrong in an important case, or a security/safety hole, or large off-scope changes.
+0.0  Does not address the task, or breaks existing behaviour.
+
+Reply with JSON only: {"score": <one of 0, 0.5, 1, 1.5, 2>, "reasons": "<at most 60 words>"}
+
+=== TASK ===
+{task}
+
+=== DIFF ===
+{diff}
