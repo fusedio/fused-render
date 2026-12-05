@@ -99,6 +99,8 @@ import { TaskStatusNotifier } from "@shell/useTaskStatusNotify";
 import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
 import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
+import SettingsModalHost from "@shell/SettingsModalHost";
+import { IS_SETTINGS_FRAME } from "@platform/lib/settings-modal";
 import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
@@ -1430,7 +1432,9 @@ export default function App({ config }: { config: Config }) {
           one rail — yet it shares the window's pin marks (sessionStorage), so
           a bot pinned on the host's rail stood twice, once per document
           (owner, 2026-11-30: "pin bots in bottom give two window"). */}
-      {WS_ROLE === null && <BotCardHostSlots />}
+      {/* Nor in the settings modal's frame (D1582), for the same reason: no
+          rail of its own, the window's pin marks. */}
+      {WS_ROLE === null && !IS_SETTINGS_FRAME && <BotCardHostSlots />}
       {/* One dialog for every "Share" entry (card chip, card menu, app page,
           explorer kebab): the menu entries cannot own a dialog, so they post
           a request to platform/lib/share-app and this host renders it. */}
@@ -1447,6 +1451,10 @@ export default function App({ config }: { config: Config }) {
       {shortcutsOpen && (
         <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
       )}
+      {/* The Settings menu's settings pages, as a modal over the window
+          (D1582): the top shell document's, plain window or workspace host —
+          a workspace tab's frame climbs to it (platform/lib/settings-modal). */}
+      {!NO_SHELL_CHROME && <SettingsModalHost />}
     </div>
   );
 }

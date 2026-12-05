@@ -166,6 +166,10 @@ export interface ModalProps {
   // the next one actually closes (RowEditorModal). Arming is cleared by
   // interacting with the form again, not by a timeout.
   dirty?: boolean;
+  // Asked once the busy/dirty guards have said close, before the exit runs: a
+  // caller whose body holds its own unsent work (a framed page's leave guard)
+  // answers here. false keeps the modal as it is; a throw is a yes.
+  beforeClose?: () => boolean | Promise<boolean>;
   // Extra class on the dialog for per-modal width/padding tweaks
   // (e.g. "templates-editor", "templates-import").
   dialogClassName?: string;
@@ -199,6 +203,11 @@ export interface ModalProps {
   // container is a different (top) document than the one this script's own
   // `document` global points at.
   getContainer?: () => Element | null;
+  /** Bumped by the caller to close the dialog the chassis' own way (the exit
+   *  animation, the busy and dirty guards), as the ✕ would — for a close asked
+   *  from somewhere the chassis cannot hear: the settings modal's framed page
+   *  hearing Escape (D1582). A popover's opener has `popover.closeSignal`. */
+  closeSignal?: number;
   /**
    * POPOVER PRESENTATION (owner, 2026-11-07: the rail's + opens the New task
    * card "like the popover for task chats" — the same card, floating beside
@@ -361,6 +370,7 @@ export function Modal({
   initialFocus,
   focusSignal = 0,
   dirty = false,
+  beforeClose,
   dialogClassName,
   closeTitle,
   plainBody = false,
@@ -368,6 +378,7 @@ export function Modal({
   hideClose = false,
   headActions,
   getContainer,
+  closeSignal: closeSignalProp,
   popover,
 }: ModalProps) {
   const titleId = useId();
@@ -541,8 +552,20 @@ export function Modal({
       setConfirmClose(true);
       return;
     }
-    requestClose();
-  }, [busy, dirty, confirmClose, requestClose]);
+    if (!beforeClose) {
+      requestClose();
+      return;
+    }
+    void (async () => {
+      let ok = true;
+      try {
+        ok = await beforeClose();
+      } catch {
+        ok = true;
+      }
+      if (ok) requestClose();
+    })();
+  }, [busy, dirty, confirmClose, requestClose, beforeClose]);
 
   // Esc is handled at the document level (bubble phase), not on the dialog
   // subtree — so it keeps working even if focus momentarily escapes to <body>.
@@ -583,9 +606,9 @@ export function Modal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attemptClose]);
 
-  // POPOVER: the opener closes it the chassis' own way (the exit animation,
-  // the busy and dirty guards) — `closeSignal` bumped by the opener.
-  const closeSignal = popover?.closeSignal ?? 0;
+  // The caller (or a popover's opener) closes it the chassis' own way (the
+  // exit animation, the busy and dirty guards) — `closeSignal` bumped.
+  const closeSignal = closeSignalProp ?? popover?.closeSignal ?? 0;
   const seenSignal = useRef(closeSignal);
   useEffect(() => {
     if (closeSignal === seenSignal.current) return;

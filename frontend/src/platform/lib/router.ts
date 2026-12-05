@@ -177,7 +177,7 @@ const boot: { pathname: string; search: string } =
 // task UI. Same fixed-at-load contract as the prefix — the pages that honour it
 // carry it across their own replaceState writes (Scheduled's `?view=`, the peek
 // store's `?peek=`), so a refresh stays embedded.
-const EMBED_PARAM = "embed";
+export const EMBED_PARAM = "embed";
 
 // The query spelling alone — a framed shell route (`/tasks?embed=1`), never an
 // explorer pane/tab. Lets such a route keep its outbound explorer links on the
@@ -745,7 +745,7 @@ export function navigate(
 
 // `navigate` itself, answering whether the hop went (false: the leave guard
 // refused it) — what `runHostNav` reports for a hop a host numbered.
-function navigateAsk(
+export function navigateAsk(
   fsPath: string,
   opts?: { isDir?: boolean; mode?: string; sel?: string | null; q?: string },
 ): Promise<boolean> {
