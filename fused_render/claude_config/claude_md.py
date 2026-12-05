@@ -27,7 +27,6 @@ main(action=...):
   delete -> {ok}  params: path  (basename-allowlisted)
   open   -> {ok}              params: path  (reveal in OS explorer)
 """
-import json
 import os
 import subprocess
 import sys

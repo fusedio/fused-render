@@ -202,17 +202,9 @@ def _fetch_locked(root, fol: Follow) -> tuple[str | None, str | None]:
     return (t, None) if t else (None, "failed")
 
 
-#: v1 name; same answer.
-fetch_detail = fetch
-
-
 def tip(root, fol: Follow) -> str | None:
     """The last fetched tip, no network."""
     return replay.rev(root, fol.ref)
-
-
-#: v1 name; one upstream now, so the same answer as `tip`.
-tip_or_origin = tip
 
 
 def update_mirror(root, fol: Follow, *, why: str = "rewound") -> dict:

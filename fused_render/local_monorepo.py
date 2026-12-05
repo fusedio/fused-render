@@ -28,7 +28,6 @@ import json
 import logging
 import os
 import shutil
-import threading
 
 from fused_render import app_git
 
@@ -254,10 +253,3 @@ def run_once(root: str) -> None:
             logger.info("local monorepo: adopted %d app folder(s)", adopted)
     except Exception:
         logger.warning("local monorepo migration failed", exc_info=True)
-
-
-def run_once_in_background(root: str) -> None:
-    """`run_once` on a daemon thread — startup must not wait on git calls
-    across every app folder."""
-    threading.Thread(target=run_once, args=(root,),
-                     name="local-monorepo-migration", daemon=True).start()

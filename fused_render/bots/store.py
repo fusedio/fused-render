@@ -654,6 +654,3 @@ def builds_write(builds: list) -> None:
         raise ValueError("builds must be a list")
     with _builds_lock:
         write_json_atomic(_bpaths.builds_path(), builds)
-
-
-_split = split_meta  # the name the first callers used

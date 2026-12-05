@@ -235,12 +235,6 @@ def _summary(top: str) -> dict:
             "links": [[r[0], r[3]] for r in rows if r[3] is not None]}
 
 
-def _totals(top: str) -> tuple[int, int]:
-    """(files, bytes) under `top` -- the owner-facing numbers in the manifest."""
-    rows, _ = _walk(top)
-    return len(rows), sum(r[1] for r in rows)
-
-
 def _backup_base() -> str:
     return os.path.join(storage.base_home_dir(), "backup", "bot-migration-v3")
 

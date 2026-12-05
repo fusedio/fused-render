@@ -42,7 +42,7 @@ from fused_render.ai import hub_catalog
 from fused_render.ai import hub_metadata
 from fused_render.ai import tasks as ai_tasks
 from fused_render.ai.hub_catalog_config import HubCatalogConfig, load_config
-from fused_render.ai.registry import available_runners, for_capability
+from fused_render.ai.registry import available_runners
 
 #: Same field list `hub_models._EXPAND` requests — the pool needs to feed
 #: `_model_row` exactly the rows a live search would have, so a query over a

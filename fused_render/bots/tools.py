@@ -80,11 +80,6 @@ RISKY_BTN = re.compile(
 # Actions that change the page (and so earn a step thumbnail + a change report).
 BROWSER_ACTIONS = frozenset({"goto", "click", "type", "press", "select", "hover", "scroll", "wait", "back",
                              "tab", "upload", "read", "observe", "screenshot"})
-# Actions whose result the model should treat as data it is now looking at
-# (OpenBot's CURRENT RESULT / one-run ledger).
-RESULT_ACTIONS = frozenset({"tool", "py"})
-# Actions whose result is file content the model is now looking at (long, kept whole in the transcript).
-FILE_ACTIONS = frozenset({"readfile", "ls", "find"})
 
 COMPACT_ELEMENTS = 40       # an action result's element list
 COMPACT_TEXT = 1200         # … and its text excerpt

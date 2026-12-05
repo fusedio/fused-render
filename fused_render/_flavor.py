@@ -24,7 +24,6 @@ _BUNDLE_NAME = "Fused Render"
 # (update/mac.py `apply_staged`).
 _LEGACY_BUNDLE_NAMES = ("FusedRender",)
 _BUNDLE_ID = "io.fused.render"
-_HOME_DIR_NAME = ".fused-render"   # ~/.fused-render
 _APP_SUPPORT_NAME = "fused-render"  # ~/Library/Application Support/<name>
 _PORT_BASE = 1777
 _SCHEME = "fused-render"           # fused-render:// deep links
@@ -64,14 +63,6 @@ def legacy_bundle_names() -> tuple[str, ...]:
 
 def bundle_id() -> str:
     return _BUNDLE_ID
-
-
-def home_dir_name() -> str:
-    return _HOME_DIR_NAME
-
-
-def default_home_dir() -> str:
-    return os.path.expanduser(f"~/{home_dir_name()}")
 
 
 def app_support_name() -> str:

@@ -164,10 +164,10 @@ successful place/update; classifies with `classified_by: "install"`.
 Existing copies get `classified_by: "migration"` lazily on first `ensure`.
 Nothing here reads `.fused/`.
 
-**Committed `.fused/`**: `protect_fused_dir(app_dir)` — for every tracked path
+**Committed `.fused/`**: `replay.protect_locked(root)` — for every tracked path
 under `.fused/` run `git update-index --skip-worktree` so fused's own writes
-there never dirty the tree or block an update. Called from `record_install`
-and from `ensure`. App Doctor gets a `fused-dir-committed` row (section
+there never dirty the tree or block an update. Called from `classify.settle_locked`
+and after a move. App Doctor gets a `fused-dir-committed` row (section
 sharing, severity warning, fact): "This app's repo includes its .fused folder,
 which holds this machine's data. Remove it from the repo." — that row's text
 may say ".fused folder" (it is the author's checklist).
@@ -1281,7 +1281,7 @@ It is public (owner 2026-10-27) and addressed by name:
 extension is required (`.json` for data, `.html` for a page; a bare `<udf>`
 or `?format=json` answers 404 on the public path).
 `fused_render/backend_canvas.py` declares the host + canvas path and builds
-every URL (`api_base`, `udf_url`, `github_link_url`, `listing_page_url`);
+the base and page URLs (`api_base`, `github_link_url`, `listing_page_url`);
 `frontend/src/platform/lib/backend-canvas.ts` mirrors the two constants for
 the links the page builds. The GitHub install page (`fused_app_github`) was
 a canvas of its own on prod; it is served from this canvas now. The canvases

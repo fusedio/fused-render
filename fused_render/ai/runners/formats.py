@@ -29,7 +29,6 @@ invite.
 from __future__ import annotations
 
 import fnmatch
-import os
 import re
 import struct
 
@@ -2378,12 +2377,6 @@ def distilled_transformer_filename(names) -> str | None:
     if "transformer.safetensors" in names:
         return "transformer.safetensors"
     return resolve_versioned_name(names, "transformer-distilled")
-
-
-def missing_mflux_components(snapshot_dir: str) -> list[str]:
-    """The component folders an mflux load needs and this snapshot lacks."""
-    return [name for name in MFLUX_COMPONENTS
-            if not os.path.isdir(os.path.join(snapshot_dir, name))]
 
 
 #: **EVERY hardware variant of a torch runner, and this is the trap the split

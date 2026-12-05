@@ -472,9 +472,6 @@ class DockController:
 
     # ---- public ----------------------------------------------------------------
 
-    def set_port(self, port: int) -> None:
-        self._port = port
-
     def server_ready(self) -> None:
         """Load the tray page once the server answers (the panel may be built
         before the port is bound)."""

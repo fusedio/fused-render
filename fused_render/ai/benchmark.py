@@ -101,8 +101,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 import fused_render
-from fused_render import jobs
-from fused_render.ai import bench_store, catalog, registry, supervisor
+from fused_render.ai import bench_store, registry, supervisor
 from fused_render.ai.runners import formats
 
 logger = logging.getLogger(__name__)

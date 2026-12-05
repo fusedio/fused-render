@@ -1133,21 +1133,6 @@ def _original_end(pack, at):
     return vad_module.original_end(pack, at)
 
 
-def _word_span(pack, at, until):
-    """A word's packed `(start, end)` → RECORDING time, in ONE region.
-
-    `vad.original_word_span` rather than the segment's two endpoint functions,
-    and the difference is the one thing a word does not share with a segment: a
-    segment may straddle a join (real speech on both sides of the silence this
-    runner cut out), a word may not, so mapping a word's two ends independently
-    stretches any token that strictly contains a join across the whole dropped
-    pause. `vad.py` carries that reasoning and the arithmetic, for AI-10f's
-    reason — the packing and its inverse are one decision."""
-    import vad as vad_module
-
-    return vad_module.original_word_span(pack, at, until)
-
-
 def _words_in_original_time(pack, segment, at, until):
     """One segment's `words`, remapped into RECORDING time and clamped into it.
 

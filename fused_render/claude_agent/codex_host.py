@@ -176,7 +176,6 @@ _V2_DECISIONS = frozenset({"accept", "acceptForSession", "decline", "cancel"})
 # contextCompaction, imageView, ...) is ignored.
 _TOOL_ITEMS = frozenset({"commandExecution", "fileChange", "mcpToolCall",
                          "webSearch"})
-_EDIT_TOOLS = frozenset({"Edit", "Write"})
 # Streamed command output is kept per item only as a fallback for an
 # `item/completed` whose `aggregatedOutput` is null; a runaway command must
 # not grow the host without bound.

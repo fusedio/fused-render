@@ -41,7 +41,6 @@ from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
-PROVIDER = "apple"
 HELPER_ENV = "FUSED_RENDER_APPLE_HELPER"
 HELPER_NAME = "fused-apple-ai"
 #: The first macOS with FoundationModels + SpeechAnalyzer.

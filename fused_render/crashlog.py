@@ -44,11 +44,6 @@ def crash_dir() -> str:
     return os.path.join(log_dir(), "crash")
 
 
-def crash_path() -> str | None:
-    """This process's crash file, once `install()` ran."""
-    return _STATE["path"]
-
-
 def install(kind: str) -> str | None:
     """Install the hooks; return the crash file path (None if it could not be
     opened — the hooks for Python exceptions are installed regardless)."""

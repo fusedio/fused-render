@@ -29,7 +29,6 @@ import json
 import logging
 import threading
 
-import AppKit
 import objc
 from AppKit import (
     NSBackingStoreBuffered,
