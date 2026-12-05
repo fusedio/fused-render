@@ -393,7 +393,7 @@ export function isPanelPath(pathname: string): boolean {
 //
 // A panel pane is a whole shell loaded at `/explorer/embed/<path>`, so from the
 // inside it looks exactly like a top-level window: it owns its bar chrome
-// (`barChrome && !embedded` is true in there), it reflects sort/`_side` into its
+// (`barChrome && !embedded` is true in there), it reflects its sort into its
 // own address bar, it registers document-level keys. That is all deliberate —
 // a pane IS a browsing context, and everything in it should behave. The one
 // thing it must not do is grow the listing's own preview pane: the user already
@@ -542,7 +542,7 @@ function notifyNavigate(): void {
 // always did; only a registered guard makes a hop asynchronous.
 //
 // `replaceSearch` is deliberately NOT guarded: it is the in-place param sync
-// (sort, search, `_mode`, `_side`), which is not leaving the page and would
+// (sort, search, `_mode`), which is not leaving the page and would
 // put the question in front of a reader who only changed a sort order.
 export type LeaveGuard = () => boolean | Promise<boolean>;
 
@@ -670,7 +670,7 @@ export function viewUrlForFsPath(fsPath: string, search?: string): string {
 
 // The `?_mode=`/`?sel=`/`?q=` triple, serialized the one way navigate() and
 // spaLinkProps both need to agree on: navigate() appends these onto whatever
-// snapshot/`_side` carry-over it already decided, and spaLinkProps's href has
+// snapshot carry-over it already decided, and spaLinkProps's href has
 // no page state to carry, so this is the whole of its query string. One
 // function rather than two independently-written encodings is what makes a
 // caller's href and its own click destination the same URL by construction —
@@ -694,7 +694,7 @@ function destOptsQuery(opts?: { mode?: string; sel?: string | null; q?: string }
 // handles only some URLs (Home stays Home) and leaves the rest alone.
 //
 // THE CALL, NOT THE RESULT, is what reaches a tab: what navigate() derives from
-// "the page you are leaving" (the `_side` carry, `snapshot`, the history-state
+// "the page you are leaving" (the `snapshot` carry, the history-state
 // hints) is about the TAB's page, so the same function runs again in there. Its
 // leave guard asks there too — the composer whose words a hop could lose lives
 // inside the tab.
@@ -743,33 +743,16 @@ function navigateAsk(
   fsPath: string,
   opts?: { isDir?: boolean; mode?: string; sel?: string | null; q?: string },
 ): Promise<boolean> {
-  // Navigating between files/dirs drops old view params (fresh query string) —
-  // EXCEPT the preview pane's own state (`_side`: which of its three modes it is
-  // showing, or that it is shut — listing/pane-side.ts), which is sticky FROM ONE
-  // FOLDER TO ANOTHER: such a hop keeps the pane as the user left it, open on
-  // the same companion or closed. Folder to folder and nothing else — a hop OUT OF
-  // A FILE hands it on no more than a hop INTO one does, see the carry itself
-  // below. Reserved (`_`-prefixed) name, so no
-  // template-param shadowing concern, and directory-only for the same reason its
-  // predecessor was: a file view hosts a template iframe whose ancestor-climb
-  // (runtime.js D72 globals) reads every shell-URL param.
-  //
-  // It replaces `_panelMode`, which named which of the SELECTED ROW's templates
-  // the pane was previewing. That switcher is gone (pane-side.ts records the
-  // trade), so nothing writes the param and nothing would read one carried here.
-  //
-  // Its companion `preview` (the pane's on/off) is GONE, not merely unlisted:
-  // the split is decided by the container's width now (listing/pane.ts), so
-  // there is no visibility to carry between folders and nothing a stale param
-  // could contradict. The `?sel=` selection param is likewise not CARRIED —
-  // a name from the folder you LEFT names nothing in the folder you arrive in
-  // (see useListingSelection) — but a caller may SET one for the destination
-  // via `opts.sel`, which is how an upward hop lands with the folder you came
-  // out of highlighted (listing/selection.ts cameFromSelParam). Relative to
-  // the destination, exactly like the value the listing writes back.
+  // Navigating between files/dirs drops old view params (fresh query string).
+  // The `?sel=` selection param is not CARRIED either — a name from the folder
+  // you LEFT names nothing in the folder you arrive in (see
+  // useListingSelection) — but a caller may SET one for the destination via
+  // `opts.sel`, which is how an upward hop lands with the folder you came out
+  // of highlighted (listing/selection.ts cameFromSelParam). Relative to the
+  // destination, exactly like the value the listing writes back.
   //
   // `snapshot=1` is the FIRST exception to the fresh-query-string rule, and it
-  // is a different KIND of param from the two below: it says what this PAGE
+  // is a different KIND of param from the one below: it says what this PAGE
   // is — a frozen tree framed in some view's column (see IS_SNAPSHOT) — not
   // how the destination should be viewed. Every hop the framed listing makes is
   // still inside that snapshot, so dropping it would make the url describe a
@@ -777,9 +760,8 @@ function navigateAsk(
   // session survives the drop; a RELOAD or a copied link is where it bites,
   // bringing back the breadcrumb walking up into the snapshot cache's
   // internals and the preview pane inside the preview pane. Carried on FILE
-  // hops as well as folder ones, unlike `_side`: the framed listing opens
-  // files too, and the chrome the flag suppresses is the same chrome on a
-  // file view.
+  // hops as well as folder ones: the framed listing opens files too, and the
+  // chrome the flag suppresses is the same chrome on a file view.
   //
   // `_snapshot=<sha>` is the SECOND exception, and unlike `snapshot=1` it is
   // BOUNDED rather than unconditional: it names a commit, and a commit from
@@ -798,29 +780,6 @@ function navigateAsk(
   const snapshotSha = current.get("_snapshot");
   if (snapshotSha && snapshotCarries(getSnapshotAppDir(), fsPath)) {
     parts.push("_snapshot=" + encodeURIComponent(snapshotSha));
-  }
-  // FOLDER TO FOLDER ONLY — both ends, and the SOURCE end is the half added in
-  // D326. `_side` is one param name on two surfaces (the file preview's companion
-  // sidebar and this pane), read the same way since that decision but describing
-  // different columns, so it may only be handed from a page that owns the pane to a
-  // page that has one. The destination half was always here (`opts.isDir`); the
-  // source half became necessary when a shut sidebar started saying `_side=off`
-  // instead of deleting the param: closing a file's sidebar and then taking the
-  // BREADCRUMB up landed on a folder with its pane shut, for a folder that was open
-  // when the user went into the file. Back restores that folder's own url and its
-  // pane with it, so the two ways out of a file disagreed — which is what makes it
-  // a defect rather than the coupling one could argue for.
-  //
-  // Provenance comes from the `{ fsDir }` hint the navigation that landed HERE
-  // stashed (navHintIsDir). UNKNOWN counts as "not mine to hand on": a fresh load, a
-  // typed url or a caller that passed no hint cannot claim the param. The two ways
-  // to be wrong are not symmetric — guessing "carry" shuts a pane the user never
-  // shut, guessing "drop" reopens one at its documented default (an absent `_side`
-  // means open) — so the fallback goes the harmless way. The stated cost: shut a
-  // folder's pane, hard-RELOAD, then hop to a sibling, and the pane comes back open.
-  if (opts?.isDir === true && navHintIsDir() === true) {
-    const side = current.get("_side");
-    if (side !== null) parts.push("_side=" + encodeURIComponent(side));
   }
   // `opts.mode` picks the destination's template mode (`_mode`) — a caller
   // that wants the destination opened in a specific view rather than its own

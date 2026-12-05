@@ -51,7 +51,7 @@ import {
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { hostOnHome } from "@shell/workspace/workspace-lib";
+import { favouritePageUrl, hostOnHome } from "@shell/workspace/workspace-lib";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { useAiRuntime } from "@apps/ai_models/lib/aiRuntime";
 import { isAiModelsPath, tabHref } from "@apps/ai_models/routes";
@@ -334,6 +334,11 @@ function RailAppIcon({ app }: { app: CurrentApp }) {
 // empty search, deliberately: this is an entry point, not a tab switch, so
 // there is nothing to carry (see `tabHref`).
 const AI_MODELS_HOME = tabHref("playground", "");
+
+/** Favourites, each on the page it opens (workspace-lib `favouritePageUrl`). */
+function onTheirPages(pins: readonly Bookmark[]): Bookmark[] {
+  return pins.map((b) => ({ ...b, url: favouritePageUrl(b.url) }));
+}
 
 export default function GlobalSidebar({ config }: { config: Config }) {
   // Re-render on any nav/url change (active-item highlight).
@@ -626,7 +631,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // bookmark favourites and show all of them, as icons"), out of their
   // folders in the bookmarks' order, a missing one left out — the + menu's
   // list (sidebar-rail-lib `railFavourites`).
-  const tabsFavs: SidebarRailItem[] = railFavourites(allBookmarks(), isBookmarkMissing).map((b: Bookmark) => ({
+  //
+  // EACH OPENS ITS PAGE (workspace-lib `favouritePageUrl`): one saved while a
+  // chat was a pane of its page opens the page, not that old chat again.
+  const tabsFavs: SidebarRailItem[] = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing)).map((b: Bookmark) => ({
     key: "pin:" + b.id,
     label: b.name,
     icon: <span className={"sidebar-rail-bm-glyph" + (b.icon ? " custom-icon" : "")}>{b.icon ?? "★"}</span>,
@@ -685,7 +693,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       if (e.button !== 0 || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]");
       if (!a || !a.closest("#sidebar")) return;
-      const b = shiftClickBookmark(a, allBookmarks());
+      const b = shiftClickBookmark(a, onTheirPages(allBookmarks()));
       if (b) armBookmark(b.id, b.url);
     };
     window.addEventListener("click", onClick, true);

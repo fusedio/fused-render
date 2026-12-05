@@ -1061,7 +1061,7 @@ test("a repo row's body is a keyboard-reachable click target, named for where it
   expect(findAll(tree, "dl-row-open")).toHaveLength(1);
 });
 
-test("clicking a repo row's body opens its folder in the explorer with the Git sidebar, dismisses the row, and closes the panel", () => {
+test("clicking a repo row's body opens its folder in its Git mode, dismisses the row, and closes the panel", () => {
   withNav((pushed) => {
     const onClose = mock(() => {});
     const onDismiss = mock(() => {});
@@ -1076,7 +1076,7 @@ test("clicking a repo row's body opens its folder in the explorer with the Git s
     });
     // `repoGitHref` builds the url `urlForFsPath` would for this root, plus
     // the one query param this row ever asks for.
-    expect(pushed).toContain("/explorer/view/Users/me/Work/widget?_side=git");
+    expect(pushed).toContain("/explorer/view/Users/me/Work/widget?_mode=git");
     expect(onClose).toHaveBeenCalledTimes(1);
     // Exactly the ✕'s own handler, keyed exactly the same way (D949) — not a
     // second, parallel dismissal path.

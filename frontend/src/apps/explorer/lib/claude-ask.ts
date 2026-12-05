@@ -38,8 +38,7 @@ export function takeClaudeAsk(pending: { current: string | null }): string | nul
 // never be delivered must never be STORED in the first place, so there is
 // nothing left to go stale) and finding 1 (a target with no sidebar at all —
 // a directory opened at `?_mode=git`, Preview's main body — still has a real
-// route to claude, through the ordinary content-mode switch rather than the
-// `_side` split).
+// route to claude, through the ordinary content-mode switch).
 //
 // `claudeEntryReady` is the one fact every caller needs the same way: an
 // entry is only "ready" when it EXISTS and its gate has SETTLED — a pending

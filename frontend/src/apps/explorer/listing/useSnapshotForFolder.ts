@@ -57,7 +57,7 @@ export function useSnapshotForFolder(
       return;
     }
     // `urlVersion` bumps on EVERY history write, most of which have nothing
-    // to do with `_snapshot` (a sort param, `_side`, `_mode`) — a resolution
+    // to do with `_snapshot` (a sort param, `_mode`) — a resolution
     // already sitting on this exact sha needs no redundant round trip,
     // PROVIDED it was resolved against an app folder that actually encloses
     // THIS folder (code review finding [3], round 2: matching only on `sha`

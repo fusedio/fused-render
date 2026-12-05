@@ -1,7 +1,7 @@
 // A task you have open is never unread (Workspace scope, exception 1).
 //
 // Read state used to be set only on a click-through, so a message that arrived
-// while the task sat open in the peek (or in its full chat page) stayed unread
+// while the task sat open in the peek (or in a page on its chat) stayed unread
 // and the row, the sidebar badge and the notice all kept calling for a task the
 // reader was looking at. The rule here: while a task is open AND the document is
 // visible, every unread message on it is marked read as the poll reports it. A
@@ -20,8 +20,9 @@ import { usePeekedKey } from "@shell/task-peek-store";
 export interface OpenContext {
   /** The task the side peek shows, if any (`usePeekedKey`). */
   peekedKey: string | null;
-  /** `location.search` of this document: a full chat page carries the
-   *  conversation as `session_id`. */
+  /** `location.search` of this document: a page showing a file in its Claude
+   *  mode (`_mode=claude`, an embed window) keeps that chat's params in its
+   *  URL, the conversation as `session_id`. */
   search: string;
   /** `document.visibilityState === "visible"`. */
   visible: boolean;
@@ -36,10 +37,10 @@ export function openTaskKeys(tasks: readonly TaskPulseTask[], ctx: OpenContext):
   let session = "";
   try {
     const q = new URLSearchParams(ctx.search);
-    // session_id survives a switch to another side view, so it only counts as
-    // the chat being open when the side is the chat (absent, empty or claude).
-    const side = q.get("_side") ?? "";
-    if (side === "" || side === "claude") session = q.get("session_id") ?? "";
+    // Only where the page's own mode IS the chat. A `session_id` on any other
+    // URL (an old link's, a canvas a task's door opened) is no chat on screen:
+    // the window's chats are the right panel's, held open by their own cards.
+    if (q.get("_mode") === "claude") session = q.get("session_id") ?? "";
   } catch {
     session = "";
   }

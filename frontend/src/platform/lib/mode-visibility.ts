@@ -69,7 +69,7 @@ export function isModeVisible(entry: TemplateEntry, verdicts: ConditionVerdicts)
   return verdicts[entry.mode] !== false; // absent verdict (failed call) shows
 }
 
-// --- content pane vs. sidebar (Preview's `_side`) ---------------------------
+// --- content modes vs. companions --------------------------------------------
 // Some of the modes around a file are not another WAY OF LOOKING at it, they
 // are companions TO looking at it: the agent chat, the working tree it sits in,
 // and the MCP tools its app folder publishes all talk about the file while you
@@ -78,13 +78,14 @@ export function isModeVisible(entry: TemplateEntry, verdicts: ConditionVerdicts)
 // as the real content modes made them mutually exclusive with the view they are
 // about — asking Claude about a .png meant giving up looking at the .png.
 //
-// So on a single-file explorer preview they move to a right-hand SIDEBAR with
-// its own URL param (`_side`), and the content pane's own mode list drops them.
-// The partition lives here, with the rest of the mode policy, because every
-// surface has to agree on which side of the split a mode belongs to — and
-// because the surfaces that DON'T split (the panel/tab panes, the app builder)
-// must keep offering them as ordinary modes, which is only safe while "is this a
-// sidebar mode?" has one definition.
+// So a page in a workspace tab drops them from its content mode list: the chat
+// lives in the window's right panel, and Git comes back as the tab's last mode
+// (Preview `frameGit`, SPEC §56 WS-25). The partition lives here, with the rest
+// of the mode policy, because every surface has to agree on which side of the
+// split a mode belongs to — and because the surfaces that DON'T split (an
+// embed, the panel/tab panes, the app builder) must keep offering them as
+// ordinary modes, which is only safe while "is this a sidebar mode?" has one
+// definition.
 //
 // `git` IS ON THIS LIST AND IS IN NO FILE'S TEMPLATE LIST, and both halves of
 // that are deliberate. The registry binds it to the universal "/" DIRECTORY key

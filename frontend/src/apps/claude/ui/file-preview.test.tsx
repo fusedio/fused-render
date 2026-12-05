@@ -92,7 +92,7 @@ test("a folder frames the explorer's embed view, not a 404ing bare /render", asy
     />,
   );
   await tick();
-  expect(byType(r, "iframe")[0].props.src).toBe("/explorer/embed/p/dir?_side=off");
+  expect(byType(r, "iframe")[0].props.src).toBe("/explorer/embed/p/dir");
 });
 
 test("a missing file says so instead of framing", async () => {

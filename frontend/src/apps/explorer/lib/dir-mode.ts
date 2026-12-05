@@ -118,7 +118,7 @@ export interface DirMode {
   // Callers list the placeholder as a PENDING switcher entry rather than waiting
   // to add a real one, which is CT-12's posture for a gated mode and holds here
   // for a second reason as well: the mode's URL param is read at mount, so a
-  // `?_side=git` deep link would be resolved against a list that does not yet
+  // `?_mode=git` deep link would be resolved against a list that does not yet
   // contain git and quietly rewritten away before the answer landed.
   pending: boolean;
   // The probe came back REJECTED — a network/server failure on `/api/fs/stat`

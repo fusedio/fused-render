@@ -176,18 +176,14 @@ export function hydrateRecents(): Promise<void> {
   );
 }
 
-// SESSION-ONLY PARAMS ARE STRIPPED FIRST (LSN-12, D326). Recents is an AUTOMATIC
-// capture that lands on disk: this hook fires on every `fused:urlchange`, so
-// without this a click that CLOSES the file preview's companion sidebar
-// (`?_side=off`) is recorded, and every later open from the Recents list comes up
-// shut — the sidebar's state persisted for good, by a write the user never asked
-// for, which is the exact thing D326 exists to stop. The URL a recent replays must
-// hold what the file WAS, not what the chrome around it was doing.
+// SESSION-ONLY PARAMS ARE STRIPPED FIRST (LSN-12, D326; platform/lib/
+// session-params has the list and the reason). Recents is an AUTOMATIC capture
+// that lands on disk: this hook fires on every `fused:urlchange`, so whatever
+// rides the tab's URL would be recorded and replayed by every later open from
+// the Recents list. The URL a recent replays must hold what the file WAS.
 //
 // Deliberately NOT applied to BOOKMARKS: a bookmark is an explicit "save this
-// view" gesture and SB-2 says it captures the URL verbatim, which is how `_mode`,
-// sort and a chosen `_side` companion all end up in one. Same param, opposite
-// answer, because one capture is chosen and the other is a side effect.
+// view" gesture and SB-2 says it captures the URL verbatim.
 function stripRecordedParams(url: string): string {
   const q = url.indexOf("?");
   if (q < 0) return url;

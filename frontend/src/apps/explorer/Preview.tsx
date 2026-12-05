@@ -86,7 +86,7 @@ import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockSto
 import { runOrCopyInTerminal } from "@platform/lib/runOrCopyInTerminal";
 import { CANVAS_SHOT_FROM_PARENT, ChatMount } from "@apps/claude";
 
-/** The chat companion's mode key, in `templates` and in `_side` alike. */
+/** The chat's mode key in `templates` (and what a chat door's `_side` says). */
 const CHAT_MODE = "claude";
 // `?_noann=1` on this document's URL (an embed a host frames): the content-pane
 // chat renders without its annotate seats (ChatMount `noAnnTools`).
@@ -1663,7 +1663,7 @@ function TemplatePreview({
   // panel: its row opens it there (a `_mode` here would do nothing). Git is
   // a content mode there (`frameGit`).
   const openMode = (m: string) => {
-    if (IS_WS_FRAME && m === "claude") void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=" + m));
+    if (IS_WS_FRAME && m === CHAT_MODE) void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=claude"));
     else void setMode(m);
   };
   const loadOpenWith = () => Promise.resolve(buildOpenWithItems(offered, openMode));
@@ -1778,48 +1778,22 @@ function TemplatePreview({
           of the kebab AFTER the mode control (useAppActionRows → buildFileMenu,
           above). They stood here as bordered buttons of their own for a while;
           the argument for the menu is on EntryActionsMenu.tsx. */}
-      {/* One mode control per view, and for an explorer FOLDER it is the
-          preview pane's, not this one. The pane header carries a ModeMenu of
-          its own beside the previewed row (ListingPreviewPane), so a folder
-          browsed in the explorer had two switchers in view at once — one
-          top-right, one a few hundred pixels below it — and telling which
-          governed which half is not something a user should have to work out.
-          The pane's is the one that stays: it sits with the thing it changes.
-          Files keep this control (they have no pane). The app view had a third
-          answer here — it kept this control, because under its own route the
-          folder was the whole subject rather than a listing beside a preview —
-          and that route is gone, so a folder is a folder wherever you reached
-          it from.
+      {/* One mode control per view. A FILE has this one. A FOLDER has none of
+          its own here: its listing is the explorer, and its other `_mode`
+          views (`graph`, say) are opt-in tools entered by URL — a typed
+          `?_mode=`, a bookmark, the file menu's Open With.
           Getting back out of one of the non-listing modes is the BROWSER'S
-          BACK button, and deliberately nothing else (owner call). A folder
-          only ever enters those modes by navigating — a typed `?_mode=`, a
-          bookmark, Open With — so the navigation that got the user there is
-          the thing that undoes it, and it is already at the top of the window.
-          This view carried a floating "Browse contents" chip for that state
-          for one release; over a template that draws its own header row it sat
-          on the content and read as a stray tooltip rather than as a way out.
-          A control that has to be explained is worse than the standard one
-          every user already has.
-          ACCEPTED TRADEOFF, and this part IS the product decision: nothing
-          switches a folder's own `_mode` from the explorer any more. The pane's
-          menu writes `_side` — which of the PANE's three the pane is showing
-          (Preview / Claude / Git, listing/pane-side.ts) — and the chip only ever
-          offers the listing⇄counterpart pair. So a folder's other `_mode`
-          views (`graph`, say) are entered by URL (a bookmark, the file menu's Open
-          With) and left by the chip. The user chose that over two switchers in one
-          view: for a folder, the pane IS the explorer, and its peers are opt-in
-          tools rather than ways of looking at the listing.
-          Two of those peers came BACK as pane modes rather than as `_mode` views,
-          and that is the same call rather than a reversal: the pane's Claude and
-          Git sit beside the listing instead of replacing it, so they are
-          companions to browsing the folder — which is exactly the argument the
-          file sidebar makes one level down.
-          THE ONE EXCEPTION, IN A WORKSPACE TAB (§56 WS-25): there the listing
-          has no pane at all (Listing.tsx `paneEnabled`) and Git is the tab's
-          own mode, so a folder in a repository gets a bar control after all —
-          `Listing | Git` (`folderGitModes`, below) — and it does switch the
-          folder's `_mode` between those two. Still one mode control in view.
-          Outside a workspace tab all of the above holds unchanged. */}
+          BACK button, and deliberately nothing else (owner call): the
+          navigation that got the user there is the thing that undoes it, and
+          it is already at the top of the window. This view carried a floating
+          "Browse contents" chip for that state for one release; over a
+          template that draws its own header row it sat on the content and
+          read as a stray tooltip rather than as a way out.
+          THE ONE EXCEPTION, IN A WORKSPACE TAB (§56 WS-25): Git is the tab's
+          own mode there, so a folder in a repository gets a bar control after
+          all — `Listing | Git` (`folderGitModes`, below) — and it does switch
+          the folder's `_mode` between those two. Still one mode control in
+          view. */}
       {!stat.is_dir && (
         <ModeMenu
           entries={fileMenuModes.map((t) => ({

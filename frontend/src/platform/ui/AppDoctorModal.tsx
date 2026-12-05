@@ -197,18 +197,13 @@ function CheckRow({
    *  already use to dismiss the dialog once the user has actually landed
    *  somewhere else. `undefined` from the tab, which has nothing to close. */
   onDone?: () => void;
-  /** G1 (FIXES-round-3.md): "Open in git" no longer navigates to a separate
-   *  page — it opens the CALLER's own right-hand sidebar (Preview's `_side`
-   *  over a file, the listing pane's over a folder) and selects its Git tab,
-   *  staying on the page the user was already looking at. Owned by the
-   *  caller because only the caller (Listing.tsx, Preview.tsx) knows which
-   *  `_side`-writer is its own — this component has no sidebar of its own to
-   *  open. `undefined` where the surface HAS no such sidebar (a snapshot or
-   *  panel pane, which owns no address bar to write `_side` on), in which
-   *  case the row falls back to the old navigate-to-the-git-mode behaviour so
-   *  the action still does something rather than silently no-op. AppPage.tsx's
-   *  `AppDoctorPanel` used to be on that list and no longer is: the app page
-   *  grew a git column of its own and hands one down. */
+  /** G1 (FIXES-round-3.md): "Open in git" shows the CALLER's own Git view —
+   *  the page's Git mode in a workspace tab (SPEC §56 WS-25). Owned by the
+   *  caller (Listing.tsx, Preview.tsx, AppPage.tsx) because only it knows how
+   *  its page gets there; this component has no Git view of its own.
+   *  `undefined` where the surface has none to show (a snapshot or panel
+   *  pane), in which case the row navigates to the repo root's Git mode so the
+   *  action still does something rather than silently no-op. */
   onOpenGit?: () => void;
 }) {
   const { shown, hidden } = splitFindings(check.findings);
@@ -309,20 +304,14 @@ function CheckRow({
               button, which read as a stray mark next to Fix's solid
               pill.
 
-              G1: what "opens" changed. It used to `navigate()` to this
-              row's repo root in `_mode=git` — a whole separate page,
-              leaving `index.html` (or wherever the user was) behind. Per
-              the user's own words ("open in git should just ensure the
-              sidebar is not turned off and the git tab is selected. no
-              need to open separate page"), it now stays put and opens the
-              CALLER's own sidebar on its Git tab (`onOpenGit`) — the
-              row's `gitRoot` already decided WHICH repo this row is
-              about; the sidebar it opens is scoped to the folder/file the
-              user is already on, which is that same repo (Doctor never
-              renders for a path outside it). Where no such sidebar exists
-              (`onOpenGit` undefined — a snapshot or panel pane with
-              no address bar of its own), falls back to the old cross-page navigation so the
-              action still does something instead of silently no-op'ing. */}
+              G1: what "opens". The CALLER's own Git view (`onOpenGit`:
+              the page's Git mode in a workspace tab) — the row's
+              `gitRoot` already decided WHICH repo this row is about, and
+              the page the user is on is in that same repo (Doctor never
+              renders for a path outside it). Where the caller has none
+              (`onOpenGit` undefined — a snapshot or panel pane), it
+              navigates to the repo root in `_mode=git`, so the action
+              still does something instead of silently no-op'ing. */}
           {openInGit && check.gitRoot && (
             <Button
               variant="secondary"
@@ -742,10 +731,9 @@ export function AppDoctorModal({
   onClose: () => void;
   /** G1 (FIXES-round-3.md) — see CheckRow's own doc comment. Handed down by
    *  `useAppActionRows` (EntryActionsMenu.tsx), which gets it from whichever
-   *  of Listing.tsx/Preview.tsx mounted it — each owns its own `_side`
-   *  writer, this dialog owns none. `undefined` on a surface with no
-   *  sidebar of its own (a snapshot/panel pane), where the row falls back to
-   *  navigating instead. */
+   *  of Listing.tsx/Preview.tsx mounted it — each knows its own page's Git
+   *  view, this dialog owns none. `undefined` on a surface with none (a
+   *  snapshot/panel pane), where the row falls back to navigating instead. */
   onOpenGit?: () => void;
 }) {
   const r = useAppDoctorReport(dir, onClose);

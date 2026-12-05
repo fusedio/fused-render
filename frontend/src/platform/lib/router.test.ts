@@ -37,10 +37,8 @@ const setSnapshotAppDir = (appDir: string | null) =>
 // re-read from a boot-time constant), so the shim's search is the whole input.
 //
 // `fromDir` is the PROVENANCE of the page the hop is made from — the `{ fsDir }`
-// hint the navigation that landed here stashed (navHintIsDir). It decides whether
-// `_side` is the current page's to hand on, so a test that carries pane state has
-// to say which kind of page it is standing on; `undefined` is the honest shape of a
-// fresh load or a typed url, where nothing stashed a hint.
+// hint the navigation that landed here stashed (navHintIsDir); `undefined` is the
+// honest shape of a fresh load or a typed url, where nothing stashed a hint.
 function pushedFrom(search: string, run: () => void, fromDir?: boolean): string {
   const loc = globalThis.location as { search: string };
   const hist = globalThis.history as {
@@ -85,67 +83,27 @@ describe("navigate carries the frozen-tree framing", () => {
     expect(url).toBe("/explorer/view/w/snap/a.md?snapshot=1");
   });
 
-  test("it rides alongside the sticky pane state and an explicit mode", () => {
-    const url = pushedFrom(
-      "?snapshot=1&_side=git&sort=size",
-      () => navigate("/w/snap/docs", { isDir: true, mode: "claude" }),
-      true, // standing on a FOLDER, so the pane state is this page's to hand on
-    );
+  test("it rides alongside an explicit mode", () => {
+    const url = pushedFrom("?snapshot=1&sort=size", () => navigate("/w/snap/docs", { isDir: true, mode: "claude" }));
     expect(url).toContain("snapshot=1");
-    expect(url).toContain("_side=git");
     expect(url).toContain("_mode=claude");
     // Ordinary view params are still dropped by a hop.
     expect(url).not.toContain("sort=size");
   });
 
-  // `_side` is the PANE's state, and the pane only exists over a folder — so a
-  // FOLDER-TO-FOLDER hop carries it and opening a file does not. The file view has a
-  // `_side` of its own (Preview's companion sidebar), read the same way since D326
-  // but describing a different column; each surface seeds its own from its own URL.
-  test("the sticky pane state is folder-only", () => {
-    expect(pushedFrom("?_side=git", () => navigate("/w/docs", { isDir: true }), true)).toBe(
-      "/explorer/view/w/docs?_side=git",
-    );
+  // `_side` was the folder pane's state, carried folder to folder. No page
+  // draws a side pane any more, so a hop hands it on from nowhere: an old
+  // link's `_side` ends at the page it was typed on.
+  test("a hop carries no `_side`, whatever page it leaves", () => {
+    for (const fromDir of [true, false, undefined]) {
+      for (const side of ["git", "off", "claude"]) {
+        expect(pushedFrom("?_side=" + side, () => navigate("/w/docs", { isDir: true }), fromDir)).toBe(
+          "/explorer/view/w/docs",
+        );
+      }
+    }
     expect(pushedFrom("?_side=git", () => navigate("/w/a.md", { isDir: false }), true)).toBe(
       "/explorer/view/w/a.md",
-    );
-  });
-
-  // A FILE'S `_side` IS NOT THE FOLDER'S (D326). Both surfaces read the param the
-  // same way now, and a closed sidebar is a value (`_side=off`) rather than an
-  // absent param — so without a provenance check, closing a file's sidebar and then
-  // taking the breadcrumb up landed on a folder with its pane SHUT, for a folder
-  // that was open when you entered the file. The tell that this is a defect and not
-  // just coupling: Back restores the folder's own url and its pane comes back, so
-  // the two ways out of a file disagreed about what the folder looks like.
-  test("a hop out of a FILE hands the folder nothing", () => {
-    expect(pushedFrom("?_side=off", () => navigate("/w/docs", { isDir: true }), false)).toBe(
-      "/explorer/view/w/docs",
-    );
-    // Not just the shut value — a companion named on a file is equally not the
-    // pane's business.
-    expect(pushedFrom("?_side=claude", () => navigate("/w/docs", { isDir: true }), false)).toBe(
-      "/explorer/view/w/docs",
-    );
-  });
-
-  test("a folder-to-folder hop still keeps the pane as the user left it", () => {
-    // The whole point of the carry (FS-13): walking the tree does not silently
-    // reopen or shut the pane.
-    expect(pushedFrom("?_side=off", () => navigate("/w/docs", { isDir: true }), true)).toBe(
-      "/explorer/view/w/docs?_side=off",
-    );
-  });
-
-  test("unknown provenance hands nothing on", () => {
-    // A fresh load, a typed url, or a caller that passed no hint: nothing stashed
-    // `{ fsDir }`, so this page cannot claim the param is its own. Guessing wrong
-    // in THIS direction reopens a pane at its documented default (an absent `_side`
-    // means open); guessing the other way shuts a pane the user never shut, which
-    // is the bug above. The cost is narrow and stated: shut the pane, hard-RELOAD,
-    // then hop to a sibling folder, and the pane comes back open.
-    expect(pushedFrom("?_side=off", () => navigate("/w/docs", { isDir: true }))).toBe(
-      "/explorer/view/w/docs",
     );
   });
 

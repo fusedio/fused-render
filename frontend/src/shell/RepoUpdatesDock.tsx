@@ -338,8 +338,8 @@ export function SyncFailureRowView({
     navigate(failure.root, { isDir: true });
     void dismiss();
   };
-  // Open git view / Sign in: the same hop the row body makes (the git side
-  // pane, where the sign-in panel lives). Neither retries nor dismisses.
+  // Open git view / Sign in: the same hop the row body makes (the folder's
+  // Git mode, where the sign-in panel lives). Neither retries nor dismisses.
   const openGit = () => {
     if (leaveTo) {
       leaveTo(repoGitHref(failure.root));
@@ -724,7 +724,7 @@ function RepoRowView({
   // own doing), so pressing Update/Fix with Claude/✕ never also fires this
   // row's navigation — no extra wiring needed here for that half of it.
   // `navigateUrl`, not `navigate`: `repoGitHref` already built the full
-  // `/explorer/view/<root>?_side=git` url, so this is exactly the "hand it a
+  // `/explorer/view/<root>?_mode=git` url, so this is exactly the "hand it a
   // whole url" case `AttentionRowView`'s own comment on this same choice
   // describes, not the "hand it an fs path" one `navigate` is for.
   return (

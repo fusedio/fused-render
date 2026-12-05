@@ -150,7 +150,7 @@ describe("useSnapshotForFolder", () => {
     await flush();
     requested = [];
 
-    // An unrelated history write (a sort param, `_side`) also bumps
+    // An unrelated history write (a sort param, `_mode`) also bumps
     // urlVersion, but `_snapshot` itself is unchanged — no redundant round
     // trip.
     box.rerender("/w/myapp", 1);

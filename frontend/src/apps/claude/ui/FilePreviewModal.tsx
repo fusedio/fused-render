@@ -34,7 +34,7 @@ type View =
 
 function viewFor(path: string, st: Partial<StatResult> | null | undefined): View {
   if (st?.is_dir) {
-    return { kind: "ready", src: embedUrlForFsPath(path, "?_side=off"), tabSrc: urlForFsPath(path), isDir: true };
+    return { kind: "ready", src: embedUrlForFsPath(path), tabSrc: urlForFsPath(path), isDir: true };
   }
   const entry = st ? paneOfferable(st.templates)[0] : undefined;
   if (entry) {
