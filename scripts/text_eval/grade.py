@@ -10,7 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from build import HERE, OUT, TASKS, matches, PROCESS, DOMAIN
+from build import HERE, OUT, TASKS, matches
 
 GRADE = OUT / "grading"
 JUDGE_SETTINGS = json.dumps({"autoMemoryEnabled": False,
@@ -155,7 +155,7 @@ def audit(rid):
     rows = [json.loads(l) for l in (OUT / "meta" / "transcripts" / f"{rid}.jsonl").read_text().splitlines()
             if l.startswith("{")]
     run_dir = str(OUT / "runs" / rid)
-    opened, mentioned, skills, outside, denials = set(), set(), [], set(), []
+    opened, mentioned, skills, outside = set(), set(), [], set()
     result = next((r for r in rows if r.get("type") == "result"), {})
     init = next((r for r in rows if r.get("subtype") == "init"), {})
     for r in rows:

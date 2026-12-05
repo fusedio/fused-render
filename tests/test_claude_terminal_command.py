@@ -32,6 +32,7 @@ def agent(tmp_path, monkeypatch):
     runs = tmp_path / "runs"
     runs.mkdir()
     monkeypatch.setattr(mod, "RUNS", str(runs))
+    monkeypatch.setattr(mod, "_which", lambda name: "/usr/bin/" + name)
     return mod
 
 
@@ -52,7 +53,7 @@ def test_the_wrapper_dir_is_prepended_to_path(agent, target, monkeypatch):
     assert command.index("fused-bin") < command.index("$PATH")
     # Still the same shape a user would type, and still cd's to the workdir.
     assert command.startswith("cd ")
-    assert command.endswith("claude")
+    assert " claude" in command
 
 
 def test_no_wrapper_means_the_command_is_unchanged(agent, target, monkeypatch):

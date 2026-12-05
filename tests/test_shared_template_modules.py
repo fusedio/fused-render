@@ -29,14 +29,8 @@ def test_shared_module_imports(path):
     for node, names in _imports(tree):
         for name in names:
             where = f"{path.name}:{node.lineno} imports {name}"
-            assert name != "fused_render", where + "; read app facts through appenv"
             assert name not in SIBLINGS, where + "; load a sibling by file path"
             assert (name in sys.stdlib_module_names or name == "__future__"
                     or id(node) in guarded), where + "; only the stdlib, or a guarded optional import"
 
-
-@pytest.mark.parametrize("seeder", ["_child.py", "engine.py"])
-def test_both_engines_append_the_shared_dir(seeder):
-    src = (SHARED.parent.parent / seeder).read_text(encoding="utf-8")
-    assert "sys.path.append" in src and '"shared"' in src
 

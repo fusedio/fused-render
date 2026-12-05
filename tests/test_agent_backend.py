@@ -1371,17 +1371,9 @@ def test_the_commit_subject_names_the_agent(agent, tmp_path, monkeypatch):
     (tmp_path / ".git").mkdir()
     monkeypatch.setattr(agent, "_request_sync", lambda d: None)
 
-    class Done:
-        returncode = 0
-        stdout = ""
-
     def run(argv, **kw):
         seen.append(argv)
-        if "diff" in argv:
-            Done.returncode = 1    # something staged
-        else:
-            Done.returncode = 0
-        return Done
+        return agent.subprocess.CompletedProcess(argv, int("diff" in argv), stdout="")
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(agent.shutil, "which", lambda n: "/usr/bin/git")
     agent._commit_turn(str(tmp_path / "f"), "fix the header", "copilot")
@@ -2372,14 +2364,9 @@ def test_the_codex_commit_subject(agent, tmp_path, monkeypatch):
     (tmp_path / ".git").mkdir()
     monkeypatch.setattr(agent, "_request_sync", lambda d: None)
 
-    class Done:
-        returncode = 0
-        stdout = ""
-
     def run(argv, **kw):
         seen.append(argv)
-        Done.returncode = 1 if "diff" in argv else 0
-        return Done
+        return agent.subprocess.CompletedProcess(argv, int("diff" in argv), stdout="")
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(agent.shutil, "which", lambda n: "/usr/bin/git")
     agent._commit_turn(str(tmp_path / "f"), "fix the header", "codex")
@@ -2842,14 +2829,9 @@ def test_the_gemini_terminal_command_and_commit_subject(agent, target, tmp_path,
     (tmp_path / ".git").mkdir()
     monkeypatch.setattr(agent, "_request_sync", lambda d: None)
 
-    class Done:
-        returncode = 0
-        stdout = ""
-
     def run(argv, **kw):
         seen.append(argv)
-        Done.returncode = 1 if "diff" in argv else 0
-        return Done
+        return agent.subprocess.CompletedProcess(argv, int("diff" in argv), stdout="")
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(agent.shutil, "which", lambda n: "/usr/bin/git")
     agent._commit_turn(str(tmp_path / "f"), "fix the header", "gemini")
@@ -3304,14 +3286,9 @@ def test_the_opencode_terminal_command_and_commit_subject(agent, target, tmp_pat
     (tmp_path / ".git").mkdir()
     monkeypatch.setattr(agent, "_request_sync", lambda d: None)
 
-    class Done:
-        returncode = 0
-        stdout = ""
-
     def run(argv, **kw):
         seen.append(argv)
-        Done.returncode = 1 if "diff" in argv else 0
-        return Done
+        return agent.subprocess.CompletedProcess(argv, int("diff" in argv), stdout="")
     monkeypatch.setattr(agent.subprocess, "run", run)
     monkeypatch.setattr(agent.shutil, "which", lambda n: "/usr/bin/git")
     agent._commit_turn(str(tmp_path / "f"), "fix the header", "opencode")

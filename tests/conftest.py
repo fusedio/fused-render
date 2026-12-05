@@ -158,6 +158,8 @@ def pytest_sessionfinish(session, exitstatus):
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
+for _var in [k for k in os.environ if k.startswith(("CLAUDE", "FUSED_CLAUDE_"))]:
+    del os.environ[_var]
 for _var, _prefix in (("FUSED_RENDER_HOME", "fused-render-tests-"),
                        ("FUSED_RENDER_DIR", "fused-render-tests-dir-"),
                        # SPEC §50: the log home is persistent (~/Library/Logs on
@@ -664,8 +666,7 @@ def _isolate_appenv_contract_vars():
     Unset is the honest default for a test: it is the state before any server
     has started, so a template under test either sets what it needs or exercises
     the documented no-server fallback."""
-    host = [k for k in os.environ if k.startswith(("CLAUDE", "FUSED_CLAUDE_")) and k != "CLAUDE_CONFIG_DIR"]
-    saved = {v: os.environ.pop(v, None) for v in (*_APPENV_VARS, *host)}
+    saved = {v: os.environ.pop(v, None) for v in _APPENV_VARS}
     try:
         yield
     finally:

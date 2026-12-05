@@ -6,7 +6,7 @@ if (!process.env.FUSED_RENDER_DEV && fs.existsSync(pidfile)) {
   const pid = Number(fs.readFileSync(pidfile, "utf8").split("\n")[0]);
   let command = "";
   try {
-    command = execFileSync("ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
+    command = execFileSync("ps", ["-ww", "-p", String(pid), "-o", "command="], { encoding: "utf8" });
   } catch {}
   if (command.includes("dev.sh")) {
     console.error(

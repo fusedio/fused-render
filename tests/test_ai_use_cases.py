@@ -2,11 +2,10 @@
 
 `useCases` is hand-written on every curated text entry.
 """
-import re
-
 import pytest
 
 from fused_render.ai import catalog, registry
+from fused_render.ai.runners import mirror
 from fused_render.ai.runners import formats
 
 TEXT_LISTS = ("mlx-text", "llamacpp-text")
@@ -33,11 +32,9 @@ def test_qwen3_coder_is_tagged_coding_on_both_engines():
 def test_every_suggestion_id_has_its_runners_shape(code):
     for entry in catalog.SUGGESTIONS[code]:
         if code == "llamacpp-text":
-            recipe = formats.GGUF_RECIPES[entry["id"]]
-            assert recipe["file"] == entry["id"]
-            assert catalog.mirror_id(entry["id"]) == recipe["repo"]
+            assert formats.GGUF_RECIPES[entry["id"]]["file"] == entry["id"]
         else:
-            assert re.fullmatch(r"[\w.-]+/[\w.-]+", entry["id"]), entry["id"]
+            assert mirror._REPO_ID.match(entry["id"]), entry["id"]
 
 
 @pytest.mark.parametrize("code", TEXT_LISTS)

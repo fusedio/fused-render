@@ -4,7 +4,6 @@ import io
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -110,7 +109,7 @@ def replicate_settings(rid, others):
 def main():
     if OUT.exists():
         sys.exit(f"{OUT} exists; remove it to rebuild")
-    shell_dist = REPO.parents[2] / "fused_render" / "static" / "shell-dist"
+    shell_dist = MAIN_REPO / "fused_render" / "static" / "shell-dist"
     plan, sizes = [], {}
     for task in TASKS:
         trees = {}

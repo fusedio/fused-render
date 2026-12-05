@@ -21,13 +21,14 @@ def _fixed_sleeps(tree):
     return sum(_is_fixed_sleep(n) and id(n) not in polling for n in ast.walk(tree))
 
 
-def _trees():
+def _trees(word):
     for path in sorted(TESTS.rglob("*.py")):
-        yield path, ast.parse(path.read_text(encoding="utf-8"))
+        if word in (text := path.read_text(encoding="utf-8")):
+            yield path, ast.parse(text)
 
 
 def test_fixed_sleeps_in_tests_only_go_down():
-    count = sum(_fixed_sleeps(tree) for _, tree in _trees())
+    count = sum(_fixed_sleeps(tree) for _, tree in _trees("sleep"))
     assert count <= SLEEP_BASELINE, (
         f"{count - SLEEP_BASELINE} new time.sleep(<constant>) outside a polling loop under tests/: "
         "wait on the exact state the test asserts, signalled by the code that produces it")
@@ -35,6 +36,6 @@ def test_fixed_sleeps_in_tests_only_go_down():
 
 
 def test_no_test_is_marked_flaky():
-    marked = [f"{p.name}:{n.lineno}" for p, tree in _trees() for n in ast.walk(tree)
+    marked = [f"{p.name}:{n.lineno}" for p, tree in _trees("flaky") for n in ast.walk(tree)
               if isinstance(n, ast.Attribute) and n.attr == "flaky"]
     assert not marked, f"fix the race instead of rerunning: {marked}"
