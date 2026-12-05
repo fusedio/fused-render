@@ -35,13 +35,9 @@ def _exec_quote(path: str) -> str:
     string-escape layer doubles every backslash. So a literal backslash becomes
     four backslashes and a literal `$` becomes `\\$` in the file — exactly the
     examples the spec calls out."""
-    if not any(c in _EXEC_RESERVED for c in path):
-        return path
-    quoted = path
-    for ch in ("\\", '"', "`", "$"):  # quoting layer (backslash first)
-        quoted = quoted.replace(ch, "\\" + ch)
-    quoted = quoted.replace("\\", "\\\\")  # string layer: double all backslashes
-    return '"' + quoted + '"'
+    if any(c in _EXEC_RESERVED for c in path):
+        path = '"' + "".join("\\" + c if c in '"`$\\' else c for c in path) + '"'
+    return path.replace("\\", "\\\\").replace("%", "%%")
 
 _ENTRY_TEMPLATE = """\
 [Desktop Entry]

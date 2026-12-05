@@ -44,6 +44,10 @@ import types
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
+
+settings.register_profile("fused-render", deadline=None, derandomize="CI" in os.environ)
+settings.load_profile("fused-render")
 
 
 # --- the pytest process must never leave its session or signal itself -------

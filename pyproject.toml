@@ -90,6 +90,7 @@ dependencies = [
 # Test/dev tooling. `pip install -e ".[dev]"` then `pytest`.
 dev = [
     "pytest",
+    "hypothesis",
     # Parallel test runs (see [tool.pytest.ini_options] addopts -n auto). The
     # suite is xdist-safe via process isolation: conftest re-points
     # FUSED_RENDER_HOME/DIR per worker, tests use tmp_path + monkeypatch, and

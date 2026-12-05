@@ -17,8 +17,11 @@ entirely present, never caught in between.
 import importlib.util
 import json
 import os
+import tempfile
+from pathlib import Path
 
 import pytest
+from hypothesis import example, given, strategies as st
 
 AGENT_DIR = os.path.join("fused_render", "claude_agent")
 
@@ -215,30 +218,30 @@ def _echo_many(run_dir, *texts):
             "content": [{"type": "text", "text": t} for t in texts]}}) + "\n")
 
 
-def test_a_folded_echo_row_retires_every_entry_it_carries(agent, tmp_path):
-    """Akshil, 2026-10-04: a "ghost" of the reader's own message sat under
-    the reply that had already answered it, for the rest of the run.
+@pytest.fixture(scope="module")
+def loaded_agent():
+    return _load_agent()
 
-    Two lines typed while the model was streaming come back as ONE echo row
-    with two text blocks. Read as one joined string that row matched neither
-    entry, so both stayed "drained, waiting" forever. The blocks are the
-    messages: one echo row with N blocks is N echoes."""
-    run_dir = _run_dir(tmp_path)
-    agent._write_inbox_entry(str(run_dir), "also no backward compat")
-    agent._write_inbox_entry(str(run_dir), "just build it")
-    agent._write_inbox_entry(str(run_dir), "and then test")
-    names = sorted(n for n in os.listdir(run_dir / "inbox")
-                   if n.endswith(".json"))
-    for n in names:
-        _drain(run_dir, n)
 
-    _echo_many(run_dir, "also no backward compat", "just build it")
-    inbox = agent._poll("run")["inbox"]
-    assert [row["text"] for row in inbox] == ["and then test"]
-    assert [row["id"] for row in inbox] == [names[2]]
-
-    _echo(run_dir, "and then test")
-    assert agent._poll("run")["inbox"] == []
+@example(texts=["also no backward compat", "just build it", "and then test"], sizes=[2])
+@given(st.lists(st.sampled_from(["go on", "stop", "fix it"]), min_size=1, max_size=6),
+       st.lists(st.integers(1, 3), max_size=6))
+def test_echo_rows_of_any_grouping_retire_exactly_the_oldest_drained_entries(loaded_agent, texts, sizes):
+    with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as mp:
+        mp.setattr(loaded_agent, "RUNS", tmp)
+        run_dir = _run_dir(Path(tmp))
+        for text in texts:
+            loaded_agent._write_inbox_entry(str(run_dir), text)
+        names = sorted(n for n in os.listdir(run_dir / "inbox") if n.endswith(".json"))
+        for name in names:
+            _drain(run_dir, name)
+        echoed = 0
+        for size in sizes:
+            if echoed < len(texts):
+                _echo_many(run_dir, *texts[echoed:echoed + size])
+                echoed += size
+        waiting = loaded_agent._poll("run")["inbox"]
+        assert [(row["id"], row["text"]) for row in waiting] == list(zip(names, texts))[echoed:]
 
 
 def test_the_echo_window_is_read_once_while_the_transcript_is_unchanged(

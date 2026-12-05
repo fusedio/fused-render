@@ -119,6 +119,15 @@ def validate_entries(
             raise ZipRejected(f"rejected zip: {reason}")
 
 
+def _read_chunks(zf: zipfile.ZipFile, info: zipfile.ZipInfo):
+    try:
+        with zf.open(info) as src:
+            while chunk := src.read(COPY_CHUNK):
+                yield chunk
+    except Exception as exc:
+        raise zipfile.BadZipFile(f"cannot read {info.filename!r}: {exc}") from exc
+
+
 def extract_to_staging(
     zf: zipfile.ZipFile,
     staging_dir: str,
@@ -146,11 +155,8 @@ def extract_to_staging(
                 continue
             os.makedirs(os.path.dirname(target), exist_ok=True)
             entry_written = 0
-            with zf.open(info) as src, open(target, "wb") as dst:
-                while True:
-                    chunk = src.read(COPY_CHUNK)
-                    if not chunk:
-                        break
+            with open(target, "wb") as dst:
+                for chunk in _read_chunks(zf, info):
                     entry_written += len(chunk)
                     total_written += len(chunk)
                     if entry_written > max_entry_bytes:
@@ -163,7 +169,7 @@ def extract_to_staging(
                             f"zip uncompressed size too large (> {max_total_bytes} bytes)"
                         )
                     dst.write(chunk)
-    except (ZipTooLarge, OSError, zipfile.BadZipFile):
+    except BaseException:
         shutil.rmtree(staging_dir, ignore_errors=True)
         raise
     return total_written

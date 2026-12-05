@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+from pathlib import Path
 
 import rtoml
+from hypothesis import example, given, strategies as st
 
 from fused_render import canvas_snapshot as cs
 
@@ -474,32 +477,28 @@ def test_snapshot_deleting_a_folder_never_trashes_a_same_named_file(tmp_path):
     assert os.path.isfile(os.path.join(d, "F.py"))
 
 
-def test_folder_row_never_has_a_source_file_even_when_one_bears_its_exact_name(tmp_path):
-    # Every file system: a folder is a row with no source file of its own,
-    # whatever sits in the clone under its name.
-    d = _clone(tmp_path, [folder("F", ["a"]), udf("a", 40.0, 60.0)],
-               {"a.py": "A", "F.py": "someone else's file"})
-    disk = cs.compact_state_from_disk(d)
-    assert "F" not in disk["files"] and "F" not in disk["bodies"]
-    assert disk["files"] == {"a": "a.py"}
+_CASE_STEMS = ["F", "f", "a"]
 
 
-def test_folder_never_takes_a_udf_file_that_matches_its_name_by_case(tmp_path):
-    # India_H3_coverage (folder) over india_h3_coverage.py (a UDF inside it):
-    # on macOS's case-insensitive disk `isfile` said the folder had a source
-    # file, and the folder's body became the UDF's code.
-    d = _clone(tmp_path, [folder("India_H3_coverage", ["india_h3_coverage"]),
-                          udf("india_h3_coverage", 40.0, 60.0)],
-               {"india_h3_coverage.py": "A"})
-    disk = cs.compact_state_from_disk(d)
-    assert "India_H3_coverage" not in disk["files"]
-    assert "India_H3_coverage" not in disk["bodies"]
-    assert disk["files"] == {"india_h3_coverage": "india_h3_coverage.py"}
-    (tmp_path / "two").mkdir()
-    d2 = _clone(tmp_path / "two", [udf("Other_Node", 40.0, 60.0)], {"other_node.py": "B"})
-    disk2 = cs.compact_state_from_disk(d2)
-    assert disk2["nodes"] == {}
-    assert cs.node_files(d2) == {"other_node": "other_node.py"}
+@example({"F": True, "a": False}, ["a.py", "F.py"])
+@example({"F": True, "f": False}, ["f.py"])
+@given(st.dictionaries(st.sampled_from(_CASE_STEMS), st.booleans()),
+       st.lists(st.sampled_from([s + x for s in _CASE_STEMS for x in (".py", ".json")]),
+                unique_by=str.casefold))
+def test_folder_rows_never_take_a_source_file_and_files_match_by_exact_name(rows, names):
+    folders = {n for n, is_folder in rows.items() if is_folder}
+    with tempfile.TemporaryDirectory() as tmp:
+        d = _clone(Path(tmp), [folder(n, []) if f else udf(n, 0.0, 0.0) for n, f in rows.items()],
+                   {n: n for n in names})
+        disk = cs.compact_state_from_disk(d)
+    exact = {os.path.splitext(n)[0]: n for n in sorted(names, key=lambda n: n.endswith(".py"))}
+    assert disk["files"] == {stem: n for stem, n in exact.items() if stem not in folders}
+    assert not folders & disk["bodies"].keys()
+
+
+def test_a_row_whose_name_matches_a_file_only_by_case_is_not_a_node(tmp_path):
+    d = _clone(tmp_path, [udf("Other_Node", 40.0, 60.0)], {"other_node.py": "B"})
+    assert cs.compact_state_from_disk(d)["nodes"] == {}
 
 
 # -- 4. delta position only when it moved --------------------------------------

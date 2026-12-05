@@ -57,6 +57,7 @@ import threading
 import time
 
 import pytest
+from hypothesis import example, given, strategies as st
 
 from _mcp_stdio import MCPServer
 
@@ -641,21 +642,31 @@ def test_the_typed_option_never_pushes_options_past_the_cli_cap(
     assert (options[-1]["label"] == custom) == (n < 4)
 
 
-def test_the_typed_option_is_added_to_a_copy_not_to_the_parked_request(tmp_path):
-    """The parked input is handed back whole on every other branch, so growing
-    an option list must build a new one rather than reach into it."""
-    srv = _load("permission_server")
-    parked = _QUESTION_INPUT["questions"]
-    grown = srv._with_typed_options(parked, {"Alpha or Beta?": "Delta"})
-    assert [o["label"] for o in grown[0]["options"]] == ["Alpha", "Beta", "Delta"]
-    assert [o["label"] for o in parked[0]["options"]] == ["Alpha", "Beta"]
-    # A question nobody typed into is passed through by identity, not rebuilt.
-    assert srv._with_typed_options(parked, {})[0] is parked[0]
-    # Typing an option's own wording adds nothing — the same rule the validator
-    # applies when it folds the text in as a label, so the two cannot disagree
-    # about what the option list is.
-    same = srv._with_typed_options(parked, {"Alpha or Beta?": "Alpha"})
-    assert [o["label"] for o in same[0]["options"]] == ["Alpha", "Beta"]
+@pytest.fixture(scope="module")
+def srv():
+    return _load("permission_server")
+
+
+_PICK = st.sampled_from(["Pick?", "Which?"])
+_LABEL = st.sampled_from(["Alpha", "Beta", "Gamma", "Delta", "Other"])
+
+
+@given(questions=st.lists(st.just("not a question") | st.fixed_dictionaries(
+           {"question": _PICK, "options": st.lists(st.fixed_dictionaries({"label": _LABEL}), max_size=4)}), max_size=3),
+       custom=st.dictionaries(_PICK, _LABEL | st.just("")))
+@example(questions=[{"question": "Pick?", "options": [{"label": x} for x in ("Alpha", "Beta", "Gamma", "Delta")]}],
+         custom={"Pick?": "Other"})
+def test_a_typed_answer_adds_at_most_one_option_within_the_cli_cap_to_a_copy(srv, questions, custom):
+    before = json.loads(json.dumps(questions))
+    out = srv._with_typed_options(questions, custom)
+    assert questions == before and len(out) == len(questions)
+    for q, got in zip(questions, out):
+        typed = isinstance(q, dict) and custom.get(q["question"])
+        if not typed:
+            assert got is q
+            continue
+        grows = len(q["options"]) < 4 and typed not in [o["label"] for o in q["options"]]
+        assert got == dict(q, options=q["options"] + [{"label": typed, "description": srv.TYPED_OPTION_NOTE}] * grows)
 
 
 def test_a_multi_select_carries_the_typed_answer_alongside_the_ticked_ones(

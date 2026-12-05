@@ -6,9 +6,11 @@ come from test_bots_agent_engine; `TBot` grafts the real Bot's terminal methods 
 FakeBot so the real session lifecycle runs."""
 from _bots_conftest import *  # noqa: F401,F403 — FusedBot's conftest fixtures (app_home, client, …)
 import os
+import shlex
 import sys
 
 import pytest
+from hypothesis import given, strategies as st
 
 from test_bots_agent_engine import (  # noqa: F401 — fixtures are picked up by name
     BOTS, FakeBot, fake_cli, finish, quiet_apptools, server, start)
@@ -164,18 +166,21 @@ def test_single_quoted_template_command_can_be_remembered(tbot):
 
 @pytest.mark.parametrize("cmd", [
     "ls; rm x", "echo 'a' | sh", "echo 'unterminated", 'echo "unterminated', 'echo "$(id)"', 'echo "a`id`"',
-    'echo "x\\y"', 'echo "!!"', "cat x > y", "echo $(id)", "a 'b'$(c)", "echo 'a\nb'", "echo 'a\x1bb'", "echo 'caf\u00e9'",
+    'echo "x\\y"', 'echo "!!"', "cat x > y", "echo $(id)", "a 'b'$(c)",
 ])
 def test_quote_scanner_still_flags_real_shell_syntax(cmd):
     assert tools.has_shell_meta(cmd)
 
 
-@pytest.mark.parametrize("cmd", [
-    "gh issue list --search 'is:open label:\"bug\"'", 'echo "it\'s"', "jq '.[] | .name' file.json",
-    'gh search prs --updated ">=2026-10-20"',
-])
+@pytest.mark.parametrize("cmd", ['echo "it\'s"', "jq '.[] | .name' file.json", 'gh search prs --updated ">=2026-10-20"'])
 def test_quote_scanner_accepts_literal_quoted_text(cmd):
     assert not tools.has_shell_meta(cmd)
+
+
+@given(words=st.lists(st.from_regex(r"[A-Za-z0-9_./:=@-]+", fullmatch=True), min_size=1, max_size=4),
+       arg=st.text(st.characters(min_codepoint=0x20, max_codepoint=0x7E)) | st.text())
+def test_a_shlex_quoted_argument_is_shell_syntax_only_when_it_holds_a_character_outside_printable_ascii(words, arg):
+    assert tools.has_shell_meta(" ".join(words + [shlex.quote(arg)])) == any(not " " <= c <= "~" for c in arg)
 
 
 def test_describe_shows_the_command(tbot):

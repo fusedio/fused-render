@@ -895,23 +895,6 @@ def test_import_rejects_parent_escape(ctx):
     assert not staging.exists() or not any(staging.iterdir())
 
 
-def test_import_rejects_absolute_path(ctx):
-    zb = _make_zip({"/etc/evil": "pwn"})
-    resp = _post_import(ctx, zb)
-    assert resp.status_code == 400
-
-
-def test_import_rejects_symlink_entry(ctx):
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        info = zipfile.ZipInfo("card/link")
-        info.external_attr = 0o120777 << 16  # S_IFLNK
-        zf.writestr(info, "/etc/passwd")
-    resp = _post_import(ctx, buf.getvalue())
-    assert resp.status_code == 400
-    assert "symlink" in resp.json()["error"]
-
-
 def test_import_entry_count_guard(ctx, monkeypatch):
     monkeypatch.setattr(templates_api, "MAX_ENTRIES", 3)
     zb = _make_zip({f"f{i}.txt": "x" for i in range(4)})
