@@ -34,7 +34,7 @@ import {
   subscribeSettingsModal,
   type SettingsModalState,
 } from "@platform/lib/settings-modal";
-import { CLAUDE_CODE_ICON, PREFERENCES_ICON, SKILLS_ICON, TEMPLATES_ICON } from "./settings-menu";
+import { CLAUDE_CODE_ICON, INTEGRATIONS_ICON, PREFERENCES_ICON, SKILLS_ICON, TEMPLATES_ICON } from "./settings-menu";
 
 // The head names the page the frame is on now (a link inside can go from
 // Claude Code to Skills), with the menu row's own icon.
@@ -45,8 +45,18 @@ const PAGES: Record<string, { label: string; icon: ReactNode }> = {
   "/templates": { label: "Templates", icon: TEMPLATES_ICON },
 };
 
+// Integrations is a menu row of its own but a section of Preferences
+// (`?tab=integrations`): on that section the head says what the row said.
+const INTEGRATIONS = { label: "Integrations", icon: INTEGRATIONS_ICON };
+
 function pageOf(url: string): { label: string; icon: ReactNode } {
-  return PAGES[settingsPathOf(url) ?? "/preferences"] ?? PAGES["/preferences"]!;
+  const path = settingsPathOf(url) ?? "/preferences";
+  if (path === "/preferences") {
+    const q = url.indexOf("?");
+    const tab = q < 0 ? null : new URLSearchParams(url.slice(q + 1).split("#")[0]).get("tab");
+    if (tab === "integrations") return INTEGRATIONS;
+  }
+  return PAGES[path] ?? PAGES["/preferences"]!;
 }
 
 /** Unmount the framed page before its frame goes: its cleanups run as a hop
