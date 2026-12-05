@@ -1544,7 +1544,7 @@ export function chatHoldKey(
 export type NavPlace =
   | { side: "left" }
   | { side: "right"; view: RightView }
-  | { side: "session"; sessionId: string };
+  | { side: "session"; sessionId: string; query: string };
 
 const EXPLORER_VIEW = "/explorer/view";
 
@@ -1645,7 +1645,9 @@ export function classifyNav(url: string): NavPlace {
   }
   if (path.startsWith("/canvases/") && path.split("/").filter(Boolean).length === 3) {
     const sid = params.get("session_id");
-    if (sid) return { side: "session", sessionId: sid };
+    // `query`: the door's own params (the session, and a `msg`, `run`,
+    // `model`… beside it), for the panel chat the host opens on that task.
+    if (sid) return { side: "session", sessionId: sid, query: chatDoorQuery(query) };
   }
   return { side: "left" };
 }
@@ -1791,9 +1793,10 @@ export function gitSideAsMode(url: string): string {
  * (`gitSideAsMode`).
  *
  * A CANVAS TASK'S DOOR (`/canvases/<env>/<name>?session_id=…`, WS-34) is
- * split the same way: the tab keeps the canvas without the `session_id` —
- * the canvas page draws no chat in a tab, and a session left on its URL would
- * name that task as on screen for as long as the tab lives. `right` is null
+ * split the same way: the tab keeps the canvas without the door's params
+ * (the `session_id`, and a `msg`, `run`, `model`… beside it) — the canvas
+ * page draws no chat, and a session left on its URL would name that task as
+ * on screen for as long as the tab lives. `right` is null
  * there: which file that chat runs on is the task row's to say, and the host
  * finds it by the session (`classifyNav`'s `session`).
  */
@@ -1801,7 +1804,9 @@ export function splitArrival(url: string): { keep: string; right: RightView | nu
   const place = classifyNav(url);
   const parts = splitUrl(url);
   if (place.side === "session") {
-    const query = querySegments(parts.query).filter((s) => readSegment(s).name !== "session_id").join("&");
+    const query = querySegments(parts.query)
+      .filter((s) => !(CHAT_DOOR_PARAMS as readonly string[]).includes(readSegment(s).name))
+      .join("&");
     return { keep: joinUrl({ ...parts, query }), right: null };
   }
   if (place.side !== "right" || place.view.kind !== "chat" || !fsPathOfViewPath(parts.path)) {

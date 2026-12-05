@@ -720,7 +720,15 @@ describe("classifyNav", () => {
     }
   });
   test("a canvas task door asks the host by session", () => {
-    expect(classifyNav("/canvases/prod/my_canvas?session_id=s9")).toEqual({ side: "session", sessionId: "s9" });
+    expect(classifyNav("/canvases/prod/my_canvas?session_id=s9")).toEqual({ side: "session", sessionId: "s9", query: "session_id=s9" });
+    // The door's other params ride with the session (a message row's anchor,
+    // a run, the model and effort), in the door's own order; the canvas's
+    // own params do not.
+    expect(classifyNav("/canvases/prod/my_canvas?node=n&msg=m1&session_id=s9&model=opus&effort=high")).toEqual({
+      side: "session",
+      sessionId: "s9",
+      query: "session_id=s9&msg=m1&model=opus&effort=high",
+    });
     expect(classifyNav("/canvases/prod/my_canvas")).toEqual({ side: "left" });
     expect(classifyNav("/canvases")).toEqual({ side: "left" });
   });
@@ -755,6 +763,11 @@ describe("splitArrival", () => {
   });
   test("a canvas task's door: the tab keeps the canvas, the session is the host's to find (WS-34)", () => {
     expect(splitArrival("/canvases/prod/c?session_id=s1")).toEqual({ keep: "/canvases/prod/c", right: null });
+    // Every door param leaves the tab URL with the session; the canvas's own stay.
+    expect(splitArrival("/canvases/prod/c?node=n&session_id=s1&msg=m1&run=r1&model=opus")).toEqual({
+      keep: "/canvases/prod/c?node=n",
+      right: null,
+    });
     expect(splitArrival("/canvases/prod/c?node=n&session%5Fid=s1&node_file=n.py#h")).toEqual({
       keep: "/canvases/prod/c?node=n&node_file=n.py#h",
       right: null,

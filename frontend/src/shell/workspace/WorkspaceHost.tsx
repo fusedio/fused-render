@@ -1260,13 +1260,14 @@ export default function WorkspaceHost({
 
   // A CANVAS TASK'S DOOR names only its session (classifyNav `session`): the
   // task is found in the shared listing (else the pulse) and its chat opens
-  // on the right. Null when no row has that session.
-  const viewForSession = (sid: string): RightView | null => {
+  // on the right, with the door's other params (`query`: a `msg`, `run`,
+  // `model`… beside the session). Null when no row has that session.
+  const viewForSession = (sid: string, query?: string): RightView | null => {
     const row: (Task | TaskPulseTask) | undefined =
       readListing()?.find((t) => t.session_id === sid) ?? readTasksRows().find((t) => t.session_id === sid);
     if (!row) return null;
     const file = taskChatTarget(row);
-    return file ? { kind: "chat", file, query: "session_id=" + encodeURIComponent(sid) } : null;
+    return file ? { kind: "chat", file, query: query || "session_id=" + encodeURIComponent(sid) } : null;
   };
 
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
@@ -1309,7 +1310,7 @@ export default function WorkspaceHost({
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
-        const view = viewForSession(place.sessionId);
+        const view = viewForSession(place.sessionId, place.query);
         if (view) {
           takeArmedHandoff();
           return thenLeave(openRightView(view));
@@ -1410,7 +1411,7 @@ export default function WorkspaceHost({
       return true;
     }
     if (place.side === "session") {
-      const view = viewForSession(place.sessionId);
+      const view = viewForSession(place.sessionId, place.query);
       if (view) {
         void openRightView(view);
         return true;
@@ -1471,7 +1472,7 @@ export default function WorkspaceHost({
     // without the session.
     const place = classifyNav(url);
     if (place.side === "session") {
-      if (shown && st.right === null) adoptSession(place.sessionId, st.active);
+      if (shown && st.right === null) adoptSession(place.sessionId, st.active, place.query);
       return keep;
     }
     // No chat — but a `_side=git` is kept as the page's Git mode.
@@ -1485,8 +1486,8 @@ export default function WorkspaceHost({
   // a while, once the panel changed at all meanwhile (opened on anything
   // else — even if closed again since), or once the tab that asked (`origin`)
   // is closed: its chat is not opened beside another tab's page.
-  const adoptSession = (sid: string, origin: string) => {
-    const now = viewForSession(sid);
+  const adoptSession = (sid: string, origin: string, query?: string) => {
+    const now = viewForSession(sid, query);
     if (now) {
       void openRightView(now, "replace");
       return;
@@ -1504,7 +1505,7 @@ export default function WorkspaceHost({
     unsub = subscribeListing(() => {
       if (done) return;
       if (R.rightGen !== gen || S.current?.right !== null || !S.current?.tabs.has(origin)) return stop();
-      const view = viewForSession(sid);
+      const view = viewForSession(sid, query);
       if (!view) return;
       stop();
       void live.current.openRightView(view, "replace");
