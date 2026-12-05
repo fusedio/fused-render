@@ -28,12 +28,13 @@
 // in place, a modified click opens a new window — for a canvas not cloned yet
 // the new-window path clones first, since its workspace page cannot open a
 // canvas that has no folder.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import previewTile from "@assets/canvas-preview-tile.png";
 import { Loader2 } from "lucide-react";
 import { isNewTabShift } from "@platform/lib/workspace-bridge";
 import type { CanvasEntry } from "./api";
 import { CanvasSketch } from "./CanvasSketch";
+import { launchCanvasHero } from "./canvas-hero";
 
 const TILE_CAP = 16;
 
@@ -280,6 +281,17 @@ export function CanvasCard({
   // Only a cloned canvas of the account's own gets a real href (see the
   // anchor); everything else opens through this page's JS.
   const linked = canvas.cloned && !readOnly;
+  // A plain open of a drawn card grows the drawing into the canvas page
+  // (canvas-hero.tsx), which then stands for the wait: no spinner scrim
+  // while it does. An open that fails (busy drops) or outlasts the hero
+  // brings the scrim back. Only a card showing its drawing (no preview
+  // image) grows: the hero lifts what the card shows.
+  const thumbRef = useRef<HTMLDivElement>(null);
+  const [heroing, setHeroing] = useState(false);
+  useEffect(() => {
+    if (!loading) setHeroing(false);
+  }, [loading]);
+  const showsImage = !!thumb && thumb !== brokenThumb;
   // A read-only card has one open path: every modified open is a plain one.
   const openNewTab = readOnly ? onOpen : (onOpenInNewTab ?? onOpen);
 
@@ -315,6 +327,15 @@ export function CanvasCard({
       return;
     }
     e.preventDefault();
+    if (linked && !showsImage && canvas.sketch?.v === 2 && thumbRef.current) {
+      launchCanvasHero({
+        thumb: thumbRef.current,
+        sketch: canvas.sketch,
+        name: canvas.name,
+        onDone: () => setHeroing(false),
+      });
+      setHeroing(true);
+    }
     onOpen();
   };
   // Middle click never reaches onClick; same rule as a modified click.
@@ -363,8 +384,8 @@ export function CanvasCard({
         onClick={onLinkClick}
         onAuxClick={onLinkAuxClick}
       />
-      <div className="canvas-card-thumb">
-        {thumb && thumb !== brokenThumb ? (
+      <div className="canvas-card-thumb" ref={thumbRef}>
+        {showsImage ? (
           <img
             className="canvas-card-img"
             src={thumb}
@@ -465,7 +486,7 @@ export function CanvasCard({
       <div className="canvas-card-body">
         <CardTitle text={title} count={`${udfCount} UDF${udfCount === 1 ? "" : "s"}`} />
       </div>
-      {loading && (
+      {loading && !heroing && (
         <div
           className="canvas-card-scrim"
           aria-busy="true"
