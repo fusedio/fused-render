@@ -100,7 +100,7 @@ def replicate_settings(rid, others):
             f"/{os.environ.get('TEXTABL_SCRATCH', '/private/tmp/claude-501/-Users-amanbagrecha-work-fused-render')}/**",
             f"/{OUT}/conditions/**", f"/{OUT}/meta/**", f"/{OUT}/grading/**",
             *(f"/{OUT}/runs/{o}/**" for o in others if o != rid)]
-    return {"autoMemoryEnabled": False,
+    return {"autoMemoryEnabled": False, "claudeMdExcludes": [str(Path.home() / ".claude" / "CLAUDE.md")],
             "sandbox": {"enabled": True, "autoAllowBashIfSandboxed": True},
             "permissions": {"allow": ["Bash"], "deny": [f"Read({d})" for d in deny]}}
 

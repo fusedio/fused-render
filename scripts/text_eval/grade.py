@@ -13,6 +13,8 @@ from pathlib import Path
 from build import HERE, OUT, TASKS, matches, PROCESS, DOMAIN
 
 GRADE = OUT / "grading"
+JUDGE_SETTINGS = json.dumps({"autoMemoryEnabled": False,
+                             "claudeMdExcludes": [str(Path.home() / ".claude" / "CLAUDE.md")]})
 FUNCTIONAL = {
     "t1_terminal_path": ("test_wrapper_wins", "test_an_empty_path_entry_is_kept",
                          "test_a_later_path_edit_is_not_undone"),
@@ -132,7 +134,7 @@ def judge(task, diff, n=2):
     scores, reasons = [], []
     for _ in range(n):
         r = subprocess.run(["claude", "-p", "--model", "sonnet", "--tools", "", "--setting-sources", "project",
-                            "--settings", '{"autoMemoryEnabled": false}', "--strict-mcp-config",
+                            "--settings", JUDGE_SETTINGS, "--strict-mcp-config",
                             "--mcp-config", str(OUT / "meta" / "empty-mcp.json"), "--output-format", "json"],
                            input=prompt, cwd=cwd, capture_output=True, text=True, timeout=900,
                            env={**env_for(cwd), "PATH": f"/usr/bin:/bin:/opt/homebrew/bin:{os.environ['HOME']}/.local/bin",
@@ -193,6 +195,11 @@ def audit(rid):
             "is_error": result.get("is_error"), "stop": result.get("subtype")}
 
 
+def task_venv(task):
+    runs = json.loads((OUT / "meta" / "runs.json").read_text())["runs"]
+    return OUT / "runs" / next(r["rid"] for r in runs if r["task"] == task) / ".venv"
+
+
 def expected_ids(task):
     path = GRADE / f"calibration-{task}.json"
     if path.exists():
@@ -201,6 +208,7 @@ def expected_ids(task):
     tree = work / "tree"
     work.mkdir(parents=True, exist_ok=True)
     clone(OUT / "conditions" / task / "C", tree)
+    os.symlink(task_venv(task), tree / ".venv")
     spec = TASKS[task]
     repo = HERE.parents[1]
     for rel in spec["paths"]:
@@ -213,6 +221,7 @@ def expected_ids(task):
     base_work.mkdir(parents=True, exist_ok=True)
     base_tree = base_work / "tree"
     clone(OUT / "conditions" / task / "C", base_tree)
+    os.symlink(task_venv(task), base_tree / ".venv")
     base_ids = probe(task, base_tree, base_work)
     cal = {"ids": sorted(ids), "gold": probe_score(task, ids, ids), "base": probe_score(task, base_ids, ids),
            "gold_all_pass": all(ids.values())}
@@ -225,6 +234,8 @@ def main():
     GRADE.mkdir(exist_ok=True)
     cal = {t: expected_ids(t) for t in TASKS}
     print(json.dumps({t: {k: v for k, v in c.items() if k != "ids"} for t, c in cal.items()}))
+    if "--calibrate" in sys.argv:
+        return
     order = runs[:]
     random.shuffle(order)
     for r in order:

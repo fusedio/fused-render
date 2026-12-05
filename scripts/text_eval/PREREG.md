@@ -56,3 +56,13 @@ A replicate whose transcript reads a file outside its own tree that carries task
 | t2_fused_hook/A | `37bda33f3668` | 51 | 6,361,877 |
 | t2_fused_hook/B | `902d08f7afcc` | 45 | 6,288,226 |
 | t2_fused_hook/C | `1c59ceaae017` | 0 | 0 |
+
+## Protocol deviation (recorded before the restart)
+
+**What happened.** The judge's calibration on the gold diffs quoted the user's global `~/.claude/CLAUDE.md` ("no code comments in PR changes"). In a trusted folder, `--setting-sources project` does not stop the user-level CLAUDE.md from loading. The first canary ran in an untrusted folder, where it did not load.
+
+**Action.** The 6 runs in flight were stopped about 15 minutes in and voided; they were never graded. Replicates and judge now pass `claudeMdExcludes: [~/.claude/CLAUDE.md]`. All 18 replicates were rebuilt under new ids from byte-identical condition trees (same tree hashes as above).
+
+**Verification.** A canary in one rebuilt A replicate and one rebuilt C replicate reported no global CLAUDE.md and no memory, with the root `AGENTS.md` loaded. A listed the 5 skills; C listed none.
+
+Nothing else changed: tasks, probes, rubric, prune rule and judge prompt are as committed in c8e6d49c8.
