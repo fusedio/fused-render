@@ -2,6 +2,8 @@
 
 `useCases` is hand-written on every curated text entry.
 """
+import re
+
 import pytest
 
 from fused_render.ai import catalog, registry
@@ -27,11 +29,15 @@ def test_qwen3_coder_is_tagged_coding_on_both_engines():
     assert gguf[CODER_GGUF]["useCases"] == ["coding"]
 
 
-def test_qwen3_coder_gguf_has_a_recipe_naming_the_real_repo():
-    # the id is a FILENAME; the repo comes from GGUF_RECIPES (D422's trap)
-    recipe = formats.GGUF_RECIPES[CODER_GGUF]
-    assert recipe == {"repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "file": CODER_GGUF}
-    assert catalog.mirror_id(CODER_GGUF) == recipe["repo"]
+@pytest.mark.parametrize("code", sorted(catalog.SUGGESTIONS))
+def test_every_suggestion_id_has_its_runners_shape(code):
+    for entry in catalog.SUGGESTIONS[code]:
+        if code == "llamacpp-text":
+            recipe = formats.GGUF_RECIPES[entry["id"]]
+            assert recipe["file"] == entry["id"]
+            assert catalog.mirror_id(entry["id"]) == recipe["repo"]
+        else:
+            assert re.fullmatch(r"[\w.-]+/[\w.-]+", entry["id"]), entry["id"]
 
 
 @pytest.mark.parametrize("code", TEXT_LISTS)
