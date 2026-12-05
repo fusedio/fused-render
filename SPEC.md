@@ -1514,11 +1514,14 @@ in-app affordance to gate.
   head alike; a page recording a shortcut keeps the press); the ✕ and the scrim close it, and the focus goes back to the
   trigger. Opening another entry while one is up asks the old page's leave
   guard first. The spinner holds until the framed page has painted (a retry
-  card after 15 s). Size: at most 1100 × 800 with 32px of window round it, the
-  window less 8px below 720px wide or 560px tall; the page scrolls inside, its
-  scrollbar room always kept (`scrollbar-gutter: stable`) and every page on the
+  card after 15 s). Size: at most 1100 × 960 with 32px of window round it, the
+  window less 8px below 720px wide or 560px tall; only the page's content
+  scrolls inside (its search and nav stay put; Templates' title, tabs and
+  toolbar too), its scrollbar room always kept (`scrollbar-gutter: stable`) and every page on the
   same 24px column, so switching a section or an entry moves nothing. Prefs
-  written in the frame reach the window behind at once.
+  written in the frame reach the window behind at once. A dialog of the page's
+  own opens inside the frame and the modal's head dims with the page under it;
+  the ✕ and the outer scrim wait for that dialog.
 
 ---
 
