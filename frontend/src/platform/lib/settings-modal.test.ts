@@ -288,3 +288,13 @@ test("an inner dialog flag notifies once per change and clears with the modal", 
   expect(n).toBe(2);
   off();
 });
+
+test("a file hop out of the frame opens the address the frame built, never one off the window's own", async () => {
+  const seen: { call: unknown; href?: string }[] = [];
+  const call = { fn: "navigate", fsPath: "/tmp/a.py", opts: { isDir: false } } as never;
+  await leaveSettingsModal(call, () => {}, async (c, href) => {
+    seen.push({ call: c, href });
+    return true;
+  }, "/explorer/view/tmp/a.py");
+  expect(seen).toEqual([{ call, href: "/explorer/view/tmp/a.py" }]);
+});

@@ -170,6 +170,10 @@ export interface ModalProps {
   // caller whose body holds its own unsent work (a framed page's leave guard)
   // answers here. false keeps the modal as it is; a throw is a yes.
   beforeClose?: () => boolean | Promise<boolean>;
+  // Asked on unmount, before the focus goes back to what had it when the
+  // dialog opened: false leaves the focus where it is now (the settings
+  // modal left by a hop — the page the hop opened has it). Default yes.
+  shouldRestoreFocus?: () => boolean;
   // Extra class on the dialog for per-modal width/padding tweaks
   // (e.g. "templates-editor", "templates-import").
   dialogClassName?: string;
@@ -371,6 +375,7 @@ export function Modal({
   focusSignal = 0,
   dirty = false,
   beforeClose,
+  shouldRestoreFocus,
   dialogClassName,
   closeTitle,
   plainBody = false,
@@ -396,6 +401,8 @@ export function Modal({
   const { closing, requestClose } = useDeferredClose(onClose, OVERLAY_EXIT_MS);
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<Element | null>(null);
+  const shouldRestoreFocusRef = useRef(shouldRestoreFocus);
+  shouldRestoreFocusRef.current = shouldRestoreFocus;
   const [confirmClose, setConfirmClose] = useState(false);
   // The popover's pin, as it is NOW — read by the document listeners and the
   // unmount below, which are bound once.
@@ -451,6 +458,7 @@ export function Modal({
         back?.focus?.({ preventScroll: true });
         return;
       }
+      if (shouldRestoreFocusRef.current && !shouldRestoreFocusRef.current()) return;
       const el = restoreRef.current as HTMLElement | null;
       el?.focus?.();
     };

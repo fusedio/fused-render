@@ -104,6 +104,10 @@ function pressInWindow(c: SearchChord): void {
  *  it goes through even over the page's own dialog. */
 let closeAskedFromPage = false;
 
+/** The modal went because a hop out of it went: the focus stays with the page
+ *  the hop opened. Cleared by the next modal. */
+let leftByHop = false;
+
 /** How long a frame may take to paint its page before the modal says so. */
 const FRAME_READY_MS = 15000;
 
@@ -123,6 +127,7 @@ export default function SettingsModalHost() {
             if (!isSettingsModalClosing() && !(await frameMayClose(frameRef.current))) return;
             teardown(frameRef.current);
           }
+          leftByHop = false;
           showSettingsModal(href);
         })();
       },
@@ -142,12 +147,20 @@ export default function SettingsModalHost() {
       // A hop out of the modal (the frame's own guard already said yes): the
       // window makes the hop, asking ITS guard; the page goes only if it went.
       // Next turn — the call arrives from inside the frame's own handler.
-      leave: (call) =>
+      leave: (call, href) =>
         setTimeout(() => {
-          void leaveSettingsModal(call, () => {
-            teardown(frameRef.current);
-            hideSettingsModal();
-          });
+          void leaveSettingsModal(
+            call,
+            () => {
+              // The page the hop opened has the focus: it stays there, not
+              // back on the Settings trigger.
+              leftByHop = true;
+              teardown(frameRef.current);
+              hideSettingsModal();
+            },
+            undefined,
+            href,
+          );
         }, 0),
     };
     return () => {
@@ -222,6 +235,7 @@ function SettingsModal({
         hideSettingsModal();
       }}
       closeSignal={state.closeSignal}
+      shouldRestoreFocus={() => !leftByHop}
       beforeClose={async () => {
         const fromPage = closeAskedFromPage;
         closeAskedFromPage = false;

@@ -158,8 +158,10 @@ export interface SettingsModalApi {
   /** Close it the modal's own way (the ✕'s: the exit animation). */
   close: () => void;
   /** Make `call` in the window, and close the modal only once the hop is
-   *  going to happen (the window's own leave guard may refuse it). */
-  leave: (call: NavCall) => void;
+   *  going to happen (the window's own leave guard may refuse it). `href`:
+   *  the address the frame built for it — built from the FRAME's own URL,
+   *  never the window's (which mirrors whatever tab is behind the modal). */
+  leave: (call: NavCall, href: string) => void;
   /** The framed page has painted (`from`: its window): the spinner goes. */
   ready: (from: Window) => void;
   /** A key the frame cannot act on itself (the window's search, a new tab):
@@ -313,7 +315,7 @@ export function installSettingsFrame(teardown?: () => void): void {
     // THE FRAME'S OWN LEAVE GUARD FIRST (this sink runs before `guarded`, so
     // nothing else asks it): a refusal leaves the modal and its page as they
     // were. Then the window's guard, in `api.leave`.
-    void leaveAfterFrameGuard(() => api.leave(call));
+    void leaveAfterFrameGuard(() => api.leave(call, href));
     return true;
   });
   // Held is read in the CAPTURE phase, before a menu's own handler closes it;
@@ -466,9 +468,15 @@ export function hideSettingsModal(): void {
 }
 
 /** Run a hop the framed page handed out, in THIS window; true when it went
- *  (false: this window's leave guard refused it). */
-export function runLeftHop(call: NavCall): Promise<boolean> {
-  return call.fn === "navigate" ? navigateAsk(call.fsPath, call.opts) : navigateUrl(call.url, call.opts);
+ *  (false: this window's leave guard refused it). A file or folder hop opens
+ *  the address the frame built (`href`): `navigate` here would carry this
+ *  window's own view params (`snapshot=1`, `_snapshot`), which describe the
+ *  tab behind the modal, not the page the hop came from. */
+export function runLeftHop(call: NavCall, href?: string): Promise<boolean> {
+  if (call.fn === "navigate") {
+    return href ? navigateUrl(href, { isDir: call.opts?.isDir }) : navigateAsk(call.fsPath, call.opts);
+  }
+  return navigateUrl(call.url, call.opts);
 }
 
 /** THE WINDOW'S SIDE OF A HOP OUT: make the hop (asking this window's leave
@@ -477,11 +485,12 @@ export function runLeftHop(call: NavCall): Promise<boolean> {
 export async function leaveSettingsModal(
   call: NavCall,
   close: () => void,
-  run: (c: NavCall) => Promise<boolean> = runLeftHop,
+  run: (c: NavCall, href?: string) => Promise<boolean> = runLeftHop,
+  href?: string,
 ): Promise<boolean> {
   let ok = false;
   try {
-    ok = await run(call);
+    ok = await run(call, href);
   } catch {
     ok = false;
   }
