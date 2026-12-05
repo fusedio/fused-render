@@ -144,7 +144,7 @@ def test_file_new_window_opens_a_window_even_with_a_host(monkeypatch):
     assert m.opened == [APP + "/"] and not host.scripts
 
 
-# ---- save as you go + recently closed (SPEC §56 WS-57, WS-60, WS-61, D1592) ----
+# ---- save as you go + recently closed (SPEC §56 WS-57, WS-60, WS-61, D1593) ----
 
 
 def _reopen_manager(mw, *windows):

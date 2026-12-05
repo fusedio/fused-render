@@ -1,4 +1,4 @@
-"""Recently closed tabs and windows (SPEC §56 WS-60, D1592): one list, newest
+"""Recently closed tabs and windows (SPEC §56 WS-60, D1593): one list, newest
 first, capped, paths only, garbage-proof, and the API a page uses for its
 tabs (a window entry is the native side's alone)."""
 import json

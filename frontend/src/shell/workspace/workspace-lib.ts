@@ -2008,7 +2008,7 @@ export function matchOpenTabs<T extends { label: string; url: string }>(tabs: re
   );
 }
 
-// ---- the shared pins (SPEC §56 WS-58, D1592) ----------------------------------
+// ---- the shared pins (SPEC §56 WS-58, D1593) ----------------------------------
 //
 // ONE PIN LIST FOR EVERY WINDOW (owner, 2026-12-05): the `pinned_tabs` pref,
 // each a page's same-origin path+query, Home never listed (it is every

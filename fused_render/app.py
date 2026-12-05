@@ -1052,7 +1052,7 @@ RELAUNCH_WINDOWS_FILE = os.path.join(APP_SUPPORT_DIR, "relaunch-windows.json")
 # unrelated launch would be a surprise.
 RELAUNCH_SNAPSHOT_MAX_AGE_S = 2 * RELAUNCH_DEADLINE_S
 
-# "Continue where you left off" (SPEC §56 WS-57, D1592): the workspace host
+# "Continue where you left off" (SPEC §56 WS-57, D1593): the workspace host
 # windows, SAVED AS YOU GO — on every host window's address change (debounced,
 # SESSION_SAVE_DELAY_S) and every window close, and at quit — and reopened by
 # the next launch in place of the Home window (a document or deep-link launch

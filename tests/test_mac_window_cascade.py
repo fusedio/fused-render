@@ -292,7 +292,7 @@ def test_dock_menu_is_new_window_and_reopen_closed_window_on_the_main_menu_targe
     m = _dock_manager(mw)
     menu = mw.WindowManager.dock_menu(m)
     items = list(menu.itemArray())
-    # Reopen Closed Window: SPEC §56 WS-61 (D1592).
+    # Reopen Closed Window: SPEC §56 WS-61 (D1593).
     assert [i.title() for i in items] == ["New Window", "Reopen Closed Window"]
     assert [i.action() for i in items] == ["newWindow:", "reopenClosedWindow:"]
     assert all(i.keyEquivalent() == "" for i in items)

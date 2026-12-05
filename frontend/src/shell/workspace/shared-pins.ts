@@ -1,4 +1,4 @@
-// THE SHARED PINS (SPEC §56 WS-58, D1592): the host document's copy of the
+// THE SHARED PINS (SPEC §56 WS-58, D1593): the host document's copy of the
 // `pinned_tabs` pref — ONE pin list for every window (owner, 2026-12-05).
 // Every window's strip is Home, then these in their order, then its own tabs
 // (WorkspaceHost reconciles its strip to them, workspace-lib `reconcilePins`).

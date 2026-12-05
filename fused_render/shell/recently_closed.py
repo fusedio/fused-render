@@ -1,5 +1,5 @@
 """Recently closed tabs and windows — ONE list, newest first, like Chrome's
-(SPEC §56 WS-60, D1592). ``~/.fused-render/recently-closed.json``.
+(SPEC §56 WS-60, D1593). ``~/.fused-render/recently-closed.json``.
 
 A tab closed in a workspace strip (its ×, ⌘W, Delete, its menu's Close) is
 pushed by the host page (``POST /api/workspace/closed``); a native window the

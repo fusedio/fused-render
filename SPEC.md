@@ -14326,9 +14326,9 @@ off side.
   (D1586) and fixed (D1575, superseding "Home may be unpinned"): it has no
   menu, never unpins, closes or moves, and no tab is pinned before it. Pins are kept in the URL (WS-8) and survive a reload; Back and
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
-  The pins are every window's (WS-58, D1592); a tab is dragged along its
+  The pins are every window's (WS-58, D1593); a tab is dragged along its
   own group (WS-59).
-- **WS-57 Continue where you left off** (D1592; owner, 2026-12-05). The
+- **WS-57 Continue where you left off** (D1593; owner, 2026-12-05). The
   desktop app keeps its workspace host windows in
   `last-session-windows.json` (APP_SUPPORT), each window's host path — its
   whole strip — and never an origin (the port may change between
@@ -14354,7 +14354,7 @@ off side.
   `<scheme>://launch` (no window, D128) none. An app's run window and a
   popup are never part of it. Native windows only: a browser restores no
   window.
-- **WS-58 One pin list for every window** (D1592). The pins are the
+- **WS-58 One pin list for every window** (D1593). The pins are the
   `pinned_tabs` pref (`GET /api/prefs`): each a page's same-origin
   path+query, Home never listed, one per page, at most 50. A window changes
   it by one OP at a time (`POST /api/prefs/pinned-tabs`: add, remove, order,
@@ -14382,7 +14382,7 @@ off side.
   window's URL so it describes itself (WS-8). On a traversal an entry's
   pin the list no longer has comes back as the window's own tab. A pin whose
   file or canvas is gone shows its own error page.
-- **WS-59 Drag a tab to move it** (D1592; Chrome's rules). A press on a tab
+- **WS-59 Drag a tab to move it** (D1593; Chrome's rules). A press on a tab
   that travels 5px lifts it; it follows the pointer along its own
   group (drawn within it, opaque, above its neighbours) while the others
   slide aside to show where it lands — the slot read off the pointer, so a
@@ -14399,7 +14399,7 @@ off side.
   never undo it: a traversal keeps the live order of the tabs the entry
   shares with the strip (only which tabs, and the shown one, follow the
   entry). Not to another window or out of the window. The keyboard, the menu and closing are unchanged.
-- **WS-60 Recently closed** (D1592; Chrome's). One list for the app,
+- **WS-60 Recently closed** (D1593; Chrome's). One list for the app,
   newest first, at most 25, kept on disk (`recently-closed.json` in the
   shell's state, `GET /api/workspace/closed`) so it survives a restart;
   paths only. A tab closed in a strip by its ×, ⌘W, Delete, its menu's
@@ -14409,7 +14409,7 @@ off side.
   it with its host path, its whole strip. The app closing its windows to
   quit, relaunch, switch engines or turn windows off adds nothing, nor does
   a tab the host closes on its own (a tab yielding to another on its page).
-- **WS-61 Reopen** (D1592). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
+- **WS-61 Reopen** (D1593). ⌥⇧T (Option+Shift+T — not ⌘⇧T, which is Window →
   Tasks) reopens the newest entry, wherever the keyboard is in the window
   (the host or any tab's frame, read by its physical key — it types "ˇ" on a
   Mac — a text field's focus included, and taken so nothing is typed): a tab

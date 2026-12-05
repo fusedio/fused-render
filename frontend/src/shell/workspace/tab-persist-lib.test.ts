@@ -1,4 +1,4 @@
-// SPEC §56 WS-58…WS-61 (D1592): the shared pins, a tab's drag and a closed
+// SPEC §56 WS-58…WS-61 (D1593): the shared pins, a tab's drag and a closed
 // tab's reopen — the pure halves (workspace-lib).
 import { describe, expect, test } from "bun:test";
 import { isReopenChord } from "@platform/lib/workspace-bridge";

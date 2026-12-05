@@ -165,7 +165,7 @@ def take_snapshot(path: str, *, max_age_s: float, now: float | None = None,
 
 # ---- "Continue where you left off": the last session's windows -------------
 #
-# SPEC §56 WS-57 (D1592). Unlike the relaunch snapshot above, the session file
+# SPEC §56 WS-57 (D1593). Unlike the relaunch snapshot above, the session file
 # is SAVED AS YOU GO — on every host window's URL change (debounced) and on
 # every window close, not only at quit — so a crash, a force-quit or a SIGKILL
 # still brings the last windows back. It is never consumed: the next launch
