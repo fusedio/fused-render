@@ -117,3 +117,15 @@ def test_drop_window_takes_the_newest_matching_window_only(home):
     assert [(e["kind"], e.get("path") or e.get("url")) for e in rc.entries()] == [
         ("window", "/b"), ("tab", "/a"), ("window", "/a")]
     assert rc.drop_window("/zz") is False
+
+
+def test_a_stored_time_past_a_floats_range_is_no_entry_and_breaks_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    from fused_render.shell import recently_closed as rc
+
+    assert rc.clean_entry({"kind": "tab", "at": 10**400, "url": "/a"}) is None
+    assert rc.clean_entry({"kind": "window", "at": float("nan"), "path": "/a"}) is None
+    rc._write([{"kind": "tab", "at": 10**400, "url": "/bad"}])
+    assert rc.push({"kind": "tab", "url": "/b", "index": 1, "pinned": False}) is not None
+    assert [e["url"] for e in rc.entries()] == ["/b"]
+    assert rc.pop()["url"] == "/b"

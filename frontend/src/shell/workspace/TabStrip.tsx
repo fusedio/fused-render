@@ -58,6 +58,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { AppWindow, Bot, FileText, Folder, ListTodo, Search, Settings, Store, X } from "lucide-react";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
@@ -376,6 +377,14 @@ function TabStrip({
       dx: 0,
       to: 0,
     };
+    // HELD FROM THE PRESS: the first moves of a drag often leave the tab
+    // before the slop (a 36px pin, a press near an edge); they still come
+    // here, so the press always lifts or ends on its own pointer.
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* the pointer is gone already */
+    }
   };
   const onTabPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -388,9 +397,11 @@ function TabStrip({
     }
     const dx = e.clientX - d.startX;
     if (step === "lift") {
-      // LIFTED: the group measured once, at rest.
+      // LIFTED: the group measured once, at rest — after a × close's held
+      // widths have let go, so the measure is the layout the drag moves in.
       const me = tabs.find((x) => x.id === d.id);
       if (!me) return;
+      if (hold) flushSync(() => setHold(null));
       const group = tabs.filter((x) => !x.home && x.pinned === me.pinned).map((x) => x.id);
       const rects = group.map((id) => tabEls.get(id)?.getBoundingClientRect());
       if (rects.some((r) => !r)) return;
@@ -411,14 +422,6 @@ function TabStrip({
         maxDx: rs[rs.length - 1].right - own.right,
         to: from,
       });
-      try {
-        // The DRAGGED tab's own element holds the pointer, whichever tab the
-        // move happened over.
-        tabEls.get(d.id)?.setPointerCapture(e.pointerId);
-      } catch {
-        /* the pointer is gone already */
-      }
-      setHold(null);
     }
     // Drawn within its group; the slot is read off the POINTER (unclamped),
     // so a tab wider than the group's end tab still reaches that end.
@@ -427,11 +430,20 @@ function TabStrip({
     setLift({ id: d.id, dx: d.dx, to: d.to, from: d.from, group: d.group, step: d.step });
   };
   // A tab gone mid-drag (closed elsewhere, a pin another window dropped)
-  // ends the drag.
-  const tabIds = tabs.map((t) => t.id).join("\n");
+  // ends the drag; so does its group changing under a lifted drag (a pin
+  // added, dropped or reordered by another window): its measure and its
+  // slots would name the old group.
   useEffect(() => {
     const d = drag.current;
-    if (d && !tabIds.split("\n").includes(d.id)) endDrag(false);
+    if (!d) return;
+    const me = tabs.find((t) => t.id === d.id);
+    if (!me) {
+      endDrag(false);
+      return;
+    }
+    if (!d.moved) return;
+    const group = tabs.filter((x) => !x.home && x.pinned === me.pinned).map((x) => x.id);
+    if (group.length !== d.group.length || group.some((id, i) => id !== d.group[i])) endDrag(false);
   });
 
   // THE DROPPED TAB SETTLES from where it was let go into its new seat: the

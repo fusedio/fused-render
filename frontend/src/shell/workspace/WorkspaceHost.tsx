@@ -53,7 +53,7 @@ import type { WsRole } from "@platform/lib/router";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
-import { changeSharedPins, onSharedPins, sharedPins, type PinsHow } from "./shared-pins";
+import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
@@ -1320,8 +1320,8 @@ export default function WorkspaceHost({
     void changeSharedPins({ op: "add", url, index: Math.max(0, at) });
   };
   const unshare = (url: string) => {
-    const spelt = pinSpelling(sharedPins(), url);
-    void changeSharedPins({ op: "remove", urls: spelt === url ? [url] : [spelt, url] });
+    const urls = [...new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)])];
+    void changeSharedPins({ op: "remove", urls });
   };
   const shareOrder = () => {
     const pins = pinnedCount();
@@ -1346,12 +1346,11 @@ export default function WorkspaceHost({
   // server answered): this strip follows (`applyPins`) — a pin it no longer
   // has closes here as a close would, the shown tab moving to its neighbour.
   // Except a pin this window made that the server never took ("reverted": an
-  // op of ours failed) and its boot's own pins while their merge is out:
-  // those stay, as the window's own tabs.
-  const onShared = (list: string[], how: PinsHow) => {
-    const protect = pinBoot.protect;
-    const orphan = (url: string): "close" | "demote" =>
-      how === "reverted" || protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close";
+  // op of ours failed; `kept`, its pins) and its boot's own pins while their
+  // merge is out: those stay, as the window's own tabs.
+  const onShared = (list: string[], how: PinsHow, kept: readonly string[] = []) => {
+    const protect = how === "reverted" ? [...pinBoot.protect, ...kept] : pinBoot.protect;
+    const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close");
     const before = st.order.slice();
     const done = applyPins(st, list, orphan);
     if (!done) return;
@@ -1400,7 +1399,10 @@ export default function WorkspaceHost({
   };
   const reopenTab = (entry: ClosedTab) => {
     const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
-    const plan = planReopen(urls, pinnedCount(), entry);
+    // Pinning past the cap does nothing (as the pin menu): a closed pin then
+    // comes back as this window's own tab.
+    const full = entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS;
+    const plan = planReopen(urls, pinnedCount(), full ? { ...entry, pinned: false } : entry);
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       if (id) activate(id, "push");
@@ -2274,7 +2276,7 @@ export default function WorkspaceHost({
     // THE SHARED PINS, followed from here on (WS-58) — and the boot's own
     // pins written into the list now, when it is known (else `onShared`
     // merges them the first time it is).
-    const offPins = onSharedPins((list, how) => live.current.onShared(list, how));
+    const offPins = onSharedPins((list, how, kept) => live.current.onShared(list, how, kept));
     shareBootPins();
     // …and a list that landed between the first render and this effect
     // (the boot's read past its bound) is applied now.

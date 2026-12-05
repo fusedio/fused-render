@@ -137,10 +137,15 @@ describe("a tab is dragged along its own group (WS-59)", () => {
     // endDrag drops the drawn lift first, whatever the press was.
     const end = STRIP.slice(STRIP.indexOf("const endDrag = (commit: boolean) => {"));
     expect(end.indexOf("setLift(null);")).toBeLessThan(end.indexOf("if (!d || !d.moved) return;"));
-    // The dragged tab's own element holds the pointer.
-    expect(STRIP).toContain("tabEls.get(d.id)?.setPointerCapture(e.pointerId);");
-    // A tab gone mid-drag ends it.
-    expect(STRIP).toContain("if (d && !tabIds.split");
+    // The pressed tab's own element holds the pointer from the press on.
+    const down = STRIP.slice(STRIP.indexOf("const onTabPointerDown"), STRIP.indexOf("const onTabPointerMove"));
+    expect(down).toContain("e.currentTarget.setPointerCapture(e.pointerId);");
+    // A tab gone mid-drag ends it, and so does its group changing under it.
+    expect(STRIP).toContain("if (!me) {\n      endDrag(false);");
+    expect(STRIP).toContain("group.some((id, i) => id !== d.group[i])) endDrag(false);");
+    // A × close's held widths let go before the drag measures.
+    const lift = STRIP.slice(STRIP.indexOf('if (step === "lift") {'));
+    expect(lift.indexOf("flushSync(() => setHold(null))")).toBeLessThan(lift.indexOf("getBoundingClientRect()"));
     // No native image or text drag can cancel it.
     expect(STRIP).toContain("draggable={false}");
     expect(STRIP).toContain("onDragStart={(e) => e.preventDefault()}");

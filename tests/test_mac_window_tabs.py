@@ -150,7 +150,7 @@ def test_file_new_window_opens_a_window_even_with_a_host(monkeypatch):
 def _reopen_manager(mw, *windows):
     m = _manager(mw, *windows)
     for name in ("reopen_closed_tab", "reopen_closed_window", "reopen_closed_as_window",
-                 "can_reopen", "session_changed", "host_snapshot_urls", "_forget"):
+                 "can_reopen", "session_changed", "host_snapshot_urls", "_host_url", "_forget"):
         setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
     m._closing_all = False
     m.saves = []
@@ -231,6 +231,36 @@ def test_a_user_closed_host_goes_on_the_list_and_saves_the_session(tmp_path, mon
     m = _reopen_manager(mw, page)
     m._forget(page)
     assert len(rc.entries()) == 1 and m.saves == [(True, None)]
+
+
+def test_a_user_closed_booting_window_that_could_be_a_host_counts_as_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    booting = _closing_win(APP + "/tasks", host=False)
+    booting.role_known = False
+    m = _reopen_manager(mw, booting)
+    m._forget(booting)
+    assert rc.entries()[0]["path"] == "/tasks"
+    assert m.saves == [(True, APP + "/tasks")]
+
+
+def test_a_reopen_whose_window_fails_to_open_keeps_its_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    m = _reopen_manager(mw)
+
+    def _fail(url, html=None):
+        raise RuntimeError("no window")
+
+    m.open = _fail
+    rc.push({"kind": "tab", "url": "/apps/x", "index": 2, "pinned": True})
+    assert m.reopen_closed_as_window() is None
+    kept = rc.entries()
+    assert len(kept) == 1 and kept[0]["url"] == "/apps/x" and kept[0]["pinned"] is True
 
 
 def test_the_apps_own_teardown_lists_and_saves_nothing(tmp_path, monkeypatch):

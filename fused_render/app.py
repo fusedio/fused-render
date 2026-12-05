@@ -2498,7 +2498,13 @@ def main() -> None:
             _open_target(url)
         # From here on every window change is saved (WS-57): the launch has
         # opened what it opens (each restored window counts while it boots).
+        # The opens above run on the main thread and may have said their URLs
+        # already, unheard: one save queued behind them catches those (never
+        # an empty write, `session_targets`).
         state["session_live"] = True
+        from PyObjCTools import AppHelper
+
+        AppHelper.callAfter(_session_changed)
 
     class FusedRenderStatusApp(rumps.App):
         def __init__(self):
@@ -2583,6 +2589,9 @@ def main() -> None:
         logger.info("relaunch: recording %d open window(s) for the successor",
                     len(targets))
         state["relaunching"] = True
+        # A relaunch is a clean end: the session's restore stood, though the
+        # windows never close (so `_save_session` never runs to say so).
+        relaunch_windows.clear_restoring(RESTORING_MARKER)
         # The windows are not closed on a relaunch, so nothing else saves
         # their frames (see make_windows_quit).
         manager.save_frames()

@@ -2262,7 +2262,8 @@ def apply_pin_op(cur: list[str], body) -> list[str] | None:
     if not isinstance(body, dict) or body.get("op") not in PIN_OPS:
         return None
     op = body["op"]
-    out = [u for u in dict.fromkeys(cur) if is_pinned_tab_url(u)]
+    # Filtered before the dedupe: a hand-edited list may hold unhashables.
+    out = list(dict.fromkeys(u for u in cur if is_pinned_tab_url(u)))
     if op == "add":
         url, index = body.get("url"), body.get("index", len(out))
         if not is_pinned_tab_url(url) or not isinstance(index, int) or isinstance(index, bool):

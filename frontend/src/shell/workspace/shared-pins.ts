@@ -23,43 +23,56 @@
 //
 // Every listener hears HOW the list came: "remote" — another window, a
 // re-read, our own answer; "reverted" — an op of ours FAILED and the list was
-// read back without it. A strip closes a pin the list dropped on "remote",
-// but on "reverted" keeps it as its own tab: the reader just pinned it.
+// read back without it, with the pins those failed ops ADDED (`kept`). A
+// strip closes a pin the list dropped, except one of `kept`, which stays as
+// its own tab: the reader just pinned it. `kept` waits for the first read
+// that lands (a failed re-read keeps it), and ops leave one at a time, in
+// order, so a pin and its unpin never reach the server swapped.
 import { dropSharedPrefsRead, getPrefsShared, onPrefsWrittenElsewhere, postPinOp, prefsSuperseded, type Prefs } from "@platform/lib/api";
 import { onPrefsReread } from "@platform/lib/prefs-reread";
-import { applyPinOp, cleanPins, type SharedPinOp } from "./workspace-lib";
+import { applyPinOp, cleanPins, isPinnableUrl, samePinnedPage, type SharedPinOp } from "./workspace-lib";
 
 export type PinsHow = "remote" | "reverted";
 
 let pins: string[] | null = null;
+// The stored list's own strings: two windows pinning one page in two
+// spellings at once store both, and `cleanPins` shows only the first.
+let spellings: string[] = [];
 let inflight = 0;
-let failed = false;
-const ears = new Set<(pins: string[], how: PinsHow) => void>();
+// The pins this document's failed ops added, until a read lands.
+let failedAdds: string[] = [];
+// The ops in flight, one after another.
+let chain: Promise<unknown> = Promise.resolve();
+const ears = new Set<(pins: string[], how: PinsHow, kept: readonly string[]) => void>();
 let following = false;
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
-function tell(next: string[], how: PinsHow): void {
-  for (const ear of [...ears]) ear(next, how);
+function tell(next: string[], how: PinsHow, kept: readonly string[]): void {
+  for (const ear of [...ears]) ear(next, how, kept);
 }
 
-/** The list a prefs payload says, adopted when it differs (and told). */
-function adopt(p: Prefs | null | undefined, how: PinsHow = "remote"): void {
+/** The list a prefs payload says, adopted when it differs (and told) —
+ *  "reverted", with them, while failed adds wait for a read. */
+function adopt(p: Prefs | null | undefined): void {
   const raw = p?.pinned_tabs;
   if (!Array.isArray(raw)) return;
   const next = cleanPins(raw);
+  spellings = raw.filter(isPinnableUrl);
+  const kept = failedAdds;
+  failedAdds = [];
   if (pins !== null && sameList(pins, next)) return;
   pins = next;
-  tell(next, how);
+  tell(next, kept.length ? "reverted" : "remote", kept);
 }
 
-function reread(how: PinsHow): void {
+function reread(): void {
   dropSharedPrefsRead();
   void getPrefsShared().then(
     (p) => {
-      if (inflight === 0 && !prefsSuperseded(p)) adopt(p, how);
+      if (inflight === 0 && !prefsSuperseded(p)) adopt(p);
     },
     () => undefined,
   );
@@ -98,10 +111,16 @@ export function sharedPins(): string[] | null {
   return pins;
 }
 
+/** Every stored spelling of the pin on `url`'s page (`samePinnedPage`): an
+ *  unpin removes them all, so a hidden second spelling never brings it back. */
+export function pinSpellingsOf(url: string): string[] {
+  return spellings.filter((u) => samePinnedPage(u, url));
+}
+
 /** Hear every change of the list — another window's, a re-read's, the
  *  answer to this document's own ops — and how it came. Returns the
  *  unsubscribe. */
-export function onSharedPins(ear: (pins: string[], how: PinsHow) => void): () => void {
+export function onSharedPins(ear: (pins: string[], how: PinsHow, kept: readonly string[]) => void): () => void {
   ears.add(ear);
   follow();
   return () => {
@@ -115,8 +134,14 @@ export function onSharedPins(ear: (pins: string[], how: PinsHow) => void): () =>
  *  Resolves true when the server took it. */
 export function changeSharedPins(op: SharedPinOp): Promise<boolean> {
   if (pins !== null) pins = cleanPins(applyPinOp(pins, op));
+  spellings = applyPinOp(spellings, op);
   inflight += 1;
-  return postPinOp(op).then(
+  const sent = chain.then(() => postPinOp(op));
+  chain = sent.then(
+    () => undefined,
+    () => undefined,
+  );
+  return sent.then(
     (p) => {
       inflight -= 1;
       if (inflight === 0) settle(p);
@@ -124,7 +149,8 @@ export function changeSharedPins(op: SharedPinOp): Promise<boolean> {
     },
     () => {
       inflight -= 1;
-      failed = true;
+      if (op.op === "add") failedAdds.push(op.url);
+      else if (op.op === "merge") failedAdds.push(...op.urls);
       if (inflight === 0) settle(null);
       return false;
     },
@@ -132,12 +158,7 @@ export function changeSharedPins(op: SharedPinOp): Promise<boolean> {
 }
 
 function settle(p: Prefs | null): void {
-  if (failed) {
-    failed = false;
-    reread("reverted");
-    return;
-  }
-  if (!p || prefsSuperseded(p)) reread("remote");
+  if (!p || failedAdds.length || prefsSuperseded(p)) reread();
   else adopt(p);
 }
 
@@ -147,7 +168,9 @@ function settle(p: Prefs | null): void {
 export function resetSharedPinsForTests(list: string[] | null = null): void {
   following = false;
   pins = list;
+  spellings = list ?? [];
   inflight = 0;
-  failed = false;
+  failedAdds = [];
+  chain = Promise.resolve();
   ears.clear();
 }

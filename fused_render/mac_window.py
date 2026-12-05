@@ -1660,7 +1660,12 @@ class WindowManager:
         path = entry.get("path") if entry.get("kind") == "window" else entry.get("url")
         if not isinstance(path, str) or not path.startswith("/"):
             return None
-        return self.open(f"http://127.0.0.1:{self.port}{path}")
+        try:
+            return self.open(f"http://127.0.0.1:{self.port}{path}")
+        except Exception:  # noqa: BLE001 — a reopen that fails keeps its entry
+            logger.exception("could not reopen a closed %s", entry.get("kind"))
+            recently_closed.push(entry)
+            return None
 
     def session_changed(self, closed: bool = False, closed_url: str | None = None) -> None:
         """A window's address changed, or a window the user closed went
@@ -1799,19 +1804,23 @@ class WindowManager:
         restored windows) counts when its URL could be a host's
         (`window_policy.could_be_host`), so a save made while they boot never
         drops them. Main thread only."""
-        urls = []
-        for w in list(self._windows):
-            if w.ns is None or getattr(w, "_popup", False):
-                continue
-            if not w.workspace_host and getattr(w, "role_known", True):
-                continue
-            try:
-                u = w.current_url()
-            except Exception:  # noqa: BLE001 — one dead window must not lose the rest
-                continue
-            if u and (w.workspace_host or window_policy.could_be_host(u, self.port)):
-                urls.append(u)
-        return urls
+        return [u for u in map(self._host_url, list(self._windows)) if u]
+
+    def _host_url(self, w) -> str | None:
+        """``w``'s URL when it is a workspace host's — or, still booting, could
+        be one (`window_policy.could_be_host`); None for anything else (a
+        popup, a page, a dead window). Main thread."""
+        if w.ns is None or getattr(w, "_popup", False):
+            return None
+        if not w.workspace_host and getattr(w, "role_known", True):
+            return None
+        try:
+            u = w.current_url()
+        except Exception:  # noqa: BLE001 — one dead window must not lose the rest
+            return None
+        if u and (w.workspace_host or window_policy.could_be_host(u, self.port)):
+            return u
+        return None
 
     def save_frames(self) -> None:
         """Persist every window's frame now. A relaunch leaves its windows up
@@ -1989,12 +1998,9 @@ class WindowManager:
         if known:
             self._windows.remove(win)
         by_user = known and not self._closing_all and not getattr(win, "_popup", False)
-        closed_url = None
-        if by_user and getattr(win, "workspace_host", False):
-            try:
-                closed_url = win.current_url()
-            except Exception:  # noqa: BLE001 — the close goes on regardless
-                closed_url = None
+        # A host's address — or a window still booting whose address could
+        # be one (as the session counts it, `host_snapshot_urls`).
+        closed_url = self._host_url(win) if by_user else None
         win.teardown()
         if not by_user:
             return

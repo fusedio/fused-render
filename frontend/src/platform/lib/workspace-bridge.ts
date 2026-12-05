@@ -749,10 +749,15 @@ export const WS_NATIVE_HANDLER = "fusedWorkspace";
  *  (`reopen`) and the native side reopens the newest entry as a window. */
 export const WS_NATIVE_REOPEN_EVENT = "fused:ws-native-reopen";
 
-/** The host's `WS_NATIVE_REOPEN_EVENT` listener (main.tsx, from boot on). */
+/** The host's `WS_NATIVE_REOPEN_EVENT` listener (main.tsx, from boot on).
+ *  Taken only once the layout is up; before that it is left unheard, so the
+ *  native side reopens the entry as a window (`host_reopen_script`) instead
+ *  of the press waiting on a layout that may never come. */
 export function onNativeWorkspaceReopen(e: Event): void {
+  const api = impl;
+  if (!api?.reopenClosed) return;
   e.preventDefault();
-  whenHostReady((api) => void api.reopenClosed?.());
+  api.reopenClosed();
 }
 
 function nativeHandler(): { postMessage(m: string): void } | null {

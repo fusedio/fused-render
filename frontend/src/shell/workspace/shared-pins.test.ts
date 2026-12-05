@@ -4,13 +4,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { dropSharedPrefsRead, resetPrefsChannelForTests } from "@platform/lib/api";
 import { applyPinOp, type SharedPinOp } from "./workspace-lib";
-import { changeSharedPins, hydrateSharedPins, onSharedPins, resetSharedPinsForTests, sharedPins, type PinsHow } from "./shared-pins";
+import { changeSharedPins, hydrateSharedPins, onSharedPins, pinSpellingsOf, resetSharedPinsForTests, sharedPins, type PinsHow } from "./shared-pins";
 
 const realFetch = globalThis.fetch;
 let server: { pinned_tabs: string[]; revision: number };
 let ops: SharedPinOp[];
 let holdOp: Promise<void> | null;
 let refuse = false;
+let failReads = 0;
 // Another window's op, landing on the server while ours is out.
 let meanwhile: SharedPinOp | null;
 
@@ -22,6 +23,7 @@ beforeEach(() => {
   ops = [];
   holdOp = null;
   refuse = false;
+  failReads = 0;
   meanwhile = null;
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method === "POST") {
@@ -34,6 +36,9 @@ beforeEach(() => {
         meanwhile = null;
       }
       server = { pinned_tabs: applyPinOp(server.pinned_tabs, op), revision: server.revision + 1 };
+    } else if (failReads > 0) {
+      failReads -= 1;
+      return new Response(JSON.stringify({ error: "down" }), { status: 500 });
     }
     return new Response(JSON.stringify(server), { status: 200 });
   }) as typeof fetch;
@@ -54,8 +59,9 @@ function postElsewhere(p: unknown) {
 }
 
 function listen() {
-  const told: [string[], PinsHow][] = [];
-  onSharedPins((p, how) => told.push([p, how]));
+  // [list, how], and the kept pins when there are any.
+  const told: (string[] | PinsHow)[][] = [];
+  onSharedPins((p, how, kept) => told.push(kept.length ? [p, how, [...kept]] : [p, how]));
   return told;
 }
 
@@ -124,7 +130,55 @@ test("a refused op is read back and told as reverted (the strip keeps the tab)",
   expect(ok).toBe(false);
   await tick();
   expect(sharedPins()).toEqual(["/a"]);
-  expect(told).toEqual([[["/a"], "reverted"]]);
+  expect(told).toEqual([[["/a"], "reverted", ["/mine"]]]);
+});
+
+test("a refused op keeps only ITS pins: a pin another window removed meanwhile is not kept", async () => {
+  server.pinned_tabs = ["/a", "/gone"];
+  server.revision = 7_100;
+  await hydrateSharedPins();
+  const told = listen();
+  refuse = true;
+  // Another window unpins /gone while ours is refused.
+  server = { pinned_tabs: ["/a"], revision: 7_101 };
+  await changeSharedPins({ op: "add", url: "/mine", index: 2 });
+  await tick();
+  expect(told).toEqual([[["/a"], "reverted", ["/mine"]]]);
+});
+
+test("a refused op's pins wait for a read that lands (a failed re-read keeps them)", async () => {
+  server.pinned_tabs = ["/a"];
+  server.revision = 7_200;
+  await hydrateSharedPins();
+  const told = listen();
+  refuse = true;
+  failReads = 1;
+  await changeSharedPins({ op: "add", url: "/mine", index: 1 });
+  await tick();
+  expect(told).toEqual([]);
+  postElsewhere({ revision: 7_300, pinned_tabs: ["/a"] });
+  await tick();
+  expect(told).toEqual([[["/a"], "reverted", ["/mine"]]]);
+  // Spent once told: the next word is an ordinary one.
+  postElsewhere({ revision: 7_301, pinned_tabs: ["/a", "/z"] });
+  await tick();
+  expect(told[1]).toEqual([["/a", "/z"], "remote"]);
+});
+
+test("ops leave one at a time, in order: a pin and its unpin never reach the server swapped", async () => {
+  await hydrateSharedPins();
+  let release!: () => void;
+  holdOp = new Promise((r) => (release = r));
+  void changeSharedPins({ op: "add", url: "/a", index: 0 });
+  void changeSharedPins({ op: "remove", urls: ["/a"] });
+  await tick();
+  expect(ops).toEqual([{ op: "add", url: "/a", index: 0 }]);
+  holdOp = null;
+  release();
+  await tick();
+  expect(ops.map((o) => o.op)).toEqual(["add", "remove"]);
+  expect(server.pinned_tabs).toEqual([]);
+  expect(sharedPins()).toEqual([]);
 });
 
 test("a launch's windows each merge their own pins: add-only, none lost", async () => {
@@ -141,4 +195,14 @@ test("garbage on the wire is cleaned: no Home, no foreign origin, no duplicate",
   server.pinned_tabs = ["/a", "/home", "//evil.example/x", "/a", "https://evil.example/"];
   await hydrateSharedPins();
   expect(sharedPins()).toEqual(["/a"]);
+});
+
+test("one page stored in two spellings (two windows at once): shown once, every spelling known to the unpin", async () => {
+  server.pinned_tabs = ["/explorer/view/a.csv", "/explorer/view/a.csv?_mode=table", "/b"];
+  await hydrateSharedPins();
+  expect(sharedPins()).toEqual(["/explorer/view/a.csv", "/b"]);
+  expect(pinSpellingsOf("/explorer/view/a.csv?_mode=raw")).toEqual(["/explorer/view/a.csv", "/explorer/view/a.csv?_mode=table"]);
+  await changeSharedPins({ op: "remove", urls: pinSpellingsOf("/explorer/view/a.csv") });
+  expect(server.pinned_tabs).toEqual(["/b"]);
+  expect(pinSpellingsOf("/explorer/view/a.csv")).toEqual([]);
 });

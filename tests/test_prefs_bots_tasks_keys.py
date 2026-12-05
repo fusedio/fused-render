@@ -174,3 +174,9 @@ def test_a_pin_op_past_the_cap_adds_nothing():
     assert prefs.apply_pin_op(full, {"op": "add", "url": "/x", "index": 0}) == full
     assert prefs.apply_pin_op(full, {"op": "merge", "urls": ["/x"]}) == full
     assert prefs.apply_pin_op(["/a", "//bad", "/a"], {"op": "remove", "urls": []}) == ["/a"]
+
+
+def test_a_pin_op_on_a_stored_list_with_garbage_still_applies():
+    from fused_render.shell.prefs import apply_pin_op
+
+    assert apply_pin_op(["/a", {}, ["x"], "/a"], {"op": "add", "url": "/b", "index": 1}) == ["/a", "/b"]

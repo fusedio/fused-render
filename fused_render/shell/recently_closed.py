@@ -24,6 +24,7 @@ API never lose each other's entry.
 """
 from __future__ import annotations
 
+import math
 import os
 import re
 import threading
@@ -75,6 +76,12 @@ def clean_entry(raw) -> dict | None:
     at = raw.get("at")
     if not isinstance(at, (int, float)) or isinstance(at, bool):
         return None
+    try:
+        at = float(at)  # an int past a float's range (a hand-edited file) is no time
+    except OverflowError:
+        return None
+    if not math.isfinite(at):
+        return None
     kind = raw.get("kind")
     if kind == "tab":
         url, index, pinned = raw.get("url"), raw.get("index", 0), raw.get("pinned", False)
@@ -84,7 +91,7 @@ def clean_entry(raw) -> dict | None:
             return None
         if not isinstance(pinned, bool):
             return None
-        out = {"kind": "tab", "at": float(at), "url": url, "index": index, "pinned": pinned}
+        out = {"kind": "tab", "at": at, "url": url, "index": index, "pinned": pinned}
         window = raw.get("window")
         if isinstance(window, str) and 0 < len(window) <= MAX_WINDOW_ID:
             out["window"] = window
@@ -93,7 +100,7 @@ def clean_entry(raw) -> dict | None:
         path = raw.get("path")
         if not plain_path(path, MAX_WINDOW_PATH):
             return None
-        return {"kind": "window", "at": float(at), "path": path}
+        return {"kind": "window", "at": at, "path": path}
     return None
 
 
