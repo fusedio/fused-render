@@ -38,7 +38,6 @@ import { installVerdict, useStatIsDir } from "./install-view-lib";
 // Eager, unlike the page it stands in for: it shows while that chunk downloads.
 import PreferencesSkeleton from "@shell/settings/PreferencesSkeleton";
 import { useRecentsTracking } from "@apps/explorer/lib/recents";
-import { setSideTab } from "@apps/explorer/lib/side-tab-store";
 // The route parser, not the barrel: api.ts is already in the main bundle (the
 // sidebar's sign-in probe imports it); the barrel would pull the sub-app in.
 import { ENV_NAMES, canvasNameFromPath } from "@apps/canvases/api";
@@ -450,15 +449,11 @@ function StatView({
     }
   }
   // The view's row (`.stat-split`, explorer.css): its own column — its bar and
-  // its content, one above the other. Same shape as the listing and its
-  // preview pane over a folder (.listing-split / .listing-main); the folder's
-  // reopen pull measures this row (SideChrome).
+  // its content, one above the other.
   return (
     <div className="stat-split">
       <div className="stat-main">
-        {/* BreadcrumbBar owns the `#breadcrumb` box itself: over a folder it
-            portals the whole bar down into the listing's left column, so it
-            can't be a wrapper rendered here (Breadcrumb.tsx). */}
+        {/* BreadcrumbBar owns the `#breadcrumb` box itself (Breadcrumb.tsx). */}
         <BreadcrumbBar
           fsPath={fsPath}
           home={home}
@@ -848,13 +843,6 @@ export default function App({ config }: { config: Config }) {
   const isNewTab = pathname === "/new-tab";
   // The app's front door: search hero + the three recency strips.
   const isHome = pathname === "/home";
-  // A fresh page from either home starts on the default companion: drop the
-  // remembered sidebar tab (lib/side-tab-store). Open/closed and width are global.
-  // Not in a host: the Home that should clear it is the one in its frame.
-  useEffect(() => {
-    if (wsHost) return;
-    if (isHome || isExplorerHome) setSideTab(null);
-  }, [wsHost, isHome, isExplorerHome]);
   // Canvases: the listing plus the parameterized workspace route. The name is
   // constrained to the CLI's own canvas-name alphabet, so the match below is
   // also the validation.

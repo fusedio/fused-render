@@ -26,8 +26,8 @@
 // breadcrumb navigates with the drag still held, remounting the listing under
 // it, so the dragged entries cannot live in component state.
 //
-// Nothing is imported here, deliberately — the same testability constraint
-// pane-math.ts documents. lib/fs-actions (where dirname/normDir live) reaches
+// Nothing is imported here, deliberately — a testability constraint.
+// lib/fs-actions (where dirname/normDir live) reaches
 // the API layer and from there the router, which reads `location` at MODULE
 // INIT, so importing it would make this file unloadable in a DOM-free bun
 // test. Callers already hold a RowCtx with its `parentDir` filled in; the one

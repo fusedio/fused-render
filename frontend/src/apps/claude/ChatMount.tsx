@@ -4,7 +4,6 @@
 // with a per-mount memory params store for the hosts that are not the page's
 // own URL.
 import { Component, lazy, Suspense, useEffect, useState, type MutableRefObject, type ReactNode } from "react";
-import type { CanvasShot } from "./shots/canvas-shot";
 import type { AnnPage } from "./ann/types";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { ChatFramePlaceholder } from "./ChatPlaceholder";
@@ -149,13 +148,13 @@ export class ChatChunkBoundary extends Component<
 
 /**
  * A HOST ID THAT ARRIVES LATER, pushed into the mount's own store as the write
- * it is — ONE EFFECT PER KEY, and that is the whole reason there are two. A
- * single effect over `[sessionId, runId]` re-runs its whole body when EITHER
- * changes, so a new `sessionId` (the tasks listing re-reads every 20-30 s and
- * hands a card a fresh one routinely) re-wrote `run` as well — resurrecting a
- * run the controller had already ended and cleared (`clearRunParam`), which
- * `resumeRun` then polls for as a dead id. Each key only ever moves for its own
- * prop, and only when the store does not already hold that value.
+ * it is — ONE EFFECT PER KEY. A new `sessionId` (the tasks listing re-reads
+ * every 20-30 s and hands a card a fresh one routinely) writes `session_id`
+ * and nothing else: the store's `run` is the controller's own, and a write
+ * beside the session's would resurrect a run it had already ended and cleared
+ * (`clearRunParam`), which `resumeRun` then polls for as a dead id. Each key
+ * only ever moves for its own prop, and only when the store does not already
+ * hold that value.
  *
  * Exported for its own test: the store is per-mount and internal, so effect
  * DEPS — the actual bug — are only observable through the hook.
@@ -163,7 +162,6 @@ export class ChatChunkBoundary extends Component<
 export function useHostIds(
   memory: ParamsStore,
   sessionId?: string,
-  runId?: string,
   msgAnchor?: string,
 ) {
   useEffect(() => {
@@ -171,10 +169,7 @@ export function useHostIds(
       memory.set({ session_id: sessionId });
     }
   }, [memory, sessionId]);
-  useEffect(() => {
-    if (runId && memory.get("run") !== runId) memory.set({ run: runId });
-  }, [memory, runId]);
-  // …and the anchor, which unlike the two above can be re-handed for a
+  // …and the anchor, which unlike the session can be re-handed for a
   // conversation that is ALREADY open: pressing a second message row in the
   // same thread swaps nothing but this.
   useEffect(() => {
@@ -216,18 +211,15 @@ export interface ChatMountProps {
   prChip?: boolean;
   /** Fold `← Chats` and the menu into the identity row (folder sidebar). */
   mergedHead?: boolean;
-  /** The chat head's place tags (ClaudeChat `pageRoot` / `onSelectNode`;
-   *  shell/claude-rail PlaceTags). */
+  /** The chat head's place tags (ClaudeChat `pageRoot`; shell/claude-rail
+   *  PlaceTags). */
   pageRoot?: string | null;
   /** ClaudeChat `placeInHead` (a chat on no page). */
   placeInHead?: boolean;
   /** ClaudeChat `noBack` (a pane with no ← in its head). */
   noBack?: boolean;
-  onSelectNode?: (udfName: string | null, sessionId?: string | null) => void;
   /** `session_id` on the frame URL (cards, peek). */
   sessionId?: string;
-  /** `run` handed over by a host (the canvas fix run). */
-  runId?: string;
   /**
    * `model` / `effort` — WHAT THIS CONVERSATION IS SET TO, stated by a host that
    * knows (the Tasks page's side peek, from the task's own row).
@@ -244,7 +236,7 @@ export interface ChatMountProps {
    * the values there were different").
    *
    * They are written ONCE, into the store's seed below, and never pushed again
-   * — unlike `sessionId`/`runId`/`msgAnchor`, which `useHostIds` keeps in step.
+   * — unlike `sessionId`/`msgAnchor`, which `useHostIds` keeps in step.
    * These two are values the READER can change: the pills write the same two
    * params, and an effect that kept re-stating the host's answer would undo the
    * pick on the next render the listing caused (it re-reads every 20-30s).
@@ -280,11 +272,8 @@ export interface ChatMountProps {
   noFocus?: boolean;
   /** `_preview=1` (IS_PREVIEW thumbnails). */
   preview?: boolean;
-  /** `_noann=1` — no annotate seats, no narrow-view toggle (ClaudeChat). */
+  /** No annotate seats, no narrow-view toggle (ClaudeChat). */
   noAnnTools?: boolean;
-  /** The host can photograph its canvas on request (`shots/canvas-shot`):
-   *  the Screenshot seat takes that picture (ClaudeChat). */
-  canvasShot?: CanvasShot;
   /** The host pane's close button at the top row's left end (ClaudeChat). */
   onHidePane?: () => void;
   /** BREAKOUT POSTURE (a shell breakout card): a research-only side chat that
@@ -311,8 +300,6 @@ export interface ChatMountProps {
   screenNote?: () => string;
   /** `/clear` calls this instead of going back to Chats. */
   onClear?: () => void;
-  /** `_noopen=1` — do not record an app open (the listing pane). */
-  noOpen?: boolean;
   /** "url" for sidebar / content / canvas; "memory" for cards / peek / panel /
    *  tab, whose page URL is not this chat's (00 §1e). */
   paramsSource: "url" | "memory";
@@ -387,13 +374,12 @@ export function ChatMount(props: ChatMountProps) {
   // screen, and re-seating it re-creates the controller under a running turn.
   // `useMemo` is the wrong primitive twice over — React may drop a memo at
   // will, and the seed object it would key on is fresh on every render where a
-  // host's `sessionId`/`runId` changed (the tasks listing re-reads every
+  // host's `sessionId` changed (the tasks listing re-reads every
   // 20-30 s). So: built once, in a lazy state initializer, and a host id that
   // arrives LATER is pushed in as a write, which is what it is.
   const [memory] = useState(() => {
     const seed: ParamsSnapshot = {};
     if (props.sessionId) seed.session_id = props.sessionId;
-    if (props.runId) seed.run = props.runId;
     if (props.msgAnchor) seed.msg = props.msgAnchor;
     // …and the run settings, seeded and then left alone — see `model` above for
     // why these two are not in `useHostIds` beside the ids.
@@ -403,7 +389,7 @@ export function ChatMount(props: ChatMountProps) {
     if (props.permission) seed.permission = props.permission;
     return createMemoryParamsStore(seed);
   });
-  useHostIds(memory, props.sessionId, props.runId, props.msgAnchor);
+  useHostIds(memory, props.sessionId, props.msgAnchor);
 
   return (
    <ChatChunkBoundary>
@@ -420,7 +406,6 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.pageRoot !== undefined ? { pageRoot: props.pageRoot } : {})}
         {...(props.placeInHead ? { placeInHead: true } : {})}
         {...(props.noBack ? { noBack: true } : {})}
-        {...(props.onSelectNode ? { onSelectNode: props.onSelectNode } : {})}
         {...(props.headerExtra ? { headerExtra: props.headerExtra } : {})}
         {...(props.headGitHost ? { headGitHost: props.headGitHost } : {})}
         {...(props.headStatusHost ? { headStatusHost: props.headStatusHost } : {})}
@@ -434,7 +419,6 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.model || props.effort ? { hostSeededSettings: true } : {})}
         {...(props.settingsFixed ? { settingsFixed: true } : {})}
         {...(props.sessionId ? { initialSessionId: props.sessionId } : {})}
-        {...(props.runId ? { initialRunId: props.runId } : {})}
         {...(props.initialAsk ? { initialAsk: props.initialAsk } : {})}
         // `_preview=1` and `_nofocus=1` are the two host facts that mean "do not
         // take the keyboard": a thumbnail is display-only, and focus inside a
@@ -442,7 +426,6 @@ export function ChatMount(props: ChatMountProps) {
         autoFocus={!props.preview && !props.noFocus}
         {...(props.preview ? { preview: true } : {})}
         {...(props.noAnnTools ? { noAnnTools: true } : {})}
-        {...(props.canvasShot ? { canvasShot: props.canvasShot } : {})}
         {...(props.onHidePane ? { onHidePane: props.onHidePane } : {})}
         {...(props.breakout ? { breakout: true } : {})}
         {...(props.breakoutContext ? { breakoutContext: props.breakoutContext } : {})}
@@ -454,7 +437,6 @@ export function ChatMount(props: ChatMountProps) {
         {...(props.extraParams ? { extraParams: props.extraParams } : {})}
         {...(props.screenNote ? { screenNote: props.screenNote } : {})}
         {...(props.onClear ? { onClear: props.onClear } : {})}
-        {...(props.noOpen ? { noOpen: true } : {})}
         {...(props.onReady ? { onReady: props.onReady } : {})}
         {...(props.onEscape ? { onEscape: props.onEscape } : {})}
         {...(props.focusRef ? { focusRef: props.focusRef } : {})}

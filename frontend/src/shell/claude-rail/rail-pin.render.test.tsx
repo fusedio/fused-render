@@ -33,9 +33,7 @@ const dropAllPins = () => {
 const { dropSharedPrefsRead } = await import("@platform/lib/api");
 const { resetBotCardForTests } = await import("./bot-card-store");
 const { resetRailZoneForTests } = await import("./rail-zone");
-const { botsCardState, botsCardStore, registerBotsCard, resetBotsCardForTests } = await import("./bots-peek-store");
 const { registerTasksCard, resetTasksCardForTests, tasksCardState, tasksCardStore } = await import("./tasks-peek-store");
-const { resetGitCardForTests } = await import("./git-peek-store");
 const { resetFlagsForTests: resetClaudeFlagsForTests } = await import("@apps/claude/feature-flag");
 const { getPlusCard, plusHostElement, registerPlusHost, resetPlusCardStoreForTests } = await import("./plus-card-store");
 const { doorSelector, ringSelector, botRingSelector, viewPress } = await import("./rail-pin-lib");
@@ -182,8 +180,6 @@ beforeEach(() => {
   resetRailZoneForTests();
   resetBotsPulseForTests();
   resetTasksCardForTests();
-  resetBotsCardForTests();
-  resetGitCardForTests();
   resetPlusCardStoreForTests();
   // FREE PINS: a pinned window is a slot of its own (rail-slots-store) — one
   // left by a test would stand over the next test's rail.
@@ -204,8 +200,6 @@ afterEach(() => {
   resetBotCardForTests();
   resetBotsPulseForTests();
   resetTasksCardForTests();
-  resetBotsCardForTests();
-  resetGitCardForTests();
   resetPlusCardStoreForTests();
   // FREE PINS: a pinned window is a slot of its own (rail-slots-store) — one
   // left by a test would stand over the next test's rail.
@@ -241,17 +235,27 @@ const settle = () =>
     await tick();
   });
 
+/** The workspace's right panel, CLOSED: every click keeps its card (WS-41). */
+const PANEL = {
+  open: false,
+  shows: { kind: "none" as const },
+  openChat: () => false,
+  openMode: () => {},
+  openHome: () => {},
+  hide: () => {},
+};
+const NO_PLACES: readonly RailPlace[] = [];
+
 function Rail({ place, ...rest }: { place?: RailPlace; railKey?: string }) {
   return (
     <ClaudeRail
       key={rest.railKey ?? "rail"}
-      paneOpen={false}
       place={place ?? { kind: "folder", dir: DIR }}
       newTask={{ target: DIR, waiting: null, on: null }}
       activeSessionId={null}
-      onOpen={() => {}}
       onOpenChat={() => {}}
-      onPullStart={() => {}}
+      panel={PANEL}
+      otherPlaces={NO_PLACES}
     />
   );
 }
@@ -299,8 +303,6 @@ const listRing = (r: ReactTestRenderer, key: string) => rings(r, key)[0]!;
 const footRing = (r: ReactTestRenderer, key: string) => { const all = rings(r, key); return all[all.length - 1]!; };
 const peek = (r: ReactTestRenderer) => r.root.findAllByType(RailPeek)[0] ?? null;
 const shownKey = (r: ReactTestRenderer): string | null => peek(r)?.props.shown?.pulse.key ?? null;
-const byLabel = (r: ReactTestRenderer, label: string): ReactTestInstance[] =>
-  r.root.findAll((n) => typeof n.type === "string" && n.props["aria-label"] === label);
 
 async function press(n: ReactTestInstance, detail = 1) {
   await act(async () => {
@@ -545,12 +547,15 @@ describe("window A and window B (rows 3, 4, 6)", () => {
   });
 });
 
-describe("the Tasks, Bots and Git doors' cards (window A)", () => {
-  test("Tasks: a press is temp, one press outside closes it; its own door and the rail are not outside; its door closes a temp card, never pins it; the pin icon pins; the frame closes temp only", async () => {
+/** Past a section's slots the rail draws a count item: the Tasks card's door. */
+const MANY = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
+const countItem = (r: ReactTestRenderer) => r.root.find((n) => n.type === "button" && n.props["data-rail-more"] === "active");
+
+describe("the Tasks card by a count item (window A)", () => {
+  test("a press is temp, one press outside closes it; its own door and the rail are not outside; its door closes a temp card, never pins it; the pin icon pins; the frame closes temp only", async () => {
     const off = registerTasksCard();
-    const r = await mount({});
-    const door = () => byLabel(r, "Tasks")[0]!;
-    expect(door().props["data-rail-door"]).toBe("tasks");
+    const r = await mount({ chats: MANY });
+    const door = () => countItem(r);
     await press(door());
     expect(tasksCardState()).toMatchObject({ up: true, pinned: true, held: false });
     await pressAt(onRail(doorSelector("tasks")));
@@ -594,30 +599,6 @@ describe("the Tasks, Bots and Git doors' cards (window A)", () => {
     expect(tasksCardState().up).toBe(false);
     off();
   });
-
-  test("Bots: the same — temp closes outside only, its door closes a temp card, never pins it, the pin icon pins", async () => {
-    const off = registerBotsCard();
-    const r = await mount({});
-    const door = () => byLabel(r, "Bots")[0]!;
-    await press(door());
-    expect(botsCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    await pressAt(onRail());
-    expect(botsCardState().up).toBe(true);
-    await pressAt(NOWHERE);
-    expect(botsCardState().up).toBe(false);
-    await press(door(), 1);
-    await press(door(), 2);
-    expect(botsCardState().up).toBe(false);
-    await press(door(), 1);
-    expect(botsCardState()).toMatchObject({ up: true, held: false });
-    await act(async () => botsCardStore.setHeld(true));
-    expect(botsCardState()).toMatchObject({ up: true, held: true });
-    await press(door(), 2);
-    await pressAt(NOWHERE);
-    expect(botsCardState()).toMatchObject({ up: true, held: true });
-    off();
-  });
-
 });
 
 describe("the + and a draft's ring (window A's popover)", () => {
@@ -968,10 +949,10 @@ describe("the pin on the door of a pinned window (owner, 2026-11-18)", () => {
     expect(marks(r)).toHaveLength(0);
   });
 
-  test("the Tasks door: the mark while its card is pinned", async () => {
+  test("the count item: the mark while its Tasks card is pinned", async () => {
     const off = registerTasksCard();
-    const r = await mount({});
-    const door = () => byLabel(r, "Tasks")[0]!;
+    const r = await mount({ chats: MANY });
+    const door = () => countItem(r);
     await press(door());
     expect(marks(r)).toHaveLength(0);
     await act(async () => tasksCardStore.setHeld(true));

@@ -10,14 +10,13 @@ import { join } from "node:path";
 const src = readFileSync(join(import.meta.dir, "Kebab.tsx"), "utf8");
 const menu = src.slice(src.indexOf("<DropdownMenuContent"), src.indexOf("</DropdownMenuContent>"));
 
-test("the host's rows sit in the FIRST group, after Full screen and Breakout", () => {
+test("the host's rows sit in the FIRST group, after Breakout", () => {
   const at = (needle: string) => {
     const i = menu.indexOf(needle);
     expect(i).toBeGreaterThan(-1);
     return i;
   };
   const order = [
-    at("fullScreen.onToggle"),
     at("breakout.onToggle"),
     at("extraItems?.map("),
     // The group's own separator, then the hand-offs.
@@ -28,7 +27,7 @@ test("the host's rows sit in the FIRST group, after Full screen and Breakout", (
 });
 
 test("the group exists for host rows alone, and its separator still needs a group after it", () => {
-  expect(menu).toContain("{fullScreen || breakout || extraItems?.length ? (");
+  expect(menu).toContain("{breakout || extraItems?.length ? (");
   expect(menu).toContain("{showHandoffs || showFiling ? <DropdownMenuSeparator");
 });
 

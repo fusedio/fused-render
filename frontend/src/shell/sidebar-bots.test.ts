@@ -20,12 +20,10 @@ import {
 } from "@platform/lib/botsPulse";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { botsAvailable } from "@platform/lib/api";
+import { botsRailDot } from "./sidebar-rail-lib";
 
 const SHELL = new URL(".", import.meta.url).pathname;
 const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
-// THE BOTS DOOR IS THE CLAUDE RAIL'S (owner, 2026-11-07): the sidebar has no
-// Bots row; the rail's door wears the dot the row did.
-const RAIL = readFileSync(join(SHELL, "claude-rail/ClaudeRail.tsx"), "utf8");
 const STORE = readFileSync(join(SHELL, "../platform/lib/botsPulse.ts"), "utf8");
 const BOTS_STORE = readFileSync(join(SHELL, "../apps/bots/state/store.ts"), "utf8");
 const BOTS_APP = readFileSync(join(SHELL, "../apps/bots/App.tsx"), "utf8");
@@ -105,17 +103,17 @@ describe("the words", () => {
 });
 
 describe("wiring", () => {
-  it("the rail's Bots door wears the Tasks door's dot — the same classes", () => {
-    const at = RAIL.indexOf("const botsDot =");
-    const dot = RAIL.slice(at, RAIL.indexOf(";", at));
-    // One dot, red over yellow over green — the Tasks precedence.
-    expect(dot.indexOf('"is-attention"')).toBeLessThan(dot.indexOf('"is-running"'));
-    expect(dot.indexOf('"is-running"')).toBeLessThan(dot.indexOf('"is-unread"'));
+  it("the Bots icon wears the Tasks icon's dot — the same classes", () => {
+    // One dot, red over yellow over green — the Tasks precedence
+    // (sidebar-rail-lib `botsRailDot`, what GlobalSidebar draws).
+    expect(botsRailDot({ waiting: 1, running: 1, unread: 1 })).toBe("is-attention");
+    expect(botsRailDot({ waiting: 0, running: 1, unread: 1 })).toBe("is-running");
+    expect(botsRailDot({ waiting: 0, running: 0, unread: 1 })).toBe("is-unread");
+    expect(botsRailDot({ waiting: 0, running: 0, unread: 0 })).toBeNull();
     // Nothing is gated on being on /bots: the dot clears when the BOT is opened,
-    // not when the page is (Akshil, 2026-10-21).
-    expect(dot).toContain("botsPulse.unread > 0 ?");
-    expect(dot).not.toContain("botsHere");
-    expect(RAIL).toContain("{botsDot && <span className={`sidebar-rail-dot ${botsDot}`}");
+    // not when the page is (Akshil, 2026-10-21) — the rule takes the pulse alone.
+    expect(botsRailDot.length).toBe(1);
+    expect(SIDEBAR).toContain("railDot(botsRailDot(botsPulse))");
   });
 
   it("one poll, two readers: the Bots page feeds the store and the store stands down", () => {
@@ -162,7 +160,7 @@ describe("Bots are hidden where the server runs none (Windows)", () => {
     expect(botsAvailable(null)).toBe(true);
   });
 
-  it("the sidebar drops the poll there, and has no Bots row (the Claude rail carries the door) — its one Bots icon is the rail's, always drawn (the experts stand there)", () => {
+  it("the sidebar drops the poll there — its one Bots icon is the left rail's, always drawn (the experts stand there)", () => {
     expect(SIDEBAR).toContain("useBotsPulse(botsAvailable(config))");
     expect(SIDEBAR).not.toContain('id="bots-link"');
     // ONE `key: "bots"`, in the rail (owner, 2026-12-03).

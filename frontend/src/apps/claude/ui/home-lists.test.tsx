@@ -1501,7 +1501,7 @@ test("EVERY press seeds the header's identity — the hop as much as the in-plac
 // "drafts: one record", §6 — #1168 reverted) --------------------------------
 //
 // A draft is a task row with a TASK number on it, and a reader who opens the
-// explorer's `?_side=claude` sidebar to talk about the file on screen is the
+// chat beside the file on screen to talk about it is the
 // reader most likely to have left half a sentence in that very folder's
 // composer. Hiding the lane there hid the one row they could act on and made
 // the panel disagree with List, Board and Cards about what exists. So there is
@@ -1519,16 +1519,15 @@ test("every host draws the Upcoming lane; no host can filter it out", () => {
   );
   expect(taskRows(shown).length).toBe(3);
 
-  // The prop is GONE rather than merely unset by these hosts: the two explorer
-  // panels and the two components between them carry no trace of it, so a
-  // future embed cannot re-acquire the cut by copying a neighbour.
+  // The prop is GONE rather than merely unset by these hosts: the explorer's
+  // page and the components between carry no trace of it, so a future embed
+  // cannot re-acquire the cut by copying a neighbour.
   for (const f of [
     "../ChatMount.tsx",
     "../ClaudeChat.tsx",
     "./Home.tsx",
     "./Lists.tsx",
     "../../explorer/Preview.tsx",
-    "../../explorer/ListingPreviewPane.tsx",
   ]) {
     expect(readFileSync(new URL(f, import.meta.url), "utf8")).not.toContain(
       "hideUpcoming",

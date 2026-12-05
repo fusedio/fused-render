@@ -32,22 +32,23 @@ describe("openTaskKeys", () => {
     expect(openTaskKeys(rows, { peekedKey: "s2", search: "", visible: false })).toEqual([]);
   });
 
-  test("a full chat page names its task by session_id in the URL", () => {
+  test("a page on a file's Claude mode names its task by session_id in the URL", () => {
     expect(
-      openTaskKeys(rows, { peekedKey: null, search: "?_side=claude&session_id=s1", visible: true }),
+      openTaskKeys(rows, { peekedKey: null, search: "?_mode=claude&session_id=s1", visible: true }),
     ).toEqual(["s1"]);
   });
 
-  test("session_id left on another side view is not an open chat", () => {
-    expect(
-      openTaskKeys(rows, { peekedKey: null, search: "?_side=git&session_id=s1", visible: true }),
-    ).toEqual([]);
-    expect(openTaskKeys(rows, { peekedKey: null, search: "?session_id=s1", visible: true })).toEqual(["s1"]);
+  test("a session_id left on any other URL is no chat on screen", () => {
+    // An old link's (the pane era kept it beside `_side`), a canvas a task's
+    // door opened, a page on another mode.
+    for (const search of ["?session_id=s1", "?_side=claude&session_id=s1", "?_side=off&session_id=s1", "?_mode=git&session_id=s1"]) {
+      expect(openTaskKeys(rows, { peekedKey: null, search, visible: true })).toEqual([]);
+    }
   });
 
   test("a task with no session never matches an empty session_id param", () => {
     const bare = [task({ key: "pending:x", session_id: "" })];
-    expect(openTaskKeys(bare, { peekedKey: null, search: "?session_id=", visible: true })).toEqual([]);
+    expect(openTaskKeys(bare, { peekedKey: null, search: "?_mode=claude&session_id=", visible: true })).toEqual([]);
   });
 
   test("nothing open, nothing returned", () => {

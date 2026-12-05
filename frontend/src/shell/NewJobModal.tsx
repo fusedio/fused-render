@@ -44,7 +44,6 @@ import { useTasksPulseRows } from "./tasksPulse";
 import { Kebab } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
-import { opensInSidePane, requestSideMaximized } from "@platform/lib/side-maximized-store";
 import { breakoutOpener } from "@platform/lib/breakouts";
 import { useRecentTasks } from "@apps/claude/ui/useRecentTasks";
 import { useLandingReads } from "@apps/claude/ui/useLandingReads";
@@ -4892,17 +4891,6 @@ export default function NewJobModal({
         onErased={leaveChat}
         onArchived={leaveChat}
         {...openInTasksProps(openInTasksItem({ on: true, taskKey: liveChat.key, onOpen: openInTasksFromCard }))}
-        {...(chatHref && opensInSidePane(chatHref) ? {
-          fullScreen: {
-            on: false,
-            onToggle: () => {
-              const sid = liveChat.session_id;
-              void Promise.resolve(openFromLanding(chatHref)).then((went) => {
-                if (went !== false && sid) requestSideMaximized(sid);
-              });
-            },
-          },
-        } : {})}
         {...(chatBreakout?.available ? {
           breakout: { picking: chatBreakout.picking, onToggle: chatBreakout.toggle },
         } : {})}

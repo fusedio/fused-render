@@ -292,11 +292,10 @@ export function cameFromSelParam(dest: string, from: string): string | null {
 // to ALSO preview the row via the selection (the pane used to follow the
 // selection): a single click that navigated away would have made that preview
 // unreachable for exactly the rows it was most useful on. D460 deleted that
-// coupling — the pane now shows the open folder's own companions and never the
-// selection (see `listing/pane-side.ts`) — so there is nothing left for a
+// coupling (and the pane itself is gone since) — so there is nothing left for a
 // single click to preserve by not opening, and the double-click detour (itself
 // a fix for an even older bug: the same click opening or not depending on how
-// wide the window happened to be, listing/pane.ts) goes with it.
+// wide the window happened to be) goes with it.
 //
 // THIS IS DECIDED ON POINTERDOWN, not on click, and that is not a detail. Rows
 // are drag sources, and on a `draggable` element WebKit does not reliably

@@ -17,9 +17,9 @@
 // chat unstarred back into the list keeps the list's mark where it was; the
 // favourites' mark on it just matches nothing any more.
 //
-// SESSION STORAGE, not module memory: the node chat runs in its own
-// same-origin frame (CanvasWorkspace `preview-side-frame`), whose modules are
-// a second copy — the `storage` event is what carries a press across. Per
+// SESSION STORAGE, not module memory: a chat in another same-origin frame (a
+// tab's page) runs on a second copy of the modules — the `storage` event is
+// what carries a press across. Per
 // window (a second window has its own), and it survives a reload.
 //
 // THE OPEN FAVOURITE IS PER WINDOW TOO (owner, 2026-11-04: "if I have

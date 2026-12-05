@@ -1378,8 +1378,10 @@ export type RightView =
   | { kind: "mode"; mode: string; file: string; rev?: string };
 
 /** The chat params a chat door may carry into the panel: the ones that name
- *  WHICH conversation (and how to open it), never the page's own. */
-export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg"] as const;
+ *  WHICH conversation (and how to open it), never the page's own. `model` and
+ *  `effort` are the run's own picks (appLanding `appLandingUrl`): the panel
+ *  chat's pills open on what the turn ran with. */
+export const CHAT_DOOR_PARAMS = ["session_id", "queued", "backend", "run", "msg", "model", "effort"] as const;
 
 function decodeArg(s: string): string | null {
   try {
@@ -1542,7 +1544,7 @@ export function chatHoldKey(
 export type NavPlace =
   | { side: "left" }
   | { side: "right"; view: RightView }
-  | { side: "session"; sessionId: string };
+  | { side: "session"; sessionId: string; query: string };
 
 const EXPLORER_VIEW = "/explorer/view";
 
@@ -1625,15 +1627,17 @@ export function placeOfUrl(url: string): RailPlace | null {
  *     once the host finds the task by that session;
  *   - anything else → the left — the Tasks and the Bots page too, each a tab
  *     of its own (WS-49, WS-50), and Git: `_mode=git` is the page's own mode
- *     in a tab (WS-25), and `_side=git` is read as it (`gitSideAsMode`).
+ *     in a tab (WS-25); an old link's `_side=git` is read as it
+ *     (`gitSideAsMode`).
  */
 export function classifyNav(url: string): NavPlace {
   const { path, query } = splitUrl(url);
   const params = new URLSearchParams(query);
   const fsPath = fsPathOfViewPath(path);
   if (fsPath !== null) {
-    // `_mode=claude` is the same companion spelled as a content mode (an old
-    // link, a bookmark): in a workspace the chat lives in the panel.
+    // `_mode=claude` asks for the file's Claude mode (a listing row's Open
+    // With, the install page's "Ask Claude about this file", an old link):
+    // in a workspace that chat lives in the panel.
     if (params.get("_side") === "claude" || params.get("_mode") === "claude") {
       return { side: "right", view: { kind: "chat", file: fsPath, query: chatDoorQuery(query) } };
     }
@@ -1641,7 +1645,9 @@ export function classifyNav(url: string): NavPlace {
   }
   if (path.startsWith("/canvases/") && path.split("/").filter(Boolean).length === 3) {
     const sid = params.get("session_id");
-    if (sid) return { side: "session", sessionId: sid };
+    // `query`: the door's own params (the session, and a `msg`, `run`,
+    // `model`… beside it), for the panel chat the host opens on that task.
+    if (sid) return { side: "session", sessionId: sid, query: chatDoorQuery(query) };
   }
   return { side: "left" };
 }
@@ -1752,11 +1758,12 @@ function readSegment(seg: string): { name: string; value: string } {
 }
 
 /**
- * `_side=git` ON AN EXPLORER VIEW (an old link, App Doctor's "Open in git", a
- * repo row) as a workspace reads it: the page in its Git mode, `_mode=git` in
- * the `_side`'s place (a `_mode` it named goes). Git is a page mode in a tab,
- * never a pane (WS-25). Every other url comes back as it is; every other
- * segment is kept byte for byte.
+ * `_side=git` ON AN EXPLORER VIEW — a link stored while Git was a side pane (a
+ * favourite, a restored window, a pasted address); every door in the app
+ * builds `_mode=git` — as a workspace reads it: the page in its Git mode,
+ * `_mode=git` in the `_side`'s place (a `_mode` it named goes). Git is a page
+ * mode in a tab, never a pane (WS-25). Every other url comes back as it is;
+ * every other segment is kept byte for byte.
  */
 export function gitSideAsMode(url: string): string {
   const parts = splitUrl(url);
@@ -1778,16 +1785,30 @@ export function gitSideAsMode(url: string): string {
 }
 
 /**
- * A TAB BOOTING ON A COMPANION PANE (WS-25): `/explorer/view/<p>?_side=claude
- * &session_id=…` (or `_mode=claude`) names a pane the page draws no more in a
+ * A TAB BOOTING ON A CHAT DOOR (WS-25): `/explorer/view/<p>?_side=claude
+ * &session_id=…` (or `_mode=claude`) names a chat the page does not draw in a
  * workspace. `right` is what the panel should show, and `keep` the tab's URL
- * without the pane and its door params; a URL naming no pane is kept as it is
+ * without the door and its params; a URL naming no chat is kept as it is
  * (`right` null) — but for a `_side=git`, kept as the page's Git mode
  * (`gitSideAsMode`).
+ *
+ * A CANVAS TASK'S DOOR (`/canvases/<env>/<name>?session_id=…`, WS-34) is
+ * split the same way: the tab keeps the canvas without the door's params
+ * (the `session_id`, and a `msg`, `run`, `model`… beside it) — the canvas
+ * page draws no chat, and a session left on its URL would name that task as
+ * on screen for as long as the tab lives. `right` is null
+ * there: which file that chat runs on is the task row's to say, and the host
+ * finds it by the session (`classifyNav`'s `session`).
  */
 export function splitArrival(url: string): { keep: string; right: RightView | null } {
   const place = classifyNav(url);
   const parts = splitUrl(url);
+  if (place.side === "session") {
+    const query = querySegments(parts.query)
+      .filter((s) => !(CHAT_DOOR_PARAMS as readonly string[]).includes(readSegment(s).name))
+      .join("&");
+    return { keep: joinUrl({ ...parts, query }), right: null };
+  }
   if (place.side !== "right" || place.view.kind !== "chat" || !fsPathOfViewPath(parts.path)) {
     return { keep: gitSideAsMode(url), right: null };
   }
@@ -1800,6 +1821,20 @@ export function splitArrival(url: string): { keep: string; right: RightView | nu
   };
   const query = querySegments(parts.query).filter((s) => !drop(s)).join("&");
   return { keep: gitSideAsMode(joinUrl({ ...parts, query })), right: place.view };
+}
+
+/**
+ * THE PAGE A FAVOURITE OPENS. A bookmark is a page, and one saved while the
+ * chat was a pane of its page still names that chat (`_side=claude
+ * &session_id=…`): opened as stored, it would bring the panel up on that old
+ * chat at every click. So a favourite opens — and is armed, and marked, on —
+ * the URL a tab keeps of it (`splitArrival`'s `keep`): no chat door and none
+ * of its params, a `_side=git` as the page's Git mode, a canvas without a
+ * task's `session_id`. The stored URL is never rewritten; any other URL comes
+ * back as it is.
+ */
+export function favouritePageUrl(url: string): string {
+  return splitArrival(url).keep;
 }
 
 // ---- the native app's bot tile (WS-50) ----------------------------------------

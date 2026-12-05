@@ -154,8 +154,8 @@ export const ChatView = memo(function ChatView({
         paramsSource="url"
         paramsStore={store}
         onHidePane={onHide}
-        // Place tags are links here: no page around this chat to select in
-        // (no `onSelectNode`). THE ACTIVE TAB'S PLACE (owner, 2026-12-04:
+        // Place tags are links here: no page around this chat to select in.
+        // THE ACTIVE TAB'S PLACE (owner, 2026-12-04:
         // "in floating window, pinned windows, if the active tab is same
         // folder / canvas name we change bg of that … let's do that for
         // expanded sidebar as well"): the tag naming the place the tab on

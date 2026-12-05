@@ -358,8 +358,8 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     // Nothing of the expanded sidebar or the rail outside a host is left.
     expect(SIDEBAR).not.toMatch(/isWorkspaceHost|NavItem|BookmarksSection|<CurrentAppsSection|pinnedBookmarks|railExtras/);
     // Every favourite the rail can show, read once for the rail and the more
-    // button's list (no pins since owner, 2026-12-04).
-    expect(SIDEBAR).toContain("const favourites = railFavourites(allBookmarks(), isBookmarkMissing);");
+    // button's list (no pins since owner, 2026-12-04), each on its page.
+    expect(SIDEBAR).toContain("const favourites = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing));");
   });
 
   test("order: Tasks, Bots, AI Models, Community; the Fused mark is Home; no Search and no + doors", () => {
@@ -378,6 +378,9 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     expect(TABS).toContain("const tabsFavs: SidebarRailItem[] = favourites.map(");
     expect(TABS).toContain("favs: tabsFavs, more: tabsFavsMore,");
     expect(TABS).toContain("label: RAIL_FAVS_MORE_LABEL,");
+    // …each on its PAGE, the rail and the more list alike (`favourites`, above):
+    // one saved on a chat pane opens no chat.
+    expect(SIDEBAR).toContain("favourites={favourites}");
   });
 
   test("the Fused mark lights on Home as the host reads it (hostOnHome), a /render tab on a /home host included", () => {

@@ -441,14 +441,11 @@ def test_the_framed_view_is_reloaded_after_a_revert(source):
     assert "location.reload()" in handler
 
 
-def test_the_history_block_is_not_inside_the_claude_footer(source):
-    """#sidefoot is display:none'd wherever the file has no claude mode (Send to
-    Claude would go nowhere). Reverting has nothing to do with that, so the
-    block is its own footer — nesting it would make revert vanish on every file
-    type without a chat view."""
+def test_the_history_block_is_the_side_columns_only_footer(source):
+    """The "Send to Claude" footer (#sidefoot) is gone with its handoff; the
+    history block stays its own footer, shown whatever modes the file has."""
     assert 'id="histfoot"' in source
-    foot = source[source.index('<div id="sidefoot">'):]
-    assert 'id="histfoot"' not in foot[:foot.index("</div>")]
+    assert 'id="sidefoot"' not in source
 
 
 def test_the_row_count_is_the_rows_actually_rendered(source):

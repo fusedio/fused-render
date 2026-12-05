@@ -186,14 +186,6 @@
   border-top: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
 }
-/* The full-screen pane overlay (preview.css, explorer.css) is z-index 950 and
-   reaches the window's bottom edge. While one is up, the bar sits above it;
-   960 stays below the modal overlays (1000, 1100), and the bar's `.dl-panel`
-   (2001) still opens above everything. */
-#main:has(.listing-pane-slot.maximized) > .status-bar {
-  z-index: 960;
-}
-
 /* ---- Terminal drawer (PLAN-status-bar-terminal.md Task 5) ---------------- */
 /* A sibling of `.status-bar` inside `#main`, deliberately NOT a `.dl-panel`:
    the panel family tops out around 340px (see its own comment further below)

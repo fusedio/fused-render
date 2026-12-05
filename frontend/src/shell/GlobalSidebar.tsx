@@ -53,7 +53,7 @@ import RailFavsMenu, { RAIL_FAVS_MORE_LABEL } from "@shell/RailFavsMenu";
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { hostOnHome } from "@shell/workspace/workspace-lib";
+import { favouritePageUrl, hostOnHome } from "@shell/workspace/workspace-lib";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { useAiRuntime } from "@apps/ai_models/lib/aiRuntime";
 import { isAiModelsPath, tabHref } from "@apps/ai_models/routes";
@@ -67,8 +67,8 @@ import { CanvasTile } from "@apps/canvases/tile";
 import { useRestartFlow } from "@platform/lib/restart-store";
 import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
 
-// The Bots and Tasks glyphs live in shell/nav-icons.tsx (the Claude rail
-// wears them too).
+// The Bots and Tasks glyphs live in shell/nav-icons.tsx (beside the Git
+// glyph the tab strip and the task head wear).
 
 // The Inbox tray icon lived here. Inbox is GONE, not merely unadvertised
 // (Akshil, 2026-08-18: "why do we have sessions route? i thought we remove
@@ -340,6 +340,11 @@ function RailAppIcon({ app }: { app: CurrentApp }) {
 // there is nothing to carry (see `tabHref`).
 const AI_MODELS_HOME = tabHref("playground", "");
 
+/** Favourites, each on the page it opens (workspace-lib `favouritePageUrl`). */
+function onTheirPages(favs: readonly Bookmark[]): Bookmark[] {
+  return favs.map((b) => ({ ...b, url: favouritePageUrl(b.url) }));
+}
+
 export default function GlobalSidebar({ config }: { config: Config }) {
   // Re-render on any nav/url change (active-item highlight).
   useUrlVersion();
@@ -428,8 +433,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     if (tasksActive) markTasksSeen();
   }, [tasksActive, pulse]);
   // The rail's Tasks and Bots icons each open that page's tab (owner,
-  // 2026-12-03; below), dotted from the same stores as the Claude rail's
-  // doors. No poll where the server runs no bots (Windows).
+  // 2026-12-03; below), dotted from the Tasks and Bots pulses. No poll where the server runs no bots (Windows).
   const botsPulse = useBotsPulse(botsAvailable(config));
 
   // Everything that is not primary nav lives in the bottom menu: the settings
@@ -471,8 +475,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   useBookmarksVersion();
   const desk = useDeskAppsOrdered(true);
   // Every favourite the rail can show (a missing one left out), in the
-  // bookmarks' order — the rail's favourites and the more button's list.
-  const favourites = railFavourites(allBookmarks(), isBookmarkMissing);
+  // bookmarks' order — the rail's favourites and the more button's list —
+  // EACH ON ITS PAGE (workspace-lib `favouritePageUrl`): one saved while a
+  // chat was a pane of its page opens the page, not that old chat again
+  // (href, arm, open and the active mark all read the mapped url).
+  const favourites = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing));
   // The page on screen — the host's ACTIVE TAB's own URL (the host's adds
   // `_tabs`).
   const here = currentPageUrl();
@@ -525,7 +532,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const hereApp = appPathFromPath(herePath);
   const hereCanvas = canvasNameFromPath(herePath);
   const tasksHere = herePath === "/tasks";
-  // The Claude rail's own doors' dots and words (sidebar-rail-lib).
+  // The Tasks and Bots icons' dots and words (sidebar-rail-lib).
   const railDot = (cls: string | null) =>
     cls ? <span className={"sidebar-rail-dot " + cls} aria-hidden="true" /> : undefined;
   const tasksTip = pulseTitle(pulse);
@@ -716,7 +723,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       if (e.button !== 0 || !e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a[href]");
       if (!a || !a.closest("#sidebar")) return;
-      const b = shiftClickBookmark(a, allBookmarks());
+      const b = shiftClickBookmark(a, onTheirPages(allBookmarks()));
       if (b) armBookmark(b.id, b.url);
     };
     window.addEventListener("click", onClick, true);

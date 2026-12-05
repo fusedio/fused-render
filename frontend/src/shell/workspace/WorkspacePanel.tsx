@@ -5,9 +5,8 @@
 // (owner, 2026-12-01): the Tasks and the Bots page are tabs on the left
 // (WS-49, WS-50), and the chats the Tasks page opens are this panel's.
 //
-// ITS LEFT EDGE IS A SEAM, the explorer pane's own (`.preview-side-divider`):
-// a drag resizes it; let go more than CLOSE_UNDER past the floor, it closes
-// and the stored width goes back to the floor (useAppPageClaudePane's gesture).
+// ITS LEFT EDGE IS A SEAM: a drag resizes it; let go more than CLOSE_UNDER
+// past the floor, it closes and the stored width goes back to the floor.
 // The width is the viewer's (panel-width.ts), clamped by CSS against the row:
 // the tabs keep 320px and the rail its own.
 //
@@ -37,9 +36,9 @@ import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
 
-/** How far under the floor a drag shuts the panel (the canvas page's number). */
+/** How far under the floor a drag shuts the panel. */
 const CLOSE_UNDER = 60;
-/** The tabs' floor (apps/explorer side-width CONTENT_MIN_W). */
+/** The tabs' floor. */
 const LEFT_MIN_W = 320;
 
 /** A staged ask for the chat mount `mount`, made for it on `file` (WS-36). */

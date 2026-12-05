@@ -37,7 +37,6 @@ function fakeApi(over: Partial<AttachApi> = {}): { api: AttachApi; spy: Spy } {
       return () => {};
     },
     attachPane: async () => att({ kind: "pane", seat: "pane", thumb: "blob:pane" }),
-    attachPaneFromBlob: async () => att({ kind: "pane", seat: "pane", thumb: "blob:pane" }),
     attachOverview: async () => att({ kind: "overview", view: "/shots/overview.png" }),
     attachCrops: async () => [],
     attachFiles: async function* (files) {

@@ -168,9 +168,8 @@ describe("the width", () => {
     expect(peekWidthFor(700, 2000, BASELINE)).toBe(700);
   });
 
-  it("floors at the Explorer Claude pane's minimum, which is now literally it", () => {
-    // One constant for the two panes that are the same chat in the same shell
-    // (platform/lib/pane-metrics.ts, which carries the derivation).
+  it("floors at the chat pane's minimum", () => {
+    // platform/lib/pane-metrics.ts carries the derivation.
     expect(clampPeekWidth(100, 2000)).toBe(PEEK_MIN_WIDTH);
     expect(PEEK_MIN_WIDTH).toBe(SIDE_PANE_MIN_WIDTH);
   });

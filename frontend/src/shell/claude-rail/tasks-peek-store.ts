@@ -1,22 +1,21 @@
-// THE TASKS CARD OFF THE RAIL'S TASKS DOOR (owner, 2026-11-07: "hovering the
-// rail's Tasks icon previews a card; a click pins it; a click on the icon while
-// pinned closes it"). The card itself is the shell's (TasksPeek, mounted once
-// beside FavouritePeek, so a page hop never remounts it); the door is every
-// rail's own (ClaudeRail's Tasks link). This store is where the two meet —
-// one of door-card-store's (the Bots card has the other, bots-peek-store):
+// THE TASKS CARD OFF THE RAIL (owner, 2026-11-07: hovering its door previews
+// a card; a click pins it; a click on the door while pinned closes it). The
+// card itself is the shell's (TasksPeek, mounted once beside FavouritePeek, so
+// a page hop never remounts it); its door is a section's count item on the
+// rail (ClaudeRail `moreOf`). This store is where the two meet — one of
+// door-card-store's:
 //   - ONE INTENT MACHINE for the shell (`tasksCardIntent`, rail-peek-lib's
 //     PeekIntent — window A's timings: 150ms open, 250ms grace, a press pins,
 //     a pinned card closes only by its × or the door's toggle);
 //   - what the rails read back (`useTasksCard`: up, pinned, and a `seq` bumped
 //     on every opening — ClaudeRail's one-card rule keys on it);
-//   - each rail's Tasks door, by rail (`registerTasksDoor`), which the card
-//     stands level with;
+//   - the rail's door, by rail (`registerTasksDoor`), which the card stands
+//     level with;
 //   - whether a card is there at all (`registerTasksCard`, `setTasksCardRoom`):
-//     a rail with no card behind its door (an embed, a window too narrow for
-//     one) keeps the door a plain link to /tasks (`tasksDoorAction`).
+//     with none (a window too narrow for one) the door opens the Tasks page.
 import { useSyncExternalStore } from "react";
 import type { Timers } from "./rail-peek-lib";
-import { createDoorCardStore, doorAction, type DoorAct, type DoorCardState } from "./door-card-store";
+import { createDoorCardStore, type DoorCardState } from "./door-card-store";
 import { tasksPageUrl } from "@shell/tasks-tab-lib";
 
 /** The intent machine's one key: there is one Tasks card. */
@@ -44,9 +43,6 @@ export const resetTasksCardForTests = (timers?: Timers): void => {
   setTasksCardSeed(null);
 };
 
-/** WHAT A PRESS ON THE DOOR DOES (door-card-store `doorAction`). */
-export type TasksDoorAct = DoorAct;
-export const tasksDoorAction = doorAction;
 
 /**
  * WHAT THE CARD OPENS ON, FOR NOW (owner, 2026-11-30): a workspace rail's

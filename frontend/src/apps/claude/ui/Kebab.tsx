@@ -39,8 +39,6 @@ import {
   TASK_ICON_ARCHIVE,
   TASK_ICON_COPY,
   TASK_ICON_DOWNLOAD,
-  TASK_ICON_EXIT_FULL_SCREEN,
-  TASK_ICON_FULL_SCREEN,
   TASK_ICON_TERMINAL,
   TASK_ICON_TRASH,
   TASK_ICON_UNARCHIVE,
@@ -314,15 +312,11 @@ export interface KebabProps {
    * the reader cannot act on from inside it (T:13100-13108).
    */
   queued?: boolean;
-  /** The side pane's FULL SCREEN toggle (lib/side-maximized-store), offered
-   *  first. Passed only when this chat lives in a side pane; absent elsewhere,
-   *  and the item with it. */
-  fullScreen?: { on: boolean; onToggle: () => void };
   /** BREAKOUT PICK MODE's door (the bar's old button). Passed only where a
    *  breakout can start; absent, no item is drawn. */
   breakout?: { picking: boolean; onToggle: () => void };
   /**
-   * THE HOST'S OWN DOORS, in the first group after Full screen and Breakout
+   * THE HOST'S OWN DOORS, in the first group after Breakout
    * (shell/TaskHead; design.md "One task head, everywhere"). The shared task
    * head folds its ↗ Open into this menu when the row runs out of width, and a
    * task whose folder is gone shows the same door greyed with why — the host
@@ -353,7 +347,6 @@ export function Kebab({
   locked = false,
   lockedReason,
   queued = false,
-  fullScreen,
   breakout,
   asking = false,
   extraItems,
@@ -740,16 +733,8 @@ export function Kebab({
           {/* ONE ORDER, both task menus (platform/lib/task-actions): this
               surface's own door, then the hand-offs, then filing — a separator
               between groups, an icon on every row. */}
-          {fullScreen || breakout || extraItems?.length ? (
+          {breakout || extraItems?.length ? (
             <>
-              {fullScreen ? (
-                <DropdownMenuItem className="c-kebab-opt" onClick={fullScreen.onToggle}>
-                  <span className="c-kebab-icon">
-                    {fullScreen.on ? TASK_ICON_EXIT_FULL_SCREEN : TASK_ICON_FULL_SCREEN}
-                  </span>
-                  {fullScreen.on ? TASK_ACTION_LABELS.exitFullScreen : TASK_ACTION_LABELS.fullScreen}
-                </DropdownMenuItem>
-              ) : null}
               {breakout ? (
                 <DropdownMenuItem className="c-kebab-opt" onClick={breakout.onToggle}>
                   <span className="c-kebab-icon">

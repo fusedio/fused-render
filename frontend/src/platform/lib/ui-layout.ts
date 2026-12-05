@@ -1,6 +1,5 @@
-// The shell's per-machine LAYOUT document — sidebar width and fold, the
-// explorer companion pane's shut / width / full
-// screen, per-folder listing sort, the Tasks page's view / calendar range /
+// The shell's per-machine LAYOUT document — sidebar width and fold,
+// per-folder listing sort, the Tasks page's view / calendar range /
 // board lanes / group folds, and the New task form's recent folders — persisted
 // server-side at ~/.fused-render/ui_layout.json via GET/PUT /api/ui-layout
 // (shell/ui_layout.py). Pure data layer: no DOM beyond a guarded localStorage
@@ -30,7 +29,7 @@
 // last-write-wins (home_layout.py's posture), and this module is loaded by
 // every shell window AND every embed iframe (each preview card on Home is one).
 // A naive "PUT my cache" from a document hydrated a minute ago would put back
-// that minute-old copy of every field it did not touch — one pane's side-width
+// that minute-old copy of every field it did not touch — one window's sidebar
 // drag reverting another window's folder sort. So a flush is read-modify-write:
 // GET the current document, replay this document's not-yet-persisted patch
 // FUNCTIONS onto it, PUT the result. Which is why a patch is a function and why
@@ -134,16 +133,6 @@ export function sanitizeUiLayout(raw: unknown): UiLayoutDoc {
     out.workspace = { rightWidth: clampInt(ws.rightWidth, WS_PANEL_WIDTH_MIN, WS_PANEL_WIDTH_MAX) };
   }
 
-  const es = src.explorerSide;
-  if (isObj(es)) {
-    const side: NonNullable<UiLayoutDoc["explorerSide"]> = {};
-    if (typeof es.hidden === "boolean") side.hidden = es.hidden;
-    if (es.width === null) side.width = null;
-    else if (isNum(es.width) && es.width >= 0) side.width = Math.round(es.width);
-    if (typeof es.maximized === "boolean") side.maximized = es.maximized;
-    if (Object.keys(side).length) out.explorerSide = side;
-  }
-
   if (isObj(src.viewState)) {
     const entries = Object.entries(src.viewState).filter(
       ([k, v]) =>
@@ -201,10 +190,6 @@ const withTasks = (d: UiLayoutDoc, t: NonNullable<UiLayoutDoc["tasks"]>): UiLayo
   ...d,
   tasks: { ...d.tasks, ...t },
 });
-const withSide = (d: UiLayoutDoc, s: NonNullable<UiLayoutDoc["explorerSide"]>): UiLayoutDoc => ({
-  ...d,
-  explorerSide: { ...d.explorerSide, ...s },
-});
 
 /**
  * Every retired localStorage key → how its stored string lands in the document.
@@ -213,7 +198,6 @@ const withSide = (d: UiLayoutDoc, s: NonNullable<UiLayoutDoc["explorerSide"]>): 
  * Shape-only parsing; `sanitizeUiLayout` and the owning store's read path do
  * the rest. The owners, for whoever greps an old key:
  *   sidebar                 platform/lib/sidebarstate.ts
- *   explorer-side-*         apps/explorer/lib/side-{hidden-,}store.ts, platform/lib/side-maximized-store.ts
  *   viewstate               platform/lib/viewstate.ts
  *   scheduled-view          shell/Scheduled.tsx
  *   scheduled-cal-range     shell/ScheduleCalendar.tsx, shell/TasksSkeleton.tsx
@@ -235,22 +219,6 @@ const LEGACY: ReadonlyArray<{ key: string; apply: (raw: string, d: UiLayoutDoc) 
         },
       };
     },
-  },
-  {
-    key: "fused-render:explorer-side-hidden",
-    apply: (raw, d) => (d.explorerSide?.hidden !== undefined ? d : withSide(d, { hidden: raw === "1" })),
-  },
-  {
-    key: "fused-render:explorer-side-width",
-    apply: (raw, d) => {
-      const px = Number(raw);
-      if (d.explorerSide?.width !== undefined || raw === "" || !Number.isFinite(px)) return d;
-      return withSide(d, { width: Math.max(0, Math.round(px)) });
-    },
-  },
-  {
-    key: "fused-render:explorer-side-maximized",
-    apply: (raw, d) => (d.explorerSide?.maximized !== undefined ? d : withSide(d, { maximized: raw === "1" })),
   },
   {
     key: "fused-render:viewstate",
@@ -303,7 +271,6 @@ let flushAgain = false;
 /** Test seam: `_setUiLayoutForTest` turns the network off for good. */
 let offline = false;
 const listeners = new Set<() => void>();
-const readyWaiters: Array<() => void> = [];
 
 function applySafe(fn: Patch, d: UiLayoutDoc): UiLayoutDoc {
   try {
@@ -350,14 +317,6 @@ export function subscribeUiLayout(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** Run `fn` once the server's copy is in (now, if it already is). For work that
- *  must see the REAL document rather than the defaults — a migration over every
- *  entry (viewstate's purge) run from a module's init, before hydrate. */
-export function whenUiLayoutReady(fn: () => void): void {
-  if (uiLayoutReady) fn();
-  else readyWaiters.push(fn);
-}
-
 function adopt(server: UiLayoutDoc | null): void {
   let next = sanitizeUiLayout(server ?? { v: 1 });
   for (const fn of inflight.concat(queue)) next = applySafe(fn, next);
@@ -365,13 +324,6 @@ function adopt(server: UiLayoutDoc | null): void {
   const changed = !sameDoc(next, cache);
   cache = next;
   uiLayoutReady = true;
-  for (const fn of readyWaiters.splice(0)) {
-    try {
-      fn();
-    } catch (e) {
-      console.error("[fused] ui layout ready callback threw:", e);
-    }
-  }
   if (changed) listeners.forEach((fn) => fn());
 }
 
@@ -499,5 +451,4 @@ export function _setUiLayoutForTest(doc: UiLayoutDoc = { v: 1 }): void {
   mustCreate = false;
   cache = sanitizeUiLayout(doc);
   uiLayoutReady = true;
-  readyWaiters.splice(0).forEach((fn) => fn());
 }

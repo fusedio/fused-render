@@ -1,19 +1,13 @@
-// WINDOW A'S CHASSIS FOR A NAV DOOR'S CARD (owner, 2026-11-07 / 2026-11-09):
-// the Tasks card (TasksPeek), and the Bots and Git cards that stood beside it
-// (their components are gone; their stores remain), are one kind of
-// thing — a page's content in window A's frame, off one of the rail's nav
-// doors — and this is the frame: everything that is not the content. It was
-// the Tasks card's body until the Bots card wanted the very same behaviour
-// ("make sure window A behaviour is like Tasks' behaviour, and you cover all
-// edge cases"): one code path, so the two cannot drift.
+// WINDOW A'S CHASSIS FOR A DOOR'S CARD (owner, 2026-11-07 / 2026-11-09): the
+// Tasks card (TasksPeek) is a page's content in window A's frame, off a door
+// on the rail — and this is the frame: everything that is not the content.
 //
 // WHAT IT DOES, for the store it is given (door-card-store):
-//   - registers a card while `enabled` (a Bots card only where the server
-//     offers Bots), and says whether it has ROOM beside
-//     the rail; none, and the door is a plain link until the window, the rail
+//   - registers a card, and says whether it has ROOM beside
+//     the rail; none, and the door opens its page until the window, the rail
 //     or the row changes shape (FavouritePeek's rule);
 //   - a PREVIEW never outlives its rail; a pinned card follows the reader to
-//     the next page's rail;
+//     the next page;
 //   - stands left of the rail, its top level with the door, at WINDOW A'S
 //     SIZE — the remembered `canvasRailPeek` (rail-peek-lib `railCardSize`),
 //     which its grips write too — clamped inside the row and keeping CLEAR of
@@ -121,20 +115,9 @@ export interface DoorCardProps {
   store: DoorCardStore;
   /** The door's page: where a press with no room goes, Open's default. */
   href?: string;
-  /** A door with no page of its own (the Git door): what a press that found
-   *  no room does instead of navigating to `href` (the page's Git panel). */
-  onNoRoomPress?: () => void;
   /** The card's own class beside `.claude-rail-peek` (its CSS hook). */
   className: string;
   ariaLabel: string;
-  /** The rail the card stands beside, where the content says (the Git card:
-   *  the rail whose door opened it). Absent: the top rail
-   *  (`useFavPeekState().rail`), and a PREVIEW never outlives it. Given, the
-   *  content owns that rule (git-peek-store `forgetGitCardRail`). */
-  rail?: HTMLElement | null;
-  /** Only where the content can exist at all (default true). Off: no card is
-   *  registered and the door stays a plain link. */
-  enabled?: boolean;
   /** A sub-view (a chat) is open over the list: the keyboard's seat is Back. */
   subOpen: boolean;
   /** A press, click or key inside (React's capture phase, across portals):
@@ -144,8 +127,8 @@ export interface DoorCardProps {
    *  `smallCardShown`). */
   onVisible?: (visible: boolean) => void;
   /** A HELD card whose door the rail stops drawing keeps standing where it
-   *  stood (the Tasks card in a workspace: the open panel takes the Tasks
-   *  door away, WS-49). Off: the card waits, hidden, for its door. */
+   *  stood (the Tasks card in a workspace: the open panel has no door for
+   *  it, WS-49). Off: the card waits, hidden, for its door. */
   standsWithoutDoor?: boolean;
   children: (api: DoorCardApi) => ReactNode;
 }
@@ -153,18 +136,14 @@ export interface DoorCardProps {
 export function DoorCard({
   store,
   href,
-  onNoRoomPress,
-  rail: railProp,
   className,
   ariaLabel,
-  enabled = true,
   subOpen,
   onClaim,
   onVisible,
   standsWithoutDoor = false,
   children,
 }: DoorCardProps) {
-  const on = enabled;
   const card = store.useCard();
   // …and window B's box (`favBox`): this card is window A's and keeps CLEAR
   // of the favourite's or the bot's card — above it in the rail's column,
@@ -172,18 +151,15 @@ export function DoorCard({
   // 2026-11-08).
   const fav = useFavPeekState();
   const favBox = fav.favBox;
-  const rail = railProp === undefined ? fav.rail : railProp;
-  const railGiven = railProp !== undefined;
+  // The rail the card stands beside: the top rail, and a PREVIEW never
+  // outlives it (below).
+  const rail = fav.rail;
   const intent = store.intent();
   // HOVER / TEMP / PIN (rail-pin-lib): a press makes the card temp and only
   // its pin holds it.
 
-  // A card stands behind every rail's door while enabled (the store's
-  // `ready`); off, nothing shows.
-  useEffect(() => (on ? store.registerCard() : undefined), [on, store]);
-  useEffect(() => {
-    if (!on) store.close();
-  }, [on, store]);
+  // A card stands behind the rail's door (the store's `ready`).
+  useEffect(() => store.registerCard(), [store]);
 
   // NO ROOM beside this rail: the door is a plain link until the window, the
   // rail or the row it stands in changes shape (FavouritePeek's rule).
@@ -210,17 +186,17 @@ export function DoorCard({
     setNoRoom(false);
   }, [favBox]);
   // A PREVIEW NEVER OUTLIVES ITS RAIL; a pinned card follows the reader to the
-  // next page's rail (header). With the pin (rail-pin-lib `hopKeeps`), only a
+  // next page (header). With the pin (rail-pin-lib `hopKeeps`), only a
   // HELD card follows: a temp one goes with the hop too.
   const railWas = useRef(rail);
   useEffect(() => {
     if (railWas.current === rail) return;
     railWas.current = rail;
     const s = store.state();
-    if (!railGiven && !s.held) store.close();
-  }, [rail, store, railGiven]);
+    if (!s.held) store.close();
+  }, [rail, store]);
 
-  const up = on && card.up;
+  const up = card.up;
   // A PINNED WINDOW MOVES (rail-move-lib; owner, 2026-11-17): every door card
   // is window A's. Pinned and dragged by its head, it FLOATS at the window's
   // position — kept through a swap to a ring, another door or the + card.
@@ -269,8 +245,8 @@ export function DoorCard({
   const door = doorNow();
   // A HELD card whose door is not drawn keeps the box it last stood in
   // (`standsWithoutDoor`): the workspace's Tasks card pinned while the
-  // open panel takes the rail's Tasks door away (WS-41, WS-49) — it stands,
-  // and is level with its door again once the panel closes. Such a card with
+  // open panel has no door for it (WS-41, WS-49) — it stands, and is level
+  // with its door again once the panel closes. Such a card with
   // no box yet (restored pinned on a load with the panel open) stands at the
   // rail's top meanwhile.
   const keepsBox = standsWithoutDoor && card.held;
@@ -301,8 +277,7 @@ export function DoorCard({
     store.close();
     setNoRoom(true);
     if (!pressed) return;
-    if (onNoRoomPress) onNoRoomPress();
-    else if (href) void navigateUrl(href);
+    if (href) void navigateUrl(href);
   };
 
   // THE GRIPS AND THEIR DRAG (RailPeek's; window A's key, `canvasRailPeek`).
@@ -658,7 +633,6 @@ export function DoorCard({
     [visible, card.pinned, close, openPage, onSubEscape, held, togglePin],
   );
 
-  if (!on) return null;
   // None while FLOATING.
   const bridge =
     !move.floating && box && railLeft.current > box.left + box.width + 1

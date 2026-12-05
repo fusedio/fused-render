@@ -171,7 +171,7 @@ if (!NO_SHELL_CHROME) loadTaskSprite();
 // A workspace frame's own hops that are not its to make (Home stays Home, the
 // wizard is the whole window) go to the host instead (workspace-bridge).
 installWorkspaceFrameSink(ONBOARDING_PATH);
-// …and a tab that boots on a companion pane (`_side=claude`) hands it to the
+// …and a tab that boots on a chat door (`_side=claude`) hands it to the
 // host's right panel before the page reads its URL.
 adoptWorkspaceArrival();
 

@@ -2283,7 +2283,6 @@ export interface UiLayoutDoc {
   sidebar?: { width: number; collapsed: boolean };
   /** The workspace's right panel width (shell/workspace/panel-width.ts). */
   workspace?: { rightWidth: number };
-  explorerSide?: { hidden?: boolean; width?: number | null; maximized?: boolean };
   /** canonical fs path → "?sort=..&order=.." (platform/lib/viewstate.ts). */
   viewState?: Record<string, string>;
   tasks?: {

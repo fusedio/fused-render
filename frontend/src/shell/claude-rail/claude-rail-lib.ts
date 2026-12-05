@@ -13,18 +13,18 @@
 //     leaves the rail the moment it leaves the Board's live lanes.
 //     THE SELECTED NODE'S CHATS ONLY, while a node is selected (owner,
 //     2026-10-29: "collapsed sidebar should behave exact same way as expanded
-//     sidebar"): the open pane shows the node's own chat then, and its Recent
+//     sidebar"): the open panel shows the node's own chat then, and its Recent
 //     list holds that node's chats alone, so the rail narrows the same way. A
 //     node chat is one whose target is the node's file (`task.canvas.file`,
 //     routers/tasks.py `_task_canvas`); with no node selected the rail holds
 //     every chat on the canvas, as before.
 //   - A FOLDER (the app page, the explorer's folder view): the chats the
-//     folder's own pane lists in its Recent list — ClaudeChat's `here` rule,
+//     folder's own panel lists in its Recent list — ClaudeChat's `here` rule,
 //     restated: a row whose target IS the folder, or lies under it, or whose
 //     project is the folder. The rail is that list in rings, so the two must
 //     agree on membership, and this is the one place the rule is restated.
 //   - A FILE (the explorer's file view): the file's own chats — a row whose
-//     target is exactly that file — which is what the file's pane shows.
+//     target is exactly that file — which is what the file's panel shows.
 //
 //   - THE LIST VIEW'S ORDER everywhere (owner, 2026-10-28: "the order/sort
 //     there should be similar to what we have in list view"): `sortForList`,
@@ -62,7 +62,7 @@ export interface RailRow {
 }
 
 /** Where the rail stands (header). `sessionless` admits rows with no session
- *  yet (drafts, scheduled tasks); every rail passes it (owner, 2026-10-30) —
+ *  yet (drafts, scheduled tasks); the rail passes it (owner, 2026-10-30) —
  *  the option exists so the two rulings stay provable apart. */
 export type RailPlace =
   | {
@@ -102,16 +102,15 @@ function trimSlash(p: string): string {
   return p.replace(/\/+$/, "");
 }
 
-/** The folder's own rule, the pane's Recent list's exactly (apps/claude
+/** The folder's own rule, the panel's Recent list's exactly (apps/claude
  *  `list-rows.taskInPane`): the row's target is the folder, or its project
  *  is the folder — every chat of THIS project, whichever file it is about.
  *
  *  FIRST LEVEL ONLY (Akshil, 2026-11-25: "the same tasks we have in the
  *  sidebar we show in the rail, so first level only"). The rail also took
  *  every row whose target lay anywhere UNDER the folder, so a rail on
- *  `~/Fused` held the chats of each canvas and app below it, which the pane
- *  beside it never listed. A project or canvas below has its own page, and
- *  its chats are on that page's rail. */
+ *  `~/Fused` held the chats of each canvas and app below it, which the panel
+ *  beside it never listed. A project or canvas below has its own page. */
 function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): boolean {
   const d = trimSlash(dir);
   return trimSlash(t.target || "") === d || trimSlash(t.project || "") === d;
@@ -172,7 +171,7 @@ export function chipPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project"
 }
 
 /** The canvas the PAGE stands on, when the page can select a node in place
- *  (the canvas page's rail: CanvasWorkspace `selectFromRail`): its env and
+ *  (CanvasWorkspace `selectFromRail`): its env and
  *  name, the node selected now (its file, or null), and the select itself
  *  (null: the canvas as a whole). */
 export interface RailHere {
@@ -180,18 +179,18 @@ export interface RailHere {
   name: string;
   file: string | null;
   /** Select a node in the workbench (null: back to the whole canvas — the
-   *  rail's canvas seat, the pane on the canvas chat). */
+   *  rail's canvas seat, the panel on the canvas chat). */
   select: (udfName: string | null) => void;
   /** The place tags' press (PlaceTags, 2026-11-06): select the node and
    *  zoom to it, or — null — deselect everything and fit the canvas in
-   *  view; the pane's chat stays either way. */
+   *  view; the panel's chat stays either way. */
   tag?: (udfName: string | null, sessionId?: string | null) => void;
 }
 
 /** WHERE THE WHERE-CHIP GOES (owner, 2026-11-04: "click on the tag — we
  *  should go to the page/node, wherever we have"): the place's own page —
  *  the canvas page (with the node selected when the chip names one, the
- *  Tasks door's `canvasPagePath`), the explorer's folder page, its file page.
+ *  `canvasPagePath`), the explorer's folder page, its file page.
  *  `href` is always that page (a modified click opens it in a tab); `select`
  *  is set only when the chip's canvas IS the page's (`here`): the page
  *  selects the node in the workbench instead of navigating.
@@ -288,10 +287,8 @@ export function placeTags(
     // The chat's session alone on the plain doors (the node goes on the
     // node tag's own href with `focus=node`, which selects it): the page's
     // node is the workbench's selection, never a URL's (tasks-lib `taskHref`).
-    // `focus=view` on the plain doors: a tag's hop is a view move and never
-    // opens a shut pane (CanvasWorkspace `sideOpenFromUrl`; owner,
-    // 2026-11-07: "going from the file explorer to the canvas from a tag
-    // still opens the sidebar even when it was collapsed").
+    // `focus=view` on the plain doors: a tag's hop is a view move (owner,
+    // 2026-11-07).
     const file = scope.kind === "node" ? scope.file : undefined;
     const base = canvasPagePath(at.env, at.name, { sessionId, focus: "view" });
     const first: PlaceTag = {
@@ -408,7 +405,7 @@ export function nodeName(file: string): string {
  *   - on a canvas: the canvas as a whole, or one NODE. A row the server
  *     stamped names its node file; one that predates `task.canvas` is read
  *     off its target under the clone. The node's name is the file's stem, as
- *     the workbench names it (CanvasWorkspace `nodeHopFromUrl`).
+ *     the workbench names it.
  *   - in a folder: the folder as a whole, or one FILE under it (its path
  *     relative to the folder — a chat on `src/app.py` in an app says so).
  *   - on a file: always the whole — every row on a file rail is that file's.
@@ -755,7 +752,7 @@ export function placeLabel(t: Pick<TaskPulseTask, "canvas" | "target" | "project
  *  a `pending:<entry>` row with no session, and `taskHref` gives it no door —
  *  only a CHAT's queued words open a chat (tasks-lib `taskHrefView`). The
  *  rail drew no ring for a row with no door, so those tasks left the rail
- *  while the pane's Recent list showed them. Their door is the pane list's
+ *  while the panel's Recent list showed them. Their door is the panel list's
  *  own (apps/claude/ui/Lists `pressFor`): the Edit card on the one message
  *  waiting (`upcomingEditEntry`). Queued rows only — an Upcoming row keeps
  *  the rail's old answer — and only once the listing holds the full row
@@ -834,15 +831,10 @@ export function favSeats(rows: readonly TaskPulseTask[], full: ReadonlyMap<strin
   return [...blocked, ...starred].map((pulse) => ({ pulse, row: full.get(pulse.key) ?? null }));
 }
 
-/** HOW MANY RINGS THE LIST SHOWS AT ONCE (owner, 2026-11-05: "max 10 tasks
- *  visible and it is scrollable"): the list's box is at most this many
- *  seats tall; past it the list scrolls (claude-rail.css `.is-scroll`). */
-export const LIST_ROWS_MAX = 10;
-
 /** THE PINNED BOTS (owner, 2026-11-05: "have the right sidebar go all the
  *  way and have bots below it — pinned bots show up there"): every pinned,
  *  un-hidden bot. In the pulse's order (the Bots page's own: pinned first)
- *  — or, with `footOrder` (the rail flag; owner, 2026-11-08), the Bots
+ *  — or, with `footOrder` (owner, 2026-11-08), the Bots
  *  page's order (apps/bots lib/order `botOrder`: waiting on you and not yet
  *  read first, then the bot you last wrote to, then the newest made), top to
  *  bottom as the page reads. The rail draws it bottom-up (ClaudeRail; owner,
@@ -889,8 +881,7 @@ export function holdOrder<B extends { id: string }>(held: readonly string[], sor
 }
 
 /** THE HELD ORDER ACROSS THE RAIL'S SWITCHES (CodeRabbit on #2205): `on` is
- *  "the foot draws pinned bots in the held order" (the rail flag and the
- *  Bots gate). Off, the held order is dropped, so the next on re-seeds it
+ *  "the foot draws pinned bots in the held order" (the Bots gate). Off, the held order is dropped, so the next on re-seeds it
  *  from `pinnedBots`' sort instead of restoring seats from before. On,
  *  `holdOrder` decides and its ids are the held order — a bot gone from the
  *  list leaves it. An EMPTY list keeps the held order: it is no answer about
@@ -1027,9 +1018,9 @@ export function ringMarks(o: RingMarkInput): {
   // While ANY favourite's card is open — or a bot's card holds window B
   // (`botHeld`) — every favourite-section ring shows its caption only.
   const silenced = (o.openFavKey !== null || !!o.botHeld) && o.foot;
-  // Every ring hovers whatever the pane shows (owner, 2026-11-08: a task's
-  // ring is the same ring beside the open pane): the chat may stand in the
-  // pane and in the card at once (owner, 2026-11-05).
+  // Every ring hovers whatever the panel shows (owner, 2026-11-08: a task's
+  // ring is the same ring beside the open panel): the chat may stand in the
+  // panel and in the card at once (owner, 2026-11-05).
   const hovers = !silenced;
   // The caption alone: the ring's hover shows no card — another LIST ring
   // while the list's card is pinned (a favourite's ring is window B's and is
@@ -1039,68 +1030,22 @@ export function ringMarks(o: RingMarkInput): {
   return { classes, hovers, favRing, titleOnly };
 }
 
-/** WHAT THE + DOES (ClaudeRail; owner, 2026-11-05): beside the OPEN pane,
- *  the pane's own home — its Recent chats and new-chat composer, the
- *  keyboard in it — where the page can show it (`paneHome`); else the New
- *  task card, as ever. */
-export function plusDoor(_o: { paneOpen: boolean; paneHome: boolean }): "pane" | "modal" {
-  // Owner, 2026-11-08: "any time you click the + we show the task modal only,
-  // and don't focus the expanded sidebar" — the pane-home door of 2026-11-05
-  // (beside the open pane the + opened the pane's Recent chats) is retired.
-  return "modal";
-}
-
 /** WHAT A LIST RING'S PLAIN PRESS DOES (ClaudeRail `pressRing`; owner,
  *  2026-11-08: "the behaviour of all the tasks is the same: click a task, the
  *  window opens — we remove the link between a task click and the expanded
  *  sidebar; the only link is Open"): the card pins (`"card"`) where the hover
- *  card has room — beside the OPEN pane as much as shut; the pane
- *  changes only by the card's Open door — else the chat's door (`"door"`).
- *  The pane press of 2026-11-05 (`"pane"`: the chat opening in the pane, no
- *  card) is retired. A favourite's ring is not asked: its press opens the
- *  favourite's card whatever the pane does. */
+ *  card has room, else the chat's door (`"door"`). A favourite's ring is not
+ *  asked: its press opens the favourite's card. */
 export function ringPress(o: { noRoom: boolean }): "card" | "door" {
   return o.noRoom ? "door" : "card";
-}
-
-/** THE PANE COLLAPSING RESTORES NOTHING OF WINDOW A (owner, 2026-11-06:
- *  "if I click Open from a normal task and close the sidebar it pops the
- *  window up again — this shouldn't be the case; we already show the
- *  highlight by last selected, that should be enough"): the list's card
- *  comes back on no chat; the list's `.is-last` ring says where the pane
- *  was. The one thing the collapse gives back is WINDOW B — the favourite
- *  whose Open door expanded the pane (fav-peek-store `takeFavRestore`,
- *  FavouritePeek). */
-
-/** The params that name the pane chat's conversation on a page's URL: a
- *  session, a queued entry, the backend it runs on (shell/useAppPageClaudePane `chatDoorOnApp`)
- *  — and the run in flight. `run` is the id the controller writes while a turn
- *  streams (`setRunParam`), and a "home" that kept it booted straight back into
- *  the running conversation (`resumeRun` at boot): the + beside a running
- *  task's pane re-mounted the same chat, caret re-typing from the first
- *  letter, instead of going home (Akshil, 2026-11-08 recording). */
-export const CHAT_PARAMS = ["session_id", "queued", "backend", "run"] as const;
-
-/**
- * THE PANE'S HOME, READ OFF A PAGE'S URL (the rail's + beside the open pane,
- * ClaudeRail `onNewChat`): `href` with the chat's conversation params
- * dropped — the URL-backed pane chat (`paramsSource="url"`) boots on its
- * Recent chats page and new-chat composer there. Null when `href` names no
- * conversation: the pane is home already, nothing to remount.
- */
-export function paneHomeHref(href: string): string | null {
-  const url = new URL(href, "http://x");
-  if (!CHAT_PARAMS.some((k) => url.searchParams.has(k))) return null;
-  for (const k of CHAT_PARAMS) url.searchParams.delete(k);
-  return url.pathname + url.search + url.hash;
 }
 
 /** AFTER A CLICK, ONLY A CLICK CHANGES WINDOW A (owner, 2026-11-08: "when
  *  clicked on a task, hovering on other items should not make [the window]
  *  be in hover mode … drafts and + and tasks icon change the window of hover,
  *  this shouldn't happen. after a click only a click can change the window").
- *  Window A is one seat with four doors — the list's rings (its chat card),
- *  the + and the draft rings (the New task popover) and the Tasks door (the
+ *  Window A is one seat with a few doors — the list's rings (its chat card),
+ *  the + and the draft rings (the New task popover) and the Tasks count items (the
  *  Tasks card) — each with its own intent machine, and each machine already
  *  ignores a hover while ITS OWN card is pinned. This is the rule across
  *  them: while ANY window A card is pinned (or a draft's modal card is up),
@@ -1114,16 +1059,10 @@ export function windowAHovers(o: {
   popPinned: boolean;
   /** The Tasks card is up and pinned. */
   tasksPinned: boolean;
-  /** The Bots card is up and pinned (2026-11-09: the Bots door's own card). */
-  botsPinned: boolean;
-  /** The Git card is up and pinned (2026-11-10: the Git door's own card). */
-  gitPinned: boolean;
-  /** The mode card is up and pinned (2026-11-20: the mode doors' card). */
-  modePinned?: boolean;
   /** A draft's modal card (not the popover) is up. */
   modalCard: boolean;
 }): boolean {
-  return !o.listPinned && !o.popPinned && !o.tasksPinned && !o.botsPinned && !o.gitPinned && !o.modePinned && !o.modalCard;
+  return !o.listPinned && !o.popPinned && !o.tasksPinned && !o.modalCard;
 }
 
 /** A pointer that arrives on a rail door with a button held is a drag passing

@@ -279,45 +279,6 @@ export function useBotCard(): string | null {
   return useSyncExternalStore(subscribeBot, botCardUp, botCardUp);
 }
 
-/** THE FAVOURITE THE PANE'S COLLAPSE GIVES BACK (owner, 2026-11-06: "if I
- *  have a fav window and click Open, the sidebar expands and shows the
- *  chat, and the fav window closes; when I close that sidebar it opens the
- *  fav popup again"): the Open door of the favourite's card (FavouritePeek)
- *  closes it and leaves its key here; the rail hears the pane turn from
- *  open to shut and opens that favourite again (ClaudeRail, `takeFavRestore`).
- *  Anything else taking window B meanwhile — another favourite, a bot —
- *  forgets it: the window moved on. Per document, like the rail stack.
- *
- *  ARMED, THEN CONFIRMED (reviewer): the door arms it, but the pane does
- *  not always open on it — the composer's leave guard refused, the href
- *  led to a page with no pane — and an armed key waiting forever would pop
- *  the favourite up on some later, unrelated collapse. A rail standing
- *  beside an OPEN pane confirms it (`confirmFavRestore`, on every render
- *  with the pane open: the door's own show, or a pane already up); the
- *  collapse takes a confirmed key, or an unconfirmed one armed a moment
- *  ago (`RESTORE_GRACE_MS`: the door and the collapse in one breath, the
- *  rail's render in between not yet landed); anything older and
- *  unconfirmed is dropped. */
-let favRestore: { key: string; at: number; confirmed: boolean } | null = null;
-export const RESTORE_GRACE_MS = 3000;
-
-export function setFavRestore(key: string | null, now = Date.now()): void {
-  favRestore = key === null ? null : { key, at: now, confirmed: false };
-}
-
-/** The pane is open (ClaudeRail): an armed restore is a real one. */
-export function confirmFavRestore(): void {
-  if (favRestore) favRestore.confirmed = true;
-}
-
-/** The pending restore, and spent (header). */
-export function takeFavRestore(now = Date.now()): string | null {
-  const r = favRestore;
-  favRestore = null;
-  if (!r) return null;
-  return r.confirmed || now - r.at <= RESTORE_GRACE_MS ? r.key : null;
-}
-
 /** A keyboard press on a favourite's ring (header): its card takes the
  *  keyboard once it stands on `key`. Null withdraws the wish. */
 export function requestFavFocus(key: string | null): void {
@@ -495,7 +456,6 @@ export function resetFavPeekStoreForTests(): void {
   if (boxRelease !== null) clearTimeout(boxRelease);
   boxRelease = null;
   botCard = null;
-  favRestore = null;
 }
 
 /** THIS WINDOW'S OPEN FAVOURITE, checked against the pulse's stars

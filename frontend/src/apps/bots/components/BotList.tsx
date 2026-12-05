@@ -34,8 +34,7 @@ const EMPTY: BotEvent[] = [];
 export interface RowProps {
   b: Bot;
   S: BotsState;
-  /** Right-click, at the pointer (the page's BotMenu). Absent — a list that mounts no menu (BotPickList) —
-   *  and the row has no context menu. */
+  /** Right-click, at the pointer (the page's BotMenu). Absent, the row has no context menu. */
   onContextMenu?: BotListProps["onContextMenu"];
   /** Drawn as the selected row. Default: the store's selection (the page); the card passes its own open chat. */
   sel?: boolean;
@@ -88,7 +87,7 @@ export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
   );
 }
 
-/** THE LIST'S ROWS (the page's and the rail's Bots card's): pinned first, then bots waiting on you that you haven't
+/** THE LIST'S ROWS: pinned first, then bots waiting on you that you haven't
  *  looked at yet, then by your own last message (newest first); hidden bots apart, under a toggle. Opening a waiting
  *  bot marks its events seen, so it drops back into the normal order instead of sitting at the top until answered.
  *  `q` filters both by name, task and title. */

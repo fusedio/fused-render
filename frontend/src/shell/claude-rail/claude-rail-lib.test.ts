@@ -37,8 +37,6 @@ import {
   sectionProjects,
   railScope,
   readMark,
-  paneHomeHref,
-  plusDoor,
   ringPress,
   ringMarks,
   type RailPlace,
@@ -1001,19 +999,6 @@ describe("chipPlace / chipDoor (the where-chip's door)", () => {
 });
 
 
-// ---- THE + AND A RING'S PRESS BY THE PANE (owner, 2026-11-05) --------------
-describe("plusDoor", () => {
-  it("pane open, a page with a home: the New task card all the same (owner, 2026-11-08: the + never focuses the expanded sidebar)", () => {
-    expect(plusDoor({ paneOpen: true, paneHome: true })).toBe("modal");
-  });
-  it("pane shut: the New task card, as today", () => {
-    expect(plusDoor({ paneOpen: false, paneHome: true })).toBe("modal");
-  });
-  it("no home to show: the card", () => {
-    expect(plusDoor({ paneOpen: true, paneHome: false })).toBe("modal");
-  });
-});
-
 describe("ringPress (a list ring's plain press)", () => {
   it("the card pins, pane open or shut (owner, 2026-11-08) — the pane is the Open door's alone", () => {
     expect(ringPress({ noRoom: false })).toBe("card");
@@ -1024,22 +1009,6 @@ describe("ringPress (a list ring's plain press)", () => {
 });
 
 
-
-describe("paneHomeHref", () => {
-  it("drops the conversation's params, keeps the rest", () => {
-    expect(paneHomeHref("/apps/x?_tab=overview&session_id=s1&backend=claude#h")).toBe("/apps/x?_tab=overview#h");
-    expect(paneHomeHref("http://127.0.0.1:1880/explorer/view/a?queued=q1")).toBe("/explorer/view/a");
-  });
-  it("no conversation named: home already (null)", () => {
-    expect(paneHomeHref("/apps/x?_tab=overview")).toBeNull();
-  });
-  it("a streaming turn's `run` is a conversation too, and goes with it (2026-11-08)", () => {
-    // The + beside a running task's pane dropped `session_id` but kept `run`, and
-    // the remounted "home" resumed that very run.
-    expect(paneHomeHref("/apps/x?session_id=s1&run=r1&_tab=overview")).toBe("/apps/x?_tab=overview");
-    expect(paneHomeHref("/apps/x?run=r1")).toBe("/apps/x");
-  });
-});
 
 describe("ringMarks beside the open pane (owner, 2026-11-08: the same ring as shut)", () => {
   const o = { peekKey: null, pinned: false, openFavKey: null };

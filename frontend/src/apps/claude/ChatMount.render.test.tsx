@@ -164,10 +164,9 @@ test("any OTHER render throw is a generic error card, not the deploy-skew copy",
 });
 
 test("a host id that arrives later pushes only its own key", async () => {
-  // The bug this is about is EFFECT DEPS: one effect over both ids re-ran its
-  // whole body for a session change and re-wrote `run` with it — reviving a run
-  // the controller had already ended and cleared, which `resumeRun` then polls
-  // for as a dead id.
+  // A session change writes `session_id` and never `run`: a write beside it
+  // revived a run the controller had already ended and cleared, which
+  // `resumeRun` then polls for as a dead id.
   const store = createMemoryParamsStore({ session_id: "s1", run: "r1" });
   const wrote: Array<Record<string, string | null>> = [];
   const spy = {
@@ -180,32 +179,32 @@ test("a host id that arrives later pushes only its own key", async () => {
       store.set(patch);
     },
   };
-  function Probe({ sessionId, runId }: { sessionId?: string; runId?: string }) {
-    useHostIds(spy, sessionId, runId);
+  function Probe({ sessionId, msgAnchor }: { sessionId?: string; msgAnchor?: string }) {
+    useHostIds(spy, sessionId, msgAnchor);
     return null;
   }
   let r!: ReturnType<typeof create>;
   act(() => {
-    r = create(<Probe sessionId="s1" runId="r1" />);
+    r = create(<Probe sessionId="s1" />);
   });
   mounted.push(r);
-  expect(wrote).toEqual([]); // the seed already holds both
+  expect(wrote).toEqual([]); // the seed already holds it
 
-  // A fresh session id, the SAME run: only the session moves.
-  act(() => r.update(<Probe sessionId="s2" runId="r1" />));
+  // A fresh session id: only the session moves, the run stays the store's.
+  act(() => r.update(<Probe sessionId="s2" />));
   expect(wrote).toEqual([{ session_id: "s2" }]);
   expect(store.get("run")).toBe("r1");
 
   // And a run the controller has cleared is NOT resurrected by the next
   // session-id refresh the listing hands over.
   store.set({ run: null });
-  act(() => r.update(<Probe sessionId="s3" runId="r1" />));
+  act(() => r.update(<Probe sessionId="s3" />));
   expect(wrote[wrote.length - 1]).toEqual({ session_id: "s3" });
   expect(store.get("run")).toBe(undefined);
 
-  // A run id of its own still lands.
-  act(() => r.update(<Probe sessionId="s3" runId="r2" />));
-  expect(wrote[wrote.length - 1]).toEqual({ run: "r2" });
+  // The anchor lands by itself too, the session untouched.
+  act(() => r.update(<Probe sessionId="s3" msgAnchor="u7" />));
+  expect(wrote[wrote.length - 1]).toEqual({ msg: "u7" });
 });
 
 test("the recap is OPT-IN: absent unless the host asked for it", async () => {

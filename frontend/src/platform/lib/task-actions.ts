@@ -26,8 +26,6 @@ export const TASK_ACTION_LABELS = {
   archive: "Archive task",
   unarchive: "Unarchive task",
   delete: "Delete task",
-  fullScreen: "Full screen",
-  exitFullScreen: "Exit full screen",
   openInTasks: "Open in Tasks",
 } as const;
 

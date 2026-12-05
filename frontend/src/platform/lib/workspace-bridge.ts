@@ -108,10 +108,11 @@ export interface WorkspaceHostApi {
    *  it is another tab's page — the asking tab closes, the other is shown
    *  (shell/workspace mode-switch-host). */
   takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
-  /** A tab frame's arrival URL carrying a companion pane (`_side=claude`,
-   *  `_mode=claude`, …): the host opens it on the right when `win` is the
-   *  shown tab, and answers the URL the tab should keep (or null: keep it as
-   *  is) — a `_side=git` kept as `_mode=git`, the page's Git mode. */
+  /** A tab frame's arrival URL naming a chat door (`_side=claude`,
+   *  `_mode=claude`, a canvas task's `session_id`): the host opens that chat
+   *  on the right when `win` is the shown tab, and answers the URL the tab
+   *  should keep (or null: keep it as is) — an old link's `_side=git` kept as
+   *  `_mode=git`, the page's Git mode. */
   adoptArrival?(win: Window, url: string): string | null;
   /** The rail a page in a tab would draw (null when it goes). */
   publishPlace?(win: Window, info: WsPublishedPlace | null): void;
@@ -454,12 +455,12 @@ export function takeWorkspaceModeSwitch(url: string, defaultMode: string, how?: 
   }
 }
 
-/** A TAB FRAME BOOTING ON A COMPANION PANE (§56 WS-25): an old link or
- *  bookmark (`?_side=claude&session_id=…`, `?_mode=claude`) names a pane this
- *  page no longer draws in a workspace. The host shows it on the right (when
- *  this tab is the shown one) and the tab keeps its URL without it; a
- *  `?_side=git` becomes the page's own `?_mode=git`. Called once by main.tsx,
- *  before the first render. */
+/** A TAB FRAME BOOTING ON A CHAT DOOR (§56 WS-25): a task's link, a pasted
+ *  address (`?_side=claude&session_id=…`, `?_mode=claude`, a canvas page's
+ *  `?session_id=…`) names a chat this page does not draw in a workspace. The
+ *  host shows it on the right (when this tab is the shown one) and the tab
+ *  keeps its URL without it; an old link's `?_side=git` becomes the page's own
+ *  `?_mode=git`. Called once by main.tsx, before the first render. */
 export function adoptWorkspaceArrival(): void {
   if (WS_ROLE !== "tab") return;
   const host = workspaceHost();
@@ -620,9 +621,8 @@ export function newTabHost(e: OpenGesture, host: WorkspaceHostApi | null): Works
 }
 
 /** From a page in a tab: open `href` where the host puts it (a chat door
- *  lands in the right panel; `_side=git`, the page in its Git mode — in this
- *  tab when it is this page's, D1585; another page, a new tab or the tab
- *  already on it). False outside a workspace. */
+ *  lands in the right panel; every page on the left). False outside a
+ *  workspace. */
 export function openInWorkspace(href: string): boolean {
   if (WS_ROLE === null) return false;
   const host = workspaceHost();

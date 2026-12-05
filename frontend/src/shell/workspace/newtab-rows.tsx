@@ -16,6 +16,7 @@ import { announceDeskChanged, canvasRowHref, useDeskAppsOrdered } from "@shell/C
 import { appPageUrl } from "@shell/current-apps-lib";
 import { TabIcon } from "./TabStrip";
 import type { NewTabIcon, NewTabInput } from "./newtab-lib";
+import { favouritePageUrl } from "./workspace-lib";
 
 /** The environment label of a canvas address, else null. */
 function canvasEnvLabel(url: string): string | null {
@@ -44,15 +45,20 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
       exists: a.exists,
       canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
     })),
-    favourites: allBookmarks().map((b) => ({
-      id: b.id,
-      name: b.name,
-      url: b.url,
-      icon: b.icon,
-      fsPath: b.url.startsWith(VIEW_PREFIX) ? recentFsPath(b.url) : null,
-      envLabel: canvasEnvLabel(b.url),
-      missing: isBookmarkMissing(b.id),
-    })),
+    // Each on the page it opens (workspace-lib `favouritePageUrl`): one saved
+    // while a chat was a pane of its page opens the page, not that chat.
+    favourites: allBookmarks().map((b) => {
+      const url = favouritePageUrl(b.url);
+      return {
+        id: b.id,
+        name: b.name,
+        url,
+        icon: b.icon,
+        fsPath: url.startsWith(VIEW_PREFIX) ? recentFsPath(url) : null,
+        envLabel: canvasEnvLabel(url),
+        missing: isBookmarkMissing(b.id),
+      };
+    }),
     recents: loadRecents().entries.map((r) => ({ url: r.url, fsPath: recentFsPath(r.url), title: r.title, openedAt: r.openedAt })),
   };
 }

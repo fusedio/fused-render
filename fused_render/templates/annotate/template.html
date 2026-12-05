@@ -272,23 +272,7 @@
     font-size: 11px; font-weight: 700;
   }
   #empty { padding: 40px 20px; color: var(--fg-muted); text-align: center; }
-  #sidefoot {
-    flex: 0 0 auto;
-    padding: 10px 16px;
-    border-top: 1px solid var(--line);
-  }
-  #sidefoot button {
-    width: 100%;
-    font: inherit; font-weight: 600; cursor: pointer;
-    color: var(--on-accent); background: var(--accent);
-    border: none; border-radius: 8px; padding: 8px 0;
-  }
-  #sidefoot button:hover { filter: brightness(1.06); }
-  #sidefoot button:disabled { opacity: 0.4; cursor: default; }
-  /* Version history + revert (SPEC §34). Its own footer block rather than a
-     section of #sidefoot, because that one is display:none'd wherever the file
-     has no claude mode (Send to Claude would go nowhere) and reverting has
-     nothing to do with whether a chat view exists. */
+  /* Version history + revert (SPEC §34): the side column's footer. */
   #histfoot {
     flex: 0 0 auto;
     border-top: 1px solid var(--line);
@@ -473,9 +457,6 @@
         <div id="histlist" hidden></div>
         <div id="histnote"></div>
       </div>
-      <div id="sidefoot">
-        <button id="toclaude">Send to Claude</button>
-      </div>
     </div>
   </div>
   <div id="confirm">
@@ -511,16 +492,13 @@
     // anchors are per-view (a code-view path means nothing in table view, so
     // pins simply don't resolve there — cards mark them "other view").
     //
-    // ⚠️ CURRENTLY UNREACHABLE, and the Send-to-Claude leg is doubly so. This
-    // mode is bound to ZERO registry keys (D235 took its bindings away), so the
-    // shell never offers it; and its handoff navigates the shell to
-    // `_mode=claude`, which resolves to the one surviving chat template — a
-    // template that never grew the receiving half (claudeComments /
-    // claudeReturn), so the comments it hands over are simply dropped. The
-    // navigation lands somewhere real; the payload goes nowhere.
-    // The code is left standing rather than stripped because the
-    // anchor model and the review UI are the parts worth keeping if this comes
-    // back; what must not happen is a reader assuming the handoff works.
+    // ⚠️ CURRENTLY UNREACHABLE. This mode is bound to ZERO registry keys (D235
+    // took its bindings away), so the shell never offers it. Its "Send to
+    // Claude" handoff — which rewrote the shell URL to `_mode=claude` with the
+    // comments attached — is gone: the chat never grew the receiving half, so
+    // the review was dropped on arrival. The anchor model and the review UI
+    // are left standing; a stored review may still carry the handoff's `sent`
+    // stamps, which the cards and the budget below still read.
     // =========================================================================
     const file = fused.params.get("_file");
     const frame = document.getElementById("page");
@@ -656,47 +634,31 @@
         return [];
       }
     }
-    // A comment is handed to Claude ONCE: `sent: 1` (see the Send to Claude
-    // handler) marks the ones a previous handoff carried, `resolved` marks the
-    // settled ones, and only the remainder rides the next send. The flag is
-    // deliberately the shortest truthy value that survives JSON — the URL store
-    // has a hard byte BUDGET below, so a timestamp string would buy nothing.
-    const sendable = (arr) => arr.filter((c) => !c.resolved && !c.sent);
     // The URL is the store, so it has a budget (~6 KB, matching the removed
     // overlay): over it, evict the oldest RESOLVED thread first, then the oldest
-    // SENT one — a sent comment is already in the chat transcript, so it is the
-    // next-cheapest thing to lose, while an OPEN, UNSENT comment exists nowhere
-    // else and is never dropped silently; if still over, keep the write (a long
-    // URL beats lost data) and say so in the bar.
+    // SENT one (`sent`: a stamp the removed "Send to Claude" handoff left on a
+    // stored review — that comment is already in a chat transcript, so it is
+    // the next-cheapest thing to lose), while an OPEN, UNSENT comment exists
+    // nowhere else and is never dropped silently; if still over, keep the write
+    // (a long URL beats lost data) and say so in the bar.
     const BUDGET = 6000;
     // Measure what actually lands on the URL — the encoded form (quotes and
     // braces percent-encode, roughly tripling), not the raw JSON.
     const urlSize = (arr) => encodeURIComponent(JSON.stringify(arr)).length;
     // Oldest evictable comment, resolved tier before sent tier, or null when
-    // every remaining comment is open and unsent. `keep` is a Set of ids that
-    // are off-limits whatever their flags: the save that STAMPS `sent` is also
-    // the save that could evict on it, and a comment being handed to Claude
-    // right now must never be the victim. The stamp itself is what pushes the
-    // list over budget, so the payload IS the whole sent tier — one click would
-    // drop a live comment out of the review the user is in the middle of
-    // sending, and the "removed" note explaining it goes into a bar the
-    // navigation destroys milliseconds later. When that
-    // leaves nothing evictable we take the over-budget write: a long URL beats
-    // dropping a comment from the live review to make room for a flag, and the
-    // send proceeds either way.
-    function evictTarget(arr, keep) {
-      const pool0 = keep ? arr.filter((c) => !keep.has(c.id)) : arr;
+    // every remaining comment is open and unsent. When nothing is evictable we
+    // take the over-budget write: a long URL beats dropping a live comment.
+    function evictTarget(arr) {
       for (const tier of [(c) => c.resolved, (c) => c.sent && !c.resolved]) {
-        const pool = pool0.filter(tier);
+        const pool = arr.filter(tier);
         if (pool.length) return pool.reduce((a, b) => (a.createdAt <= b.createdAt ? a : b));
       }
       return null;
     }
-    // `opts` is forwarded straight to the runtime's set().
-    function save(arr, keep, opts) {
+    function save(arr) {
       let dropped = 0;
       while (urlSize(arr) > BUDGET) {
-        const oldest = evictTarget(arr, keep);
+        const oldest = evictTarget(arr);
         if (!oldest) break;
         arr = arr.filter((c) => c.id !== oldest.id);
         dropped++;
@@ -710,13 +672,8 @@
           : "";
       // Always a string — the runtime's set() rejects non-strings (there is
       // no delete API), so an emptied list persists as "[]".
-      fused.params.set("comments", JSON.stringify(arr), opts);
+      fused.params.set("comments", JSON.stringify(arr));
       render();
-      // The list as PERSISTED (post-eviction) — the Send to Claude handler needs
-      // it to write `comments` into its own top-URL navigation, because set()
-      // above may only have written the coalesced overlay (D99) and not yet the
-      // real history entry the handler reads back.
-      return arr;
     }
 
     // --- anchors (tag:nth-of-type path inside the framed doc) ---------------
@@ -1087,13 +1044,10 @@
         const card = document.createElement("div");
         card.className = "card" + (c.resolved ? " resolved" : "") + (c.sent ? " sent" : "") + (c.id === activeId ? " active" : "");
         card.setAttribute("data-id", c.id);
-        // A sent comment is excluded from the NEXT handoff (see `sendable`), so
-        // say so on the card — otherwise "Send to Claude" silently ignoring it
-        // reads as the button being broken. Reopen clears the flag.
-        // Not on a resolved card: resolved is the terminal state and already
-        // explains the exclusion (and owns the stronger dim, see .card.resolved
-        // .sent), so stacking a second "why this is skipped" chip on it is
-        // noise. The handoff still shows in the file's history log either way.
+        // A comment an earlier "Send to Claude" carried (`sent`, a stamp only
+        // a stored review still holds — the handoff is gone) says so on its
+        // card. Reopen clears the flag. Not on a resolved card: resolved is the
+        // terminal state and owns the stronger dim (see .card.resolved.sent).
         const sentTag = c.sent && !c.resolved ? chip("sent ↗") : "";
         card.innerHTML = `
           <div class="when"><span class="lbl">${label}</span> ${new Date(c.createdAt).toLocaleString()} ${tag}${sentTag}</div>
@@ -1547,111 +1501,6 @@
       uncoverStage();
       focusFromParam(); // consume a `comment` deep link once the frame is wired
     });
-    // Send to Claude: hand the NEW comments to the claude chat mode. Copies the
-    // comments that are neither resolved nor already `sent` (see `sendable`)
-    // verbatim into a `claudeComments` param and flips the BROWSER URL
-    // (window.top — the address bar, not this iframe) to _mode=claude.
-    // `comments` stays untouched apart from the `sent` stamp, so switching back
-    // to annotate shows the same review. The framed editor is flushed first
-    // (same contract as every other mode switch), and the `_layout=(…)` span —
-    // whose `&` is literal — is excised before URLSearchParams touches the
-    // query, then reattached last, byte-for-byte.
-    //
-    // ⚠️ DELIBERATE STANDARD-BREAK (it used to be mirrored by
-    // clearTopClaudeComments in templates/claude/template.html, the receiving
-    // half of this handoff; that template is deleted, so this write now has no
-    // reader — see the note at the top of the file): it writes window.top's URL directly
-    // instead of going through fused.params. `_mode` is a RESERVED param name —
-    // fused.params.set THROWS on it (runtime.js isReserved) — and in a pane the
-    // param boundary (D72) puts the shell URL out of fused.params' reach
-    // anyway, so a top-level URL write is the only way to switch mode. The
-    // handoff params (`claudeComments`, `claudeReturn`) ride the same write.
-    document.getElementById("toclaude").addEventListener("click", async () => {
-      // Nothing new to hand over: say so in the bar (the same inline note the
-      // budget uses) and stay put — navigating to a chat with an empty
-      // attachment list would look like the review had been sent.
-      const all = load();
-      const payload = sendable(all);
-      if (!payload.length) {
-        document.getElementById("budgetnote").textContent =
-          all.length ? "nothing new to send — reopen a comment to send it again" : "no comments to send";
-        return;
-      }
-      const flush = window.__fusedFlushEdits;
-      try {
-        const res = await Promise.race([
-          flush(),
-          new Promise((r) => setTimeout(() => r({ ok: false }), 10000)),
-        ]);
-        if (res && res.ok === false) return; // unsaved buffer — don't discard
-      } catch (e) {
-        return;
-      }
-      // Serialize the wire form BEFORE stamping: `sent` is an internal
-      // lifecycle flag of the URL store, and formatComments (claude template)
-      // hands the agent the raw JSON with every field intact — it has no
-      // business reading, explaining or reasoning about our bookkeeping.
-      const wire = JSON.stringify(payload);
-      // Stamp and persist BEFORE navigating: save() is what writes the `comments`
-      // URL param, and this frame is about to be torn down by the
-      // mode switch — a stamp applied after the navigation would never land.
-      // The payload's ids are handed to save() as off-limits for eviction: the
-      // stamp is what can push the list over BUDGET, and the comments being sent
-      // are then the entire sent tier (see evictTarget).
-      for (const c of payload) c.sent = 1;
-      const persisted = save(all, new Set(payload.map((c) => c.id)));
-      const top = window.top.location;
-      const full = (top.search || "").replace(/^\?/, "");
-      const rest = withoutLayoutSpan(top.search);
-      // Recover the raw span (the part withoutLayoutSpan removed).
-      const m = /(^|&)_layout=\(/.exec(full);
-      let span = null;
-      if (m) {
-        const start = m.index + m[1].length;
-        let i = start + "_layout=(".length, depth = 1;
-        while (i < full.length && depth > 0) {
-          if (full[i] === "(") depth++;
-          else if (full[i] === ")") depth--;
-          i++;
-        }
-        span = full.slice(start, i);
-      }
-      const params = new URLSearchParams(rest);
-      // D99 staleness sweep. `rest` is a RAW read of window.top's search, but
-      // fused.params.set COALESCES its history write — so ANY param this page
-      // owns may still sit at its pre-click value in that string, and writing it
-      // back verbatim silently reverts it: the `sent` stamps (re-sending the
-      // whole review next visit), and `offset`/`sheet` written by a reveal
-      // within the coalescing window (returning to page 1 of a table/pdf).
-      // fused.params.getAll() reads through the pending overlay, so it is the
-      // live truth. Only keys the top URL ALREADY carries are touched — this
-      // must not push a pane-local param onto the shell URL.
-      const live = fused.params.getAll();
-      for (const k of [...params.keys()]) {
-        if (typeof live[k] === "string") params.set(k, live[k]);
-      }
-      params.set("_mode", "claude");
-      params.set("claudeComments", wire);
-      // The review as save() actually PERSISTED it (post-eviction) — narrower
-      // than the sweep above, which cannot know that save may have dropped a
-      // comment, and correct even if `comments` was absent from the top URL.
-      params.set("comments", JSON.stringify(persisted));
-      // Return ticket: the chat has nothing else that would ever bring the user
-      // back (it turns auto-reload off and lives entirely inside its own frame),
-      // so the run that carries these comments navigates the shell back to this
-      // mode when it finishes. The value names the mode to return to, so the
-      // chat needs no knowledge of who sent it. `view` rides along explicitly —
-      // it is the annotate param that picks WHICH sibling view is framed, and
-      // re-asserting it here means the round trip can't land on the default
-      // view if the shell hadn't synced it yet.
-      params.set("claudeReturn", "annotate");
-      const view = fused.params.get("view");
-      if (view) params.set("view", view);
-      let search = params.toString();
-      if (span) search += (search ? "&" : "") + span;
-      window.top.location.href = top.pathname + (search ? "?" + search : "");
-    });
-
     // --- version history + revert (SPEC §34) ---------------------------------
     // Backed by Claude Code's OWN file-history store, not git: it answers "what
     // did this file look like before the agent touched it", which is the
@@ -2369,26 +2218,8 @@
         document.body.innerHTML = `<div id="status" class="error">Cannot stat file.</div>`;
         return;
       }
-      // Send to Claude only where the `claude` mode actually exists for this
-      // file type — elsewhere the click would just fall back to the default
-      // view and the review would appear to vanish. The chat view itself is
-      // not an annotation surface, so it's excluded from the picker too.
-      //
-      // This test no longer measures what the button needs (D237). `claude` is
-      // bound to every authored-file key again — it is the SURVIVING chat, the
-      // former `claude_split`, renamed — so stat does report it and the button
-      // is SHOWN, while the handoff's receiving half (`claudeComments` /
-      // `claudeReturn`) was never built into that template: the click navigates
-      // somewhere real and the review is dropped on arrival. The whole mode is
-      // unreachable anyway — `annotate` holds zero registry keys since D235 —
-      // which is why this is recorded here rather than repaired. Repairing it
-      // means one of two things, and both are decisions: teach the chat to
-      // receive a handoff, or test for a mode that *can* receive one instead of
-      // for a mode that merely exists.
+      // The chat view is not an annotation surface: not in the picker.
       const all = stat.templates || [];
-      if (!all.some((t) => t.mode === "claude")) {
-        document.getElementById("sidefoot").style.display = "none";
-      }
       const views = all.filter((t) => t.mode !== OWN_NAME && t.mode !== "claude");
       if (!views.length) {
         document.body.innerHTML = `<div id="status" class="error">No annotatable view for this file.</div>`;

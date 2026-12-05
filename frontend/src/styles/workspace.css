@@ -687,8 +687,7 @@
    Between the tabs and the rail: the explorer pane's seam, then one view. Its
    width is the viewer's (panel-width.ts); CSS keeps the tabs' 320px and the
    rail's own width whatever was stored — and on a row too narrow for the
-   panel's 380px floor too, the panel takes what is left (`.app-page-claude`'s
-   rule). */
+   panel's 380px floor too, the panel takes what is left. */
 .ws-panel {
   flex: 0 0 auto;
   min-width: min(380px, calc(100% - 320px - var(--claude-rail-w, 48px)));

@@ -1,10 +1,8 @@
-// A WINDOW A CARD OFF ONE OF THE RAIL'S NAV DOORS (owner, 2026-11-07 / 2026-11-09):
-// the Tasks card (tasks-peek-store) and the Bots card (bots-peek-store) are
-// one kind of thing — a page's content in window A's chassis, previewed by a
-// hover on its door, pinned by a press, closed by the door's toggle or its ×.
-// This factory is the store each of them is: the Tasks store was written
-// first (its header has the long story); the Bots card wanted the same one,
-// so the two now share it rather than copy it.
+// A WINDOW A CARD OFF ONE OF THE RAIL'S DOORS (owner, 2026-11-07 / 2026-11-09):
+// the Tasks card (tasks-peek-store) — a page's content in window A's chassis,
+// previewed by a hover on its door (a section's count item), pinned by a
+// press, closed by the door's toggle or its ×. This factory is the store such
+// a card is.
 //
 // WHAT A STORE HOLDS (one per door):
 //   - ONE INTENT MACHINE for the shell (`intent`, rail-peek-lib's PeekIntent —
@@ -14,9 +12,9 @@
 //     every opening — ClaudeRail's one-card rule keys on it);
 //   - each rail's door, by rail (`registerDoor`), which the card stands level
 //     with;
-//   - whether a card is there at all (`registerCard`, `setRoom`): a rail with
-//     no card behind its door (an embed, a window too narrow for one) keeps
-//     the door a plain link to its page (`doorAction`);
+//   - whether a card is there at all (`registerCard`, `setRoom`): with no
+//     card behind it (none mounted, a window too narrow for one) the door
+//     opens its page instead;
 //   - the keyboard into the card (`registerFocus` / `focusCard`): an Enter on
 //     the door pins the card, and the keyboard should land in it.
 import { addAPin, dropAPin } from "@platform/lib/last-chat";
@@ -39,20 +37,6 @@ export interface DoorCardState {
   ready: boolean;
 }
 
-/** WHAT A PRESS ON THE DOOR DOES (owner, 2026-11-07):
- *    - a MODIFIED press (⌘, Ctrl, Shift, Alt, a middle button) is the link's
- *      own — a new tab or window on the page;
- *    - with no card to show (none mounted, or no room), the door is the link
- *      it always was: the page, in place;
- *    - else it PINS the card, or — pinned already — CLOSES it (a toggle). */
-export type DoorAct = "native" | "navigate" | "pin" | "close";
-
-export function doorAction(o: { modified: boolean; ready: boolean; pinned: boolean }): DoorAct {
-  if (o.modified) return "native";
-  if (!o.ready) return "navigate";
-  return o.pinned ? "close" : "pin";
-}
-
 export interface DoorCardStore {
   /** The intent machine's one key: there is one card per door. */
   readonly key: string;
@@ -71,10 +55,9 @@ export interface DoorCardStore {
   state(): DoorCardState;
   /** The card as it stands, re-rendering on every change. */
   useCard(): DoorCardState;
-  /** Hear every change of the card's state, outside React (mode-peek-store:
-   *  one card per mode door, read together by the rail). */
+  /** Hear every change of the card's state, outside React. */
   subscribe(fn: () => void): () => void;
-  /** A card mounted (while the rail flag is on): counted until the answer
+  /** A card mounted: counted until the answer
    *  runs, once. */
   registerCard(): () => void;
   /** The card found room beside the rail (true) or none (false, until the

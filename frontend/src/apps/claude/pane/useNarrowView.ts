@@ -105,8 +105,8 @@ export interface UseNarrowViewOptions {
    */
   boxRef?: { current: HTMLElement | null };
   /**
-   * ALWAYS the narrow CHAT view, whatever the box measures (`noAnnTools`, the
-   * canvas node pane). The pane stays mounted — it is the app-state frame that
+   * ALWAYS the narrow CHAT view, whatever the box measures (`noAnnTools`).
+   * The pane stays mounted — it is the app-state frame that
    * files the chat under its file and answers `has_pane` — but it is never on
    * screen, and with the toggle hidden `paneview` cannot reach it either. Not
    * `chatOnly`: that unmounts the pane and records a folder chat.

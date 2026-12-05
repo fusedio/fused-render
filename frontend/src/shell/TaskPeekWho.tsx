@@ -92,7 +92,6 @@ function renamable(task: Task): boolean {
 export function TaskPeekWho({
   task,
   running = false,
-  bare = false,
   rename = renameTask,
   star = false,
   part = "all",
@@ -174,9 +173,6 @@ export function TaskPeekWho({
   /** The title input stood up or went away — for a head that splits the
    *  block in two. Pass a STABLE function (a state setter). */
   onEditingChange?: (editing: boolean) => void;
-  /** Title only: no ring, agent mark or task number (the chat in a side pane,
-   *  where the width is the title's). */
-  bare?: boolean;
   /**
    * THE PAGE KNOWS A TURN IS LIVE before the listing does. A chat sent from
    * this app runs `claude -p`, which the server's watcher learns about from
@@ -302,7 +298,7 @@ export function TaskPeekWho({
     ro.observe(el);
     return () => ro.disconnect();
   }, [title, titleShown]);
-  const showMarks = !bare && part !== "title";
+  const showMarks = part !== "title";
   const showTitle = part !== "marks";
   // THE NUMBER'S SEAT, drawn by whichever half holds it (`idAt`).
   const idSeat =

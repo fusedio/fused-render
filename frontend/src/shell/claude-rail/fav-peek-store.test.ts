@@ -22,10 +22,6 @@ import {
   publishFavBoxFor,
   botCardUp,
   setBotCard,
-  setFavRestore,
-  confirmFavRestore,
-  takeFavRestore,
-  RESTORE_GRACE_MS,
   railDoor,
   focusRail,
   railHere,
@@ -481,26 +477,6 @@ describe("window B's two holders (bot card, fav restore)", () => {
     expect(botCardUp()).toBe("b1");
     setBotCard(null);
     expect(botCardUp()).toBeNull();
-  });
-  it("the restore is armed by the door, taken once by the collapse", () => {
-    expect(takeFavRestore()).toBeNull();
-    setFavRestore("f", 1000);
-    expect(takeFavRestore(1500)).toBe("f");
-    expect(takeFavRestore(1500)).toBeNull();
-  });
-  it("an armed restore the pane never confirmed goes stale; a confirmed one keeps", () => {
-    setFavRestore("f", 1000);
-    expect(takeFavRestore(1000 + RESTORE_GRACE_MS + 1)).toBeNull();
-    setFavRestore("f", 1000);
-    confirmFavRestore();
-    expect(takeFavRestore(1000 + 600_000)).toBe("f");
-    // Nothing armed: a confirm is a no-op.
-    confirmFavRestore();
-    expect(takeFavRestore()).toBeNull();
-    // Disarmed: the window moved on.
-    setFavRestore("f", 1000);
-    setFavRestore(null);
-    expect(takeFavRestore(1001)).toBeNull();
   });
   it("a rail registers its door; the fallback has none", () => {
     const el = rail("door");

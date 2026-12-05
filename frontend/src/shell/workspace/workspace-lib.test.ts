@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { appLandingUrl } from "@platform/lib/appLanding";
 import { chatUrl } from "@platform/lib/queue";
 import { owedNow } from "@platform/lib/workspace-bridge";
 import {
@@ -9,6 +10,7 @@ import {
   buildHostUrl,
   chatHoldKey,
   classifyNav,
+  favouritePageUrl,
   encodeRight,
   encodeTabsParam,
   isBotsUrl,
@@ -718,7 +720,15 @@ describe("classifyNav", () => {
     }
   });
   test("a canvas task door asks the host by session", () => {
-    expect(classifyNav("/canvases/prod/my_canvas?session_id=s9")).toEqual({ side: "session", sessionId: "s9" });
+    expect(classifyNav("/canvases/prod/my_canvas?session_id=s9")).toEqual({ side: "session", sessionId: "s9", query: "session_id=s9" });
+    // The door's other params ride with the session (a message row's anchor,
+    // a run, the model and effort), in the door's own order; the canvas's
+    // own params do not.
+    expect(classifyNav("/canvases/prod/my_canvas?node=n&msg=m1&session_id=s9&model=opus&effort=high")).toEqual({
+      side: "session",
+      sessionId: "s9",
+      query: "session_id=s9&msg=m1&model=opus&effort=high",
+    });
     expect(classifyNav("/canvases/prod/my_canvas")).toEqual({ side: "left" });
     expect(classifyNav("/canvases")).toEqual({ side: "left" });
   });
@@ -750,6 +760,22 @@ describe("splitArrival", () => {
       keep: FOLDER + "?q=a%20b&x=%2F",
       right: { kind: "chat", file: "/Users/me/dir", query: "session_id=s1" },
     });
+  });
+  test("a canvas task's door: the tab keeps the canvas, the session is the host's to find (WS-34)", () => {
+    expect(splitArrival("/canvases/prod/c?session_id=s1")).toEqual({ keep: "/canvases/prod/c", right: null });
+    // Every door param leaves the tab URL with the session; the canvas's own stay.
+    expect(splitArrival("/canvases/prod/c?node=n&session_id=s1&msg=m1&run=r1&model=opus")).toEqual({
+      keep: "/canvases/prod/c?node=n",
+      right: null,
+    });
+    expect(splitArrival("/canvases/prod/c?node=n&session%5Fid=s1&node_file=n.py#h")).toEqual({
+      keep: "/canvases/prod/c?node=n&node_file=n.py#h",
+      right: null,
+    });
+    // No session named (or an empty one): the canvas as it is.
+    for (const u of ["/canvases/prod/c", "/canvases/prod/c?node=n", "/canvases/prod/c?session_id="]) {
+      expect(splitArrival(u)).toEqual({ keep: u, right: null });
+    }
   });
   test("no pane: kept as is", () => {
     expect(splitArrival(FILE + "?_mode=code")).toEqual({ keep: FILE + "?_mode=code", right: null });
@@ -863,6 +889,46 @@ test("a canvas fix's door opens the clone's chat on its run (WS-35)", () => {
   expect(classifyNav(chatUrl("/Users/me/clone", "") + "&run=r1")).toEqual({
     side: "right",
     view: { kind: "chat", file: "/Users/me/clone", query: "run=r1" },
+  });
+});
+
+test("an app landing's door carries the run's model and effort into the panel chat", () => {
+  // The pills of the panel's chat open on what the turn ran with.
+  const door = appLandingUrl("/Users/me/app/index.html", "r1", "opus", "high", "codex");
+  expect(door).toBe("/explorer/view/Users/me/app/index.html?_side=claude&run=r1&model=opus&effort=high&backend=codex");
+  expect(classifyNav(door)).toEqual({
+    side: "right",
+    view: { kind: "chat", file: "/Users/me/app/index.html", query: "backend=codex&run=r1&model=opus&effort=high" },
+  });
+  // …and the tab keeps none of them.
+  expect(splitArrival(door).keep).toBe("/explorer/view/Users/me/app/index.html");
+  // A page's own `model` is the page's while no door is named.
+  expect(splitArrival("/explorer/view/Users/me/app/index.html?model=opus")).toEqual({
+    keep: "/explorer/view/Users/me/app/index.html?model=opus",
+    right: null,
+  });
+});
+
+describe("favouritePageUrl (a favourite opens its page)", () => {
+  test("a favourite saved on a chat pane opens the page, without the chat", () => {
+    const stored = FOLDER + "?sort=name&_side=claude&session_id=s1&msg=m1";
+    expect(favouritePageUrl(stored)).toBe(FOLDER + "?sort=name");
+    expect(classifyNav(favouritePageUrl(stored))).toEqual({ side: "left" });
+    expect(favouritePageUrl(FILE + "?_mode=claude&session_id=s1")).toBe(FILE);
+    // The door itself (a task row, a notice) still goes to the panel.
+    expect(classifyNav(stored).side).toBe("right");
+  });
+  test("one saved on the Git pane opens the page's Git mode", () => {
+    expect(favouritePageUrl(FOLDER + "?_side=git")).toBe(FOLDER + "?_mode=git");
+  });
+  test("a canvas saved on a task's door opens the canvas, without that chat", () => {
+    expect(favouritePageUrl("/canvases/prod/c?node=n&session_id=s1")).toBe("/canvases/prod/c?node=n");
+    expect(classifyNav(favouritePageUrl("/canvases/prod/c?session_id=s1"))).toEqual({ side: "left" });
+  });
+  test("any other favourite as it is stored", () => {
+    for (const u of [FILE, FILE + "?_mode=code&q=a%20b", FOLDER + "?session_id=s1", "/canvases/prod/c?node=n", "/tasks?peek=k", "/apps/x"]) {
+      expect(favouritePageUrl(u)).toBe(u);
+    }
   });
 });
 

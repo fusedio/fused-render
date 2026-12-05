@@ -6,12 +6,11 @@
 // (search-slot.ts). Both used to be `getElementById` in a mount effect, which
 // held only while container and content were siblings committed together.
 //
-// They aren't: over a folder the whole bar portals down into the listing's
-// left column (listing/folder-chrome.ts), and changing a portal's container
-// REBUILDS the subtree — a new slot node. A reference captured at mount would
-// then point at a detached div and the portaled content would simply vanish.
-// Publishing the live node makes the portal follow the bar wherever it goes,
-// with no assumption about which effect runs first.
+// They aren't always: a slot node that is rebuilt (the bar's search slot is
+// rendered only while the bar is claimed, listing/folder-chrome.ts) is a NEW
+// node. A reference captured at mount would then point at a detached div and
+// the portaled content would simply vanish. Publishing the live node makes the
+// portal follow it, with no assumption about which effect runs first.
 export type NodeSlot = {
   publish: (el: HTMLElement) => void;
   retract: (el: HTMLElement | null) => void;

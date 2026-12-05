@@ -24,16 +24,15 @@
 // SIDE IS THE ONLY PROP, and it is a fact about which column the button belongs
 // to, not a style choice: `left` for the global sidebar (SidebarFrame, both its
 // collapse button and its rail's expand button — same panel, same glyph),
-// `right` for the companion column beside a file preview or a folder listing
-// (SideChrome). Size and weight are deliberately not props, for the reason the
+// `right` for the window's right panel (the Claude rail's show / hide
+// button). Size and weight are deliberately not props, for the reason the
 // chevron file was written in the first place: three hand-rolled copies of one
 // glyph had drifted to two different stroke weights, and a caller that wants a
 // different weight wants a different icon.
 //
 // 16px on a 0 0 24 24 grid at strokeWidth 2 is the app's icon norm — the bar and
-// rail glyphs, ModeSwitcher, SideChrome's baked preview glyph. The frame reuses
-// that preview glyph's exact box (`rect x=3 y=3 w=18 h=18 rx=3`) so the two read
-// as siblings when they sit in the same header strip.
+// rail glyphs, ModeSwitcher. The frame is the box those glyphs share
+// (`rect x=3 y=3 w=18 h=18 rx=3`) so they read as siblings in one strip.
 
 // The filled half is a path rather than a second `<rect>` because it has to
 // carry the frame's OWN rounded corners on its outer edge — a square-cornered

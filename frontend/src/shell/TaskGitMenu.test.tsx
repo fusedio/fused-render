@@ -73,12 +73,24 @@ test("taskGitBranch: the worktree listing's branch, else the rail's read", () =>
   expect(taskGitBranch(null, null)).toBe("");
 });
 
-test("Open Git: the folder's Git view in a tab in a workspace, else the Git side pane", () => {
+test("Open Git: the folder's Git mode — a tab in a workspace, else this window's page", () => {
   const opened: Open[] = [];
   host = { openPage: (url, opts) => opened.push({ url, ...(opts ? { opts } : {}) }) };
   openGitFor("/g/repo");
   host = null;
   expect(opened).toEqual([{ url: "/explorer/view/g/repo?_mode=git", opts: { newTab: true } }]);
+  // No workspace host to ask (a chat in an embed window): the same address,
+  // pushed here. Never the retired `_side=git`.
+  const hist = globalThis.history as { pushState: (s: unknown, t: string, u: string) => void };
+  const push = hist.pushState;
+  const pushed: string[] = [];
+  hist.pushState = (_s, _t, u) => void pushed.push(u);
+  try {
+    openGitFor("/g/repo");
+  } finally {
+    hist.pushState = push;
+  }
+  expect(pushed).toEqual(["/explorer/view/g/repo?_mode=git"]);
 });
 
 // ---- the rows -----------------------------------------------------------------

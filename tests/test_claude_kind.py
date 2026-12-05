@@ -166,11 +166,12 @@ def test_the_dead_framing_params_are_gone_from_their_consumers_too():
     # The chip itself survives for every other embed — only the opt-out is gone.
     assert "otherEntry" in tsx
 
-    # No producer and no consumer for `preview`, anywhere in the shell: not the
-    # pane hook that used to write it, not the router that used to carry it
-    # between folders, not the template that used to frame an embed with it.
+    # No producer and no consumer for `preview`, anywhere in the shell: the
+    # pane hook that used to write it is gone with the pane (listing/pane.ts),
+    # and the router that used to carry it between folders does not speak it.
+    assert not os.path.exists(
+        os.path.join("frontend", "src", "apps", "explorer", "listing", "pane.ts"))
     for rel in (
-        ("frontend", "src", "apps", "explorer", "listing", "pane.ts"),
         ("frontend", "src", "platform", "lib", "router.ts"),
     ):
         with open(os.path.join(*rel), encoding="utf-8") as f:

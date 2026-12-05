@@ -3,7 +3,7 @@
 //
 // IT USED TO BE THE COLLAPSE CHEVRON, worn by all three panel controls: the left
 // sidebar's collapse button, its rail's expand button, and the right-hand
-// companion column's close button (SideChrome). Those are a panel glyph now
+// column's close button. Those are a panel glyph now
 // (platform/ui/PanelIcon, which carries the argument), and what is left is the
 // use the shape was always right for — the crumb bar's back/forward arrows,
 // where "that way" is a direction through history and not a direction a column

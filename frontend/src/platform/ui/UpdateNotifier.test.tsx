@@ -17,7 +17,7 @@ import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 
 // A real Storage-shaped object for `sessionStorage` — bun's test runtime has
-// no DOM, so (like `side-store.test.ts`'s own `localStorage`) nothing answers
+// no DOM, so nothing answers
 // this global unless a suite that needs it supplies one first.
 const sessionCells = new Map<string, string>();
 Object.defineProperty(globalThis, "sessionStorage", {

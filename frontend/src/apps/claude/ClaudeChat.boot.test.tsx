@@ -183,8 +183,8 @@ const baseProps = {
 
 /** Mounts and lets the microtask queue drain a few times, which is all the boot
  *  needs once nothing is held back. */
-async function mountChat(extra: Record<string, unknown> = {}) {
-  const params = createMemoryParamsStore();
+async function mountChat(extra: Record<string, unknown> = {}, seed: Record<string, string> = {}) {
+  const params = createMemoryParamsStore(seed);
   let r!: ReturnType<typeof create>;
   await act(async () => {
     r = create(<ClaudeChat {...baseProps} params={params} {...extra} />);
@@ -486,7 +486,7 @@ test("the seats are absent on a chat-only mount with no host getter at all", asy
 });
 
 test("`noAnnTools` with a URL-carried annmode=1 boots DISARMED, and stays so", async () => {
-  // The canvas node pane (`_noann=1`): the chat is pinned to its chat view, so
+  // A `noAnnTools` mount (a rail window, a card): the chat is pinned to its chat view, so
   // an armed mode would have no toggle to undo it. `bootFromParam` arms AFTER
   // the hook's mount-time disarm (it waits for the target), which is why the
   // armed state itself is watched (CodeRabbit, #1880).
@@ -624,11 +624,11 @@ test("only a mount the reader has TOUCHED gets the caret back on a re-attach", a
     let calls = 0;
     let open!: () => void;
     pollGate = new Promise<void>((res) => (open = res));
-    const params = createMemoryParamsStore();
+    const params = createMemoryParamsStore({ run: "r1" });
     let r!: ReturnType<typeof create>;
     await act(async () => {
       r = create(
-        <ClaudeChat {...baseProps} params={params} initialSessionId={"s-focus-" + touch} initialRunId="r1" />,
+        <ClaudeChat {...baseProps} params={params} initialSessionId={"s-focus-" + touch} />,
         {
           createNodeMock: (el) =>
             el.type === "textarea"
@@ -709,11 +709,11 @@ test("a second mount's stale ?run= the shared chat already finished is dropped, 
   // the second mount does not resume it — and takes the spent id OFF its own
   // store, where it would otherwise read as a live run.
   // "s1" is the session the stub's poll names, so the chat stays filed under it.
-  await mountChat({ initialSessionId: "s1", initialRunId: "r1" });
+  await mountChat({ initialSessionId: "s1" }, { run: "r1" });
   await settle(20);
   const polls = runs.filter((c) => c.action === "poll").length;
   expect(polls).toBeGreaterThan(0);
-  const b = await mountChat({ initialSessionId: "s1", initialRunId: "r1" });
+  const b = await mountChat({ initialSessionId: "s1" }, { run: "r1" });
   await settle(20);
   expect(runs.filter((c) => c.action === "poll").length).toBe(polls);
   expect(b.params.get("run")).toBeUndefined();

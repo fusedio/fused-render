@@ -381,7 +381,7 @@ def test_the_preview_control_needs_a_pane_to_drive(source):
     assert "} else if (canPreview) {" in row
     assert "preview(entry.sha);" in row and "preview(null);" in row
     # ...and `preview()` refuses even if something called it anyway.
-    setter = source[source.index("function preview(sha, silent)"):]
+    setter = source[source.index("function preview(sha)"):]
     setter = setter[:setter.index("\n}")]
     assert "const next = (canPreview && sha) ? sha : null;" in setter
 
@@ -431,7 +431,7 @@ def test_the_capability_is_polled_like_the_annotate_target(source):
     # for. It now routes through `preview()` itself, which already repaints,
     # so this returns rather than falling into the unconditional repaint
     # below and drawing twice.
-    assert "preview(null, false);" in poll
+    assert "preview(null);" in poll
     assert "previewed = null;" not in poll
     assert "hopSnapshot();" not in poll
 

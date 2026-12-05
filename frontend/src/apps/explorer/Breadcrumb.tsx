@@ -27,7 +27,6 @@
 // Rendered by every view: path crumbs for listing/preview, a static label for
 // the layout modes (LM-11 / TM-9 — ★/update still operate on currentUrl()).
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import { navigate, currentUrl, IS_EMBED, IS_WS_FRAME } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
 import { isMod } from "@platform/lib/platform";
@@ -57,11 +56,7 @@ import { notify } from "@platform/lib/notifications";
 import { openTopbarMenu } from "@apps/explorer/topbar-menu";
 import { springDisarms } from "@apps/explorer/listing/drag-drop";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
-import {
-  folderChromeClaimed,
-  folderChromeSlot,
-  subscribeFolderChrome,
-} from "@apps/explorer/listing/folder-chrome";
+import { folderChromeClaimed, subscribeFolderChrome } from "@apps/explorer/listing/folder-chrome";
 import { publishTopbarSlot, retractTopbarSlot } from "@apps/explorer/topbar-slot";
 import { publishSearchSlot, retractSearchSlot } from "@apps/explorer/search-slot";
 import { requestSearchFocus } from "@apps/explorer/listing/search-focus";
@@ -292,14 +287,13 @@ function StarIcon({ filled }: { filled: boolean }) {
 // pane's own preview, which never claims) has no search box, and an empty div
 // would still eat the bar's `gap`. The claimant portals its own SearchField in
 // here — box, and over a folder the sort chip and the path `···` besides — so
-// the left column has ONE strip, matching the preview pane's one strip across
-// the divider (search-slot.ts).
+// the view has ONE strip (search-slot.ts).
 function BarSearchSlot() {
   const claimed = useSyncExternalStore(subscribeFolderChrome, folderChromeClaimed, () => false);
   const ref = useRef<HTMLDivElement>(null);
-  // A layout effect, and the cleanup is identity-checked (node-slot.ts): the
-  // bar's own relocation into the listing column rebuilds this node, and the
-  // outgoing one is retracted after the incoming one has published.
+  // A layout effect, and the cleanup is identity-checked (node-slot.ts): when
+  // this node is rebuilt, the outgoing one is retracted after the incoming one
+  // has published.
   useLayoutEffect(() => {
     const el = ref.current;
     if (el) publishSearchSlot(el);
@@ -464,31 +458,18 @@ function openUrl(url: string, scheme: string): void {
   notify({ title: `Can't open ${scheme}:// URLs in the explorer`, tone: "error" });
 }
 
-// The crumb bar AND its box, in whichever column it belongs to.
-//
-// Normally that is shell level: `#breadcrumb` is a child of `#main`, above
-// `#content`, spanning the window. Over a FOLDER the listing publishes a slot
-// in its own left column (listing/folder-chrome.ts) and the whole bar portals
-// into it — so the bar ends at the split divider and the preview pane on the
-// right starts at the very top of the window, its own header the first thing
-// in the column. Nothing about the bar's markup or styling changes; only where
-// it hangs.
-//
-// A portal, not a prop, for the reason the claim store exists at all: whether
-// the content resolves to a listing is decided several levels below the bar,
-// after this component has rendered.
+// The crumb bar AND its box: `#breadcrumb`, at shell level — a child of the
+// view's column, above `#content`, spanning it.
 export function BreadcrumbBar(props: {
   fsPath: string;
   home?: string;
   renderedTitle?: string | null;
 }) {
-  const slot = useSyncExternalStore(subscribeFolderChrome, folderChromeSlot, () => null);
-  const bar = (
+  return (
     <div id="breadcrumb" onContextMenu={onBarContextMenu}>
       <Breadcrumb {...props} />
     </div>
   );
-  return slot ? createPortal(bar, slot) : bar;
 }
 
 // RIGHT-CLICK ANYWHERE ON THE BAR — the ★, the crumbs, the free space, the

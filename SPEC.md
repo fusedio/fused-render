@@ -78,6 +78,8 @@ The differentiating feature is the **renderable HTML** system: HTML files can ca
 - **FS-8** "Open raw" escape hatch for any file: streams bytes with correct MIME type (used for download and by templates for images/video/pdf).
 
 ### Split preview pane (D185)
+(Removed, D1590: the Listing preview pane and all of FS-9 to FS-14 and the pane parts of FS-15/FS-16 — the Claude | Git side pane, its divider, width store, `_side` choice, skeleton and `explorerSide` keys. A listing is the list only; Claude chats live in the host's right panel and Git is `?_mode=git`.)
+
 
 The listing may show the selected entry's preview beside the list — Finder's list view. This is the one feature the deleted `preview` directory template had and the shell did not (D185); it lives here so it inherits the listing's watch (LS-1), file operations (§24), multi-select, streaming search (§22) and theming (§30) instead of re-implementing them.
 
@@ -587,7 +589,7 @@ const page = await fused.runPython("./reader.py",
 - **PT-11** **Icons:** a template folder may ship `icon.svg` — **monochrome** (single fill; the shell tints it via CSS `mask-image` + `currentColor`, so only alpha matters), square viewBox (24×24 suggested), legible at 16px. `icon` in the stat entry is the abs path of the `icon.svg` sitting next to the *resolved* `template.html` (the user folder's icon when a user template resolved), or `null`. The shell loads it through the existing `/api/fs/raw` endpoint — no new routes. Every built-in folder ships one. Sentinel modes (`_render`, `_listing`) have no folder, so the shell bakes their icons in (PT-12).
 - **PT-12** **Sentinel modes:** a mode name starting with `_` is a **shell sentinel** — no template folder backs it; the shell knows what it means. Server resolution special-cases sentinels: the stat entry is emitted as `{"mode": "_<name>", "path": null, "icon": null}` without touching the filesystem. The `_` prefix matches the reserved-param convention (`_mode`, `_file`). The sentinel namespace is **shell-owned**; since D73 the server keeps a **known-sentinel set** (`KNOWN_SENTINELS = {"_render", "_listing"}`, D81) and a name in that set is referenceable from **any** registry list, built-in or user — any other `_`-prefixed name is invalid (dropped + `template_error`, CT-6). Two sentinels exist:
   - **`_render`** — "render the file itself" — the default mode of the built-in `.html`/`.htm` list `["_render", "code"]`. Shell handling: iframe src `/render?path=<the file itself>` (no `_file`), shell-baked eye icon.
-  - **`_listing`** — "the shell's built-in directory listing" (sortable columns + in-folder search, FS-1/§13.4, plus the optional split preview pane, FS-9..FS-15) — the default of the universal `/` directory key (PT-13, D81), and a peer mode of `.zarr/`'s `["zarr_aoi", "_listing"]`. It backs no folder and takes no `_file`: when it is the active mode the shell **mounts its Listing component in place of the preview iframe** (no iframe at all). Shell-baked list icon.
+  - **`_listing`** — "the shell's built-in directory listing" (sortable columns + in-folder search, FS-1/§13.4, the former split preview pane, FS-9..FS-15, removed D1590) — the default of the universal `/` directory key (PT-13, D81), and a peer mode of `.zarr/`'s `["zarr_aoi", "_listing"]`. It backs no folder and takes no `_file`: when it is the active mode the shell **mounts its Listing component in place of the preview iframe** (no iframe at all). Shell-baked list icon.
 
   *The `_node` sentinel (the canvas node view) and the conditional-sentinel mechanism that existed for it (D1490: a gate function per sentinel, `SENTINEL_CONDITIONS`) are removed (D1495): a canvas node is now drawn by three gated template folders (§53), which gate themselves with an ordinary `condition.py`. A sentinel is unconditional again; a `_node` in a user registry is an unknown sentinel (dropped + `template_error`, CT-6).*
 - **PT-13** **Directory views (D65, revised by D73 and D81):** a preview target may be a **directory**. Directories resolve through the **same registry** as files (PT-7, CT-3): a key with a **trailing `/`** binds a directory's basename, and the **universal `/` key** (zero segments, CT-3) matches *every* directory at lowest specificity. The built-in registry ships `"/": ["claude", "_listing", "git", "graph", "zarr_aoi", "model_card"]` — **`claude` leads it as of D280** — *this clause used to add that the listing's preview pane read this order for its default literally (`activePaneMode` takes the first offered mode), so the lead was what a SELECTED folder row previewed as; D460 deleted that entire reading (the pane never previews a selected row's templates any more, FS-11), so the lead's only remaining consumer of this order is the FULL-SCREEN folder route below* — which resolves "first entry without `conditional`" instead (PT-8), so `_listing` still wins there from second place and opening a folder still lands on its file table. **Dropping `_listing` rather than demoting it is what would break that** — every folder would open on a gated chat with no listing at all — so it stays, and the reorder is the whole of the change (D185 removed `preview` and D264 removed `app` — the mode and its template folder are deleted, so a folder is its listing; `model_card` joined the row with D249/§37; `graph` per MD-2; `git` per §33/D193, directory-only per D235/GT-2 and gated to a folder in a work tree; the per-path timeline mode that used to close this row is deleted (PT-14); `claude` — the one chat template since D237, which deleted the second one this key used to carry — gated only on the path existing, §7.2's `/` row and PT-14/PT-16) and `".zarr/": ["zarr_aoi", "_listing"]` — so **every** directory carries a non-empty `templates` list (≥ `["_listing"]`), and dispatch is uniform: a directory previews its default mode exactly like a file. The built-in **listing is itself a mode** — the `_listing` sentinel (PT-12) — so it rides the ordinary mode switcher (PT-10) and `_mode` selection (PT-9): a plain folder's single-mode `["_listing"]` shows the listing with no switcher; a `.zarr` store shows the listing by default with the `zarr_aoi` map joining as a `condition.py`-gated peer (CT-12) once its background verdict confirms the store (`_mode=zarr_aoi` selects it). This replaces D65's one-way `?listing=1` "Browse contents" escape hatch, which is **removed** (D81) — the only way to the listing is now the `_listing` mode. In **embed** (the preview header, hence the switcher, is hidden), a corner chip toggles the `_listing` mode (writing/deleting `_mode`) so an embedded directory preview can still reach its members. Annotate (§17) is not offered for `_listing` (no iframe to overlay) — moot in the core registry since D235, where `annotate` is bound to nothing at all, but still the rule for a user who re-binds it (§16). A directory resolves to an **empty** list only when a `null` binding disables it (CT-2); the shell then falls back to the built-in listing regardless (a folder must always render something). Users bind directory views like any other key — `"/": ["_listing", "gallery"]` lists the built-in listing plus a gallery mode for every folder (built-in names are listed explicitly — there is no splice, D94); dropping `_listing` from a list forgoes the file listing for those directories (owner call, same "user can shoot themselves" posture as D73's `.html` rebind). Accepted break: old `?listing=1` bookmarks ignore the dropped param — a plain folder still lists (its default), and a `.zarr` bookmark also lists by default now (the `zarr_aoi` map is a gated peer reached via `_mode=zarr_aoi`, not the default). Accepted break (D185): the `preview` folder-preview template is **deleted** and gone from this key, and the two ways a leftover reference surfaces are **different mechanisms** — a **`?_mode=preview` URL or bookmark** is an unknown `_mode` value, so it falls back to the default (`_listing`) **silently, with no error** per PT-9 (and lands on the listing that now carries the split pane, FS-9..FS-15, which is what such a URL was asking for); a **user registry** still listing `"preview"` is instead a dangling name per CT-6/D95 — dropped from the mode list with `template_error` naming it on the stat payload and a broken (`exists:false`) row in the Templates view (§23).
@@ -1531,6 +1533,7 @@ tree under `~/.fused-render/sidecar/` is inert residue.)*
 owned by RECENTS.**
 
 - **LSN-12** **SOME PARAMS MAY NEVER BE PERSISTED, and `_side` is the first**
+  (Removed, D1590: `_side` as a companion-sidebar state. Only the chat door `?_side=claude&session_id=…` remains, translated by the host; the never-persist rule still strips it.)
   (D326). The companion sidebar — whether it is up and which companion it shows —
   is **session-only by policy**: it opens at its default on every page load and a
   refresh is the way back from any change to it (FS-13's posture, stated for the
@@ -13674,7 +13677,7 @@ off side.
   ring opens its chat in the panel (a draft keeps its New task card); the
   mode doors their view; the + the active tab's Claude home (its
   hover card stays the New task form). There is no Tasks view: the Tasks
-  door stands only while the panel is closed, and is a page rail's door
+  door stands only while the panel is closed (a page rail's door, removed D1590),
   there (WS-49). The rail has no Git door
   and no Git card (D1549): Git is a page mode in the tab (WS-25); a Git card
   pinned before goes at once, and the mode doors keep their own hairline.
@@ -13771,7 +13774,7 @@ off side.
   tab on the seed's own address, `/tasks?seed=<folder>…` (never `project=`,
   which is the app page's scoped view); a Tasks tab on another seed or none
   is navigated to it, and an unseeded open of a seeded Tasks tab unseeds it. A
-  page's own rail (no workspace) is not capped. With the flag on, every
+  (A page's own rail outside a workspace no longer exists, D1590.) With the flag on, every
   door of the rail (Tasks, Bots outside a host, +, Git, the mode doors, the count items,
   the bot faces) says its name in the task rings' hover row panel instead
   of the app's small tooltip. A chat is listed once, in the highest group it belongs to. A tab with no place adds
@@ -13909,8 +13912,8 @@ off side.
   opens that folder's Git view (`?_mode=git`) by the open rules with
   `newTab` in a host — a tab already on the folder's Git view is switched
   to, else a new tab opens on it; a tab on the folder's listing is another
-  page (WS-25) and is left as it is (D1549) — and off the flag the Git side
-  pane (`?_side=git`). The head's worktree tag and its menu, the worktree
+  page (WS-25) and is left as it is (D1549) (the "off the flag" Git side
+  pane, `?_side=git`, was removed, D1590). The head's worktree tag and its menu, the worktree
   hint chip, the PR tag with its "+N" and the place's own git door are gone
   from every task head (the 2026-11-19 "PR first, then worktree" tag
   priority with them).
@@ -14376,7 +14379,7 @@ has both.
 
 - **WS-55 The panel's chat marks the page on the left** (D1563, D1566,
   D1569, D1570).
-  Tabs mode only; off the flag, and on every other surface (a page's own
+  Tabs mode only; on every other surface (a page's own
   Claude pane, rail cards, pinned windows, popovers, the Tasks peek, bots),
   nothing here applies — rail cards and pinned windows keep no page tools.
   The panel's chat — a task's chat or the folder's Claude home — gets
@@ -14385,7 +14388,7 @@ has both.
   *The page tools.* They sit in the panel chat's own head, in its first row
   at the right, immediately before the ⋮ — in a task's chat and on the
   Claude home alike — never in the composer and not in the tab strip (D1569,
-  D1570). They are the chat's own three seats, as a page's Claude pane draws
+  D1570). They are the chat's own three seats, as a page's Claude pane drew
   them: Screenshot · Comment · Annotate (the spoken walkthrough's mic; absent
   where the machine cannot record), in the chat's look and its orange
   accent — no joined button, no menu. They keep their states as icons: the

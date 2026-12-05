@@ -171,7 +171,6 @@ const Rail = memo(ClaudeRail);
 const NO_PLACE: RailPlace = { kind: "folder", dir: "\u0000" };
 const NO_TASK: NewTaskSeed = { target: null, waiting: null, on: null };
 const noop = () => {};
-const noPull = () => {};
 
 /** What a tab's page last published for the rail (plain data, cloned out of
  *  the frame's realm), and the DOCUMENT that said it — not its Window: a
@@ -1261,13 +1260,14 @@ export default function WorkspaceHost({
 
   // A CANVAS TASK'S DOOR names only its session (classifyNav `session`): the
   // task is found in the shared listing (else the pulse) and its chat opens
-  // on the right. Null when no row has that session.
-  const viewForSession = (sid: string): RightView | null => {
+  // on the right, with the door's other params (`query`: a `msg`, `run`,
+  // `model`… beside the session). Null when no row has that session.
+  const viewForSession = (sid: string, query?: string): RightView | null => {
     const row: (Task | TaskPulseTask) | undefined =
       readListing()?.find((t) => t.session_id === sid) ?? readTasksRows().find((t) => t.session_id === sid);
     if (!row) return null;
     const file = taskChatTarget(row);
-    return file ? { kind: "chat", file, query: "session_id=" + encodeURIComponent(sid) } : null;
+    return file ? { kind: "chat", file, query: query || "session_id=" + encodeURIComponent(sid) } : null;
   };
 
   // WHERE A URL GOES (WS-15): the host sink, the rail's and the panel's doors.
@@ -1310,7 +1310,7 @@ export default function WorkspaceHost({
         return thenLeave(openRightView(place.view));
       }
       if (place.side === "session") {
-        const view = viewForSession(place.sessionId);
+        const view = viewForSession(place.sessionId, place.query);
         if (view) {
           takeArmedHandoff();
           return thenLeave(openRightView(view));
@@ -1411,7 +1411,7 @@ export default function WorkspaceHost({
       return true;
     }
     if (place.side === "session") {
-      const view = viewForSession(place.sessionId);
+      const view = viewForSession(place.sessionId, place.query);
       if (view) {
         void openRightView(view);
         return true;
@@ -1462,21 +1462,22 @@ export default function WorkspaceHost({
     return takeModeSwitchOf(modeHost, win, n.url, defaultMode, how);
   };
 
-  // A TAB BOOTING ON A COMPANION PANE (WS-25, workspace-lib `splitArrival`).
+  // A TAB BOOTING ON A CHAT DOOR (WS-25, workspace-lib `splitArrival`).
   const adoptArrival = (win: Window, url: string): string | null => {
     const shown = frames.get(st.active)?.contentWindow === win;
+    const { keep, right } = splitArrival(url);
     // A CANVAS PAGE NAMING A SESSION stays a canvas tab (the page is real) and
     // shows that task's chat on the right too (WS-34) — once the listing has
-    // the task, which a booting window may not yet.
+    // the task, which a booting window may not yet. The tab keeps the canvas
+    // without the session.
     const place = classifyNav(url);
     if (place.side === "session") {
-      if (shown && st.right === null) adoptSession(place.sessionId, st.active);
-      return null;
+      if (shown && st.right === null) adoptSession(place.sessionId, st.active, place.query);
+      return keep;
     }
-    const { keep, right } = splitArrival(url);
-    // No pane — but a `_side=git` is kept as the page's Git mode.
+    // No chat — but a `_side=git` is kept as the page's Git mode.
     if (!right) return keep === url ? null : keep;
-    // An explicit `_right` (a reload) wins over a tab's old pane.
+    // An explicit `_right` (a reload) wins over a tab's old door.
     if (shown && st.right === null) void openRightView(right, "replace");
     return keep;
   };
@@ -1485,8 +1486,8 @@ export default function WorkspaceHost({
   // a while, once the panel changed at all meanwhile (opened on anything
   // else — even if closed again since), or once the tab that asked (`origin`)
   // is closed: its chat is not opened beside another tab's page.
-  const adoptSession = (sid: string, origin: string) => {
-    const now = viewForSession(sid);
+  const adoptSession = (sid: string, origin: string, query?: string) => {
+    const now = viewForSession(sid, query);
     if (now) {
       void openRightView(now, "replace");
       return;
@@ -1504,7 +1505,7 @@ export default function WorkspaceHost({
     unsub = subscribeListing(() => {
       if (done) return;
       if (R.rightGen !== gen || S.current?.right !== null || !S.current?.tabs.has(origin)) return stop();
-      const view = viewForSession(sid);
+      const view = viewForSession(sid, query);
       if (!view) return;
       stop();
       void live.current.openRightView(view, "replace");
@@ -2331,14 +2332,11 @@ export default function WorkspaceHost({
         place={railPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
-        onOpen={noop}
         onOpenChat={doors.onOpenChat}
-        onPullStart={noPull}
         onCardPinned={doors.onCardPinned}
         {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
-        sectionCap
       />
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
       {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,

@@ -1,7 +1,5 @@
 // The Maximize / Restore glyphs: two corner arrows pointing out, two pointing in.
-// Shared by the multi-pane explorer's panel bar (apps/explorer/Panel.tsx) and the
-// side pane's full-screen button (apps/explorer/SideChrome.tsx), so the two read
-// as one idea.
+// The multi-pane explorer's panel bar wears them (apps/explorer/Panel.tsx).
 export function MaximizeIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
