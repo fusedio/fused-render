@@ -4,6 +4,7 @@ import { noteFsMutation, noteIndexLifecycle } from "@platform/lib/index-freshnes
 import { outcomeFrom } from "@platform/lib/index-query";
 import type { IndexQueryOutcome } from "@platform/lib/index-query";
 import { currentPresencePage } from "@platform/lib/presence";
+import type { PackedExperts } from "@platform/lib/experts";
 
 export interface FdaState {
   // What THIS server process can read. Final for the process's lifetime.
@@ -2271,7 +2272,7 @@ export function putPinnedTasks(keys: string[]): Promise<Prefs> {
 
 // ---- UI layout (shell/ui_layout.py, ~/.fused-render/ui_layout.json) ---------
 // The per-machine layout the shell used to keep in a dozen localStorage keys
-// (D1386): sidebar width and fold, the two sidebar section folds, the explorer
+// (D1386): sidebar width and fold, the explorer
 // companion pane's shut/width/full-screen, per-folder listing sort, the Tasks
 // page's view / calendar range / board lanes / group folds, and the New task
 // form's recent folders. Whole-document, last-write-wins (home_layout.py's
@@ -2282,10 +2283,6 @@ export interface UiLayoutDoc {
   sidebar?: { width: number; collapsed: boolean };
   /** The workspace's right panel width (shell/workspace/panel-width.ts). */
   workspace?: { rightWidth: number };
-  bookmarksCollapsed?: boolean;
-  currentAppsCollapsed?: boolean;
-  /** The sidebar's Canvases section fold (the desk's canvas half). */
-  canvasesCollapsed?: boolean;
   /** canonical fs path → "?sort=..&order=.." (platform/lib/viewstate.ts). */
   viewState?: Record<string, string>;
   tasks?: {
@@ -3004,6 +3001,23 @@ export interface AppFileProbe {
   has_preview: boolean;
   readme?: string | null;
   metadata?: AppFileMetadata | null;
+  /** The experts the app brings (its packed `expert-*.fusedexpert` files, probed): a row that could not be read
+   *  carries only `error`, and never blocks the install. */
+  experts?: AppFileExpert[];
+}
+
+export interface AppFileExpert {
+  /** The id the app's page declares. */
+  id?: string;
+  name?: string;
+  about?: string;
+  skills?: number;
+  /** What installing does with it here (appfile.packed_experts): new | update | same | source | removed |
+   *  elsewhere (another copy of this app on this Mac is its home) | off. */
+  state?: string;
+  /** For `elsewhere`: the name of the app folder that provides it. */
+  provider?: string;
+  error?: string;
 }
 
 export interface AppFileInstallResult extends AppFileProbe {
@@ -3080,6 +3094,15 @@ export async function saveAppFileToDisk(
   // app folder's own name server-side when omitted or blank.
   name?: string,
 ): Promise<string> {
+  return (await exportAppFileToDisk(path, name)).path;
+}
+
+/** `saveAppFileToDisk`, plus what the export packed of the app's own experts
+ *  (`experts`, experts/owned.py `pack`; absent from a server without them). */
+export async function exportAppFileToDisk(
+  path: string,
+  name?: string,
+): Promise<{ path: string; experts: PackedExperts | null }> {
   const form = new FormData();
   form.set("path", path);
   if (name) form.set("name", name);
@@ -3099,7 +3122,7 @@ export async function saveAppFileToDisk(
     throw new Error(message);
   }
   const data = await res.json();
-  return data.path as string;
+  return { path: data.path as string, experts: (data.experts as PackedExperts | undefined) ?? null };
 }
 
 // Download the `.fused` at an http(s) `url` into ~/.fused-render/downloads
@@ -3321,6 +3344,8 @@ export interface UninstallPreflight {
   tasks: number;
   // Bot builds whose folder this is.
   bots: string[];
+  // Experts this app owns (experts/owned.py `owned_by`): kept as the user's own by default, or removed too.
+  experts?: { id: string; name: string; memory_lines: number; skills: number }[];
 }
 
 export function getUninstallPreflight(path: string): Promise<UninstallPreflight> {
@@ -3338,15 +3363,18 @@ export interface UninstallResult {
   data_kept_at: string | null;
   trashed_to?: string;
   archived?: number;
+  // The app's own experts after the uninstall: removed (`remove_experts`) or kept; `error` one that could not be.
+  experts?: { id: string; name: string; removed: boolean; error?: string }[];
 }
 
 /** Remove the app from every list and, for a workspace folder, from disk:
  *  the whole folder (`keep_data: false`, Trash — 501 means the OS has no bin
  *  for this path and nothing was removed: offer `mode: "delete"`), or its
- *  files and git only, leaving `.fused/` (`keep_data: true`). */
+ *  files and git only, leaving `.fused/` (`keep_data: true`). The experts the
+ *  app owns stay as the user's own unless `remove_experts`. */
 export function uninstallApp(
   path: string,
-  opts: { keep_data?: boolean; mode?: "trash" | "delete" } = {},
+  opts: { keep_data?: boolean; mode?: "trash" | "delete"; remove_experts?: boolean } = {},
 ): Promise<UninstallResult> {
   return postJson<UninstallResult>("/api/apps/uninstall", { path, ...opts });
 }
@@ -3825,19 +3853,6 @@ export async function removeCurrentApp(
   });
   if (!r.ok) throw httpError(await r.json().catch(() => null), r.status);
   return r.json();
-}
-
-/** Rename the app's FOLDER on disk. The server settles the move the same way
- *  an out-of-band move is settled: stores repointed, Claude sessions carried
- *  along. Answers the new canonical path. */
-export function renameCurrentApp(
-  path: string,
-  name: string,
-): Promise<{ ok: boolean; path: string }> {
-  return postJson<{ ok: boolean; path: string }>("/api/current-apps/rename", {
-    path,
-    name,
-  });
 }
 
 /** Mark every message of every task under the app's folder read — clears the

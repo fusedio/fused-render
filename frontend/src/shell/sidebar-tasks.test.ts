@@ -19,7 +19,6 @@ import {
   attentionLabel,
   inFlight,
   pulseTitle,
-  queuedLabel,
   statusColumn,
   runningLabel,
   sameSeen,
@@ -619,7 +618,6 @@ describe("the sidebar's queued count", () => {
     // filter and now the count too, so one state has one name on every surface.
     // One builder for the word (platform/lib/queue.waitingLabel) so the rail,
     // the lane header and the chat's own card cannot spell it three ways.
-    expect(queuedLabel(2)).toBe("2 queued");
     expect(pulseTitle({ running: 2, attention: 0, blocked: 0, queued: 1, doneUnread: 0, unseen: 0 }))
       .toBe("2 running · 1 queued");
     expect(pulseTitle({ running: 0, attention: 0, blocked: 0, queued: 0, doneUnread: 1, unseen: 0 }))

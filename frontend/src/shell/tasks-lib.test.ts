@@ -83,7 +83,6 @@ import {
   groupByColumn,
   applyQueueOverrides,
   expireQueueOverrides,
-  isQueued,
   NO_QUEUE_OVERRIDES,
   skipLine,
   skipLineOverrides,
@@ -11285,22 +11284,6 @@ describe("provisionalTasks", () => {
 // does with it is a reading of the four fields the server puts on the row, plus
 // one claim it is allowed to paint over them for the moment between a press and
 // the answer that press provoked.
-
-describe("isQueued", () => {
-  it("reads the status and nothing beside it", () => {
-    // The same rule `needsAttention` follows, for the same reason: the positions
-    // and the ahead-id are what a row SAYS, never what decides it, and an older
-    // server sends none of them.
-    expect(isQueued({ status: "queued" })).toBe(true);
-    expect(isQueued({ status: "upcoming" })).toBe(false);
-    // A row carrying queue fields but a different status is NOT queued — a
-    // finished task keeps the fields until the next listing rewrites them.
-    expect(isQueued({ status: "done" })).toBe(false);
-    // And an unknown status lands in Done like every other (statusColumn), so it
-    // is not queued either.
-    expect(isQueued({ status: "weird" })).toBe(false);
-  });
-});
 
 describe("the waiting half of the In Progress lane", () => {
   const waiting = (key: string, at: number, active: number) =>

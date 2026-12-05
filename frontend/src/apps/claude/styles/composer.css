@@ -2427,28 +2427,27 @@ select.c-pill {
   color: var(--c-fg);
 }
 
-/* ── the waiting bar: stands in for the composer while a card is open ──────
-   The composer stays mounted inside `.composer-gate`, which is layout-neutral
-   while shown and removed from layout while hidden. Margins are spelled out:
-   Tailwind runs without preflight here. */
-.chat-root .composer-gate {
-  display: contents;
-}
-.chat-root .composer-gate[hidden] {
-  display: none;
-}
+/* ── the waiting bar: a jump back to an open card that is off screen ──────
+   It sits ABOVE the composer and never replaces it (D1583): the composer and
+   its Stop stay while a card is open. The fork notice's skin, like every other
+   strip in this seat. Margins are spelled out: Tailwind runs without preflight
+   here. */
 .chat-root .waiting-bar {
   display: flex;
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  min-height: 52px;
-  margin: 0;
-  padding: 10px 16px;
-  border-top: 1px solid var(--c-border);
-  background: var(--c-bg);
+  /* The composer column's seat (`.c-composer-chat`: 720px max, 20px gutters),
+     so the strip lines up with the card below it, not the pane's edges. */
+  width: calc(100% - 40px);
+  max-width: 680px;
+  margin: 0 auto 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface);
   color: var(--c-dim);
-  font-size: calc(13px * var(--c-zoom, 1));
+  font-size: calc(12px * var(--c-zoom, 1));
 }
 .chat-root .waiting-bar-dot {
   flex: none;
@@ -2469,9 +2468,9 @@ select.c-pill {
 .chat-root .waiting-bar-jump {
   flex: none;
   margin: 0;
-  padding: 5px 12px;
+  padding: 2px 8px;
   border: 1px solid var(--c-border-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: transparent;
   color: var(--c-fg);
   font: inherit;

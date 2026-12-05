@@ -22,6 +22,7 @@ const {
   spaLinkProps,
   confirmLeave,
   registerLeaveGuard,
+  installNavSink,
   runHostNav,
   rootedFsPath,
   encodeFsPathSegments,
@@ -763,5 +764,41 @@ describe("keepQueryEmbed: a framed shell route keeps saying it is embedded", () 
     expect(keepQueryEmbed("/marketplace", false)).toBe("/marketplace");
     expect(keepQueryEmbed("https://x.test/a", true)).toBe("https://x.test/a");
     expect(keepQueryEmbed("//x.test/a", true)).toBe("//x.test/a");
+  });
+});
+
+// A WORKSPACE TAB'S HOP TO ANOTHER PAGE (§56 WS-5, D1585) is the host's: the
+// frame's sink takes it and the host opens it as a new tab (or shows the tab
+// on that address) — this page is not left, so its leave guard is never
+// asked. Only a hop the sink leaves here (on this page) asks it.
+describe("a hop the nav sink takes never asks the leave guard", () => {
+  test("taken: no question, no push; left: asked, then pushed", async () => {
+    const hist = globalThis.history as { pushState: (state: unknown, title: string, url: string) => void };
+    const prevPush = hist.pushState;
+    const pushed: string[] = [];
+    hist.pushState = (_state, _title, url) => void pushed.push(url);
+    let asked = 0;
+    const off = registerLeaveGuard(() => {
+      asked += 1;
+      return true;
+    });
+    const sunk: string[] = [];
+    installNavSink((href) => {
+      sunk.push(href);
+      return href.startsWith("/skills");
+    });
+    try {
+      expect(await navigateUrl("/skills")).toBe(true);
+      expect(asked).toBe(0);
+      expect(pushed).toEqual([]);
+      expect(await navigateUrl("/preferences?tab=ai")).toBe(true);
+      expect(asked).toBe(1);
+      expect(pushed).toEqual(["/preferences?tab=ai"]);
+      expect(sunk).toEqual(["/skills", "/preferences?tab=ai"]);
+    } finally {
+      installNavSink(null);
+      off();
+      hist.pushState = prevPush;
+    }
   });
 });

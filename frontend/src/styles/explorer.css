@@ -49,6 +49,12 @@
   box-sizing: border-box;
 }
 
+/* In a tab of the tabs host the bar is the colour of the active tab above it
+   (base.css `--chrome-toolbar-bg`), so the tab flows into the page. */
+html.ws-framed #breadcrumb {
+  background: var(--chrome-toolbar-bg);
+}
+
 /* ★ bookmark button, at the tail of the path. A quiet control — the app's
    token pair for a button that rests visible and steps up on hover
    (`--ctl-quiet-bg`/`--ctl-quiet-bg-hover`, tokens.css) — so the resting pill
@@ -2953,7 +2959,7 @@ table.listing-table .icon {
    shell — folder brightest, generic file dimmest. Only html leans toward the
    accent yellow: those files launch as apps, so they get to stand out. The
    SVG is a block so it has no inline-baseline gap; the parent .icon span lives
-   in a flex row (td.name / .sidebar-item) that vertically centres it. */
+   in a flex row (td.name) that vertically centres it. */
 .file-icon {
   display: block;
   width: 16px;

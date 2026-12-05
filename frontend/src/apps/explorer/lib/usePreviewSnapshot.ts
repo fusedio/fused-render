@@ -51,11 +51,6 @@ export interface PreviewSnapshotState {
    *  singleton (`clearShellSnapshot` — round 3, finding 2), not just this
    *  pane's own state. */
   backToLive(): void;
-  /** Record a resolution this pane's OWN picker (`window._fusedSnapshotSelected`)
-   *  already fetched and already wrote the singleton/URL for — this hook
-   *  does not duplicate that fetch, only the local bookkeeping a caller
-   *  would otherwise have to keep in step with it by hand. */
-  applySelected(snap: ResolvedSnapshot): void;
 }
 
 /** `fsPath`'s own resolution of the URL's `_snapshot` sha, re-derived
@@ -181,12 +176,6 @@ export function usePreviewSnapshot(
     setError(false);
   }, []);
 
-  const applySelected = useCallback((s: ResolvedSnapshot) => {
-    setResolvedSnapshotState(s);
-    setSnapshotSha(s.sha);
-    setError(false);
-  }, []);
-
   const retry = useCallback(() => {
     // A no-op while `sha` is null: nothing to retry, and bumping the token
     // would just wake the effect for no reason.
@@ -200,6 +189,5 @@ export function usePreviewSnapshot(
     error,
     retry,
     backToLive,
-    applySelected,
   };
 }

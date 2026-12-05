@@ -1,10 +1,9 @@
 """GET/PUT /api/ui-layout — the shell's durable layout at ~/.fused-render/ui_layout.json.
 
 The layout the user arranges and would miss across a relaunch: the sidebar's
-width and collapse, the Bookmarks / Current apps section collapses, each
-folder's last view query (`viewState`, path → "?view=…"), the Tasks page's
-view, calendar range, board lanes and collapsed groups, and the recently
-picked paths.
+width and collapse, each folder's last view query (`viewState`, path →
+"?view=…"), the Tasks page's view, calendar range, board lanes and collapsed
+groups, and the recently picked paths.
 
 All of it used to sit in localStorage. D1386 moved it here: localStorage is
 per ORIGIN, and the desktop app walks ports 1777..1787 then an ephemeral one
@@ -129,10 +128,10 @@ def _clean(doc) -> dict:
         _check(isinstance(ws, dict))
         _check(_is_int(ws.get("rightWidth")) and WS_PANEL_MIN_W <= ws["rightWidth"] <= WS_PANEL_MAX_W)
         out["workspace"] = {"rightWidth": ws["rightWidth"]}
-    for key in ("bookmarksCollapsed", "currentAppsCollapsed", "canvasesCollapsed"):
-        if key in doc:
-            _check(isinstance(doc[key], bool))
-            out[key] = doc[key]
+    # `bookmarksCollapsed` / `currentAppsCollapsed` / `canvasesCollapsed` (the
+    # expanded sidebar's section folds, gone with it) are unknown keys now: a
+    # stored document or an older bundle's PUT that carries them is accepted
+    # and they are dropped, like any other.
     if "viewState" in doc:
         vs = doc["viewState"]
         _check(isinstance(vs, dict) and len(vs) <= MAX_VIEW_STATE)

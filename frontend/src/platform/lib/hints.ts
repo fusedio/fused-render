@@ -162,8 +162,9 @@ function sizeOnce(p: HTMLDivElement): void {
  *  hundreds of pixels left of the ring it described. Here it stands just left
  *  of the element, centred on it vertically and kept inside the viewport, and
  *  it does not follow the pointer within the element. */
-function anchoredSide(el: Element | null): "left" | null {
-  return el?.getAttribute("data-hint-side") === "left" ? "left" : null;
+function anchoredSide(el: Element | null): "left" | "right" | null {
+  const side = el?.getAttribute("data-hint-side");
+  return side === "left" || side === "right" ? side : null;
 }
 function placeBeside(el: Element): void {
   const p = ensurePanel();
@@ -178,7 +179,10 @@ function placeBeside(el: Element): void {
     window.innerHeight - EDGE - h,
     Math.max(EDGE, r.top + r.height / 2 - h / 2),
   );
-  p.style.left = `${Math.round(left)}px`;
+  // `data-hint-side="right"` (the left rail's icons) mirrors it: 8px right of
+  // the element, the same placement from the other side.
+  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, r.right + 8) : left;
+  p.style.left = `${Math.round(x)}px`;
   p.style.top = `${Math.round(top)}px`;
 }
 
@@ -375,8 +379,20 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   // (the fixed panel's own shrink-to-fit), up to the row's measure
   // (tasks.css) and never past the room beside the column — which is all
   // this says: a title longer than that wraps.
-  const room = rowEdge(el) - 8 - EDGE;
+  // THE ROOM ON THE SIDE IT OPENS TO (owner, 2026-12-04: "why we breaking
+  // tooltip width let it be one line … it should not break words or
+  // phrases"): the left rail's icons open to the RIGHT (`data-hint-side`), so
+  // their room is the viewport right of the icon. Measured from the column's
+  // left edge, it was 120px there and every name past that folded mid-word.
+  const room =
+    anchoredSide(el) === "right"
+      ? window.innerWidth - el.getBoundingClientRect().right - 8 - EDGE
+      : rowEdge(el) - 8 - EDGE;
   p.style.setProperty("--hint-row-room", `${Math.max(120, Math.round(room))}px`);
+  // A NAME, NOT A TASK: a row with no place and no facts (a rail door, a left
+  // rail icon) is one line as wide as its words, up to the room beside the
+  // rail; only a task's row wraps at its measure (tasks.css `.is-name`).
+  p.classList.toggle("is-name", !place && !count && !when);
   return true;
 }
 
@@ -450,6 +466,7 @@ function show(el: Element, x: number, y: number): void {
   p.classList.toggle("is-row", row);
   p.classList.toggle("is-passing", row && passing);
   if (!row) {
+    p.classList.remove("is-name");
     p.style.removeProperty("--hint-row-room");
     p.removeAttribute("data-row-window");
   }
@@ -477,6 +494,7 @@ export function hideHint(): void {
     // that flashes on the next show, before its own text lands.
     panel.replaceChildren();
     panel.classList.remove("is-row");
+    panel.classList.remove("is-name");
     panel.removeAttribute("data-row-window");
     panel.classList.remove("is-passing");
     panel.style.removeProperty("--hint-row-room");

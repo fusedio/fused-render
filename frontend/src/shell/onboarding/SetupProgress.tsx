@@ -1,15 +1,14 @@
-// The sidebar's setup meter: a row above Settings that says how far first-run
-// setup has got ("Setup · 60%") and takes the reader back into the wizard, and
-// the ring the collapsed rail shows in its place. Reads progress.ts; draws.
+// The rail's setup meter: a ring above Settings that says how far first-run
+// setup has got and takes the reader back into the wizard. Reads progress.ts;
+// draws.
 //
 // Shown only while there is something to show (progress.meterVisible): after
 // the wizard has written at least one stage, and until the meter reads 100.
 // An install upgrading into this build never sees it, and a finished setup
-// gives the row back to the Settings block — the wizard stays one click away
+// gives the slot back to the Settings block — the wizard stays one click away
 // under Help › Setup wizard.
 import { useState } from "react";
 
-import { navigateUrl } from "@platform/lib/router";
 import type { Config } from "@platform/lib/api";
 
 import { meterVisible, onboardingUrl, seedProgress, trackPercent, useOnboardingState } from "./progress";
@@ -23,7 +22,7 @@ export interface SetupMeter {
   href: string;
 }
 
-/** The meter for the sidebar, or null when the row should not exist. */
+/** The meter for the rail, or null when the ring should not exist. */
 export function useSetupMeter(config: Config): SetupMeter | null {
   useState(() => seedProgress(config)); // once, before the first subscriber
   const state = useOnboardingState();
@@ -57,32 +56,5 @@ export function SetupProgressRing({ percent }: { percent: number }) {
         className="setup-ring-fill"
       />
     </svg>
-  );
-}
-
-/** The expanded-sidebar row: ring, "Setup", a thin bar and the number. */
-export function SetupProgressRow({ meter }: { meter: SetupMeter }) {
-  return (
-    <a
-      href={meter.href}
-      id="setup-progress-link"
-      className="sidebar-item setup-progress"
-      title={meter.title}
-      onClick={(e) => {
-        e.preventDefault();
-        navigateUrl(meter.href);
-      }}
-    >
-      <span className="icon">
-        <SetupProgressRing percent={meter.percent} />
-      </span>{" "}
-      Setup
-      <span className="sidebar-item-trail">
-        <span className="setup-progress-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={meter.percent}>
-          <span className="setup-progress-fill" style={{ width: `${meter.percent}%` }} />
-        </span>
-        <span className="setup-progress-pct">{meter.percent}%</span>
-      </span>
-    </a>
   );
 }

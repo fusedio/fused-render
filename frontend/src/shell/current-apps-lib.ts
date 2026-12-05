@@ -34,18 +34,9 @@ export interface CurrentApp {
   /** The folder is still on disk. A missing one still lists — removing it is
    *  the user's gesture, not the table's. */
   exists: boolean;
-  /** Something is running under it right now — the row wears the running dot.
-   *  Read from the task pulse, which the sidebar already subscribes to. */
-  running: boolean;
-  /** How many tasks under it are WAITING on the folder (the project queue). A
-   *  count and not a flag, because that is what the row says — "· 2 queued" —
-   *  where `running` only ever draws a dot. 0 whenever the queue is off, since
-   *  the status is then never sent. */
-  queued: number;
-  /** A task under it finished since the user last opened this app — the row
-   *  wears the green dot (unless running: yellow outranks green, the Tasks
-   *  row's own rule). The server's flag (the unread section below), the app's
-   *  OWN state: reading the task elsewhere does not clear it, opening the app does. */
+  /** A task under it finished since the user last opened this app. The
+   *  server's flag (the unread section below), the app's OWN state: reading
+   *  the task elsewhere does not clear it, opening the app does. */
   unread: boolean;
   /** The app's optional icon (`icon.svg`, else `icon.png`), as a drawable
    *  URL (api.appIconUrl), or null — the glyph slot falls back to the generic
@@ -87,8 +78,7 @@ export function isUnderDir(project: string, dir: string): boolean {
 // client-side cuts that derived it here from the pulse's `last_active` both
 // broke on the same fact: `last_active` keeps a scheduled message's DUE time
 // for sorting, so it is not a clock an open can be compared against (Bugbot
-// ×2, 2026-09-07). The only client-side input is `clearedHere`: the rows the
-// user opened in THIS window ahead of the refetch, so the dot dies on the click.
+// ×2, 2026-09-07).
 
 /** When a desk row was last used: its last open or its newest task activity,
  *  whichever is later; a row with neither falls back to when it was added. */
@@ -97,21 +87,9 @@ export function lastUsed(e: Pick<CurrentAppEntry, "opened_at" | "active_at" | "a
   return used > 0 ? used : (e.added_at ?? null);
 }
 
-/** The store's rows as sidebar rows, in the order the server answers (by
- *  recency — see below), with the running dot read off the projects of the tasks currently
- *  in progress, the queued count off the projects of the tasks waiting on their
- *  folder, and the unread dot the server's flag, minus the rows opened here
- *  since the last fetch. */
-export function currentApps(
-  entries: CurrentAppEntry[],
-  runningProjects: Iterable<string>,
-  clearedHere: ReadonlySet<string> = new Set(),
-  queuedProjects: Iterable<string> = [],
-): CurrentApp[] {
-  const live = [...runningProjects];
-  // Defaulted rather than required, so every caller that predates the queue —
-  // and every suite — keeps answering 0 without being rewritten to say so.
-  const waiting = [...queuedProjects];
+/** The store's rows as desk rows, in the order the server answers (by
+ *  recency), the unread flag the server's. */
+export function currentApps(entries: CurrentAppEntry[]): CurrentApp[] {
   return entries.map((e) => ({
     path: e.path,
     name: e.name,
@@ -119,11 +97,7 @@ export function currentApps(
     kind: e.kind,
     canvas: e.canvas ?? null,
     exists: e.exists,
-    running: live.some((p) => isUnderDir(p, e.path)),
-    // COUNTED, not `some`: the row prints the number, and two tasks waiting on
-    // one folder is the ordinary case the moment the queue is on.
-    queued: waiting.filter((p) => isUnderDir(p, e.path)).length,
-    unread: Boolean(e.unread) && !clearedHere.has(e.path),
+    unread: Boolean(e.unread),
     iconUrl: e.icon ? iconUrlFor(e.icon, e.icon_mtime) : null,
     at: lastUsed(e),
     openedAt: e.opened_at ?? null,

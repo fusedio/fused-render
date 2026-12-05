@@ -7,8 +7,8 @@
 // canvas-specific parts (a node narrows the rail; the card's node chip
 // selects in the workbench) are the `canvas` place's alone and are said so.
 //
-// The same 48px column the global sidebar collapses to, in the same vocabulary
-// (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items, .sidebar-rail-scroll),
+// The same 48px column as the global sidebar's rail, in the same vocabulary
+// (sidebar.css: .sidebar-rail-btn, .sidebar-rail-items),
 // so the two edges of the window read as one idea. Top to bottom:
 //   - THE PANEL BUTTON (platform/ui/PanelIcon, right half): "Show the panel" /
 //     "Hide the panel", the workspace's right panel's toggle (rail-panel.ts).

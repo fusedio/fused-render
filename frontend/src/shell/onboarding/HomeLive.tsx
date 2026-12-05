@@ -42,9 +42,12 @@ import { useWizard } from "./frame";
 
 /** The Claude rail at Home's right edge (claude-rail.css `.claude-rail`). */
 const RAIL_W = 48;
-/** The WORKSPACE HOST (D1514) draws Home as a tab: under the tab strip (workspace.css `.ws-strip-bar`),
- *  right of the left icon rail (SIDEBAR_RAIL_WIDTH), in a frame of its own. */
-const WS_STRIP_H = 36;
+/** The WORKSPACE HOST (D1514) draws Home as a tab: under the tab strip
+ *  (workspace.css `.ws-strip-bar`), right of the left icon rail
+ *  (SIDEBAR_RAIL_WIDTH), in a frame of its own. The strip is the header
+ *  line's band in a host (base.css `--chrome-head-h` under `html.ws-host`,
+ *  D1584): 43, its rule included. */
+const WS_STRIP_H = 43;
 /** `.ob-window` is 112% of its half: this share of it is on screen. */
 const ON_SCREEN = 100 / 112;
 

@@ -16,6 +16,58 @@
   --ease-out: ease-out;
 }
 
+/* ---- The window's header line (D1584) ------------------------------------ */
+/* ONE HEAD FOR EVERY COLUMN (owner, 2026-12-04: "the right rail toggle button
+   has some padding at top, and the whole header is inconsistent — left rail,
+   left panel, right pane and right rail all have different paddings in all
+   different views"). Every column's head is this band, its 1px rule included:
+   each column's first 28px control centres in the band above the rule, and
+   the rules under the heads — the left rail's top divider, the tab strip's
+   line, the sidebar's brand row, a pane's or the panel's head — fall on one y.
+     --chrome-head-h    the band, rule included
+     --chrome-ctl       a column's first control (`.sidebar-rail-btn`,
+                        `.bar-ctl`: 28px)
+     --chrome-head-pad  the air above that control, and the same below it to
+                        the rule
+   Without tabs: the explorer's top bar (`--topbar-h`, 48: #breadcrumb, the
+   side pane's head), which the sidebar's brand row and both rails follow.
+   In a tabs host (`html.ws-host`, workspace-bridge `bootWorkspaceHost`): 43,
+   7px above and below a 28px control — the first row of the panel's two-line
+   task head (task-head.css, "ONE AIR ALL ROUND"), so the rails, the strip
+   and the panel's one-line heads stand on the task head's line. A tab page's
+   own bars are under the strip, in their own document, at 48. */
+:root {
+  --chrome-head-h: var(--topbar-h);
+  --chrome-ctl: 28px;
+  --chrome-head-pad: calc((var(--chrome-head-h) - 1px - var(--chrome-ctl)) / 2);
+}
+:root.ws-host {
+  --chrome-head-h: 43px;
+}
+
+/* THE HEADER RULE'S COLOUR (owner, 2026-12-04: "the line is separator
+   consistent"): the rails' divider colour (sidebar.css `--rail-sep`, the
+   foreground at 22%: ~2.2:1 in both themes) is the colour of the header line
+   all the way across a tabs host — left rail, strip, panel, right rail — and
+   of the active tab's outline, one line from edge to edge. */
+:root {
+  --chrome-rule: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+
+/* THE ROW UNDER THE STRIP (owner, 2026-12-04: "make the active tab the same as
+   what's under it … if the header is consistent it would be easier to make it
+   look like Chrome"): ONE colour for the first band of every tab page, and the
+   fill of the active tab, so the tab flows into the page like Chrome's tab into
+   its toolbar. It is the page's own background (`--bg`): that is what every
+   tab page's first band already is (Home, Tasks, Bots, AI Models, Templates,
+   Settings, Apps, an app page, Canvases, Marketplace, Monitor, New tab, the
+   file views' render frames); only the explorer's `#breadcrumb` (folders, and
+   the bar above every file view) was a step lighter (`--bg-alt`) and takes it
+   in a tab frame (`html.ws-framed`, explorer.css). */
+:root {
+  --chrome-toolbar-bg: var(--bg);
+}
+
 /* ---- A window nobody can see stops its CSS loops ------------------------- */
 /* The Chromium engine keeps covered windows rendering
    (`disable-backgrounding-occluded-windows`, chromium/native/FRCefApp.cc — so
@@ -44,7 +96,6 @@
    selectors already has hover/active rules that repaint background, text or
    border, and this is purely what makes that repaint ease instead of snap. Their
    own rules keep owning the colours. */
-.sidebar-item,
 .icon-btn,
 #breadcrumb .path-crumb,
 .star-btn,

@@ -7,7 +7,7 @@
 // frame exists — so a frame's module-init reads
 // (router.ts WS_ROLE's climbs, the runtime's params climb) always see it.
 import { useEffect, useRef, useState } from "react";
-import { IS_EMBED, WS_ROLE, installNavSink, viewUrlForFsPath, type WsRole } from "./router";
+import { IS_EMBED, IS_NATIVE_WINDOW, WS_ROLE, installNavSink, viewUrlForFsPath, type NavCall, type WsRole } from "./router";
 import { isMac, isMod } from "./platform";
 import { followSearchHotkey, installSearchKey, SEARCH_REREAD_EVENT, type SearchChord } from "./search-key";
 import { isNewTabModClick, type NewTabClickGesture } from "./new-tab-gesture";
@@ -82,7 +82,7 @@ export interface WorkspaceHostApi {
   /** Open `url` where it belongs (workspace-lib `classifyNav`): the right
    *  panel for a chat door, else a page by the open rules (the Tasks and the
    *  Bots page each a tab of its own, WS-49, WS-50). */
-  openHref?(url: string, opts?: { newTab?: boolean }): void;
+  openHref?(url: string, opts?: { newTab?: boolean; from?: Window }): void;
   /** Open an IN-APP PAGE as a NEW TAB (§56 WS-51): a chat door in the panel
    *  (WS-15), every other page by the open rules with `newTab`. False when
    *  `url` is no in-app page (another origin, `/api/…`): the caller keeps its
@@ -91,10 +91,13 @@ export interface WorkspaceHostApi {
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
   /** A hop a FRAME is about to make: true when the host took it (the right
-   *  panel's, a page another tab already shows — `win`, the frame's own
-   *  window, says which tab asks — or, from the panel, a page for the left);
-   *  false to let the frame push it itself. */
-  takeHop?(url: string, role: WsRole, win?: Window): boolean;
+   *  panel's; a hop to ANOTHER page, opened as a new tab or the tab already
+   *  on that address, D1585; a page another tab already shows — `win`, the
+   *  frame's own window, says which tab asks — or, from the panel, a page for
+   *  the left); false to let the frame push it itself (a hop on its own page:
+   *  a param, a mode, a subfolder). `hint`: what the hop's call says of its
+   *  target (`isDir`) and of itself (`replace`). */
+  takeHop?(url: string, role: WsRole, win?: Window, hint?: { isDir?: boolean; replace?: boolean }): boolean;
   /** A MODE SWITCH tab `win` is about to make in place, asked BEFORE it is
    *  made (§56 WS-46): `url` is the tab's URL after it, `defaultMode` what an
    *  absent `_mode` means there. True when another tab already shows that
@@ -223,7 +226,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
     openInNewTab: (url) => impl?.openInNewTab?.(url) ?? false,
     openRight: (view, opts) => impl?.openRight?.(view, opts),
-    takeHop: (url, role, win) => impl?.takeHop?.(url, role, win) ?? false,
+    takeHop: (url, role, win, hint) => impl?.takeHop?.(url, role, win, hint) ?? false,
     takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),
@@ -327,15 +330,27 @@ function pathOf(url: string): string {
   return cut === -1 ? url : url.slice(0, cut);
 }
 
+/** What a hop's call says of its target and of itself, for the host's
+ *  in-page rule (§56, D1585): the target is a folder (`isDir`, a listing row's
+ *  or a crumb's hint) and the hop replaces this page's own entry (`replace`). */
+export function hopHintOf(call: NavCall | undefined): { isDir?: boolean; replace?: boolean } {
+  if (!call) return {};
+  const hint: { isDir?: boolean; replace?: boolean } = {};
+  if (typeof call.opts?.isDir === "boolean") hint.isDir = call.opts.isDir;
+  if (call.fn === "navigateUrl" && call.opts?.replace === true) hint.replace = true;
+  return hint;
+}
+
 /** In a FRAME: the hops this document must not make itself.
- *   - Home stays Home (§56 WS-7): Home's frame never leaves `/home` — a hop to
- *     any other page opens it as a tab. A query-only change stays here.
+ *   - Another page is a new tab, or the tab already on that address (§56
+ *     WS-5, D1585); only a hop on this page stays here. Home stays Home
+ *     (WS-7): Home's frame never leaves `/home`. A query-only change stays.
  *   - The setup wizard is the whole window, never a tab: the host decides.
  *  Everything else falls through to the ordinary local push. */
 export function installWorkspaceFrameSink(onboardingPath: string): void {
   if (WS_ROLE === null) return;
   const role = WS_ROLE;
-  installNavSink((href) => {
+  installNavSink((href, call) => {
     const host = workspaceHost();
     if (!host) return false;
     const path = pathOf(href);
@@ -347,10 +362,11 @@ export function installWorkspaceFrameSink(onboardingPath: string): void {
     // a page opens in the panel, never in this tab — and from the panel, a
     // page opens on the left. The Tasks and the Bots page are tabs of their
     // own (WS-49, WS-50), and a page another tab already shows is that tab's
-    // (WS-46). The host decides; false = ours.
-    // (A PINNED tab's hop to another page — Home's, by default — is the
-    // host's too: a new tab, the pinned one left where it is.)
-    if (host.takeHop?.(href, role, window)) return true;
+    // (WS-46). A hop to ANOTHER page is a new tab, or the tab already on that
+    // address (D1585) — this one stays where it is, so its leave guard is
+    // never asked; only a hop on this page (a param, a mode, a subfolder) is
+    // ours. The host decides; false = ours.
+    if (host.takeHop?.(href, role, window, hopHintOf(call))) return true;
     return false;
   });
 }
@@ -608,7 +624,7 @@ export function openInWorkspace(href: string): boolean {
   if (WS_ROLE === null) return false;
   const host = workspaceHost();
   if (!host?.openHref) return false;
-  host.openHref(href);
+  host.openHref(href, { from: window });
   return true;
 }
 
@@ -725,6 +741,33 @@ export function announceWorkspaceRole(host: boolean): void {
   } catch {
     /* not the desktop app */
   }
+}
+
+/** A TOP-LEVEL EMBED LEAVES FOR A PAGE (a `.fused` install page's "Open in
+ *  explorer", a bot file's "Open bot"): the embed prefix is fixed per
+ *  document, so the page is a new document. In one of the desktop app's
+ *  windows the native side decides where (`tab:` on `WS_NATIVE_HANDLER`): a
+ *  tab of the front host window when there is one — this window stays as it
+ *  is, rather than turning into a second tabbed window — else this window
+ *  loads it, as the Edit button does. Anywhere else (a browser tab) this
+ *  document loads it. `href` is a same-origin path. */
+export function leaveTopEmbed(href: string): void {
+  if (IS_NATIVE_WINDOW) {
+    try {
+      const w = window as unknown as {
+        webkit?: { messageHandlers?: Record<string, { postMessage(m: string): void } | undefined> };
+      };
+      const handler = w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER];
+      if (handler) {
+        const u = new URL(href, location.href);
+        handler.postMessage("tab:" + u.pathname + u.search + u.hash);
+        return;
+      }
+    } catch {
+      /* no native channel: load it here */
+    }
+  }
+  location.assign(href);
 }
 
 /** Test seam: forget the host mark `bootWorkspaceHost` set. */

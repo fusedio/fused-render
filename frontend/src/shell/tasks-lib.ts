@@ -2550,7 +2550,7 @@ export function needsYouCaption(
  *  needsAttention's rule, for needsAttention's reason: the positions and the
  *  ahead-id are what the row SAYS, never what decides it, and an older server
  *  sends none of them. */
-export function isQueued(task: { status: string }): boolean {
+function isQueued(task: { status: string }): boolean {
   // `statusColumn`, not `taskColumn`: this is asked of a pulse row as well as of
   // a listing row, and the union a bundle was compiled against is a snapshot of
   // what the server said LAST time (see taskColumn's own note).
@@ -5617,7 +5617,7 @@ export function attentionLabel(n: number): string {
  * `platform/lib/queue.waitingLabel` so the chat's own card, the lane header
  * and this rail cannot spell it three ways.
  */
-export function queuedLabel(n: number): string {
+function queuedLabel(n: number): string {
   return waitingLabel(n);
 }
 

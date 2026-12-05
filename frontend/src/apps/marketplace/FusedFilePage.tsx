@@ -90,6 +90,7 @@ import { basename, dirname, formatSize } from "@platform/lib/format";
 import { useDocumentTitle, useRefreshOnReturn } from "@platform/lib/hooks";
 import { navReach } from "@platform/lib/nav-history";
 import { notify } from "@platform/lib/notifications";
+import { leaveTopEmbed } from "@platform/lib/workspace-bridge";
 import {
   IS_EMBED,
   IS_TOP_EMBED,
@@ -140,8 +141,12 @@ function useProbe(path: string) {
   const reload = useCallback(() => setTick((t) => t + 1), []);
   const replace = useCallback(
     (p: AppFileProbe) => {
-      probeCache.set(path, p);
-      setProbe(p);
+      // Only the GET probe reads the app's packed experts (`experts`); an install's answer or its 409's fresh
+      // probe does not, so the rows the reader saw stay until the next read.
+      const prev = probeCache.get(path);
+      const next = p.experts === undefined && prev?.experts ? { ...p, experts: prev.experts } : p;
+      probeCache.set(path, next);
+      setProbe(next);
     },
     [path],
   );
@@ -207,12 +212,13 @@ function githubUrl(handle: string): string {
 // -- Navigation --------------------------------------------------------------------
 // The embed prefix is fixed per document (router.ts), so from a TOP-LEVEL
 // embed (the window a double-click opened) the explorer is a new document with
-// its chrome — EmbedStrip's "Open in explorer" rule. A framed embed (a panel
+// its chrome — EmbedStrip's "Open in explorer" rule (in a desktop window, a
+// tab of the host window when one is open: `leaveTopEmbed`). A framed embed (a panel
 // pane) stays in its frame; a normal window navigates in place.
 
 function openInExplorer(path: string, opts: { isDir: boolean; sel?: string }) {
   const search = opts.sel ? "?sel=" + encodeURIComponent(opts.sel) : "";
-  if (IS_TOP_EMBED) location.assign(viewUrlForFsPath(path, search));
+  if (IS_TOP_EMBED) leaveTopEmbed(viewUrlForFsPath(path, search));
   else if (IS_EMBED) navigateUrl(urlForFsPath(path, search), { isDir: opts.isDir });
   else navigate(path, { isDir: opts.isDir, sel: opts.sel });
 }

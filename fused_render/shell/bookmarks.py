@@ -133,6 +133,50 @@ def _sanitize_tree(items: list) -> bool:
     return changed
 
 
+# Home: the app's front door, `/home`, or `/` (App.tsx redirects it there) —
+# the frontend's `isHomeBookmarkUrl` (lib/bookmarks.ts), which reads it as the
+# workspace's `isHomeUrl` does: the path before any query or hash, compared
+# whole. Must stay in sync with it.
+_HOME_PATHS = ("/home", "/", "")
+
+
+def _is_home_url(url: str) -> bool:
+    return re.split(r"[?#]", url, maxsplit=1)[0] in _HOME_PATHS
+
+
+def _retire_pins_and_home(items: list) -> bool:
+    """Two rules that retire what older builds could store (owner,
+    2026-12-04), applied to every tree read (GET) and written (PUT):
+
+    - NO PINNED BOOKMARKS ("keep bookmark, remove pins"): a bookmark's
+      `pinned` key is dropped and the bookmark kept where it is — pinned rows
+      were the head of the top-level list, so they stay on top, as ordinary
+      bookmarks, in the same order.
+    - HOME CANNOT BE BOOKMARKED ("you can't bookmark home"): a bookmark whose
+      url is Home (`_is_home_url`) is removed, at any folder depth; a folder
+      it leaves empty stays a folder.
+
+    Runs after _sanitize_tree (every entry is a dict, every bookmark has a
+    string url). Mutates in place; returns True only when something changed,
+    so GET rewrites the file once and then reads it as it is."""
+    changed = False
+    kept = []
+    for item in items:
+        if item.get("type") == "folder":
+            if _retire_pins_and_home(item["children"]):
+                changed = True
+        else:
+            if _is_home_url(item["url"]):
+                changed = True
+                continue
+            if "pinned" in item:
+                del item["pinned"]
+                changed = True
+        kept.append(item)
+    items[:] = kept
+    return changed
+
+
 # ------------------------------------------------------ missing-file flag (GET)
 #
 # GET /api/bookmarks additionally reports which bookmarks' targets are
@@ -230,6 +274,9 @@ async def get_bookmarks():
     # Order matters: sanitize before dedupe, so a dropped garbage entry never
     # claims a name that a real bookmark would then get suffixed around.
     changed = _sanitize_tree(data)
+    # …and before dedupe too: a retired Home bookmark claims no name either.
+    if _retire_pins_and_home(data):
+        changed = True
     # Pre-D97 files may hold duplicate names; migrate once (write only when
     # something actually changed — the normal GET stays read-only).
     if _dedupe_names(data):
@@ -247,6 +294,12 @@ def put_bookmarks(
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
+    # A write never stores a pin or a Home bookmark (_retire_pins_and_home) —
+    # an older tab still running the pinned build PUTs its tree as it holds it.
+    # Sanitized first, as GET does, so the retire walk reads well-formed
+    # entries only.
+    _sanitize_tree(bookmarks)
+    _retire_pins_and_home(bookmarks)
     storage.write_json(_path(), bookmarks)
     return {"ok": True, "count": len(bookmarks)}
 

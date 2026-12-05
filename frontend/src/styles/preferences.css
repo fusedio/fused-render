@@ -815,11 +815,6 @@
   color: var(--accent);
 }
 
-.fh-card-emoji {
-  font-size: 17px;
-  line-height: 1;
-}
-
 .fh-card-text {
   display: flex;
   flex-direction: column;
@@ -902,11 +897,6 @@
 .fhb-card .fh-card-name {
   font-size: 14px;
   font-weight: 650;
-}
-
-.fhb-card-head .bookmark-missing-badge {
-  flex: 0 0 auto;
-  margin-left: auto;
 }
 
 /* File body: the live preview filling the card bottom. */

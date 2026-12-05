@@ -137,7 +137,7 @@ export function useDeskAppsOrdered(enabled: boolean, nonce = 0): CurrentApp[] {
     };
   }, [enabled]);
   if (!enabled) return [];
-  return currentApps(entries, [], new Set(), []);
+  return currentApps(entries);
 }
 
 // A canvas's verbs: Open (the canvas editor, the two panes with Claude),

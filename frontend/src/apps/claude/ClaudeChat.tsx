@@ -158,7 +158,20 @@ import {
   type Viewable,
   AgentProvider,
 } from "./ui";
-import { ComposerGate, waitingKind } from "./ui/WaitingBar";
+import { WaitingBar, waitingKind } from "./ui/WaitingBar";
+import {
+  answerTextOf,
+  composerCardPlaceholder,
+  composerCardRoute,
+  composerCards,
+  composerQuestion,
+  runComposerCardRoute,
+  withAnswerText,
+} from "./ui/composerCard";
+import { useComposerTypingGuard } from "./ui/composerTypingGuard";
+import { advanceQuestion, useQuestionBusy, useQuestionDraft } from "./ui/questionDrafts";
+import type { ComposerAnswer } from "./ui/Composer";
+import { questionModel } from "./protocol/summaries";
 import { BreakoutSelectionBar } from "./ui/BreakoutSelectionBar";
 import { EXPERT_BREAKOUT_TOOL } from "./experts/tool-labels";
 import { pickDefault, pickPlan } from "./ui/TurnPick";
@@ -166,7 +179,7 @@ import { AGENT_PREFS_URL, agentLabel, capsOf, isBackendEnabled, useAgentBackends
 import { debugSentEnabled } from "./ui/debug-sent";
 import { sessionSeed } from "./ui/useRecentTasks";
 import { takenAskBackend } from "@platform/lib/pending-claude-ask";
-import type { ClassifiedCommand } from "./protocol/commands";
+import { classifyCommand, type ClassifiedCommand } from "./protocol/commands";
 import { useSlashCommands } from "./ui/useSlashCommands";
 import { planLocalCommand } from "./ui/local-commands";
 import { REMOTE_CONTROL_CONNECTING, RemoteControlConfirm, RemoteControlNote, useRemoteControl } from "./ui/RemoteControl";
@@ -211,7 +224,6 @@ import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
 import { useSchedule } from "./sched/useSchedule";
-import { schedIsComeback } from "./sched/scheduled";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
 import {
@@ -3327,9 +3339,42 @@ function ChatBody(props: ChatBodyProps) {
   // NO-PANE target: there is no second view to be in, so T makes no write at
   // all (T:14661) and a bookmarked `paneview=preview` must not be rewritten.
   const openCards = openCardIds(state.permissions);
-  // The waiting bar replaces the composer while a card is open; it offers a jump
-  // only when the card is outside the transcript's scrollport.
+  // A card is open: the composer stays (D1583) and its placeholder says what a
+  // line typed there does to the card; the waiting bar above it is only a jump,
+  // shown while the card is outside the transcript's scrollport.
   const waitKind = waitingKind(state.permissions);
+  // A CARD THAT LANDS MID-SENTENCE IS HELD FROM THE BOX (T3's typing guard):
+  // the line being written was not written about it.
+  const typingGuard = useComposerTypingGuard(
+    `${file}:${state.sessionId ?? ""}`,
+    composerCards(state.permissions).map((r) => r.id),
+  );
+  const guardHeld = useRef(typingGuard.held);
+  guardHeld.current = typingGuard.held;
+  // A QUESTION OWNS THE BOX (D1583, T3 Code): the composer edits the active
+  // question's own answer — the card's "Other", in the shared draft — and its
+  // Enter is the card's primary action. The chat's draft is kept behind it.
+  const boxQuestion = inChat ? composerQuestion(state.permissions, typingGuard.held) : null;
+  const boxQuestionId = boxQuestion?.id ?? "";
+  const boxQuestionN = boxQuestion ? questionModel(boxQuestion.input).questions.length : 0;
+  const [boxDraft, updateBoxDraft] = useQuestionDraft(boxQuestionId, boxQuestionN);
+  const boxBusy = useQuestionBusy(boxQuestionId);
+  const cardPlaceholder = inChat
+    ? composerCardPlaceholder(state.permissions, typingGuard.held)
+    : null;
+  const boxAnswer = useMemo<ComposerAnswer | null>(
+    () =>
+      boxQuestionId
+        ? {
+            text: answerTextOf(boxDraft, boxDraft.active),
+            placeholder: cardPlaceholder ?? "",
+            disabled: boxBusy,
+            onText: (value: string) => updateBoxDraft((d) => withAnswerText(d, d.active, value)),
+            onAdvance: () => void advanceQuestion(boxQuestionId),
+          }
+        : null,
+    [boxQuestionId, boxDraft, cardPlaceholder, boxBusy, updateBoxDraft],
+  );
   const [openCardVisible, setOpenCardVisible] = useState(true);
   const jumpToCard = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -5003,9 +5048,51 @@ function ChatBody(props: ChatBodyProps) {
     [rcLive, rcSayRaw, attach.items.length, ann, strand],
   );
   const rcConnecting = rc.view.state === "starting";
+  /**
+   * A LINE SENT WHILE AN APPROVAL OR PLAN IS OPEN (D1583, after T3 Code's
+   * `useComposerSend`): `composerCardRoute` says what it does — a plan first in
+   * line takes it as its feedback, any other approval is declined (all of them
+   * on screen) and the line goes on as a message. A question never comes here:
+   * it owns the box, and Enter there is the card's (`boxAnswer`). Null: an
+   * ordinary send. Read at the moment of the send, off the controller, so
+   * every surface of this chat (pane, popover, rail card, panel) routes the
+   * same line the same way; a card the typing guard holds is not on screen to
+   * the box, and is left alone.
+   */
+  const cardRouteFor = useCallback(
+    (text: string) => {
+      if (!inChat) return null;
+      return composerCardRoute(controller.getState().permissions, text, {
+        hasAttachments: attach.items.length > 0 || ann.hasSendable(),
+        isCommand: !!classifyCommand(text.trim()),
+        held: guardHeld.current,
+      });
+    },
+    [inChat, controller, attach.items.length, ann],
+  );
+  /** Carry out `cardRouteFor`'s answer (`runComposerCardRoute`). True when the
+   *  card took the line, and the caller sends nothing itself; `send` is the
+   *  caller's own road, for a decline whose line goes on as a message. */
+  const toOpenCard = useCallback(
+    (text: string, opts: SendOptions): boolean => {
+      const route = cardRouteFor(text);
+      if (!route) return false;
+      const send = (followUp: boolean) =>
+        // `orStart`: the status the route read is the one from before the
+        // decide (only a poll moves it), so the run may have ended on this very
+        // deny — the line then opens a fresh turn instead of coming back "no
+        // run to attach", and nothing typed is lost either way.
+        dispatchSend(text, followUp ? { ...opts, orStart: true } : opts, followUp);
+      const notice = (title: string) => notify({ title, tone: "error" });
+      void runComposerCardRoute(route, text, { controller, strand, notice, send });
+      return true;
+    },
+    [cardRouteFor, controller, strand, dispatchSend],
+  );
   const onSend = useCallback(
     (text: string, opts: SendOptions) => {
       if (rcSay) return rcSay(text);
+      if (toOpenCard(text, opts)) return;
       // OPTIMISTIC, and synchronously BEFORE the dispatch — exactly where T puts
       // it (`enterChat()` in the landing form's own `onsubmit`, T:17935, one line
       // ahead of its `sendMessage(message)`). `inChat` is `entered ||
@@ -5021,19 +5108,17 @@ function ChatBody(props: ChatBodyProps) {
       setEntered(true);
       dispatchSend(text, opts, false);
     },
-    [dispatchSend, rcSay],
+    [dispatchSend, rcSay, toOpenCard],
   );
   /** A follow-up into the live run. Remote Control takes the words either way. */
   const onFollowUp = useCallback(
     (text: string) => {
       if (rcSay) return rcSay(text);
-      dispatchSend(
-        text,
-        { model: defaults.model, effort: defaults.effort, permission: defaults.permission },
-        true,
-      );
+      const opts = { model: defaults.model, effort: defaults.effort, permission: defaults.permission };
+      if (toOpenCard(text, opts)) return;
+      dispatchSend(text, opts, true);
     },
-    [dispatchSend, defaults.model, defaults.effort, defaults.permission, rcSay],
+    [dispatchSend, defaults.model, defaults.effort, defaults.permission, rcSay, toOpenCard],
   );
   // SEND BACK routes like the composer: a fresh turn when the chat is idle (the
   // card only offers it once the breakout has stopped, so there is no run to
@@ -5055,10 +5140,12 @@ function ChatBody(props: ChatBodyProps) {
    */
   const onSendNow = useCallback(
     (text: string) => {
-      if (!rcSay) sendNowOwed.current = true;
+      // A line an open card takes is an answer, not a send-now: no interrupt
+      // follows it (the card is what the run is waiting on).
+      if (!rcSay && !cardRouteFor(text)) sendNowOwed.current = true;
       onFollowUp(text);
     },
-    [onFollowUp, rcSay],
+    [onFollowUp, rcSay, cardRouteFor],
   );
   /**
    * STOP MEANS STOP, THE OUTBOX INCLUDED (Akshil's R2-12 rule, kept over Claude
@@ -5816,6 +5903,7 @@ function ChatBody(props: ChatBodyProps) {
   const sched = useSchedule({
     controller,
     file,
+    running,
     sessionId: state.sessionId ?? "",
     leaderId,
     inChat,
@@ -6035,7 +6123,7 @@ function ChatBody(props: ChatBodyProps) {
   /** The banner over the composer is showing the usage-limit comeback — the
    *  Retry now seat. Without it (cancelled, never booked) the limit card in
    *  the log carries the press instead, so it is on screen exactly once. */
-  const comebackBanner = schedIsComeback(sched.blockers[0]);
+  const comebackBanner = sched.comebackBooked;
   const limitRetryLive = useRef(false);
   const retryLimitNow = useCallback(async () => {
     const sid = state.sessionId;
@@ -7722,8 +7810,10 @@ function ChatBody(props: ChatBodyProps) {
               jumpRef={jumpToCard}
               cwd={chatWorkdir(file, pane.noun)}
               state={transcriptState}
-              comebackPending={sched.blocked}
-              {...(state.sessionId && !comebackBanner ? { onLimitRetry: () => void retryLimitNow() } : {})}
+              comebackPending={sched.blocked || sched.comebackBooked}
+              /* No second Retry now on the limit card over a turn that is
+                 already running (the retry itself, usually). */
+              {...(state.sessionId && !comebackBanner && !running ? { onLimitRetry: () => void retryLimitNow() } : {})}
               limitRetrying={limitRetrying}
               actions={actions}
               liveMode={state.permissionMode}
@@ -7866,38 +7956,48 @@ function ChatBody(props: ChatBodyProps) {
               compact={compact}
               ready={!state.historyLoading && !state.adopting}
             />
-            {!compact ? (
-              <ComposerGate
+            {/* THE COMPOSER NEVER STEPS ASIDE FOR A CARD (D1583): Stop stays
+                reachable while the run is blocked on one; an open question owns
+                the box (`boxAnswer`), and a line sent over an approval or plan
+                declines it or is its feedback (`toOpenCard`). What is left of
+                the old waiting bar is its jump, only while the card is off
+                screen. */}
+            {!compact && waitKind && !openCardVisible ? (
+              <WaitingBar
                 kind={waitKind}
                 agentName={agentLabel(chatBackend)}
-                showJump={!openCardVisible}
+                showJump
                 onJump={() => jumpToCard.current?.()}
-              >
-                <Composer
-                  {...card}
-                  {...(agentCaps.bg_tasks && stripTasks.length
-                    ? {
-                        tasksChip: (
-                          <TasksChip
-                            tasks={stripTasks}
-                            open={tasksOpen}
-                            onToggle={toggleTasksPanel}
-                            panel={{
-                              runId: state.tasksRunId,
-                              sessionId: state.sessionId ?? null,
-                              parentModel: defaults.model,
-                              // The peek is drawn by the shell's overlay (App's
-                              // `BreakoutCards`), which an embed and the phone page
-                              // do not mount: there the row opens its output inline.
-                              ...(peekAgent ? { onPeekAgent: peekAgent } : {}),
-                            }}
-                          />
-                        ),
-                      }
-                    : {})}
-                  artStrip={agentCaps.artifacts ? <ArtStrip items={art.items} /> : null}
-                />
-              </ComposerGate>
+              />
+            ) : null}
+            {!compact ? (
+              <Composer
+                {...card}
+                {...(cardPlaceholder ? { cardPlaceholder } : {})}
+                answer={rcLive ? null : boxAnswer}
+                onBoxActivity={typingGuard.onActivity}
+                {...(agentCaps.bg_tasks && stripTasks.length
+                  ? {
+                      tasksChip: (
+                        <TasksChip
+                          tasks={stripTasks}
+                          open={tasksOpen}
+                          onToggle={toggleTasksPanel}
+                          panel={{
+                            runId: state.tasksRunId,
+                            sessionId: state.sessionId ?? null,
+                            parentModel: defaults.model,
+                            // The peek is drawn by the shell's overlay (App's
+                            // `BreakoutCards`), which an embed and the phone page
+                            // do not mount: there the row opens its output inline.
+                            ...(peekAgent ? { onPeekAgent: peekAgent } : {}),
+                          }}
+                        />
+                      ),
+                    }
+                  : {})}
+                artStrip={agentCaps.artifacts ? <ArtStrip items={art.items} /> : null}
+              />
             ) : agentCaps.artifacts ? (
               <ArtStrip items={art.items} />
             ) : null}

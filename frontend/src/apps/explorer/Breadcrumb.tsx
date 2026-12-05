@@ -39,6 +39,7 @@ import {
   disarmBookmark,
   bookmarksHydrated,
   getArmedBookmark,
+  isHomeBookmarkUrl,
   sameSearch,
   splitBookmarkUrl,
 } from "@platform/lib/bookmarks";
@@ -338,9 +339,15 @@ function BarSearchSlot() {
 // Which is exactly why `id` is a prop and not baked in: the bar renders ONE
 // star and passes the id, a split panel renders one per pane and passes none.
 // A hardcoded id would emit duplicate `#bookmark-btn` nodes in a split.
+//
+// NOT ON HOME (owner, 2026-12-04: "you can't bookmark home"): Home draws no
+// breadcrumb today (App.tsx's Home route), so this is the backstop for any
+// bar that ever comes to stand there — no star rather than a dead one
+// (`addBookmark` refuses a Home url).
 export function BookmarkStar({ name, id }: { name: string; id?: string }) {
   useUrlVersion();
   useBookmarksVersion();
+  if (isHomeBookmarkUrl(currentUrl())) return null;
   const matchesCurrent = (b: { url: string }) => {
     const { pathname, search } = splitBookmarkUrl(b.url);
     return pathname === location.pathname && sameSearch(search, location.search);

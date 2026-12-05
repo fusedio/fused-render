@@ -446,6 +446,10 @@
   --search-dot-shine: rgba(255, 255, 255, 0.55);
   --search-dot-shine-0: rgba(255, 255, 255, 0);
   --search-dot-shadow: rgba(0, 0, 0, 0.4);
+  /* A cloned canvas's drawing (canvases.css .canvas-card-sketch): the
+     canvas page's dark ground in BOTH themes, so the light palette repeats
+     it. The colours inside are the canvas page's own (CanvasSketch.tsx). */
+  --canvas-sketch-bg: #141414;
 }
 
 :root[data-theme="light"] {
@@ -681,6 +685,10 @@
   --search-dot-shine: rgba(255, 255, 255, 0.55);
   --search-dot-shine-0: rgba(255, 255, 255, 0);
   --search-dot-shadow: rgba(0, 0, 0, 0.4);
+  /* A cloned canvas's drawing (canvases.css .canvas-card-sketch): the
+     canvas page's dark ground in BOTH themes, so the light palette repeats
+     it. The colours inside are the canvas page's own (CanvasSketch.tsx). */
+  --canvas-sketch-bg: #141414;
 }
 
 /* -- PRESET PALETTES (D1335) ---------------------------------------------------

@@ -3161,6 +3161,53 @@ const permRow = (over: Partial<PermissionRow> = {}): PermissionRow => ({
   ...over,
 });
 
+describe("Stop settles the open card (D1583)", () => {
+  test("a card open on the stopped run reads as stopped, even when no poll brings the deny", async () => {
+    let controller!: ChatController;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      cancel: () => ({ cancelled: "r1", still_queued: [] }),
+      poll: async (_f, n) => {
+        if (n === 0) return poll({ permissions: [permRow({ tool: "AskUserQuestion", input: { questions: [] } })] });
+        if (n === 1) {
+          await controller.stopRun();
+          // The poll raced the stop: it still reports the request as open.
+          return poll({ done: true, permissions: [permRow({ tool: "AskUserQuestion", input: { questions: [] } })] });
+        }
+        return poll({ done: true });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    const row = controller.getState().permissions[0];
+    expect(row.decision).toBe("deny");
+    expect(row.reason).toBe("cancelled");
+    expect(row.placement).toBe("parked");
+    // Nothing is left open, so nothing says "waiting for your answer".
+    expect(controller.getState().permissions.filter((p) => !p.decision)).toEqual([]);
+    expect(made.agent.of("decide")).toEqual([]);
+  });
+
+  test("a card already answered, or another run's, is left as it was", async () => {
+    let controller!: ChatController;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      cancel: () => ({ cancelled: "r1", still_queued: [] }),
+      poll: async (_f, n) => {
+        const rows = [permRow({ id: "a", decision: "allow", scope: "once" })];
+        if (n === 0) return poll({ permissions: rows });
+        if (n === 1) await controller.stopRun();
+        return poll({ done: true, permissions: rows });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    const row = controller.getState().permissions[0];
+    expect(row.decision).toBe("allow");
+    expect(row.reason).toBeUndefined();
+  });
+});
+
 describe("permission cards: pinned open, parked once answered (T:14665-14775)", () => {
   test("an open card is pinned LAST; a resolved one parks into the live turn", async () => {
     const { controller } = makeController({

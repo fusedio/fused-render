@@ -1003,7 +1003,52 @@ describe("a follow-up the live run is still holding", () => {
     const strip = CHAT.indexOf("<QueuedStrip");
     expect(strip).toBeGreaterThan(-1);
     expect(strip).toBeGreaterThan(CHAT.indexOf("trailing={"));
-    expect(strip).toBeLessThan(CHAT.indexOf("<ComposerGate"));
+    expect(strip).toBeLessThan(CHAT.indexOf("<WaitingBar"));
     expect(CHAT).toContain("state={transcriptState}");
+  });
+});
+
+describe("an open card never takes the composer away (D1583)", () => {
+  it("draws the composer whatever is open; the waiting bar is only a jump, above it", () => {
+    expect(CHAT).not.toContain("ComposerGate");
+    const bar = CHAT.indexOf("{!compact && waitKind && !openCardVisible ? (");
+    expect(bar).toBeGreaterThan(-1);
+    expect(bar).toBeLessThan(CHAT.indexOf("<Composer\n"));
+    // The box says what a line typed now does to the card.
+    expect(CHAT).toContain("{...(cardPlaceholder ? { cardPlaceholder } : {})}");
+    expect(COMPOSER).toContain(": cardPlaceholder || chatPlaceholderFor(agentWord)");
+  });
+
+  it("routes a send, a follow-up and a send-now to the open card first", () => {
+    const onSend = CHAT.slice(CHAT.indexOf("const onSend = useCallback("));
+    expect(onSend.slice(0, onSend.indexOf("dispatchSend(text, opts, false)"))).toContain(
+      "if (toOpenCard(text, opts)) return;",
+    );
+    const onFollowUp = CHAT.slice(CHAT.indexOf("const onFollowUp = useCallback("));
+    expect(onFollowUp.slice(0, onFollowUp.indexOf("dispatchSend(text, opts, true)"))).toContain(
+      "if (toOpenCard(text, opts)) return;",
+    );
+    // A line the card takes is an answer: no send-now interrupt follows it.
+    expect(CHAT).toContain("if (!rcSay && !cardRouteFor(text)) sendNowOwed.current = true;");
+  });
+
+  it("an open question owns the box: it shows that question's answer, and Enter is the card's (T3)", () => {
+    // The chat hands the box the active question (not while Remote Control
+    // speaks for it), and the typing guard hears the box.
+    expect(CHAT).toContain("answer={rcLive ? null : boxAnswer}");
+    expect(CHAT).toContain("onBoxActivity={typingGuard.onActivity}");
+    expect(CHAT).toContain("onAdvance: () => void advanceQuestion(boxQuestionId)");
+    // The box shows the answer, not the chat's draft, which is left untouched.
+    expect(COMPOSER).toContain("value={shown}");
+    const change = COMPOSER.slice(COMPOSER.indexOf("value={shown}"));
+    expect(change.indexOf("answerRef.current.onText(value);")).toBeLessThan(change.indexOf("setText(value);"));
+    // Enter goes to the card before any of the box's own keys (history, the
+    // send-now and hold chords, the send).
+    const keys = COMPOSER.slice(COMPOSER.indexOf("const onKeyDown = useCallback("));
+    expect(keys.indexOf("answerRef.current.onAdvance();")).toBeGreaterThan(-1);
+    expect(keys.indexOf("answerRef.current.onAdvance();")).toBeLessThan(keys.indexOf("menuOpen && !ev.nativeEvent?.isComposing"));
+    // The button's send face too; Stop stays Stop.
+    const form = COMPOSER.slice(COMPOSER.indexOf("if (stopFace) {\n            onStop();"));
+    expect(form.indexOf("answerRef.current.onAdvance();")).toBeLessThan(form.indexOf("submit();"));
   });
 });

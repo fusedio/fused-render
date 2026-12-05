@@ -4,14 +4,15 @@
 // on top, then Tasks, Bots, AI Models, Community, a hairline, RECENT (apps and
 // canvases in one list, last opened first) and the first seven favourites
 // above the setup ring and Settings, fitted to the window's height with no
-// scroll (shell/sidebar-rail-lib `fitTabsRail`). Settings opens a menu holding
-// everything else (Config, Templates, Preferences, …).
+// scroll (shell/sidebar-rail-lib `fitTabsRail`) — the last of them a "more"
+// button when not every favourite is drawn (RailFavsMenu). Settings opens a
+// menu holding everything else (Config, Templates, Preferences, …).
 //
 // Lives in the shell layer on purpose: it composes platform chrome
 // (SidebarFrame) with app-owned pieces (canvases, AI models, bots), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { Store } from "lucide-react";
+import { MoreHorizontal, Store } from "lucide-react";
 import { SidebarFrame } from "@platform/ui/sidebar/SidebarFrame";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
 import { botsAvailable, type Config } from "@platform/lib/api";
@@ -48,6 +49,7 @@ import {
   tabsRail,
   tasksRailDot,
 } from "@shell/sidebar-rail-lib";
+import RailFavsMenu, { RAIL_FAVS_MORE_LABEL } from "@shell/RailFavsMenu";
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
@@ -62,9 +64,8 @@ import { formatSize } from "@platform/lib/format";
 import { CanvasRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
-import { updateCardActive } from "@shell/UpdateCard";
 import { useRestartFlow } from "@platform/lib/restart-store";
-import { useUpdateStatus } from "@platform/lib/update-status";
+import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
 
 // The Bots and Tasks glyphs live in shell/nav-icons.tsx (the Claude rail
 // wears them too).
@@ -90,6 +91,10 @@ const AI_MODELS_ICON = (
 // A shop front (lucide Store) for the Marketplace: where community apps are
 // browsed and installed, sized like the lucide Tasks glyph above.
 const MARKETPLACE_ICON = <Store size={16} strokeWidth={1.9} aria-hidden="true" />;
+// The favourites' "more" (lucide MoreHorizontal), the rail's last favourite
+// seat on overflow (RailFavsMenu).
+const MORE_ICON = <MoreHorizontal size={16} strokeWidth={2} aria-hidden="true" />;
+const FAVS_MORE_KEY = "favs-more";
 
 // The rail's Settings icon and its pop-up menu. The popover is a sibling of
 // SidebarFrame rather than nested inside the icon's markup, its open/closed
@@ -336,8 +341,8 @@ function RailAppIcon({ app }: { app: CurrentApp }) {
 const AI_MODELS_HOME = tabHref("playground", "");
 
 /** Favourites, each on the page it opens (workspace-lib `favouritePageUrl`). */
-function onTheirPages(pins: readonly Bookmark[]): Bookmark[] {
-  return pins.map((b) => ({ ...b, url: favouritePageUrl(b.url) }));
+function onTheirPages(favs: readonly Bookmark[]): Bookmark[] {
+  return favs.map((b) => ({ ...b, url: favouritePageUrl(b.url) }));
 }
 
 export default function GlobalSidebar({ config }: { config: Config }) {
@@ -361,11 +366,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // its icon; and it is border-box against the other's `content-box`, so its 1px
   // ring ate the dot down to 5px of fill beside a 7px neighbour. One dot
   // vocabulary in this sidebar, one class that draws it.
-  // An update waiting (shell/UpdateCard `updateCardActive`): a dot on Settings.
+  // An update waiting (update-status `updateWaiting`): a dot on Settings.
   const updateStatus = useUpdateStatus();
   const restartFlow = useRestartFlow();
-  const updateDot = updateCardActive(updateStatus, restartFlow.stage) ? (
-    <span className="sidebar-rail-dot is-update" title="Update available. Open the sidebar to act on it" />
+  const updateDot = updateWaiting(updateStatus, restartFlow.stage) ? (
+    <span className="sidebar-rail-dot is-update" title="Update available. Act on it from the Updates chip in the status bar" />
   ) : undefined;
 
   const residentDot = residentModels.length ? (
@@ -382,8 +387,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const tasksActive = pathname === "/tasks";
   // THE FEATURE HAS TO BE ON (D427, default off): "does this machine offer
   // Canvases". That is the WHOLE gate now (owner, 2026-10-22) — no sign-in
-  // half. It decides whether Recent lists canvases, and the menu entry below
-  // takes the same single gate.
+  // half. It decides whether Recent lists canvases (the settings menu has no
+  // Canvases entry since owner, 2026-12-04).
   const canvasesEnabled = useCanvasesFeature();
   // THE COMMUNITY ICON SAYS WHAT THE INSTALLED PAGE'S "UPDATES" SECTION SAYS
   // (owner, 2026-11-03: "notification dot in the community similar to bots
@@ -435,12 +440,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // Everything that is not primary nav lives in the bottom menu: the settings
   // pages and the Help flyout (shell/settings-menu, shared with the tab
   // strip's + menu so the two lists are one).
-  const menuEntries = settingsMenuEntries(canvasesEnabled);
+  const menuEntries = settingsMenuEntries();
 
   // The Settings icon is the only sidebar chrome that can show "you are on
-  // one of the menu's pages" — highlight it on any of them. With the
-  // Canvases feature off, /canvases is not in the list to be matched, so a
-  // deep link there lights nothing here.
+  // one of the menu's pages" — highlight it on any of them. /canvases is not
+  // in the list, so the catalog lights nothing here.
   const prefsActive = menuEntries.some(
     (e) => e !== "separator" && e.href === pathname
   );
@@ -471,6 +475,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // favourites), each re-read when it changes.
   useBookmarksVersion();
   const desk = useDeskAppsOrdered(true);
+  // Every favourite the rail can show (a missing one left out), in the
+  // bookmarks' order — the rail's favourites and the more button's list —
+  // EACH ON ITS PAGE (workspace-lib `favouritePageUrl`): one saved while a
+  // chat was a pane of its page opens the page, not that old chat again
+  // (href, arm, open and the active mark all read the mapped url).
+  const favourites = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing));
   // The page on screen — the host's ACTIVE TAB's own URL (the host's adds
   // `_tabs`).
   const here = currentPageUrl();
@@ -478,6 +488,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // The icon picker of the favourite whose rail icon was clicked while its
   // page is the one on screen (below).
   const [railIconPick, setRailIconPick] = useState<{ id: string; top: number; left: number } | null>(null);
+  // The favourites' more list (below): up or not, and the
+  // button it stands by — kept while it closes, for its exit.
+  const [favsMenuOpen, setFavsMenuOpen] = useState(false);
+  const [favsMenuAnchor, setFavsMenuAnchor] = useState<HTMLElement | null>(null);
+  const closeFavsMenu = useCallback(() => setFavsMenuOpen(false), []);
   const pickRailIcon = (emoji: string | null) => {
     const target = railIconPick;
     if (!target) return;
@@ -626,15 +641,16 @@ export default function GlobalSidebar({ config }: { config: Config }) {
         : {}),
     };
   });
-  // FAVOURITES: the first seven (D1577: "for bookmarks let's add a cap of
-  // 7"), pinned or not ("we remove pin behaviour in
-  // bookmark favourites and show all of them, as icons"), out of their
-  // folders in the bookmarks' order, a missing one left out — the + menu's
-  // list (sidebar-rail-lib `railFavourites`).
-  //
-  // EACH OPENS ITS PAGE (workspace-lib `favouritePageUrl`): one saved while a
-  // chat was a pane of its page opens the page, not that old chat again.
-  const tabsFavs: SidebarRailItem[] = onTheirPages(railFavourites(allBookmarks(), isBookmarkMissing)).map((b: Bookmark) => ({
+  // FAVOURITES: at most seven seats (D1577: "for bookmarks let's add a cap
+  // of 7"), every bookmark ("we remove pin behaviour in bookmark favourites
+  // and show all of them, as icons"; there are no pins at all since owner,
+  // 2026-12-04), out of their folders in the bookmarks' order, a missing one
+  // left out — the + menu's list (sidebar-rail-lib `railFavourites`). WHEN
+  // NOT EVERY ONE IS DRAWN (past seven, or the height fit took some), the
+  // last seat is the "more" button (owner, 2026-12-04: "only on overflow",
+  // like Chrome's »), which opens the whole list (RailFavsMenu) — the
+  // arithmetic is sidebar-rail-lib `railFavsShown`.
+  const tabsFavs: SidebarRailItem[] = favourites.map((b: Bookmark) => ({
     key: "pin:" + b.id,
     label: b.name,
     icon: <span className={"sidebar-rail-bm-glyph" + (b.icon ? " custom-icon" : "")}>{b.icon ?? "★"}</span>,
@@ -658,6 +674,21 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       pageTab(b.url)();
     },
   }));
+  const tabsFavsMore: SidebarRailItem = {
+    key: FAVS_MORE_KEY,
+    label: RAIL_FAVS_MORE_LABEL,
+    icon: MORE_ICON,
+    // Lit while its list is up, as the strip's + is beside its menu.
+    active: favsMenuOpen,
+    menuOpen: favsMenuOpen,
+    // An action, no page: the list stands by the pressed button (its
+    // backdrop takes the next press, so this never runs while it is up).
+    onClick: (e: ReactMouseEvent<HTMLElement>) => {
+      setRailIconPick(null);
+      setFavsMenuAnchor(e.currentTarget);
+      setFavsMenuOpen(true);
+    },
+  };
   const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];
   // THE HEIGHT FIT: the frame measures its item column (`onRailSpace`) and
   // Recent and the favourites give up icons at the same rate — whole icons, no
@@ -670,7 +701,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // frame's callback asks for a render only when the fit it gives differs
   // from the one on screen (`refitTabsRail`) — every other frame costs one
   // sum and no render.
-  const tabsParts = { top: tabsTop, recents: tabsRecents, favs: tabsFavs, foot: tabsFoot };
+  const tabsParts = { top: tabsTop, recents: tabsRecents, favs: tabsFavs, more: tabsFavsMore, foot: tabsFoot };
   const railPx = useRef<number | null>(null);
   const tabsFit = fitTabsRail(tabsParts, railPx.current);
   const railShown = useRef({ parts: tabsParts, fit: tabsFit });
@@ -699,6 +730,13 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     window.addEventListener("click", onClick, true);
     return () => window.removeEventListener("click", onClick, true);
   }, []);
+  // The more button gone from the rail (the window grew, a favourite was
+  // removed): its list goes with it rather than stand by nothing.
+  const favsMoreShown = railItems.some((it) => it.key === FAVS_MORE_KEY);
+  useEffect(() => {
+    if (!favsMoreShown) setFavsMenuOpen(false);
+  }, [favsMoreShown]);
+
   return (
     <>
       {railIconPick && (
@@ -715,6 +753,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           onClose={() => setRailIconPick(null)}
         />
       )}
+      <RailFavsMenu
+        anchor={favsMenuAnchor}
+        open={favsMenuOpen && favsMoreShown}
+        favourites={favourites}
+        here={here}
+        // What the favourite's rail icon does for a page not on screen.
+        onOpen={(b) => {
+          setRailIconPick(null);
+          armBookmark(b.id, b.url);
+          pageTab(b.url)();
+        }}
+        onClose={closeFavsMenu}
+      />
       {railCanvasMenu && (
         <CanvasRowMenu
           key={railCanvasMenu.app.path + "@" + railCanvasMenu.x + "," + railCanvasMenu.y}

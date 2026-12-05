@@ -1611,9 +1611,9 @@
    rail's windows A and B): row 2's time is an a/b slot — THE A/B SLOTS'
    mechanics above (one grid cell as wide as the wider occupant, `a` faded
    out and `b` in, touch showing `b`) — the time at rest, the star while the
-   head is pointed at or holds the keyboard, and while a menu of its row is
-   open (the hold, PR #2324). The count beside it and the title never move.
-   A starred task shows its time at rest too. */
+   WINDOW is pointed at or holds the keyboard (below), and while a menu of
+   its row is open (the hold, PR #2324). The count beside it and the title
+   never move. A starred task shows its time at rest too. */
 .task-head-starslot {
   justify-items: end;
 }
@@ -1623,23 +1623,18 @@
   margin: 0;
   border-radius: 5px;
 }
-/* ON THE HEAD, NOT THE CARD: a rail window (and a two-line panel) shows its
-   `b` items while the pointer is anywhere on the window (`.is-hot`), but the
-   star waits for the head itself, as the Archive does (above) — "on header
-   hover". The keyboard anywhere in the head, or an open menu of its row,
-   shows it too. A panel's slot with no time (a draft, a pending row) keeps
-   its star standing (the count slot's rule, "A SLOT WITH NO FACT"); a rail
-   window's no-time slot is an empty box until the head is pointed at. */
-@media (hover: hover) {
-  .task-head.task-head.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot.task-head-starslot:is(:has(> .task-head-slot-a), .is-window *) > .task-head-slot-b {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .task-head.task-head.task-head.is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot.task-head-starslot > .task-head-slot-a {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
+/* ON THE WINDOW, NOT ONLY THE HEAD (owner, 2026-12-04: "right now only when
+   we hover over task header we show the star, let's change that to hover
+   over the whole window or when window is in focus"; superseding 2026-12-02's
+   "on header hover", which made the star wait for the head itself): the star
+   is one of the head's `b` items again and comes with them — the pointer
+   anywhere on the window, or the keyboard anywhere in it (TaskHead `.is-hot`:
+   a rail window, a pinned one, the side panel's chat, the Tasks page's
+   panel), by THE A/B SLOTS' own rule above. The Archive still waits for the
+   head. An open menu of its row holds it too. A panel's slot with no time (a
+   draft, a pending row) keeps its star standing (the count slot's rule, "A
+   SLOT WITH NO FACT"); a rail window's no-time slot is an empty box until
+   the window is pointed at. */
 .task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
   opacity: 0;
   pointer-events: none;

@@ -19,9 +19,10 @@
   align-items: center;
   /* The rail's dividers (.sidebar-rail-sep, where it is argued). */
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
-  /* Puts the head's centre on 24px — the line #breadcrumb and the app
-     header stand on. */
-  padding-top: 10px;
+  /* Puts the head (the Fused mark) on the header line every column stands
+     on (base.css `--chrome-head-pad`, D1584) — #breadcrumb's, the strip's;
+     the top divider below it is that line's rule (`.sidebar-rail-items`). */
+  padding-top: var(--chrome-head-pad);
   padding-bottom: 10px;
 }
 
@@ -52,10 +53,25 @@ a.sidebar-rail-btn {
   color: var(--fg);
 }
 
+/* THE RAIL'S HEAD HAS NO HOVER WASH (owner, 2026-12-04: "why do we have this
+   kind of hover effect on expand sidebar right rail and on the fused icon, no
+   need for that"): the Fused mark, like the right rail's panel toggle, shows
+   only its cursor and its keyboard ring. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn:hover {
+  background: none;
+}
+
 /* The current place: the hover wash, held. */
 .sidebar-rail-btn.active {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
+}
+/* …NOR A CURRENT-PLACE FILL (owner, 2026-12-04: "when home is active what is
+   this weird highlight?"): the Fused mark is the rail's head, not one of its
+   doors, so Home being the active tab lights nothing on it — as the right
+   rail's panel toggle has none. Its keyboard ring stays. */
+#sidebar.sidebar-rail-only > .sidebar-rail-btn.active {
+  background: none;
 }
 
 .sidebar-rail-btn:focus-visible {
@@ -73,7 +89,10 @@ a.sidebar-rail-btn {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  margin-top: 8px;
+  /* As much air under the top control as above it, so this divider is the
+     header line's rule (D1584): at y 47 beside #breadcrumb's, at y 42 under
+     a host's strip. */
+  margin-top: var(--chrome-head-pad);
   padding-top: 8px;
   border-top: 1px solid var(--rail-sep);
   flex: 1 1 auto;
@@ -106,35 +125,22 @@ a.sidebar-rail-btn {
 .sidebar-rail-bm-glyph.custom-icon {
   font-size: 19px;
 }
-
-/* The rail's tooltip (SidebarFrame `railTip`): the Tasks page's `[data-tip]`
-   look (schedule.css), beside the icon instead of under it, and fixed so
-   nothing in the rail can clip it. Quick: 120ms, not the native title's
-   second. */
-.sidebar-rail-tip {
-  position: fixed;
-  transform: translateY(-50%);
-  z-index: 30;
-  padding: 3px 7px;
-  font-size: 11px;
-  line-height: 1.3;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--fg);
-  background: var(--bg-popover);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  box-shadow: 0 2px 8px var(--shadow-sm);
-  pointer-events: none;
-  animation: sidebar-rail-tip-in 0.1s ease 0.12s backwards;
+/* THE FAVOURITES' "MORE" LIST (shell/RailFavsMenu; owner, 2026-12-04): the
+   + menu's surface and rows (.ws-newmenu, workspace.css) beside the rail. As
+   tall as the room above the button's bottom allows, at most 420px (the +
+   menu's lists' height), the rows scrolling inside; a long name ellipsizes
+   (.ws-newmenu-name) at the + menu's lists' width. */
+.ws-newmenu.sidebar-favs-menu {
+  min-width: 200px;
+  max-width: 280px;
+  max-height: min(var(--available-height), 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-@keyframes sidebar-rail-tip-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+/* The page on screen: its row reads heavier, in the row's own colour (no
+   wash — that is the pointer's and the keys'). */
+.sidebar-favs-menu .ws-newmenu-item[aria-current="page"] {
+  font-weight: 600;
 }
 
 /* Group boundary inside the rail. Its own colour, not --border: against
@@ -184,49 +190,20 @@ a.sidebar-rail-btn {
   align-items: center;
   color: var(--accent);
 }
+/* The mark fills its 28px seat (owner, 2026-12-04: "fused logo seems a bit
+   small"): its strokes cover ~60% of the 233 viewBox, so the 20px box drew a
+   12px glyph beside the right rail's 16px toggle; 28px draws ~17px, the same
+   as that toggle's. */
+.sidebar-rail-logo svg {
+  width: 28px;
+  height: 28px;
+}
 
 /* Phones: give the whole width to the rendered view. */
 @media (max-width: 700px) {
   #sidebar {
     display: none;
   }
-}
-
-/* A nav row (shell/onboarding/SetupProgress `SetupProgressRow`). */
-.sidebar-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  color: var(--fg);
-  text-decoration: none;
-  cursor: pointer;
-  font-size: 13.5px;
-  white-space: nowrap;
-}
-
-.sidebar-item:hover,
-.sidebar-item.active {
-  background: rgba(var(--tint), 0.06);
-}
-
-.sidebar-item .icon {
-  opacity: 0.85;
-  position: relative;
-}
-
-/* -- The trailing slot on a nav row -------------------------------------------
-   ONE auto margin, so the group parks at the row's end and the label keeps
-   its place at the start. */
-.sidebar-item-trail {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  /* The row's `gap: 10px` already stands between the label and this; without
-     shrink-0 a long label would squeeze the count instead of ellipsising. */
-  flex: 0 0 auto;
 }
 
 /* -- The count chip -----------------------------------------------------------
@@ -354,19 +331,6 @@ a.sidebar-rail-btn {
   /* Narrower than the parent: the flyout holds four short titles, and the
      parent's 180px floor would leave them swimming. */
   min-width: 150px;
-}
-
-/* Missing-file flag on a bookmark card (apps/explorer/BookmarkCards): a
-   small warning glyph, always visible, so a broken bookmark reads at a
-   glance. Its own stacking context so it receives the hover/title it
-   needs. */
-.bookmark-missing-badge {
-  flex: 0 0 auto;
-  color: var(--error);
-  font-size: 11px;
-  cursor: help;
-  position: relative;
-  z-index: 1;
 }
 
 .icon-btn {
@@ -512,8 +476,8 @@ a.sidebar-rail-btn {
 /* -- The setup meter (shell/onboarding/SetupProgress) --------------------------
    The ring the rail shows above Settings, filling with the accent — this is
    the one icon that is an invitation rather than a destination, and the
-   wizard's own yellow says so. The bar and the number are the meter's row
-   (`SetupProgressRow`); the bar is reused by the remote view's progress. */
+   wizard's own yellow says so. The bar is the remote view's progress
+   (apps/explorer/RemoteView). */
 .setup-progress-bar {
   position: relative;
   width: 44px;
@@ -531,14 +495,6 @@ a.sidebar-rail-btn {
   transition: width 400ms ease;
 }
 
-.setup-progress-pct {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-muted);
-  min-width: 3ch;
-  text-align: right;
-}
-
 .setup-ring-fill {
   color: var(--accent);
   transition: stroke-dasharray 400ms ease;
@@ -552,46 +508,10 @@ a.sidebar-rail-btn {
 }
 
 
-/* -- The update card (shell/UpdateCard) ---------------------------------------
-   Loud on purpose: an accent-tinted card with a real button. The busy variant
-   drops to neutral, the error variant takes the error tint. --on-accent is the
-   token for text on an accent fill, so the button holds in both themes. Its
-   button, bar and spinner are the updates dock's too (shell/UpdatesDock). The
+/* -- The Updates popover's parts (shell/UpdatesDock) ---------------------------
+   The accent button, the indeterminate bar and the spinner. --on-accent is the
+   token for text on an accent fill, so the button holds in both themes. The
    rail shows an update waiting as `.sidebar-rail-dot.is-update` on Settings. */
-.update-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0 0 6px;
-  padding: 10px;
-  border: 1px solid rgba(var(--accent-rgb), 0.4);
-  border-radius: 8px;
-  background: rgba(var(--accent-rgb), 0.07);
-}
-
-.update-card.is-error {
-  border-color: rgba(var(--error-rgb), 0.4);
-  background: rgba(var(--error-rgb), 0.07);
-}
-
-.update-card.is-busy {
-  border-color: var(--border);
-  background: rgba(var(--tint), 0.03);
-}
-
-.update-card-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.update-card-detail {
-  font-size: 11.5px;
-  color: var(--fg-muted);
-}
-
 .update-card-actions {
   display: flex;
   align-items: center;
@@ -615,24 +535,7 @@ a.sidebar-rail-btn {
   filter: brightness(1.1);
 }
 
-.update-card-ghost {
-  margin: 0;
-  padding: 3px 4px;
-  border: 0;
-  background: none;
-  color: var(--fg-muted);
-  font: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.update-card-ghost:hover {
-  color: var(--fg);
-}
-
-.update-card-btn:focus-visible,
-.update-card-ghost:focus-visible,
-.update-card-compact:focus-visible {
+.update-card-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -672,39 +575,6 @@ a.sidebar-rail-btn {
   to {
     transform: rotate(360deg);
   }
-}
-
-/* The collapsed form after "Later": one row, same slot, still clickable. */
-.update-card-compact {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin: 0 0 6px;
-  padding: 7px 10px;
-  border: 1px solid rgba(var(--accent-rgb), 0.4);
-  border-radius: 8px;
-  background: rgba(var(--accent-rgb), 0.07);
-  color: var(--fg);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.update-card-compact:hover {
-  background: rgba(var(--accent-rgb), 0.12);
-}
-
-.update-card-compact b {
-  font-weight: 600;
-}
-
-.update-card-ver {
-  margin-left: auto;
-  color: var(--fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
 }
 
 .sidebar-rail-dot.is-update {

@@ -30,30 +30,10 @@ const B = "/Users/me/Fused/showcase/b";
 const L = "/Users/me/elsewhere/linked";
 
 describe("currentApps", () => {
-  it("keeps the store's order and marks running by containment", () => {
-    const out = currentApps([entry(A), entry(B), entry(L, "linked")], [B + "/sub"]);
+  it("keeps the store's order and each row's kind", () => {
+    const out = currentApps([entry(A), entry(B), entry(L, "linked")]);
     expect(out.map((a) => a.path)).toEqual([A, B, L]);
-    expect(out.map((a) => a.running)).toEqual([false, true, false]);
     expect(out[2].kind).toBe("linked");
-  });
-
-  it("counts the tasks WAITING on each folder, and defaults to none", () => {
-    // "· 2 queued" on the sidebar row (the project queue). A COUNT and not a
-    // flag, because the row prints the number — two tasks waiting on one folder
-    // is the ordinary case the moment the queue is on.
-    const out = currentApps(
-      [entry(A), entry(B)],
-      [A],
-      new Set(),
-      [B + "/sub", B + "/other", A + "/x"],
-    );
-    expect(out.map((a) => a.queued)).toEqual([1, 2]);
-    // Containment is the same test the running dot uses: a task on a subfolder
-    // belongs to the app.
-    expect(out[1].running).toBe(false);
-    // A caller that predates the queue — and every suite — still answers 0
-    // rather than being rewritten to say so.
-    expect(currentApps([entry(A)], []).map((a) => a.queued)).toEqual([0]);
   });
 });
 
@@ -61,7 +41,7 @@ describe("the displayed order", () => {
   it("is the server's array, drawn as it arrives (by recency, server-sorted)", () => {
     // No client numbering: whatever order GET /api/current-apps answers in is
     // the order on screen — the server sorts by newest task activity.
-    const out = currentApps([entry(L, "linked"), entry(B), entry(A)], []);
+    const out = currentApps([entry(L, "linked"), entry(B), entry(A)]);
     expect(out.map((a) => a.path)).toEqual([L, B, A]);
   });
 });
@@ -236,7 +216,7 @@ describe("the desk memo (first paint after a reload)", () => {
     // nothing thrown, and the row that lost its icon has none to draw.
     let rows: ReturnType<typeof currentApps> = [];
     expect(() => {
-      rows = currentApps(back, []);
+      rows = currentApps(back);
     }).not.toThrow();
     expect(rows.map((r) => r.path)).toEqual([A, B]);
     expect(rows[0].iconUrl ?? null).toBeNull();

@@ -22,15 +22,14 @@ const PREFS_PAGE = readFileSync(join(SHELL, "settings/toggles.tsx"), "utf8");
 const APP = readFileSync(join(SHELL, "App.tsx"), "utf8");
 
 describe("the sidebar's Canvases entry", () => {
-  it("is 'Canvases' in the sidebar and 'Workbench Canvases' on the page", () => {
-    // The settings-menu item is the ONE nav site left (owner, 2026-10-20: the
-    // primary row and the rail icon are gone — the rail's Recent lists the
-    // canvases). Anchored on the
-    // `label:` form because the bare word also appears as a route, a CSS
-    // class and a component name.
+  it("has no 'Canvases' menu entry and says 'Workbench Canvases' on the page", () => {
+    // No settings-menu item (owner, 2026-12-04: "remove canvases from this
+    // list"): the rail's Recent lists the canvases. Anchored on the `label:`
+    // form because the bare word also appears as a route, a CSS class and a
+    // component name.
     const named = (SIDEBAR + SETTINGS_MENU).match(/label(?::|=)\s*"Canvases"/g) ?? [];
-    expect(named.length).toBe(1);
-    expect(SIDEBAR).toMatch(/const menuEntries = settingsMenuEntries\(canvasesEnabled\);/);
+    expect(named.length).toBe(0);
+    expect(SIDEBAR).toMatch(/const menuEntries = settingsMenuEntries\(\);/);
     // Nav says the short name — it sits under Home/Tasks, where "Workbench" was
     // the longest label in the rail for the least product meaning. The PAGE
     // carries the qualified name instead, so the destination still says which
@@ -60,12 +59,9 @@ describe("the sidebar's Canvases entry", () => {
     // App.tsx's routing consults it.
     expect(APP).not.toMatch(/canvasesEnabled|useCanvasesFeature/);
     expect(APP).toMatch(/const isCanvases = pathname === "\/canvases"/);
-    // The menu entry is gated on the feature too — it has always been ungated
-    // on sign-in (the page explains a signed-out state itself), and since
-    // 2026-10-22 the canvases in Recent are gated the same way.
-    expect(SETTINGS_MENU).toMatch(
-      /\.\.\.\(canvasesEnabled\s*\n?\s*\?\s*\n?\s*\[\{ href: "\/canvases", label: "Canvases"/
-    );
+    // The canvases in Recent are the one entry point left (the menu entry
+    // is gone, owner 2026-12-04), so the flag hides them alone.
+    expect(SETTINGS_MENU).not.toMatch(/href: "\/canvases"/);
   });
 
   it("reads the feature flag from prefs, one fetch plus a publish", () => {
@@ -89,10 +85,8 @@ describe("the sidebar's Canvases entry", () => {
     expect(FLAG).toMatch(/useState\(enabled === true\)/);
   });
 
-  it("keeps the menu entry, which lights the Preferences trigger on the catalog", () => {
-    // The menu still lists the destination by name; with no primary row to
-    // clash with, the trigger lights on /canvases like any other menu page.
-    expect(SETTINGS_MENU).toMatch(/\{ href: "\/canvases", label: "Canvases"/);
+  it("has no menu entry, so nothing lights the Preferences trigger on the catalog", () => {
+    expect(SETTINGS_MENU).not.toMatch(/\{ href: "\/canvases", label: "Canvases"/);
     expect(SIDEBAR).not.toMatch(/canvasesActive/);
   });
 
