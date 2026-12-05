@@ -1,11 +1,13 @@
 """`fused_render._platform`: advisory file locks, tree kill and detach kwargs
 behave the same through the POSIX and the Windows branch."""
+import ntpath
 import os
 import subprocess
 import sys
 import time
 
 import pytest
+from hypothesis import given, strategies as st
 
 from fused_render import _platform
 
@@ -102,57 +104,29 @@ def test_kill_tree_spares_the_callers_own_group():
     assert bool(seen) == leader
 
 
-def _as_windows(monkeypatch):
-    # What os.path / os.sep ARE on Windows, so the drive-root and case rules run
-    # on any host.
-    import ntpath
-
-    monkeypatch.setattr(os, "path", ntpath)
-    monkeypatch.setattr(os, "sep", "\\")
+SEGS = st.lists(st.sampled_from(["a", "b", "A", "ab"]), max_size=3)
+POSIX = st.tuples(st.just(""), SEGS, st.booleans(), st.just("/"))
+WINDOWS = st.tuples(st.sampled_from(["C:", "c:", "D:", "{s}{s}srv{s}share", "{s}{s}SRV{s}Share"]),
+                    SEGS, st.booleans(), st.sampled_from("\\/"))
 
 
-def test_is_within_posix_is_case_sensitive_and_segment_aware():
-    assert _platform.is_within("/a/b/c", "/a/b")
-    assert _platform.is_within("/a/b", "/a/b")
-    assert not _platform.is_within("/a/b", "/a/b", strict=True)
-    assert not _platform.is_within("/a/bc", "/a/b")
-    assert not _platform.is_within("/A/b/c", "/a/b")
-    assert _platform.is_within("/a", "/")
-    assert _platform.is_within("/", "/")
+def _spell(drive, segs, trail, sep):
+    return drive.format(s=sep) + sep + sep.join(segs) + sep * trail
 
 
-def test_is_within_windows_drive_root_and_case(monkeypatch):
-    _as_windows(monkeypatch)
-    # A drive root already ends in the separator: root + os.sep is "C:\\\\".
-    assert _platform.is_within("C:\\Users\\me", "C:\\")
-    assert _platform.is_within("c:\\users\\me", "C:\\")
-    assert _platform.is_within("C:\\", "C:\\")
-    assert not _platform.is_within("C:\\", "C:\\", strict=True)
-    assert _platform.is_within("C:\\Users\\me\\a", "c:\\USERS")
-    assert not _platform.is_within("C:\\Users2", "C:\\Users")
-    assert not _platform.is_within("D:\\Users", "C:\\")
-
-
-def test_is_within_fs_root_refused_when_asked_posix():
-    assert _platform.is_within("/etc/passwd", "/")
-    assert not _platform.is_within("/etc/passwd", "/", fs_root_ok=False)
-    assert not _platform.is_within("/", "/", fs_root_ok=False)
-    assert _platform.is_within("/a/b", "/a", fs_root_ok=False)
-
-
-def test_is_within_fs_root_refused_when_asked_windows(monkeypatch):
-    _as_windows(monkeypatch)
-    for root in ("C:\\", "D:\\"):
-        assert not _platform.is_within(root + "secrets\\x", root, fs_root_ok=False)
-    assert not _platform.is_within("\\\\srv\\share\\a", "\\\\srv\\share\\", fs_root_ok=False)
-    assert _platform.is_within("D:\\apps\\x", "D:\\apps", fs_root_ok=False)
-
-
-def test_is_within_empty_and_trailing_separator():
-    assert not _platform.is_within("", "/")
-    assert not _platform.is_within("/a", "")
-    # Old `path.startswith(root + "/")` semantics: a trailing slash is "beneath".
-    assert _platform.is_within("/a/b/", "/a/b", strict=True)
-    assert _platform.is_within("/a/b/", "/a/b")
-    assert not _platform.is_within("/", "/", strict=True)
-    assert not _platform.is_within("/a/b", "/a/b", strict=True)
+@pytest.mark.parametrize("windows", [False, True])
+@given(data=st.data(), strict=st.booleans(), fs_root_ok=st.booleans())
+def test_is_within_is_a_segment_prefix_check(windows, data, strict, fs_root_ok):
+    (pd, ps, pt, psep), (rd, rs, rt, rsep) = data.draw(st.tuples(*[WINDOWS if windows else POSIX] * 2))
+    pt, rt = pt and bool(ps), rt and bool(rs)
+    fold = str.lower if windows else str
+    within = fold(pd) == fold(rd) and [fold(x) for x in ps[: len(rs)]] == [fold(x) for x in rs]
+    same = len(ps) == len(rs) and not (pt and not rt)
+    path, root = _spell(pd, ps, pt, psep), _spell(rd, rs, rt, rsep)
+    with pytest.MonkeyPatch.context() as mp:
+        if windows:
+            mp.setattr(os, "path", ntpath)
+            mp.setattr(os, "sep", "\\")
+        got = _platform.is_within(path, root, strict=strict, fs_root_ok=fs_root_ok)
+        assert not _platform.is_within("", root) and not _platform.is_within(path, "")
+    assert got == (within and not (strict and same) and (fs_root_ok or bool(rs)))

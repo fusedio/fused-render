@@ -35,6 +35,7 @@ fused_render/skills/
 fused_render/_baked_branch.py
 .coverage
 .coverage.*
+.hypothesis/
 coverage.xml
 htmlcov/
 # Runtime sidecar written next to an opened file: the server writes `<file>.json`

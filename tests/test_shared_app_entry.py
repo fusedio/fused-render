@@ -28,8 +28,11 @@ package import.
 """
 import importlib.util
 import os
+import tempfile
+from pathlib import Path
 
 import pytest
+from hypothesis import given, strategies as st
 
 TEMPLATES_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -49,7 +52,7 @@ def _load(directory, name, alias):
 TAGGED = '<html><head><meta name="fused-app" /></head><body>hi</body></html>'
 
 
-@pytest.fixture()
+@pytest.fixture(scope="module")
 def entry_of():
     shared = _load(os.path.join(TEMPLATES_DIR, "shared"), "app_entry",
                    "test_app_template_shared_entry")
@@ -131,49 +134,24 @@ def test_the_claude_backend_resolves_through_the_shared_rule(tmp_path):
 # pin against these cases, and this note is what says so.
 
 
-def test_the_server_listing_resolves_the_same_page_as_the_shared_rule(tmp_path):
-    """`app_listing.app_entry` and `shared/app_entry.entry_html` are one rule in
-    two files (D269). Every shape that has ever been argued about is asked of
-    both: a lone page, an index beside siblings, several pages with no index (the
-    case the server used to call ambiguous and answer None), a hidden page, a
-    nested one, a DIRECTORY named index.html, and a folder with nothing at all.
-    """
+_ENTRY_NAMES = ["index.html", "about.html", "zzz.html", ".draft.html", "notes.md", "B.HTML", "c.htm"]
+
+
+@given(st.dictionaries(st.sampled_from(_ENTRY_NAMES), st.sampled_from(["tagged", "plain", "dir"])))
+def test_the_server_listing_resolves_the_same_page_as_the_shared_rule(entry_of, children):
     from fused_render import app_listing
 
-    entry_of = _load(os.path.join(TEMPLATES_DIR, "shared"), "app_entry",
-                     "test_shared_app_entry_parity").entry_html
+    with tempfile.TemporaryDirectory() as d:
+        for name, kind in children.items():
+            path = Path(d) / name
+            path.mkdir() if kind == "dir" else path.write_text(TAGGED if kind == "tagged" else "<html></html>")
+        assert app_listing.app_entry(d) == entry_of(d)
 
-    def folder(name, *children, dirs=()):
-        d = tmp_path / name
-        d.mkdir()
-        for c in children:
-            # `plain_` children are untagged — the marker is what decides, so
-            # the parity cases mix both.
-            (d / c).write_text("<html></html>" if c.startswith("plain_") else TAGGED)
-        for c in dirs:
-            (d / c).mkdir()
-        return str(d)
 
-    cases = [
-        folder("lone", "dashboard.html"),
-        folder("indexed", "about.html", "index.html", "zzz.html"),
-        folder("several", "zzz.html", "about.html", "middle.html"),
-        folder("mixed", "plain_aa.html", "zz.html"),
-        folder("all_plain", "plain_index.html", "plain_about.html"),
-        folder("hidden", ".draft.html", "real.html"),
-        folder("only_hidden", ".draft.html"),
-        folder("nested", dirs=("sub",)),
-        folder("dir_named_index", dirs=("index.html",)),
-        folder("empty"),
-        folder("no_pages", "notes.md"),
-    ]
-    for path in cases:
-        assert app_listing.app_entry(path) == entry_of(path), path
+def test_the_server_listing_raises_for_a_folder_it_cannot_list_where_the_shared_rule_answers_none(
+        tmp_path, entry_of):
+    from fused_render import app_listing
 
-    # The one deliberate divergence, asserted rather than left to drift: the
-    # server RAISES for a directory it cannot list (so the walk can skip that
-    # folder instead of listing it as entry-less), where the shared copy answers
-    # None (a template renders a notice either way).
     gone = str(tmp_path / "gone")
     with pytest.raises(OSError):
         app_listing.app_entry(gone)

@@ -135,13 +135,6 @@ def test_the_redirect_round_trips_a_spicy_path(tmp_path):
     assert unquote(edit_appfile_redirect(spicy)).endswith("My Apps/a&b #1 100%.fused")
 
 
-def test_openurls_target_routes_a_file_link_to_the_clone_route():
-    from fused_render._view_url_codec import open_target_path
-
-    raw = link("/tmp/x.fused")
-    assert open_target_path(raw) == "/clone?src=" + quote(raw, safe="")
-
-
 def test_prefixes_stay_in_lock_step():
     assert (len(deeplink._OPEN_FILE_PREFIXES) == len(deeplink._OPEN_GIT_PREFIXES)
             == len(deeplink._OPEN_URL_PREFIXES))

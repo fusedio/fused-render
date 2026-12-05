@@ -10,6 +10,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
+from hypothesis import given, strategies as st
 
 from fused_render import pty_session
 from fused_render.server import create_app
@@ -42,6 +43,17 @@ def test_private_dsr_does_not_crash_the_renderer():
     out = pty_session.render_screen_text(
         b"hello\x1b[?996n world", rows=24, cols=80, lines=50)
     assert out == "hello world"
+
+
+_CSI = st.tuples(st.sampled_from([b"\x1b[", b"\x1b[?"]), st.sampled_from([b"", b"7", b"1;2", b"\xc2\xb2"]),
+                 st.sampled_from([b"n", b"m", b"h", b"H", b"r", b"J", b"x"])).map(b"".join)
+
+
+@given(st.lists(_CSI | st.binary(max_size=4), max_size=8).map(b"".join),
+       st.integers(1, 40), st.integers(1, 40), st.integers(1, 40))
+def test_render_screen_text_never_raises_for_any_bytes(data, rows, cols, lines):
+    out = pty_session.render_screen_text(data, rows, cols, lines)
+    assert isinstance(out, str) and out.count("\n") < lines
 
 
 def test_cursor_moves_and_erase_are_applied():

@@ -1,11 +1,27 @@
 """Tests for the export logic (fused_render/export.py), served via POST /api/export."""
+import contextlib
 import json
 import os
+import posixpath
+import re
 import shutil
+import tempfile
+from pathlib import Path
 
 import pytest
+from hypothesis import example, given, strategies as st
 
-from fused_render.export import ExportError, export_page, plan_export
+from fused_render.export import (
+    _RESERVED_NAMES,
+    ExportError,
+    _dynamic_call_count,
+    _literal_paths,
+    _reject_unsafe_rel,
+    _route_name,
+    _slugify,
+    export_page,
+    plan_export,
+)
 
 
 def _write(tmp_path, name, content):
@@ -174,24 +190,66 @@ def test_include_missing_or_unsafe_file_is_an_error(tmp_path):
     assert any("absolute" in e for e in plan.errors)
 
 
-def test_include_of_runpython_target_is_not_duplicated(tmp_path):
-    # A persisted include that names a file the page ALSO runs via runPython must
-    # not bundle it twice (once as code/<name>.py, once as assets/<key>).
-    html = "<script>fused.runPython('./sine.py', {});</script>"
-    _write(tmp_path, "sine.py", "def main():\n    return 1\n")
-    plan = plan_export(html, str(tmp_path), include=["sine.py"])
-    assert not plan.errors
-    assert [e.path for e in plan.entrypoints] == ["./sine.py"]
-    assert plan.assets == []  # not also added as an asset
+_PAGE_FILES = (".dot", "a.txt", "d/.h", "d/b.txt", "d/f.py", "e.py")
+_SPELLED = st.tuples(
+    st.sampled_from(["", "./", "d/../", "../"]),
+    st.sampled_from([*_PAGE_FILES, "link.txt", "dl/s.txt", "nope.txt"]),
+).map("".join)
 
 
-def test_include_of_referenced_file_dedups(tmp_path):
-    html = "<script>fused.rawUrl('./logo.png');</script>"
-    _write(tmp_path, "logo.png", "PNG")
-    # Same file reached by both the scan and an include (spelled without "./").
-    plan = plan_export(html, str(tmp_path), include=["logo.png"])
-    assert not plan.errors
-    assert [a.name for a in plan.assets] == ["logo.png"]  # bundled once
+def _in_page(path):
+    return path is not None and posixpath.normpath(path) in _PAGE_FILES
+
+
+@example(calls=[("runPython", "", "./e.py")], include=["e.py"])
+@example(calls=[("rawUrl", " ", "./.dot"), ("readFile", "", ".dot")], include=[])
+@given(
+    calls=st.lists(
+        st.tuples(
+            st.sampled_from(["runPython", "rawUrl", "readFile", "writeFile", "stat"]),
+            st.text(" \t\n", max_size=2),
+            st.none() | _SPELLED,
+        ),
+        max_size=6,
+    ),
+    include=st.lists(_SPELLED, max_size=3),
+)
+def test_plan_bundles_each_literal_once_as_its_own_file_inside_the_page(calls, include):
+    with tempfile.TemporaryDirectory() as tmp:
+        page = Path(os.path.realpath(tmp)) / "page"
+        for rel in (*_PAGE_FILES, "../outside/s.txt"):
+            _write(page, rel, "x = 1\n")
+        with contextlib.suppress(OSError, NotImplementedError):
+            os.symlink(page.parent / "outside" / "s.txt", page / "link.txt")
+            os.symlink(page.parent / "outside", page / "dl")
+
+        def scan(spaced):
+            html = ";".join(
+                f"fused.{m}{w * spaced}({'p' if t is None else repr(t)}, {{}})" for m, w, t in calls
+            )
+            return plan_export(html, str(page), include=include)
+
+        plan = scan(True)
+        assert plan == scan(False)
+    run = {t for m, _, t in calls if m == "runPython"}
+    literal = {t for m, _, t in calls if m in ("rawUrl", "readFile")}
+    for wanted, planned, added in ((run, plan.entrypoints, set()), (literal, plan.assets, set(include))):
+        for t in wanted - {None}:
+            assert [x.path for x in planned].count(t) == _in_page(t)
+            assert _in_page(t) or any(repr(t) in e for e in plan.errors)
+        assert {x.path for x in planned} <= wanted | added
+    for a in plan.assets:
+        assert a.name == posixpath.normpath(a.path) and _in_page(a.name)
+        assert a.file == f"files/{a.name}"
+    extra = [a.name for a in plan.assets if a.path not in literal]
+    claimed = {a.name for a in plan.assets if a.path in literal}
+    claimed |= {posixpath.normpath(e.path) for e in plan.entrypoints}
+    assert len(set(extra)) == len(extra) and not claimed & set(extra)
+    blocked = [
+        m in ("writeFile", "stat") or (t is not None or m == "runPython") and not _in_page(t)
+        for m, _, t in calls
+    ]
+    assert bool(plan.errors) == (any(blocked) or not all(map(_in_page, include)))
 
 
 def test_exclude_drops_asset_and_warns_when_referenced(tmp_path):
@@ -228,28 +286,6 @@ def test_unsupported_api_is_an_error(tmp_path):
     assert sum("not supported on a hosted page" in e for e in plan.errors) == 2
 
 
-def test_space_before_call_parens_is_still_scanned(tmp_path):
-    # `fused.runPython (...)` is valid JS a page author could write — it must
-    # not silently vanish from the export (no bundle entry, no error either).
-    html = "<script>fused.runPython (\"./sine.py\", {});</script>"
-    _write(tmp_path, "sine.py", "def main():\n    return 1\n")
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors
-    assert [e.path for e in plan.entrypoints] == ["./sine.py"]
-
-
-def test_space_before_call_parens_dynamic_path_still_an_error(tmp_path):
-    html = "<script>const p = './x.py'; fused.runPython (p, {});</script>"
-    plan = plan_export(html, str(tmp_path))
-    assert any("non-literal" in e for e in plan.errors)
-
-
-def test_space_before_call_parens_unsupported_api_still_an_error(tmp_path):
-    html = "<script>fused.writeFile ('./x.txt', 'hi');</script>"
-    plan = plan_export(html, str(tmp_path))
-    assert any("not supported on a hosted page" in e for e in plan.errors)
-
-
 def test_missing_target_is_an_error(tmp_path):
     html = "<script>fused.runPython('./missing.py', {});</script>"
     plan = plan_export(html, str(tmp_path))
@@ -263,24 +299,22 @@ def test_absolute_and_escaping_paths_rejected(tmp_path):
     assert any("escapes" in e for e in plan.errors)
 
 
-def test_reserved_route_name_is_prefixed(tmp_path):
-    html = "<script>fused.runPython('./data.py', {});</script>"
-    _write(tmp_path, "data.py", "def main():\n    return 1\n")
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors
-    # "data" is a reserved serve route → prefixed so it can't collide.
-    assert plan.entrypoints[0].name == "run-data"
-
-
-def test_host_internal_stem_is_prefixed(tmp_path):
-    # "_shell.py" slugifies to "shell" (leading "_" is stripped, not preserved),
-    # so the reserved check must match slugified reserved names, not the
-    # literal "_shell" string, or this host-internal route name leaks through.
-    html = "<script>fused.runPython('./_shell.py', {});</script>"
-    _write(tmp_path, "_shell.py", "def main():\n    return 1\n")
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors
-    assert plan.entrypoints[0].name == "run-shell"
+@given(
+    stem=st.tuples(
+        st.sampled_from(["", "_", "-"]),
+        st.sampled_from(sorted(_RESERVED_NAMES)) | st.text(st.characters(exclude_characters="/.\\"), min_size=1),
+        st.sampled_from(["", "_", "!"]),
+    ).map("".join),
+    taken=st.sets(st.sampled_from(["run", "run-2", "shell", "run-shell", "data", "run-data"])),
+)
+def test_route_name_is_a_fresh_slug_that_is_never_reserved(stem, taken):
+    after = set(taken)
+    name = _route_name(f"./sub/{stem}.py", after)
+    slug = _slugify(stem) or "run"
+    reserved = {_slugify(n) for n in _RESERVED_NAMES}
+    assert re.fullmatch(r"[a-z0-9-]+", name) and name not in taken | reserved
+    assert after == taken | {name}
+    assert slug not in reserved or f"run-{slug}" in taken or name == f"run-{slug}"
 
 
 def test_duplicate_stems_get_distinct_names(tmp_path):
@@ -350,71 +384,23 @@ def test_non_html_input_rejected(tmp_path):
         export_page(str(p), str(tmp_path / "out"))
 
 
-def test_export_into_page_dir_rejected(tmp_path):
-    # Export is non-destructive → the out dir must be empty. The page's OWN folder is
-    # non-empty, so exporting into it is refused (never delete the author's files).
-    _write(tmp_path, "page.html", "<script>fused.runPython('./a.py', {});</script>")
-    _write(tmp_path, "a.py", "def main():\n    return 1\n")
-    with pytest.raises(ExportError, match="must be empty"):
-        export_page(str(tmp_path / "page.html"), str(tmp_path))
-    assert (tmp_path / "a.py").read_text() == "def main():\n    return 1\n"  # untouched
-
-
-def test_export_into_ancestor_dir_rejected(tmp_path):
-    # An ANCESTOR of the page folder is non-empty (it holds the page subfolder + sibling
-    # author files), so it is refused — nothing outside the bundle is ever deleted.
-    _write(tmp_path, "sub/page.html", "<script>fused.runPython('./a.py', {});</script>")
-    _write(tmp_path, "sub/a.py", "def main():\n    return 1\n")
-    _write(tmp_path, "files/keep.txt", "author data")  # a sibling that must not be touched
-    with pytest.raises(ExportError, match="must be empty"):
-        export_page(str(tmp_path / "sub" / "page.html"), str(tmp_path))
-    assert (tmp_path / "files" / "keep.txt").read_text() == "author data"  # untouched
-
-
-def test_export_into_nonempty_dir_rejected(tmp_path):
-    # ANY non-empty directory is refused (even one that looks like a prior bundle) — export
-    # never clobbers existing content.
-    _write(tmp_path, "src/page.html", "<html></html>")
-    out = tmp_path / "out"
-    _write(out, "important.txt", "do not delete")
-    with pytest.raises(ExportError, match="must be empty"):
-        export_page(str(tmp_path / "src" / "page.html"), str(out))
-    assert (out / "important.txt").read_text() == "do not delete"
-
-
-def test_equivalent_asset_literals_both_mapped(tmp_path):
-    # `./logo.png` and `logo.png` normalize to the same key but are distinct literals —
-    # both must appear in the manifest (the served runtime looks up by exact string).
-    html = "<script>fused.rawUrl('./logo.png'); fused.rawUrl('logo.png');</script>"
-    _write(tmp_path, "logo.png", "PNG")
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors
-    by_path = {a.path: a.name for a in plan.assets}
-    assert by_path == {"./logo.png": "logo.png", "logo.png": "logo.png"}
-
-
-def test_same_asset_literal_across_methods_deduped(tmp_path):
-    # The same literal via rawUrl and readFile is one asset, not two.
-    html = "<script>fused.rawUrl('./x.csv'); fused.readFile('./x.csv');</script>"
-    _write(tmp_path, "x.csv", "a,b")
-    plan = plan_export(html, str(tmp_path))
-    assert [a.path for a in plan.assets] == ["./x.csv"]
-
-
-def test_reexport_into_same_dir_rejected(tmp_path):
-    # Export is non-destructive: a second export into the same (now non-empty) dir is
-    # refused, rather than clearing/overwriting the prior bundle. Re-export targets a fresh
-    # dir (Deploy always uses a new temp dir).
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "a.py").write_text("def main():\n    return 1\n")
-    (src / "page.html").write_text("<script>fused.runPython('./a.py',{});</script>")
-    out = tmp_path / "bundle"
-    export_page(str(src / "page.html"), str(out))
-    assert (out / "files" / "a.py").is_file()
-
-    with pytest.raises(ExportError, match="must be empty"):
-        export_page(str(src / "page.html"), str(out))
+@given(
+    extra=st.dictionaries(
+        st.sampled_from(["page/files/f", "page/assets/g", "files/k", "page.html", "out/manifest.json", "out/files/o"]),
+        st.sampled_from(["author", '{"fused_render_bundle": 2}']),
+    ),
+    out=st.sampled_from(["page", ".", "out", "new"]),
+)
+def test_export_keeps_every_existing_file_and_refuses_a_nonempty_out_dir(extra, out):
+    files = {"page/page.html": "<script>fused.runPython('./a.py', {});</script>", "page/a.py": "", **extra}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for rel, text in files.items():
+            _write(root, rel, text)
+        nonempty = (root / out).is_dir() and any((root / out).iterdir())
+        with pytest.raises(ExportError, match="must be empty") if nonempty else contextlib.nullcontext():
+            export_page(str(root / "page" / "page.html"), str(root / out))
+        assert {rel: (root / rel).read_text() for rel in files if (root / rel).is_file()} == files
 
 
 def test_failed_export_leaves_out_clean_so_retry_works(tmp_path, monkeypatch):
@@ -440,16 +426,6 @@ def test_failed_export_leaves_out_clean_so_retry_works(tmp_path, monkeypatch):
     plan = export_page(str(tmp_path / "src" / "page.html"), str(out))  # retry succeeds
     assert not plan.errors
     assert (out / "files" / "a.py").is_file()
-
-
-def test_dotfile_asset_key_not_mangled(tmp_path):
-    # lstrip("./") would strip the leading dot of a dotfile; keys must keep it.
-    html = "<script>fused.rawUrl('./.data.bin');</script>"
-    _write(tmp_path, ".data.bin", "X")
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors
-    assert plan.assets[0].name == ".data.bin"
-    assert plan.assets[0].file == "files/.data.bin"
 
 
 def test_discovers_imported_sibling_module(tmp_path):
@@ -551,54 +527,21 @@ def test_symlink_escaping_page_dir_rejected(tmp_path):
     assert any("outside the page directory" in e for e in plan.errors)
 
 
-def test_computed_prefix_rawurl_is_dynamic_not_a_literal(tmp_path):
-    # `fused.rawUrl("data/" + name)` must NOT be collected as a literal asset named
-    # "data/" — the string is only a prefix of a computed expression, so it counts as a
-    # (warned) computed path instead.
-    html = "<script>const u = fused.rawUrl('data/' + name);</script>"
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors  # no bogus "data/ not found"
-    assert not plan.assets
-    assert any("computed path" in w for w in plan.warnings)
+_QUOTED = st.sampled_from("'\"").flatmap(
+    lambda q: st.text("ab/. +,()'\"".replace(q, ""), max_size=5).map(lambda s: q + s + q)
+)
 
 
-def test_computed_prefix_runpython_is_dynamic_error(tmp_path):
-    # The same for runPython, where a computed target is a hard error (route name derives
-    # from the literal path).
-    html = "<script>fused.runPython('./run_' + kind + '.py', {});</script>"
-    plan = plan_export(html, str(tmp_path))
-    assert any("computed" in e for e in plan.errors)
-
-
-def test_computed_path_with_trailing_literal_not_miscollected(tmp_path):
-    # The scanner body must not stretch across an inner quote to a LATER one: forms like
-    # "data/" + name + ".json" or "data/" + foo("x") are computed, not a garbage literal
-    # ('data/" + name + ".json') that would 404 as a missing file (Bugbot, fused-render#184).
-    for expr in ('"data/" + name + ".json"', '"data/" + foo("x")', '"a" + b + "c"'):
-        html = f"<script>const u = fused.rawUrl({expr});</script>"
-        plan = plan_export(html, str(tmp_path))
-        assert not plan.errors, f"{expr} produced errors: {plan.errors}"
-        assert not plan.assets, f"{expr} was mis-collected as an asset: {plan.assets}"
-        assert any("computed path" in w for w in plan.warnings)
-
-
-def test_computed_prefix_runpython_with_trailing_literal_is_error(tmp_path):
-    # runPython variant of the same over-match: computed, so a hard error — never a
-    # bogus literal target that quietly resolves to the wrong route.
-    html = '<script>fused.runPython("./run_" + kind + ".py", {});</script>'
-    plan = plan_export(html, str(tmp_path))
-    assert any("computed" in e for e in plan.errors)
-    assert not plan.entrypoints
-
-
-def test_literal_path_may_contain_opposite_quote(tmp_path):
-    # A double-quoted literal may contain an apostrophe (and vice-versa) — the body only
-    # excludes its own delimiter, so this stays a real literal, not a computed path.
-    html = "<script>fused.rawUrl(\"it's.png\");</script>"
-    _write(tmp_path, "it's.png", "PNG")
-    plan = plan_export(html, str(tmp_path))
-    assert not plan.errors
-    assert [a.name for a in plan.assets] == ["it's.png"]
+@given(
+    method=st.sampled_from(["runPython", "rawUrl", "readFile"]),
+    first=_QUOTED,
+    rest=st.lists(_QUOTED | _QUOTED.map("foo({})".format) | st.sampled_from(["name", "f(x)"]), max_size=3),
+    tail=st.sampled_from([")", ", {})"]),
+)
+def test_only_a_whole_quoted_first_argument_is_a_literal_path(method, first, rest, tail):
+    html = f"fused.{method}({' + '.join([first, *rest])}{tail}"
+    assert _literal_paths(html, method) == ([] if rest else [first[1:-1]])
+    assert _dynamic_call_count(html, method) == (1 if rest else 0)
 
 
 # --- embedded bundle manifest (<script type="application/fused-bundle">) --------------
@@ -681,24 +624,34 @@ def test_manifest_missing_bracket_literal_is_error_not_warning(tmp_path):
     assert not any("matched no files" in w for w in plan.warnings)
 
 
-def test_manifest_glob_does_not_follow_directory_symlinks(tmp_path):
-    # A `**` glob must not traverse a directory symlink out of the page tree: it would
-    # scan/hang on an external tree and turn an out-of-tree file into a blocking error.
-    # Only the in-tree file matches; the symlinked subtree is not walked.
-    page = tmp_path / "page"
-    (page / "data").mkdir(parents=True)
-    (page / "data" / "real.json").write_text("1")
-    external = tmp_path / "external" / "deep"
-    external.mkdir(parents=True)
-    (external / "secret.json").write_text("leak")
-    try:
-        os.symlink(tmp_path / "external", page / "data" / "link")
-    except (OSError, NotImplementedError):
-        pytest.skip("symlinks not supported on this platform")
-    html = _manifest_block('{"include": ["data/**/*.json"]}')
-    plan = plan_export(html, str(page))
-    assert not plan.errors  # no "escapes the page directory" from a symlink-traversed file
-    assert {a.name for a in plan.assets} == {"data/real.json"}
+@given(
+    st.lists(
+        st.tuples(
+            st.booleans(),
+            st.lists(st.sampled_from(["data", "in", "out", "page", "outside", "..", "*", "**"]), max_size=2),
+            st.sampled_from(["*", "**", "*.json"]),
+        ),
+        max_size=3,
+    )
+)
+def test_manifest_globs_expand_only_inside_the_page_tree(raw):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(os.path.realpath(tmp))
+        page = root / "page"
+        for rel in ("page/data/a.json", "page/data/sub/b.json", "page/c.json", "sib.json", "outside/x.json"):
+            _write(root, rel, "1")
+        entries = [f"{root}/" * absolute + "/".join([*segs, last]) for absolute, segs, last in raw]
+        unsafe = [e for e in entries if os.path.isabs(e) or posixpath.normpath(e).startswith("..")]
+        safe = plan_export(_manifest_block(json.dumps({"include": [e for e in entries if e not in unsafe]})), str(page))
+        with contextlib.suppress(OSError, NotImplementedError):
+            os.symlink(root / "outside", page / "data" / "out")
+            os.symlink(page / "data" / "sub", page / "data" / "in")
+        plan = plan_export(_manifest_block(json.dumps({"include": entries})), str(page))
+    expected = []
+    for entry in unsafe:
+        _reject_unsafe_rel(entry, "manifest include glob", expected)
+    assert plan.errors == expected
+    assert plan.assets == safe.assets
 
 
 def test_manifest_block_stripped_before_scan(tmp_path):
@@ -741,25 +694,6 @@ def test_manifest_multiple_blocks_is_error(tmp_path):
     html = _manifest_block('{"include": []}') + _manifest_block('{"include": []}')
     plan = plan_export(html, str(tmp_path))
     assert any("at most one" in e for e in plan.errors)
-
-
-def test_manifest_absolute_glob_rejected_before_expansion(tmp_path):
-    # An absolute glob pattern must be rejected with the same "absolute" error a literal
-    # gets — and NOT handed to glob.glob (which would walk from the filesystem root).
-    html = _manifest_block('{"include": ["/etc/*.conf"]}')
-    plan = plan_export(html, str(tmp_path))
-    assert any("absolute" in e for e in plan.errors)
-    assert not plan.assets
-
-
-def test_manifest_escaping_glob_rejected_before_expansion(tmp_path):
-    # A `..` glob pattern must be rejected up front (not walked outside the page tree).
-    (tmp_path / "page").mkdir()
-    (tmp_path / "sibling.json").write_text("leak")
-    html = _manifest_block('{"include": ["../*.json"]}')
-    plan = plan_export(html, str(tmp_path / "page"))
-    assert any("escapes" in e for e in plan.errors)
-    assert not plan.assets
 
 
 def test_manifest_glob_symlink_escape_rejected(tmp_path):

@@ -4,10 +4,15 @@ recently-opened-files store at ~/.fused-render/recents.json.
 FUSED_RENDER_HOME is redirected to a tmp dir so no test touches the real home.
 """
 import json
+import os
+import tempfile
 import time
+from pathlib import Path
 from urllib.parse import quote
 
+import pytest
 from fastapi.testclient import TestClient
+from hypothesis import example, given, strategies as st
 
 from fused_render.server import create_app
 from fused_render.shell import recents as recents_mod
@@ -113,76 +118,27 @@ def test_open_stores_title_when_given(tmp_path, monkeypatch):
     assert client.get("/api/recents").json()["entries"][0]["title"] == "My DB app"
 
 
-def test_open_without_title_omits_the_field(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    f = _make_file(tmp_path)
-    client.post("/api/recents/open", json={"url": _view_url(f)}, headers=FUSED)
-    saved = json.loads((home / "recents.json").read_text(encoding="utf-8"))
-    assert "title" not in saved["entries"][0]
+_OPENS = st.lists(st.tuples(
+    st.sampled_from(["a.parquet", "b.csv"]), st.sampled_from(["", "?x=1"]),
+    st.sampled_from([None, "   ", 42, "My DB app", "Old title", "New title"])), min_size=1, max_size=8)
 
 
-def test_open_ignores_blank_or_non_string_title(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    f = _make_file(tmp_path)
-    client.post(
-        "/api/recents/open", json={"url": _view_url(f), "title": "   "}, headers=FUSED
-    )
-    client.post(
-        "/api/recents/open", json={"url": _view_url(f), "title": 42}, headers=FUSED
-    )
-    saved = json.loads((home / "recents.json").read_text(encoding="utf-8"))
-    assert "title" not in saved["entries"][0]
-
-
-def test_open_re_record_updates_title(tmp_path, monkeypatch):
-    # A re-record of the same fs path (e.g. once the iframe's <title> resolves
-    # after the initial open) replaces the entry, so the title lands even
-    # though the first record predates it.
-    client, home = _client(tmp_path, monkeypatch)
-    f = _make_file(tmp_path)
-    client.post("/api/recents/open", json={"url": _view_url(f)}, headers=FUSED)
-    client.post(
-        "/api/recents/open",
-        json={"url": _view_url(f), "title": "My DB app"},
-        headers=FUSED,
-    )
-    saved = json.loads((home / "recents.json").read_text(encoding="utf-8"))
-    assert len(saved["entries"]) == 1
-    assert saved["entries"][0]["title"] == "My DB app"
-
-
-def test_open_title_persists_across_titleless_re_record(tmp_path, monkeypatch):
-    # The initial open-record always fires before the async <title> arrives
-    # (and opening straight into a mode other than "_render" never reports
-    # one at all) — a later title-less re-record of the same fs path (a param
-    # update, or just reopening the file) must not erase a title already
-    # learned, so recents never regresses back to the filename once it knows
-    # better.
-    client, home = _client(tmp_path, monkeypatch)
-    f = _make_file(tmp_path)
-    client.post(
-        "/api/recents/open",
-        json={"url": _view_url(f), "title": "My DB app"},
-        headers=FUSED,
-    )
-    client.post("/api/recents/open", json={"url": _view_url(f, "?x=1")}, headers=FUSED)
-    saved = json.loads((home / "recents.json").read_text(encoding="utf-8"))
-    assert len(saved["entries"]) == 1
-    assert saved["entries"][0]["title"] == "My DB app"
-    assert saved["entries"][0]["url"] == _view_url(f, "?x=1")
-
-
-def test_open_new_title_overrides_old_one(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    f = _make_file(tmp_path)
-    client.post(
-        "/api/recents/open", json={"url": _view_url(f), "title": "Old title"}, headers=FUSED
-    )
-    client.post(
-        "/api/recents/open", json={"url": _view_url(f), "title": "New title"}, headers=FUSED
-    )
-    saved = json.loads((home / "recents.json").read_text(encoding="utf-8"))
-    assert saved["entries"][0]["title"] == "New title"
+@example([("a.parquet", "", "My DB app"), ("a.parquet", "?x=1", None)])
+@given(_OPENS)
+def test_the_store_keeps_each_files_latest_url_and_last_non_blank_title(opens):
+    with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as mp:
+        root = Path(os.path.realpath(tmp))
+        mp.setenv("FUSED_RENDER_HOME", str(root / "home"))
+        urls, titles, order = {}, {}, []
+        for name, search, title in opens:
+            urls[name] = _view_url(_make_file(root, name), search)
+            recents_mod.post_recent_open({"url": urls[name], "title": title}, "1")
+            if isinstance(title, str) and title.strip():
+                titles[name] = title.strip()
+            order = [name] + [n for n in order if n != name]
+        saved = json.loads((root / "home" / "recents.json").read_text(encoding="utf-8"))["entries"]
+    assert [{k: v for k, v in e.items() if k != "openedAt"} for e in saved] == [
+        dict(url=urls[n], **({"title": titles[n]} if n in titles else {})) for n in order]
 
 
 def test_get_hides_missing_files_without_deleting_them(tmp_path, monkeypatch):

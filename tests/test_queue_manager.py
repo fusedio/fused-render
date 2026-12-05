@@ -15,10 +15,12 @@ Two worlds, because `pump` behaves differently against each and both are real:
 """
 import json
 import os
+import tempfile
 import threading
 import time
 
 import pytest
+from hypothesis import example, given, strategies as st
 
 from fused_render import queue_manager as qm
 from fused_render import tasks_store
@@ -2873,6 +2875,31 @@ def test_restore_claim_refuses_a_folder_whose_owner_changed():
     m.claim_took(F1, "b", "run-b", "sess-b")
     assert m.restore_claim(F1, token) is False
     assert m.consume_claim(F1, token) is False
+
+
+_CLAIM_EVENTS = st.lists(st.tuples(
+    st.sampled_from(["claim_for_send", "consume_claim", "restore_claim", "release_spent_placeholder",
+                     "started", "turn_ended", "remove"]),
+    st.sampled_from(["a", "b", qm.PLACEHOLDER_PREFIX + "x"])), max_size=10)
+
+
+@example([("claim_for_send", "a"), ("consume_claim", "a")])
+@given(_CLAIM_EVENTS)
+def test_every_persisted_owner_record_reloads_unchanged(events):
+    with tempfile.TemporaryDirectory() as d, pytest.MonkeyPatch.context() as mp:
+        mp.setattr(tasks_store, "STATE_DIR", d)
+        m = idle_world().manager()
+        tokens = {}
+        for event, key in events:
+            if event == "claim_for_send":
+                tokens[key] = m.claim_for_send(F1, key)[2] or tokens.get(key, "")
+            elif event in ("turn_ended", "remove"):
+                getattr(m, event)(key)
+            else:
+                getattr(m, event)(F1, key if event == "started" else tokens.get(key, ""))
+            with open(os.path.join(d, INDEX_PATH_NAME), encoding="utf-8") as f:
+                owners = [rec["owner"] for rec in json.load(f)["folders"].values() if rec["owner"]]
+            assert [qm._owner_rec(o) for o in owners] == owners
 
 
 # ----------------------------------------------------- ensure_duties_waiter (B2)

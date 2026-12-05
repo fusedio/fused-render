@@ -2,29 +2,24 @@
 freedesktop Desktop Entry Spec's own quoting (double quotes), not shell/shlex
 single-quote quoting — same bug/fix as integration._desktop_entry, sharing the
 one `_exec_quote` helper."""
-import pytest
+import re
+
+from hypothesis import example, given, strategies as st
 
 from fused_render.supervisor._linux import startup
 
 
-def test_exec_quote_plain_path_unquoted():
-    assert startup._exec_quote("/opt/FusedRender.AppImage") == "/opt/FusedRender.AppImage"
+_EXEC_ARG = re.compile(r'"((?:[^"`$\\%]|\\["`$\\]|%%)+)"|((?:[^ "\'\\><~|&;$*?#()`%]|%%)+)')
 
 
-def test_exec_quote_space_double_quoted():
-    assert startup._exec_quote("/opt/Fused Render.AppImage") == '"/opt/Fused Render.AppImage"'
-
-
-def test_exec_quote_double_quote_escaped():
-    assert startup._exec_quote('/a/b"c') == '"/a/b\\\\"c"'
-
-
-def test_exec_quote_dollar_escaped():
-    assert startup._exec_quote("/a/b$c") == '"/a/b\\\\$c"'
-
-
-def test_exec_quote_backslash_becomes_four():
-    assert startup._exec_quote("/a/b\\c") == '"/a/b\\\\\\\\c"'
+@given(st.text(st.characters(exclude_categories=("Cc", "Cs")), min_size=1))
+@example('/opt/100% "Fused" $Render`s\\.AppImage')
+def test_exec_quote_decodes_back_to_the_path_and_quotes_only_paths_with_reserved_characters(path):
+    out = startup._exec_quote(path)
+    assert re.fullmatch(r"(?:[^\\]|\\\\)*", out)
+    assert (m := _EXEC_ARG.fullmatch(out.replace("\\\\", "\\")))
+    assert re.sub(r"\\(.)|%(%)", r"\1\2", m[1] or m[2]) == path
+    assert out.startswith('"') == any(c in startup._EXEC_RESERVED for c in path)
 
 
 def _autostart_exec(monkeypatch, tmp_path, appimage):

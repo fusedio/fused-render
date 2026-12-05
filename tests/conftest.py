@@ -32,6 +32,7 @@ Only allocate + register cleanup when the var is unset, so a caller that set it
 never use. The dirs we create are removed at process exit.
 """
 import atexit
+import contextlib
 import faulthandler
 import os
 import shutil
@@ -44,6 +45,12 @@ import types
 from pathlib import Path
 
 import pytest
+
+with contextlib.suppress(ImportError):
+    from hypothesis import settings
+
+    settings.register_profile("fused-render", deadline=None, derandomize="CI" in os.environ)
+    settings.load_profile("fused-render")
 
 
 # --- the pytest process must never leave its session or signal itself -------
