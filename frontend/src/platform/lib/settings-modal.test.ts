@@ -3,8 +3,12 @@ import { afterEach, expect, test } from "bun:test";
 import {
   cancelAfterClose,
   closeSettingsModalThen,
+  frameHasInnerModal,
   frameHoldsEscape,
+  getSettingsInnerModal,
   getSettingsModal,
+  setSettingsInnerModal,
+  subscribeSettingsInnerModal,
   hideSettingsModal,
   isSettingsModalHref,
   leaveAfterFrameGuard,
@@ -139,6 +143,7 @@ test("the door: a settings page goes to this window's modal, focus first on the 
     ready: () => {},
     forwardKey: () => {},
     prefsChanged: () => {},
+    innerModal: () => {},
   };
   window._fusedSettingsModal = api;
   let focused = false;
@@ -263,4 +268,23 @@ test("the frame's ready signal reaches whoever waits, with the window it came fr
   off();
   signalSettingsFrameReady({} as Window);
   expect(heard).toEqual([w]);
+});
+
+test("the page's own dialog counts when it is a modal, shown and not shut", () => {
+  const doc = (els: ReturnType<typeof el>[]) => ({ querySelectorAll: () => els as unknown as NodeListOf<Element> });
+  expect(frameHasInnerModal(doc([]))).toBe(false);
+  expect(frameHasInnerModal(doc([el(1)]))).toBe(true);
+  expect(frameHasInnerModal(doc([el(0)]))).toBe(false);
+  expect(frameHasInnerModal(doc([el(1, true)]))).toBe(false);
+});
+
+test("an inner dialog flag notifies once per change and clears with the modal", () => {
+  let n = 0;
+  const off = subscribeSettingsInnerModal(() => n++);
+  setSettingsInnerModal(true);
+  setSettingsInnerModal(true);
+  expect(getSettingsInnerModal()).toBe(true);
+  setSettingsInnerModal(false);
+  expect(n).toBe(2);
+  off();
 });

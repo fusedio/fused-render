@@ -19,6 +19,7 @@ import { chordOf, searchHotkey, type SearchChord } from "@platform/lib/search-ke
 import {
   cancelAfterClose,
   closeSettingsModalThen,
+  getSettingsInnerModal,
   getSettingsModal,
   hideSettingsModal,
   isSettingsModalClosing,
@@ -30,7 +31,9 @@ import {
   settingsFrameKey,
   settingsFrameSrc,
   settingsPathOf,
+  setSettingsInnerModal,
   showSettingsModal,
+  subscribeSettingsInnerModal,
   subscribeSettingsModal,
   type SettingsModalState,
 } from "@platform/lib/settings-modal";
@@ -97,6 +100,10 @@ function pressInWindow(c: SearchChord): void {
   );
 }
 
+/** The next close was asked by the page or a key, not by a press on the scrim:
+ *  it goes through even over the page's own dialog. */
+let closeAskedFromPage = false;
+
 /** How long a frame may take to paint its page before the modal says so. */
 const FRAME_READY_MS = 15000;
 
@@ -119,10 +126,19 @@ export default function SettingsModalHost() {
           showSettingsModal(href);
         })();
       },
-      close: requestSettingsModalClose,
+      // Asked from inside the page (Escape, ⌘W): it closes even over the
+      // page's own dialog, as a tab would close.
+      close: () => {
+        closeAskedFromPage = true;
+        requestSettingsModalClose();
+      },
       ready: signalSettingsFrameReady,
-      forwardKey: (_kind, chord) => closeSettingsModalThen(() => pressInWindow(chord)),
+      forwardKey: (_kind, chord) => {
+        closeAskedFromPage = true;
+        closeSettingsModalThen(() => pressInWindow(chord));
+      },
       prefsChanged: rereadPrefsNow,
+      innerModal: setSettingsInnerModal,
       // A hop out of the modal (the frame's own guard already said yes): the
       // window makes the hop, asking ITS guard; the page goes only if it went.
       // Next turn — the call arrives from inside the frame's own handler.
@@ -169,8 +185,11 @@ function SettingsModal({
       if (!kind) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (kind === "close") requestSettingsModalClose();
-      else {
+      if (kind === "close") {
+        closeAskedFromPage = true;
+        requestSettingsModalClose();
+      } else {
+        closeAskedFromPage = true;
         const chord = chordOf(e);
         closeSettingsModalThen(() => pressInWindow(chord));
       }
@@ -186,6 +205,9 @@ function SettingsModal({
     setHere(state.href);
   }
   const page = pageOf(here);
+  // The page's own dialog is up: the head dims under it (one layer, as the
+  // page beneath does), and a press on the scrim waits for that dialog.
+  const inner = useSyncExternalStore(subscribeSettingsInnerModal, getSettingsInnerModal, getSettingsInnerModal);
 
   return (
     <Modal
@@ -201,12 +223,18 @@ function SettingsModal({
       }}
       closeSignal={state.closeSignal}
       beforeClose={async () => {
+        const fromPage = closeAskedFromPage;
+        closeAskedFromPage = false;
+        if (getSettingsInnerModal() && !fromPage) {
+          cancelAfterClose();
+          return false;
+        }
         const ok = await frameMayClose(frameRef.current);
         if (ok) markSettingsModalClosing();
         else cancelAfterClose();
         return ok;
       }}
-      dialogClassName="settings-modal"
+      dialogClassName={"settings-modal" + (inner ? " has-inner-modal" : "")}
       plainBody
     >
       {/* Keyed on the open: another entry picked while it is up is a new

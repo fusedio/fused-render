@@ -100,6 +100,18 @@ export function settingsFrameHop(href: string, call: NavCall): SettingsFrameHop 
  *  a confirm): open in the frame, the press closes them, not the modal. */
 const POPUP_SELECTOR = "[role='menu'], [role='listbox'], [role='dialog'], [role='alertdialog']";
 
+/** A dialog of the page's own, open: the chassis' modals and any other
+ *  `aria-modal` dialog (Base UI's), not a popover or a menu. */
+const INNER_MODAL_SELECTOR = "[role='dialog'][aria-modal='true'], [role='alertdialog'][aria-modal='true']";
+
+export function frameHasInnerModal(doc: Pick<Document, "querySelectorAll">): boolean {
+  for (const el of Array.from(doc.querySelectorAll(INNER_MODAL_SELECTOR))) {
+    if (el.closest?.("[inert], [aria-hidden='true']")) continue;
+    if (el.getClientRects?.().length) return true;
+  }
+  return false;
+}
+
 /** A page holding work an Escape must not throw away (a live Skills draft,
  *  whose leaving stops its task) wears this: Escape then does nothing, as it
  *  does in a tab. The ✕ and the backdrop still close. */
@@ -155,6 +167,9 @@ export interface SettingsModalApi {
   forwardKey: (kind: "search" | "newtab", chord: SearchChord) => void;
   /** Prefs were written in the frame: the window behind re-reads them now. */
   prefsChanged: () => void;
+  /** The framed page has a dialog of its own up (Templates' "Edit binding"),
+   *  or none any more: the modal's head dims with it, one layer under it. */
+  innerModal: (open: boolean) => void;
 }
 
 declare global {
@@ -249,6 +264,28 @@ export function installSettingsFrame(teardown?: () => void): void {
       /* window gone */
     }
   });
+  // The page's own dialogs, followed as they come and go (they are portals on
+  // <body>): the window dims the modal's head under one.
+  if (typeof MutationObserver === "function") {
+    let shown = false;
+    let queued = false;
+    const check = () => {
+      queued = false;
+      const open = frameHasInnerModal(document);
+      if (open === shown) return;
+      shown = open;
+      try {
+        apiOf(window.parent)?.innerModal(open);
+      } catch {
+        /* window gone */
+      }
+    };
+    new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(check);
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-modal", "inert", "aria-hidden", "class"] });
+  }
   // ⌘W / ⌘K / ⌘T: the frame has the keyboard (settingsFrameKey). In the
   // BUBBLE phase, last: a page that takes the press itself (Preferences ›
   // Keyboard recording a shortcut stops it in the capture phase) keeps it.
@@ -390,6 +427,27 @@ export function onSettingsFrameReady(fn: (from: Window) => void): () => void {
   };
 }
 
+// The framed page's own dialog is up (the window's `innerModal` door).
+let innerOpen = false;
+const innerSubs = new Set<() => void>();
+
+export function setSettingsInnerModal(open: boolean): void {
+  if (open === innerOpen) return;
+  innerOpen = open;
+  for (const fn of innerSubs) fn();
+}
+
+export function getSettingsInnerModal(): boolean {
+  return innerOpen;
+}
+
+export function subscribeSettingsInnerModal(fn: () => void): () => void {
+  innerSubs.add(fn);
+  return () => {
+    innerSubs.delete(fn);
+  };
+}
+
 /** Ask the open modal to close the chassis' way. */
 export function requestSettingsModalClose(): void {
   if (state) emit({ ...state, closeSignal: state.closeSignal + 1 });
@@ -398,6 +456,7 @@ export function requestSettingsModalClose(): void {
 /** Gone (the modal's own close has run). */
 export function hideSettingsModal(): void {
   closing = false;
+  setSettingsInnerModal(false);
   if (!state) return;
   emit(null);
   const then = afterClose;
