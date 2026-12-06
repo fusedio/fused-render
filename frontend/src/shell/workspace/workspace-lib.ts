@@ -2007,3 +2007,297 @@ export function matchOpenTabs<T extends { label: string; url: string }>(tabs: re
     query,
   );
 }
+
+// ---- the shared pins (SPEC §56 WS-58, D1593) ----------------------------------
+//
+// ONE PIN LIST FOR EVERY WINDOW (owner, 2026-12-05): the `pinned_tabs` pref,
+// each a page's same-origin path+query, Home never listed (it is every
+// strip's tab 0). Every window's strip is Home, then the shared pins in their
+// order, then that window's own tabs.
+
+/** How many pins the shared list keeps (shell/prefs.py MAX_PINNED_TABS). */
+export const MAX_SHARED_PINS = 50;
+/** …and how long one may be (shell/prefs.py MAX_PINNED_TAB_URL). */
+export const MAX_PIN_URL = 8 * 1024;
+
+/** May `url` stand in the shared pin list: a plain same-origin path
+ *  (`isPlainPath`), not Home, no longer than the server keeps. */
+export function isPinnableUrl(url: unknown): url is string {
+  return typeof url === "string" && url.length <= MAX_PIN_URL && isPlainPath(url) && !isHomeUrl(url);
+}
+
+/** A change of the shared pins, as the server applies it (shell/prefs.py
+ *  `apply_pin_op`; api.ts `PinOp`): exact strings. */
+export type SharedPinOp =
+  | { op: "add"; url: string; index: number }
+  | { op: "remove" | "order" | "merge"; urls: string[] };
+
+/** `cur` after `op`, exactly as the server answers it — what a window shows
+ *  while its own change is on its way (then cleaned, `cleanPins`). */
+export function applyPinOp(cur: readonly string[], op: SharedPinOp): string[] {
+  const out = Array.from(new Set(cur)).filter(isPinnableUrl);
+  if (op.op === "add") {
+    if (!isPinnableUrl(op.url) || out.includes(op.url) || out.length >= MAX_SHARED_PINS) return out;
+    out.splice(Math.max(0, Math.min(op.index, out.length)), 0, op.url);
+    return out;
+  }
+  const urls = op.urls.filter(isPinnableUrl);
+  if (op.op === "remove") return out.filter((u) => !urls.includes(u));
+  if (op.op === "merge") {
+    for (const u of urls) if (!out.includes(u) && out.length < MAX_SHARED_PINS) out.push(u);
+    return out;
+  }
+  const wanted = Array.from(new Set(urls)).filter((u) => out.includes(u));
+  const seats = out.flatMap((u, i) => (wanted.includes(u) ? [i] : []));
+  seats.forEach((seat, k) => (out[seat] = wanted[k]));
+  return out;
+}
+
+/** The list's own spelling of the pin on `url`'s page (`samePinnedPage`), else
+ *  `url` itself: a pin switched to another mode in place is still that pin,
+ *  and the server matches exact strings. */
+export function pinSpelling(list: readonly string[] | null, url: string): string {
+  return list?.find((u) => samePinnedPage(u, url)) ?? url;
+}
+
+/** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per
+ *  page (`samePinnedPage`, the first kept), in order, capped. */
+export function cleanPins(list: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const u of list) {
+    if (out.length >= MAX_SHARED_PINS) break;
+    if (!isPinnableUrl(u)) continue;
+    const url = stripHash(u);
+    if (out.some((p) => samePinnedPage(p, url))) continue;
+    out.push(url);
+  }
+  return out;
+}
+
+/** THE BOOT MERGE (WS-58): pins named by a window's own URL (`_pinned` of a
+ *  restored session, a bookmarked or copied URL) join the shared list — the
+ *  shared order kept, the missing ones appended in the URL's order. */
+export function mergePins(shared: readonly string[], extra: readonly string[]): string[] {
+  return cleanPins([...shared, ...extra]);
+}
+
+/** A tab of a strip, as the pin rules read it. */
+export interface PinTab {
+  id: string;
+  url: string;
+  pinned: boolean;
+}
+
+/** A pinned slot after a reconcile: a tab of the strip kept (or promoted
+ *  from the normal group), or a new tab on a pin's url. */
+export type PinSlot = { id: string } | { url: string };
+
+export interface PinReconcile {
+  /** The pins, in the shared order. */
+  pins: PinSlot[];
+  /** The window's own (unpinned) tabs, in their order. */
+  normals: string[];
+  /** Pinned tabs no shared pin names any more (unpinned or closed in another
+   *  window): the caller closes them — or, on a traversal, keeps them as
+   *  normal tabs (`WorkspaceHost`). */
+  orphans: string[];
+}
+
+/**
+ * A STRIP BROUGHT TO THE SHARED PINS (WS-58). `tabs`: the strip AFTER Home
+ * (tab 0 is never a pin of the list). Each shared pin takes the strip's
+ * pinned tab on that page (`samePinnedPage`: a pin switching its own modes
+ * is still that pin), else the strip's own tab already on that page by the
+ * open rules (`planOpen` — one tab per page, the Tasks tab, a canvas…),
+ * which becomes the pin, else a new tab on it. What is left: the pinned ones
+ * are orphans, the rest the window's own tabs.
+ */
+export function reconcilePins(tabs: readonly PinTab[], shared: readonly string[]): PinReconcile {
+  const used = new Set<string>();
+  const pins: PinSlot[] = [];
+  for (const url of shared) {
+    let hit = tabs.find((t) => t.pinned && !used.has(t.id) && samePinnedPage(url, t.url));
+    if (!hit) {
+      const free = tabs.filter((t) => !t.pinned && !used.has(t.id));
+      const plan = planOpen(
+        free.map((t) => t.url),
+        url,
+      );
+      if (plan.kind === "activate") hit = free[plan.index];
+    }
+    if (hit) {
+      used.add(hit.id);
+      pins.push({ id: hit.id });
+    } else pins.push({ url });
+  }
+  return {
+    pins,
+    normals: tabs.filter((t) => !t.pinned && !used.has(t.id)).map((t) => t.id),
+    orphans: tabs.filter((t) => t.pinned && !used.has(t.id)).map((t) => t.id),
+  };
+}
+
+/** The tab to show once the shown one (`order[index]`) is gone with others:
+ *  its nearest survivor to the right, else to the left (a close's own rule,
+ *  `neighborAfterClose`). Null when none survives. */
+export function survivorNear(order: readonly string[], index: number, alive: (id: string) => boolean): string | null {
+  for (let i = index + 1; i < order.length; i++) if (alive(order[i])) return order[i];
+  for (let i = index - 1; i >= 0; i--) if (alive(order[i])) return order[i];
+  return null;
+}
+
+// ---- dragging a tab (SPEC §56 WS-59) ------------------------------------------
+
+/** How far a press travels before it is a drag, not a click (px). */
+export const DRAG_SLOP = 5;
+
+/** A press on a tab that may become a drag. */
+export interface DragPress {
+  pointerId: number;
+  startX: number;
+  moved: boolean;
+}
+
+/**
+ * WHAT A POINTER MOVE DOES TO A PRESS (TabStrip): "ignore" — another
+ * pointer; "end" — the primary button is no longer down (it was released
+ * where the tab never heard it: over a frame, outside the window), so the
+ * press is over — a drag drops where it stands, as any release — and a
+ * later hover never lifts anything;
+ * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP`, it is a
+ * drag from now on; "move" — a drag goes on.
+ */
+export function pressMove(p: DragPress, e: { pointerId: number; clientX: number; buttons: number }): "ignore" | "end" | "wait" | "lift" | "move" {
+  if (e.pointerId !== p.pointerId) return "ignore";
+  if ((e.buttons & 1) === 0) return "end";
+  if (p.moved) return "move";
+  return Math.abs(e.clientX - p.startX) < DRAG_SLOP ? "wait" : "lift";
+}
+
+/**
+ * WHERE A DRAGGED TAB MAY LAND (Chrome's rules): `from` and `to` are strip
+ * indices of `count` tabs whose first `pinned` are pinned (Home, tab 0,
+ * included). Home never moves and nothing goes before it; a pin moves among
+ * the pins, any other tab among the others — a drop past the boundary stops
+ * at its own group's edge (a drag never pins or unpins).
+ */
+export function clampReorder(count: number, pinned: number, from: number, to: number): number {
+  if (from <= 0 || from >= count) return from;
+  const [lo, hi] = from < pinned ? [1, pinned - 1] : [Math.max(1, pinned), count - 1];
+  return Math.max(lo, Math.min(hi, to));
+}
+
+/** `list` with the item at `from` moved to `to` (a copy). */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const out = list.slice();
+  if (from < 0 || from >= out.length || to < 0 || to >= out.length || from === to) return out;
+  const [item] = out.splice(from, 1);
+  out.splice(to, 0, item);
+  return out;
+}
+
+/** A tab's resting box along the strip (px): its left edge and its width. */
+export interface DragBox {
+  left: number;
+  width: number;
+}
+
+/**
+ * WHERE A DRAGGED TAB IS DRAWN AND THE SLOT IT STANDS OVER (Chrome's tab
+ * drag; owner, 2026-12-06). `boxes` are its group's resting boxes left to
+ * right, `from` its own index, `dx` how far the pointer has travelled since
+ * the press, `limit` the right edge the strip still shows (a full strip
+ * clips its last tabs). DRAWN: the pointer 1:1, kept within its group and
+ * the strip shown. THE SLOT: a neighbour gives way once the dragged tab's
+ * LEADING EDGE passes the neighbour's middle (its right edge going right,
+ * its left edge going left) — so a 36px pin swaps at half a pin, not a whole
+ * one; and held against either end of its group the tab takes that end's
+ * slot, whatever the widths (a wide tab stopped over a narrow last one, a
+ * last tab the strip clips).
+ */
+export function dragPlace(boxes: readonly DragBox[], from: number, dx: number, limit = Infinity): { dx: number; to: number } {
+  const me = boxes[from];
+  const last = boxes.length - 1;
+  if (!me || last < 1) return { dx: 0, to: from };
+  const lo = Math.min(0, boxes[0].left - me.left);
+  const hi = Math.max(0, Math.min(boxes[last].left + boxes[last].width, limit) - (me.left + me.width));
+  const at = Math.max(lo, Math.min(hi, dx));
+  // A pull against an end (a tab the strip clips has no travel left, `hi`
+  // 0: any rightward pull is against it); a tab that has not moved stays.
+  if (dx > 0 && dx >= hi) return { dx: at, to: last };
+  if (dx < 0 && dx <= lo) return { dx: at, to: 0 };
+  const left = me.left + at;
+  const right = left + me.width;
+  const mid = (b: DragBox) => b.left + b.width / 2;
+  let to = from;
+  for (let i = from + 1; i <= last && right >= mid(boxes[i]); i++) to = i;
+  if (to !== from) return { dx: at, to };
+  for (let i = from - 1; i >= 0 && left <= mid(boxes[i]); i--) to = i;
+  return { dx: at, to };
+}
+
+/** How far tab `i` of the group slides while the tab at `from` is dragged
+ *  over slot `to`: one step (the dragged tab's width and the gap) toward the
+ *  hole it leaves, for every tab between; 0 for the rest. */
+export function dragShift(i: number, from: number, to: number, step: number): number {
+  if (from < to && i > from && i <= to) return -step;
+  if (to < from && i >= to && i < from) return step;
+  return 0;
+}
+
+/**
+ * BACK AND FORWARD NEVER UNDO A DRAG (owner, 2026-12-06): `entry` is the
+ * strip a traversal lands on (ids, in the entry's order); the ids it shares
+ * with the `live` strip take the seats they have in it, but in the live
+ * order. A tab only the entry names (one the traversal brings back) keeps
+ * its seat. Membership and the shown tab follow the entry; the order the
+ * reader dragged does not.
+ */
+export function keepLiveOrder(live: readonly string[], entry: readonly string[]): string[] {
+  const shared = new Set(entry.filter((id) => live.includes(id)));
+  const inLive = live.filter((id) => shared.has(id));
+  let k = 0;
+  return entry.map((id) => (shared.has(id) ? inLive[k++] : id));
+}
+
+// ---- reopening a closed tab (SPEC §56 WS-61) ----------------------------------
+
+/** A closed tab, as the recently closed list keeps it. */
+export interface ClosedTab {
+  url: string;
+  /** Its strip index when it closed (Home 0). */
+  index: number;
+  pinned: boolean;
+}
+
+export type ReopenPlan =
+  /** The page is already in the strip (the open rules): that tab is shown. */
+  | { kind: "activate"; index: number }
+  /** A tab of the window's own on the page becomes the pin, at `at`. */
+  | { kind: "promote"; index: number; at: number }
+  /** A new tab at strip index `at`, pinned or not. */
+  | { kind: "insert"; at: number; pinned: boolean };
+
+/**
+ * WHERE A REOPENED TAB GOES, in the strip `urls` (Home at 0, the first
+ * `pinned` pinned, Home included): back at its old index, clamped into its
+ * own group — a pin among the pins, any other among the window's own tabs.
+ * A page the strip already shows is never opened twice: a pin that still
+ * stands (`samePinnedPage`) or any tab the open rules find (`planOpen`) is
+ * shown instead — but a closed PIN found as a normal tab is pinned again.
+ */
+export function planReopen(urls: readonly string[], pinned: number, tab: ClosedTab): ReopenPlan {
+  const pins = Math.max(1, Math.min(pinned, urls.length));
+  if (isHomeUrl(tab.url)) return { kind: "activate", index: 0 };
+  if (tab.pinned) {
+    const pin = urls.findIndex((u, i) => i > 0 && i < pins && samePinnedPage(tab.url, u));
+    if (pin !== -1) return { kind: "activate", index: pin };
+    const at = Math.max(1, Math.min(pins, tab.index));
+    const plan = planOpen(urls.slice(pins), tab.url);
+    if (plan.kind === "activate") return { kind: "promote", index: pins + plan.index, at };
+    return { kind: "insert", at, pinned: true };
+  }
+  const plan = planOpen(urls, tab.url);
+  if (plan.kind === "activate") return { kind: "activate", index: plan.index };
+  return { kind: "insert", at: Math.max(pins, Math.min(urls.length, tab.index)), pinned: false };
+}

@@ -112,3 +112,71 @@ def test_every_put_answers_a_larger_revision(tmp_path, monkeypatch):
     second = client.put("/api/prefs", headers=FUSED, json={"bots_sounds": True}).json()["revision"]
     assert before < first < second
     assert "revision" not in _stored()
+
+
+def test_pinned_tabs_roundtrip_and_validation(tmp_path, monkeypatch):
+    """The workspace's shared pinned tabs (SPEC §56 WS-58): same-origin page
+    paths, deduped in order, never Home, at most 50."""
+    client = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["pinned_tabs"] == []
+    r = client.put("/api/prefs", headers=FUSED,
+                   json={"pinned_tabs": ["/tasks", "/apps/x?y=1", "/tasks"]})
+    assert r.status_code == 200 and r.json()["pinned_tabs"] == ["/tasks", "/apps/x?y=1"]
+    assert prefs.pinned_tabs() == ["/tasks", "/apps/x?y=1"]
+    assert _stored()["pinned_tabs"] == ["/tasks", "/apps/x?y=1"]
+    for bad in ("/tasks", None, [1], ["//evil.example/x"], ["https://evil.example/"],
+                ["/\\evil.example"], ["/a\tb"], ["relative"], ["/home"], ["/"], ["/home?x=1"],
+                ["/p%d" % i for i in range(prefs.MAX_PINNED_TABS + 1)]):
+        r = client.put("/api/prefs", headers=FUSED, json={"pinned_tabs": bad})
+        assert r.status_code == 400, bad
+    assert client.get("/api/prefs").json()["pinned_tabs"] == ["/tasks", "/apps/x?y=1"]
+    # [] unpins everything.
+    assert client.put("/api/prefs", headers=FUSED, json={"pinned_tabs": []}).json()["pinned_tabs"] == []
+
+
+def test_pinned_tabs_read_drops_what_a_hand_edit_broke(tmp_path, monkeypatch):
+    _client(tmp_path, monkeypatch)
+    prefs.write_pref("pinned_tabs", ["/a", "//evil", 3, "/a", "/home", "/b"])
+    assert prefs.pinned_tabs() == ["/a", "/b"]
+    prefs.write_pref("pinned_tabs", "nope")
+    assert prefs.pinned_tabs() == []
+
+
+def test_pin_ops_are_atomic_and_never_drop_another_windows_change(tmp_path, monkeypatch):
+    """`POST /api/prefs/pinned-tabs` (WS-58): each window sends a change, not
+    its copy of the list, so concurrent windows never undo each other."""
+    client = _client(tmp_path, monkeypatch)
+
+    def op(**body):
+        r = client.post("/api/prefs/pinned-tabs", headers=FUSED, json=body)
+        assert r.status_code == 200, r.text
+        return r.json()["pinned_tabs"]
+
+    assert client.post("/api/prefs/pinned-tabs", json={"op": "add", "url": "/a"}).status_code == 403
+    assert op(op="add", url="/a", index=0) == ["/a"]
+    assert op(op="add", url="/b", index=0) == ["/b", "/a"]
+    assert op(op="add", url="/a", index=0) == ["/b", "/a"]  # there already: nothing moves
+    # Two windows booting on old URLs: each merge only adds.
+    assert op(op="merge", urls=["/c"]) == ["/b", "/a", "/c"]
+    assert op(op="merge", urls=["/a", "/d"]) == ["/b", "/a", "/c", "/d"]
+    # Order: the named ones swap their seats, the rest stay.
+    assert op(op="order", urls=["/d", "/b", "/zz"]) == ["/d", "/a", "/c", "/b"]
+    assert op(op="remove", urls=["/a", "/c", "/nope"]) == ["/d", "/b"]
+    for bad in ({"op": "add", "url": "//evil"}, {"op": "add", "url": "/home"},
+                {"op": "add", "url": "/x", "index": "0"}, {"op": "merge", "urls": "/x"},
+                {"op": "drop", "urls": []}, {"op": "remove", "urls": ["https://e/"]}):
+        assert client.post("/api/prefs/pinned-tabs", headers=FUSED, json=bad).status_code == 400, bad
+    assert client.get("/api/prefs").json()["pinned_tabs"] == ["/d", "/b"]
+
+
+def test_a_pin_op_past_the_cap_adds_nothing():
+    full = [f"/p{i}" for i in range(prefs.MAX_PINNED_TABS)]
+    assert prefs.apply_pin_op(full, {"op": "add", "url": "/x", "index": 0}) == full
+    assert prefs.apply_pin_op(full, {"op": "merge", "urls": ["/x"]}) == full
+    assert prefs.apply_pin_op(["/a", "//bad", "/a"], {"op": "remove", "urls": []}) == ["/a"]
+
+
+def test_a_pin_op_on_a_stored_list_with_garbage_still_applies():
+    from fused_render.shell.prefs import apply_pin_op
+
+    assert apply_pin_op(["/a", {}, ["x"], "/a"], {"op": "add", "url": "/b", "index": 1}) == ["/a", "/b"]

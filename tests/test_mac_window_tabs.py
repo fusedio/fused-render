@@ -33,12 +33,13 @@ def _win(host=False):
 
 def _manager(mw, *windows):
     m = types.SimpleNamespace(port=PORT, enabled=True, home_url=APP + "/", opened=[],
-                              _windows=list(windows))
+                              _windows=list(windows), _closing_all=False)
     m.open = m.opened.append
     m.key = lambda: None
     m.front = lambda: None
     for name in ("_pick", "host_window", "send_to_host", "open_from", "open_page",
-                 "workspace_message"):
+                 "workspace_message", "open_page_when_ready", "_flush_queued_tabs",
+                 "open_reopened_window"):
         setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
     return m
 
@@ -142,3 +143,296 @@ def test_file_new_window_opens_a_window_even_with_a_host(monkeypatch):
     target = mw._MenuTarget.alloc().initWithManager_(m)
     target.newWindow_(None)
     assert m.opened == [APP + "/"] and not host.scripts
+
+
+# ---- save as you go + recently closed (SPEC §56 WS-57, WS-60, WS-61, D1593) ----
+
+
+def _reopen_manager(mw, *windows):
+    m = _manager(mw, *windows)
+    for name in ("reopen_closed_tab", "reopen_closed_window", "reopen_closed_as_window",
+                 "can_reopen", "session_changed", "host_snapshot_urls", "host_snapshot",
+                 "_host_url", "_forget"):
+        setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
+    m._closing_all = False
+    m.saves = []
+    m.on_session_change = lambda closed=False, closed_url=None, closed_frame=None: m.saves.append(
+        (closed, closed_url))
+    return m
+
+
+def test_a_host_reopening_a_closed_window_opens_a_new_one(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _win(host=True)
+    m = _reopen_manager(mw, w)
+    m.workspace_message(w, "window:/home?_tabs=%2Fhome,%2Ftasks")
+    assert m.opened == [APP + "/home?_tabs=%2Fhome,%2Ftasks"]
+    assert w.workspace_host is True  # the asking window stays a host
+
+
+def test_a_host_reopened_window_that_fails_to_open_goes_back_on_the_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    from fused_render.shell import recently_closed as rc
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _win(host=True)
+    m = _reopen_manager(mw, w)
+
+    def _fail(url, html=None):
+        raise RuntimeError("no window")
+
+    m.open = _fail
+    m.workspace_message(w, "window:/home?_tabs=%2Fhome,%2Ftasks")
+    assert [e["path"] for e in rc.entries()] == ["/home?_tabs=%2Fhome,%2Ftasks"]
+
+
+def test_reopen_goes_to_the_front_host_else_opens_the_newest_as_a_window(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    host = _win(host=True)
+    m = _reopen_manager(mw, host)
+    rc.push({"kind": "tab", "url": "/apps/x", "index": 2, "pinned": False})
+    m.reopen_closed_tab()
+    # The host takes it (and pops the entry itself, through the API).
+    assert len(host.scripts) == 1 and "fused:ws-native-reopen" in host.scripts[0]
+    assert m.opened == [] and rc.has()
+    # No host window: the newest entry opens as a window.
+    m2 = _reopen_manager(mw)
+    m2.reopen_closed_tab()
+    assert m2.opened == [APP + "/apps/x"] and not rc.has()
+    m2.reopen_closed_tab()  # nothing left: nothing opens
+    assert m2.opened == [APP + "/apps/x"]
+
+
+def test_reopen_closed_window_skips_tab_entries(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    m = _reopen_manager(mw)
+    rc.push_window("/home?_tabs=%2Fhome,.")
+    rc.push({"kind": "tab", "url": "/apps/x", "index": 2, "pinned": False})
+    assert m.can_reopen("reopenClosedWindow:") and m.can_reopen("reopenClosedTab:")
+    m.reopen_closed_window()
+    assert m.opened == [APP + "/home?_tabs=%2Fhome,."]
+    assert not m.can_reopen("reopenClosedWindow:") and m.can_reopen("reopenClosedTab:")
+    assert m.can_reopen("newWindow:")  # every other item stays enabled
+
+
+def _closing_win(url, host=True):
+    w = _win(host=host)
+    w._popup = False
+    w.role_known = True
+    w.current_url = lambda: url
+    w.torn = 0
+    w.teardown = lambda: setattr(w, "torn", w.torn + 1)
+    return w
+
+
+def test_a_user_closed_host_goes_on_the_list_and_saves_the_session(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    w = _closing_win(APP + "/home?_tabs=%2Fhome,%2Ftasks")
+    m = _reopen_manager(mw, w)
+    m._forget(w)
+    assert w.torn == 1 and m._windows == []
+    assert rc.entries()[0]["path"] == "/home?_tabs=%2Fhome,%2Ftasks"
+    assert m.saves == [(True, APP + "/home?_tabs=%2Fhome,%2Ftasks")]
+    # An app's run window (no host): saved, never listed.
+    page = _closing_win(APP + "/explorer/embed/Users/me/a.html", host=False)
+    m = _reopen_manager(mw, page)
+    m._forget(page)
+    assert len(rc.entries()) == 1 and m.saves == [(True, None)]
+
+
+def test_a_user_closed_booting_window_that_could_be_a_host_counts_as_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    booting = _closing_win(APP + "/tasks", host=False)
+    booting.role_known = False
+    m = _reopen_manager(mw, booting)
+    m._forget(booting)
+    assert rc.entries()[0]["path"] == "/tasks"
+    assert m.saves == [(True, APP + "/tasks")]
+
+
+def test_a_reopen_whose_window_fails_to_open_keeps_its_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    m = _reopen_manager(mw)
+
+    def _fail(url, html=None):
+        raise RuntimeError("no window")
+
+    m.open = _fail
+    rc.push({"kind": "tab", "url": "/apps/x", "index": 2, "pinned": True})
+    assert m.reopen_closed_as_window() is None
+    kept = rc.entries()
+    assert len(kept) == 1 and kept[0]["url"] == "/apps/x" and kept[0]["pinned"] is True
+
+
+def test_the_apps_own_teardown_lists_and_saves_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from fused_render.shell import recently_closed as rc
+
+    w = _closing_win(APP + "/tasks")
+    m = _reopen_manager(mw, w)
+    m._closing_all = True  # quit, relaunch, the windows preference off
+    m._forget(w)
+    assert rc.entries() == [] and m.saves == []
+
+
+def test_a_booting_window_counts_toward_the_session():
+    mw = _mw()
+    host = _closing_win(APP + "/home?_tabs=%2Fhome,.")
+    booting = _closing_win(APP + "/tasks", host=False)
+    booting.role_known = False
+    app_window = _closing_win(APP + "/explorer/embed/Users/me/a.html", host=False)
+    app_window.role_known = False
+    page = _closing_win(APP + "/apps", host=False)  # said "page": not a strip
+    m = _reopen_manager(mw, host, booting, app_window, page)
+    assert m.host_snapshot_urls() == [APP + "/home?_tabs=%2Fhome,.", APP + "/tasks"]
+    # Booting with no URL yet: the address it was opened at stands in.
+    fresh = _closing_win(None, host=False)
+    fresh.role_known = False
+    fresh.opened_url = APP + "/home?_tabs=%2Fhome,%2Fa"
+    m = _reopen_manager(mw, host, fresh)
+    assert m.host_snapshot_urls() == [APP + "/home?_tabs=%2Fhome,.", APP + "/home?_tabs=%2Fhome,%2Fa"]
+
+
+def test_file_menu_has_the_reopen_items_and_option_shift_t(monkeypatch):
+    mw = _mw()
+    monkeypatch.setattr(mw, "NSApp", types.SimpleNamespace(
+        setWindowsMenu_=lambda m: None, setHelpMenu_=lambda m: None))
+    m = _reopen_manager(mw)
+    target = mw._MenuTarget.alloc().initWithManager_(m)
+    main = mw._build_main_menu(target)
+    file_menu = next(i.submenu() for i in main.itemArray() if i.submenu() and i.submenu().title() == "File")
+    items = {i.title(): i for i in file_menu.itemArray() if not i.isSeparatorItem()}
+    tab, win = items["Reopen Closed Tab"], items["Reopen Closed Window"]
+    assert tab.action() == "reopenClosedTab:" and win.action() == "reopenClosedWindow:"
+    # ⌥⇧T, no ⌘ (⌘⇧T stays Window → Tasks).
+    assert tab.keyEquivalent() == "T"
+    assert tab.keyEquivalentModifierMask() == mw._ALT | mw._SHIFT
+    assert win.keyEquivalent() == ""
+    tasks = next(i for w in main.itemArray() if w.submenu() for i in w.submenu().itemArray()
+                 if i.title() == "Tasks")
+    assert tasks.keyEquivalent() == "T"
+
+
+def test_the_reopen_items_grey_with_nothing_to_reopen(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from AppKit import NSMenuItem
+
+    from fused_render.shell import recently_closed as rc
+
+    m = _reopen_manager(mw)
+    target = mw._MenuTarget.alloc().initWithManager_(m)
+
+    def item(action):
+        return NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("x", action, "")
+
+    assert target.validateMenuItem_(item(b"reopenClosedTab:")) is False
+    assert target.validateMenuItem_(item(b"reopenClosedWindow:")) is False
+    assert target.validateMenuItem_(item(b"newWindow:")) is True
+    rc.push({"kind": "tab", "url": "/a", "index": 1, "pinned": False})
+    assert target.validateMenuItem_(item(b"reopenClosedTab:")) is True
+    assert target.validateMenuItem_(item(b"reopenClosedWindow:")) is False
+
+
+# ---- a launch's queued doors go into the restored window (SPEC §56 WS-57) ----
+
+
+def _booting_win(url):
+    w = _win(host=False)
+    w._popup = False
+    w.role_known = False
+    w.opened_url = url
+    w.queued_tabs = []
+    w.current_url = lambda: None  # still loading
+
+    def said(on):
+        w.workspace_host = on
+        w.role_known = True
+
+    w.set_workspace_host = said
+    return w
+
+
+def test_a_launch_door_waits_for_the_restored_window_then_is_its_tab(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    later = []
+    monkeypatch.setattr(AppHelper, "callLater", lambda s, fn: later.append(fn))
+    restored = _booting_win(APP + "/explorer/view/Users/me/a.md?_tabs=%2Fhome,.")
+    m = _manager(mw, restored)
+    m.open_page_when_ready(APP + "/explorer/view/Users/me/b.md")
+    assert m.opened == [] and restored.queued_tabs == [APP + "/explorer/view/Users/me/b.md"]
+    m.workspace_message(restored, "host")  # its page booted as a host: a tab of it
+    assert m.opened == [] and len(restored.scripts) == 1
+    assert '"/explorer/view/Users/me/b.md"' in restored.scripts[0]
+    later[0]()  # the fallback finds nothing left to open
+    assert m.opened == []
+
+
+def test_a_launch_door_opens_a_window_when_the_restored_one_is_no_host(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    later = []
+    monkeypatch.setattr(AppHelper, "callLater", lambda s, fn: later.append(fn))
+    restored = _booting_win(APP + "/tasks")
+    m = _manager(mw, restored)
+    m.open_page_when_ready(APP + "/explorer/view/Users/me/b.md")
+    m.workspace_message(restored, "page")
+    assert m.opened == [APP + "/explorer/view/Users/me/b.md"] and restored.scripts == []
+    # Never says anything: the fallback opens it as a window.
+    quiet = _booting_win(APP + "/tasks")
+    m2 = _manager(mw, quiet)
+    m2.open_page_when_ready(APP + "/apps")
+    later[-1]()
+    assert m2.opened == [APP + "/apps"] and quiet.queued_tabs == []
+
+
+def test_a_launch_door_with_a_host_up_or_no_window_at_all():
+    mw = _mw()
+    host = _win(host=True)
+    m = _manager(mw, host)
+    m.open_page_when_ready(APP + "/tasks")
+    assert len(host.scripts) == 1 and m.opened == []
+    m2 = _manager(mw)  # nothing restored, nothing open: a window as before
+    m2.open_page_when_ready(APP + "/tasks")
+    assert m2.opened == [APP + "/tasks"]
+
+
+def test_a_move_notes_the_normal_frame_that_full_screen_then_keeps():
+    mw = _mw()
+    rect = types.SimpleNamespace(origin=types.SimpleNamespace(x=10, y=20),
+                                 size=types.SimpleNamespace(width=800, height=600))
+    ns = types.SimpleNamespace(mask=0, frame=lambda: rect)
+    ns.styleMask = lambda: ns.mask
+    w = types.SimpleNamespace(ns=ns)
+    m = types.SimpleNamespace(saves=0)
+    m.session_changed = lambda: setattr(m, "saves", m.saves + 1)
+    mw.frame_moved(m, w)  # moved, then full screen before any save
+    assert m.saves == 1
+    ns.mask = mw._FULL_SCREEN_MASK
+    rect.size.width, rect.size.height = 1920, 1080
+    assert mw._frame_of(w) == [10, 20, 800, 600]

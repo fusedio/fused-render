@@ -66,6 +66,7 @@ def test_the_channel_names_match_the_frontend():
     src = BRIDGE.read_text(encoding="utf-8")
     assert f'WS_NATIVE_HANDLER = "{wp.WORKSPACE_HANDLER_NAME}"' in src
     assert f'WS_NATIVE_OPEN_EVENT = "{wp.WORKSPACE_OPEN_EVENT}"' in src
+    assert f'WS_NATIVE_REOPEN_EVENT = "{wp.WORKSPACE_REOPEN_EVENT}"' in src
 
 
 def test_a_new_window_verdict_is_a_tab_only_in_a_host_and_only_for_a_page():
@@ -145,9 +146,35 @@ def test_a_quote_in_the_path_cannot_break_out():
     ("tab:/explorer/view/Users/x/a.html", ("tab", f"{APP}/explorer/view/Users/x/a.html")),
     ("tab:", ("ignore", None)),
     ("tab://evil.example/x", ("ignore", None)),
+    ("window:/home?_tabs=%2Fhome,.", ("window", f"{APP}/home?_tabs=%2Fhome,.")),
+    ("window:", ("ignore", None)),
+    ("window://evil.example/x", ("ignore", None)),
+    ("reopen", ("reopen", None)),
     ("dark", ("ignore", None)),
     (None, ("ignore", None)),
     ({"open": "/x"}, ("ignore", None)),
 ])
 def test_workspace_message(body, verdict):
     assert wp.workspace_message(body, PORT) == verdict
+
+
+def test_the_reopen_script_hands_an_unheard_press_back():
+    js = wp.host_reopen_script()
+    assert json.dumps(wp.WORKSPACE_REOPEN_EVENT) in js
+    assert "cancelable:true" in js
+    assert f"messageHandlers.{wp.WORKSPACE_HANDLER_NAME}.postMessage('reopen')" in js
+
+
+@pytest.mark.parametrize("url, ok", [
+    (f"{APP}/home?_tabs=%2Fhome,.", True),
+    (f"{APP}/explorer/view/Users/me/a.csv", True),
+    (f"{APP}/tasks", True),
+    (f"{APP}/render?path=/x/app.html", False),       # a page, never a host's address
+    (f"{APP}/explorer/embed/Users/me/a.html", False),  # an app's run window
+    (f"{APP}/apps/x?embed=1", False),
+    (f"{APP}/api/fs/raw?path=x", False),
+    ("about:blank", False),
+    (None, False),
+])
+def test_could_be_host(url, ok):
+    assert wp.could_be_host(url, PORT) is ok

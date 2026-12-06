@@ -343,6 +343,10 @@ OPEN_LINK_IN_NEW_TAB = "Open Link in New Tab"
 #: platform/lib/workspace-bridge.ts WS_NATIVE_HANDLER / WS_NATIVE_OPEN_EVENT).
 WORKSPACE_HANDLER_NAME = "fusedWorkspace"
 WORKSPACE_OPEN_EVENT = "fused:ws-native-open"
+#: …and the one that asks a host to reopen the newest recently closed entry
+#: (File → Reopen Closed Tab, ⌥⇧T heard natively; SPEC §56 WS-61; frontend
+#: WS_NATIVE_REOPEN_EVENT).
+WORKSPACE_REOPEN_EVENT = "fused:ws-native-reopen"
 
 #: The shell's own pages (frontend shell/workspace/workspace-lib.ts
 #: SHELL_ROUTES / SHELL_ROUTE_PREFIXES; tests/test_window_policy_tabs.py pins
@@ -441,6 +445,37 @@ def host_open_script(url: str | None) -> str:
     ) % (json.dumps(WORKSPACE_OPEN_EVENT), WORKSPACE_HANDLER_NAME, json.dumps(path))
 
 
+def host_reopen_script() -> str:
+    """The JavaScript the native side evaluates on a host window's TOP
+    document for File → Reopen Closed Tab: the host takes the newest recently
+    closed entry (a tab into its strip, a window handed back as
+    ``window:<path>``). Unheard (no host after all, or its layout not up), it
+    hands the press back as ``reopen`` and the native side reopens the entry
+    as a window (`workspace_message`)."""
+    return (
+        "(function(){"
+        "var e=new CustomEvent(%s,{cancelable:true});"
+        "if(window.dispatchEvent(e)){"
+        "try{window.webkit.messageHandlers.%s.postMessage('reopen');}catch(x){}"
+        "}"
+        "})();"
+    ) % (json.dumps(WORKSPACE_REOPEN_EVENT), WORKSPACE_HANDLER_NAME)
+
+
+def could_be_host(url: str | None, port: int) -> bool:
+    """Could ``url`` be a workspace host's own address — a shell page a host
+    may sit on (frontend workspace-lib `hostCanSit`): an in-app page
+    (`is_tab_page`, so no embed spelling) that is not ``/render``. A window
+    that has not yet said what it is (still booting) counts as its session's
+    window when its URL could be a host's (SPEC §56 WS-57)."""
+    if not is_tab_page(url, port):
+        return False
+    try:
+        return (urlsplit(url).path or "/") != "/render"
+    except ValueError:
+        return False
+
+
 def workspace_message(body, port: int) -> tuple[str, str | None]:
     """A message from a window's top document on `WORKSPACE_HANDLER_NAME`:
     ``("host", None)`` — it is a workspace host; ``("page", None)`` — it is
@@ -448,13 +483,17 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     (None: Home) in a new window instead; ``("tab", url)`` — a top-level
     embed leaving for a page (a ``.fused`` install page's "Open in explorer",
     a bot file's "Open bot"): a tab of the front host window, else that same
-    window loads it; ``("ignore", None)`` for anything else, an ``open:`` or
-    ``tab:`` naming no path of this server's included."""
+    window loads it; ``("window", url)`` — a host reopening a closed WINDOW
+    (SPEC §56 WS-61): a new window on ``url``, the asking window left as it
+    is; ``("reopen", None)`` — a Reopen Closed Tab the host did not take: the
+    native side reopens the newest entry as a window; ``("ignore", None)``
+    for anything else, an ``open:``, ``tab:`` or ``window:`` naming no path
+    of this server's included."""
     if not isinstance(body, str):
         return ("ignore", None)
-    if body in ("host", "page"):
+    if body in ("host", "page", "reopen"):
         return (body, None)
-    for verb in ("open", "tab"):
+    for verb in ("open", "tab", "window"):
         if not body.startswith(verb + ":"):
             continue
         rest = body[len(verb) + 1:]

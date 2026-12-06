@@ -79,7 +79,7 @@ describe("a tab fits its name and shrinks when the bar is full", () => {
   });
   test("a × close holds each tab at its own width until the pointer leaves the bar", () => {
     expect(STRIP).toContain('<div className="ws-strip-bar" onPointerLeave={() => setHold(null)}>');
-    expect(STRIP).toContain("style={held?.has(t.id) ? { maxWidth: held.get(t.id) } : undefined}");
+    expect(STRIP).toContain("style={held?.has(t.id) ? { maxWidth: held.get(t.id) } : liftStyle(t)}");
   });
 });
 
@@ -113,5 +113,68 @@ describe("the chevron is the bar's first thing: Chrome's tab search", () => {
     // A row's × only where the strip draws one: not Home's, not a pinned tab's.
     expect(SEARCH).toContain("{t.closable && !t.home && (");
     expect(SEARCH).toContain("No tabs match");
+  });
+});
+
+describe("a tab is dragged along its own group (WS-59)", () => {
+  test("a press is a click until it travels; the release of a drag is no click", () => {
+    expect(STRIP).toContain("const step = pressMove(d, e);");
+    expect(STRIP).toContain('if (step === "ignore" || step === "wait") return;');
+    const click = STRIP.slice(STRIP.indexOf("onClick={() => {"));
+    expect(click.indexOf("if (dragged.current) {")).toBeLessThan(click.indexOf("onSelect(t.id);"));
+  });
+  test("Home is never lifted, the × never starts a drag, a drag holds no width", () => {
+    expect(STRIP).toContain("if (!onReorder || t.home || e.button !== 0");
+    expect(STRIP).toContain('if ((e.target as Element).closest?.(".ws-tab-close")) return;');
+    expect(STRIP).toContain("const group = tabs.filter((x) => !x.home && x.pinned === me.pinned)");
+  });
+  test("the others slide only while a drag is on; the dragged tab rides above, opaque", () => {
+    expect(rule(".ws-strip.is-dragging > .ws-tab:not(.is-dragged)")).toContain("transform 150ms");
+    expect(rule(".ws-strip > .ws-tab.is-dragged")).toContain("z-index: 2;");
+    expect(rule(".ws-strip > .ws-tab.is-dragged:not(.is-active)")).toContain("var(--ws-strip-bg);");
+  });
+  test("a press ends however it ends, and leaves nothing lifted", () => {
+    // endDrag drops the drawn lift first, whatever the press was.
+    const end = STRIP.slice(STRIP.indexOf("const endDrag = (commit: boolean) => {"));
+    expect(end.indexOf("setLift(null);")).toBeLessThan(end.indexOf("if (!d || !d.moved) return;"));
+    // The pressed tab's own element holds the pointer from the press on.
+    const down = STRIP.slice(STRIP.indexOf("const onTabPointerDown"), STRIP.indexOf("const onTabPointerMove"));
+    expect(down).toContain("e.currentTarget.setPointerCapture(e.pointerId);");
+    // A tab gone mid-drag ends it, and so does its group changing under it.
+    expect(STRIP).toContain("if (!me) {\n      endDrag(false);");
+    expect(STRIP).toContain("group.some((id, i) => id !== d.group[i])) endDrag(false);");
+    // A × close's held widths let go before the drag measures.
+    const lift = STRIP.slice(STRIP.indexOf('if (step === "lift") {'));
+    expect(lift.indexOf("flushSync(() => setHold(null))")).toBeLessThan(lift.indexOf("getBoundingClientRect()"));
+    // No native image or text drag can cancel it.
+    expect(STRIP).toContain("draggable={false}");
+    expect(STRIP).toContain("onDragStart={(e) => e.preventDefault()}");
+    // Drawn and slotted by one rule (`dragPlace`), within the strip shown;
+    // the dragged tab follows the pointer from the move itself, not a render.
+    expect(STRIP).toContain("const place = dragPlace(d.boxes, d.from, dx, d.limit);");
+    expect(STRIP).toContain("follow(d.id, d.dx);");
+    expect(STRIP).toContain("if (!lift || t.id === lift.id) return undefined;");
+    // Released where the tab never heard it, the drag still drops.
+    expect(STRIP).toContain('if (step === "end") {\n      endDrag(true);');
+  });
+  test("the drop is the host's, clamped there, a replace of the URL", () => {
+    expect(HOST).toContain("const dest = clampReorder(st.order.length, pinnedCount(), from, to);");
+    const reorder = HOST.slice(HOST.indexOf("const reorder = (id: string, to: number) => {"));
+    expect(reorder.slice(0, reorder.indexOf("};"))).toContain("replaceMirror();");
+    expect(reorder.slice(0, reorder.indexOf("};"))).not.toContain("pushMirror");
+  });
+});
+
+describe("pins: one per page (WS-58)", () => {
+  test("a page already pinned in another mode is not pinned twice", () => {
+    expect(HOST).toContain("if (on && pinnedElsewhere(id, t.url)) return;");
+  });
+  test("a reopen shows a standing pin before the cap turns it into an own tab", () => {
+    const at = HOST.indexOf("let plan = planReopen(urls, pinnedCount(), entry);");
+    expect(at).toBeGreaterThan(-1);
+    expect(HOST.indexOf('plan.kind !== "activate" && entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS', at)).toBeGreaterThan(at);
+  });
+  test("a reorder names each pin by its stored spelling", () => {
+    expect(HOST).toContain("pinSpellingsOf(url)[0] ?? pinSpelling(list, url)");
   });
 });
