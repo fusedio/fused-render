@@ -1065,9 +1065,11 @@ RELAUNCH_SNAPSHOT_MAX_AGE_S = 2 * RELAUNCH_DEADLINE_S
 # empty, so closing every window (or quitting with none) brings back the last
 # one closed (relaunch_windows `write_session`).
 LAST_SESSION_FILE = os.path.join(APP_SUPPORT_DIR, "last-session-windows.json")
-#: Written before a launch restores the session, removed once it has stood
-#: SESSION_SURVIVE_S (or at quit): a launch that finds it skips one restore —
-#: the last one crashed the app (relaunch_windows `take_restore_marker`).
+#: Written before a launch restores the session (counting the restores in a
+#: row that never stood), removed once it has stood SESSION_SURVIVE_S (or at
+#: quit): after MAX_FAILED_RESTORES in a row a launch skips the restore and
+#: keeps its windows in Reopen Closed Window (relaunch_windows
+#: `failed_restores`, `park_skipped_session`).
 RESTORING_MARKER = os.path.join(APP_SUPPORT_DIR, "restoring-session")
 SESSION_SURVIVE_S = 30.0
 #: How long a window's address must stand still before the session is saved:
@@ -2222,23 +2224,28 @@ def main() -> None:
         except Exception:
             logger.debug("closing windows on quit failed", exc_info=True)
 
-    def _write_session(manager, closed_url: str | None = None) -> bool:
-        """Record the open workspace host windows (LAST_SESSION_FILE) — or,
-        none left, the host window that just closed (``closed_url``); with
-        neither the file is left as it is, never emptied
-        (relaunch_windows `session_targets`). Main thread (asks WebKit for
-        each URL)."""
+    def _write_session(manager, closed_url: str | None = None, closed_frame=None) -> bool:
+        """Record the open workspace host windows (LAST_SESSION_FILE), each
+        with its frame — or, none left, the host window that just closed
+        (``closed_url``, ``closed_frame``); with neither the file is left as
+        it is, never emptied (relaunch_windows `session_targets`). Main
+        thread (asks WebKit for each URL)."""
         try:
-            open_targets = relaunch_windows.targets_from_urls(manager.host_snapshot_urls(), port)
+            open_targets, open_frames = [], []
+            for u, frame in manager.host_snapshot():
+                for t in relaunch_windows.targets_from_urls([u], port):
+                    open_targets.append(t)
+                    open_frames.append(frame)
             closed = relaunch_windows.targets_from_urls([closed_url], port) if closed_url else []
-            return relaunch_windows.write_session(
-                LAST_SESSION_FILE,
-                relaunch_windows.session_targets(open_targets, closed[0] if closed else None))
+            targets = relaunch_windows.session_targets(open_targets, closed[0] if closed else None)
+            frames = open_frames if open_targets else [closed_frame]
+            return relaunch_windows.write_session(LAST_SESSION_FILE, targets, frames=frames)
         except Exception:
             logger.warning("could not record the session's windows", exc_info=True)
             return False
 
-    def _session_changed(closed: bool = False, closed_url: str | None = None) -> None:
+    def _session_changed(closed: bool = False, closed_url: str | None = None,
+                         closed_frame=None) -> None:
         """`WindowManager.on_session_change`: save as you go (WS-57). A close
         saves at once — a quit may follow straight after; an address change
         once the windows' addresses have stood still SESSION_SAVE_DELAY_S
@@ -2253,7 +2260,7 @@ def main() -> None:
             return
         state["session_gen"] = gen = state.get("session_gen", 0) + 1
         if closed:
-            _write_session(manager, closed_url)
+            _write_session(manager, closed_url, closed_frame)
             return
         from PyObjCTools import AppHelper
 
@@ -2288,30 +2295,43 @@ def main() -> None:
         manager = state.get("windows")
         if manager is None or not getattr(manager, "enabled", False):
             return False
-        # The last restore never stood (the app died within
-        # SESSION_SURVIVE_S of it): skip this one, Home opens instead.
-        if relaunch_windows.take_restore_marker(RESTORING_MARKER):
-            logger.warning("launch: the last session restore did not survive; "
-                           "opening Home instead of restoring it this once")
-            return False
-        paths = relaunch_windows.read_session(LAST_SESSION_FILE)
+        windows = relaunch_windows.read_session_windows(LAST_SESSION_FILE)
+        paths = [p for p, _ in windows]
         if not paths:
+            relaunch_windows.clear_restoring(RESTORING_MARKER)
             return False
-        relaunch_windows.mark_restoring(RESTORING_MARKER)
-        stood = threading.Timer(SESSION_SURVIVE_S,
-                                lambda: relaunch_windows.clear_restoring(RESTORING_MARKER))
-        stood.daemon = True
-        stood.start()
         try:
             from fused_render.shell import recently_closed
         except Exception:  # noqa: BLE001 — the restore never waits on the list
             recently_closed = None
-        for path in paths:
+        # The last restores never stood (the app died within
+        # SESSION_SURVIVE_S of each): after MAX_FAILED_RESTORES in a row this
+        # one is skipped — Home opens — and its windows go on the recently
+        # closed list, so Reopen Closed Window / ⌥⇧T bring them back. One
+        # death (a force-quit, a kill in the first seconds) restores again.
+        failed = relaunch_windows.failed_restores(RESTORING_MARKER)
+        if relaunch_windows.should_skip_restore(failed):
+            relaunch_windows.clear_restoring(RESTORING_MARKER)
+            kept = relaunch_windows.park_skipped_session(
+                paths, recently_closed.push_window if recently_closed is not None else (lambda _p: None))
+            logger.warning("launch: the last %d session restores did not survive; opening Home "
+                           "instead, %d of its %d window(s) kept in Reopen Closed Window",
+                           failed, kept, len(paths))
+            return False
+        relaunch_windows.mark_restoring(RESTORING_MARKER, failed + 1)
+        stood = threading.Timer(SESSION_SURVIVE_S,
+                                lambda: relaunch_windows.clear_restoring(RESTORING_MARKER))
+        stood.daemon = True
+        stood.start()
+        from PyObjCTools import AppHelper
+
+        for path, frame in windows:
             # The last window closed is both the session and the newest
             # closed window: reopened here, it leaves that list (WS-60).
             if recently_closed is not None:
                 recently_closed.drop_window(path)
-            _open_target(f"http://127.0.0.1:{port}" + path)
+            # At its own size and place (`WindowManager.open_restored`).
+            AppHelper.callAfter(manager.open_restored, f"http://127.0.0.1:{port}" + path, frame)
         logger.info("launch: reopened %d tab window(s) from the last session", len(paths))
         return True
 
@@ -2451,10 +2471,17 @@ def main() -> None:
             session_restored = _restore_session()
         pending, state["pending"] = state["pending"], []
         for target in pending:
-            # A Dock click while booting asked for "a window": the session's are.
-            if session_restored and target == url:
-                continue
-            _open_target(target)
+            # A Dock click while booting asked for "a window": the session's
+            # are. A document or link: a tab of the front restored window (a
+            # page it already shows is switched to), as on a running app;
+            # with no session restored, a window as before.
+            route = relaunch_windows.queued_open_route(target, url, session_restored)
+            if route == "tab" and state["windows"] is not None:
+                from PyObjCTools import AppHelper
+
+                AppHelper.callAfter(state["windows"].open_page_when_ready, target)
+            elif route != "skip":
+                _open_target(target)
         pending_apps, state["pending_apps"] = state["pending_apps"], []
         if pending_apps:
             from PyObjCTools import AppHelper

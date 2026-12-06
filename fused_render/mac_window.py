@@ -766,6 +766,18 @@ class _WebDelegate(NSObject):
     def windowDidBecomeKey_(self, notification):
         self._manager._touch(self._window)
 
+    # A window's size and place are in the session (SPEC §56 WS-57): a move
+    # or a resize saves it (debounced by the listener, like an address).
+    def windowDidMove_(self, notification):
+        changed = getattr(self._manager, "session_changed", None)
+        if changed is not None:
+            changed()
+
+    def windowDidResize_(self, notification):
+        changed = getattr(self._manager, "session_changed", None)
+        if changed is not None:
+            changed()
+
 
 def follow_page(manager, window, key: str, view) -> None:
     """The KVO body: the window's title and identity follow its page, and
@@ -841,8 +853,13 @@ class _Window:
         self.workspace_host = False
         # …and whether its page has said at all: a window still booting may
         # yet be a host, and counts as its session's window meanwhile when its
-        # URL could be a host's (`WindowManager.host_snapshot_urls`).
+        # URL could be a host's (`WindowManager.host_snapshot`).
         self.role_known = False
+        # The address it was opened on (its URL may read None while it boots)
+        # and the pages a launch queued for it as tabs until its page says it
+        # is a host (`WindowManager.open_page_when_ready`).
+        self.opened_url = url
+        self.queued_tabs: list[str] = []
         style = (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
                  | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable)
         w, h = DEFAULT_SIZE
@@ -1221,6 +1238,15 @@ def _run_print_panel(win, frame) -> None:
         win.ns, None, None, None)
 
 
+def _frame_of(win) -> list | None:
+    """``win``'s frame as ``[x, y, w, h]`` (screen points), None when gone."""
+    try:
+        f = win.ns.frame()
+        return [f.origin.x, f.origin.y, f.size.width, f.size.height]
+    except Exception:  # noqa: BLE001 — a dead window has no frame
+        return None
+
+
 def _selector_name(sel) -> str:
     """A menu item's action as a plain string (PyObjC hands a SEL as bytes)."""
     if isinstance(sel, bytes):
@@ -1512,10 +1538,13 @@ class WindowManager:
             str(body) if body is not None else None, self.port)
         if verdict == "host":
             win.set_workspace_host(True)
+            self._flush_queued_tabs(win)
         elif verdict == "page":
             win.set_workspace_host(False)
+            self._flush_queued_tabs(win)
         elif verdict == "open":
             win.set_workspace_host(False)
+            self._flush_queued_tabs(win)
             from PyObjCTools import AppHelper
 
             AppHelper.callAfter(self.open, url or self.home_url)
@@ -1584,6 +1613,69 @@ class WindowManager:
         if self.send_to_host(None, url):
             return
         self.open(url)
+
+    def open_page_when_ready(self, url: str, wait_s: float = 20.0) -> None:
+        """`open_page` for a door a LAUNCH queued while the session's windows
+        it just restored may still be booting (SPEC §56 WS-57): a tab of the
+        front host when one has said so; else, a restored window still
+        booting whose address could be a host's holds it until its page says
+        what it is (`workspace_message` hands it over: a tab there, or a new
+        window if it is no host) — at most ``wait_s``, then a new window;
+        else a new window, as before. Main thread."""
+        if self.send_to_host(None, url):
+            return
+        booting = [w for w in self._windows
+                   if w.ns is not None and not w.role_known and not getattr(w, "_popup", False)
+                   and window_policy.could_be_host(w.current_url() or w.opened_url, self.port)]
+        win = self._pick(booting)
+        if win is None:
+            self.open(url)
+            return
+        win.queued_tabs.append(url)
+        from PyObjCTools import AppHelper
+
+        def _late() -> None:
+            if url in win.queued_tabs:
+                win.queued_tabs.remove(url)
+                logger.info("restored window never said it is a host; %s opens in a window", url)
+                self.open(url)
+
+        AppHelper.callLater(wait_s, _late)
+
+    def _flush_queued_tabs(self, win: "_Window") -> None:
+        """``win``'s page said what it is: the tabs a launch queued for it
+        go in as tabs (a host) or as new windows (no host). Main thread."""
+        queued = list(getattr(win, "queued_tabs", None) or ())
+        if not queued:
+            return
+        win.queued_tabs = []
+        for url in queued:
+            if not (win.workspace_host and self.send_to_host(win, url)):
+                self.open(url)
+
+    def open_restored(self, url: str, frame=None) -> "_Window | None":
+        """A window the session restore reopens (SPEC §56 WS-57), put back at
+        the size and place it had (``frame`` ``[x, y, w, h]``, clamped to a
+        visible screen, `relaunch_windows.clamp_frame`); without one it is
+        placed as any new window. Main thread."""
+        win = self.open(url)
+        if win is None or win.ns is None or frame is None:
+            return win
+        try:
+            from AppKit import NSScreen
+
+            from fused_render.relaunch_windows import clamp_frame
+
+            screens = []
+            for sc in NSScreen.screens() or []:
+                v = sc.visibleFrame()
+                screens.append([v.origin.x, v.origin.y, v.size.width, v.size.height])
+            fit = clamp_frame(frame, screens)
+            if fit is not None:
+                win.ns.setFrame_display_(NSMakeRect(*fit), True)
+        except Exception:  # noqa: BLE001 — a frame is never worth the window
+            logger.debug("could not restore a window's frame", exc_info=True)
+        return win
 
     def url_for_path(self, fs_path: str) -> str:
         """The shell URL a filesystem path opens at (`window_policy.shell_path_for`)."""
@@ -1667,14 +1759,16 @@ class WindowManager:
             recently_closed.push(entry)
             return None
 
-    def session_changed(self, closed: bool = False, closed_url: str | None = None) -> None:
+    def session_changed(self, closed: bool = False, closed_url: str | None = None,
+                        closed_frame=None) -> None:
         """A window's address changed, or a window the user closed went
-        (``closed``): app.py's session saver hears it (WS-57). Main thread."""
+        (``closed``, with its frame): app.py's session saver hears it (WS-57).
+        Main thread."""
         listener = self.on_session_change
         if listener is None:
             return
         try:
-            listener(closed=closed, closed_url=closed_url)
+            listener(closed=closed, closed_url=closed_url, closed_frame=closed_frame)
         except Exception:  # noqa: BLE001 — a save never breaks a window
             logger.exception("session save hook failed")
 
@@ -1804,7 +1898,17 @@ class WindowManager:
         restored windows) counts when its URL could be a host's
         (`window_policy.could_be_host`), so a save made while they boot never
         drops them. Main thread only."""
-        return [u for u in map(self._host_url, list(self._windows)) if u]
+        return [u for u, _ in self.host_snapshot()]
+
+    def host_snapshot(self) -> list[tuple[str, list | None]]:
+        """`host_snapshot_urls` with each window's frame ``[x, y, w, h]`` (so
+        the session restore puts it back at its size and place). Main thread."""
+        out = []
+        for w in list(self._windows):
+            u = self._host_url(w)
+            if u:
+                out.append((u, _frame_of(w)))
+        return out
 
     def _host_url(self, w) -> str | None:
         """``w``'s URL when it is a workspace host's — or, still booting, could
@@ -2001,6 +2105,7 @@ class WindowManager:
         # A host's address — or a window still booting whose address could
         # be one (as the session counts it, `host_snapshot_urls`).
         closed_url = self._host_url(win) if by_user else None
+        closed_frame = _frame_of(win) if closed_url else None
         win.teardown()
         if not by_user:
             return
@@ -2010,7 +2115,7 @@ class WindowManager:
 
             for path in targets_from_urls([closed_url], self.port):
                 recently_closed.push_window(path)
-        self.session_changed(closed=True, closed_url=closed_url)
+        self.session_changed(closed=True, closed_url=closed_url, closed_frame=closed_frame)
 
     def close_all(self) -> None:
         """Close and destroy every window (quit path). Main thread only —

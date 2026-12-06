@@ -14344,12 +14344,18 @@ off side.
   said whether it is a host) counts while its address could be a host's,
   and nothing is saved before the launch has opened what it opens, so a
   restoring launch never overwrites the file half done. A restore that does
-  not stand 30 s (the app died, a tab crashing it at boot) is not replayed:
-  the next launch skips it once (a marker written before the restore) and
-  opens Home. A window the restore reopens leaves the recently closed list
+  not stand 30 s (the app died) is counted (a marker written before the
+  restore); ONE such death restores again next time (a force-quit or a kill
+  in the first seconds is no crash loop), and only after TWO in a row does a
+  launch skip the restore and open Home, its windows going on the recently
+  closed list (WS-60) so Reopen Closed Window / ⌥⇧T bring them back — a
+  skipped session is never lost. Each window comes back at its size and
+  place (its frame is saved with its path, clamped to a visible screen). A window the restore reopens leaves the recently closed list
   (WS-60), so Reopen Closed Window never opens it twice. A plain launch
   reopens the session in place of Home; a document or deep-link launch
-  reopens it too and opens the link on top (once, as before); a relaunch
+  reopens it too and opens the link as a tab of the front restored window
+  (a page it already shows is switched to, never a second window; with no
+  session restored, a window as before); a relaunch
   reopens its predecessor's windows (its own snapshot, unchanged) and
   `<scheme>://launch` (no window, D128) none. An app's run window and a
   popup are never part of it. Native windows only: a browser restores no

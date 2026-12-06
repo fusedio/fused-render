@@ -1,6 +1,7 @@
 """relaunch_windows: the open-window snapshot a relaunch hands its successor,
 and the quit-ordering that makes sure it is taken before the windows close."""
 import json
+import os
 
 import pytest
 
@@ -353,24 +354,98 @@ def test_app_reads_the_session_without_consuming_it_and_never_clears_it():
     import inspect
 
     src = inspect.getsource(app_mod)
-    assert "read_session(LAST_SESSION_FILE)" in src
+    assert "read_session_windows(LAST_SESSION_FILE)" in src
+    # A launch's queued documents and links: a tab of the restored window.
+    assert "queued_open_route(target, url, session_restored)" in src
+    assert "open_page_when_ready, target" in src
     assert "take_snapshot(LAST_SESSION_FILE" not in src
     assert "write_snapshot(LAST_SESSION_FILE" not in src
-    assert "relaunch_windows.write_session(\n                LAST_SESSION_FILE" in src
+    assert "relaunch_windows.write_session(LAST_SESSION_FILE, targets, frames=frames)" in src
     assert "manager.on_session_change = _session_changed" in src
 
 
-def test_a_restore_that_never_stood_is_skipped_once(tmp_path):
+def test_one_dead_restore_restores_again_two_in_a_row_skip(tmp_path):
     marker = str(tmp_path / "restoring-session")
-    assert rw.take_restore_marker(marker) is False
-    rw.mark_restoring(marker)
-    # The app died before the session stood: the next launch skips it once…
-    assert rw.take_restore_marker(marker) is True
-    # …and the one after restores again.
-    assert rw.take_restore_marker(marker) is False
-    rw.mark_restoring(marker)
-    rw.clear_restoring(marker)  # stood (or a clean quit)
-    assert rw.take_restore_marker(marker) is False
+    assert rw.failed_restores(marker) == 0
+    assert rw.should_skip_restore(0) is False
+    # Launch 1 restores and dies before the session stood.
+    rw.mark_restoring(marker, rw.failed_restores(marker) + 1)
+    assert rw.failed_restores(marker) == 1
+    # ONE death is no crash loop (a force-quit, a kill in the first seconds):
+    # launch 2 restores again…
+    assert rw.should_skip_restore(rw.failed_restores(marker)) is False
+    rw.mark_restoring(marker, rw.failed_restores(marker) + 1)
+    # …and dies too: launch 3 skips.
+    assert rw.failed_restores(marker) == 2
+    assert rw.should_skip_restore(rw.failed_restores(marker)) is True
+    rw.clear_restoring(marker)  # the skip (or a restore that stood, or a quit)
+    assert rw.failed_restores(marker) == 0
+    assert not [p for p in os.listdir(tmp_path) if p.endswith(".tmp")]  # atomic, no leftovers
+
+
+def test_a_marker_from_before_the_count_or_garbage_counts_as_one(tmp_path):
+    marker = tmp_path / "restoring-session"
+    marker.write_text("12345")  # the old marker: a pid
+    assert rw.failed_restores(str(marker)) == 1
+    marker.write_text('{"failed": "x"}')
+    assert rw.failed_restores(str(marker)) == 1
+    marker.write_text('{"failed": 3}')
+    assert rw.failed_restores(str(marker)) == 3
+
+
+def test_a_skipped_session_goes_to_recently_closed_newest_last_used(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    from fused_render.shell import recently_closed as rc
+
+    pushed = rw.park_skipped_session(["/home?_tabs=.,%2Fa", "/b?_tabs=%2Fhome,."], rc.push_window)
+    assert pushed == 2
+    # The most recently used window (last in the session) is the newest.
+    assert [e["path"] for e in rc.entries()] == ["/b?_tabs=%2Fhome,.", "/home?_tabs=.,%2Fa"]
+    assert all(e["kind"] == "window" for e in rc.entries())
+
+    def flaky(path):
+        if path == "/x":
+            raise OSError("disk")
+        return {"path": path}
+
+    assert rw.park_skipped_session(["/x", "/y"], flaky) == 1  # one bad window loses no other
+
+
+def test_queued_launch_opens_route():
+    home = "http://127.0.0.1:1777/"
+    doc = "http://127.0.0.1:1777/explorer/view/Users/me/a.md"
+    assert rw.queued_open_route(doc, home, session_restored=True) == "tab"
+    assert rw.queued_open_route(home, home, session_restored=True) == "skip"
+    assert rw.queued_open_route(doc, home, session_restored=False) == "window"
+    assert rw.queued_open_route(home, home, session_restored=False) == "window"
+
+
+def test_session_frames_round_trip_and_bad_ones_read_as_none(tmp_path):
+    p = str(tmp_path / "s.json")
+    assert rw.write_session(p, ["/a", "/b"], frames=[[10, 20, 1440, 900], "junk"], now=1.0)
+    assert rw.read_session_windows(p) == [("/a", [10.0, 20.0, 1440.0, 900.0]), ("/b", None)]
+    assert rw.read_session(p) == ["/a", "/b"]
+    # Frames stay paired with their window when a path is dropped as unsafe.
+    with open(p, "w") as f:
+        json.dump({"at": 1, "windows": ["//evil", "/c"], "frames": [[0, 0, 5, 5], [1, 2, 3, 4]]}, f)
+    assert rw.read_session_windows(p) == [("/c", [1.0, 2.0, 3.0, 4.0])]
+    # No frame known: the file has no frames key at all (as before).
+    rw.write_session(p, ["/a"], frames=[None], now=1.0)
+    assert "frames" not in json.loads(open(p).read())
+    assert rw.clean_frame([0, 0, 0, 10]) is None and rw.clean_frame([0, 0, float("nan"), 1]) is None
+
+
+def test_clamp_frame_keeps_a_window_on_a_visible_screen():
+    main = [0, 0, 1440, 875]
+    side = [1440, 0, 1920, 1055]
+    assert rw.clamp_frame([100, 50, 1200, 800], [main]) == [100, 50, 1200, 800]
+    # Bigger than the screen: shrunk to it, moved inside.
+    assert rw.clamp_frame([-50, -50, 3000, 2000], [main]) == [0, 0, 1440, 875]
+    # On a screen that is gone: back on the main one.
+    assert rw.clamp_frame([5000, 100, 800, 600], [main]) == [640, 100, 800, 600]
+    # On the second screen it overlaps most: kept there.
+    assert rw.clamp_frame([1500, 100, 800, 600], [main, side]) == [1500, 100, 800, 600]
+    assert rw.clamp_frame(None, [main]) is None and rw.clamp_frame([0, 0, 10, 10], []) is None
 
 
 def test_app_marks_the_restore_and_drops_the_reopened_window_from_the_list():
@@ -378,7 +453,9 @@ def test_app_marks_the_restore_and_drops_the_reopened_window_from_the_list():
 
     src = inspect.getsource(app_mod)
     restore = src[src.index("def _restore_session"):src.index("_appkit_terminate = ")]
-    assert restore.index("take_restore_marker(RESTORING_MARKER)") < restore.index("read_session(")
-    assert "mark_restoring(RESTORING_MARKER)" in restore
+    assert restore.index("failed_restores(RESTORING_MARKER)") < restore.index("mark_restoring(RESTORING_MARKER")
+    assert restore.index("should_skip_restore(failed)") < restore.index("park_skipped_session(")
+    assert "mark_restoring(RESTORING_MARKER, failed + 1)" in restore
+    assert "manager.open_restored" in restore
     assert "recently_closed.drop_window(path)" in restore
     assert "clear_restoring(RESTORING_MARKER)" in src[src.index("def _save_session"):]

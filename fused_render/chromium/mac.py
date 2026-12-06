@@ -430,3 +430,15 @@ class _ChromiumDelegate(NSObject):
 
     def windowDidBecomeKey_(self, notification):
         self._manager._touch(self._window)
+
+    # A window's size and place are in the session (SPEC §56 WS-57): a move
+    # or a resize saves it (debounced by the listener, like an address).
+    def windowDidMove_(self, notification):
+        changed = getattr(self._manager, "session_changed", None)
+        if changed is not None:
+            changed()
+
+    def windowDidResize_(self, notification):
+        changed = getattr(self._manager, "session_changed", None)
+        if changed is not None:
+            changed()

@@ -38,7 +38,7 @@ def _manager(mw, *windows):
     m.key = lambda: None
     m.front = lambda: None
     for name in ("_pick", "host_window", "send_to_host", "open_from", "open_page",
-                 "workspace_message"):
+                 "workspace_message", "open_page_when_ready", "_flush_queued_tabs"):
         setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
     return m
 
@@ -150,11 +150,13 @@ def test_file_new_window_opens_a_window_even_with_a_host(monkeypatch):
 def _reopen_manager(mw, *windows):
     m = _manager(mw, *windows)
     for name in ("reopen_closed_tab", "reopen_closed_window", "reopen_closed_as_window",
-                 "can_reopen", "session_changed", "host_snapshot_urls", "_host_url", "_forget"):
+                 "can_reopen", "session_changed", "host_snapshot_urls", "host_snapshot",
+                 "_host_url", "_forget"):
         setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
     m._closing_all = False
     m.saves = []
-    m.on_session_change = lambda closed=False, closed_url=None: m.saves.append((closed, closed_url))
+    m.on_session_change = lambda closed=False, closed_url=None, closed_frame=None: m.saves.append(
+        (closed, closed_url))
     return m
 
 
@@ -326,3 +328,69 @@ def test_the_reopen_items_grey_with_nothing_to_reopen(tmp_path, monkeypatch):
     rc.push({"kind": "tab", "url": "/a", "index": 1, "pinned": False})
     assert target.validateMenuItem_(item(b"reopenClosedTab:")) is True
     assert target.validateMenuItem_(item(b"reopenClosedWindow:")) is False
+
+
+# ---- a launch's queued doors go into the restored window (SPEC §56 WS-57) ----
+
+
+def _booting_win(url):
+    w = _win(host=False)
+    w._popup = False
+    w.role_known = False
+    w.opened_url = url
+    w.queued_tabs = []
+    w.current_url = lambda: None  # still loading
+
+    def said(on):
+        w.workspace_host = on
+        w.role_known = True
+
+    w.set_workspace_host = said
+    return w
+
+
+def test_a_launch_door_waits_for_the_restored_window_then_is_its_tab(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    later = []
+    monkeypatch.setattr(AppHelper, "callLater", lambda s, fn: later.append(fn))
+    restored = _booting_win(APP + "/explorer/view/Users/me/a.md?_tabs=%2Fhome,.")
+    m = _manager(mw, restored)
+    m.open_page_when_ready(APP + "/explorer/view/Users/me/b.md")
+    assert m.opened == [] and restored.queued_tabs == [APP + "/explorer/view/Users/me/b.md"]
+    m.workspace_message(restored, "host")  # its page booted as a host: a tab of it
+    assert m.opened == [] and len(restored.scripts) == 1
+    assert '"/explorer/view/Users/me/b.md"' in restored.scripts[0]
+    later[0]()  # the fallback finds nothing left to open
+    assert m.opened == []
+
+
+def test_a_launch_door_opens_a_window_when_the_restored_one_is_no_host(monkeypatch):
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    later = []
+    monkeypatch.setattr(AppHelper, "callLater", lambda s, fn: later.append(fn))
+    restored = _booting_win(APP + "/tasks")
+    m = _manager(mw, restored)
+    m.open_page_when_ready(APP + "/explorer/view/Users/me/b.md")
+    m.workspace_message(restored, "page")
+    assert m.opened == [APP + "/explorer/view/Users/me/b.md"] and restored.scripts == []
+    # Never says anything: the fallback opens it as a window.
+    quiet = _booting_win(APP + "/tasks")
+    m2 = _manager(mw, quiet)
+    m2.open_page_when_ready(APP + "/apps")
+    later[-1]()
+    assert m2.opened == [APP + "/apps"] and quiet.queued_tabs == []
+
+
+def test_a_launch_door_with_a_host_up_or_no_window_at_all():
+    mw = _mw()
+    host = _win(host=True)
+    m = _manager(mw, host)
+    m.open_page_when_ready(APP + "/tasks")
+    assert len(host.scripts) == 1 and m.opened == []
+    m2 = _manager(mw)  # nothing restored, nothing open: a window as before
+    m2.open_page_when_ready(APP + "/tasks")
+    assert m2.opened == [APP + "/tasks"]

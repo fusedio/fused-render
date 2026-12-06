@@ -187,13 +187,23 @@ def session_targets(open_targets: list[str], closed_target: str | None = None) -
     return None
 
 
-def write_session(path: str, targets: list[str] | None, *, now: float | None = None) -> bool:
+def write_session(path: str, targets: list[str] | None, *, now: float | None = None,
+                  frames: list | None = None) -> bool:
     """Record ``targets`` as the session, atomically (temp file + rename, so a
-    crash mid-write leaves the old file whole). An empty list or None writes
-    NOTHING and leaves the file as it is. Never raises; True if written."""
+    crash mid-write leaves the old file whole). ``frames``, when given, is
+    each window's frame ``[x, y, w, h]`` (screen points, AppKit's bottom-left
+    origin; None for one not known), in ``targets``' order: the restore puts
+    each window back at its size and place (`clean_frame`). An empty list or
+    None writes NOTHING and leaves the file as it is. Never raises; True if
+    written."""
     if not targets:
         return False
-    payload = {"at": time.time() if now is None else now, "windows": list(targets)}
+    payload: dict = {"at": time.time() if now is None else now, "windows": list(targets)}
+    if frames is not None:
+        fr = [clean_frame(f) for f in list(frames)[:len(targets)]]
+        fr += [None] * (len(targets) - len(fr))
+        if any(f is not None for f in fr):
+            payload["frames"] = fr
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -207,11 +217,29 @@ def write_session(path: str, targets: list[str] | None, *, now: float | None = N
     return True
 
 
-def read_session(path: str) -> list[str]:
-    """The session's window paths, oldest-used first — WITHOUT consuming the
-    file (the next save overwrites it). [] when there is no file or it is
-    unreadable (garbage, a wrong shape): the launch then opens Home. Only
-    origin-free paths come back (see `take_snapshot`)."""
+def clean_frame(raw) -> list[float] | None:
+    """``raw`` as a frame ``[x, y, w, h]`` of finite numbers with a positive
+    size, else None."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+        return None
+    out = []
+    for v in raw:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None
+        v = float(v)
+        if v != v or v in (float("inf"), float("-inf")):
+            return None
+        out.append(round(v, 1))
+    return out if out[2] > 0 and out[3] > 0 else None
+
+
+def read_session_windows(path: str) -> list[tuple[str, list[float] | None]]:
+    """The session's windows as ``(path, frame)`` pairs, oldest-used first —
+    WITHOUT consuming the file (the next save overwrites it). [] when there is
+    no file or it is unreadable (garbage, a wrong shape): the launch then
+    opens Home. Only origin-free paths come back (see `take_snapshot`); a
+    frame that is missing or malformed is None (the window is placed as any
+    new one)."""
     try:
         with open(path, encoding="utf-8") as f:
             data = json.loads(f.read())
@@ -220,38 +248,130 @@ def read_session(path: str) -> list[str]:
         return []
     if not isinstance(windows, list):
         return []
-    return [w for w in windows
-            if isinstance(w, str) and w.startswith("/") and not w.startswith("//")
-            and "\\" not in w]
+    frames = data.get("frames") if isinstance(data, dict) else None
+    if not isinstance(frames, list):
+        frames = []
+    out = []
+    for i, w in enumerate(windows):
+        if isinstance(w, str) and w.startswith("/") and not w.startswith("//") and "\\" not in w:
+            out.append((w, clean_frame(frames[i]) if i < len(frames) else None))
+    return out
+
+
+def read_session(path: str) -> list[str]:
+    """The session's window paths (`read_session_windows` without frames)."""
+    return [w for w, _ in read_session_windows(path)]
+
+
+def clamp_frame(frame, screens) -> list[float] | None:
+    """``frame`` ``[x, y, w, h]`` made to fit a visible screen: ``screens`` is
+    each screen's visible frame, the same shape, the main screen first. On
+    the screen it overlaps most (none: the main one) it is shrunk to that
+    screen's size at most and moved inside it. None without a frame or a
+    screen."""
+    frame = clean_frame(frame)
+    rects = [r for r in (clean_frame(s) for s in (screens or [])) if r is not None]
+    if frame is None or not rects:
+        return None
+    x, y, w, h = frame
+
+    def overlap(r):
+        ox = min(x + w, r[0] + r[2]) - max(x, r[0])
+        oy = min(y + h, r[1] + r[3]) - max(y, r[1])
+        return max(0.0, ox) * max(0.0, oy)
+
+    best = max(rects, key=overlap)
+    if overlap(best) <= 0:
+        best = rects[0]
+    sx, sy, sw, sh = best
+    w, h = min(w, sw), min(h, sh)
+    x = min(max(x, sx), sx + sw - w)
+    y = min(max(y, sy), sy + sh - h)
+    return [x, y, w, h]
 
 
 # ---- a restore that never survived (SPEC §56 WS-57) ---------------------------
 #
 # The session file is not consumed on read, so a tab that crashes the app at
-# boot would crash every launch after. A marker is written before a launch
-# restores the session and removed once the session has stood a while (or at
-# quit); a launch that FINDS it skips that one restore and opens Home.
+# boot would crash every launch after. A marker counts the restores begun that
+# never stood (written before a launch restores the session, removed once the
+# session has stood a while or at quit). One death while restoring is no
+# loop — a force-quit or a kill in the first seconds is far likelier — so the
+# next launch restores again; only after MAX_FAILED_RESTORES in a row is a
+# restore skipped, and the windows it would have opened go on the recently
+# closed list instead (`park_skipped_session`), never lost.
+
+#: Restores in a row that may die before the next launch skips one.
+MAX_FAILED_RESTORES = 2
 
 
-def take_restore_marker(path: str) -> bool:
-    """Was the last restore interrupted (its marker still there)? Removes the
-    marker either way, so only ONE restore is skipped. Never raises."""
-    if not os.path.exists(path):
-        return False
-    _remove(path)
-    return True
+def failed_restores(path: str) -> int:
+    """How many restores in a row began and never stood (the marker's count;
+    0 without a marker). A marker from before the count (a pid alone) or one
+    unreadable counts as one. Never raises."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = f.read()
+    except OSError:
+        return 0
+    try:
+        n = json.loads(raw).get("failed")
+    except (ValueError, AttributeError):
+        return 1
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        return 1
+    return n
 
 
-def mark_restoring(path: str) -> None:
-    """A restore starts now. Never raises."""
+def should_skip_restore(failed: int) -> bool:
+    """Skip this launch's restore? Only once MAX_FAILED_RESTORES restores in
+    a row have died while restoring."""
+    return failed >= MAX_FAILED_RESTORES
+
+
+def mark_restoring(path: str, failed: int = 1) -> None:
+    """A restore starts now; ``failed`` is how many restores in a row will
+    have died if this one dies too (`failed_restores` + 1). Atomic. Never
+    raises."""
+    tmp = f"{path}.{os.getpid()}.tmp"
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(str(os.getpid()))
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"failed": max(1, int(failed)), "pid": os.getpid()}, f)
+        os.replace(tmp, path)
     except OSError:
         logger.debug("could not mark the session restore", exc_info=True)
+        _remove(tmp)
 
 
 def clear_restoring(path: str) -> None:
     """The restored session stood (or the app quit cleanly). Never raises."""
     _remove(path)
+
+
+def park_skipped_session(paths: list[str], push_window) -> int:
+    """A skipped restore's windows go on the recently closed list, so File →
+    Reopen Closed Window / ⌥⇧T bring them back: ``push_window(path)`` for
+    each, oldest-used first, so the most recently used ends newest. The
+    number pushed. Never raises."""
+    n = 0
+    for path in paths:
+        try:
+            if push_window(path) is not None:
+                n += 1
+        except Exception:  # noqa: BLE001 — one window must not lose the rest
+            logger.warning("could not keep a skipped session window", exc_info=True)
+    return n
+
+
+def queued_open_route(target: str, home_url: str, session_restored: bool) -> str:
+    """Where an open queued before the server was ready goes once the launch
+    has decided (app.py bootstrap): ``"skip"`` — a Dock click while booting
+    asked for a window, and the session's are it; ``"tab"`` — the session was
+    restored, so a document or link opens as a tab of the front restored
+    window (a page already open there is switched to, never a second
+    window), as it does on a running app; ``"window"`` — no session: a new
+    window, as before."""
+    if session_restored and target == home_url:
+        return "skip"
+    return "tab" if session_restored else "window"
