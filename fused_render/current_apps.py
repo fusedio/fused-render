@@ -410,13 +410,14 @@ def open_entry(file: str, at: float) -> tuple[str | None, bool]:
     if not entry or not _same_file(entry, page):
         return None, False
     folder = os.path.dirname(canonical_fs_path(entry)).rstrip("/")
-    known = _desk_row_for(folder)
-    if known is not None:
-        mark_opened(known, at)
-        return known, False
-    added = add(folder)
-    mark_opened(folder, at)
-    return folder, added
+    with _LOCK:  # re-entrant: lookup + insert are one step, so aliases never make two rows
+        known = _desk_row_for(folder)
+        if known is not None:
+            mark_opened(known, at)
+            return known, False
+        added = add(folder)
+        mark_opened(folder, at)
+        return folder, added
 
 
 def _same_file(a: str, b: str) -> bool:
