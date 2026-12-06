@@ -2028,11 +2028,13 @@ class WindowManager:
     def edit(self, win: _Window) -> _Window | None:
         """The Edit button (and ⌘⇧E). Tabs mode with a host window open: the
         explorer view of what ``win`` runs opens as a tab of the front host
-        window (`send_to_host`) and ``win`` stays as it is — switching ``win``
-        itself would leave two tabbed windows side by side (owner,
-        2026-12-04). Otherwise ``win`` itself switches to that explorer view
-        (owner's call — no second window). The URL observer then re-keys it
-        as a ``view`` window, which disables Edit.
+        window (`send_to_host`), that window comes to the front and ``win``
+        CLOSES: it was only a way to run the app, and the user is back in
+        the window with their tabs (owner, 2026-12-06: "go back to main
+        window and close the app window"; was: ``win`` stays, 2026-12-04).
+        Otherwise ``win`` itself switches to that explorer view (owner's
+        call — no second window). The URL observer then re-keys it as a
+        ``view`` window, which disables Edit.
 
         The window also changes HANDS for its frame: the app's size and place
         are saved where they are, and the window takes the explorer's own
@@ -2042,7 +2044,18 @@ class WindowManager:
         path = win.edit_path()
         if path is None:
             return None
-        return self.leave_to(win, f"http://127.0.0.1:{self.port}" + path)
+        url = f"http://127.0.0.1:{self.port}" + path
+        if win.workspace_host:
+            return self.leave_to(win, url)
+        host = self.host_window()
+        if host is None:
+            return self.load_here(win, url)
+        if self.send_to_host(host, url):
+            win.close()  # through AppKit: ⌘W's path, its frame saved on the way out
+            return host
+        # The host would not take it: this window loads it, not a second try
+        # at the host that would leave the app window open behind it.
+        return self.load_here(win, url)
 
     def leave_to(self, win: _Window, url: str) -> _Window | None:
         """``win`` (an app's run window, a top-level embed) leaves for the
@@ -2053,6 +2066,11 @@ class WindowManager:
         bot" (`window_policy.workspace_message` ``tab:``). Main thread."""
         if self.send_to_host(None, url):
             return self.host_window()
+        return self.load_here(win, url)
+
+    def load_here(self, win: _Window, url: str) -> _Window | None:
+        """``win`` itself loads ``url``, taking over the frame saved for that
+        page (`hand_frame`): `leave_to` with no host to take it. Main thread."""
         if win.ns is None or win.webview is None:
             return None
         key = window_policy.window_key_of(url)

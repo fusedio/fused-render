@@ -7,6 +7,7 @@ import {
   moreRowKey,
   newTabMenu,
   newTabOrder,
+  isDefaultFavouriteName,
   newTabSections,
   parentLocation,
   stepNewTab,
@@ -25,6 +26,7 @@ function desk(name: string, o: Partial<NewTabDeskItem> = {}): NewTabDeskItem {
     iconUrl: null,
     at: 100,
     exists: true,
+    entry: `${HOME}/Fused/app/${name}/index.html`,
     canvas: null,
     ...o,
   };
@@ -170,6 +172,41 @@ describe("newTabSections", () => {
     ]);
     expect(fav.rows.map((r) => r.icon)).toEqual([{ emoji: "🖥️" }, { kind: "canvas", src: null }, { kind: "file", src: null }]);
     expect(fav.rows[0].bookmark).toEqual({ id: "1", url: "/explorer/view/Users/me/Desktop" });
+  });
+
+  test("favourites: an app's entry page or app page is the app — its icon, its name over a default one", () => {
+    const entry = HOME + "/Fused/app/reel/index.html";
+    const reel = desk("reel", { iconUrl: "/icon/reel.svg" });
+    const rows = (favourites: NewTabFavourite[]) => newTabSections(input({ desk: [reel], favourites }))[2].rows.map((r) => [r.name, r.icon]);
+    const appIcon = { kind: "app" as const, src: "/icon/reel.svg" };
+    expect(
+      rows([
+        { id: "1", name: "index.html-2", url: "/explorer/view" + entry, fsPath: entry, envLabel: null, missing: false },
+        { id: "2", name: "My reel", url: "/explorer/view" + entry + "?x=1", fsPath: entry, envLabel: null, missing: false },
+        { id: "3", name: "index.html", url: "/explorer/view" + entry, icon: "🎬", fsPath: entry, envLabel: null, missing: false },
+      ]),
+    ).toEqual([
+      ["reel", appIcon],
+      ["My reel", appIcon],
+      ["reel", { emoji: "🎬" }],
+    ]);
+    expect(
+      rows([
+        { id: "4", name: "My app", url: "/apps/Users/me/Fused/app/reel?tab=tasks", fsPath: null, envLabel: null, missing: false },
+        { id: "5", name: "index.html", url: "/explorer/view/Users/me/x/index.html", fsPath: HOME + "/x/index.html", envLabel: null, missing: false },
+      ]),
+    ).toEqual([
+      ["My app", appIcon],
+      ["index.html", { kind: "file", src: null }],
+    ]);
+  });
+
+  test("a favourite's default name is the file's own, or it made unique", () => {
+    expect(isDefaultFavouriteName("index.html", "index.html")).toBe(true);
+    expect(isDefaultFavouriteName("index.html-12", "index.html")).toBe(true);
+    expect(isDefaultFavouriteName("index.html-x", "index.html")).toBe(false);
+    expect(isDefaultFavouriteName("index.html-", "index.html")).toBe(false);
+    expect(isDefaultFavouriteName("Reel", "index.html")).toBe(false);
   });
 
   test("recent files: newest first as given, title over file name, time from the open", () => {
