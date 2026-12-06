@@ -65,6 +65,9 @@ export interface NewTabDeskItem {
    *  null. Projects and Canvases are listed newest first on it. */
   at: number | null;
   exists: boolean;
+  /** The app's entry page (canonical path), or null when it has none — a
+   *  favourite saved on that page is listed as the app. */
+  entry: string | null;
   /** A canvas clone: its environment's label ("Unstable", "Fused hosted"). */
   canvas: { envLabel: string } | null;
 }
@@ -135,6 +138,21 @@ export function moreRowKey(id: NewTabSectionId): string {
   return "more:" + id;
 }
 
+/** The app a favourite names: one whose entry page it was saved on, or
+ *  whose app page it is. Null for anything else. */
+function favouriteApp(b: NewTabFavourite, apps: readonly NewTabDeskItem[]): NewTabDeskItem | null {
+  const page = b.url.split(/[?#]/)[0];
+  return apps.find((d) => (b.fsPath !== null && d.entry === b.fsPath) || d.href.split(/[?#]/)[0] === page) ?? null;
+}
+
+/** Is `name` the name a ★ gives a favourite of `file` by default — the file's
+ *  own name, or that name made unique ("index.html-2", bookmarks.ts
+ *  `uniqueNameIn`)? */
+export function isDefaultFavouriteName(name: string, file: string): boolean {
+  if (name === file) return true;
+  return name.startsWith(file + "-") && /^\d+$/.test(name.slice(file.length + 1));
+}
+
 /** Every row of every kind, uncapped, each list in its own order: Projects
  *  and Canvases last used first, Favourites in the sidebar's (a missing one
  *  left out), Recent files newest first. */
@@ -165,17 +183,30 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
           icon: { kind: "canvas", src: null, canvas: tabCanvasName(d.href) },
         }))
     : [];
+  // A favourite saved on an app's entry page (or its app page) is the app:
+  // its glyph is the app's, and so is its name while the favourite still
+  // wears the file's default one ("index.html", "index.html-2") — a name the
+  // user gave it stays (owner, 2026-12-06).
+  const apps = input.desk.filter((d) => d.canvas === null && d.exists);
   const favourites: NewTabRow[] = input.favourites
     .filter((b) => !b.missing)
-    .map((b) => ({
-      key: "favourites:" + b.id,
-      name: b.name,
-      location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
-      href: b.url,
-      at: null,
-      icon: b.icon ? { emoji: b.icon } : { kind: tabKindOf(b.url, null), src: null },
-      bookmark: { id: b.id, url: b.url },
-    }));
+    .map((b) => {
+      const app = favouriteApp(b, apps);
+      const file = b.fsPath ? lastSegment(b.fsPath) : null;
+      return {
+        key: "favourites:" + b.id,
+        name: app && file !== null && isDefaultFavouriteName(b.name, file) ? app.name : b.name,
+        location: b.fsPath ? parentLocation(b.fsPath, home) : (b.envLabel ?? ""),
+        href: b.url,
+        at: null,
+        icon: b.icon
+          ? { emoji: b.icon }
+          : app
+            ? { kind: "app", src: app.iconUrl }
+            : { kind: tabKindOf(b.url, null), src: null },
+        bookmark: { id: b.id, url: b.url },
+      };
+    });
   const recent: NewTabRow[] = input.recents.map((r) => ({
     key: "recent:" + r.fsPath,
     name: r.title || lastSegment(r.fsPath),

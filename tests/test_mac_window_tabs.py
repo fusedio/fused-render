@@ -436,3 +436,31 @@ def test_a_move_notes_the_normal_frame_that_full_screen_then_keeps():
     ns.mask = mw._FULL_SCREEN_MASK
     rect.size.width, rect.size.height = 1920, 1080
     assert mw._frame_of(w) == [10, 20, 800, 600]
+
+
+def test_edit_in_an_app_window_opens_a_host_tab_and_closes_the_app_window():
+    mw = _mw()
+    host = _win(host=True)
+    app = _win()
+    app.closed = 0
+    app.close = lambda: setattr(app, "closed", app.closed + 1)
+    app.edit_path = lambda: "/explorer/view/Users/me/Fused/app/x/index.html"
+    m = _manager(mw, host, app)
+    m.edit = mw.WindowManager.edit.__get__(m)
+    m.leave_to = lambda win, url: pytest.fail("no host fallback with a host open")
+    assert m.edit(app) is host
+    assert len(host.scripts) == 1 and "/explorer/view/Users/me/Fused/app/x/index.html" in host.scripts[0]
+    assert host.shown == 1 and app.closed == 1
+
+
+def test_edit_with_no_host_window_switches_the_app_window_itself():
+    mw = _mw()
+    app = _win()
+    app.close = lambda: pytest.fail("the only window never closes")
+    app.edit_path = lambda: "/explorer/view/Users/me/Fused/app/x/index.html"
+    m = _manager(mw, app)
+    m.edit = mw.WindowManager.edit.__get__(m)
+    left = []
+    m.leave_to = lambda win, url: left.append((win, url)) or win
+    assert m.edit(app) is app
+    assert left == [(app, APP + "/explorer/view/Users/me/Fused/app/x/index.html")]

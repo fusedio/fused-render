@@ -43,6 +43,7 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
       iconUrl: a.iconUrl,
       at: a.at ?? null,
       exists: a.exists,
+      entry: a.entry,
       canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
     })),
     // Each on the page it opens (workspace-lib `favouritePageUrl`): one saved
