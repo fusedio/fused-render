@@ -14383,13 +14383,15 @@ off side.
   pin the list no longer has comes back as the window's own tab. A pin whose
   file or canvas is gone shows its own error page.
 - **WS-59 Drag a tab to move it** (D1593; Chrome's rules). A press on a tab
-  that travels 5px lifts it; it follows the pointer along its own
-  group (drawn within it, opaque, above its neighbours) while the others
-  slide aside to show where it lands — the slot read off the pointer, so a
-  tab wider than its group's end tab still reaches that end — and a press
-  that does not travel is a click, as before. A press released where the
-  tab never hears it (over a frame, outside the window) ends there: a later
-  hover lifts nothing. Home never moves and nothing
+  that travels 5px lifts it; it follows the pointer 1:1 along its own
+  group (drawn within it and within the strip's visible edge, opaque, above
+  its neighbours) while the others slide aside to show where it lands — a
+  neighbour gives way once the dragged tab's leading edge passes its middle
+  (Chrome's half-overlap), and a tab held against either end of its group
+  takes that end slot whatever the widths — and a press that does not
+  travel is a click, as before. Released anywhere (over a frame, outside
+  the window) a lifted tab drops where its gap is; a press that never
+  lifted ends there, and a later hover lifts nothing. Home never moves and nothing
   goes before it; a pin moves among the pins (the shared order: every
   window, WS-58), any other tab among the window's own tabs; a drop past the
   boundary stops at the edge of the tab's own group — a drag never pins or
