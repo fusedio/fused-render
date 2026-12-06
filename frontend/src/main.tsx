@@ -31,6 +31,7 @@ import { notifyFsChanged } from "@apps/explorer/listing/fsChangeBus";
 import { hydrateBookmarks, refreshBookmarks } from "@platform/lib/bookmarks";
 import { hydrateUiState } from "@platform/lib/hydrate-ui-state";
 import { installChatZoom } from "@platform/lib/chat-zoom";
+import { installOwnStylesheets } from "@platform/lib/own-stylesheets";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { hydrateNotificationsState } from "@shell/notifications-seen-store";
 import { loadTaskSprite } from "@shell/task-sprite";
@@ -48,6 +49,11 @@ import "./shell.css";
 // own evaluation — or in a lazy chunk, or in a render — is otherwise a blank
 // window that the server log never hears about (lib/shell-errors.ts).
 installShellErrorReporter();
+
+// Before the first layout that matters: this document takes its own copy of
+// the stylesheets it links, so its media queries stop fighting every other
+// tab's over one shared rule index (lib/own-stylesheets.ts).
+installOwnStylesheets();
 
 // Browser-side request queue time for the Monitor's Network tab. Collects and
 // beacons only while a dashboard is open (lib/netTiming.ts).
