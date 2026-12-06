@@ -1051,25 +1051,29 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   font-size: 13px;
   line-height: 1;
 }
-/* WHERE IT LIVES: a pill at the row's right end (the sidebar's canvas tag,
-   .canvas-row-env), not run on after the name — a path beside a name read
-   as part of it (owner, 2026-11-30). A long path gives way with an ellipsis. */
+/* WHERE IT LIVES: subtle text right after the name, no pill (owner,
+   2026-12-06: "rather have it subtle font, remove pill, after the name
+   itself" — reverses 2026-11-30's right-end pill, which cut the path short).
+   It gives way first: a long path ellipsizes before the name does. */
 .ws-newtab-place {
-  flex: 0 1 auto;
+  flex: 0 100 auto;
   min-width: 0;
-  max-width: 48%;
-  margin-left: auto;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--fg-muted);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: 12px;
+  opacity: 0.8;
 }
-/* The time keeps one column, so the pills before it end on one line. */
+/* Beside a path the name never gives way first (shrink is weighted by size,
+   so a long path would still take letters off a short name): it keeps its
+   whole width up to most of the row. */
+.ws-newmenu .ws-newmenu-item .ws-newmenu-name:has(+ .ws-newtab-place),
+.ws-newtab-item .ws-newtab-name:has(+ .ws-newtab-place) {
+  flex-shrink: 0;
+  max-width: 70%;
+}
+/* The time keeps one column at the row's right end. */
 .ws-newtab-time {
   flex: 0 0 auto;
   min-width: 52px;
@@ -1078,7 +1082,4 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   color: var(--fg-muted);
   font-size: 12px;
   white-space: nowrap;
-}
-.ws-newtab-place + .ws-newtab-time {
-  margin-left: 0;
 }
