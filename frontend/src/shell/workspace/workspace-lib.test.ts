@@ -600,6 +600,9 @@ describe("tabLabel", () => {
     // A desk app's entry page whose frame has not titled itself: the app's name (D1595)…
     expect(tabLabel(FILE, "", "Fused", "My App")).toBe("My App");
     expect(tabLabel(FILE, "Fused", "Fused", "My App")).toBe("My App");
+    // The interim file-name title ("a.html") is not a name while the app's is known.
+    expect(tabLabel(FILE, "a.html – Fused", "Fused", "My App")).toBe("My App");
+    expect(tabLabel(FILE, "a.html", "Fused", "My App")).toBe("My App");
     // …until the page says its own.
     expect(tabLabel(FILE, "Dashboard – Fused", "Fused", "My App")).toBe("Dashboard");
     expect(tabLabel("/home?x=1", "Something", "Fused")).toBe("Home");

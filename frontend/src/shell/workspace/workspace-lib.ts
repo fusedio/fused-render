@@ -1003,6 +1003,18 @@ export function tabIconOf(kind: TabKind, icon: string | null): string | null {
   return kind === "git" ? null : icon;
 }
 
+/** The decoded last path segment of a URL (the file an explorer view shows),
+ *  or null. */
+export function urlFileLeaf(url: string): string | null {
+  const last = splitUrl(url).path.split("/").filter((s) => s.length > 0).pop();
+  if (!last) return null;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 const CANVAS_TITLE_PREFIX = "Canvas: ";
 
 /**
@@ -1034,7 +1046,10 @@ export function tabLabel(
     // keeps the mark, the Bots tab's label stays "Bots" (WS-50) — the strip
     // is no place for a count that changes under the pointer.
     if (tabKind(url) === "bots") bare = bare.replace(BOTS_TITLE_MARK, "");
-    if (bare && bare !== brand) return bare;
+    // An entry page's frame titles itself with the FILE's name ("index.html")
+    // before the app's own <title> lands: with a desk app's name to show,
+    // that interim title is no name (D1595 — the strip flashed it).
+    if (bare && bare !== brand && !(fallback && bare === urlFileLeaf(url))) return bare;
   }
   const route = routeOf(path);
   if (route) return route[1];

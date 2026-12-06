@@ -170,6 +170,7 @@ import {
   tabCanvasName,
   tabKindOf,
   tabLabel,
+  urlFileLeaf,
   type RightView,
 } from "./workspace-lib";
 
@@ -2327,7 +2328,8 @@ export default function WorkspaceHost({
   // desk memo only for an `.html` view that still lacks one of the two.
   let deskApps: CurrentApp[] | null = null;
   const loadingEntryApp = (t: Tab): CurrentApp | null => {
-    if (t.icon && t.docTitle.trim()) return null;
+    // Titled with the file's own name is not titled yet (`tabLabel`).
+    if (t.icon && t.docTitle.trim() && tabLabel(t.url, t.docTitle, brand) !== urlFileLeaf(t.url)) return null;
     if (!t.url.startsWith(VIEW_PREFIX) || !/\.html$/i.test(t.url.split(/[?#]/, 1)[0])) return null;
     deskApps ??= currentApps(readDesk());
     return deskAppOfEntryUrl(t.url, deskApps);
