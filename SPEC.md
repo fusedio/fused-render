@@ -13153,7 +13153,8 @@ shared.
 
 ### 53.7 Out of scope
 
-`team/` and `public/` canvases, in any form. Writes from a node's page
+`team/` and `public/` canvases, in any form (a page may still RUN a team
+canvas's UDF with `fused.workbench.udf`, §54 SS-1a). Writes from a node's page
 (params, widget state, a rename). Cloning or adopting a reference copy from
 a node's page, and pulling when Fused has newer changes: the canvas page
 does both. Running a UDF again when a node it loads was pushed. A map for a UDF that
@@ -13227,11 +13228,27 @@ milliseconds.
 
 - **SS-1 Handle.** `fused.workbench.udf(ref, opts?)`: `ref` is `{file}` (a
   UDF's `.py`; a canvas node file runs in its canvas and environment, any
-  other needs `env`), `{canvas, name, env?}` (as saved on Fused; `env`
-  defaults to the workbench environment), or `"<canvas>/<udf name>"`.
-  `opts.env` fills a missing `env`. A malformed `ref` throws `TypeError`.
-  `handle.schema()` resolves to the UDF's parameters (an OpenAPI operation,
-  the CLI's `udf-schema`).
+  other needs `env`), `{canvas, name, env?, scope?}` (as saved on Fused;
+  `env` defaults to the workbench environment), `"<canvas>/<udf name>"`, or
+  `"team/<canvas>/<udf name>"`. `opts.env` fills a missing `env`, and
+  `opts.scope` a missing `scope`. A malformed `ref` (or a `scope` other
+  than `"user"` or `"team"`) throws `TypeError`. `handle.schema()` resolves
+  to the UDF's parameters (an OpenAPI operation, the CLI's `udf-schema`).
+- **SS-1a Team canvases.** `scope: "team"` (or the `"team/…"` string) names
+  the UDF of the canvas of that name in the signed-in account's Fused team:
+  the worker loads it with `fused.load("team/<name>", collection_name=
+  <canvas>)`, always as saved on Fused. The reference copy under `team/` is
+  never what runs, since it is read-only and may be behind. `scope` defaults
+  to `"user"` (the account's own canvas, SS-1's rule), and `handle.ref`
+  carries `scope` only when it is `"team"`. A `{file}` that is a UDF node of
+  a team canvas's reference copy (`<env>/team/<dir>/<name>.py`, its row in
+  that copy's `canvas.toml`, its `.fused-canvas.json` saying `scope: "team"`)
+  runs as that team UDF, in the copy's environment and the canvas the
+  marker names (the folder name may carry a collision suffix). Any other
+  `.py` under `team/` keeps the loose-file rule (`env` required). A team
+  UDF's run key starts `"team"`, so it never shares a saved copy with the
+  account's own canvas of the same name, and its saved results live in the
+  home folder's store (it has no canvas folder of its own, SR-3a).
 - **SS-2 Run.** `handle.run(params?, {format, cache, confirm, signal, tile})`
   returns a run: `run.saved` (a Promise of a Result or null, resolving at
   once: `await run.saved`), `run.result` (a Promise of the fresh Result;

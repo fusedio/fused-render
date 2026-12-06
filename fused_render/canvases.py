@@ -1635,18 +1635,8 @@ def canvas_node_file(path) -> dict | None:
         env, name, clone_dir, stem, kind = shape
         path = os.path.normpath(str(path))
         base = os.path.basename(path)
-        folder = os.path.dirname(path)
-        toml_path = os.path.join(folder, "canvas.toml")
-        if os.path.getsize(toml_path) > NODE_TOML_MAX_BYTES:
-            return None
-        with open(toml_path, "rb") as fh:
-            doc = tomllib.load(fh)
-        canvas = doc.get("canvas") if isinstance(doc, dict) else None
-        rows = canvas.get("nodes") if isinstance(canvas, dict) else None
-        row = canvas_snapshot.rows_by_name(rows if isinstance(rows, list) else []).get(stem)
-        if row is None or canvas_snapshot.is_folder(row):
-            return None
-        if canvas_snapshot.node_files(folder).get(stem) != base:
+        row = _node_row(os.path.dirname(path), stem, base)
+        if row is None:
             return None
         title = row.get("title")
         return {"env": env, "name": name, "node": stem, "kind": kind, "file": base,
@@ -1654,6 +1644,77 @@ def canvas_node_file(path) -> dict | None:
                 "clone_dir": clone_dir, "row": row}
     except Exception:  # noqa: BLE001 — a gate that cannot decide says no (CT-12)
         return None
+
+
+def _node_row(folder: str, stem: str, base: str) -> dict | None:
+    """The canvas.toml row of the node `stem` in the canvas folder `folder`
+    when `base` is that node's source file (a node row, not a folder, and
+    the file `node_files` picks for the stem), else None. Reads canvas.toml
+    (at most NODE_TOML_MAX_BYTES) and lists the folder once. May raise
+    OSError or a TOML error: the callers decide what that means."""
+    toml_path = os.path.join(folder, "canvas.toml")
+    if os.path.getsize(toml_path) > NODE_TOML_MAX_BYTES:
+        return None
+    with open(toml_path, "rb") as fh:
+        doc = tomllib.load(fh)
+    canvas = doc.get("canvas") if isinstance(doc, dict) else None
+    rows = canvas.get("nodes") if isinstance(canvas, dict) else None
+    row = canvas_snapshot.rows_by_name(rows if isinstance(rows, list) else []).get(stem)
+    if row is None or canvas_snapshot.is_folder(row):
+        return None
+    if canvas_snapshot.node_files(folder).get(stem) != base:
+        return None
+    return row
+
+
+#: The scope folder of a team canvas's reference copies (D1476).
+TEAM_SCOPE = "team"
+
+
+def team_node_file(path) -> dict | None:
+    """`{env, canvas, name}` when `path` is the `.py` of a UDF node at the
+    root of a TEAM canvas's reference copy (`<canvases_root(env)>/team/<dir>/
+    <name>.py`, D1476), else None. `canvas` is the canvas's name on Fused as
+    the copy's marker records it (the folder's name may carry a collision
+    suffix, so the marker is required: a folder without a readable `team`
+    marker is no team canvas this can name). The counterpart of
+    `canvas_node_file`, which never answers for `team/`: it lets
+    `fused.workbench.udf({file})` run a team node as that canvas's UDF on
+    Fused (SPEC §54, SS-1a). Compared through `realpath` as well as the plain
+    path, like `in_reference_copy`. Never raises."""
+    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
+
+    try:
+        path = str(path or "")
+        if not path or not os.path.isabs(path):
+            return None
+        cands = {os.path.normpath(path), os.path.realpath(path)}
+        for env in WORKBENCH_ENV_CHOICES:
+            root = os.path.join(canvases_root(env), TEAM_SCOPE)
+            for scope_dir in {os.path.normpath(root), os.path.realpath(root)}:
+                for cand in cands:
+                    if not is_within(cand, scope_dir, strict=True):
+                        continue
+                    parts = cand[len(scope_dir.rstrip(os.sep)) + 1:].split(os.sep)
+                    if len(parts) != 2:
+                        continue
+                    folder_name, base = parts
+                    stem, ext = os.path.splitext(base)
+                    if (ext != ".py" or not stem or stem.startswith("_")
+                            or folder_name.startswith(".")
+                            or not _NAME_RE.fullmatch(stem)):
+                        continue
+                    folder = os.path.join(scope_dir, folder_name)
+                    marker = canvas_marker.read(folder)
+                    if (marker is None or marker.scope != TEAM_SCOPE
+                            or not marker.name or "/" in marker.name):
+                        continue
+                    if _node_row(folder, stem, base) is None:
+                        continue
+                    return {"env": env, "canvas": marker.name, "name": stem}
+    except Exception:  # noqa: BLE001 — a file that cannot be read is no team node
+        return None
+    return None
 
 
 def node_template_gate(path, kinds) -> bool:
