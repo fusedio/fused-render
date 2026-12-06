@@ -111,11 +111,13 @@ export function UninstallAppModal({ request }: { request: UninstallRequest }) {
       }
       // Standing on THIS app's page (/apps/<folder segments>, the same
       // encoding the app page uses — a Windows drive letter stays a
-      // segment): it no longer exists, go to the hub. Another app's page is
-      // left alone.
+      // segment) or on a page of its folder in the explorer (its entry page,
+      // where every quick link opens it, D1595): it no longer exists, go to
+      // the hub. Another app's page is left alone.
       const here = location.pathname.replace(/\/+$/, "");
-      const mine = "/apps/" + encodeFsPathSegments(pre.path).replace(/\/+$/, "");
-      if (here === mine || here.startsWith(mine + "/")) navigateUrl("/apps");
+      const segs = encodeFsPathSegments(pre.path).replace(/\/+$/, "");
+      const gone = ["/apps/" + segs, "/explorer/view/" + segs];
+      if (gone.some((mine) => here === mine || here.startsWith(mine + "/"))) navigateUrl("/apps");
     } catch (e) {
       const err = e as HttpError;
       if (err.status === 501) {
