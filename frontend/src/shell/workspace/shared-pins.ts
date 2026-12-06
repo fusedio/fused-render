@@ -54,8 +54,8 @@ function tell(next: string[], how: PinsHow, kept: readonly string[]): void {
   for (const ear of [...ears]) ear(next, how, kept);
 }
 
-// The hidden spellings last sent for removal (one try per set: a remove
-// that keeps failing is not retried in a loop).
+// The hidden spellings last sent for removal, until it is taken (one try
+// per set: a remove that keeps failing is not retried in a loop).
 let pruned = "";
 
 /** The stored spellings of a page after its first (`samePinnedPage`): hidden
@@ -75,8 +75,11 @@ function adopt(p: Prefs | null | undefined): void {
   spellings = raw.filter(isPinnableUrl);
   const hidden = hiddenSpellings(spellings);
   if (hidden.length && hidden.join("\n") !== pruned) {
-    pruned = hidden.join("\n");
-    void send({ op: "remove", urls: hidden }, false);
+    const key = (pruned = hidden.join("\n"));
+    // Taken: the same spelling stored again later is pruned again.
+    void send({ op: "remove", urls: hidden }, false).then((ok) => {
+      if (ok && pruned === key) pruned = "";
+    });
   }
   const kept = failedAdds;
   failedAdds = [];
