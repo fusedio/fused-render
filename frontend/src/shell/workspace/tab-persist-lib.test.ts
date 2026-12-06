@@ -12,7 +12,7 @@ import {
   clampReorder,
   cleanPins,
   dragShift,
-  dragSlot,
+  dragPlace,
   isPinnableUrl,
   MAX_SHARED_PINS,
   mergePins,
@@ -120,17 +120,38 @@ describe("dragging a tab", () => {
     expect(moveItem(["h", "a"], 1, 1)).toEqual(["h", "a"]);
     expect(moveItem(["h", "a"], 1, 5)).toEqual(["h", "a"]);
   });
-  test("the slot follows the dragged centre past each neighbour's centre", () => {
-    const mids = [50, 150, 250, 350];
-    expect(dragSlot(mids, 1, 150)).toBe(1);
-    expect(dragSlot(mids, 1, 199)).toBe(1);
-    expect(dragSlot(mids, 1, 251)).toBe(2);
-    expect(dragSlot(mids, 1, 400)).toBe(3);
-    expect(dragSlot(mids, 2, 49)).toBe(0);
-    expect(dragSlot(mids, 2, 149)).toBe(1);
-    // Stopped at the group's edge over an end tab as wide: that slot.
-    expect(dragSlot([140, 178], 1, 140)).toBe(0);
-    expect(dragSlot([140, 178], 0, 178)).toBe(1);
+  // Four tabs 100px wide, 2px apart: 0..100, 102..202, 204..304, 306..406.
+  const even = [0, 102, 204, 306].map((left) => ({ left, width: 100 }));
+  test("the pointer 1:1, kept within the group", () => {
+    expect(dragPlace(even, 1, 30).dx).toBe(30);
+    expect(dragPlace(even, 1, -30).dx).toBe(-30);
+    expect(dragPlace(even, 1, 900).dx).toBe(204);
+    expect(dragPlace(even, 1, -900).dx).toBe(-102);
+    // …and within the strip shown, when it clips its last tabs.
+    expect(dragPlace(even, 1, 900, 350).dx).toBe(148);
+  });
+  test("a neighbour gives way once the leading edge passes its middle", () => {
+    // Right edge 202 + dx against 2's middle, 254.
+    expect(dragPlace(even, 1, 51).to).toBe(1);
+    expect(dragPlace(even, 1, 52).to).toBe(2);
+    // …and 3's middle, 356.
+    expect(dragPlace(even, 1, 153).to).toBe(2);
+    expect(dragPlace(even, 1, 154).to).toBe(3);
+    // Left edge 204 + dx against 1's middle, 152, then 0's, 50.
+    expect(dragPlace(even, 2, -51).to).toBe(2);
+    expect(dragPlace(even, 2, -52).to).toBe(1);
+    expect(dragPlace(even, 2, -154).to).toBe(0);
+    // Back where it started: its own slot.
+    expect(dragPlace(even, 2, 0).to).toBe(2);
+  });
+  test("pins (36px, 2px apart) swap at half a pin, both ways", () => {
+    const pins = [122, 160, 198, 236, 274].map((left) => ({ left, width: 36 }));
+    expect(dragPlace(pins, 0, 19).to).toBe(0);
+    expect(dragPlace(pins, 0, 20).to).toBe(1);
+    expect(dragPlace(pins, 4, -20).to).toBe(3);
+    // Two pins: half way over the other is the swap.
+    expect(dragPlace(pins.slice(0, 2), 0, 20)).toEqual({ dx: 20, to: 1 });
+    expect(dragPlace(pins.slice(0, 2), 1, -20)).toEqual({ dx: -20, to: 0 });
   });
   test("the others slide one step toward the hole, only between", () => {
     // Dragged right from 1 to 3: 2 and 3 slide left.
@@ -199,14 +220,27 @@ describe("a press on a tab (the gesture)", () => {
     expect(pressMove(press, { pointerId: 1, clientX: 400, buttons: 0 })).toBe("end");
     expect(pressMove({ ...press, moved: true }, { pointerId: 1, clientX: 400, buttons: 0 })).toBe("end");
   });
-  test("a tab wider than its group's end tab still reaches that end slot", () => {
-    // Normal tabs: folder1 82px at 200..282, n2 79px at 284..363. Dragging
-    // folder1 right is drawn stopped at n2's right edge (its centre 322
-    // never reaches n2's 323.5), but the slot follows the pointer.
-    const mids = [241, 323.5];
-    const drawnCenter = 241 + (363 - 282);
-    expect(dragSlot(mids, 0, drawnCenter)).toBe(0);
-    expect(dragSlot(mids, 0, 241 + 150)).toBe(1);
+  test("held against its group's end, the tab takes that end — whatever the widths", () => {
+    // A 242px tab between a 71px and 72px + 97px tab: dragged right it stops
+    // with its right edge on the last tab's (dx 173), its centre short of the
+    // last tab's middle — the last tab gives way all the same.
+    const mixed = [
+      { left: 122, width: 71 },
+      { left: 195, width: 242 },
+      { left: 439, width: 72 },
+      { left: 513, width: 97 },
+    ];
+    expect(dragPlace(mixed, 1, 173)).toEqual({ dx: 173, to: 3 });
+    expect(dragPlace(mixed, 1, 2000)).toEqual({ dx: 173, to: 3 });
+    expect(dragPlace(mixed, 1, -73)).toEqual({ dx: -73, to: 0 });
+    // A narrow tab past a wide last one, and the strip's own end clipping
+    // the last tab: still the last slot.
+    expect(dragPlace(mixed, 0, 2000)).toEqual({ dx: 610 - 193, to: 3 });
+    expect(dragPlace(mixed, 0, 2000, 560).to).toBe(3);
+    // Already last: nowhere further to go.
+    expect(dragPlace(mixed, 3, 50)).toEqual({ dx: 0, to: 3 });
+    // One tab alone never moves.
+    expect(dragPlace([{ left: 0, width: 50 }], 0, 80)).toEqual({ dx: 0, to: 0 });
   });
 });
 

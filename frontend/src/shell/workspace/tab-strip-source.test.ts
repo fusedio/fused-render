@@ -149,8 +149,13 @@ describe("a tab is dragged along its own group (WS-59)", () => {
     // No native image or text drag can cancel it.
     expect(STRIP).toContain("draggable={false}");
     expect(STRIP).toContain("onDragStart={(e) => e.preventDefault()}");
-    // The slot follows the pointer, the drawing stays in the group.
-    expect(STRIP).toContain("d.to = dragSlot(d.mids, d.from, d.center + dx);");
+    // Drawn and slotted by one rule (`dragPlace`), within the strip shown;
+    // the dragged tab follows the pointer from the move itself, not a render.
+    expect(STRIP).toContain("const place = dragPlace(d.boxes, d.from, dx, d.limit);");
+    expect(STRIP).toContain("follow(d.id, d.dx);");
+    expect(STRIP).toContain("if (!lift || t.id === lift.id) return undefined;");
+    // Released where the tab never heard it, the drag still drops.
+    expect(STRIP).toContain('if (step === "end") {\n      endDrag(true);');
   });
   test("the drop is the host's, clamped there, a replace of the URL", () => {
     expect(HOST).toContain("const dest = clampReorder(st.order.length, pinnedCount(), from, to);");

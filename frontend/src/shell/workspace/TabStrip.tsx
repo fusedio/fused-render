@@ -34,12 +34,17 @@
 //
 // DRAG A TAB TO MOVE IT (SPEC §56 WS-59; owner, 2026-12-05, Chrome's rules):
 // a press that travels past a few pixels lifts the tab, which follows the
-// pointer along its own group — the pins, or the window's own tabs — while the
-// others slide aside to show where it lands; Home never moves and nothing
-// goes before it, and a drag never pins or unpins (it stops at its group's
-// edge). The drop is the host's (`onReorder`); the tab settles into its seat
-// from where it was let go, the others are already in theirs — no jump. A
-// press that never travels is a click, as before.
+// pointer 1:1 along its own group — the pins, or the window's own tabs —
+// while the others slide aside to show where it lands: one gives way once the
+// dragged tab's leading edge passes its middle, and held against either end
+// of the group the tab takes that end (workspace-lib `dragPlace`; owner,
+// 2026-12-06: "when I drag the tab all the way to the end sometimes my last
+// tab doesn't shift"). Home never moves and nothing goes before it, and a
+// drag never pins or unpins (it stops at its group's edge). The drop is the
+// host's (`onReorder`) wherever the button comes up — over the strip, past
+// it, outside the window; the tab settles into its seat from where it was let
+// go, still above the others, which are already in theirs — no jump. A press
+// that never travels is a click, as before.
 //
 // THE + (SPEC §56 WS-44): right after the last tab — and once the tabs fill
 // the bar, at its right end, never clipped. What it opens is the host's
@@ -67,11 +72,11 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
-import { dragShift, dragSlot, pressMove, tabFit, type TabKind } from "./workspace-lib";
+import { dragPlace, dragShift, pressMove, tabFit, type DragBox, type TabKind } from "./workspace-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
- *  it the tab started, the pointer's start, the group's resting centres,
- *  the step the others slide by and how far the tab may travel. */
+ *  it the tab started, the pointer's start, the group's resting boxes, the
+ *  right edge the strip shows and the step the others slide by. */
 interface Drag {
   id: string;
   pointerId: number;
@@ -79,22 +84,21 @@ interface Drag {
   moved: boolean;
   group: string[];
   from: number;
-  mids: number[];
-  center: number;
+  boxes: DragBox[];
+  limit: number;
   left: number;
   step: number;
-  minDx: number;
-  maxDx: number;
   /** Where it stands now: its offset and the slot it is over. */
   dx: number;
   to: number;
 }
 
-/** What the render draws of a drag: the dragged tab's offset, the slot it
- *  stands over, and its group to slide the others in. */
+/** What the render draws of a drag: the slot the dragged tab stands over
+ *  and its group to slide the others in. The dragged tab's own offset is
+ *  written on it by the pointer move itself (`follow`), never through a
+ *  render: a render lands a frame late, and the tab would trail the pointer. */
 interface Lift {
   id: string;
-  dx: number;
   to: number;
   from: number;
   group: string[];
@@ -341,6 +345,14 @@ function TabStrip({
   const dragged = useRef(false);
   // Where the dropped tab was let go, for it to settle from (`useLayoutEffect`).
   const settle = useRef<{ id: string; left: number } | null>(null);
+  // A settle still running: finishes it at once (a new lift, the next drop).
+  const settling = useRef<(() => void) | null>(null);
+  const stripEl = useRef<HTMLDivElement | null>(null);
+  // THE DRAGGED TAB FOLLOWS THE POINTER from the move itself (`Lift`).
+  const follow = (id: string, dx: number | null) => {
+    const el = tabEls.get(id);
+    if (el) el.style.transform = dx === null ? "" : `translateX(${dx}px)`;
+  };
   // A PRESS ENDS however it ends — released on the tab, released where the
   // tab never heard it (a frame, outside the window: the next move says so,
   // `pressMove` "end"), cancelled, or its tab gone — and nothing of it is
@@ -351,8 +363,11 @@ function TabStrip({
     setLift(null);
     if (!d || !d.moved) return;
     dragged.current = true;
-    if (!commit) return;
+    // Let go: the tab is drawn in its seat again, and settles into it from
+    // where it stood (`settle`), dropped or not.
+    follow(d.id, null);
     settle.current = { id: d.id, left: d.left + d.dx };
+    if (!commit) return;
     const target = d.group[d.to];
     const to = target === undefined ? -1 : tabs.findIndex((x) => x.id === target);
     if (d.to !== d.from && to > 0) onReorder?.(d.id, to);
@@ -368,12 +383,10 @@ function TabStrip({
       moved: false,
       group: [],
       from: 0,
-      mids: [],
-      center: 0,
+      boxes: [],
+      limit: Infinity,
       left: 0,
       step: 0,
-      minDx: 0,
-      maxDx: 0,
       dx: 0,
       to: 0,
     };
@@ -391,8 +404,10 @@ function TabStrip({
     if (!d) return;
     const step = pressMove(d, e);
     if (step === "ignore" || step === "wait") return;
+    // Released where the tab never heard it (a frame, outside the window):
+    // a release all the same — the drag drops where it stands.
     if (step === "end") {
-      endDrag(false);
+      endDrag(true);
       return;
     }
     const dx = e.clientX - d.startX;
@@ -401,6 +416,7 @@ function TabStrip({
       // widths have let go, so the measure is the layout the drag moves in.
       const me = tabs.find((x) => x.id === d.id);
       if (!me) return;
+      settling.current?.();
       if (hold) flushSync(() => setHold(null));
       const group = tabs.filter((x) => !x.home && x.pinned === me.pinned).map((x) => x.id);
       const rects = group.map((id) => tabEls.get(id)?.getBoundingClientRect());
@@ -410,24 +426,30 @@ function TabStrip({
       const own = rs[from];
       // The gap between two tabs, as laid out (none with one tab).
       const gap = rs.length > 1 ? Math.max(0, (from > 0 ? own.left - rs[from - 1].right : rs[from + 1].left - own.right)) : 0;
+      // The strip clips past its content box (`overflow: clip`): the tab
+      // never travels where it would not be seen.
+      const strip = stripEl.current;
+      const limit = strip ? strip.getBoundingClientRect().right - (parseFloat(getComputedStyle(strip).paddingRight) || 0) : Infinity;
       Object.assign(d, {
         moved: true,
         group,
         from,
-        mids: rs.map((r) => r.left + r.width / 2),
-        center: own.left + own.width / 2,
+        boxes: rs.map((r) => ({ left: r.left, width: r.width })),
+        limit,
         left: own.left,
         step: own.width + gap,
-        minDx: rs[0].left - own.left,
-        maxDx: rs[rs.length - 1].right - own.right,
-        to: from,
+        to: -1,
       });
     }
-    // Drawn within its group; the slot is read off the POINTER (unclamped),
-    // so a tab wider than the group's end tab still reaches that end.
-    d.dx = Math.max(d.minDx, Math.min(d.maxDx, dx));
-    d.to = dragSlot(d.mids, d.from, d.center + dx);
-    setLift({ id: d.id, dx: d.dx, to: d.to, from: d.from, group: d.group, step: d.step });
+    const place = dragPlace(d.boxes, d.from, dx, d.limit);
+    d.dx = place.dx;
+    follow(d.id, d.dx);
+    if (place.to === d.to) return;
+    d.to = place.to;
+    // The others give way in the frame the slot changes (rarely: once per
+    // tab passed), and the dragged tab is raised in the frame it lifts.
+    const next = { id: d.id, to: d.to, from: d.from, group: d.group, step: d.step };
+    flushSync(() => setLift(next));
   };
   // A tab gone mid-drag (closed elsewhere, a pin another window dropped)
   // ends the drag; so does its group changing under a lifted drag (a pin
@@ -447,11 +469,14 @@ function TabStrip({
   });
 
   // THE DROPPED TAB SETTLES from where it was let go into its new seat: the
-  // others stood in theirs already, so nothing else moves.
+  // others stood in theirs already, so nothing else moves. It stays raised
+  // and opaque (`is-dragged`) till it is in, so it never slides under the
+  // tab it passes.
   useLayoutEffect(() => {
     const s = settle.current;
     if (!s) return;
     settle.current = null;
+    settling.current?.();
     const el = tabEls.get(s.id);
     if (!el) return;
     const delta = s.left - el.getBoundingClientRect().left;
@@ -460,18 +485,31 @@ function TabStrip({
     if (reduce) return;
     el.style.transition = "none";
     el.style.transform = `translateX(${delta}px)`;
+    el.classList.add("is-dragged");
     void el.offsetWidth;
     el.style.transition = "transform 150ms ease";
     el.style.transform = "";
+    let timer = 0;
     const done = () => {
+      if (settling.current !== done) return;
+      settling.current = null;
+      window.clearTimeout(timer);
+      el.removeEventListener("transitionend", onEnd);
       el.style.transition = "";
-      el.removeEventListener("transitionend", done);
+      el.style.transform = "";
+      if (drag.current?.id !== s.id || !drag.current.moved) el.classList.remove("is-dragged");
     };
-    el.addEventListener("transitionend", done);
+    const onEnd = (e: TransitionEvent) => {
+      if (e.target === el && e.propertyName === "transform") done();
+    };
+    settling.current = done;
+    el.addEventListener("transitionend", onEnd);
+    // A transition that never ends (cancelled, the tab hidden) still lets go.
+    timer = window.setTimeout(done, 250);
   });
   const liftStyle = (t: StripTab): CSSProperties | undefined => {
-    if (!lift) return undefined;
-    if (t.id === lift.id) return { transform: `translateX(${lift.dx}px)` };
+    // The dragged tab's offset is `follow`'s, written on it directly.
+    if (!lift || t.id === lift.id) return undefined;
     const i = lift.group.indexOf(t.id);
     const shift = i === -1 ? 0 : dragShift(i, lift.from, lift.to, lift.step);
     return shift ? { transform: `translateX(${shift}px)` } : undefined;
@@ -520,7 +558,7 @@ function TabStrip({
           with no `pointerleave` here (a React child still), so its coming up
           lets go of the hold. */}
       <TabSearch tabs={tabs} onSelect={onSelect} onClose={onClose} icon={searchIcon} onOpen={releaseHold} />
-      <div className={"ws-strip" + (lift ? " is-dragging" : "")} role="tablist" aria-label="Pages">
+      <div ref={stripEl} className={"ws-strip" + (lift ? " is-dragging" : "")} role="tablist" aria-label="Pages">
         {tabs.map((t) => (
           <div
             key={t.id}

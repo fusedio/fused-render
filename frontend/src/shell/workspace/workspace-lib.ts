@@ -2162,7 +2162,8 @@ export interface DragPress {
  * WHAT A POINTER MOVE DOES TO A PRESS (TabStrip): "ignore" — another
  * pointer; "end" — the primary button is no longer down (it was released
  * where the tab never heard it: over a frame, outside the window), so the
- * press is over, drag or not, and a later hover never lifts anything;
+ * press is over — a drag drops where it stands, as any release — and a
+ * later hover never lifts anything;
  * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP`, it is a
  * drag from now on; "move" — a drag goes on.
  */
@@ -2195,17 +2196,42 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   return out;
 }
 
-/** The slot a dragged tab stands over: `mids` are the resting centres of its
- *  group's tabs left to right, `from` its own index among them, `center` its
- *  dragged centre. It passes a neighbour once its centre reaches that
- *  neighbour's — reaching, not crossing: a tab dragged against its group's
- *  edge (where the drag stops it) stands exactly on the end tab's centre
- *  when the two are as wide, and must still take that slot. */
-export function dragSlot(mids: readonly number[], from: number, center: number): number {
+/** A tab's resting box along the strip (px): its left edge and its width. */
+export interface DragBox {
+  left: number;
+  width: number;
+}
+
+/**
+ * WHERE A DRAGGED TAB IS DRAWN AND THE SLOT IT STANDS OVER (Chrome's tab
+ * drag; owner, 2026-12-06). `boxes` are its group's resting boxes left to
+ * right, `from` its own index, `dx` how far the pointer has travelled since
+ * the press, `limit` the right edge the strip still shows (a full strip
+ * clips its last tabs). DRAWN: the pointer 1:1, kept within its group and
+ * the strip shown. THE SLOT: a neighbour gives way once the dragged tab's
+ * LEADING EDGE passes the neighbour's middle (its right edge going right,
+ * its left edge going left) — so a 36px pin swaps at half a pin, not a whole
+ * one; and held against either end of its group the tab takes that end's
+ * slot, whatever the widths (a wide tab stopped over a narrow last one, a
+ * last tab the strip clips).
+ */
+export function dragPlace(boxes: readonly DragBox[], from: number, dx: number, limit = Infinity): { dx: number; to: number } {
+  const me = boxes[from];
+  const last = boxes.length - 1;
+  if (!me || last < 1) return { dx: 0, to: from };
+  const lo = Math.min(0, boxes[0].left - me.left);
+  const hi = Math.max(0, Math.min(boxes[last].left + boxes[last].width, limit) - (me.left + me.width));
+  const at = Math.max(lo, Math.min(hi, dx));
+  if (hi > 0 && dx >= hi) return { dx: at, to: last };
+  if (lo < 0 && dx <= lo) return { dx: at, to: 0 };
+  const left = me.left + at;
+  const right = left + me.width;
+  const mid = (b: DragBox) => b.left + b.width / 2;
   let to = from;
-  for (let i = from + 1; i < mids.length && center >= mids[i]; i++) to = i;
-  for (let i = from - 1; i >= 0 && center <= mids[i]; i--) to = i;
-  return to;
+  for (let i = from + 1; i <= last && right >= mid(boxes[i]); i++) to = i;
+  if (to !== from) return { dx: at, to };
+  for (let i = from - 1; i >= 0 && left <= mid(boxes[i]); i--) to = i;
+  return { dx: at, to };
 }
 
 /** How far tab `i` of the group slides while the tab at `from` is dragged
