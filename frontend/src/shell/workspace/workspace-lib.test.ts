@@ -137,6 +137,14 @@ describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () =
     // Another page, or a non-html file, never matches by path.
     expect(planOpen(tabs, "/explorer/view/Users/me/Fused/app/pin%20remake/other.html")).toEqual({ kind: "append" });
     expect(planOpen(["/home", "/explorer/view/a/notes.md?x=1"], "/explorer/view/a/notes.md")).toEqual({ kind: "append" });
+    // A hash open keeps the exact-address rule: navigating the drifted tab
+    // to the hash would drop its own query.
+    expect(planOpen(tabs, ENTRY + "#details")).toEqual({ kind: "append" });
+    // Several tabs on the page: the one on screen, else the newest.
+    const two = ["/home", ENTRY + "?d=1", FOLDER, ENTRY + "?d=2"];
+    expect(planOpen(two, ENTRY)).toEqual({ kind: "activate", index: 3, navigate: false });
+    expect(planOpen(two, ENTRY, 1)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(two, ENTRY, 2)).toEqual({ kind: "activate", index: 3, navigate: false });
   });
 
   const tabs = ["/home", FOLDER, "/tasks"];

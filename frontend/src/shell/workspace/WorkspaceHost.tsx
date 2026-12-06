@@ -1091,7 +1091,7 @@ export default function WorkspaceHost({
     // is left). A page's own hops stay in its tab before they get here
     // (`takeHop`, `hopStaysInTab`); Shift (`newTab`) asks for what this does.
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
-    const plan = planOpen(urls, url);
+    const plan = planOpen(urls, url, st.order.indexOf(st.active));
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       activate(id, "push");
