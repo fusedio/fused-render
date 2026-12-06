@@ -316,7 +316,7 @@
      The narrow preview view lifts it back to `visible` on purpose — see that
      rule's own note. */
   overflow: hidden;
-  /* NO `container-type` HERE, deliberately — see `home.css`'s landing padding
+  /* NO `container-type` HERE, deliberately — see `home.css`'s landing spacer
      for the arithmetic that replaced it (FIX-2).
      The container was moved onto this box first, because this IS what the
      legacy iframe's viewport was. But `container-type: size` implies
