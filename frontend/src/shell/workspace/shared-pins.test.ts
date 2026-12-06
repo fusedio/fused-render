@@ -197,14 +197,29 @@ test("garbage on the wire is cleaned: no Home, no foreign origin, no duplicate",
   expect(sharedPins()).toEqual(["/a"]);
 });
 
-test("one page stored in two spellings (two windows at once): shown once, every spelling known to the unpin", async () => {
-  server.pinned_tabs = ["/explorer/view/a.csv", "/explorer/view/a.csv?_mode=table", "/b"];
+test("one page stored in two spellings (two windows at once): shown once, the later spelling pruned so it holds no seat", async () => {
+  const many = Array.from({ length: 48 }, (_, i) => `/p${i}`);
+  server.pinned_tabs = ["/explorer/view/a.csv", "/explorer/view/a.csv?_mode=table", ...many];
   await hydrateSharedPins();
-  expect(sharedPins()).toEqual(["/explorer/view/a.csv", "/b"]);
-  expect(pinSpellingsOf("/explorer/view/a.csv?_mode=raw")).toEqual(["/explorer/view/a.csv", "/explorer/view/a.csv?_mode=table"]);
-  await changeSharedPins({ op: "remove", urls: pinSpellingsOf("/explorer/view/a.csv") });
-  expect(server.pinned_tabs).toEqual(["/b"]);
-  expect(pinSpellingsOf("/explorer/view/a.csv")).toEqual([]);
+  expect(sharedPins()).toEqual(["/explorer/view/a.csv", ...many]);
+  await tick();
+  expect(ops).toEqual([{ op: "remove", urls: ["/explorer/view/a.csv?_mode=table"] }]);
+  expect(server.pinned_tabs).toEqual(["/explorer/view/a.csv", ...many]);
+  // 49 pages shown, 49 stored: the fiftieth page can still be pinned.
+  expect(await changeSharedPins({ op: "add", url: "/fiftieth", index: 49 })).toBe(true);
+  await tick();
+  expect(server.pinned_tabs).toHaveLength(50);
+  expect(sharedPins()?.[49]).toBe("/fiftieth");
+});
+
+test("a prune that fails is not retried in a loop", async () => {
+  server.pinned_tabs = ["/a", "/a?x=1"];
+  refuse = true;
+  await hydrateSharedPins();
+  await tick(60);
+  expect(ops).toEqual([{ op: "remove", urls: ["/a?x=1"] }]);
+  // The unpin still knows every stored spelling.
+  expect(pinSpellingsOf("/a")).toEqual(["/a", "/a?x=1"]);
 });
 
 test("an add the server took but could not seat (the list filled meanwhile) is refused: the strip keeps the tab", async () => {

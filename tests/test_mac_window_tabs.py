@@ -420,3 +420,19 @@ def test_a_launch_door_with_a_host_up_or_no_window_at_all():
     m2 = _manager(mw)  # nothing restored, nothing open: a window as before
     m2.open_page_when_ready(APP + "/tasks")
     assert m2.opened == [APP + "/tasks"]
+
+
+def test_a_move_notes_the_normal_frame_that_full_screen_then_keeps():
+    mw = _mw()
+    rect = types.SimpleNamespace(origin=types.SimpleNamespace(x=10, y=20),
+                                 size=types.SimpleNamespace(width=800, height=600))
+    ns = types.SimpleNamespace(mask=0, frame=lambda: rect)
+    ns.styleMask = lambda: ns.mask
+    w = types.SimpleNamespace(ns=ns)
+    m = types.SimpleNamespace(saves=0)
+    m.session_changed = lambda: setattr(m, "saves", m.saves + 1)
+    mw.frame_moved(m, w)  # moved, then full screen before any save
+    assert m.saves == 1
+    ns.mask = mw._FULL_SCREEN_MASK
+    rect.size.width, rect.size.height = 1920, 1080
+    assert mw._frame_of(w) == [10, 20, 800, 600]

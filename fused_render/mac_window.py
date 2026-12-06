@@ -771,18 +771,21 @@ class _WebDelegate(NSObject):
     # frame is noted now, not at the save: a window that goes full screen
     # before the save keeps the normal frame it had just before.
     def windowDidMove_(self, notification):
-        self._frame_moved()
+        frame_moved(self._manager, self._window)
 
     def windowDidResize_(self, notification):
-        self._frame_moved()
+        frame_moved(self._manager, self._window)
 
-    @objc.python_method
-    def _frame_moved(self):
-        if self._window is not None:
-            _frame_of(self._window)
-        changed = getattr(self._manager, "session_changed", None)
-        if changed is not None:
-            changed()
+
+def frame_moved(manager, window) -> None:
+    """A window moved or resized (either engine's delegate): its frame is
+    noted now (`_frame_of` keeps the last normal one) and the session saved,
+    debounced."""
+    if window is not None:
+        _frame_of(window)
+    changed = getattr(manager, "session_changed", None)
+    if changed is not None:
+        changed()
 
 
 def follow_page(manager, window, key: str, view) -> None:

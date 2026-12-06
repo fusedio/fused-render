@@ -54,13 +54,30 @@ function tell(next: string[], how: PinsHow, kept: readonly string[]): void {
   for (const ear of [...ears]) ear(next, how, kept);
 }
 
+// The hidden spellings last sent for removal (one try per set: a remove
+// that keeps failing is not retried in a loop).
+let pruned = "";
+
+/** The stored spellings of a page after its first (`samePinnedPage`): hidden
+ *  by `cleanPins`, yet each takes one of the server's 50 seats. */
+function hiddenSpellings(stored: readonly string[]): string[] {
+  return stored.filter((u, i) => stored.slice(0, i).some((v) => samePinnedPage(v, u)));
+}
+
 /** The list a prefs payload says, adopted when it differs (and told) —
- *  "reverted", with them, while failed adds wait for a read. */
+ *  "reverted", with them, while failed adds wait for a read. A page stored
+ *  in two spellings (two windows pinning it at once) has the later ones
+ *  removed, so they never fill the list's seats unseen. */
 function adopt(p: Prefs | null | undefined): void {
   const raw = p?.pinned_tabs;
   if (!Array.isArray(raw)) return;
   const next = cleanPins(raw);
   spellings = raw.filter(isPinnableUrl);
+  const hidden = hiddenSpellings(spellings);
+  if (hidden.length && hidden.join("\n") !== pruned) {
+    pruned = hidden.join("\n");
+    void send({ op: "remove", urls: hidden }, false);
+  }
   const kept = failedAdds;
   failedAdds = [];
   if (pins !== null && sameList(pins, next)) return;
@@ -200,6 +217,7 @@ export function resetSharedPinsForTests(list: string[] | null = null): void {
   spellings = list ?? [];
   inflight = 0;
   failedAdds = [];
+  pruned = "";
   chain = Promise.resolve();
   ears.clear();
 }
