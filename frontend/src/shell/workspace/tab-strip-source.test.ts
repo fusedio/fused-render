@@ -87,7 +87,10 @@ describe("Home is the strip's first tab, fixed", () => {
   test("the host draws every tab, tab 0 as Home", () => {
     expect(HOST).not.toContain("st.order.slice(1)");
     expect(HOST).toContain("const stripNow = st.order.map((id, i) => {");
-    expect(HOST).toContain('label: i === 0 ? "Home" : labelOf(t),');
+    expect(HOST).toContain('label: i === 0 ? "Home" : labelOf(t, entryApp?.name),');
+    // A desk app's entry page wears the app until its frame says its own (D1595).
+    expect(HOST).toContain("const entryApp = i === 0 ? null : loadingEntryApp(t);");
+    expect(HOST).toContain("icon: tabIconOf(kind, t.icon ?? entryApp?.iconUrl ?? null),");
     expect(HOST).toContain("home: i === 0,");
   });
   test("no ×, no menu, no Delete on Home", () => {

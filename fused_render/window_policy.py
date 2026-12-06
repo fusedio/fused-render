@@ -38,6 +38,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from fused_render._view_url_codec import (
     app_page_path,
     embed_url_path,
+    entry_view_url_path,
     explorer_view_path,
     view_url_path,
 )
@@ -51,19 +52,45 @@ native_hooks: dict = {}
 
 def shell_path_for(fs_path: str) -> str:
     """The shell URL PATH a filesystem path opens at: an app folder (one with
-    a tagged entry page) on its app page, anything else on its explorer view /
-    embed. One rule for a native window and for a browser tab, so the
+    a tagged entry page) on THE APP — its entry page in the explorer, the app
+    page's own Open button's address (D1595; it was the app page,
+    ``/apps/<folder>``, until 2026-12-06) — anything else on its explorer
+    view / embed. One rule for a native window and for a browser tab, so the
     launcher lands on the same address whichever the preference picks."""
     fs_path = os.path.abspath(fs_path)
     if os.path.isdir(fs_path):
         try:
             from fused_render.app_listing import app_entry
 
-            if app_entry(fs_path):
-                return app_page_path(fs_path)
+            entry = app_entry(fs_path)
+            if entry:
+                # A UNC entry has no explorer URL: the app page, as before.
+                return entry_view_url_path(entry) or app_page_path(fs_path)
         except OSError:
             pass
     return view_url_path(fs_path)
+
+def app_folder_of_entry(fs_path: str) -> str | None:
+    """The app folder whose ENTRY page `fs_path` is (`app_entry` of its
+    folder names it), else None — what lets an explorer window on an app's
+    entry page count as that app running (mac_window ``open_keys``): an app
+    folder opened at `shell_path_for` lands there now (D1595). A page with no
+    marker of its own is answered without listing the folder."""
+    if not fs_path.lower().endswith(".html"):
+        return None
+    try:
+        from fused_render.app_listing import app_entry, has_fused_meta
+
+        if not os.path.isfile(fs_path) or not has_fused_meta(fs_path):
+            return None
+        folder = os.path.dirname(os.path.abspath(fs_path))
+        entry = app_entry(folder)
+        if entry and os.path.samefile(entry, fs_path):
+            return folder
+    except OSError:
+        pass
+    return None
+
 
 def app_window_path(fs_path: str) -> str:
     """The URL PATH an app opens at in its OWN native window: the app's entry

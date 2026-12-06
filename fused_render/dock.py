@@ -358,7 +358,8 @@ def _pinned_app_row(path: str) -> dict | None:
         icon = app_listing.app_icon(path)
     except OSError:
         pass
-    a = {"path": path, "name": os.path.basename(path), "title": app_listing.entry_title(entry),
+    a = {"path": path, "name": os.path.basename(path), "entry": entry,
+         "title": app_listing.entry_title(entry),
          "icon": icon["icon"] if icon else None, "icon_mtime": icon["mtime"] if icon else None}
     return launcher._folder_row(a, pinned=True)  # noqa: SLF001
 

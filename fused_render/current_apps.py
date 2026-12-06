@@ -33,6 +33,12 @@ questions: "what is on my desk" and "what is filed". The owner's redesign
   row stays; the table grows through tasks — and through the explorer's
   "Open in project" button (`add`, POST /api/current-apps/add), which puts
   the folder on the desk before opening its app page.
+* OPENING AN APP ON ITS ENTRY PAGE adds it too (`open_entry`, POST
+  /api/current-apps/open-entry; owner, 2026-12-06, D1595): every quick link
+  to an app now opens its entry page in the explorer rather than its app
+  page, and an app opened that way must reach the rail's Recent even when it
+  never was on the desk. This is the one door where an app the user took off
+  the desk comes back by being opened — the app PAGE still does not add.
 * Removing an app (the row's cross, DELETE /api/current-apps) ARCHIVES every
   task under it as a side effect — the one place the coupling still runs, and
   it runs desk → tasks, not the other way.
@@ -374,6 +380,67 @@ def ensure(project: str) -> tuple[str | None, bool]:
     if folder is None or not os.path.isdir(folder):
         return None, False
     return folder, add(folder)
+
+
+def open_entry(file: str, at: float) -> tuple[str | None, bool]:
+    """A page was opened in a tab: when it is its folder's ENTRY page
+    (`app_listing.app_entry` names it), the app was opened — put the folder
+    on the desk if it is not there (`add`: born opened, at the top) and stamp
+    it opened (`mark_opened`) — D1595: a quick link opens an app on its entry
+    page, and an app opened that way joins the rail's Recent even when it
+    never was on the desk. ``(folder, added)``; folder None — and nothing
+    touched — for any other page (no marker, another page of the folder, a
+    folder that is gone or on a mount the guard blocks).
+
+    Cheap for plain browsing: a page that does not carry the marker itself
+    (`has_fused_meta`, its first 4 KiB) is answered before the folder is
+    listed. The folder is the entry's own (`app_entry` resolves it) and an
+    existing row that names the same folder by another spelling (a symlink,
+    a case-insensitive volume) is the one stamped, never a second row."""
+    page = canonical_fs_path(os.path.abspath(file)).rstrip("/")
+    parent = os.path.dirname(page)
+    if not parent or parent == page or MountGuard().blocks_root(parent):
+        return None, False
+    if not os.path.isfile(page) or not app_listing.has_fused_meta(page):
+        return None, False
+    try:
+        entry = app_listing.app_entry(parent)
+    except OSError:
+        return None, False
+    if not entry or not _same_file(entry, page):
+        return None, False
+    folder = os.path.dirname(canonical_fs_path(entry)).rstrip("/")
+    with _LOCK:  # re-entrant: lookup + insert are one step, so aliases never make two rows
+        known = _desk_row_for(folder)
+        if known is not None:
+            mark_opened(known, at)
+            return known, False
+        added = add(folder)
+        mark_opened(folder, at)
+        return folder, added
+
+
+def _same_file(a: str, b: str) -> bool:
+    """Do `a` and `b` name one file — by inode when both stat, else by their
+    canonical spelling (case folded where the platform folds it)."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return os.path.normcase(canonical_fs_path(a)) == os.path.normcase(canonical_fs_path(b))
+
+
+def _desk_row_for(folder: str) -> str | None:
+    """The desk row's stored path for `folder` under any spelling — the same
+    directory by inode (a symlink, another case on a case-insensitive
+    volume), else the same canonical spelling — or None. A row on a mount
+    the guard blocks is matched by spelling only, never stat'ed."""
+    guard = MountGuard()
+    for a in read_state()["apps"]:
+        if a["path"] == folder:
+            return a["path"]
+        if not guard.blocks(a["path"]) and _same_file(a["path"], folder):
+            return a["path"]
+    return None
 
 
 def remove(path: str) -> bool:
