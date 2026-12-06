@@ -234,6 +234,14 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
     expect(TABS).toContain("active: hostOnHome(location.pathname + location.search),");
   });
 
+  test("a Recent app opens THE APP (its entry page), lit only where its click lands (D1595)", () => {
+    expect(TABS).toContain("const href = app.canvas ? (canvasRowHref(app) ?? appPageUrl(app.path)) : appOpenUrl(app);");
+    expect(TABS).toContain(": isAppHere(herePath, app),");
+    // …and the + menu's Apps ▸ and the `/new-tab` page's desk rows the same.
+    const ROWS = readFileSync(join(import.meta.dir, "workspace", "newtab-rows.tsx"), "utf8");
+    expect(ROWS).toContain("href: a.canvas ? (canvasRowHref(a) ?? appPageUrl(a.path)) : appOpenUrl(a),");
+  });
+
   test("in a host the sidebar never stamps an open: the host does, once per tab open, never on a switch", () => {
     // A Recent click asks the host for a tab (a click on an open tab's app is a switch).
     const code = TABS.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");

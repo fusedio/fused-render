@@ -3803,6 +3803,22 @@ export function openCurrentApp(path: string): Promise<OpenCurrentAppResult> {
   return postJson<OpenCurrentAppResult>("/api/current-apps/open", { path });
 }
 
+/** A page was opened in a tab: if it is an app's ENTRY page, the server puts
+ *  that app on the desk (when it is not there, born opened) and stamps it
+ *  opened, as `openCurrentApp` does (D1595). `app` is the desk folder, or
+ *  null with `opened: false` for any other page (nothing changed). */
+export interface OpenCurrentAppEntryResult {
+  ok: boolean;
+  opened: boolean;
+  app: string | null;
+  added: boolean;
+  opened_at: number | null;
+}
+
+export function openCurrentAppEntry(file: string): Promise<OpenCurrentAppEntryResult> {
+  return postJson<OpenCurrentAppEntryResult>("/api/current-apps/open-entry", { path: file });
+}
+
 /** The optional `icon.svg` of the app that owns `fsPath` (the folder itself
  *  or any file inside it — the server's ownership rule), or `icon: null`. */
 export interface AppIconResult {

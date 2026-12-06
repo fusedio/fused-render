@@ -436,3 +436,21 @@ def test_a_move_notes_the_normal_frame_that_full_screen_then_keeps():
     ns.mask = mw._FULL_SCREEN_MASK
     rect.size.width, rect.size.height = 1920, 1080
     assert mw._frame_of(w) == [10, 20, 800, 600]
+
+
+def test_an_explorer_window_on_an_app_entry_page_counts_the_app_running(tmp_path):
+    # D1595: File → Open on an app folder lands on its entry page's explorer
+    # view; the launcher's running dot keys on the FOLDER.
+    mw = _mw()
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "index.html").write_text('<!doctype html><html><head><meta name="fused-app"></head></html>')
+    (app / "notes.html").write_text("<p>plain</p>")
+    m = _manager(mw)
+    m.open_keys = mw.WindowManager.open_keys.__get__(m)
+    entry = types.SimpleNamespace(key=str(app / "index.html"), view="view")
+    other = types.SimpleNamespace(key=str(app / "notes.html"), view="view")
+    m._windows = [entry]
+    assert m.open_keys() == {str(app / "index.html"), str(app)}
+    m._windows = [other]
+    assert m.open_keys() == {str(app / "notes.html")}

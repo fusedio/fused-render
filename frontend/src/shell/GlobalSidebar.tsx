@@ -32,7 +32,7 @@ import { SetupProgressRing, useSetupMeter } from "@shell/onboarding/SetupProgres
 import { useUrlVersion } from "@platform/lib/hooks";
 import { AppStar } from "@platform/ui/AppStar";
 import { isRasterIconUrl, useThemedIconSrc } from "@platform/lib/app-icon-src";
-import { appPageUrl, appPathFromPath, type CurrentApp } from "@shell/current-apps-lib";
+import { appOpenUrl, appPageUrl, isAppHere, type CurrentApp } from "@shell/current-apps-lib";
 import {
   botsRailDot,
   fitTabsRail,
@@ -494,7 +494,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // favourites since owner, 2026-12-05). No Search and no "+" doors (the tab strip's + menu has both).
   // Each icon lights while its page is the host's ACTIVE TAB (`here`).
   const herePath = here.split(/[?#]/, 1)[0];
-  const hereApp = appPathFromPath(herePath);
   const hereCanvas = canvasNameFromPath(herePath);
   const tasksHere = herePath === "/tasks";
   // The Tasks and Bots icons' dots and words (sidebar-rail-lib).
@@ -567,14 +566,18 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     },
   ];
   // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
-  // `railRecents`) — each icon the rail's app or canvas door. A click asks the
+  // `railRecents`) — each icon the rail's app or canvas door. An app's door
+  // is THE APP, its entry page in the explorer (current-apps-lib
+  // `appOpenUrl`, D1595), its page only when it has none; it lights only
+  // where it lands (`isAppHere`), so a lit icon's click is a switch. A click
+  // asks the
   // host for a tab of its own (`pageTab`) and STAMPS NOTHING: the host stamps the row's open
   // itself when a tab opens on it (WorkspaceHost → newtab-rows
   // `stampDeskOpen`), and a click on one whose tab is already open is a
   // switch, which must not reorder the list. No unread dot: with no stamp on
   // a switch nothing here could clear it.
   const tabsRecents: SidebarRailItem[] = railRecents(desk, canvasesEnabled).map((app) => {
-    const href = (app.canvas && canvasRowHref(app)) || appPageUrl(app.path);
+    const href = app.canvas ? (canvasRowHref(app) ?? appPageUrl(app.path)) : appOpenUrl(app);
     return {
       key: (app.canvas ? "canvas:" : "app:") + app.path,
       label: app.name,
@@ -588,7 +591,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       href,
       active: app.canvas
         ? !!hereCanvas && hereCanvas.env === app.canvas.env && hereCanvas.name === app.canvas.name
-        : hereApp === app.path,
+        : isAppHere(herePath, app),
       // A tab of its own, never the reader's tab taken over (owner,
       // 2026-12-03: "from left sidebar don't replace the tab, always a new
       // tab from recents") — the host switches to the one already open.

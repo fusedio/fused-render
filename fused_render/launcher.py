@@ -319,10 +319,16 @@ def _icon_url(icon: str | None, mtime) -> str | None:
 
 
 def _folder_row(a: dict, *, pinned: bool, recent: bool = False) -> dict:
+    """An app folder's row. Its ``url`` — where ⌘K's in-app search opens it —
+    is THE APP, its entry page in the explorer (``a["entry"]``, D1595: a quick
+    link opens the app, not its project page), else the app page for a folder
+    whose entry is not known. The native ⌥Space pick opens by ``path``
+    (app.py ``_open_from_launcher``), never by this."""
     path = canonical_fs_path(os.path.abspath(a["path"])).rstrip("/") or a["path"]
+    entry = a.get("entry")
     return {
         "path": path,
-        "url": app_page_path(path),
+        "url": view_url_path(entry) if entry else app_page_path(path),
         "name": a.get("name") or os.path.basename(path),
         "title": a.get("title") or a.get("name") or os.path.basename(path),
         "kind": "app",

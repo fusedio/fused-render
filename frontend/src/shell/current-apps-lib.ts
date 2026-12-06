@@ -21,8 +21,8 @@ export interface CurrentApp {
   /** The folder name — the row's label. */
   name: string;
   /** The page to run (canonical path), or null when the folder has none —
-   *  the context menu's "Open app", the same target as the app page's own
-   *  "Open app" button. */
+   *  where the row opens (`appOpenUrl`, D1595), the same target as the app
+   *  page's own "Open" button. */
   entry: string | null;
   /** `linked` for a registry folder outside the workspace, else `workspace`. */
   kind: "workspace" | "linked";
@@ -203,6 +203,84 @@ export function appPathFromPath(pathname: string): string | null {
     if (!seg || seg === "." || seg === ".." || seg.includes("\\")) return null;
   }
   return rootedFsPath(segments.join("/"));
+}
+
+// ---- where an app row OPENS (D1595) -----------------------------------------
+//
+// A quick link to an app — the rail's Recent icon, the + menu's Apps ▸ row,
+// the `/new-tab` page's desk row, ⌘K's app row (launcher.py `_folder_row`) —
+// opens THE APP: its entry page in the explorer, the same destination as the
+// app page's own Open button (AppPage `urlForFsPath(entry)`). It opened the
+// app's PAGE (`/apps/<folder>`) until 2026-12-06 (owner: "opening a project
+// from quick links must open the app directly, its index.html, not the
+// project view"). An app with no entry page, or whose folder is gone, has
+// nothing to run and keeps its page. The page itself is still one gesture
+// away (the explorer's "Open as project"), and its own links (`?_tab=…`)
+// are unchanged.
+
+/** The explorer view prefix (router.ts `VIEW_PREFIX`), restated: that module
+ *  is not importable here for the same DOM-free reason as the codec above. */
+const EXPLORER_VIEW_PREFIX = "/explorer/view/";
+
+/** Where an app row opens: its entry page in the explorer, else (no entry,
+ *  a folder that is gone, or an entry the view address cannot carry back —
+ *  a UNC `\\server\share` path) its app page. The round-trip test keeps the
+ *  row's stamp (workspace-lib `deskOpenStamp`) and its lit state
+ *  (`isAppHere`) reading the same file the click opens. */
+export function appOpenUrl(app: Pick<CurrentApp, "path" | "entry" | "exists">): string {
+  if (app.entry && app.exists) {
+    const url = EXPLORER_VIEW_PREFIX + encodeFsPathSegments(app.entry);
+    if (viewFsPathFromPath(url) === app.entry) return url;
+  }
+  return appPageUrl(app.path);
+}
+
+/** The path an `/explorer/view/<…>` pathname names (canonical, forward
+ *  slash), or null for any other pathname or a remote (`s3://`) one — the
+ *  same decode-then-validate rule as `appPathFromPath`. A folder decodes too
+ *  (the URL cannot tell them apart); callers compare it against a file. */
+export function viewFsPathFromPath(pathname: string): string | null {
+  if (!pathname.startsWith(EXPLORER_VIEW_PREFIX)) return null;
+  const raw = pathname
+    .slice(EXPLORER_VIEW_PREFIX.length)
+    .split("/")
+    .filter((s) => s.length > 0);
+  if (!raw.length) return null;
+  let segments: string[];
+  try {
+    segments = raw.map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+  for (const seg of segments) {
+    if (!seg || seg === "." || seg === ".." || seg.includes("\\")) return null;
+  }
+  const fsPath = rootedFsPath(segments.join("/"));
+  return fsPath.startsWith("s3://") ? null : fsPath;
+}
+
+/** Is `pathname` (no query) where this app's row lands (`appOpenUrl`) — its
+ *  entry page, or its app page for a row with none? What lights the rail's
+ *  Recent icon: only where its click lands, so a click on a lit icon is a
+ *  switch to that tab, never a second tab (the app page of an app with an
+ *  entry page does not light it). */
+export function isAppHere(pathname: string, app: Pick<CurrentApp, "path" | "entry" | "exists">): boolean {
+  const target = appOpenUrl(app);
+  if (target.startsWith(EXPLORER_VIEW_PREFIX)) return viewFsPathFromPath(pathname) === app.entry;
+  return appPathFromPath(pathname) === app.path;
+}
+
+/** The desk app whose entry page `url` (an explorer view, query ignored) is
+ *  — what a tab on that page wears while its frame has not said its own
+ *  title and icon yet (the host's strip), so it never reads "index.html"
+ *  first. Null for any other URL, a canvas row or an app with no entry. */
+export function deskAppOfEntryUrl<T extends Pick<CurrentApp, "path" | "entry" | "exists" | "canvas">>(
+  url: string,
+  apps: readonly T[],
+): T | null {
+  const file = viewFsPathFromPath(url.split(/[?#]/, 1)[0]);
+  if (file === null) return null;
+  return apps.find((a) => !a.canvas && a.exists && a.entry === file) ?? null;
 }
 
 /** The tab a query names. Missing or unknown falls back to the default

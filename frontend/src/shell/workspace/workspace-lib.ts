@@ -14,7 +14,7 @@
 import { rootedFsPath } from "@platform/lib/path-url";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
-import { appPathFromPath } from "@shell/current-apps-lib";
+import { appPathFromPath, viewFsPathFromPath } from "@shell/current-apps-lib";
 import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { modeTitle } from "@platform/lib/mode-name";
 import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
@@ -802,30 +802,58 @@ export interface DeskRowRef {
   canvas?: { env: string; name: string } | null;
 }
 
+/** What a tab's open stamps (`deskOpenStamp`): a desk row's folder (`app`,
+ *  POST /api/current-apps/open), or a page that may be an app's ENTRY page
+ *  (`entry`, POST /api/current-apps/open-entry — the server decides, and puts
+ *  the app on the desk when it is one, D1595). */
+export type DeskStamp = { kind: "app"; path: string } | { kind: "entry"; path: string };
+
 /**
  * THE DESK ROW A TAB'S MOVE FROM `prev` TO `next` OPENS, to stamp it (owner,
  * 2026-12-03: "recently opened" is the last OPEN — "not switching, not closing
  * tabs"): `next`'s app (`/apps/<path>`, its folder) or canvas editor
  * (`/canvases/<env>/<name>`, the `desk` row that is that canvas's clone),
- * when `prev` was not already on it; else null. `prev` null: a tab new on
- * `next`. A move inside one app (another `_tab`, a param) opens nothing. An
+ * when `prev` was not already on that same row; else null. `prev` null: a
+ * tab new on `next`. The row is all that is compared: another `_tab` or
+ * param of one app page, or another node of one canvas, opens nothing. An
  * app that is not on the desk is the server's to ignore; a canvas with no row
  * has no path to name. `desk` is read only for a canvas.
+ *
+ * AN APP OPENED ON ITS ENTRY PAGE opens it too (D1595: a quick link opens the
+ * app's entry page in the explorer, and an app opened that way joins Recent
+ * even when it never was on the desk): an `/explorer/view/<…>.html` page
+ * shown RENDERED (no `_mode`, or `_render`) is an `entry` stamp, by the same
+ * rule — another param of that rendered page opens nothing. Its source, its
+ * chat or any other mode is no row at all: reading an app's code is not
+ * opening it (and coming back from the code to the page is). Only `.html` —
+ * an entry page is one — so a plain file view never asks; whether the page
+ * IS its folder's entry is the server's to say, since an app off the desk
+ * has no row here to read.
  */
-export function deskOpenStamp(prev: string | null, next: string, desk: () => readonly DeskRowRef[]): string | null {
+export function deskOpenStamp(prev: string | null, next: string, desk: () => readonly DeskRowRef[]): DeskStamp | null {
   const rowOf = (url: string): string | null => {
     const { path } = splitUrl(url);
     const app = appPathFromPath(path);
     if (app !== null) return "app:" + app;
     const c = canvasNameFromPath(path);
-    return c ? "canvas:" + c.env + "/" + c.name : null;
+    if (c) return "canvas:" + c.env + "/" + c.name;
+    const file = viewFsPathFromPath(path);
+    if (file === null || !file.toLowerCase().endsWith(".html")) return null;
+    const mode = modeOf(url);
+    return mode === "" || mode === RENDER_MODE ? "entry:" + file : null;
   };
   const key = rowOf(next);
   if (key === null || (prev !== null && rowOf(prev) === key)) return null;
-  if (key.startsWith("app:")) return key.slice(4);
+  if (key.startsWith("app:")) return { kind: "app", path: key.slice(4) };
+  if (key.startsWith("entry:")) return { kind: "entry", path: key.slice(6) };
   const c = canvasNameFromPath(splitUrl(next).path);
-  return desk().find((r) => r.canvas && c && r.canvas.env === c.env && r.canvas.name === c.name)?.path ?? null;
+  const row = desk().find((r) => r.canvas && c && r.canvas.env === c.env && r.canvas.name === c.name);
+  return row ? { kind: "app", path: row.path } : null;
 }
+
+/** The explorer mode that shows an `.html` page as itself (no template) —
+ *  the registry's first `.html` mode, so also what no `_mode` shows. */
+const RENDER_MODE = "_render";
 
 /**
  * A LOAD THAT ONLY REPLAYS A PAGE: a frame (or the window) whose navigation
@@ -839,13 +867,13 @@ export function navReplay(type: unknown): boolean {
 
 /**
  * A WINDOW OPENED ON AN APP OR A CANVAS (the ⌥Space launcher's pick, a pasted
- * `/apps/<path>`) opens it: the desk row to stamp at boot, else null. Only a
- * BARE deep link — no `_tabs` (a window with any tab but Home always writes
- * it, `encodeTabsParam`, so a restore or a reload of a strip never is one) —
- * loaded by a plain navigation (`navType` "navigate": not a reload, not Back
+ * `/apps/<path>` or an app's entry page) opens it: the desk row to stamp at
+ * boot, else null. Only a BARE deep link — no `_tabs` (a window with any tab
+ * but Home always writes it, `encodeTabsParam`, so a restore or a reload of a
+ * strip never is one) — loaded by a plain navigation (`navType` "navigate": not a reload, not Back
  * / Forward, nothing unreadable).
  */
-export function bootOpenStamp(hostUrl: string, navType: unknown, desk: () => readonly DeskRowRef[]): string | null {
+export function bootOpenStamp(hostUrl: string, navType: unknown, desk: () => readonly DeskRowRef[]): DeskStamp | null {
   if (navType !== "navigate") return null;
   if (paramOf(splitUrl(stripHash(hostUrl)).query, TABS_PARAM) !== null) return null;
   const { tabs, active } = parseHostUrl(hostUrl);
@@ -981,10 +1009,16 @@ const CANVAS_TITLE_PREFIX = "Canvas: ";
  * A tab's strip label. The frame's own `document.title` wins (every route sets
  * one), minus the ` – <brand>` suffix the whole app appends — the strip is
  * inside the brand already. Fallbacks: "Home" for Home, a shell page's own
- * name, else the decoded last path segment (`?path=`'s leaf for a runtime
- * page).
+ * name, else `fallback` when given (a desk app's name for a tab on its entry
+ * page whose frame has not titled itself yet, D1595), else the decoded last
+ * path segment (`?path=`'s leaf for a runtime page).
  */
-export function tabLabel(url: string, docTitle: string | null | undefined, brand: string): string {
+export function tabLabel(
+  url: string,
+  docTitle: string | null | undefined,
+  brand: string,
+  fallback?: string | null,
+): string {
   const { path, query } = splitUrl(url);
   if (path === "/" || path === HOME_URL) return "Home";
   const t = (docTitle || "").trim();
@@ -1004,6 +1038,7 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
   }
   const route = routeOf(path);
   if (route) return route[1];
+  if (fallback) return fallback;
   if (path === "/render") {
     const file = new URLSearchParams(query).get("path");
     const leaf = file?.split("/").filter((s) => s.length > 0).pop();

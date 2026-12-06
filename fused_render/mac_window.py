@@ -1985,7 +1985,7 @@ class WindowManager:
 
     def open_keys(self) -> set[str]:
         """The app folders / files currently showing in a window. Safe from
-        ANY thread: reads Python attributes only, never WebKit."""
+        ANY thread: reads Python attributes and the disk, never WebKit."""
         keys = set()
         for w in list(self._windows):
             if w.key:
@@ -1994,6 +1994,11 @@ class WindowManager:
                 # the launcher's running dot keys on the app FOLDER.
                 if w.view == "embed" and w.key.lower().endswith(".html"):
                     keys.add(os.path.dirname(w.key))
+                # So is an explorer window on the app's entry page — where an
+                # app folder opened by File → Open lands (`shell_path_for`,
+                # D1595) — when that page is its folder's entry.
+                elif w.view == "view" and (folder := window_policy.app_folder_of_entry(w.key)):
+                    keys.add(folder)
         return keys
 
     def window_for(self, fs_path: str, view: str | None = None) -> _Window | None:

@@ -2756,8 +2756,9 @@ def main() -> None:
             workspace host: always that window. Main thread."""
             manager = state["windows"]
             # `enabled`, not just a manager: it outlives the preference
-            # being switched off, and off must be the browser tab on the
-            # app page exactly as before — never the run window's embed.
+            # being switched off, and off must be a browser tab on the app
+            # (its entry page in the explorer, `shell_path_for`, D1595) —
+            # never the run window's embed.
             if manager is None or not manager.enabled:
                 webbrowser.open(url.rstrip("/") + window_policy.shell_path_for(fs_path))
                 return
@@ -2767,8 +2768,9 @@ def main() -> None:
             # this app forward or the window opens behind the caller.
             # Only these native doors give an app a window of its own; a
             # click inside the shell opens it in that same window. In tabs
-            # mode the app's PAGE is a tab of the front host window instead
-            # (SPEC §56 WS-52) — except from the launcher (as_tab False, D1571).
+            # mode the app (its entry page, D1595) is a tab of the front host
+            # window instead (SPEC §56 WS-52) — except from the launcher
+            # (as_tab False, D1571).
             NSApp.activateIgnoringOtherApps_(True)
             if as_tab and manager.send_to_host(
                     None, url.rstrip("/") + window_policy.shell_path_for(fs_path)):

@@ -13603,7 +13603,13 @@ off side.
   canvas by a bare deep link (no `_tabs`; a plain navigation, not a reload or
   Back / Forward — the ⌥Space launcher's pick, a pasted URL) stamps it opened
   once; a tab opening on, or moving to, another app or canvas stamps it too,
-  never a switch, a close, a reload or Back / Forward (D1575).
+  never a switch, a close, a reload or Back / Forward (D1575). An app's
+  entry page in the explorer counts as the app: opening an `.html` page
+  shown rendered (not its code, chat or another mode) asks the server,
+  which — when the page is its folder's entry — puts the app on the desk if
+  it is not there and stamps it, so it joins Recent (D1595). Until its frame
+  titles itself, a tab on a desk app's entry page wears the app's name and
+  icon.
 - **WS-9 History.** Every open, switch and close is a host history entry
   carrying `{wsActive, wsIds, wsTitles, wsPlaces}`; location syncs replace.
   Back / Forward undo and redo every step: on a traversal the strip becomes
@@ -13623,7 +13629,9 @@ off side.
   that never expands, top to bottom: the Fused mark (Home, where the Expand
   button stood; lit while Home is the page), Tasks, Bots, AI Models,
   Community, a separator, Recent (the desk's apps and canvases together, by
-  last open, as many whole icons as fit, at most 7), the setup ring,
+  last open, as many whole icons as fit, at most 7; an app opens on its entry
+  page in the explorer, its app page only when it has none, and lights only
+  where it opens — D1595), the setup ring,
   Settings. No favourites on it (D1591; the + menu's Favourites ▸ lists
   them). There are no pinned
   bookmarks and no bookmark of Home (D1586): a stored `pinned` is dropped and
@@ -13974,7 +13982,9 @@ off side.
   row of the kind in the page's
   order below — icon, name, its place as a pill — uncapped, scrolling past
   420px. A kind with nothing behind it keeps its place, dimmed. A pick opens
-  in a NEW TAB by the open rules (a page already in a tab is switched to);
+  in a NEW TAB by the open rules (a page already in a tab is switched to;
+  an app on its entry page in the explorer, its app page only when it has
+  none, D1595);
   an app or canvas is stamped opened by the host's open (WS-8) and a
   favourite is armed, as the sidebar's rows do. Every opening reads the recents and the desk again.
   Moving down the kinds reads as ONE list that shifts and changes its rows
@@ -14295,7 +14305,7 @@ off side.
   "Open Link in New Tab" and does so; a SIZED `window.open` (WebKit reports
   the features, Chromium does not) and a same-origin open that is no page
   (an OAuth start) stay real popups with their opener. The menu-bar Dock's
-  tiles (an app — its app page, not its run window —, a bot), Window → Tasks, a Finder or deep-link
+  tiles (an app — its entry page in the explorer, D1595, not its run window —, a bot), Window → Tasks, a Finder or deep-link
   open while the app runs, File → Open…, a menu-bar surface's new window and
   the title-bar Edit (folder) button — which then leaves an app's run window
   as it is instead of switching it to the explorer, and in a host window on

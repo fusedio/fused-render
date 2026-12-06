@@ -5,13 +5,17 @@ import {
   APP_PAGE_TABS,
   appPageTabFromSearch,
   appPageUrl,
+  appOpenUrl,
   appPathFromPath,
   currentApps,
   DESK_MEMO_MAX,
+  deskAppOfEntryUrl,
   deskMemoText,
+  isAppHere,
   isUnderDir,
   lastUsed,
   parseDeskMemo,
+  viewFsPathFromPath,
 } from "./current-apps-lib";
 
 function entry(path: string, kind: CurrentAppEntry["kind"] = "workspace"): CurrentAppEntry {
@@ -141,6 +145,55 @@ describe("app page codec", () => {
     expect(APP_PAGE_TABS).not.toContain("proposals");
     expect(appPageTabFromSearch("?_tab=community")).toBe("community");
     expect(appPageTabFromSearch("?_tab=proposals")).toBe("community");
+  });
+});
+
+// D1595: a quick link opens THE APP — its entry page in the explorer, the
+// app page's own Open button's address — and its page only when there is
+// nothing to run.
+describe("where an app row opens (appOpenUrl)", () => {
+  const app = { path: "/Users/me/Fused/local/my app", entry: "/Users/me/Fused/local/my app/index.html", exists: true };
+  it("an app with an entry page opens it in the explorer", () => {
+    expect(appOpenUrl(app)).toBe("/explorer/view/Users/me/Fused/local/my%20app/index.html");
+  });
+  it("no entry page, or a folder that is gone: the app page as before", () => {
+    expect(appOpenUrl({ ...app, entry: null })).toBe("/apps/Users/me/Fused/local/my%20app");
+    expect(appOpenUrl({ ...app, exists: false })).toBe("/apps/Users/me/Fused/local/my%20app");
+  });
+  it("a Windows drive path rides as C:/… exactly as the explorer's codec has it", () => {
+    expect(appOpenUrl({ path: "C:/Apps/x", entry: "C:/Apps/x/page.html", exists: true })).toBe(
+      "/explorer/view/C%3A/Apps/x/page.html",
+    );
+  });
+  it("an entry the view address cannot carry back (a UNC path) opens the app page", () => {
+    expect(appOpenUrl({ path: "\\\\srv\\share\\x", entry: "\\\\srv\\share\\x\\index.html", exists: true })).toBe(
+      appPageUrl("\\\\srv\\share\\x"),
+    );
+  });
+  it("the entry page's address decodes back to the entry (viewFsPathFromPath)", () => {
+    expect(viewFsPathFromPath(appOpenUrl(app))).toBe(app.entry);
+    expect(viewFsPathFromPath("/explorer/view/C%3A/Apps/x/page.html")).toBe("C:/Apps/x/page.html");
+    expect(viewFsPathFromPath("/apps/Users/me/a")).toBeNull();
+    expect(viewFsPathFromPath("/explorer/view/")).toBeNull();
+    expect(viewFsPathFromPath("/explorer/view/s3%3A/bucket/index.html")).toBeNull();
+    expect(viewFsPathFromPath("/explorer/view/Users/%E0%A4%A/x.html")).toBeNull();
+  });
+  it("the row lights only where its click lands: the entry page, else (no entry) the app page", () => {
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html", app)).toBe(true);
+    // The app page is not where the click lands: lit there, a click would open a second tab.
+    expect(isAppHere("/apps/Users/me/Fused/local/my%20app", app)).toBe(false);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/other.html", app)).toBe(false);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app", app)).toBe(false);
+    const bare = { ...app, entry: null };
+    expect(isAppHere("/apps/Users/me/Fused/local/my%20app", bare)).toBe(true);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html", bare)).toBe(false);
+  });
+  it("a tab on a desk app's entry page is that app while its frame has said nothing (deskAppOfEntryUrl)", () => {
+    const apps = [{ ...app, canvas: null }, { path: "/c", entry: "/c/index.html", exists: true, canvas: { env: "prod", name: "c" } }];
+    expect(deskAppOfEntryUrl("/explorer/view/Users/me/Fused/local/my%20app/index.html?_mode=code", apps)).toBe(apps[0]);
+    expect(deskAppOfEntryUrl("/explorer/view/Users/me/Fused/local/my%20app/other.html", apps)).toBeNull();
+    expect(deskAppOfEntryUrl("/explorer/view/c/index.html", apps)).toBeNull();
+    expect(deskAppOfEntryUrl("/apps/Users/me/Fused/local/my%20app", apps)).toBeNull();
   });
 });
 

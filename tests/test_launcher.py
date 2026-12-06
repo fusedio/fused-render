@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fused_render import hotkey, launcher
+from fused_render._view_url_codec import app_page_path, view_url_path
 from fused_render.server import create_app
 
 FUSED = {"X-Fused": "1"}
@@ -156,13 +157,24 @@ def test_registry_desk_first_newest_first_then_workspace(home, tmp_path):
     assert paths[:2] == [b, a]  # nothing opened yet: desk, newest-added first
     assert not reg[0]["recent"] and not reg[1]["recent"]
     assert reg[0]["pinned"] and reg[0]["running"] and reg[1]["pinned"] and not reg[1]["running"]
-    assert reg[1]["title"] == "Alpha One" and reg[1]["url"].startswith("/apps/")
+    # ⌘K opens an app on its entry page (D1595), not its app page.
+    assert reg[1]["title"] == "Alpha One" and reg[1]["url"] == view_url_path(a + "/index.html")
     assert len(paths) == len(set(paths))
     gamma = [r for r in reg if r["name"] == "gamma"]
     assert gamma and not gamma[0]["pinned"] and gamma[0]["title"] == "Gamma"
     assert launcher.nth_pinned(1)["path"] == b and launcher.nth_pinned(2)["path"] == a
     assert launcher.nth_pinned(1)["kind"] == "app"
     assert launcher.nth_pinned(3) is None and launcher.nth_pinned(0) is None
+
+
+def test_folder_row_opens_the_app_entry_page_else_its_app_page():
+    row = launcher._folder_row(  # noqa: SLF001
+        {"path": "/Users/me/Fused/app/my app", "entry": "/Users/me/Fused/app/my app/index.html"},
+        pinned=False)
+    assert row["url"] == "/explorer/view/Users/me/Fused/app/my%20app/index.html"
+    assert row["path"] == "/Users/me/Fused/app/my app"  # the native pick still opens by path
+    bare = launcher._folder_row({"path": "/Users/me/Fused/app/x"}, pinned=False)  # noqa: SLF001
+    assert bare["url"] == app_page_path("/Users/me/Fused/app/x")
 
 
 # ---- routes ------------------------------------------------------------------

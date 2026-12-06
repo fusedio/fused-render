@@ -36,6 +36,7 @@ import {
   navigateUrl,
   type NavCall,
   type NavDetail,
+  VIEW_PREFIX,
 } from "@platform/lib/router";
 import { attachEmbedUrlChange, detachEmbedUrlChange, type UrlChangeHook } from "@platform/lib/layout-codec";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
@@ -57,7 +58,7 @@ import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHo
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
-import type { Config } from "@platform/lib/api";
+import type { Config, CurrentAppEntry } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
@@ -85,7 +86,7 @@ import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { stampDeskOpen } from "./newtab-rows";
-import { DESK_MEMO_KEY, parseDeskMemo } from "@shell/current-apps-lib";
+import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
   adoptLegacyRight,
   legacyBotsDestination,
@@ -107,7 +108,6 @@ import {
   bootOpenStamp,
   closeAsk,
   navReplay,
-  type DeskRowRef,
   gitSideAsMode,
   encodeRight,
   HOME_URL,
@@ -278,8 +278,10 @@ function makeTab(url: string, id?: string, title?: string, place?: RailPlace | n
 }
 
 /** The desk as the sidebar last fetched it (its first-paint memo,
- *  current-apps-lib): what names a canvas's row for `deskOpenStamp`. */
-function readDesk(): DeskRowRef[] {
+ *  current-apps-lib): what names a canvas's row for `deskOpenStamp`, and the
+ *  name and icon a tab on a desk app's entry page wears until its frame says
+ *  its own (the strip, D1595). */
+function readDesk(): CurrentAppEntry[] {
   try {
     return parseDeskMemo(localStorage.getItem(DESK_MEMO_KEY));
   } catch {
@@ -547,7 +549,8 @@ export default function WorkspaceHost({
   };
 
   const brand = displayName();
-  const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
+  // `fallback`: a desk app's name, for a tab on its entry page not titled yet.
+  const labelOf = (t: Tab, fallback?: string | null) => tabLabel(t.url, t.docTitle, brand, fallback);
 
   // ---- what the panel's chat marks (SPEC §56 WS-55) ------------------------
   // THE ACTIVE TAB'S PAGE, as two getters the panel's chat asks on every poll
@@ -997,11 +1000,11 @@ export default function WorkspaceHost({
   // AN APP OR A CANVAS OPENED IN A TAB is stamped on the desk, once (owner,
   // 2026-12-03: "recently opened" is the last OPEN — "not switching, not
   // closing tabs"): a new tab on it (`addTab`) or a tab moving onto it
-  // (`readTab`, `navigateTab`). Showing a tab, closing one, a reload and
-  // Back / Forward never stamp.
+  // (`readTab`, `navigateTab`) — an app's page or its entry page (D1595).
+  // Showing a tab, closing one, a reload and Back / Forward never stamp.
   const stampOpen = (prev: string | null, url: string) => {
-    const path = deskOpenStamp(prev, url, readDesk);
-    if (path) stampDeskOpen(path);
+    const stamp = deskOpenStamp(prev, url, readDesk);
+    if (stamp) stampDeskOpen(stamp);
   };
 
   const addTab = (url: string): Tab => {
@@ -2283,8 +2286,8 @@ export default function WorkspaceHost({
       } catch {
         navType = undefined;
       }
-      const path = bootOpenStamp(location.pathname + location.search, navType, readDesk);
-      if (path) stampDeskOpen(path);
+      const stamp = bootOpenStamp(location.pathname + location.search, navType, readDesk);
+      if (stamp) stampDeskOpen(stamp);
     }
     // The first mirror: the canonical spelling, with ids in the entry so Back
     // into it matches tabs by id.
@@ -2318,15 +2321,27 @@ export default function WorkspaceHost({
   // 2026-12-03's "Home is not drawn"): tab 0, its house icon alone, "Home",
   // fixed — no ×, no menu (TabStrip `home`). While it is the page it is the
   // active tab.
+  // A TAB ON A DESK APP'S ENTRY PAGE wears the app's name and icon until its
+  // frame says its own (D1595: a quick link opens the app there, and the
+  // strip read "index.html" and a file glyph while it loaded). Read off the
+  // desk memo only for an `.html` view that still lacks one of the two.
+  let deskApps: CurrentApp[] | null = null;
+  const loadingEntryApp = (t: Tab): CurrentApp | null => {
+    if (t.icon && t.docTitle.trim()) return null;
+    if (!t.url.startsWith(VIEW_PREFIX) || !/\.html$/i.test(t.url.split(/[?#]/, 1)[0])) return null;
+    deskApps ??= currentApps(readDesk());
+    return deskAppOfEntryUrl(t.url, deskApps);
+  };
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
     const notes = noteCounts.get(id);
+    const entryApp = i === 0 ? null : loadingEntryApp(t);
     return {
       id,
-      label: i === 0 ? "Home" : labelOf(t),
+      label: i === 0 ? "Home" : labelOf(t, entryApp?.name),
       kind,
-      icon: tabIconOf(kind, t.icon),
+      icon: tabIconOf(kind, t.icon ?? entryApp?.iconUrl ?? null),
       canvas: tabCanvasName(t.url),
       active: id === st.active,
       home: i === 0,
