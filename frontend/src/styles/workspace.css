@@ -438,6 +438,32 @@
   display: none;
 }
 
+/* A TAB DRAGGED ALONG ITS GROUP (SPEC §56 WS-59; TabStrip): it rides above
+   the others, which slide aside to show where it lands. Only while a drag is
+   on: the drop puts every tab in its seat in one frame, no slide back. */
+.ws-strip > .ws-tab.is-dragged {
+  z-index: 2;
+}
+/* …and OPAQUE: the hover tint alone is see-through, and the neighbours'
+   labels would show through the tab passing over them. The strip's own
+   colour under the tint (the shown tab is the page's colour already). */
+.ws-strip > .ws-tab.is-dragged:not(.is-active) {
+  background:
+    linear-gradient(rgba(var(--tint), 0.05), rgba(var(--tint), 0.05)),
+    var(--ws-strip-bg);
+}
+.ws-strip.is-dragging > .ws-tab:not(.is-dragged) {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-strip.is-dragging > .ws-tab:not(.is-dragged) {
+    transition: none;
+  }
+}
+
 /* DOWN TO ITS ICON (owner, 2026-12-04, Chrome's; TabStrip `markFit`,
    workspace-lib `tabFit`): a tab shrunk to 62px or less (40px inside its
    padding and border) whose label no longer fits drops the label. HIDDEN,
