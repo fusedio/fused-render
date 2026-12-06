@@ -2045,11 +2045,17 @@ class WindowManager:
         if path is None:
             return None
         url = f"http://127.0.0.1:{self.port}" + path
-        host = None if win.workspace_host else self.host_window()
-        if host is not None and self.send_to_host(host, url):
+        if win.workspace_host:
+            return self.leave_to(win, url)
+        host = self.host_window()
+        if host is None:
+            return self.load_here(win, url)
+        if self.send_to_host(host, url):
             win.close()  # through AppKit: ⌘W's path, its frame saved on the way out
             return host
-        return self.leave_to(win, url)
+        # The host would not take it: this window loads it, not a second try
+        # at the host that would leave the app window open behind it.
+        return self.load_here(win, url)
 
     def leave_to(self, win: _Window, url: str) -> _Window | None:
         """``win`` (an app's run window, a top-level embed) leaves for the
@@ -2060,6 +2066,11 @@ class WindowManager:
         bot" (`window_policy.workspace_message` ``tab:``). Main thread."""
         if self.send_to_host(None, url):
             return self.host_window()
+        return self.load_here(win, url)
+
+    def load_here(self, win: _Window, url: str) -> _Window | None:
+        """``win`` itself loads ``url``, taking over the frame saved for that
+        page (`hand_frame`): `leave_to` with no host to take it. Main thread."""
         if win.ns is None or win.webview is None:
             return None
         key = window_policy.window_key_of(url)

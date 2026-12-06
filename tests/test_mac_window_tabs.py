@@ -447,7 +447,7 @@ def test_edit_in_an_app_window_opens_a_host_tab_and_closes_the_app_window():
     app.edit_path = lambda: "/explorer/view/Users/me/Fused/app/x/index.html"
     m = _manager(mw, host, app)
     m.edit = mw.WindowManager.edit.__get__(m)
-    m.leave_to = lambda win, url: pytest.fail("no host fallback with a host open")
+    m.leave_to = m.load_here = lambda win, url: pytest.fail("no fallback with a host open")
     assert m.edit(app) is host
     assert len(host.scripts) == 1 and "/explorer/view/Users/me/Fused/app/x/index.html" in host.scripts[0]
     assert host.shown == 1 and app.closed == 1
@@ -461,6 +461,25 @@ def test_edit_with_no_host_window_switches_the_app_window_itself():
     m = _manager(mw, app)
     m.edit = mw.WindowManager.edit.__get__(m)
     left = []
-    m.leave_to = lambda win, url: left.append((win, url)) or win
+    m.load_here = lambda win, url: left.append((win, url)) or win
     assert m.edit(app) is app
     assert left == [(app, APP + "/explorer/view/Users/me/Fused/app/x/index.html")]
+
+
+def test_edit_whose_host_handoff_fails_loads_here_and_keeps_the_window():
+    mw = _mw()
+    host = _win(host=True)
+
+    def boom(js, done):
+        raise RuntimeError("gone")
+
+    host.webview = types.SimpleNamespace(evaluateJavaScript_completionHandler_=boom)
+    app = _win()
+    app.close = lambda: pytest.fail("a failed handoff never closes the app window")
+    app.edit_path = lambda: "/explorer/view/Users/me/Fused/app/x/index.html"
+    m = _manager(mw, host, app)
+    m.edit = mw.WindowManager.edit.__get__(m)
+    m.leave_to = lambda win, url: pytest.fail("no second try at the host")
+    left = []
+    m.load_here = lambda win, url: left.append(win) or win
+    assert m.edit(app) is app and left == [app]
