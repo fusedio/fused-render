@@ -696,6 +696,14 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   }
 }
 
+/* A node's tip (CanvasSketch): its name and kind icon on a pill, over the
+   whole drawing. Hidden here; the card's own `<style>` shows the hovered
+   node's tip (`#node:hover ~ #tip`). No transition: it appears at once. It
+   keeps the thumb's `pointer-events: none`, so it never steals the hover. */
+.canvas-card-sketch .sk-tip {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .canvas-card,
   .canvas-card::after,
