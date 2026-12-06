@@ -979,11 +979,10 @@ export default function Canvases() {
   };
 
   // The tab row: the query names the tab (no history entry, like the env
-  // pick); the search starts over, since it was typed against another list.
+  // pick). The search carries over: it filters whichever list is shown.
   const onPickTab = (next: CanvasScope) => {
     if (!env) return;
     setTab(next);
-    setQuery("");
     replaceSearch(keepQueryEmbed(catalogPath(env, next)));
   };
 
