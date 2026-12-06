@@ -9219,7 +9219,9 @@ an AI Models page that could say what was on disk but not what was *running*.
   disk, with no model load involved, so an attach button never draws ahead of
   a request that would 400. A trellis-coded checkpoint
   (`formats.is_trellis_checkpoint`, D1588) answers False whatever its config
-  declares: it ships no vision weights. **False on every other capability rather than True
+  declares: it ships no vision weights. A JANGHT checkpoint
+  (`formats.is_jang_checkpoint`, D1589) answers by its weight index instead:
+  True only when it ships `visual.*` tensors, the tower its loader wires. **False on every other capability rather than True
   by vacancy**: the engine table is an exception list, so a text runner
   "refuses nothing" and a flag read off that answer alone would have every
   chat model in the payload claiming it takes a photo, and a llama.cpp GGUF

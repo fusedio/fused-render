@@ -700,6 +700,31 @@ def is_trellis_checkpoint(config: dict) -> bool:
     return False
 
 
+#: `jang_config.format` of OsaurusAI's JANGHT checkpoints: trellis- and
+#: codebook-coded routed experts, the rest MLX affine (D1589).
+JANG_FORMAT = "jangtq2"
+JANG_EXPERT_MODES = ("jangt", "jangtq2")
+
+
+def is_jang_checkpoint(config: dict) -> bool:
+    """Does this `config.json` declare JANGHT weights? Only `mlx_text`'s
+    `qwen4_jang` loader reads them. True for `jang_config.format == "jangtq2"`
+    or for any per-module quantization entry in a JANG expert mode, so a
+    bundle that drops `jang_config` still routes here rather than to a stock
+    loader that fails on the unknown mode."""
+    jc = config.get("jang_config")
+    if isinstance(jc, dict) and jc.get("format") == JANG_FORMAT:
+        return True
+    for section in (config, config.get("text_config")):
+        if not isinstance(section, dict):
+            continue
+        q = section.get("quantization")
+        if isinstance(q, dict) and any(isinstance(v, dict) and v.get("mode") in JANG_EXPERT_MODES
+                                       for v in q.values()):
+            return True
+    return False
+
+
 def has_task_head(config: dict) -> bool:
     """Does this config declare an architecture with a task head on it?
 

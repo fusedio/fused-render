@@ -2326,6 +2326,23 @@ def test_has_vision_tower_is_false_for_a_trellis_checkpoint(hub):
     assert ai_models_mod.has_vision_tower("org/s") is False
 
 
+@pytest.mark.parametrize("tensors,expected", [
+    (["visual.blocks.0.attn.qkv.weight", "language_model.embed_tokens.weight"], True),
+    (["language_model.embed_tokens.weight"], False),
+])
+def test_has_vision_tower_for_a_jang_checkpoint_follows_its_weight_index(hub, tensors, expected):
+    """D1589: a JANGHT bundle's loader wires the vision tower when the bundle
+    ships `visual.*` tensors, so the index, not the config, decides."""
+    repo = _repo(hub, "models--org--jang", snapshots={"c1": {}}, refs={"main": "c1"})
+    _snapshot_file(repo, "c1", "config.json", json.dumps({
+        "model_type": "qwen4_moe", "image_token_id": 248056, "vision_config": {"depth": 4},
+        "jang_config": {"format": "jangtq2"}}))
+    _snapshot_file(repo, "c1", "model.safetensors.index.json", json.dumps(
+        {"weight_map": {t: "model-00001-of-00001.safetensors" for t in tensors}}))
+
+    assert ai_models_mod.has_vision_tower("org/jang") is expected
+
+
 def test_has_vision_tower_reads_the_optiq_sidecar_checkpoints_config_too(hub):
     """**The gotcha, verified by hand:** `Qwen3.5-*-OptiQ` keeps its vision
     tower in a SIDE-CAR `optiq/optiq_vision.safetensors`, not in

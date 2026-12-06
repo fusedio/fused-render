@@ -1626,6 +1626,11 @@ def has_vision_tower(repo_id: str) -> bool:
     # attach button would only ever draw a refusal.
     if formats.is_trellis_checkpoint(config):
         return False
+    # A JANGHT one (D1589) ships its tower as `visual.*` tensors, and its
+    # loader wires it only when they are there; the index says whether.
+    if formats.is_jang_checkpoint(config):
+        index = _read_json(os.path.join(snapshot_dir, "model.safetensors.index.json")) or {}
+        return any(str(k).startswith("visual.") for k in (index.get("weight_map") or {}))
     return _VISION_CONFIG in config or "image_token_id" in config
 
 

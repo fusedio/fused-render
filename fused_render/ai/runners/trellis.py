@@ -218,7 +218,7 @@ def check_rotation_order(q, cols):
 # ---------------------------------------------------------------- files
 
 
-_DTYPES = {"U8": np.uint8, "F32": np.float32, "BF16": np.uint16, "F16": np.float16,
+_DTYPES = {"U8": np.uint8, "U32": np.uint32, "F32": np.float32, "BF16": np.uint16, "F16": np.float16,
            "I32": np.int32, "I64": np.int64}
 
 
