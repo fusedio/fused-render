@@ -442,17 +442,50 @@ export function showNavigates(at: string, url: string): boolean {
  *     none → a new tab at the end;
  *   - any other page: the tab on EXACTLY that address (`sameUrl`) is shown —
  *     navigated only to apply a hash the request carries; none → a new tab at
- *     the end, even when another tab shows the same path with other params.
+ *     the end, even when another tab shows the same path with other params —
+ *     except a BARE open of an `.html` explorer view (an app's entry page,
+ *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
  * leave guard is never asked.
  */
-export function planOpen(urls: readonly string[], url: string): OpenPlan {
+export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
   if (oneTabPerPage(url)) {
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
-  const hit = urls.findIndex((u) => sameUrl(u, url));
+  let hit = urls.findIndex((u) => sameUrl(u, url));
+  // A BARE open of a page shown rendered (a quick link to an app: its entry
+  // page, D1595) shows the tab already on that page even when the page has
+  // written its own state into the address since (`?d=…`, a chat pane's
+  // `_side`) — else every Recent click on such an app made another tab
+  // (owner, 2026-12-07, PR #2723). An open that carries a query or a hash
+  // keeps the exact-address rule (a hash navigates the tab it lands on, which
+  // would drop that tab's own query). Of several tabs on the page: the one on
+  // screen (`active`), else the newest — the one the reader opened last.
+  if (hit === -1 && isBareRenderedHtml(url)) {
+    if (active >= 0 && active < urls.length && sameRenderedPage(urls[active], url)) hit = active;
+    else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
+  }
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
+}
+
+/** An explorer view of an `.html` page with no query and no hash: a quick
+ *  link's address for an app's entry page (`appOpenUrl`, launcher
+ *  `_folder_row`). */
+function isBareRenderedHtml(url: string): boolean {
+  const { path, query, hash } = splitUrl(url);
+  return query === "" && hash === "" && explorerOf(path) === EXPLORER_VIEW && /\.html$/i.test(path);
+}
+
+/** Is tab `tab` on `url`'s page, shown rendered (no `_mode`, or `_render`) —
+ *  whatever else its query holds? */
+function sameRenderedPage(tab: string, url: string): boolean {
+  const mode = modeOf(tab);
+  return (
+    (mode === "" || mode === RENDER_MODE) &&
+    explorerOf(splitUrl(tab).path) === EXPLORER_VIEW &&
+    decodePath(splitUrl(tab).path) === decodePath(splitUrl(url).path)
+  );
 }
 
 /**
