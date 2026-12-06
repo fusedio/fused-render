@@ -175,6 +175,10 @@ def test_folder_row_opens_the_app_entry_page_else_its_app_page():
     assert row["path"] == "/Users/me/Fused/app/my app"  # the native pick still opens by path
     bare = launcher._folder_row({"path": "/Users/me/Fused/app/x"}, pinned=False)  # noqa: SLF001
     assert bare["url"] == app_page_path("/Users/me/Fused/app/x")
+    # A UNC entry has no explorer URL: the app page, like the shell's rows.
+    unc = launcher._folder_row(  # noqa: SLF001
+        {"path": "/Users/me/Fused/app/y", "entry": "//server/share/y/index.html"}, pinned=False)
+    assert unc["url"] == app_page_path("/Users/me/Fused/app/y")
 
 
 # ---- routes ------------------------------------------------------------------

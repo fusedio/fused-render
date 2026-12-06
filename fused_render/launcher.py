@@ -58,7 +58,7 @@ import urllib.parse
 
 from fused_render import _flavor, hotkey
 from fused_render._view_url_codec import (app_page_path, canonical_fs_path, embed_url_path,
-                                          view_url_path)
+                                          entry_view_url_path, view_url_path)
 
 logger = logging.getLogger(__name__)
 
@@ -322,13 +322,13 @@ def _folder_row(a: dict, *, pinned: bool, recent: bool = False) -> dict:
     """An app folder's row. Its ``url`` — where ⌘K's in-app search opens it —
     is THE APP, its entry page in the explorer (``a["entry"]``, D1595: a quick
     link opens the app, not its project page), else the app page for a folder
-    whose entry is not known. The native ⌥Space pick opens by ``path``
+    whose entry is not known or no explorer URL can name (UNC). The native ⌥Space pick opens by ``path``
     (app.py ``_open_from_launcher``), never by this."""
     path = canonical_fs_path(os.path.abspath(a["path"])).rstrip("/") or a["path"]
     entry = a.get("entry")
     return {
         "path": path,
-        "url": view_url_path(entry) if entry else app_page_path(path),
+        "url": entry_view_url_path(entry) or app_page_path(path),
         "name": a.get("name") or os.path.basename(path),
         "title": a.get("title") or a.get("name") or os.path.basename(path),
         "kind": "app",

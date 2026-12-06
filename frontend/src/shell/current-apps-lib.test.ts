@@ -180,6 +180,10 @@ describe("where an app row opens (appOpenUrl)", () => {
   });
   it("the row lights only where its click lands: the entry page, else (no entry) the app page", () => {
     expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html", app)).toBe(true);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html?day=1&_mode=_render", app)).toBe(true);
+    // Its code / Git view is the file's, not the app: not lit.
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html?_mode=code", app)).toBe(false);
+    expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/index.html?_mode=git", app)).toBe(false);
     // The app page is not where the click lands: lit there, a click would open a second tab.
     expect(isAppHere("/apps/Users/me/Fused/local/my%20app", app)).toBe(false);
     expect(isAppHere("/explorer/view/Users/me/Fused/local/my%20app/other.html", app)).toBe(false);

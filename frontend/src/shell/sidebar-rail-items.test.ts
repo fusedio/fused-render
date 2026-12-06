@@ -236,7 +236,7 @@ describe("GlobalSidebar draws the rail and nothing else", () => {
 
   test("a Recent app opens THE APP (its entry page), lit only where its click lands (D1595)", () => {
     expect(TABS).toContain("const href = app.canvas ? (canvasRowHref(app) ?? appPageUrl(app.path)) : appOpenUrl(app);");
-    expect(TABS).toContain(": isAppHere(herePath, app),");
+    expect(TABS).toContain(": isAppHere(here, app),");
     // …and the + menu's Apps ▸ and the `/new-tab` page's desk rows the same.
     const ROWS = readFileSync(join(import.meta.dir, "workspace", "newtab-rows.tsx"), "utf8");
     expect(ROWS).toContain("href: a.canvas ? (canvasRowHref(a) ?? appPageUrl(a.path)) : appOpenUrl(a),");

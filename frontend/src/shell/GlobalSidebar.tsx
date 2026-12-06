@@ -591,7 +591,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       href,
       active: app.canvas
         ? !!hereCanvas && hereCanvas.env === app.canvas.env && hereCanvas.name === app.canvas.name
-        : isAppHere(herePath, app),
+        : isAppHere(here, app),
       // A tab of its own, never the reader's tab taken over (owner,
       // 2026-12-03: "from left sidebar don't replace the tab, always a new
       // tab from recents") — the host switches to the one already open.

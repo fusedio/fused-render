@@ -36,7 +36,9 @@ import unicodedata
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from fused_render._view_url_codec import (
+    app_page_path,
     embed_url_path,
+    entry_view_url_path,
     explorer_view_path,
     view_url_path,
 )
@@ -62,7 +64,8 @@ def shell_path_for(fs_path: str) -> str:
 
             entry = app_entry(fs_path)
             if entry:
-                return view_url_path(entry)
+                # A UNC entry has no explorer URL: the app page, as before.
+                return entry_view_url_path(entry) or app_page_path(fs_path)
         except OSError:
             pass
     return view_url_path(fs_path)

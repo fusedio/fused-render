@@ -259,14 +259,21 @@ export function viewFsPathFromPath(pathname: string): string | null {
   return fsPath.startsWith("s3://") ? null : fsPath;
 }
 
-/** Is `pathname` (no query) where this app's row lands (`appOpenUrl`) — its
+/** Is `url` (a page's path + query) where this app's row lands (`appOpenUrl`) — its
  *  entry page, or its app page for a row with none? What lights the rail's
  *  Recent icon: only where its click lands, so a click on a lit icon is a
  *  switch to that tab, never a second tab (the app page of an app with an
  *  entry page does not light it). */
-export function isAppHere(pathname: string, app: Pick<CurrentApp, "path" | "entry" | "exists">): boolean {
+export function isAppHere(url: string, app: Pick<CurrentApp, "path" | "entry" | "exists">): boolean {
+  const [pathname, query = ""] = url.split("#", 1)[0].split("?", 2);
   const target = appOpenUrl(app);
-  if (target.startsWith(EXPLORER_VIEW_PREFIX)) return viewFsPathFromPath(pathname) === app.entry;
+  if (target.startsWith(EXPLORER_VIEW_PREFIX)) {
+    // The entry page SHOWN AS THE APP (no `_mode`, or `_render`) — its code,
+    // Git or chat view is the file's, not the app, and a click on the lit
+    // icon must land on the tab it lights (Bugbot, PR #2723).
+    const mode = new URLSearchParams(query).get("_mode") ?? "";
+    return (mode === "" || mode === "_render") && viewFsPathFromPath(pathname) === app.entry;
+  }
   return appPathFromPath(pathname) === app.path;
 }
 

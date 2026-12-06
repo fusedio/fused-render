@@ -248,3 +248,13 @@ def test_app_folder_of_entry(tmp_path):
     assert wp.app_folder_of_entry(str(app / "notes.html")) is None
     assert wp.app_folder_of_entry(str(app / "gone.html")) is None
     assert wp.app_folder_of_entry(str(app)) is None
+
+
+def test_entry_view_url_path_skips_unc_entries():
+    from fused_render._view_url_codec import entry_view_url_path
+
+    assert entry_view_url_path(None) is None
+    assert entry_view_url_path("") is None
+    assert entry_view_url_path("//server/share/app/index.html") is None
+    assert entry_view_url_path("\\\\server\\share\\app\\index.html") is None
+    assert entry_view_url_path("/Users/me/app/index.html") == "/explorer/view/Users/me/app/index.html"
