@@ -212,6 +212,23 @@ test("one page stored in two spellings (two windows at once): shown once, the la
   expect(sharedPins()?.[49]).toBe("/fiftieth");
 });
 
+test("a hidden spelling stored again after a prune is pruned again", async () => {
+  server.pinned_tabs = ["/a", "/a?x=1"];
+  await hydrateSharedPins();
+  listen();
+  await tick();
+  expect(server.pinned_tabs).toEqual(["/a"]);
+  // A late add in another window stores the same spelling again.
+  server = { pinned_tabs: ["/a", "/a?x=1"], revision: server.revision + 1 };
+  postElsewhere(server);
+  await tick();
+  expect(ops).toEqual([
+    { op: "remove", urls: ["/a?x=1"] },
+    { op: "remove", urls: ["/a?x=1"] },
+  ]);
+  expect(server.pinned_tabs).toEqual(["/a"]);
+});
+
 test("a prune that fails is not retried in a loop", async () => {
   server.pinned_tabs = ["/a", "/a?x=1"];
   refuse = true;
