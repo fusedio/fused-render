@@ -191,9 +191,23 @@ def drop_window(path: str) -> bool:
     return False
 
 
+_HAS_MEMO: dict = {"key": None, "kinds": frozenset()}
+
+
 def has(kind: str | None = None) -> bool:
-    """Is there an entry (of ``kind``) to reopen? For greying the menu items."""
-    return any(kind is None or e.get("kind") == kind for e in entries())
+    """Is there an entry (of ``kind``) to reopen? For greying the menu items:
+    AppKit asks on the main thread at every menu validation, so the file is
+    parsed again only when it changed (its stat), never on each ask."""
+    try:
+        st = os.stat(_path())
+        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+    except OSError:
+        return False
+    if _HAS_MEMO["key"] != key:
+        _HAS_MEMO["kinds"] = frozenset(str(e.get("kind")) for e in entries())
+        _HAS_MEMO["key"] = key
+    kinds = _HAS_MEMO["kinds"]
+    return bool(kinds) if kind is None else kind in kinds
 
 
 @router.get("/api/workspace/closed")

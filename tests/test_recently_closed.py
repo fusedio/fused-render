@@ -129,3 +129,18 @@ def test_a_stored_time_past_a_floats_range_is_no_entry_and_breaks_nothing(tmp_pa
     assert rc.push({"kind": "tab", "url": "/b", "index": 1, "pinned": False}) is not None
     assert [e["url"] for e in rc.entries()] == ["/b"]
     assert rc.pop()["url"] == "/b"
+
+
+def test_has_follows_every_change_to_the_file(home):
+    # Menu validation asks often: the answer is memoised on the file's stat,
+    # so it must still follow each push, pop and outside rewrite.
+    assert rc.has() is False
+    rc.push({"kind": "tab", "url": "/apps/a"})
+    assert rc.has() is True and rc.has("tab") is True and rc.has("window") is False
+    rc.push({"kind": "window", "path": "/home"})
+    assert rc.has("window") is True
+    with open(_file(), "w") as f:
+        json.dump({"entries": []}, f)
+    assert rc.has() is False
+    os.remove(_file())
+    assert rc.has() is False

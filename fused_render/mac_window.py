@@ -1238,13 +1238,27 @@ def _run_print_panel(win, frame) -> None:
         win.ns, None, None, None)
 
 
+_FULL_SCREEN_MASK = 1 << 14  # NSWindowStyleMaskFullScreen
+
+
 def _frame_of(win) -> list | None:
-    """``win``'s frame as ``[x, y, w, h]`` (screen points), None when gone."""
+    """``win``'s frame as ``[x, y, w, h]`` (screen points), None when gone.
+    A full-screen window gives its last frame from before full screen (None
+    if it never had one here): a screen-sized frame restored onto a normal
+    window — and written into its page's autosave — would make it and every
+    later window of that page screen-sized."""
     try:
+        if int(win.ns.styleMask()) & _FULL_SCREEN_MASK:
+            return getattr(win, "_last_frame", None)
         f = win.ns.frame()
-        return [f.origin.x, f.origin.y, f.size.width, f.size.height]
+        frame = [f.origin.x, f.origin.y, f.size.width, f.size.height]
     except Exception:  # noqa: BLE001 — a dead window has no frame
         return None
+    try:
+        win._last_frame = frame
+    except Exception:  # noqa: BLE001 — a window that takes no attribute keeps none
+        pass
+    return frame
 
 
 def _selector_name(sel) -> str:
@@ -1637,6 +1651,10 @@ class WindowManager:
         def _late() -> None:
             if url in win.queued_tabs:
                 win.queued_tabs.remove(url)
+                # Quit, an engine switch or windows turned off since: no
+                # window may pop up during that teardown.
+                if win.ns is None or not self.enabled or self._closing_all:
+                    return
                 logger.info("restored window never said it is a host; %s opens in a window", url)
                 self.open(url)
 
