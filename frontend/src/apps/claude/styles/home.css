@@ -46,17 +46,27 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* `vh` as the fallback for a browser without container queries: it is what
-     this was, and it is right whenever the pane fills the window. */
-  padding-top: 14vh;
-  /* PLUS 14% OF THE STRIP (FIX-2). The container is `.c-home`, which starts
-     BELOW the 43px `.c-anntools` row, so `14cqh` measures 787px of an 830px
-     panel where T's `14vh` measured all 830 — the landing sat 6px high, and
-     6px is exactly 14% of 43.
-     Spelled as the arithmetic rather than as `+ 6px`, so the number's SOURCE is
-     on the page: 43px is the strip's own height (T:163-172's 26px seats in
-     8px padding, and the same 43px `createBarPush` puts on the app's root). */
-  padding-top: calc(14cqh + 43px * 0.14);
+  /* THE 14% DROP IS A SPACER, NOT PADDING (2026-12-06, resize audit). It was
+     `padding-top: calc(14cqh + 43px * 0.14)`. A container unit is restyled on
+     every change of the WINDOW's size as well (the browser treats it as a
+     viewport unit until layout has found the container), and that restyle of
+     this box laid the whole column out again — twice, the scrollbar going and
+     coming back in between — on every step of a window resize, though the
+     panel it sits in had not changed size at all (measured: 4.4 ms a step of
+     the host's layout with the landing shown in the panel, 1.4 with the
+     spacer). The spacer below is a percentage of this box's own height, which
+     is `.c-home`'s (the scroller is its only child, and has no padding above
+     or below), so it is the same number `14cqh` was, to the pixel. */
+}
+/* PLUS 14% OF THE STRIP (FIX-2). The box starts BELOW the 43px `.c-anntools`
+   row, so 14% measures 787px of an 830px panel where T's `14vh` measured all
+   830 — the landing sat 6px high, and 6px is exactly 14% of 43.
+   Spelled as the arithmetic rather than as `+ 6px`, so the number's SOURCE is
+   on the page: 43px is the strip's own height (T:163-172's 26px seats in
+   8px padding, and the same 43px `createBarPush` puts on the app's root). */
+.c-home-scroll::before {
+  content: "";
+  flex: 0 0 calc(14% + 43px * 0.14);
 }
 /* One 32px here, one margin per block below — the landing used to end each
    section in its own padding, which added itself to the next one's margin for
