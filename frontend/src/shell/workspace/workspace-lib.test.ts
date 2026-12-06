@@ -125,6 +125,20 @@ describe("openMovesTab (the host's Tasks form and a page hop, WS-49)", () => {
 });
 
 describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () => {
+  test("a bare open of an entry page shows the tab rendering it, whatever its query (D1595)", () => {
+    const ENTRY = "/explorer/view/Users/me/Fused/app/pin%20remake/index.html";
+    // The app wrote its own state into the address; a chat pane rides along.
+    const tabs = ["/home", FOLDER, ENTRY + "?d=01-tokyo&_side=claude"];
+    expect(planOpen(tabs, ENTRY)).toEqual({ kind: "activate", index: 2, navigate: false });
+    // Its code view is the file's, not the app: a new tab.
+    expect(planOpen(["/home", ENTRY + "?_mode=code"], ENTRY)).toEqual({ kind: "append" });
+    // An open that carries its own query keeps the exact-address rule.
+    expect(planOpen(tabs, ENTRY + "?d=02-osaka")).toEqual({ kind: "append" });
+    // Another page, or a non-html file, never matches by path.
+    expect(planOpen(tabs, "/explorer/view/Users/me/Fused/app/pin%20remake/other.html")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", "/explorer/view/a/notes.md?x=1"], "/explorer/view/a/notes.md")).toEqual({ kind: "append" });
+  });
+
   const tabs = ["/home", FOLDER, "/tasks"];
   test("a page already open at that very address is activated, never opened twice", () => {
     expect(planOpen(tabs, FOLDER)).toEqual({ kind: "activate", index: 1, navigate: false });
