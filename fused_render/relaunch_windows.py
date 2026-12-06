@@ -226,7 +226,10 @@ def clean_frame(raw) -> list[float] | None:
     for v in raw:
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             return None
-        v = float(v)
+        try:
+            v = float(v)
+        except OverflowError:  # an int too big for a float (10**400)
+            return None
         if v != v or v in (float("inf"), float("-inf")):
             return None
         out.append(round(v, 1))
@@ -349,19 +352,21 @@ def clear_restoring(path: str) -> None:
     _remove(path)
 
 
-def park_skipped_session(paths: list[str], push_window) -> int:
+def park_skipped_session(paths: list[str], push_window) -> list[str]:
     """A skipped restore's windows go on the recently closed list, so File →
     Reopen Closed Window / ⌥⇧T bring them back: ``push_window(path)`` for
     each, oldest-used first, so the most recently used ends newest. The
-    number pushed. Never raises."""
-    n = 0
+    paths NOT kept (a failed write), in order — the caller keeps the session
+    file until they are (app.py `_write_session`). Never raises."""
+    left = []
     for path in paths:
         try:
             if push_window(path) is not None:
-                n += 1
+                continue
         except Exception:  # noqa: BLE001 — one window must not lose the rest
             logger.warning("could not keep a skipped session window", exc_info=True)
-    return n
+        left.append(path)
+    return left
 
 
 def queued_open_route(target: str, home_url: str, session_restored: bool) -> str:

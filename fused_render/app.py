@@ -2229,7 +2229,20 @@ def main() -> None:
         with its frame — or, none left, the host window that just closed
         (``closed_url``, ``closed_frame``); with neither the file is left as
         it is, never emptied (relaunch_windows `session_targets`). Main
-        thread (asks WebKit for each URL)."""
+        thread (asks WebKit for each URL). While a skipped restore still has
+        windows the recently closed list could not take (`_restore_session`),
+        each save retries them first and leaves the file as it is until all
+        are kept: the file is then their only copy."""
+        unparked = state.get("unparked_session")
+        if unparked:
+            from fused_render.shell import recently_closed
+
+            state["unparked_session"] = unparked = relaunch_windows.park_skipped_session(
+                unparked, recently_closed.push_window)
+            if unparked:
+                logger.warning("session not saved: %d skipped window(s) are not in "
+                               "Reopen Closed Window yet", len(unparked))
+                return False
         try:
             open_targets, open_frames = [], []
             for u, frame in manager.host_snapshot():
@@ -2312,11 +2325,14 @@ def main() -> None:
         failed = relaunch_windows.failed_restores(RESTORING_MARKER)
         if relaunch_windows.should_skip_restore(failed):
             relaunch_windows.clear_restoring(RESTORING_MARKER)
-            kept = relaunch_windows.park_skipped_session(
+            left = relaunch_windows.park_skipped_session(
                 paths, recently_closed.push_window if recently_closed is not None else (lambda _p: None))
+            # Any the list could not take: no save replaces the session file
+            # until they are in it (`_write_session` retries them).
+            state["unparked_session"] = left
             logger.warning("launch: the last %d session restores did not survive; opening Home "
                            "instead, %d of its %d window(s) kept in Reopen Closed Window",
-                           failed, kept, len(paths))
+                           failed, len(paths) - len(left), len(paths))
             return False
         relaunch_windows.mark_restoring(RESTORING_MARKER, failed + 1)
         stood = threading.Timer(SESSION_SURVIVE_S,
@@ -2325,13 +2341,21 @@ def main() -> None:
         stood.start()
         from PyObjCTools import AppHelper
 
-        for path, frame in windows:
-            # The last window closed is both the session and the newest
-            # closed window: reopened here, it leaves that list (WS-60).
-            if recently_closed is not None:
-                recently_closed.drop_window(path)
+        def _reopen(path: str, frame) -> None:
             # At its own size and place (`WindowManager.open_restored`).
-            AppHelper.callAfter(manager.open_restored, f"http://127.0.0.1:{port}" + path, frame)
+            try:
+                win = manager.open_restored(f"http://127.0.0.1:{port}" + path, frame)
+            except Exception:  # noqa: BLE001 — one window must not lose the rest
+                logger.warning("launch: a session window failed to open", exc_info=True)
+                return
+            # The last window closed is both the session and the newest
+            # closed window: reopened, it leaves that list (WS-60) — only
+            # once it opened, so a failed open stays reopenable from there.
+            if win is not None and recently_closed is not None:
+                recently_closed.drop_window(path)
+
+        for path, frame in windows:
+            AppHelper.callAfter(_reopen, path, frame)
         logger.info("launch: reopened %d tab window(s) from the last session", len(paths))
         return True
 

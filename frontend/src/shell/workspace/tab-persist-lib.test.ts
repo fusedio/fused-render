@@ -153,6 +153,14 @@ describe("dragging a tab", () => {
     expect(dragPlace(pins.slice(0, 2), 0, 20)).toEqual({ dx: 20, to: 1 });
     expect(dragPlace(pins.slice(0, 2), 1, -20)).toEqual({ dx: -20, to: 0 });
   });
+  test("a tab the strip clips still reaches the end slot; held still it stays", () => {
+    const pins = [122, 160, 198, 236, 274].map((left) => ({ left, width: 36 }));
+    // The third pin (198..234) shown only to 218: no travel left, yet a
+    // rightward pull is against the end.
+    expect(dragPlace(pins, 2, 190, 218)).toEqual({ dx: 0, to: 4 });
+    expect(dragPlace(pins, 2, 0, 218)).toEqual({ dx: 0, to: 2 });
+    expect(dragPlace(pins, 2, -20, 218).to).toBe(1);
+  });
   test("the others slide one step toward the hole, only between", () => {
     // Dragged right from 1 to 3: 2 and 3 slide left.
     expect([0, 2, 3].map((i) => dragShift(i, 1, 3, 100))).toEqual([0, -100, -100]);

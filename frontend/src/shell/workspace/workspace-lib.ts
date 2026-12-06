@@ -2222,8 +2222,10 @@ export function dragPlace(boxes: readonly DragBox[], from: number, dx: number, l
   const lo = Math.min(0, boxes[0].left - me.left);
   const hi = Math.max(0, Math.min(boxes[last].left + boxes[last].width, limit) - (me.left + me.width));
   const at = Math.max(lo, Math.min(hi, dx));
-  if (hi > 0 && dx >= hi) return { dx: at, to: last };
-  if (lo < 0 && dx <= lo) return { dx: at, to: 0 };
+  // A pull against an end (a tab the strip clips has no travel left, `hi`
+  // 0: any rightward pull is against it); a tab that has not moved stays.
+  if (dx > 0 && dx >= hi) return { dx: at, to: last };
+  if (dx < 0 && dx <= lo) return { dx: at, to: 0 };
   const left = me.left + at;
   const right = left + me.width;
   const mid = (b: DragBox) => b.left + b.width / 2;

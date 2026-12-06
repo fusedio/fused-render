@@ -128,11 +128,33 @@ export function onSharedPins(ear: (pins: string[], how: PinsHow, kept: readonly 
   };
 }
 
+/** The pages an answered op asked for that the answer lacks (`samePinnedPage`):
+ *  an add or a merge the server took but could not seat (the list filled up
+ *  in another window meanwhile). */
+function notSeated(op: SharedPinOp, stored: readonly unknown[]): string[] {
+  const asked = op.op === "add" ? [op.url] : op.op === "merge" ? op.urls : [];
+  return asked.filter((u) => isPinnableUrl(u) && !stored.some((s) => typeof s === "string" && samePinnedPage(s, u)));
+}
+
+/** The spellings of an unpinned page still in the answer to its remove: one
+ *  another window stored meanwhile, unheard here (the server matches exact
+ *  strings). */
+function leftBehind(op: SharedPinOp, stored: readonly unknown[]): string[] {
+  if (op.op !== "remove") return [];
+  return stored.filter((s): s is string => isPinnableUrl(s) && !op.urls.includes(s) && op.urls.some((u) => samePinnedPage(s, u)));
+}
+
 /** ONE CHANGE of the list: applied here at once (when the list is known;
  *  not told — the window that made it shows it already), sent as an op, and
  *  the server's answer adopted once every op of this document is answered.
- *  Resolves true when the server took it. */
+ *  Resolves true when the server took it. An add the answer does not seat
+ *  counts as refused (its pin stays the window's own tab); an unpin whose
+ *  answer still holds another spelling of the page removes that too. */
 export function changeSharedPins(op: SharedPinOp): Promise<boolean> {
+  return send(op, true);
+}
+
+function send(op: SharedPinOp, followUp: boolean): Promise<boolean> {
   if (pins !== null) pins = cleanPins(applyPinOp(pins, op));
   spellings = applyPinOp(spellings, op);
   inflight += 1;
@@ -143,6 +165,13 @@ export function changeSharedPins(op: SharedPinOp): Promise<boolean> {
   );
   return sent.then(
     (p) => {
+      const raw: unknown = p?.pinned_tabs;
+      const stored = Array.isArray(raw) ? (raw as unknown[]) : null;
+      if (stored) failedAdds.push(...notSeated(op, stored));
+      const rest = stored && followUp ? leftBehind(op, stored) : [];
+      // Sent before this one counts as answered, so the list is adopted
+      // only once the follow-up is answered too.
+      if (rest.length) void send({ op: "remove", urls: rest }, false);
       inflight -= 1;
       if (inflight === 0) settle(p);
       return true;

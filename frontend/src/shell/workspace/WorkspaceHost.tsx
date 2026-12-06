@@ -1299,6 +1299,10 @@ export default function WorkspaceHost({
     if (!t || t.pinned === on || st.order.indexOf(id) <= 0) return;
     // Only a page the list can hold, and not past its size.
     if (on && (!isPinnableUrl(t.url) || pinnedCount() - 1 >= MAX_SHARED_PINS)) return;
+    // Not a page already pinned in another of its modes (`samePinnedPage`):
+    // the list holds one pin per page, and a second pin here would lose to
+    // that one at the next reconcile — closed, later, for no reason shown.
+    if (on && pinnedElsewhere(id, t.url)) return;
     const rest = st.order.filter((x) => x !== id);
     const pins = rest.filter((x) => st.tabs.get(x)?.pinned).length;
     t.pinned = on;
@@ -1308,6 +1312,15 @@ export default function WorkspaceHost({
     else unshare(t.url);
     replaceMirror();
     rerender();
+  };
+
+  // Is `url`'s page pinned already — in the list, or by another tab here?
+  const pinnedElsewhere = (id: string, url: string): boolean => {
+    if (sharedPins()?.some((u) => samePinnedPage(u, url))) return true;
+    return st.order.some((x) => {
+      const o = x === id ? undefined : st.tabs.get(x);
+      return !!o?.pinned && samePinnedPage(o.url, url);
+    });
   };
 
   // The shared list's edits: a pin put at `at` (after Home), one let go, and
@@ -1323,10 +1336,13 @@ export default function WorkspaceHost({
     const urls = [...new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)])];
     void changeSharedPins({ op: "remove", urls });
   };
+  // The order names each pin by the list's STORED spelling (`pinSpellingsOf`:
+  // a stored `#hash` the shown list drops), else the shown one.
   const shareOrder = () => {
     const pins = pinnedCount();
     const list = sharedPins();
-    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [pinSpelling(list, st.tabs.get(x)?.url ?? "")] : []));
+    const spell = (url: string) => pinSpellingsOf(url)[0] ?? pinSpelling(list, url);
+    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(st.tabs.get(x)?.url ?? "")] : []));
     void changeSharedPins({ op: "order", urls: local.filter(isPinnableUrl) });
   };
   // THE BOOT'S OWN PINS join the list (add-only: every restored window brings
@@ -1400,9 +1416,10 @@ export default function WorkspaceHost({
   const reopenTab = (entry: ClosedTab) => {
     const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
     // Pinning past the cap does nothing (as the pin menu): a closed pin then
-    // comes back as this window's own tab.
-    const full = entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS;
-    const plan = planReopen(urls, pinnedCount(), full ? { ...entry, pinned: false } : entry);
+    // comes back as this window's own tab — only when it would ADD a pin; a
+    // pin still standing on its page is shown.
+    let plan = planReopen(urls, pinnedCount(), entry);
+    if (plan.kind !== "activate" && entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS) plan = planReopen(urls, pinnedCount(), { ...entry, pinned: false });
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       if (id) activate(id, "push");

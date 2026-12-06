@@ -33,12 +33,13 @@ def _win(host=False):
 
 def _manager(mw, *windows):
     m = types.SimpleNamespace(port=PORT, enabled=True, home_url=APP + "/", opened=[],
-                              _windows=list(windows))
+                              _windows=list(windows), _closing_all=False)
     m.open = m.opened.append
     m.key = lambda: None
     m.front = lambda: None
     for name in ("_pick", "host_window", "send_to_host", "open_from", "open_page",
-                 "workspace_message", "open_page_when_ready", "_flush_queued_tabs"):
+                 "workspace_message", "open_page_when_ready", "_flush_queued_tabs",
+                 "open_reopened_window"):
         setattr(m, name, getattr(mw.WindowManager, name).__get__(m))
     return m
 
@@ -172,6 +173,25 @@ def test_a_host_reopening_a_closed_window_opens_a_new_one(monkeypatch):
     assert w.workspace_host is True  # the asking window stays a host
 
 
+def test_a_host_reopened_window_that_fails_to_open_goes_back_on_the_list(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
+    mw = _mw()
+    from PyObjCTools import AppHelper
+
+    from fused_render.shell import recently_closed as rc
+
+    monkeypatch.setattr(AppHelper, "callAfter", lambda fn, *a: fn(*a))
+    w = _win(host=True)
+    m = _reopen_manager(mw, w)
+
+    def _fail(url, html=None):
+        raise RuntimeError("no window")
+
+    m.open = _fail
+    m.workspace_message(w, "window:/home?_tabs=%2Fhome,%2Ftasks")
+    assert [e["path"] for e in rc.entries()] == ["/home?_tabs=%2Fhome,%2Ftasks"]
+
+
 def test_reopen_goes_to_the_front_host_else_opens_the_newest_as_a_window(tmp_path, monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
     mw = _mw()
@@ -287,6 +307,12 @@ def test_a_booting_window_counts_toward_the_session():
     page = _closing_win(APP + "/apps", host=False)  # said "page": not a strip
     m = _reopen_manager(mw, host, booting, app_window, page)
     assert m.host_snapshot_urls() == [APP + "/home?_tabs=%2Fhome,.", APP + "/tasks"]
+    # Booting with no URL yet: the address it was opened at stands in.
+    fresh = _closing_win(None, host=False)
+    fresh.role_known = False
+    fresh.opened_url = APP + "/home?_tabs=%2Fhome,%2Fa"
+    m = _reopen_manager(mw, host, fresh)
+    assert m.host_snapshot_urls() == [APP + "/home?_tabs=%2Fhome,.", APP + "/home?_tabs=%2Fhome,%2Fa"]
 
 
 def test_file_menu_has_the_reopen_items_and_option_shift_t(monkeypatch):

@@ -206,3 +206,39 @@ test("one page stored in two spellings (two windows at once): shown once, every 
   expect(server.pinned_tabs).toEqual(["/b"]);
   expect(pinSpellingsOf("/explorer/view/a.csv")).toEqual([]);
 });
+
+test("an add the server took but could not seat (the list filled meanwhile) is refused: the strip keeps the tab", async () => {
+  const full = Array.from({ length: 49 }, (_, i) => `/p${i}`);
+  server.pinned_tabs = full;
+  server.revision = 9_000;
+  await hydrateSharedPins();
+  const told = listen();
+  // Another window takes the fiftieth seat while ours is on its way.
+  meanwhile = { op: "add", url: "/theirs", index: 49 };
+  expect(await changeSharedPins({ op: "add", url: "/mine", index: 49 })).toBe(true);
+  await tick();
+  expect(sharedPins()).toEqual([...full, "/theirs"]);
+  expect(told).toEqual([[[...full, "/theirs"], "reverted", ["/mine"]]]);
+});
+
+test("an unpin also removes a spelling of its page another window stored unheard", async () => {
+  server.pinned_tabs = ["/explorer/view/a.csv", "/b"];
+  await hydrateSharedPins();
+  // Another window pins the page in another mode; its word has not come.
+  meanwhile = { op: "add", url: "/explorer/view/a.csv?_mode=table", index: 0 };
+  await changeSharedPins({ op: "remove", urls: pinSpellingsOf("/explorer/view/a.csv") });
+  await tick();
+  expect(ops).toEqual([
+    { op: "remove", urls: ["/explorer/view/a.csv"] },
+    { op: "remove", urls: ["/explorer/view/a.csv?_mode=table"] },
+  ]);
+  expect(server.pinned_tabs).toEqual(["/b"]);
+  expect(sharedPins()).toEqual(["/b"]);
+});
+
+test("a pin stored with a hash is known by that spelling (a reorder names the stored key)", async () => {
+  server.pinned_tabs = ["/apps/a#section", "/b"];
+  await hydrateSharedPins();
+  expect(sharedPins()).toEqual(["/apps/a", "/b"]);
+  expect(pinSpellingsOf("/apps/a")[0]).toBe("/apps/a#section");
+});

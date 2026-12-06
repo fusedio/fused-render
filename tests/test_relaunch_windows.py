@@ -362,6 +362,11 @@ def test_app_reads_the_session_without_consuming_it_and_never_clears_it():
     assert "write_snapshot(LAST_SESSION_FILE" not in src
     assert "relaunch_windows.write_session(LAST_SESSION_FILE, targets, frames=frames)" in src
     assert "manager.on_session_change = _session_changed" in src
+    # A skipped window the list could not take holds the file until it is kept.
+    assert 'state["unparked_session"] = left' in src
+    assert "park_skipped_session(\n                unparked, recently_closed.push_window)" in src
+    # A restored window leaves the recently closed list only once it opened.
+    assert "if win is not None and recently_closed is not None:\n                recently_closed.drop_window(path)" in src
 
 
 def test_one_dead_restore_restores_again_two_in_a_row_skip(tmp_path):
@@ -397,8 +402,7 @@ def test_a_skipped_session_goes_to_recently_closed_newest_last_used(tmp_path, mo
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path))
     from fused_render.shell import recently_closed as rc
 
-    pushed = rw.park_skipped_session(["/home?_tabs=.,%2Fa", "/b?_tabs=%2Fhome,."], rc.push_window)
-    assert pushed == 2
+    assert rw.park_skipped_session(["/home?_tabs=.,%2Fa", "/b?_tabs=%2Fhome,."], rc.push_window) == []
     # The most recently used window (last in the session) is the newest.
     assert [e["path"] for e in rc.entries()] == ["/b?_tabs=%2Fhome,.", "/home?_tabs=.,%2Fa"]
     assert all(e["kind"] == "window" for e in rc.entries())
@@ -408,7 +412,8 @@ def test_a_skipped_session_goes_to_recently_closed_newest_last_used(tmp_path, mo
             raise OSError("disk")
         return {"path": path}
 
-    assert rw.park_skipped_session(["/x", "/y"], flaky) == 1  # one bad window loses no other
+    # One bad window loses no other; the one not kept comes back for a retry.
+    assert rw.park_skipped_session(["/x", "/y"], flaky) == ["/x"]
 
 
 def test_queued_launch_opens_route():
@@ -433,6 +438,10 @@ def test_session_frames_round_trip_and_bad_ones_read_as_none(tmp_path):
     rw.write_session(p, ["/a"], frames=[None], now=1.0)
     assert "frames" not in json.loads(open(p).read())
     assert rw.clean_frame([0, 0, 0, 10]) is None and rw.clean_frame([0, 0, float("nan"), 1]) is None
+    # An int too big for a float drops the frame, never the launch.
+    with open(p, "w") as f:
+        f.write('{"at": 1, "windows": ["/a"], "frames": [[0, 0, 1%s, 10]]}' % ("0" * 400))
+    assert rw.read_session_windows(p) == [("/a", None)]
 
 
 def test_clamp_frame_keeps_a_window_on_a_visible_screen():

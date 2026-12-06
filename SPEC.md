@@ -14349,9 +14349,11 @@ off side.
   in the first seconds is no crash loop), and only after TWO in a row does a
   launch skip the restore and open Home, its windows going on the recently
   closed list (WS-60) so Reopen Closed Window / ⌥⇧T bring them back — a
-  skipped session is never lost. Each window comes back at its size and
+  skipped session is never lost (one the list could not take holds the
+  file, unsaved over, until it can). Each window comes back at its size and
   place (its frame is saved with its path, clamped to a visible screen). A window the restore reopens leaves the recently closed list
-  (WS-60), so Reopen Closed Window never opens it twice. A plain launch
+  (WS-60) once it has opened, so Reopen Closed Window never opens it twice
+  and one that failed to open is still there. A plain launch
   reopens the session in place of Home; a document or deep-link launch
   reopens it too and opens the link as a tab of the front restored window
   (a page it already shows is switched to, never a second window; with no
@@ -14371,7 +14373,10 @@ off side.
   window — a browser tab of the app included — changes every open window
   live (the prefs channel, and a re-read when a window comes back): a pin
   joins their pins at the same place (a window's own tab already on that
-  page becomes it — one tab per page, WS-5 — never a second); an unpinned
+  page becomes it — one tab per page, WS-5 — never a second; by the open
+  rules, so a tab on another mode of the file, another address, stays the
+  window's own beside the pin); a tab whose page is pinned already, in
+  another of its modes, is not pinned again; an unpinned
   tab stays in the window that unpinned it, as its own tab, and leaves the
   others; a pinned tab closed (still the second ⌘W, WS-6) leaves every
   window. Each window keeps its own shown tab; one whose shown pin went

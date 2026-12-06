@@ -767,13 +767,19 @@ class _WebDelegate(NSObject):
         self._manager._touch(self._window)
 
     # A window's size and place are in the session (SPEC §56 WS-57): a move
-    # or a resize saves it (debounced by the listener, like an address).
+    # or a resize saves it (debounced by the listener, like an address). The
+    # frame is noted now, not at the save: a window that goes full screen
+    # before the save keeps the normal frame it had just before.
     def windowDidMove_(self, notification):
-        changed = getattr(self._manager, "session_changed", None)
-        if changed is not None:
-            changed()
+        self._frame_moved()
 
     def windowDidResize_(self, notification):
+        self._frame_moved()
+
+    @objc.python_method
+    def _frame_moved(self):
+        if self._window is not None:
+            _frame_of(self._window)
         changed = getattr(self._manager, "session_changed", None)
         if changed is not None:
             changed()
@@ -1571,7 +1577,7 @@ class WindowManager:
             # asking one left a host as it is.
             from PyObjCTools import AppHelper
 
-            AppHelper.callAfter(self.open, url)
+            AppHelper.callAfter(self.open_reopened_window, url)
         elif verdict == "reopen":
             # A Reopen Closed Tab the host did not take: as a window.
             from PyObjCTools import AppHelper
@@ -1777,6 +1783,21 @@ class WindowManager:
             recently_closed.push(entry)
             return None
 
+    def open_reopened_window(self, url: str) -> "_Window | None":
+        """Open the closed window a host just took off the recently closed
+        list (WS-61). A window that fails to open goes back on the list, so
+        the reopen can be tried again. Main thread."""
+        try:
+            return self.open(url)
+        except Exception:  # noqa: BLE001 — a reopen that fails keeps its entry
+            logger.exception("could not reopen a closed window")
+            from fused_render.relaunch_windows import targets_from_urls
+            from fused_render.shell import recently_closed
+
+            for path in targets_from_urls([url], self.port):
+                recently_closed.push_window(path)
+            return None
+
     def session_changed(self, closed: bool = False, closed_url: str | None = None,
                         closed_frame=None) -> None:
         """A window's address changed, or a window the user closed went
@@ -1940,6 +1961,9 @@ class WindowManager:
             u = w.current_url()
         except Exception:  # noqa: BLE001 — one dead window must not lose the rest
             return None
+        if not u and not w.workspace_host:
+            # Booting with no URL yet: the address it was opened at names it.
+            u = getattr(w, "opened_url", None)
         if u and (w.workspace_host or window_policy.could_be_host(u, self.port)):
             return u
         return None

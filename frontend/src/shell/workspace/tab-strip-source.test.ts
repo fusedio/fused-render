@@ -164,3 +164,17 @@ describe("a tab is dragged along its own group (WS-59)", () => {
     expect(reorder.slice(0, reorder.indexOf("};"))).not.toContain("pushMirror");
   });
 });
+
+describe("pins: one per page (WS-58)", () => {
+  test("a page already pinned in another mode is not pinned twice", () => {
+    expect(HOST).toContain("if (on && pinnedElsewhere(id, t.url)) return;");
+  });
+  test("a reopen shows a standing pin before the cap turns it into an own tab", () => {
+    const at = HOST.indexOf("let plan = planReopen(urls, pinnedCount(), entry);");
+    expect(at).toBeGreaterThan(-1);
+    expect(HOST.indexOf('plan.kind !== "activate" && entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS', at)).toBeGreaterThan(at);
+  });
+  test("a reorder names each pin by its stored spelling", () => {
+    expect(HOST).toContain("pinSpellingsOf(url)[0] ?? pinSpelling(list, url)");
+  });
+});
