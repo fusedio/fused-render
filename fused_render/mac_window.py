@@ -2028,11 +2028,13 @@ class WindowManager:
     def edit(self, win: _Window) -> _Window | None:
         """The Edit button (and ⌘⇧E). Tabs mode with a host window open: the
         explorer view of what ``win`` runs opens as a tab of the front host
-        window (`send_to_host`) and ``win`` stays as it is — switching ``win``
-        itself would leave two tabbed windows side by side (owner,
-        2026-12-04). Otherwise ``win`` itself switches to that explorer view
-        (owner's call — no second window). The URL observer then re-keys it
-        as a ``view`` window, which disables Edit.
+        window (`send_to_host`), that window comes to the front and ``win``
+        CLOSES: it was only a way to run the app, and the user is back in
+        the window with their tabs (owner, 2026-12-06: "go back to main
+        window and close the app window"; was: ``win`` stays, 2026-12-04).
+        Otherwise ``win`` itself switches to that explorer view (owner's
+        call — no second window). The URL observer then re-keys it as a
+        ``view`` window, which disables Edit.
 
         The window also changes HANDS for its frame: the app's size and place
         are saved where they are, and the window takes the explorer's own
@@ -2042,7 +2044,12 @@ class WindowManager:
         path = win.edit_path()
         if path is None:
             return None
-        return self.leave_to(win, f"http://127.0.0.1:{self.port}" + path)
+        url = f"http://127.0.0.1:{self.port}" + path
+        host = None if win.workspace_host else self.host_window()
+        if host is not None and self.send_to_host(host, url):
+            win.close()  # through AppKit: ⌘W's path, its frame saved on the way out
+            return host
+        return self.leave_to(win, url)
 
     def leave_to(self, win: _Window, url: str) -> _Window | None:
         """``win`` (an app's run window, a top-level embed) leaves for the
