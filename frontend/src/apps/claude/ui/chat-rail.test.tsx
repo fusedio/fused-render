@@ -289,6 +289,19 @@ describe("Conversation rail — previous / next", () => {
     expect(f.el.scrollTop).toBe(976);
   });
 
+  test("PageDown on <body> stops a running jump (it never reaches the port to cancel it)", async () => {
+    const { ChatRail } = await import("./ChatRail");
+    const f = fakePort([0, 1000, 1100, 2000]);
+    mount(<ChatRail turns={turns4} port={f.port} />);
+    f.fire("pointerdown", { target: f.node() });
+    f.fire("keydown", { key: "ArrowDown", target: f.body });
+    f.fire("keydown", { key: "PageDown", target: f.body });
+    const at = f.el.scrollTop;
+    await act(() => new Promise((res) => setTimeout(res, 250)));
+    expect(f.el.scrollTop).toBe(at);
+    expect(at).toBeLessThan(976);
+  });
+
   test("chevrons disable at the ends: none before the first turn, none at the bottom", async () => {
     instant();
     const { ChatRail } = await import("./ChatRail");

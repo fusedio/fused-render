@@ -62,6 +62,9 @@ function closestOf(t: EventTarget | null, sel: string): boolean {
   return typeof c === "function" && !!c.call(t, sel);
 }
 
+/** Keys the browser scrolls the port with. */
+const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End", " "]);
+
 /** How long a press may step from an unfinished jump's landing. */
 const PENDING_MS = JUMP_MS + 400;
 
@@ -183,9 +186,15 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump, onLand }: 
       // ONE JUMP AT A TIME: this one takes over from wherever the last got to.
       jumpAnim.current?.();
       onJump?.();
-      // A turn removed mid-way (a fork, an edit) stops the scroll where it is.
-      const dest = () => (node.isConnected === false ? el.scrollTop : landing(topIn(el, node), el.scrollHeight - el.clientHeight));
-      pending.current = { top: dest(), at: Date.now() };
+      // A turn removed mid-way (a fork, an edit) keeps the landing it last had:
+      // `animateScroll` eases from its start offset, so returning the live
+      // offset would pull the view back toward where the jump began.
+      let last = landing(topIn(el, node), el.scrollHeight - el.clientHeight);
+      const dest = () => {
+        if (node.isConnected !== false) last = landing(topIn(el, node), el.scrollHeight - el.clientHeight);
+        return last;
+      };
+      pending.current = { top: last, at: Date.now() };
       jumpAnim.current = animateScroll(el, dest, (landed) => {
         jumpAnim.current = null;
         if (!landed) return;
@@ -251,8 +260,12 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump, onLand }: 
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") {
         // Any other key may scroll the port itself (PageUp, End): a pending
-        // jump's landing is no longer where the view is going.
+        // jump's landing is no longer where the view is going. A key on <body>
+        // never reaches the port, where `animateScroll` listens to cancel, so
+        // a scroll key stops a running jump here, or its frames would fight
+        // the native scroll (and its landing re-arm the follow).
         pending.current = null;
+        if (SCROLL_KEYS.has(e.key)) jumpAnim.current?.();
         return;
       }
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing) return;
