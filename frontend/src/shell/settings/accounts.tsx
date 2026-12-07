@@ -450,7 +450,17 @@ async function afterDeploymentChange(onChange: PrefControlProps["onChange"]): Pr
 
 export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProps) {
   const { status, error: loadError } = useWorkbenchShared();
-  const [dialog, setDialog] = useState<{ key: string | null } | null>(null);
+  // A workbench's Connect Fused Render link lands here as
+  // `?add-deployment=<setup>` (deeplink.py): the Add dialog opens on it, and
+  // the param is dropped so a reload does not open it again.
+  const [dialog, setDialog] = useState<{ key: string | null; setup?: string } | null>(() => {
+    const setup = new URLSearchParams(window.location.search).get("add-deployment");
+    if (!setup) return null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("add-deployment");
+    window.history.replaceState(window.history.state, "", url.toString());
+    return { key: null, setup: `fused-render://open?deployment=${setup}` };
+  });
   const [editingFile, setEditingFile] = useState(false);
   const keys = status?.deployments ?? [];
   const supported = status?.named_envs_supported !== false;
@@ -493,6 +503,7 @@ export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProp
         <DeploymentDialog
           envKey={dialog.key}
           status={status}
+          initialSetup={dialog.setup}
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null);

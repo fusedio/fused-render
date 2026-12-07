@@ -1373,6 +1373,7 @@ def _env_identity(env: str) -> dict:
         return out
     dep = _deployment(env)
     if dep is not None:
+        out["auth"] = _deployment_auth(env)
         out.update(label=dep.label, kind="deployment", host=fused_envs.host_of(dep.web_url),
                    chip=fused_envs.chip_for(dep.label, dep.key), hue=fused_envs.hue_for(dep.key),
                    api_url=dep.api_url, problem=dep.problem, embed_proxy=dep.embed_proxy)
@@ -1791,9 +1792,10 @@ def name_custom_once() -> str:
             code = json.loads(bytes(refusal.body)).get("code") or "cli_failed"
         except ValueError:
             code = "cli_failed"
-        # Permanent answers (another table already has this URL; a table by
-        # that key appeared meanwhile): nothing to retry.
-        if code in ("invalid_url", "exists"):
+        # A table by that key appeared meanwhile: nothing to retry. Another
+        # table already holding this URL is NOT final — once the person
+        # removes the duplicate, the next start copies the top level.
+        if code == "exists":
             prefs.write_pref(CUSTOM_NAMED_PREF, True)
         logger.warning("could not copy the settings file's top level into [envs.custom]: %s", code)
         return f"failed:{code}"
@@ -1955,6 +1957,114 @@ def api_canvases_deployments_remove(body: dict = Body(...), x_fused: str | None 
     return {"ok": True, "removed": bool((data or {}).get("removed", True)), "clones": clones}
 
 
+def _deployment_auth(key: str) -> dict:
+    """The sign-in fields of `[envs.<key>]` as the file has them (not secret:
+    they appear in every sign-in URL), so Edit can show them."""
+    envs = _fused_settings().get("envs")
+    table = envs.get(key) if isinstance(envs, dict) else None
+    auth = table.get("auth") if isinstance(table, dict) else None
+    if not isinstance(auth, dict):
+        return {}
+    return {f: auth[f] for f, _ in _DEPLOYMENT_AUTH_FIELDS
+            if f != "credentials_path" and isinstance(auth.get(f), str)}
+
+
+def _flavor_scheme() -> str:
+    from fused_render import _flavor
+
+    return _flavor.scheme()
+
+
+# A workbench's **Connect Fused Render** setup (application
+# `GET /server/v1/fused-render/connect`): the link
+# `fused-render://open?deployment=<base64url JSON>`, or that JSON itself.
+_SETUP_MAX = 16 * 1024
+
+
+def setup_from_text(text: str) -> dict | None:
+    """A deployment draft from a setup link or its JSON, else None."""
+    import base64
+
+    raw = (text or "").strip()
+    if not raw or len(raw) > _SETUP_MAX:
+        return None
+    obj = None
+    marker = "deployment="
+    if raw.lower().startswith(f"{_flavor_scheme()}:") and marker in raw:
+        payload = raw.split(marker, 1)[1].split("&", 1)[0]
+        payload = urllib.parse.unquote(payload)
+        try:
+            padded = payload + "=" * (-len(payload) % 4)
+            obj = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return None
+    elif raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            return None
+    if not isinstance(obj, dict):
+        return None
+    url = obj.get("base_url") if isinstance(obj.get("base_url"), str) else obj.get("url")
+    if not isinstance(url, str) or fused_envs.normalize_api_url(url) is None:
+        return None
+    auth = obj.get("auth") if isinstance(obj.get("auth"), dict) else {}
+    label = obj.get("label")
+    return {
+        "key": "",
+        "label": label.strip()[:80] if isinstance(label, str) else "",
+        "url": url.strip(),
+        "auth": {f: auth[f].strip() for f, _ in _DEPLOYMENT_AUTH_FIELDS
+                 if f != "credentials_path" and isinstance(auth.get(f), str) and auth[f].strip()},
+        "source": "link",
+    }
+
+
+def _probe_workbench(web_url: str) -> tuple[bool, bool | None]:
+    """(reachable, gated) for a deployment's workbench, asked anonymously and
+    without following redirects: a redirect to a sign-in page (an
+    `/authorize` URL, or another host) means a gate in front of it, which
+    only the local embed proxy gets through. (False, None) when nothing
+    answered."""
+    import http.client
+
+    parts = urllib.parse.urlparse(web_url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False, None
+    conn_cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    try:
+        conn = conn_cls(parts.hostname, parts.port, timeout=5)
+        conn.request("GET", "/workbench", headers={"User-Agent": "fused-render"})
+        res = conn.getresponse()
+        location = res.getheader("Location") or ""
+        status = res.status
+        conn.close()
+    except (OSError, http.client.HTTPException):
+        return False, None
+    if 300 <= status < 400 and location:
+        target = urllib.parse.urlparse(urllib.parse.urljoin(web_url + "/", location))
+        gated = "/authorize" in target.path or (target.hostname or "") != parts.hostname
+        return True, gated
+    return True, status in (401, 403)
+
+
+@router.post("/api/canvases/deployments/check")
+def api_canvases_deployments_check(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """What an address typed into Add deployment points at: its API and web
+    URLs, whether it answers, and whether its workbench sits behind a sign-in
+    gate (then the proxy goes on). Read-only; one anonymous GET."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    api_url = fused_envs.normalize_api_url(body.get("url"))
+    if api_url is None:
+        return _code_error("that is not an http(s) address", "invalid_url")
+    web_url = fused_envs.web_url_for(api_url)
+    reachable, gated = _probe_workbench(web_url)
+    return {"api_url": api_url, "web_url": web_url, "host": fused_envs.host_of(web_url),
+            "reachable": reachable, "gated": gated}
+
+
 @router.post("/api/canvases/deployments/parse")
 def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None = Header(default=None)):
     """A pasted TOML snippet, read into deployment forms: `[envs.<key>]`
@@ -1965,6 +2075,12 @@ def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None =
     text = body.get("text")
     if not isinstance(text, str):
         return _error("'text' must be a string")
+    setup = setup_from_text(text)
+    if setup is not None:
+        return {"deployments": [setup]}
+    if text.strip().startswith(("{", f"{_flavor_scheme()}:")):
+        return _code_error("that setup link or JSON could not be read; copy it again "
+                           "from the workbench", "invalid_setup")
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:

@@ -423,7 +423,11 @@ export function SignInStep() {
               key={k}
               env={k}
               status={status}
-              onEdit={() => (k === LEGACY_ENV ? setEditing(true) : setDeploymentDialog({ key: k }))}
+              onEdit={() =>
+                k === LEGACY_ENV && status?.envs?.[LEGACY_ENV]?.kind !== "deployment"
+                  ? setEditing(true)
+                  : setDeploymentDialog({ key: k })
+              }
               onError={onLineError}
             />
           ))}

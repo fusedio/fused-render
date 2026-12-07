@@ -115,6 +115,8 @@ export interface EnvStatus {
   credentials_path?: string;
   /** That env's credentials store exists. */
   signed_in?: boolean;
+  /** A deployment's sign-in fields as its table has them (Edit shows them). */
+  auth?: DeploymentAuth;
 }
 
 /** canvas_mirror.STATES. `unsupported`: the installed Fused predates the
@@ -259,7 +261,23 @@ export interface DeploymentDraft {
   url: string;
   auth?: DeploymentAuth;
   embed_proxy?: boolean;
+  /** "link": read from a workbench's Connect Fused Render setup. */
+  source?: "link";
 }
+
+/** What an address points at (`POST /api/canvases/deployments/check`):
+ *  `gated` — its workbench redirects to a sign-in page, so the local proxy
+ *  goes on; null when nothing answered. */
+export interface DeploymentCheck {
+  api_url: string;
+  web_url: string;
+  host: string;
+  reachable: boolean;
+  gated: boolean | null;
+}
+
+export const checkDeployment = (url: string) =>
+  postJson<DeploymentCheck>("/api/canvases/deployments/check", { url });
 
 /** Write one `[envs.<key>]` table (the server runs `fused env add`). A new
  *  key is turned on. 400 `{error, code}`: invalid_key, exists, invalid_url,

@@ -3619,8 +3619,9 @@ def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
     assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
 
 
-def test_name_custom_once_stops_on_a_permanent_refusal(tmp_path, monkeypatch):
-    """Another table already has the top level's URL: nothing to retry."""
+def test_name_custom_once_retries_while_another_table_has_the_url(tmp_path, monkeypatch):
+    """Another table already has the top level's URL: refused now, tried
+    again on the next start (the person may remove the duplicate)."""
     from fused_render.shell import prefs
 
     _named_custom_settings(monkeypatch, tmp_path, table=False)
@@ -3629,4 +3630,36 @@ def test_name_custom_once_stops_on_a_permanent_refusal(tmp_path, monkeypatch):
     monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: (
         None, canvases_mod._code_error("same deployment as 'acme'", "invalid_url")))
     assert canvases_mod.name_custom_once() == "failed:invalid_url"
-    assert prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF) is True
+    assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
+
+
+def test_parse_reads_a_workbench_setup_link_and_its_json(harness):
+    import base64
+
+    setup = {"v": 1, "label": "Acme", "base_url": "https://fused.acme.example.com/server/v1",
+             "auth": {"client_id": "abc", "audience": "fused-python-api",
+                      "authorize_url": "https://acme.example.com/authorize",
+                      "client_secret": "never"}}
+    b64 = base64.urlsafe_b64encode(json.dumps(setup).encode()).decode().rstrip("=")
+    for text in (f"fused-render://open?deployment={b64}", json.dumps(setup)):
+        res = harness.client.post("/api/canvases/deployments/parse", json={"text": text}, headers=GUARD)
+        assert res.status_code == 200, res.text
+        (d,) = res.json()["deployments"]
+        assert (d["label"], d["url"], d["key"]) == ("Acme", setup["base_url"], "")
+        assert d["auth"] == {"client_id": "abc", "audience": "fused-python-api",
+                             "authorize_url": "https://acme.example.com/authorize"}
+    bad = harness.client.post("/api/canvases/deployments/parse",
+                              json={"text": "fused-render://open?deployment=%%%"}, headers=GUARD)
+    assert bad.status_code == 400 and bad.json()["code"] == "invalid_setup"
+
+
+def test_check_reports_a_gated_workbench(harness, monkeypatch):
+    monkeypatch.setattr(canvases_mod, "_probe_workbench", lambda web: (True, True))
+    res = harness.client.post("/api/canvases/deployments/check",
+                              json={"url": "fused.acme.example.com"}, headers=GUARD)
+    assert res.status_code == 400  # no scheme
+    res = harness.client.post("/api/canvases/deployments/check",
+                              json={"url": "https://fused.acme.example.com"}, headers=GUARD)
+    assert res.json() == {"api_url": "https://fused.acme.example.com/server/v1",
+                          "web_url": "https://fused.acme.example.com",
+                          "host": "fused.acme.example.com", "reachable": True, "gated": True}
