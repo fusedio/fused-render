@@ -2849,7 +2849,7 @@ export function ClaudeRail({
   /** Window A's box, as RailPeek places a list card (`place`): at the list's
    *  top, window A's remembered size (`railCardSize`, the size the Tasks card
    *  and the + popover wear), clear of the favourite's card. */
-  const moreBox = useCallback((): Box | null => {
+  const moreBox = useCallback((natural?: number): Box | null => {
     const key = intent.current;
     const anchor = key ? anchorOf(key) : null;
     const rail = railRef.current;
@@ -2860,8 +2860,17 @@ export function ClaudeRail({
     const size = railCardSize(storedPeekSize());
     const r = rail.getBoundingClientRect();
     const b = row.getBoundingClientRect();
+    // No taller than its rows (RailMoreList `natural`): window A's box,
+    // shortened to them, its top level with the count item where the column
+    // has room — no empty window under a short list.
+    const fit = (box: Box): Box => {
+      if (!natural || natural >= box.height) return box;
+      const height = natural;
+      const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
+      return { ...box, top: Math.round(top), height: Math.round(height) };
+    };
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
-    if (placed) return placed;
+    if (placed) return fit(placed);
     // …NARROWER THAN A CHAT'S FLOOR (`PEEK_MIN_WIDTH`, which keeps a chat
     // from clipping): a list has no chat to clip, so it takes the room there
     // is (CodeRabbit on #2737), down to a row's worth.
@@ -2869,7 +2878,7 @@ export function ClaudeRail({
     const height = Math.min(size.height, b.height - 2 * PEEK_INSET);
     if (width < 160 || height < 72) return null;
     const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
-    return { left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
+    return fit({ left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) });
   }, [intent, anchorOf, favBox]);
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, key: string) => {
     hideHint();
