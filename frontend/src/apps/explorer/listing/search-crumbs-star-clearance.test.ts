@@ -6,7 +6,7 @@
 //
 // Root cause: `.listing-search-crumbs` (explorer.css) reserves only
 // `right: 10px` — enough to clear the box's own border, not the star, which
-// sits at `right: 8px` in a 24px hit box
+// sits at `right: 12px` in a 20px box
 // (`#breadcrumb .crumb-search-slot .listing-search-box .bookmark-star-btn`).
 // A short path never shows this because the crumbs are left-aligned, but
 // PathCrumbs.tsx deliberately pins the strip's scrollLeft to its own END (so
@@ -83,7 +83,7 @@ test("the reservation is scoped to the crumb-slot host — the inline/pane copy 
 test("the star sits inside the SAME crumb-slot scope the crumbs override targets, so the two rules describe the same host", () => {
   const starRules = rulesFor("#breadcrumb .crumb-search-slot .listing-search-box .bookmark-star-btn");
   expect(starRules.length).toBe(1);
-  expect(starRules[0]).toMatch(/right:\s*8px/);
+  expect(starRules[0]).toMatch(/right:\s*12px/);
 });
 
 test("the count/spinner pin cannot coexist with the crumbs strip — both only render on mutually exclusive query states, so no rule is needed to clear the count chip too", () => {
