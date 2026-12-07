@@ -564,7 +564,7 @@ export function TaskHead({
     </>
   ) : null;
 
-  // THE MARKS HALF: status, agent mark, folder, id slot. Always on row 1.
+  // THE MARKS HALF: status, folder, id slot. Always on row 1.
   const marks = who ? (
     <TaskPeekWho
       // Keyed on the task, under its own name: in a two-line head this half
