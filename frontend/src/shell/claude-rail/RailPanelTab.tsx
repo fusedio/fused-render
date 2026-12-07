@@ -1,0 +1,139 @@
+// THE PANEL'S CHAT RING AS A TAB OF THE PANEL (owner, 2026-12-07: "if the
+// chat is active on the rail side, it should have a border … just bg change
+// is not prominent enough", then: "we had a custom css for expanded sidebar
+// where the chat and the task item [join] so it looks like from rail the chat
+// opens"; the side panel half of #2560's attached windows, always on).
+//
+// While the workspace's side panel is OPEN on a task's chat, that task's ring
+// sits in a tab: filled with the background of what stands beside it at that
+// row (the panel chat's), edged over, round and under the ring, and open on
+// its left, where it covers the rail's left border. The panel's background
+// runs on into the ring's row, so panel and ring read as one shape.
+//
+// The tab is drawn INSIDE the rail, first among its children, so the ring
+// paints over it (a ring is positioned, the tab earlier in tree order) and
+// keeps every hover and press. The ring's own wash steps aside while it is
+// the tab (`data-attached`, claude-rail.css).
+import { useLayoutEffect, useRef, useState } from "react";
+
+/** The ring of `key` in `rail`: the list's ring first, else the favourites'
+ *  (the same chat can stand in both). */
+export function ringIn(rail: HTMLElement | null, key: string | null): HTMLElement | null {
+  if (!rail || !key) return null;
+  const sel = `a.claude-rail-chat[data-task-key="${CSS.escape(key)}"]`;
+  return rail.querySelector<HTMLElement>(`.claude-rail-chats ${sel}`) ?? rail.querySelector<HTMLElement>(sel);
+}
+
+/** The background of what stands just left of the rail at height `y`: the
+ *  first painted background up from the element there. Null when nothing
+ *  paints one (the tab keeps its default, the rail's own). */
+function fillBeside(rail: DOMRect, y: number): string | null {
+  let el = document.elementFromPoint(rail.left - 3, y);
+  while (el) {
+    const bg = getComputedStyle(el).backgroundColor;
+    if (bg && bg !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(bg)) return bg;
+    el = el.parentElement;
+  }
+  return null;
+}
+
+interface Measured {
+  /** The ring's row in the rail: 2px over and under the ring (its wash's
+   *  box, `.claude-rail-chat::after`). */
+  top: number;
+  height: number;
+  width: number;
+  fill: string | null;
+}
+
+function same(a: Measured | null, b: Measured): boolean {
+  return !!a && a.top === b.top && a.height === b.height && a.width === b.width && a.fill === b.fill;
+}
+
+/** Where the ring of `ringKey` stands in `rail`, and that ring marked
+ *  `data-attached` meanwhile. The ring is found AFTER the commit, never in
+ *  render (a ring that arrives in the same update as its key is not in the
+ *  DOM yet; #2560's CodeRabbit fix): on any scroll (the list scrolls its
+ *  rings), any resize, two frames after the key lands (the panel beside it
+ *  has painted), and after every render of the rail; set only when moved. */
+function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured | null {
+  const [m, setM] = useState<Measured | null>(null);
+  const was = useRef<Measured | null>(null);
+  const ringRef = useRef<HTMLElement | null>(null);
+  const measure = useRef<() => void>(() => {});
+  measure.current = () => {
+    const ring = ringIn(rail, ringKey);
+    if (ring !== ringRef.current) {
+      ringRef.current?.removeAttribute("data-attached");
+      ring?.setAttribute("data-attached", "");
+      ringRef.current = ring;
+    }
+    if (!ring || !rail) {
+      if (was.current) {
+        was.current = null;
+        setM(null);
+      }
+      return;
+    }
+    const r = ring.getBoundingClientRect();
+    const b = rail.getBoundingClientRect();
+    const next: Measured = {
+      top: Math.round(r.top - 2 - b.top),
+      height: Math.round(r.height + 4),
+      // From the rail's outer edge to the wash's right edge (9px short of
+      // the ring's box on each side, `inset: -2px -9px`).
+      width: Math.round(r.right + 9 - b.left),
+      fill: fillBeside(b, r.top + r.height / 2),
+    };
+    if (same(was.current, next)) return;
+    was.current = next;
+    setM(next);
+  };
+  useLayoutEffect(() => {
+    if (!rail || !ringKey) return;
+    const run = () => measure.current();
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(run);
+    });
+    window.addEventListener("scroll", run, { capture: true, passive: true });
+    window.addEventListener("resize", run);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(run);
+    ro?.observe(rail);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", run, { capture: true });
+      window.removeEventListener("resize", run);
+      ro?.disconnect();
+    };
+  }, [rail, ringKey]);
+  // The rail re-rendered: the ring may have come, gone or moved (a re-sort).
+  useLayoutEffect(() => measure.current());
+  // Unmounted: the mark goes with it.
+  useLayoutEffect(
+    () => () => {
+      ringRef.current?.removeAttribute("data-attached");
+      ringRef.current = null;
+    },
+    [],
+  );
+  return ringKey ? m : null;
+}
+
+/** THE TAB, in the rail (ClaudeRail draws it first among the rail's
+ *  children); none while `ringKey` is null (the panel shut, or on no chat). */
+export function RailPanelTab({ rail, ringKey }: { rail: HTMLElement | null; ringKey: string | null }) {
+  const m = useRingRow(rail, ringKey);
+  if (!m) return null;
+  return (
+    <span
+      className="claude-rail-attach-tab"
+      aria-hidden="true"
+      style={{
+        top: m.top,
+        height: m.height,
+        width: m.width,
+        ...(m.fill ? { background: m.fill } : {}),
+      }}
+    />
+  );
+}
