@@ -3,6 +3,7 @@
 // — the list order, the subtitle, the digit hint, the section a row sits under, the empty copy and the glyphs — so
 // the two can never read differently. No DOM and no fetch here: both callers own their own.
 import type { DockFace } from "../dock/lib";
+import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 
 export interface LauncherRow {
   kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "s3";
@@ -115,7 +116,7 @@ export function emptyCopy(text: string, filesReason: string): { line: string; ti
   const line = text ? `No app, bot or file matches “${text}”` : "Nothing opened yet";
   let tip = "";
   if (!text) tip = "Type to search every app in your workspace, your bots, and the files and folders in your home"
-    + " (and your indexed S3 buckets, with Canvases on).";
+    + " (and your canvases and indexed S3 buckets, with Canvases on).";
   else if (filesReason === "scanning") tip = "The file index is still scanning — files appear once it has covered your home folder.";
   else if (filesReason) tip = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
   return { line, tip };
@@ -133,18 +134,21 @@ export const FILE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
   + '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
 export const FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
   + '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-// The canvas glyph (@apps/canvases/glyph CanvasGlyph, same path): connected nodes, a canvas is a graph of UDFs.
-export const CANVAS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-  + '<circle cx="6" cy="6" r="3"/><circle cx="18" cy="10" r="3"/><circle cx="9" cy="18" r="3"/>'
-  + '<path d="M8.8 7.1 15.2 9M7.9 15.4 6.8 8.9M11.6 16.6l4.2-4.4"/></svg>';
-
-/** The line-drawn glyph a file, folder, S3 or canvas row wears; null for a row that wears an icon, a face or a
- *  letter tile instead. */
+/** The line-drawn glyph a file, folder or S3 row wears; null for a row that wears an icon, a face or a tile
+ *  instead (a canvas wears `canvasTile`). */
 export function rowGlyph(app: LauncherRow): string | null {
   const sect = rowSection(app);
-  if (sect !== "files" && sect !== "remote" && app.kind !== "canvas") return null;
-  return app.kind === "folder" || (app.kind === "s3" && app.is_dir) ? FOLDER_SVG
-    : app.kind === "canvas" ? CANVAS_SVG : FILE_SVG;
+  if (sect !== "files" && sect !== "remote") return null;
+  return app.kind === "folder" || (app.kind === "s3" && app.is_dir) ? FOLDER_SVG : FILE_SVG;
+}
+
+/** A canvas row's initials tile — the one the sidebar, the tab strip and Home's icons grid draw (CanvasTile, the
+ *  soft wash): the same initials and the same tint (`--lv-tint-<n>`), both from the canvas NAME, so a canvas wears
+ *  one colour on every surface. Null for any other row. */
+export function canvasTile(app: LauncherRow): { initials: string; tint: number } | null {
+  if (app.kind !== "canvas") return null;
+  const name = app.name || "";
+  return { initials: initialsOf(name), tint: tintIndex(name) };
 }
 
 /** A bottom row's artwork scale: the bots artwork (1024 px, scale 1024/824) for the Bots row, Fused Render's

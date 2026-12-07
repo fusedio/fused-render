@@ -11,7 +11,8 @@ which covers the ``showcase`` and ``local`` tags), the linked folders
 (``registered_apps``). The same set the /apps hub shows — a ``.fused`` file
 is an installer, not an app (AF-14), and is not listed — and, by typing only,
 every bot (`_bot_registry`, ``kind: "bot"``, opened on the Bots page as the
-Dock opens one). Under the app rows, a non-empty query also lists files
+Dock opens one) and, with Canvases on, every canvas of the account, cloned
+or not (``kind: "canvas"``, opened in its editor). Under the app rows, a non-empty query also lists files
 and folders from the file index (``file_results``): the home search box's
 engine, a handful of rows, opened in the explorer — and, with Canvases on,
 a few objects from the indexed S3 buckets (``remote_results``,
@@ -370,7 +371,8 @@ def canvas_page_for(clone_dir: str) -> str | None:
 
 
 def _canvas_row(env: str, name: str, clone_dir: str, *, pinned: bool) -> dict:
-    """A cloned canvas (`~/Fused/canvas/<env>/user/<name>`): ``kind: "canvas"``,
+    """A canvas (`~/Fused/canvas/<env>/user/<name>`, cloned or where its clone
+    would be): ``kind: "canvas"``,
     ``path`` the clone dir (the key the open callback receives, and what
     `file_results` dedupes against), ``url`` the canvas editor, ``env`` so
     the panel can say which Fused a same-named prod/unstable pair belongs
@@ -532,18 +534,23 @@ def _registry_uncached() -> list[dict]:
             continue
         seen.add(k)
         rows.append(_folder_row(a, pinned=False))
-    # Every cloned canvas (`canvases.cloned_canvases`), search-only like a
-    # workspace app — only the desk's clones (above) fill the empty query.
-    # Behind the canvases_enabled preference (`_canvases_offered`).
+    # Every canvas: the clones on this machine (`canvases.cloned_canvases`),
+    # then the rest of the account's own listing (`canvases.listed_canvases`,
+    # from its disk baseline — a canvas not cloned yet, keyed on where its
+    # clone would be, which the realpath dedupe folds into a clone's row).
+    # Search-only like a workspace app — only the desk's clones (above) fill
+    # the empty query. Behind the canvases_enabled preference
+    # (`_canvases_offered`).
     if _canvases_offered():
-        try:
-            from fused_render.canvases import cloned_canvases
+        from fused_render import canvases as canvases_mod
 
-            clones = cloned_canvases()
-        except Exception:  # noqa: BLE001 — a clone root that cannot be read is zero rows
-            logger.debug("cloned canvases failed", exc_info=True)
-            clones = []
-        for env, name, clone_dir in clones:
+        canvas_rows: list[tuple[str, str, str]] = []
+        for source in (canvases_mod.cloned_canvases, canvases_mod.listed_canvases):
+            try:
+                canvas_rows.extend(source())
+            except Exception:  # noqa: BLE001 — a root or listing that cannot be read is zero rows
+                logger.debug("%s failed", source.__name__, exc_info=True)
+        for env, name, clone_dir in canvas_rows:
             k = key_of(clone_dir)
             if k in seen:
                 continue
@@ -559,7 +566,8 @@ def registry(running=frozenset()) -> list[dict]:
     """Every app the launcher can open: the recently opened ones first
     (newest open first), then the rest of the desk (newest-added first),
     then the workspace + linked apps, then — with Canvases on — every
-    cloned canvas (``kind: "canvas"``, search-only unless on the desk). Cached
+    canvas of the account, cloned or not (``kind: "canvas"``, search-only
+    unless on the desk). Cached
     for a couple of seconds: the workspace walk is not free and a query
     arrives per keystroke. ``running`` marks the rows whose path a window
     shows. Ties in a search keep this order, so a recent app outranks a

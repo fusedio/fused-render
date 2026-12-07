@@ -1488,6 +1488,77 @@ def cloned_canvases() -> list[tuple[str, str, str]]:
     return out
 
 
+# A launcher keystroke never waits on the control plane: `listed_canvases`
+# answers from the listing's disk baseline only, and starts this refresh in
+# the background when that baseline is missing or old. One in flight per env,
+# and at most one start per env per `_LISTING_WARM_EVERY_S` whatever its
+# outcome, so a signed-out or offline account is not re-asked per keystroke.
+_LISTING_WARM_EVERY_S = 300.0
+_listing_warm_lock = threading.Lock()
+_listing_warm_last: dict[str, float] = {}
+
+
+def _listing_age(env: str) -> float | None:
+    try:
+        return time.time() - os.path.getmtime(_listing_cache_path(env))
+    except OSError:
+        return None
+
+
+def warm_listing(env: str) -> bool:
+    """Refresh `env`'s own-canvases listing baseline in a daemon thread
+    (`_list_entries`, which writes it). Returns whether a refresh started:
+    not when signed out of `env`, when one ran within
+    `_LISTING_WARM_EVERY_S`, or when the baseline is younger than that."""
+    if not _logged_in(env):
+        return False
+    age = _listing_age(env)
+    if age is not None and age < _LISTING_WARM_EVERY_S:
+        return False
+    now = time.monotonic()
+    with _listing_warm_lock:
+        last = _listing_warm_last.get(env)
+        if last is not None and now - last < _LISTING_WARM_EVERY_S:
+            return False
+        _listing_warm_last[env] = now
+
+    def run() -> None:
+        try:
+            _list_entries(env)
+        except Exception:  # noqa: BLE001 — a background warm-up has no one to tell
+            logger.debug("canvas listing warm-up failed for %s", env, exc_info=True)
+
+    threading.Thread(target=run, name=f"canvas-listing-warm-{env}", daemon=True).start()
+    return True
+
+
+def listed_canvases() -> list[tuple[str, str, str]]:
+    """Every canvas the signed-in account owns, cloned or not, in each
+    turned-on environment (`enabled_workbench_envs`: the pinned one alone
+    under a pin): ``(env, name, clone_dir)`` — `clone_dir` where its clone is
+    or would be, the key `clone_dir_for` reads back by shape, so a row for a
+    canvas not on this machine still opens its editor (which clones it). From
+    the listing's disk baseline (`_listing_cache_read`: same account, same
+    deployment, under a week old) and never the control plane — the
+    launcher's registry asks per keystroke; a missing or old baseline starts
+    `warm_listing` instead, so the next search has it. Newest update first
+    within an env. Never raises."""
+    out: list[tuple[str, str, str]] = []
+    for env in enabled_workbench_envs():
+        if env not in WORKBENCH_ENV_CHOICES:
+            continue
+        try:
+            entries = _listing_cache_read(env)
+            warm_listing(env)
+        except Exception:  # noqa: BLE001 — see docstring
+            logger.debug("listed canvases failed for %s", env, exc_info=True)
+            continue
+        named = [e for e in entries or [] if _NAME_RE.fullmatch(e.get("name") or "")]
+        named.sort(key=lambda e: -(e["updated_at"] if isinstance(e.get("updated_at"), (int, float)) else 0))
+        out.extend((env, e["name"], _canvas_dir(env, e["name"])) for e in named)
+    return out
+
+
 def clone_dir_for(path: str) -> tuple[str, str, str] | None:
     """The canvas CLONE `path` is, or sits inside — `(env, name, clone_dir)`
     — or None. A clone is `<clones_root(env)>/<name>` (one level under an

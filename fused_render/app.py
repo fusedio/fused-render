@@ -2819,10 +2819,12 @@ def main() -> None:
             _open_page_native("/bots", as_tab=as_tab)
 
         def _open_canvas_native(clone_dir: str, as_tab: bool = True) -> None:
-            """A cloned canvas picked in the launcher (`kind: "canvas"`, key
-            = the clone dir): its PROJECT page (`launcher.canvas_page_for`),
-            the sidebar's canvas-row door. A key that is no clone (the row
-            outlived a deleted folder) opens nothing."""
+            """A canvas picked in the launcher (`kind: "canvas"`, key = the
+            clone dir, or where its clone would be for one not on this
+            machine yet): its editor (`launcher.canvas_page_for`, judged by
+            the key's shape, so the editor clones a canvas it does not
+            have), the sidebar's canvas-row door. A key outside every clone
+            root opens nothing."""
             from fused_render import launcher as launcher_mod
 
             path = launcher_mod.canvas_page_for(clone_dir)

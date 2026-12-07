@@ -29,6 +29,11 @@
     --lv-dot-shine: rgba(255,255,255,.55);
     --lv-dot-shine-0: rgba(255,255,255,0);
     --lv-dot-shadow: rgba(0,0,0,.4);
+    /* A canvas tile's ten hues: marketplace.css `.as-tint-0` … `-9` as tokens.css draws them light, literal
+       because this page has no tokens (blue, green, purple, orange, pink, series-5, red, task-c7, series-1,
+       brown). */
+    --lv-tint-0: #337ea9; --lv-tint-1: #448361; --lv-tint-2: #9065b0; --lv-tint-3: #d9730d; --lv-tint-4: #c14c8a;
+    --lv-tint-5: #0f7c74; --lv-tint-6: #d44c47; --lv-tint-7: #6d28d9; --lv-tint-8: #1f5fbf; --lv-tint-9: #9f6b53;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -40,6 +45,8 @@
       --lv-line: rgba(255,255,255,.12);
       --lv-kbd-bg: rgba(255,255,255,.12);
       --lv-dot-ring: rgba(28,28,30,.95);
+      --lv-tint-0: #5e87c9; --lv-tint-1: #529e72; --lv-tint-2: #9d68d3; --lv-tint-3: #c77d48; --lv-tint-4: #d15796;
+      --lv-tint-5: #4fd1c5; --lv-tint-6: #df5452; --lv-tint-7: #a78bfa; --lv-tint-8: #6aa8ff; --lv-tint-9: #ba856f;
     }
   }
   html, body { margin: 0; padding: 0; background: transparent; }
