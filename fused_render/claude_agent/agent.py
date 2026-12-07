@@ -4486,7 +4486,7 @@ _SLASH_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
 # The user's own attachment blocks (the only ones a slash turn keeps).
 _ATTACHMENT_TAGS = ("pane-shot", "annotations")
 _TRAILING_ATTACHMENT = re.compile(
-    r"(?:\A|\s)<(%s)>(?:(?!</\1>).)*</\1>\s*\Z" % "|".join(_ATTACHMENT_TAGS),
+    r"(?:\A|\s)<(%s)>(?:(?!</?\1>).)*</\1>\s*\Z" % "|".join(_ATTACHMENT_TAGS),
     re.DOTALL)
 
 

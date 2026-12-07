@@ -160,6 +160,14 @@ def test_slash_turn_text_moves_trailing_attachments_in_front(agent):
     assert agent._slash_turn_text(persisted) == _SHOT + "\n\n" + _NOTES + "\n\n/x some args"
 
 
+def test_slash_turn_text_literal_opening_tag_in_words_stays_in_words(agent):
+    persisted = ("<command-name>/x</command-name>\n<command-args>"
+                 "explain <annotations> rendering\n\n<annotations>REAL</annotations>"
+                 "</command-args>")
+    assert agent._slash_turn_text(persisted) == (
+        "<annotations>REAL</annotations>\n\n/x explain <annotations> rendering")
+
+
 def test_slash_turn_text_bare_command_with_attachment(agent):
     persisted = ("<command-name>/compact</command-name>\n<command-args>"
                  + _SHOT + "</command-args>")
