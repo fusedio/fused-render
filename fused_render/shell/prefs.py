@@ -1176,7 +1176,7 @@ def _workbench_state() -> dict:
     return {
         "env": fusedcli.workbench_env(),
         "locked": fusedcli.workbench_env_locked(),
-        "choices": list(fusedcli.WORKBENCH_ENV_CHOICES),
+        "choices": list(fusedcli.workbench_env_choices()),
         # The environments turned on (PUT `workbench_envs_enabled`): the
         # catalog's picker offers these and the default is one of them.
         "enabled": list(fusedcli.enabled_workbench_envs()),
@@ -1930,10 +1930,10 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             from fused_render import fusedcli
 
             value = body.get("workbench_env")
-            if value not in fusedcli.WORKBENCH_ENV_CHOICES:
+            if not fusedcli.is_known_env(value):
                 return JSONResponse(
                     {"error": "'workbench_env' must be one of: "
-                              + ", ".join(fusedcli.WORKBENCH_ENV_CHOICES)},
+                              + ", ".join(fusedcli.workbench_env_choices())},
                     status_code=400)
             if fusedcli.workbench_env_locked():
                 return JSONResponse(
@@ -1946,7 +1946,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             if not isinstance(prefs.get("workbench_envs_enabled"), list):
                 keep = {*fusedcli._enabled_envs_from(prefs), value}
                 prefs["workbench_envs_enabled"] = [
-                    e for e in fusedcli.USER_WORKBENCH_ENVS if e in keep]
+                    e for e in fusedcli.user_workbench_envs() if e in keep]
             prefs["workbench_env"] = value
             changed = True
         if "workbench_envs_enabled" in body:
@@ -1962,15 +1962,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
 
             value = body.get("workbench_envs_enabled")
             staff = fusedcli.is_staff(prefs)
-            allowed = fusedcli.USER_WORKBENCH_ENVS + (
+            user_envs = fusedcli.user_workbench_envs()
+            allowed = user_envs + (
                 fusedcli.STAFF_WORKBENCH_ENVS if staff else ())
             if (not isinstance(value, list)
                     or any(v not in allowed for v in value)
-                    or not any(v in fusedcli.USER_WORKBENCH_ENVS for v in value)):
+                    or not any(v in user_envs for v in value)):
                 return JSONResponse(
                     {"error": "'workbench_envs_enabled' must be a list of: "
                               + ", ".join(allowed) + ", with at least one of: "
-                              + ", ".join(fusedcli.USER_WORKBENCH_ENVS)},
+                              + ", ".join(user_envs)},
                     status_code=400)
             if fusedcli.workbench_env_locked():
                 return JSONResponse(
@@ -1978,7 +1979,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                               "unset it to use the preference"},
                     status_code=423)
             prefs["workbench_envs_enabled"] = [
-                e for e in fusedcli.USER_WORKBENCH_ENVS if e in value]
+                e for e in user_envs if e in value]
             if staff:
                 prefs[fusedcli.STAFF_ENVS_PREF_KEY] = [
                     e for e in fusedcli.STAFF_WORKBENCH_ENVS if e in value]

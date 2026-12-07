@@ -90,6 +90,17 @@ _DEFAULT_FUSED_DIR = "~/Fused"
 # duplicated for the same no-heavy-imports reason. Anything else in that
 # position is not a clone of ours.
 _ENVS = ("unstable", "staging", "prod", "custom")
+
+
+def _is_env_segment(segment: str) -> bool:
+    """A built-in env, or a named deployment's key from the settings file
+    (fused_envs.py: stdlib-only, imported lazily so a plain `fused` run that
+    is nowhere near a clone never reads the file)."""
+    if segment in _ENVS:
+        return True
+    from fused_render import fused_envs
+
+    return fused_envs.valid_key(segment) and segment in fused_envs.all_keys()
 # The scope folders under an environment (D1476; canvas_marker.SCOPES, and a
 # test pins the copies together). Clones live in `user/` and nowhere else;
 # `team/` and `public/` hold read-only reference copies written by `fused
@@ -217,7 +228,7 @@ def _locate(path: str) -> dict | None:
     except ValueError:  # another drive on Windows
         return None
     parts = rel.split(os.sep)
-    if parts[0] not in _ENVS:
+    if not _is_env_segment(parts[0]):
         return None
     if len(parts) == 1:
         # The environment folder itself: every clone, scope folder and

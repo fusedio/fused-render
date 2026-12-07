@@ -1782,7 +1782,7 @@ def test_a_login_for_another_store_is_neither_reused_nor_cancelled(harness, tmp_
     canvases_mod._active_login = canvases_mod._ActiveLogin(
         proc=proc, started_at=time.time(), store=str(hosted))
     res = harness.client.post("/api/canvases/login?env=custom", headers=GUARD)
-    assert res.status_code == 409 and res.json()["code"] == "busy"
+    assert res.status_code == 409 and res.json()["code"] == "login_busy"
     assert harness.client.get("/api/canvases/status?env=custom").json()["login_in_flight"] is False
     assert harness.client.get("/api/canvases/status?env=prod").json()["login_in_flight"] is True
     monkeypatch.setenv("FUSED_STUB_LOGOUT_FILE", str(custom))

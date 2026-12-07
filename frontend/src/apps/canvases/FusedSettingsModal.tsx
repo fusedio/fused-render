@@ -23,8 +23,14 @@ credentials_path = "~/.fused/credentials-<deployment>"`;
 export function FusedSettingsModal({
   onClose,
   onSaved,
+  wholeFile = false,
 }: {
   onClose: () => void;
+  /** The whole file, not the custom environment's config (Preferences'
+   *  "Edit file", beside the named deployments): a save that names no
+   *  top-level `base_url` is fine then — the `[envs.<key>]` tables may be
+   *  all there is. */
+  wholeFile?: boolean;
   /** The file was written and parses. `configured` says whether it names a
    *  `base_url` — the page re-reads status either way. */
   onSaved: (result: { configured: boolean; web_url: string }) => void;
@@ -62,7 +68,7 @@ export function FusedSettingsModal({
     setErr("");
     try {
       const r = await saveFusedSettings(text);
-      if (!r.configured) {
+      if (!r.configured && !wholeFile) {
         // Written, but it points nowhere: say so here, where the text is,
         // rather than closing onto the same prompt the reader came from.
         setLoaded(text);
@@ -84,7 +90,7 @@ export function FusedSettingsModal({
 
   return (
     <Modal
-      title="On-prem Fused environment"
+      title={wholeFile ? "Fused settings file" : "On-prem Fused environment"}
       onClose={onClose}
       busy={busy}
       dirty={dirty}
@@ -108,10 +114,17 @@ export function FusedSettingsModal({
         </>
       }
     >
-      <p className="canvases-settings-lead">
-        The custom environment follows the Fused CLI&rsquo;s own settings file. Paste the
-        config for your deployment below — it needs at least a <code>base_url</code>.
-      </p>
+      {wholeFile ? (
+        <p className="canvases-settings-lead">
+          The Fused CLI&rsquo;s own settings file. Each <code>[envs.&lt;key&gt;]</code> table is a
+          deployment; the top level is the On-prem environment.
+        </p>
+      ) : (
+        <p className="canvases-settings-lead">
+          The custom environment follows the Fused CLI&rsquo;s own settings file. Paste the
+          config for your deployment below — it needs at least a <code>base_url</code>.
+        </p>
+      )}
       <p className="canvases-settings-path">
         <code>{path ?? "~/.fused/settings.toml"}</code>
       </p>

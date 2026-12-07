@@ -2182,7 +2182,7 @@ export function putCanvasesEmbedProxy(enabled: boolean): Promise<Prefs> {
  *  writer: the Default environment row (shell/settings/accounts.tsx). 400
  *  outside `workbench.choices`, 423 while FUSED_RENDER_WORKBENCH_ENV pins it. The server re-exports the `fused` wrapper so its default follows,
  *  and starts the new environment's S3 bucket sync. */
-export function putWorkbenchEnv(env: "unstable" | "staging" | "prod" | "custom"): Promise<Prefs> {
+export function putWorkbenchEnv(env: string): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workbench_env: env });
 }
 
@@ -2190,7 +2190,7 @@ export function putWorkbenchEnv(env: "unstable" | "staging" | "prod" | "custom")
  *  canvas catalog's picker offers these. 400 for an empty list or a name
  *  outside the choices (the internal ones are choices only for a Fused
  *  employee), 423 under a FUSED_RENDER_WORKBENCH_ENV pin. */
-export function putWorkbenchEnvsEnabled(envs: ("unstable" | "staging" | "prod" | "custom")[]): Promise<Prefs> {
+export function putWorkbenchEnvsEnabled(envs: string[]): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { workbench_envs_enabled: envs });
 }
 
@@ -4239,7 +4239,7 @@ export interface Task {
    *  for every other row. The door lands on the canvas page, node selected,
    *  chat on the task's session, instead of the clone in the explorer.
    *  Optional: pulse rows and older fixtures do not carry it. */
-  canvas?: { env: "unstable" | "staging" | "prod" | "custom"; name: string; file: string } | null;
+  canvas?: { env: string; name: string; file: string } | null;
   session_id: string; // "" until the first run
   // How the transcript's own session ENTERED — "cli" for an interactive
   // terminal (`claude` typed by hand), "sdk-cli" for a headless/programmatic

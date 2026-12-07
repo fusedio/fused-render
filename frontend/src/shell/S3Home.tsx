@@ -39,7 +39,8 @@ import { RemoteErrorBody } from "@apps/explorer/RemoteView";
 import { RemoteHitsGroup, remoteHighlightTerm, useRemoteHits } from "@apps/explorer/RemoteHitsGroup";
 import { MIN_QUERY_CHARS } from "@apps/explorer/lib/home-search";
 import { useRankedSearchEnabled } from "@apps/explorer/lib/ranked-search-pref";
-import { ENV_NAMES, isWorkbenchEnv } from "@apps/canvases/api";
+import { envInfo } from "@apps/canvases/api";
+import { useWorkbenchEnvs } from "@apps/canvases/EnvChip";
 import { refreshS3Buckets, removeS3Index, useS3Buckets } from "./home/data";
 import { DEFAULT_ENV_PREFS_URL, hasEnvChoice } from "./settings/registry";
 
@@ -51,7 +52,7 @@ const LIST_ID = "s3-home-hits";
 
 function envLabel(env: string | null | undefined): string | null {
   if (!env) return null;
-  return isWorkbenchEnv(env) ? ENV_NAMES[env].tag : env;
+  return envInfo(env).tag;
 }
 
 /** Whether a default environment can be chosen (two or more turned on): the
@@ -405,6 +406,8 @@ function SearchResults({
 // -- the page -----------------------------------------------------------------
 
 function S3HomeBody() {
+  // The environment's label follows a status read (a named deployment's).
+  useWorkbenchEnvs(false);
   const on = useCanvasesFlag();
   const envChoice = useEnvChoice();
   const { data, error, retry } = useS3Buckets();

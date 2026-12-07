@@ -44,6 +44,8 @@ export function SettingRow({
   status,
   children,
   off,
+  labelLead,
+  labelAside,
 }: {
   id: SettingId | string;
   /** A row the registry does not list — built at runtime from a catalog
@@ -55,6 +57,10 @@ export function SettingRow({
   children?: ReactNode;
   /** Dim the label: the row only means something while its parent is on. */
   off?: boolean;
+  /** Drawn before the label (a runtime row's mark: an environment's chip). */
+  labelLead?: ReactNode;
+  /** Drawn after the label, before its ⓘ (a runtime row's id: a key). */
+  labelAside?: ReactNode;
 }) {
   const view = useContext(SettingsViewContext);
   const entry = given ?? settingById(id)!;
@@ -89,11 +95,13 @@ export function SettingRow({
           </button>
         )}
         <div className="settings-row-label" id={labelId(id)}>
+          {labelLead}
           <span>
             {label.pre}
             {label.hit && <mark>{label.hit}</mark>}
             {label.post}
           </span>
+          {labelAside}
           {entry.description && !entry.inlineDescription && <SettingHelp label={entry.label} text={entry.description} />}
           {"badge" in entry && entry.badge && (
             <Badge variant="outline" className="settings-badge-beta">

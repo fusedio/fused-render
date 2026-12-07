@@ -443,6 +443,28 @@ _CANVAS_CLAIM_LOCK = threading.Lock()
 # fusedcli.WORKBENCH_ENV_CHOICES and canvases._NAME_RE, duplicated: this file
 # never imports `fused_render` (a test pins the copies together).
 _CANVAS_ENVS = ("unstable", "staging", "prod", "custom")
+# A named on-prem deployment's key (fused_envs.KEY_RE / RESERVED_KEYS,
+# duplicated for the same no-import reason).
+_DEPLOYMENT_KEY_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
+_RESERVED_ENV_KEYS = frozenset({"prod", "unstable", "stg", "staging", "dev", "custom"})
+
+
+def _is_canvas_env(segment) -> bool:
+    """A built-in env, or the key of an `[envs.<key>]` table in fused's
+    settings file (fused_render/fused_envs.py's rule)."""
+    if segment in _CANVAS_ENVS:
+        return True
+    if (not isinstance(segment, str) or not _DEPLOYMENT_KEY_RE.match(segment)
+            or segment in _RESERVED_ENV_KEYS):
+        return False
+    try:
+        import tomllib
+
+        with open(os.path.expanduser("~/.fused/settings.toml"), "rb") as fh:
+            envs = tomllib.load(fh).get("envs")
+    except (OSError, ValueError):
+        return False
+    return isinstance(envs, dict) and segment in envs
 _CANVAS_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,128}$")
 # The delimiters the PAGE wraps its send-time snapshot in. Stripped from every
 # user-facing copy of a message (the run's `meta.json`, hence the commit
@@ -1374,7 +1396,7 @@ def _in_synced_clone(target: str) -> bool:
     if found is None:
         return False
     root, parts = found
-    return (len(parts) >= 3 and parts[0] in _CLONE_ENVS and parts[1] == _CLONE_SCOPE
+    return (len(parts) >= 3 and _is_canvas_env(parts[0]) and parts[1] == _CLONE_SCOPE
             and parts[2] not in ("", os.pardir)
             and not _canvas_is_reference(os.path.join(root, *parts[:3])))
 
@@ -1389,7 +1411,7 @@ def _in_canvas_reference(target: str) -> bool:
     if found is None:
         return False
     root, parts = found
-    if len(parts) < 3 or parts[0] not in _CLONE_ENVS:
+    if len(parts) < 3 or not _is_canvas_env(parts[0]):
         return False
     if parts[1] in _REFERENCE_SCOPES:
         return True
@@ -1582,7 +1604,7 @@ def _canvas_of(target: str) -> dict | None:
     except (OSError, ValueError):
         return None
     parts = rel.split(os.sep)
-    if (len(parts) < 3 or parts[0] not in _CANVAS_ENVS or parts[1] != _CLONE_SCOPE
+    if (len(parts) < 3 or not _is_canvas_env(parts[0]) or parts[1] != _CLONE_SCOPE
             or not _CANVAS_NAME_RE.match(parts[2])):
         return None
     clone = os.path.join(root, parts[0], parts[1], parts[2])
@@ -5039,7 +5061,7 @@ def _canvas_page_of(page: dict) -> tuple | None:
     """`(env, name, page_id)` off a page's JSON, or None when any is unsafe."""
     env, name = page.get("env"), page.get("name")
     page_id = str(page.get("page_id") or "")
-    if (env not in _CANVAS_ENVS or not isinstance(name, str)
+    if (not _is_canvas_env(env) or not isinstance(name, str)
             or not _CANVAS_NAME_RE.match(name) or _bad_id(page_id)
             or len(page_id) > 64):
         return None
@@ -5161,7 +5183,7 @@ def _canvas_claim_holder(inbox: str, request_id: str, now: float,
         return ""
     if _bad_id(holder):
         return ""
-    if env not in _CANVAS_ENVS or not _CANVAS_NAME_RE.match(name):
+    if not _is_canvas_env(env) or not _CANVAS_NAME_RE.match(name):
         return holder
     try:
         beat = os.path.getmtime(os.path.join(_canvas_pages_dir(), env, name, holder + ".json"))

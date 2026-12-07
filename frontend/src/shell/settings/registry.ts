@@ -576,7 +576,7 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "On-prem",
-    description: "Your own Fused deployment, read from ~/.fused/settings.toml. Add its config first, then sign in.",
+    description: "The Fused deployment the top level of ~/.fused/settings.toml names (base_url). Shown while it is on, configured, or has canvases on this machine; otherwise add a deployment below.",
     keywords: "fused login sign in log out account workbench environment on-prem onprem self-hosted custom deployment settings.toml base_url config env",
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
@@ -594,6 +594,19 @@ const ENTRIES = [
       id: "workbench-custom",
       on: (prefs) => prefs.canvases?.enabled === true && (prefs.workbench?.enabled ?? []).includes("custom"),
     },
+  },
+  // NAMED DEPLOYMENTS (settings/accounts.tsx `WorkbenchDeploymentsControl`):
+  // one row per `[envs.<key>]` table, drawn at runtime from the status, then
+  // this row's own Add deployment and Edit file.
+  {
+    id: "workbench-deployments",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "On-prem deployments",
+    description: "Your company's own Fused, any number of them. Each has a key that names its canvas folder (~/Fused/canvas/<key>) and its own sign-in. They are kept in ~/.fused/settings.toml; Edit file opens it.",
+    keywords: "fused workbench deployment deployments on-prem onprem self-hosted custom company add edit remove settings.toml envs key sign in login",
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
   {
     id: "workbench-unstable",

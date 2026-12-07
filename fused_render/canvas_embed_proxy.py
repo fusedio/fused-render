@@ -443,4 +443,18 @@ class Controller:
         return False
 
 
+
+# The legacy custom env's proxy (the module's original singleton), then one
+# per named deployment, created on first use. Each holds only ITS env's token
+# source, so no deployment's token can reach another's origin.
 controller = Controller()
+controllers: dict[str, Controller] = {"custom": controller}
+_controllers_lock = threading.Lock()
+
+
+def controller_for(env: str) -> Controller:
+    with _controllers_lock:
+        ctl = controllers.get(env)
+        if ctl is None:
+            ctl = controllers[env] = Controller()
+        return ctl

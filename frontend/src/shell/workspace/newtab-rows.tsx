@@ -10,7 +10,8 @@ import { VIEW_PREFIX } from "@platform/lib/router";
 import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { AppStar } from "@platform/ui/AppStar";
 import { loadRecents, recentFsPath, useRecentsVersion } from "@apps/explorer/lib/recents";
-import { ENV_NAMES, canvasNameFromPath, isWorkbenchEnv } from "@apps/canvases/api";
+import { FIXED_WORKBENCH_ENVS, canvasNameFromPath, envInfo, isEnvSlug } from "@apps/canvases/api";
+import { useWorkbenchEnvs } from "@apps/canvases/EnvChip";
 import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { announceDeskChanged, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
 import { appOpenUrl, appPageUrl } from "@shell/current-apps-lib";
@@ -22,7 +23,7 @@ import { favouritePageUrl, type DeskStamp } from "./workspace-lib";
 function canvasEnvLabel(url: string): string | null {
   const q = url.search(/[?#]/);
   const c = canvasNameFromPath(q === -1 ? url : url.slice(0, q));
-  return c ? ENV_NAMES[c.env].tag : null;
+  return c ? envInfo(c.env).tag : null;
 }
 
 /** The desk, the favourites and the recent files, as newtab-lib takes them;
@@ -33,6 +34,9 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
   useBookmarksVersion();
   const canvasesOn = useCanvasesFeature();
   const desk = useDeskAppsOrdered(true, deskNonce);
+  // Re-drawn when a status read names the deployments (their labels); read
+  // once only when a row is a named deployment's canvas.
+  useWorkbenchEnvs(desk.some((a) => !!a.canvas && !FIXED_WORKBENCH_ENVS.includes(a.canvas.env)));
   return {
     home,
     canvasesOn,
@@ -46,7 +50,7 @@ export function useNewTabInput(home: string, deskNonce = 0): NewTabInput {
       at: a.at ?? null,
       exists: a.exists,
       entry: a.entry,
-      canvas: a.canvas ? { envLabel: isWorkbenchEnv(a.canvas.env) ? ENV_NAMES[a.canvas.env].tag : a.canvas.env } : null,
+      canvas: a.canvas ? { envLabel: isEnvSlug(a.canvas.env) ? envInfo(a.canvas.env).tag : a.canvas.env } : null,
     })),
     // Each on the page it opens (workspace-lib `favouritePageUrl`): one saved
     // while a chat was a pane of its page opens the page, not that chat.

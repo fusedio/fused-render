@@ -210,6 +210,53 @@ WORKBENCH_ENV_CHOICES = ("unstable", "staging", "prod", "custom")
 # the hosted defaults (owner, 2026-10-21). Use `set_fused_env`, never
 # `child["FUSED_ENV"] = env`, wherever a run is pointed at an environment.
 CUSTOM_WORKBENCH_ENV = "custom"
+
+
+def _settings() -> dict:
+    """fused's settings file as canvases.py reads it (one reader, which the
+    tests repoint). Lazy: canvases imports this module."""
+    from fused_render.canvases import _fused_settings
+
+    return _fused_settings()
+
+
+def deployment_keys() -> tuple[str, ...]:
+    """Every named on-prem deployment that can be an env id: the `[envs.<key>]`
+    tables of the settings file whose key is a valid slug, usable or not
+    (fused_envs.py). Read at call time: a table added in Preferences is an
+    environment on the next call."""
+    from fused_render import fused_envs
+
+    try:
+        return fused_envs.all_keys(_settings())
+    except Exception:  # noqa: BLE001 — a settings read never takes a caller down
+        logger.warning("could not read the named Fused deployments", exc_info=True)
+        return ()
+
+
+def user_workbench_envs() -> tuple[str, ...]:
+    """The environments anyone may turn on: Fused hosted, legacy custom, and
+    every named deployment (USER_WORKBENCH_ENVS is defined further down)."""
+    return USER_WORKBENCH_ENVS + tuple(k for k in deployment_keys()
+                                       if k not in USER_WORKBENCH_ENVS)
+
+
+def workbench_env_choices() -> tuple[str, ...]:
+    """Every environment a canvas can belong to right now: the built-in ones
+    (WORKBENCH_ENV_CHOICES) then each named deployment in file order."""
+    return WORKBENCH_ENV_CHOICES + tuple(k for k in deployment_keys()
+                                         if k not in WORKBENCH_ENV_CHOICES)
+
+
+def is_known_env(env: object) -> bool:
+    return isinstance(env, str) and env in workbench_env_choices()
+
+
+def is_deployment_env(env: object) -> bool:
+    """A named deployment's key (not a built-in env, not legacy custom)."""
+    return isinstance(env, str) and env not in WORKBENCH_ENV_CHOICES and env in deployment_keys()
+
+
 # Owner, 2026-10-17: unstable while embed v3 landed on the unstable workbench
 # first; owner, 2026-10-22: prod now that it is live there. Only the default
 # moves — a stored `workbench_env` preference and every clone's own env are
@@ -321,8 +368,9 @@ def _enabled_envs_from(stored_prefs: dict) -> tuple[str, ...]:
     keeps the environment it was using), plus the internal ones a staff
     member has on (`_staff_envs_from`)."""
     raw = stored_prefs.get("workbench_envs_enabled")
+    deployments = deployment_keys()
     if isinstance(raw, list):
-        picked = {e for e in raw if e in USER_WORKBENCH_ENVS}
+        picked = {e for e in raw if e in USER_WORKBENCH_ENVS or e in deployments}
     else:
         picked = {DEFAULT_WORKBENCH_ENV}
         if stored_prefs.get("workbench_env") in USER_WORKBENCH_ENVS:
@@ -331,7 +379,7 @@ def _enabled_envs_from(stored_prefs: dict) -> tuple[str, ...]:
         # Only unstable was on (Q6, 2026-11-26): hosted takes its place.
         picked = {DEFAULT_WORKBENCH_ENV}
     picked.update(_staff_envs_from(stored_prefs))
-    return tuple(e for e in WORKBENCH_ENV_CHOICES if e in picked)
+    return tuple(e for e in WORKBENCH_ENV_CHOICES + deployments if e in picked)
 
 
 def enabled_workbench_envs() -> tuple[str, ...]:
@@ -344,7 +392,7 @@ def enabled_workbench_envs() -> tuple[str, ...]:
     anyone, as a developer's escape hatch."""
     pinned = os.environ.get(WORKBENCH_ENV_VAR)
     if pinned:
-        return (pinned,) if pinned in WORKBENCH_ENV_CHOICES else ()
+        return (pinned,) if is_known_env(pinned) else ()
     from fused_render.shell import prefs
 
     return _enabled_envs_from(prefs.read_prefs())
@@ -497,7 +545,7 @@ def _clone_env_lines() -> list[str]:
     arms = [f"      {shlex.quote(base)}/{env}/*) "
             + ("_fused_custom=1" if env == CUSTOM_WORKBENCH_ENV else f"FUSED_ENV={env}")
             + "; break ;;"
-            for base in bases for env in WORKBENCH_ENV_CHOICES]
+            for base in bases for env in workbench_env_choices()]
     return ['if [ -z "${FUSED_ENV:-}" ]; then',
             '  for _fused_cwd in "$PWD/" "$(pwd -P 2>/dev/null)/"; do',
             '    case "$_fused_cwd" in',

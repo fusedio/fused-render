@@ -810,7 +810,11 @@ describe("placeOfUrl (an unloaded tab's rail place, WS-27)", () => {
   });
   test("a canvas page is its canvas, its clone not known", () => {
     expect(placeOfUrl("/canvases/prod/demo_1?node=x")).toEqual({ kind: "canvas", env: "prod", name: "demo_1", dir: null });
-    expect(placeOfUrl("/canvases/nope/demo")).toBeNull();
+    // A named deployment's key is an env segment like any other.
+    expect(placeOfUrl("/canvases/deere/demo")).toEqual({ kind: "canvas", env: "deere", name: "demo", dir: null });
+    // Not a key's shape (one letter, upper case): no canvas page.
+    expect(placeOfUrl("/canvases/x/demo")).toBeNull();
+    expect(placeOfUrl("/canvases/Nope/demo")).toBeNull();
   });
   test("an explorer folder, or a file in its parent folder", () => {
     expect(placeOfUrl(FOLDER + "?sort=name")).toEqual({ kind: "folder", dir: "/Users/me/dir" });
