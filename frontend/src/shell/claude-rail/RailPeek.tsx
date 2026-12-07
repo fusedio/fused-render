@@ -190,6 +190,7 @@ import {
   type StarMark,
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
+import { showPlaceTab } from "./place-tab";
 import { RailPinButton } from "./RailPin";
 import {
   FLOAT_GRIPS,
@@ -1689,6 +1690,10 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                       // No caption over the window's head (TaskHead `quiet`).
                       quiet: true,
                       onOpen: (href) => {
+                        // The chat's place in the left tab with it (owner,
+                        // 2026-12-07; `showPlaceTab`) — not a draft's, whose
+                        // Open is its New task card.
+                        if (!head.draft) showPlaceTab(head.t);
                         onOpenChat(href);
                         onHeld(false);
                         onDismiss("door");
