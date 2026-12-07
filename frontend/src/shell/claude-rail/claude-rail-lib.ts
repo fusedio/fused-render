@@ -168,9 +168,16 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
  *  `railScope` — the canvas clone the target is or sits in (the server's
  *  `canvases.clone_dir_for` shape, `…/canvas/<env>/user/<name>`), else the
  *  folder it works in (`workdir`, agent.py's `_workdir`). */
+/** …ON A CANVAS only as the server stamps one (tasks.py `_task_canvas`;
+ *  Bugbot on #2768): the clone itself, or a node's source at its top level
+ *  (`.py` / `.json` / `.md` / `.html`, no dotfile). Anything deeper, or any
+ *  other top-level file, is a folder task like any other. */
 export function homeTask(target: string, workdir: string): Pick<TaskPulseTask, "canvas" | "target" | "project"> {
-  const clone = /^(.*\/canvas\/(unstable|staging|prod|custom)\/user\/([A-Za-z0-9_]+))(?:\/|$)/.exec(target);
-  if (clone) return { canvas: { env: clone[2] as WorkbenchEnv, name: clone[3], file: "" }, target, project: clone[1] };
+  const clone = /^(.*\/canvas\/(unstable|staging|prod|custom)\/user\/([A-Za-z0-9_]+))(?:\/([^/]*))?\/?$/.exec(target);
+  const file = clone?.[4] || "";
+  if (clone && (!file || (!file.startsWith(".") && /\.(py|json|md|html)$/.test(file)))) {
+    return { canvas: { env: clone[2] as WorkbenchEnv, name: clone[3], file }, target, project: clone[1] };
+  }
   return { canvas: null, target, project: workdir };
 }
 

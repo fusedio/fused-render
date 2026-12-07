@@ -2461,14 +2461,22 @@ export default function WorkspaceHost({
   // takes the tab, not each re-point); unsent words keep under their file's
   // draft key, and a chat holding notes or a round (a leave guard) stays put
   // rather than ask on every switch. Not at load: the URL's panel is kept.
+  // …ONLY ONCE THE HOME IS KNOWN: a canvas says no target until its clone
+  // exists, and its `config.fused_dir` stand-in meanwhile is no home of its
+  // own — following it re-pointed the chat twice (default folder, then the
+  // clone) and lost the URL's panel at load (Bugbot on #2765). The first
+  // known home is where the panel stands, not a change.
   const homeOf = railNewTask.target || config.fused_dir;
-  const homeSeen = useRef(homeOf);
+  const homeKnown = !!railNewTask.target || railPlace.kind !== "canvas";
+  const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
   useEffect(() => {
-    if (homeSeen.current === homeOf) return;
+    if (!homeKnown || homeSeen.current === homeOf) return;
+    const first = homeSeen.current === null;
     homeSeen.current = homeOf;
+    if (first) return;
     const next = homeFollowsTab(st.right, homeOf);
     if (next && !leaveWouldAsk()) setRight(next, "replace");
-  }, [homeOf]);
+  }, [homeOf, homeKnown]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close
   // over nothing stale that way); handed down as they are, they made every

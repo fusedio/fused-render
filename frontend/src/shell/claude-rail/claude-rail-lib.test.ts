@@ -1057,6 +1057,13 @@ describe("homeTask (a new chat's place, the panel home; 2026-12-07)", () => {
     expect(tagsOf("/u/Fused/canvas/prod/user/alpha", "/u/Fused/canvas/prod/user/alpha")).toEqual(["alpha", "Canvas"]);
     expect(tagsOf("/u/Fused/canvas/prod/user/alpha/udf_1.py", "/u/Fused/canvas/prod/user/alpha")).toEqual(["alpha", "udf_1"]);
   });
+  it("a nested path or a top-level non-node file in a clone is no canvas (tasks.py `_task_canvas`)", () => {
+    const c = "/u/Fused/canvas/prod/user/alpha";
+    expect(homeTask(c + "/data/x.py", c).canvas).toBeNull();
+    expect(homeTask(c + "/canvas.toml", c).canvas).toBeNull();
+    expect(homeTask(c + "/.sync", c).canvas).toBeNull();
+    expect(homeTask(c + "/udf_1.py", c).canvas).toEqual({ env: "prod", name: "alpha", file: "udf_1.py" });
+  });
 });
 
 describe("placeTags (the place as one or two tags, 2026-11-06)", () => {
