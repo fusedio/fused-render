@@ -230,6 +230,7 @@ import {
   hasBotPin,
   hasFavPin,
   lastChatId,
+  useADetached,
   setFavOpen,
   setLastChat,
   setLastFav,
@@ -2195,10 +2196,19 @@ export function ClaudeRail({
     const pin = readAPin(door);
     return pin !== null && (pin.kind === "git" || pin.kind === "mode" || pin.kind === "bots");
   };
+  // …EXCEPT A CHAT DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
+  // "drag the sidebar header to get into a pinned floating window";
+  // shell/workspace panel-detach, last-chat `addADetached`): the panel shows
+  // any task's chat — the Tasks tab opens every one there — so its ring is
+  // often on no rail at all, and judged by its ring it went the moment it was
+  // dragged out. It answers to its task instead: archived or erased (no live
+  // pulse row), it goes; else it stands until its × like any pin.
+  const detachedA = useADetached();
   const pinOrphansA =
     tasksPulseLoaded() || rows.length > 0
       ? aWords.filter((w) => {
           const key = aPinTask(w);
+          if (key !== null && detachedA.includes(w)) return !rows.some((r) => r.key === key && r.status !== "archived");
           return key !== null ? !seats.some((x) => x.pulse.key === key) : pinDoorGone(w);
         })
       : [];

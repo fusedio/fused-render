@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   aPins,
+  addADetached,
   addAPin,
   addBotPin,
   addFavPin,
@@ -12,6 +13,7 @@ import {
   favPinId,
   favPins,
   hasAPin,
+  isADetached,
   isPinnedId,
   parsePinList,
   pinIdSection,
@@ -289,6 +291,15 @@ describe("the pin marks", () => {
     expect(botPins()).toEqual(["b1"]);
     dropAll();
     await settle();
+  });
+  it("a pin dragged out of the workspace panel is marked as long as it stands", () => {
+    dropAll();
+    addADetached("task:k1");
+    addAPin("task:k1");
+    expect(isADetached("task:k1")).toBe(true);
+    expect(isADetached("task:k2")).toBe(false);
+    dropAPin("task:k1");
+    expect(isADetached("task:k1")).toBe(false);
   });
   it("a pin's id says its section and whether it is pinned now", async () => {
     expect(favPinId("k")).toBe("fav:k");

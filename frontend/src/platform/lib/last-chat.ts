@@ -369,12 +369,35 @@ export function addAPin(word: string): void {
 }
 /** Let one section A pin go; the others stay. */
 export function dropAPin(word: string): void {
+  aDetachedMark.drop(word);
   if (!aPinnedMark.has(word)) return;
   aPinnedMark.drop(word);
   settlePinPos(word);
 }
 export function useAPins(): readonly string[] {
   return useSyncExternalStore(aPinnedMark.subscribe, aPinnedMark.list, aPinnedMark.list);
+}
+
+// A SECTION A PIN DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
+// "drag the sidebar header to get into a pinned floating window, remember
+// size"; shell/workspace panel-detach): its task word, for as long as the pin
+// stands — `dropAPin` lets it go with the pin. The panel can show ANY task's
+// chat (the Tasks tab opens every one there), and a pinned task whose ring
+// this rail does not draw is let go at once (ClaudeRail "A PIN GOES WITH ITS
+// RING"); a detached one answers to its task instead (gone, archived), as
+// any pin also does. sessionStorage `fused-render:a-detached`, beside the pin
+// it qualifies, so a reload keeps both.
+const aDetachedMark = listMark(markStore("fused-render:a-detached"));
+
+/** Mark section A pin `word` as dragged out of the panel (before `addAPin`). */
+export function addADetached(word: string): void {
+  aDetachedMark.add(word);
+}
+export function isADetached(word: string): boolean {
+  return aDetachedMark.has(word);
+}
+export function useADetached(): readonly string[] {
+  return useSyncExternalStore(aDetachedMark.subscribe, aDetachedMark.list, aDetachedMark.list);
 }
 
 /** `onLastChatStorage`, for the favourite's pin. */
@@ -517,3 +540,5 @@ function settlePinPos(id: string): void {
 // A pin's box the window's storage kept with no pin beside it (the pin went
 // in a document that closed before its clear ran): cleared.
 for (const id of pinPosIds()) if (!isPinnedId(id)) setPinPosRaw(id, null);
+// …and a detached mark with no pin beside it, the same way.
+for (const word of aDetachedMark.list()) if (!aPinnedMark.has(word)) aDetachedMark.drop(word);

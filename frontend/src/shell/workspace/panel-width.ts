@@ -55,3 +55,24 @@ function subscribe(fn: () => void): () => void {
 export function usePanelWidth(): number {
   return useSyncExternalStore(subscribe, getPanelWidth, getPanelWidth);
 }
+
+// THE PANEL CHAT'S DETACHED SIZE (owner, 2026-12-07: "drag the sidebar header
+// to get into a pinned floating window, remember size"; panel-detach): the
+// size of the last chat dragged out of the panel into a floating window, per
+// viewer — the layout document's `wsDetachedChat`, beside the rail cards'
+// dragged sizes and in their shape. Written when a chat is dragged out, and
+// whenever the reader resizes such a window (useCardMove `commitBox`); the
+// next drag-out opens at it instead of the panel's own size. Unset until the
+// first drag-out.
+export function getDetachedSize(): { width: number; height: number } | null {
+  const s = getUiLayout().wsDetachedChat;
+  return s && Number.isFinite(s.width) && Number.isFinite(s.height) ? { width: s.width, height: s.height } : null;
+}
+
+export function setDetachedSize(size: { width: number; height: number }): void {
+  const width = Math.round(size.width);
+  const height = Math.round(size.height);
+  patchUiLayout((d) =>
+    d.wsDetachedChat?.width === width && d.wsDetachedChat?.height === height ? d : { ...d, wsDetachedChat: { width, height } },
+  );
+}
