@@ -367,6 +367,7 @@ import {
   useTasksCard,
 } from "./tasks-peek-store";
 import { panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
+import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { type MoreListItem } from "./RailMoreList";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
@@ -3769,6 +3770,11 @@ export function ClaudeRail({
     return () => withdrawListCards(token);
   }, [listHosted]);
 
+  // THE PANEL'S CHAT RING AS ITS TAB (RailPanelTab; owner, 2026-12-07): the
+  // chat the OPEN side panel shows — the list's ring, else the favourite's.
+  const panelTabKey = drive
+    ? ([...baseSeats.map((s) => s.pulse), ...favs.map((s) => s.pulse)].find((t) => panelShowsTask(drive.shows, t))?.key ?? null)
+    : null;
   return (
     <aside
       ref={railRef}
@@ -3789,6 +3795,9 @@ export function ClaudeRail({
         lastPointer.current = null;
       }}
     >
+      {/* THE PANEL'S TAB (RailPanelTab): first among the rail's children, so
+          the ring paints over it. */}
+      <RailPanelTab rail={railRef.current} ringKey={panelTabKey} />
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
           expand sidebar icon, instead first icon will be +"). */}
       <div className="claude-rail-nav">
