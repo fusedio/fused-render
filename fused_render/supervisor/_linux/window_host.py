@@ -161,8 +161,16 @@ class FrameStore:
 
 class Host:
     """Command dispatch plus the window book. Everything that touches a window
-    runs through ``backend.run_on_main`` so GTK only ever sees its own thread;
-    the book itself is only touched from there."""
+    runs through ``backend.run_on_main`` / ``backend.post_to_main`` so GTK only
+    ever sees its own thread; the book itself is only touched from there.
+
+    An ``open`` is answered once it is queued, not once the window is up. The
+    caller treats a refusal as "use a browser tab", and a GTK thread that is
+    merely slow (the first WebKitGTK view on a cold start, a stalled GVFS
+    D-Bus call) still opens the window when it gets there — so waiting on it
+    and refusing past a deadline put the same page in a browser tab AND a
+    window. Only what can be decided without GTK (a bad URL, the preference
+    off) is refused."""
 
     def __init__(self, port: int, backend, *, enabled: bool = True) -> None:
         self.port = port
@@ -182,7 +190,11 @@ class Host:
             token = command.get("activation_token")
             if token is not None and not isinstance(token, str):
                 return {"ok": False, "reason": "'activation_token' must be a string"}
-            return self.backend.run_on_main(lambda: self.open_url(url, token))
+            refusal = self._open_refusal(url)
+            if refusal is not None:
+                return {"ok": False, "reason": refusal}
+            self.backend.post_to_main(lambda: self.open_url(url, token))
+            return {"ok": True}
         if cmd == "set_enabled":
             on = command.get("on")
             if not isinstance(on, bool):
@@ -195,13 +207,18 @@ class Host:
         return {"ok": False, "reason": f"unknown command {cmd!r}"}
 
     # -- main thread --
-    def open_url(self, url: str, activation_token: str | None = None) -> dict:
-        kind = window_policy.classify(url, self.port)
-        if kind == "other":
-            return {"ok": False, "reason": "unsupported url"}
+    def _open_refusal(self, url: str) -> str | None:
+        if window_policy.classify(url, self.port) == "other":
+            return "unsupported url"
         if not self.enabled:
-            return {"ok": False, "reason": "disabled"}
-        if kind == "external":
+            return "disabled"
+        return None
+
+    def open_url(self, url: str, activation_token: str | None = None) -> dict:
+        refusal = self._open_refusal(url)
+        if refusal is not None:
+            return {"ok": False, "reason": refusal}
+        if window_policy.classify(url, self.port) == "external":
             self.backend.open_external(url)
             return {"ok": True}
         self.focus_or_open(url, activation_token)
@@ -406,6 +423,18 @@ class GtkBackend:
         if "error" in box:
             raise box["error"]
         return box.get("value")
+
+    def post_to_main(self, fn) -> None:
+        """Queue ``fn`` on the GTK thread and return at once. Nobody is
+        waiting on it, so a failure is logged here rather than raised."""
+        def run():
+            try:
+                fn()
+            except Exception as error:  # noqa: BLE001 - no caller to re-raise to
+                self._log(f"queued window call failed: {error!r}")
+            return False  # GLib.SOURCE_REMOVE
+
+        self.tk.GLib.idle_add(run)
 
     def quit(self) -> None:
         self.tk.Gtk.main_quit()

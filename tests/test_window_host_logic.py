@@ -34,6 +34,9 @@ class FakeBackend:
     def run_on_main(self, fn):
         return fn()
 
+    def post_to_main(self, fn):
+        fn()
+
     def new_window(self, url, frame_name):
         self.created += 1
         handle = self.created
@@ -236,13 +239,48 @@ def test_dispatch_runs_window_work_on_the_main_thread():
     calls = []
 
     class B(FakeBackend):
-        def run_on_main(self, fn):
+        def post_to_main(self, fn):
             calls.append("main")
-            return fn()
+            fn()
 
     h = wh.Host(PORT, B(), enabled=True)
     h.dispatch({"cmd": "open", "url": BASE + "/"})
     assert calls == ["main"]
+
+
+def test_open_answers_ok_before_a_busy_main_thread_gets_to_it():
+    """A slow GTK thread still opens the window when it gets there, so the
+    reply must not wait for it: a refusal past a deadline sent the caller to a
+    browser tab for a page that then opened as a window too."""
+    queued = []
+
+    class B(FakeBackend):
+        def post_to_main(self, fn):
+            queued.append(fn)
+
+    b = B()
+    h = wh.Host(PORT, b, enabled=True)
+    assert h.dispatch({"cmd": "open", "url": BASE + "/"}) == {"ok": True}
+    assert b.created == 0
+    for fn in queued:
+        fn()
+    assert b.created == 1
+
+
+def test_post_to_main_logs_a_failure_instead_of_raising():
+    from types import SimpleNamespace
+
+    queued, logged = [], []
+    backend = wh.GtkBackend.__new__(wh.GtkBackend)
+    backend.tk = SimpleNamespace(GLib=SimpleNamespace(idle_add=queued.append))
+    backend._log = logged.append
+
+    def boom():
+        raise RuntimeError("no view")
+
+    backend.post_to_main(boom)
+    assert [fn() for fn in queued] == [False]
+    assert len(logged) == 1 and "no view" in logged[0]
 
 
 # ---- navigation mapping ---------------------------------------------------
