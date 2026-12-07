@@ -1501,3 +1501,47 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
     opacity: 0;
   }
 }
+
+/* Add deployment dialog (DeploymentDialog.tsx): its quiet text actions and
+   segmented control. Plain CSS, not utilities, because the modal's generic
+   `.deploy-body button` skin is unlayered and would win over Tailwind. */
+.deploy-body button.dd-link {
+  align-self: auto;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.deploy-body button.dd-link:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+.deploy-body button.dd-seg {
+  align-self: auto;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.deploy-body button.dd-seg:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+.deploy-body button.dd-seg[aria-checked="true"],
+.deploy-body button.dd-seg[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--bg-popover, var(--bg));
+  color: var(--fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.deploy-body button.dd-link:focus-visible,
+.deploy-body button.dd-seg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

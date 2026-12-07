@@ -43,7 +43,7 @@ import {
   removeDeployment,
   saveDeployment,
   startLogin,
-  suggestDeploymentKey,
+  uniqueDeploymentKey,
   type CanvasesStatus,
   type DeploymentAuth,
   type DeploymentCheck,
@@ -118,16 +118,8 @@ const trimmedAuth = (auth: DeploymentAuth): DeploymentAuth | undefined => {
   return Object.keys(out).length ? out : undefined;
 };
 
-/** A key from the address that no existing deployment has. */
-const uniqueKey = (url: string, existing: readonly string[]) => {
-  const base = suggestDeploymentKey(url);
-  if (!base || !existing.includes(base)) return base;
-  for (let n = 2; n < 100; n += 1) {
-    const k = `${base.slice(0, 28)}-${n}`;
-    if (!existing.includes(k)) return k;
-  }
-  return base;
-};
+/** A key from the address that is free and valid (api.ts). */
+const uniqueKey = (url: string, existing: readonly string[]) => uniqueDeploymentKey(url, existing);
 
 const chipLetters = (label: string, key: string) => {
   const words = label.split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -172,7 +164,7 @@ const cardFromAddress = (url: string, existing: readonly string[]): Card => ({
 });
 
 const cardFromDraft = (d: DeploymentDraft, taken: readonly string[]): Card => {
-  const key = d.key && !taken.includes(d.key) ? d.key : uniqueKey(d.url, taken);
+  const key = d.key && deploymentKeyError(d.key, taken) === null ? d.key : uniqueKey(d.url, taken);
   return {
     url: d.url,
     label: d.label && d.label !== d.key ? d.label : "",
@@ -237,6 +229,16 @@ export function DeploymentDialog({
   const [parseError, setParseError] = useState<string | null>(null);
   const [open, setOpen] = useState(editing);
   const [opened, setOpened] = useState(false);
+  // The workbench's link has not come back 30 s after opening it: offer a
+  // field to paste it by hand (a browser that does not hand fused-render://
+  // links over, or a person who copied it instead).
+  const [stale, setStale] = useState(false);
+  useEffect(() => {
+    setStale(false);
+    if (!opened) return;
+    const timer = window.setTimeout(() => setStale(true), 30_000);
+    return () => window.clearTimeout(timer);
+  }, [opened]);
   const [check, setCheck] = useState<{ url: string; result: DeploymentCheck | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -409,11 +411,7 @@ export function DeploymentDialog({
               <div className={cn(meta, "truncate")}>{hostOf(c.url)}</div>
             </div>
             {cards.length === 1 && (
-              <button
-                type="button"
-                className="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12.5px] text-[var(--fg-muted)] hover:text-[var(--fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
-                onClick={() => setOpen(true)}
-              >
+              <button type="button" className="dd-link" onClick={() => setOpen(true)}>
                 Edit
               </button>
             )}
@@ -524,12 +522,7 @@ export function DeploymentDialog({
               role="radio"
               aria-checked={c.proxy === p}
               disabled={busy}
-              className={cn(
-                "h-7 cursor-pointer rounded-md border-0 px-3 text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]",
-                c.proxy === p
-                  ? "bg-[var(--bg-popover,var(--bg))] text-[var(--fg)] shadow-[0_1px_2px_rgba(0,0,0,.25)]"
-                  : "bg-transparent text-[var(--fg-muted)] hover:text-[var(--fg)]",
-              )}
+              className="dd-seg"
               onClick={() => setOne({ proxy: p })}
             >
               {p === "auto" ? "Automatic" : p === "on" ? "Through a proxy" : "Directly"}
@@ -543,11 +536,7 @@ export function DeploymentDialog({
         </p>
       )}
       {!editing && (
-        <button
-          type="button"
-          className="w-fit cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-[var(--fg-muted)] hover:text-[var(--fg)]"
-          onClick={() => setOpen(false)}
-        >
+        <button type="button" className="dd-link -ml-1.5 w-fit" onClick={() => setOpen(false)}>
           Done
         </button>
       )}
@@ -673,8 +662,31 @@ export function DeploymentDialog({
             )}
           </div>
         )}
-        {needsWorkbench && opened && (
+        {needsWorkbench && opened && !stale && (
           <p className={meta}>Finish in the workbench. This fills in once it sends the settings back.</p>
+        )}
+        {needsWorkbench && opened && stale && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="deployment-link" className={meta}>
+              Not back yet? Paste the link the workbench gave you.
+            </label>
+            <Input
+              id="deployment-link"
+              className="h-8 font-mono text-[12px]"
+              placeholder="fused-render://open?deployment=…"
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
+              disabled={busy}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                if (v) {
+                  setText(v);
+                  setOpened(false);
+                }
+              }}
+            />
+          </div>
         )}
         {err && (
           <p className="canvases-settings-error" role="alert">

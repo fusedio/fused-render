@@ -378,6 +378,41 @@ export function suggestDeploymentKey(url: string): string {
   return key.length >= 2 ? key : "";
 }
 
+/** A key for a deployment at `url` that is valid, not reserved and not one
+ *  of `existing`, so adding never stops on the key. Tries, in order: the
+ *  suggestion (`fused.acme.internal` → `acme`), two neighbouring host labels
+ *  for a reserved or unusable one (`9098.dev.example.com` → `dev-9098`, as
+ *  `dev` is reserved), and a number for a taken one (`acme-2`). */
+export function uniqueDeploymentKey(url: string, existing: readonly string[]): string {
+  const ok = (k: string) => deploymentKeyError(k, existing) === null;
+  const slug = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 31).replace(/-+$/, "");
+  let host = "";
+  try {
+    host = new URL(/^[a-z]+:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase();
+  } catch {
+    host = "";
+  }
+  const all = host.split(".").filter(Boolean);
+  const labels = (all.length > 1 ? all.slice(0, -1) : all).filter((l) => l !== "fused" && l !== "www");
+  const numbered = (base: string) => {
+    const b = base.slice(0, 27).replace(/-+$/, "");
+    for (let n = 2; n < 1000; n += 1) if (ok(`${b}-${n}`)) return `${b}-${n}`;
+    return b;
+  };
+  const first = slug(suggestDeploymentKey(url));
+  if (ok(first)) return first;
+  // Only taken: the same name with a number (`acme-2`).
+  if (ENV_KEY_RE.test(first) && !RESERVED_ENV_KEYS.includes(first)) return numbered(first);
+  // Reserved or unusable: two neighbouring labels (`dev-9098`).
+  const pairs: string[] = [];
+  for (let i = 0; i + 1 < labels.length; i += 1) {
+    pairs.push(`${labels[i + 1]}-${labels[i]}`, `${labels[i]}-${labels[i + 1]}`);
+  }
+  const fitting = pairs.map(slug).filter((k) => ENV_KEY_RE.test(k) && !RESERVED_ENV_KEYS.includes(k));
+  return fitting.find(ok) ?? numbered(fitting[0] ?? (ENV_KEY_RE.test(first) ? first : "onprem"));
+}
+
 /** How an environment is named and marked, from `status.envs[env]`.
  *  `label` names it in full (pickers, headers, tooltips); `tag` is the short
  *  form for tight spots; `chip` its 1–2 letters; `hue` the chip's colour (a
