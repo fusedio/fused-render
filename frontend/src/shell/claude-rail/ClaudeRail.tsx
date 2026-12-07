@@ -284,6 +284,8 @@ import {
   PEEK_MIN_HEIGHT,
   PEEK_MIN_WIDTH,
   PeekIntent,
+  PEEK_GAP,
+  PEEK_INSET,
   clampAnchor,
   railCardSize,
   favLike,
@@ -554,7 +556,7 @@ const isMoreKey = (key: string): boolean => key.startsWith(MORE_KEY);
 
 /** A hidden seat in its ring's hover row's words (ClaudeRail `ringOf`'s
  *  `data-hint-*`): the place pill, the title, the count, the time. */
-function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows): MoreListItem {
+function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
   const merged = row ? { ...row, status: t.status, ...pulseFace(t) } : t;
   const line = cardTitleLine(merged);
   const draft = !!row && isDraftTask(row);
@@ -566,7 +568,8 @@ function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows): MoreListIt
     // session of slash commands alone counts no typed message).
     count: row && !draft ? String(Math.max(1, row.message_count ?? 0)) : "",
     when: draft ? "" : row ? taskWhen(merged as Task).text : relativeWhen(t.happened_at || t.last_active || 0),
-    unread: t.unread > 0,
+    // The ring's own rule: its read mark stands until the pulse agrees.
+    unread: t.unread > 0 && !read(t),
     current: panelShowsTask(shows, t),
   };
 }
@@ -2828,6 +2831,18 @@ export function ClaudeRail({
     return out;
   }, [railItems]);
   const shownMore = peekKey !== null ? (moreSeats.get(peekKey) ?? null) : null;
+  // ESCAPE LETS IT GO wherever the keyboard is — a hover's list too, whose
+  // focus stayed on the page (CodeRabbit on #2737); an Escape a field or a
+  // card already took is theirs.
+  const moreUp = shownMore !== null;
+  useEffect(() => {
+    if (!moreUp) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) intent.dismiss();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [moreUp, intent]);
   // ITS COUNT ITEM GONE (the rail grew tall enough, the tasks settled, a new
   // place): so is its window.
   const moreLive = JSON.stringify([...moreSeats.keys()]);
@@ -2848,10 +2863,18 @@ export function ClaudeRail({
     const scroller = anchor.closest(".claude-rail-chats");
     const at = clampAnchor(anchor.getBoundingClientRect(), scroller ? scroller.getBoundingClientRect() : null);
     const size = railCardSize(storedPeekSize());
-    return placeColumn(at, rail.getBoundingClientRect(), row.getBoundingClientRect(), favBox, {
-      width: size.width,
-      maxHeight: size.height,
-    });
+    const r = rail.getBoundingClientRect();
+    const b = row.getBoundingClientRect();
+    const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
+    if (placed) return placed;
+    // …NARROWER THAN A CHAT'S FLOOR (`PEEK_MIN_WIDTH`, which keeps a chat
+    // from clipping): a list has no chat to clip, so it takes the room there
+    // is (CodeRabbit on #2737), down to a row's worth.
+    const width = Math.min(size.width, r.left - b.left - PEEK_GAP - PEEK_INSET);
+    const height = Math.min(size.height, b.height - 2 * PEEK_INSET);
+    if (width < 160 || height < 72) return null;
+    const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
+    return { left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
   }, [intent, anchorOf, favBox]);
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, key: string) => {
     hideHint();
@@ -2869,7 +2892,15 @@ export function ClaudeRail({
   };
   /** The keyboard into the list's first row, once it stands. */
   const focusMoreSoon = useCallback(
-    () => cardFocusSoon(MORE_LIST_ID, () => !!document.getElementById(MORE_LIST_ID)?.querySelector<HTMLElement>("[role='menuitem']")?.focus() || false),
+    () =>
+      cardFocusSoon(MORE_LIST_ID, () => {
+        const first = document.getElementById(MORE_LIST_ID)?.querySelector<HTMLElement>("[role='menuitem']");
+        if (!first) return false;
+        first.focus();
+        // Done once it holds the keyboard: a retry would pull it back from
+        // the row an ArrowDown reached in between.
+        return document.activeElement === first;
+      }),
     [],
   );
   /** A row pressed: its chat in the right panel. */
@@ -2942,7 +2973,7 @@ export function ClaudeRail({
     <RailMoreList
       id={MORE_LIST_ID}
       label={`${shownMore.hidden} more ${shownMore.section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`}
-      items={shownMore.seats.map((s) => moreItem(s, panel.shows))}
+      items={shownMore.seats.map((s) => moreItem(s, panel.shows, (t) => dotCleared(marks.get(t.key), t)))}
       placeOf={moreBox}
       onPick={pickMore}
       onPointerEnter={() => intent.enterCard()}
