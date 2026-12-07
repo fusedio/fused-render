@@ -203,7 +203,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { hasWhereTag, homeTask, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
@@ -7075,6 +7075,15 @@ function ChatBody(props: ChatBodyProps) {
         part="place"
       />
     ) : undefined;
+  // THE HOME'S PLACE TAGS (owner, 2026-12-07: "these pills have them in
+  // expanded sidebar as well, in new task chat page — folder pills, folder
+  // and file pills"): a chat on no page with no task yet wears the tags its
+  // task will — read off its target (claude-rail-lib `homeTask`).
+  const homeDir = props.placeInHead && props.pageRoot !== undefined && !inChat ? chatWorkdir(file, pane.noun) : null;
+  const homeAt = homeDir && file ? homeTask(file, homeDir) : null;
+  const homePlace = homeAt ? (
+    <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} />
+  ) : null;
   // THE GIT BUTTONS (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03) after
   // the folder tag — after the where-tag when the head shows one — in place
   // of the worktree tag, the worktree hint, the PR tag and the place's git
@@ -7929,6 +7938,7 @@ function ChatBody(props: ChatBodyProps) {
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
+            place={homePlace}
           />
         )}
         {/* THE NOTE COMPOSER'S IDLE HOME (T:7291): ONE node, parked in the chat
