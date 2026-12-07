@@ -56,3 +56,11 @@ test("no pointer id and no element: any buttonless move ends it", () => {
   win.dispatchEvent(ev("pointermove", { pointerId: 7, buttons: 0 }));
   expect(ends).toBe(1);
 });
+
+test("a lost drag releases the seam's pointer capture", () => {
+  const s = setup();
+  let released = -1;
+  Object.assign(s.el, { hasPointerCapture: () => true, releasePointerCapture: (id: number) => (released = id) });
+  s.win.dispatchEvent(ev("blur"));
+  expect(released).toBe(1);
+});

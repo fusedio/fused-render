@@ -37,6 +37,10 @@ export function onDragLost(
   function fire() {
     if (done) return;
     detach();
+    // Give the capture back too: a lost release leaves the seam as the capture target, so later clicks would still land on it.
+    if (el && pointerId !== null) {
+      try { if (el.hasPointerCapture?.(pointerId)) el.releasePointerCapture(pointerId); } catch { /* element gone or pointer already released */ }
+    }
     end();
   }
   function onMove(e: PointerEvent) {
