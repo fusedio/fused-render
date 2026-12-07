@@ -1059,7 +1059,11 @@ describe("the limit card's 'a follow-up is scheduled' line (QA 2026-12-07)", () 
       "comebackPending={!running && !sched.busy && !retryPressed && sched.comebackBookedAt > 0}",
     );
     const press = CHAT.slice(CHAT.indexOf("const retryLimitNow = useCallback("));
-    expect(press.indexOf("setRetryPressed(true);")).toBeLessThan(press.indexOf("await retryAfterLimit(sid)"));
+    const pressed = press.indexOf("setRetryPressed(true);");
+    const asked = press.indexOf("await retryAfterLimit(sid)");
+    expect(pressed).toBeGreaterThan(-1);
+    expect(asked).toBeGreaterThan(-1);
+    expect(pressed).toBeLessThan(asked);
     // …and given back when the press fails.
     expect(press.slice(press.indexOf("} catch (err) {"))).toContain("setRetryPressed(false);");
   });

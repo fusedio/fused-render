@@ -833,3 +833,43 @@ def test_past_the_reset_with_the_comeback_still_due_the_row_stays_paused(
     _fresh(path)
     row = _row(client)
     assert row["blocked_reason"] != "usage_limit"
+
+
+def test_a_half_written_row_after_the_limit_is_not_the_limit_echo(
+        projects_dir):
+    """A terminal resumed the chat and its user row is still being written:
+    the limit is no longer the last word, so Retry now must not read the
+    session's liveness as the limit's echo (CodeRabbit #2749)."""
+    path = _write(projects_dir, [_user("wire up the chart", -900),
+                                 _limit(-890)])
+    assert schedule._limit_echo(SID) is True
+    with open(path, "a") as f:
+        f.write('{"type": "user", "message": {"role": "us')
+    assert schedule._limit_tail(SID)[3] is False
+    assert schedule._limit_echo(SID) is False
+
+
+def test_a_new_comeback_does_not_supersede_a_queued_retry_or_ask_again(
+        client, target):
+    """`supersede_comebacks` keeps one PLAIN comeback per chat; a person's
+    Retry now (`retry_of`) or "Ask again" copy (`resent_from`) still waiting
+    is not one (CodeRabbit #2749)."""
+    old = _book_directly(target, due_in=3600)
+    retry = _book_directly(target, due_in=3600)
+    schedule._update(retry["id"], retry_of=old["id"])
+    again = _book_directly(target, due_in=3600)
+    schedule._update(again["id"], resent_from=old["id"])
+    fresh = _book_comeback(client, target, due_in=3700)
+    pending = {e["id"] for e in _pending_comebacks()}
+    assert pending == {retry["id"], again["id"], fresh["id"]}
+
+
+def test_a_far_comeback_by_delay_seconds_is_not_stored(client, target):
+    """The five-hour gate holds for a `delay_seconds` body too."""
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": schedule.COMEBACK_PROMPT,
+        "delay_seconds": 7 * 86400, "session_id": SID,
+        "title": schedule.COMEBACK_TITLE})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "skipped": True, "entry": None}
+    assert _comebacks() == []

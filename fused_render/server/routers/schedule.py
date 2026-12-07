@@ -536,9 +536,11 @@ def api_schedule_create(body: dict = Body(...),
     # on a weekly or monthly reset. A 200 that says so, not an error: the
     # chat's limit card already says when the window reopens, and a refusal
     # would only print "Could not schedule the follow-up" under it.
-    if schedule.is_comeback(body) and isinstance(due, str) \
-            and schedule.comeback_too_far({"title": body.get("title"),
-                                           "due": due}):
+    # `due` is a datetime by now for a `delay_seconds` body: the same gate.
+    if schedule.is_comeback(body) and isinstance(due, (str, datetime)) \
+            and schedule.comeback_too_far({
+                "title": body.get("title"),
+                "due": due.isoformat() if isinstance(due, datetime) else due}):
         return {"ok": True, "skipped": True, "entry": None}
 
     # Everything optional on the body is forwarded by `create_entry`, which

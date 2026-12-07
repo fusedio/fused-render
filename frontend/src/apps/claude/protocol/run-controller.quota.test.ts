@@ -891,6 +891,7 @@ describe("a history refresh after the limit", () => {
     // reply at the tail; that is not the conversation going on.
     let n = 0;
     let past = false;
+    let resumed = false;
     const cancelled: string[] = [];
     const c = createChatController({
       file: "/proj/app.py",
@@ -905,6 +906,12 @@ describe("a history refresh after the limit", () => {
                     turns: [
                       { role: "user" as const, text: "go", uuid: "u1" },
                       { role: "assistant" as const, text: "Working on it…" },
+                      ...(resumed
+                        ? [
+                            { role: "user" as const, text: CONTINUE_PROMPT, uuid: "u2" },
+                            { role: "assistant" as const, text: "Picked it up." },
+                          ]
+                        : []),
                     ],
                     transcript: { path: "/p", mtime: ++n, size: 1 },
                   }
@@ -930,6 +937,13 @@ describe("a history refresh after the limit", () => {
     await flush();
     expect(c.getState().trouble?.kind).toBe("limit");
     expect(cancelled).toEqual([]);
+    // A LATER refresh that shows the chat resumed still places the limit by
+    // where its (now dropped) row stood: the card goes, the comeback with it.
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+    expect(cancelled).toEqual(["e1"]);
   });
 
   test("that still ends on the limit keeps the card and the comeback", async () => {

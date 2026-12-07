@@ -5091,18 +5091,29 @@ export function createChatController(deps: ControllerDeps): ChatController {
           { file: FILE || "", session_id: sessionId, native: "1", queue: queueEnabled() ? "1" : "0" },
         ) as Promise<HistoryResponse & { error?: string }>);
 
-  /** Do the rows `next` show the conversation going on past the newest
-   *  plan-limit row in `before`? There are as many user lines before that row
-   *  in `next`'s order as in `before`'s; a LATER user line, an assistant row
-   *  after it, and no limit row after that. False when `before` holds no limit
-   *  row (nothing to place it by). */
-  function resumedPastLimit(before: readonly Turn[], next: readonly Turn[]): boolean {
+  /** How many user lines stand before the newest plan-limit row in `turns`,
+   *  null when it holds none — the limit's place, by the one count a
+   *  transcript refresh keeps. */
+  function usersBeforeLimit(turns: readonly Turn[]): number | null {
     let at = -1;
-    before.forEach((t, i) => {
+    turns.forEach((t, i) => {
       if (t.role === "error" && isPlanLimit(t)) at = i;
     });
-    if (at < 0) return false;
-    const usersBefore = before.slice(0, at).filter((t) => t.role === "user").length;
+    return at < 0 ? null : turns.slice(0, at).filter((t) => t.role === "user").length;
+  }
+  /** The limit card's place (`usersBeforeLimit`) as last seen in the rows,
+   *  kept while the card stays: a refresh past the reset drops the limit row
+   *  (agent.py `_drop_resolved_errors`) but not the card, and a LATER refresh
+   *  that shows the chat resumed must still be able to place it (CodeRabbit
+   *  #2749), for the session it was seen on. Null with no limit card. */
+  let limitPlace: { sid: string; users: number } | null = null;
+
+  /** Do the rows `next` show the conversation going on past the plan-limit
+   *  row that stood after `usersBefore` user lines? A LATER user line, an
+   *  assistant row after it, and no limit row after that. False when the
+   *  limit's place is unknown (null). */
+  function resumedPastLimit(usersBefore: number | null, next: readonly Turn[]): boolean {
+    if (usersBefore === null) return false;
     let seen = 0;
     let from = -1;
     next.forEach((t, i) => {
@@ -5176,8 +5187,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // limit row followed, a later user line (the continue, a retry, a typed
       // message) and an assistant row after it.
       const card = state.trouble;
-      const limitGone =
-        !!card && isPlanLimit({ text: card.message, quota: card.quota }) && resumedPastLimit(state.turns, turns);
+      const limitCard = !!card && isPlanLimit({ text: card.message, quota: card.quota });
+      const kept = limitPlace && limitPlace.sid === sessionId ? limitPlace.users : null;
+      const place = limitCard ? (usersBeforeLimit(state.turns) ?? kept) : null;
+      const limitGone = limitCard && resumedPastLimit(place, turns);
+      limitPlace = limitGone || place === null ? null : { sid: sessionId, users: place };
       emit({
         turns,
         ...(limitGone ? { trouble: null } : {}),

@@ -5268,6 +5268,11 @@ def supersede_comebacks(entry: dict) -> list[str]:
     keep = str(entry.get("id") or "")
     gone = []
     for other in pending_comebacks(session):
+        # A Retry now or an "Ask again" copy is a person's press, not a second
+        # booking of the same promise: never superseded (CodeRabbit #2749),
+        # as `comeback_retired` never calls it off.
+        if _asked_again(other):
+            continue
         other_id = str(other.get("id") or "")
         if other_id and other_id != keep and cancel(other_id) is not None:
             gone.append(other_id)
@@ -5320,6 +5325,10 @@ def _limit_tail(session_id: str) -> tuple[bool, bool, float, bool] | None:
         try:
             obj = json.loads(line)
         except ValueError:
+            # A row still being written (session_liveness reads a half line
+            # as a write in flight): something came after any limit row, so
+            # the limit is not the last word (CodeRabbit #2749).
+            last = False
             continue
         if not isinstance(obj, dict) or obj.get("isSidechain"):
             continue
