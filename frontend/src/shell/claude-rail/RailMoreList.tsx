@@ -2,35 +2,30 @@
 // have in tooltip … instead of projects filtered … on click it opens chat in
 // expanded sidebar"). A workspace rail's section past its slots ends in a count
 // item (claude-rail-lib `capSections`); the tasks it does not draw are listed
-// here, beside it, with the rail ring's hover row's facts (hints.ts
-// `renderRowHint`: the place pill, the title, the message count, the time) —
-// in a plain list, not the hover row's dress (owner, 2026-12-07: "can UI be
-// not tooltip kind just same elements … normal list view"): the rail
-// window's card, the Tasks list's rows, hairlines between them, the columns
-// lined up.
-// A row's press opens that chat in the right panel (ClaudeRail `pickMore`).
+// here with the rail ring's hover row's facts (hints.ts `renderRowHint`: the
+// place pill, the title, the message count, the time) — in a plain list, not
+// the hover row's dress ("can UI be not tooltip kind just same elements …
+// normal list view"): the Tasks list's rows, hairlines between them, the
+// columns lined up. A row's press opens that chat in the right panel
+// (ClaudeRail `pickMore`).
+//
+// IT IS WINDOW A WITHOUT ITS HEAD ("this is like a window itself, just change
+// is you don't have the header pin etc"): it stands in window A's box (the
+// rail's `placeOf`: at the list's top, window A's size, clear of the
+// favourite's card), wears its card, and its hover, press and close are window
+// A's own machine's (ClaudeRail `moreOf`) — so moving from a task's ring to
+// the count item swaps the window's content where it stands.
 //
 // It was a door to the Tasks page on its Project view, filtered to the
 // section's folders (PR #2557): a whole page for three rows.
 //
-// ONE LINE A ROW: unlike the hover row, whose one title wraps, a list of them
-// keeps each to a line — the title is the row's slack and ends in an ellipsis
-// (its whole words then in the app's own hint, left of the row — never the
-// browser's late `title`), the pill keeps `.place-tag`'s 120px
-// cap, the count and the time never shrink. Past the window's height the list
-// scrolls inside its own box.
-//
-// WHERE: as the hover row stands — left of the rail's column, a gap of 8
-// (hints.ts `placeBeside`) — its first row level with the count item, pushed
-// up as far as the window's bottom edge asks, never past its top.
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+// ONE LINE A ROW: the title is the row's slack and ends in an ellipsis (its
+// whole words then in the app's own hint — never the browser's late `title`),
+// the pill keeps `.place-tag`'s 120px cap, the count and the time never
+// shrink. More rows than the window holds scroll inside it.
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
+import type { Box } from "./rail-peek-lib";
 
 /** One hidden task, in the hover row's words. */
 export interface MoreListItem {
@@ -42,18 +37,11 @@ export interface MoreListItem {
   count: string;
   /** Its time, "" when none (a draft). */
   when: string;
+  /** Unread: the title in the Tasks list's unread weight. */
+  unread: boolean;
+  /** The chat the right panel shows: the open look its ring wears. */
+  current: boolean;
 }
-
-/** The window's edge the list keeps clear of, and its gap from the rail —
- *  the hover row's (hints.ts `EDGE`, `placeBeside`). */
-const EDGE = 8;
-const GAP = 8;
-/** The list's own cap: past it, it scrolls. */
-const MAX_HEIGHT = 420;
-const MAX_WIDTH = 420;
-/** Half a row (claude-rail.css `.claude-rail-more-row`, 36px): where the
- *  first row's middle is. */
-const FIRST_ROW_MID = 18;
 
 /** The message glyph the count wears (hints.ts `ROW_COUNT_ICON`, the Tasks
  *  list's bubble). */
@@ -65,76 +53,64 @@ function CountIcon() {
   );
 }
 
-/** Where the list stands, for an anchor and the list's own size. */
-export function moreListBox(
-  anchor: { top: number; height: number },
-  edgeLeft: number,
-  size: { height: number },
-  view: { width: number; height: number },
-): { top: number; right: number; maxWidth: number; maxHeight: number } {
-  const maxHeight = Math.max(0, Math.min(MAX_HEIGHT, view.height - 2 * EDGE));
-  const h = Math.min(size.height, maxHeight);
-  const want = anchor.top + anchor.height / 2 - FIRST_ROW_MID;
-  const top = Math.max(EDGE, Math.min(want, view.height - EDGE - h));
-  return {
-    top: Math.round(top),
-    right: Math.round(view.width - edgeLeft + GAP),
-    maxWidth: Math.max(160, Math.min(MAX_WIDTH, Math.round(edgeLeft - GAP - EDGE))),
-    maxHeight,
-  };
-}
+const sameBox = (a: Box | null, b: Box | null) =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 
 export default function RailMoreList({
   id,
-  anchor,
   label,
   items,
-  focusFirst,
+  placeOf,
   onPick,
   onPointerEnter,
   onPointerLeave,
+  onPressInside,
   onClose,
 }: {
   id: string;
-  /** The count item it stands beside. */
-  anchor: HTMLElement;
   label: string;
   items: readonly MoreListItem[];
-  /** Opened from the keyboard: its first row takes the focus. */
-  focusFirst: boolean;
+  /** Window A's box now, or null with no room for it. */
+  placeOf: () => Box | null;
   onPick: (key: string) => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
-  /** `refocus`: give the keyboard back to the count item (Escape, Tab out). */
-  onClose: (refocus: boolean) => void;
+  /** A press inside: window A's (it is no outside press). */
+  onPressInside: () => void;
+  /** Escape, ArrowRight, Tab: the window goes, the keyboard back to its ring. */
+  onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const placeRef = useRef(placeOf);
+  placeRef.current = placeOf;
   // What the rows say, as one value: the rail hands a new array each render
-  // (every pulse), the measures below need to run only when this moves.
-  const rowsSig = items.map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}`).join("\u0001");
-  const [box, setBox] = useState<ReturnType<typeof moreListBox> | null>(null);
+  // (every pulse); the cut-title check below runs only when this moves.
+  const rowsSig = items
+    .map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}\u0000${i.unread ? 1 : 0}${i.current ? 1 : 0}`)
+    .join("\u0001");
 
-  // Measured before the paint, on every render (the rail re-renders when its
-  // items move — a count item a seat lower keeps its element and its rows)
-  // and on a resize: drawn hidden first (no box yet), so it never shows where
-  // it does not stand. A box that did not move sets nothing.
+  // WHERE WINDOW A STANDS, read before the paint on every render (the rail
+  // re-renders as its rings move) and on a resize or a scroll of the rail's
+  // list (the window follows its top, as RailPeek's does). Drawn hidden until
+  // placed, so it never shows where it does not stand.
   useLayoutEffect(() => {
-    const place = () => {
-      const el = ref.current;
-      if (!el || !anchor.isConnected) return;
-      const r = anchor.getBoundingClientRect();
-      const edge = (anchor.closest("[data-hint-edge]") ?? anchor).getBoundingClientRect().left;
-      const next = moreListBox(r, edge, { height: el.scrollHeight }, { width: window.innerWidth, height: window.innerHeight });
-      setBox((was) =>
-        was && was.top === next.top && was.right === next.right && was.maxWidth === next.maxWidth && was.maxHeight === next.maxHeight
-          ? was
-          : next,
-      );
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    const next = placeRef.current();
+    setBox((was) => (sameBox(was, next) ? was : next));
   });
+  useEffect(() => {
+    const re = (e: Event) => {
+      if (e.type === "scroll" && ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
+      const next = placeRef.current();
+      setBox((was) => (sameBox(was, next) ? was : next));
+    };
+    window.addEventListener("resize", re);
+    window.addEventListener("scroll", re, true);
+    return () => {
+      window.removeEventListener("resize", re);
+      window.removeEventListener("scroll", re, true);
+    };
+  }, []);
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
   // beside the row; a title that fits says nothing more.
@@ -152,28 +128,6 @@ export default function RailMoreList({
     }
   }, [box, rowsSig]);
 
-  // FROM THE KEYBOARD, THE FIRST ROW (once it stands).
-  const focused = useRef(false);
-  useEffect(() => {
-    if (!focusFirst || !box || focused.current) return;
-    focused.current = true;
-    ref.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus();
-  }, [focusFirst, box]);
-
-  // ITS COUNT ITEM MOVED (the rail's list, or anything holding it, scrolled):
-  // it goes — it would stand beside nothing. A scroll elsewhere (a chat
-  // following its reply, its own rows) leaves it be.
-  useEffect(() => {
-    const onScroll = (e: Event) => {
-      const at = e.target as Node | Document | null;
-      if (!at) return;
-      if (at !== document && !(typeof (at as Node).contains === "function" && (at as Node).contains(anchor))) return;
-      onClose(false);
-    };
-    window.addEventListener("scroll", onScroll, true);
-    return () => window.removeEventListener("scroll", onScroll, true);
-  }, [anchor, onClose]);
-
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? []);
     const at = rows.indexOf(document.activeElement as HTMLButtonElement);
@@ -185,13 +139,10 @@ export default function RailMoreList({
     else if (e.key === "ArrowUp") go(at < 0 ? rows.length - 1 : at - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(rows.length - 1);
-    else if (e.key === "Escape" || e.key === "ArrowRight") {
+    else if (e.key === "Escape" || e.key === "ArrowRight" || e.key === "Tab") {
       e.preventDefault();
       e.stopPropagation();
-      onClose(true);
-    } else if (e.key === "Tab") {
-      e.preventDefault();
-      onClose(true);
+      onClose();
     }
   };
 
@@ -201,14 +152,11 @@ export default function RailMoreList({
       id={id}
       role="menu"
       aria-label={label}
-      className="claude-rail-more-list"
-      style={
-        box
-          ? { top: box.top, right: box.right, maxWidth: box.maxWidth, minWidth: Math.min(200, box.maxWidth), maxHeight: box.maxHeight }
-          : { top: 0, right: 0, visibility: "hidden" }
-      }
+      className={"claude-rail-more-list" + (box ? " is-on" : "")}
+      style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: 0, top: 0, visibility: "hidden" }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
+      onPointerDownCapture={onPressInside}
       onKeyDown={onKey}
     >
       {items.map((it) => (
@@ -217,19 +165,22 @@ export default function RailMoreList({
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className="claude-rail-more-row"
+          className={"claude-rail-more-row" + (it.current ? " is-current" : "")}
+          {...(it.current ? { "aria-current": "true" as const } : {})}
           data-task-key={it.key}
           onClick={() => onPick(it.key)}
         >
           {/* Every row draws all four cells, empty or not: the columns line
               up down the list (claude-rail.css, a subgrid). */}
           <span className="claude-rail-more-place">{it.place ? <span className="place-tag">{it.place}</span> : null}</span>
-          <span className="claude-rail-more-title">{it.title}</span>
+          <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
           <span className="tasks-row-msgs">
             {it.count ? (
               <>
                 {it.count}
-                <CountIcon />
+                <span className="tasks-row-msgs-icon" aria-hidden="true">
+                  <CountIcon />
+                </span>
               </>
             ) : null}
           </span>
