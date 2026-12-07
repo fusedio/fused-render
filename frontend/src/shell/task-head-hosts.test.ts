@@ -270,7 +270,7 @@ test("every two-line head has one air all round: 10px bands, pinned or not (2026
   // 22px archive seat round the 16px ring, 7px foot).
   const head = read("../styles/task-head.css");
   expect(head).toMatch(/\n\.task-head\.task-head\.is-two-line \.task-head-row \{[^}]*min-height: 35px;\s*padding-top: 7px;/);
-  expect(head).toMatch(/\n\.task-head\.task-head\.is-two-line \.task-head-titlerow \{[^}]*min-height: 33px;\s*padding: 4px 4px 7px;/);
+  expect(head).toMatch(/\n\.task-head\.task-head\.is-two-line \.task-head-titlerow \{[^}]*min-height: 33px;[^}]*padding: 4px 4px 7px 0;/);
   const tagTop = 7 + (28 - 22) / 2;
   const tagBottom = tagTop + 22;
   const ringTop = 35 + 4 + (22 - 16) / 2;

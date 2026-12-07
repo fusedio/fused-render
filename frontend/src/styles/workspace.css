@@ -112,9 +112,11 @@
   background: rgba(var(--tint), 0.1);
 }
 /* THE CHEVRON (TabSearch; owner, 2026-12-04): the bar's first thing; the
-   strip's own left gutter (8px, the first tab's flare) is the air after it. */
+   strip's own left gutter (8px, the first tab's flare) is the air after it.
+   The chevron stands 2px nearer the strip so an unselected pinned Home's icon
+   sits at the same distance as tab-to-tab icons (user, 2026-12-07). */
 .ws-strip-search {
-  margin-right: 0;
+  margin-right: 2px;
 }
 /* THE + (WS-44): right beside the last tab (the tabs' own 2px gap), over
    the strip's flare gutter (`.ws-strip` padding-right). */
@@ -426,12 +428,13 @@
 
 /* PINNED (owner, 2026-12-02, Chrome's): its icon alone, a fixed tab at the
    strip's start, never shrinking; the name is its tooltip. No ×, so no
-   seat. Home is the first of them (owner, 2026-12-04). */
+   seat. Home is the first of them (owner, 2026-12-04). 32px wide (user,
+   2026-12-07: "too much gap between fold icon thing and home"). */
 .ws-strip > .ws-tab.is-pinned {
   flex: 0 0 auto;
-  width: 36px;
-  min-width: 36px;
-  max-width: 36px;
+  width: 32px;
+  min-width: 32px;
+  max-width: 32px;
   padding-inline: 0;
   justify-content: center;
 }
@@ -581,9 +584,9 @@
    ring of the tab's own fill keeps it off the glyph beneath. */
 .ws-tab-notes {
   position: absolute;
-  /* Half the label's lift (`.ws-tab` padding-bottom) above the box's middle:
-     the icon's centre. */
-  top: calc(50% - 12px - (var(--ws-strip-gap) + 2px) / 2);
+  /* Placed from the icon's centre, which is the content box's middle (0.5px
+     above the padding box's). */
+  top: calc(50% - 12px - 0.5px);
   left: 28px;
   transform: translateX(-100%);
   min-width: 12px;
@@ -622,8 +625,9 @@
    it comes or goes. */
 .ws-tab-close {
   position: absolute;
-  /* On the label's centre line, not the lifted box's middle. */
-  top: calc(50% - (var(--ws-strip-gap) + 2px) / 2);
+  /* On the label's centre line: the content box's middle, half the 1px
+     bottom padding above the padding box's (`.ws-strip > .ws-tab`). */
+  top: calc(50% - 0.5px);
   right: 5px;
   transform: translateY(-50%);
   display: inline-flex;

@@ -581,8 +581,13 @@
  *   fused.workbench.udf(ref, opts?) -> a handle on one Fused UDF (SPEC §54),
  *     run in Fused with the user's `fused login`, which stays in the server.
  *     ref: {file: "/abs/node.py"} (a canvas node file runs in its canvas and
- *       environment; any other .py needs {file, env}), {canvas, name, env?},
- *       or "<canvas>/<udf name>". opts.env: "prod" | "unstable" | "custom".
+ *       environment; any other .py needs {file, env}), {canvas, name, env?,
+ *       scope?}, "<canvas>/<udf name>", or "team/<canvas>/<udf name>".
+ *       opts.env: "prod" | "unstable" | "custom". scope (or opts.scope):
+ *       "user" (default: the user's own canvas) | "team" (the canvas of that
+ *       name in the user's Fused team, always as saved on Fused). A node file
+ *       of a team canvas's reference copy (~/Fused/canvas/<env>/team/...)
+ *       runs as that team canvas's UDF on Fused, not as the copy's bytes.
  *     handle.run(params?, {format, cache, confirm, signal}) -> run
  *       format: "auto" (Fused's png for a raster, html for the rest; the
  *         default) | "view" (the value as a page draws it: a table as
@@ -612,6 +617,7 @@
  *     .stderr), declined, too_large, timeout, cancelled, preview, failed.
  *         const udf = fused.workbench.udf("my_canvas/load_points", { env: "prod" });
  *         const rows = await (await udf.run({ limit: 100 }, { format: "json" })).json();
+ *         const team = fused.workbench.udf("team/Shared_Canvas/load_points");
  *     LOCAL ONLY, like fused.connect.
  *   fused.params.get(key) / getAll() / onChange(cb) -> unsubscribe
  *   fused.params.set(key, value, opts?)   opts: { history: "replace", default: d }
@@ -8124,22 +8130,39 @@
     };
   }
 
+  // Whose canvas a {canvas, name} reference names: the user's own ("user",
+  // the default) or their team's ("team"). Only "team" is put on the ref, so
+  // a reference to the user's own canvas reads exactly as it always has.
+  function withUdfScope(norm, scope) {
+    if (scope === undefined || scope === null || scope === "user") return norm;
+    if (scope !== "team") throw new TypeError('fused.workbench.udf: scope is "user" or "team"');
+    return Object.assign(norm, { scope: "team" });
+  }
+
   function normalizeUdfRef(ref, opts) {
     opts = opts || {};
     if (typeof ref === "string") {
-      const cut = ref.indexOf("/");
-      if (cut <= 0 || cut === ref.length - 1) {
-        throw new TypeError('fused.workbench.udf: a string reference is "<canvas>/<udf name>"');
+      // "team/<canvas>/<udf name>" is a team canvas's UDF. Unambiguous: a
+      // UDF name never holds a "/", so "<canvas>/<udf name>" has one.
+      const parts = ref.split("/");
+      if (parts.length === 3 && parts[0] === "team" && parts[1] && parts[2]) {
+        return withUdfScope({ canvas: parts[1], name: parts[2], env: opts.env || null }, "team");
       }
-      return { canvas: ref.slice(0, cut), name: ref.slice(cut + 1), env: opts.env || null };
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        throw new TypeError(
+          'fused.workbench.udf: a string reference is "<canvas>/<udf name>" or "team/<canvas>/<udf name>"');
+      }
+      return withUdfScope({ canvas: parts[0], name: parts[1], env: opts.env || null }, opts.scope);
     }
     if (ref && typeof ref === "object") {
       if (typeof ref.file === "string") return { file: ref.file, env: ref.env || opts.env || null };
       if (typeof ref.canvas === "string" && typeof ref.name === "string") {
-        return { canvas: ref.canvas, name: ref.name, env: ref.env || opts.env || null };
+        return withUdfScope({ canvas: ref.canvas, name: ref.name, env: ref.env || opts.env || null },
+          ref.scope !== undefined ? ref.scope : opts.scope);
       }
     }
-    throw new TypeError("fused.workbench.udf: give {file}, {canvas, name} or \"<canvas>/<udf name>\"");
+    throw new TypeError(
+      "fused.workbench.udf: give {file}, {canvas, name, scope?}, \"<canvas>/<udf name>\" or \"team/<canvas>/<udf name>\"");
   }
 
   function udfRun(ref, params, opts) {
