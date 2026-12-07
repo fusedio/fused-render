@@ -83,6 +83,8 @@ export function SettingRow({
       className={cn(
         "settings-row",
         "child" in entry && entry.child && "settings-row-child",
+        "grandchild" in entry && entry.grandchild && "settings-row-grandchild",
+        "heading" in entry && entry.heading && !tokens && "settings-row-heading",
         view.flashId === id && "settings-row-flash",
       )}
       data-unavailable={unavailable ? "true" : undefined}

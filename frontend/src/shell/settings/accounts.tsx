@@ -260,7 +260,10 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
             Pinned to <b>{status.workbench_env}</b> by <code>FUSED_RENDER_WORKBENCH_ENV</code>.
           </>
         ) : env === LEGACY_ENV ? (
-          "The top level of ~/.fused/settings.toml"
+          <>
+            {configured ? `${hostOf(status.envs?.[LEGACY_ENV]?.base_url ?? "")} · ` : ""}
+            <code>base_url</code> at the top of ~/.fused/settings.toml
+          </>
         ) : (
           hostOf(status.envs?.[env]?.base_url ?? "")
         )
@@ -382,6 +385,7 @@ function DeploymentRow({
         section: "Fused Workbench",
         label: info.label,
         description: "",
+        child: true,
         keywords: `${env} ${info.host} deployment on-prem fused workbench sign in`,
       }}
       off={!!status && !on}
@@ -450,9 +454,6 @@ export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProp
   const supported = status?.named_envs_supported !== false;
   return (
     <>
-      {keys.map((k) => (
-        <DeploymentRow key={k} env={k} prefs={prefs} onChange={onChange} onEdit={() => setDialog({ key: k })} />
-      ))}
       <SettingRow
         id="workbench-deployments"
         status={
@@ -461,8 +462,8 @@ export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProp
               ? undefined
               : "Checking…"
             : keys.length === 0
-              ? "Your company's own Fused. Add it by its URL."
-              : "Each one has its own sign-in and its own canvases."
+              ? "Your company's own Fused. Add one by its URL."
+              : "Your company's own Fused. Each has its own sign-in and canvases."
         }
         control={
           <>
@@ -483,6 +484,9 @@ export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProp
       >
         {status && !supported && <CliOutdatedLine />}
       </SettingRow>
+      {keys.map((k) => (
+        <DeploymentRow key={k} env={k} prefs={prefs} onChange={onChange} onEdit={() => setDialog({ key: k })} />
+      ))}
       {dialog && (
         <DeploymentDialog
           envKey={dialog.key}
@@ -786,6 +790,8 @@ export function WorkbenchEnvSignIn({
   );
 }
 
+/** The "Fused" heading over prod and the internal environments. */
+export const WorkbenchHostedHeading = () => <SettingRow id="workbench-hosted" />;
 export const WorkbenchProdControl = (props: PrefControlProps) => <WorkbenchEnvRow env="prod" {...props} />;
 export const WorkbenchCustomControl = (props: PrefControlProps) => <WorkbenchEnvRow env="custom" {...props} />;
 export const WorkbenchUnstableControl = (props: PrefControlProps) => <WorkbenchEnvRow env="unstable" {...props} />;

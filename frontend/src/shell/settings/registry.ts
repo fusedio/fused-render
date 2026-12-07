@@ -123,6 +123,11 @@ export interface SettingEntry {
   /** Drawn indented under the row above it — a setting that only means
    *  something while its parent is on. */
   child?: true;
+  /** One level deeper than a child: under a child row. */
+  grandchild?: true;
+  /** A heading inside a section: small caps, the rows under it its
+   *  children. It may still carry a control (On-prem's Add deployment). */
+  heading?: true;
   /** The setting this one needs on. While it is off the row is left out of
    *  its group, but search still finds it — drawn inert, saying which
    *  setting to turn on (see `parentOff`). */
@@ -555,11 +560,25 @@ const ENTRIES = [
     description: "Adds Canvases to the sidebar — your Fused Workbench canvases, opened locally with the live workbench embedded — and the environments below to sign in to.",
     keywords: "fused workbench canvas canvases udf enable turn on integration sidebar",
   },
-  // One row per environment a person can turn on (settings/accounts.tsx): the
-  // switch turns it on, and an environment that is on carries its own sign-in
-  // underneath. The internal ones (Unstable, Staging) come after On-prem's
-  // rows and exist — for the page and for search — only for a Fused employee
-  // signed in to Fused prod (fusedcli.is_staff).
+  // HIERARCHY (owner, 2026-12-07): under the switch, two headings — Fused
+  // (its own cloud: prod, then the internal Unstable and Staging, which exist
+  // for the page and for search only for a fused.io sign-in, fusedcli.is_staff)
+  // and On-prem (every `[envs.<key>]` deployment, drawn at runtime by
+  // settings/accounts.tsx `WorkbenchDeploymentsControl`, then the legacy
+  // top-level config while it is in use, its proxy switch under it). Each
+  // environment row is a child of its heading: the switch turns it on, and
+  // an environment that is on carries its own sign-in underneath.
+  {
+    id: "workbench-hosted",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "Fused",
+    description: "Fused's own cloud. Unstable and Staging are internal and shown only when you are signed in with a fused.io account.",
+    keywords: "fused hosted cloud prod production unstable staging environments",
+    heading: true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
   {
     id: "workbench-prod",
     needs: "fused",
@@ -568,44 +587,7 @@ const ENTRIES = [
     label: "Fused prod",
     description: "Fused at fused.io. Used by Share and Canvases. Signing in opens fused.io in your browser.",
     keywords: "fused login sign in log out account workbench environment hosted prod production fused.io cloud canvases env default",
-    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
-  },
-  {
-    id: "workbench-custom",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "On-prem",
-    description: "The Fused deployment the top level of ~/.fused/settings.toml names (base_url). Shown while it is on, configured, or has canvases on this machine; otherwise add a deployment below.",
-    keywords: "fused login sign in log out account workbench environment on-prem onprem self-hosted custom deployment settings.toml base_url config env",
-    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
-  },
-  {
-    id: "canvases-embed-proxy",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "Sign in to the workbench through a local proxy",
-    description: "For an on-prem deployment whose workbench needs a browser login: it loads through a local proxy that adds your Fused token. Fused prod is unaffected. canvases_embed_proxy_enabled under [render] in ~/.fused/settings.toml overrides this.",
-    keywords: "proxy embed custom on-prem deployment settings.toml render workbench login gateway bearer token",
     child: true,
-    // Only means something for On-prem, and only while it is on.
-    parent: {
-      id: "workbench-custom",
-      on: (prefs) => prefs.canvases?.enabled === true && (prefs.workbench?.enabled ?? []).includes("custom"),
-    },
-  },
-  // NAMED DEPLOYMENTS (settings/accounts.tsx `WorkbenchDeploymentsControl`):
-  // one row per `[envs.<key>]` table, drawn at runtime from the status, then
-  // this row's own Add deployment and Edit file.
-  {
-    id: "workbench-deployments",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "On-prem deployments",
-    description: "Your company's own Fused, any number of them. Each has a key that names its canvas folder (~/Fused/canvas/<key>) and its own sign-in. They are kept in ~/.fused/settings.toml; Edit file opens it.",
-    keywords: "fused workbench deployment deployments on-prem onprem self-hosted custom company add edit remove settings.toml envs key sign in login",
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
   {
@@ -616,6 +598,7 @@ const ENTRIES = [
     label: "Unstable",
     description: "Internal, Fused employees only. Fused at unstable.fused.io, on your Fused prod sign-in.",
     keywords: "fused workbench environment unstable internal staff env canvases",
+    child: true,
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
   },
@@ -627,8 +610,47 @@ const ENTRIES = [
     label: "Staging",
     description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused prod sign-in.",
     keywords: "fused workbench environment staging stg internal staff env canvases",
+    child: true,
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
+  {
+    id: "workbench-deployments",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "On-prem",
+    description: "Your company's own Fused, any number of them. Each has a key that names its canvas folder (~/Fused/canvas/<key>) and its own sign-in. They are kept in ~/.fused/settings.toml; Edit file opens it.",
+    keywords: "fused workbench deployment deployments on-prem onprem self-hosted custom company add edit remove settings.toml envs key sign in login",
+    heading: true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
+  {
+    id: "workbench-custom",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "Top-level config",
+    description: "The one on-prem deployment fused-render supported before named ones: the base_url at the top level of ~/.fused/settings.toml (no key). Shown only while it is on, configured, or has canvases on this machine. New deployments go in the list above.",
+    keywords: "fused login sign in log out account workbench environment on-prem onprem self-hosted custom legacy top level deployment settings.toml base_url config env proxy",
+    child: true,
+    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
+  },
+  {
+    id: "canvases-embed-proxy",
+    needs: "fused",
+    group: "integrations",
+    section: "Fused Workbench",
+    label: "Sign in to the workbench through a local proxy",
+    description: "For the top-level config's deployment, when its workbench needs a browser login: it loads through a local proxy that adds your Fused token. Named deployments set this in their own Edit. canvases_embed_proxy_enabled under [render] in ~/.fused/settings.toml overrides this.",
+    keywords: "proxy embed custom on-prem deployment settings.toml render workbench login gateway bearer token",
+    child: true,
+    grandchild: true,
+    // Only means something for the top-level config, and only while it is on.
+    parent: {
+      id: "workbench-custom",
+      on: (prefs) => prefs.canvases?.enabled === true && (prefs.workbench?.enabled ?? []).includes("custom"),
+    },
   },
   // THE DEFAULT IS A SETTING (owner, 2026-12-01): picking an environment in
   // the canvas catalog used to move it, and with it S3's buckets and a full

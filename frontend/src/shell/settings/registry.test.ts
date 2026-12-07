@@ -184,9 +184,14 @@ describe("visibility", () => {
     expect(ids(false, ["prod", "custom"])).not.toContain("workbench-default");
     expect(ids(true, ["prod", "custom"])).toContain("workbench-default");
     expect(ids(true, ["unstable", "staging", "prod"])).toContain("workbench-default");
-    // Drawn right after the environment rows.
+    // Drawn right after the environment rows: Fused's, then On-prem's.
     const order = SETTINGS.map((s) => s.id as string);
-    expect(order.indexOf("workbench-default")).toBe(order.indexOf("workbench-staging") + 1);
+    expect(order.indexOf("workbench-default")).toBe(order.indexOf("canvases-embed-proxy") + 1);
+    const workbench = [
+      "canvases", "workbench-hosted", "workbench-prod", "workbench-unstable", "workbench-staging",
+      "workbench-deployments", "workbench-custom", "canvases-embed-proxy", "workbench-default",
+    ];
+    expect(workbench.map((id) => order.indexOf(id))).toEqual([...workbench.map((id) => order.indexOf(id))].sort((a, b) => a - b));
   });
 
   test("the default-agent picker appears only with two or more agents on", () => {
@@ -358,7 +363,7 @@ describe("device capability gates", () => {
     const tags: Record<DeviceFeature, string[]> = {
       index: ["indexing", "ranked-search", "low-impact", "skipped-folders", "rebuild-index", "index-query"],
       hf: ["huggingface"],
-      fused: ["workbench-prod", "workbench-custom", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "canvases-embed-proxy", "share-sheet"],
+      fused: ["workbench-hosted", "workbench-prod", "workbench-custom", "workbench-deployments", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "canvases-embed-proxy", "share-sheet"],
       update: ["auto-update"],
       native_windows: ["native-windows"],
       terminal: ["notify-terminal"],
