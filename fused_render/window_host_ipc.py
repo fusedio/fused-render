@@ -53,9 +53,14 @@ _CLIENT_DEADLINE_S = 5.0
 _SELECT_TICK_S = 0.25
 
 #: How long every caller waits for one `request()` to answer. Kept above the
-#: host's main-thread budget (`window_host._MAIN_DEADLINE_S`) so a caller never
-#: gives up before the host has answered.
+#: host's main-thread budget (`window_host._MAIN_DEADLINE_S`, what
+#: `set_enabled` and `quit` wait on the GTK thread) so a caller never gives up
+#: before the host has answered.
 CALLER_TIMEOUT_S = 5.0
+
+#: The `reason` of an `open` the host refuses because its GTK loop stopped
+#: beating. The supervisor counts these toward giving up on the host.
+MAIN_LOOP_STALLED = "main loop not responding"
 
 #: accept() errno values that mean "this one connection attempt failed, the
 #: listener is still fine" (an exhausted fd/memory limit, a client that reset
@@ -120,9 +125,9 @@ def ping(path, timeout: float = 0.3) -> bool:
 def serve(path, handler, stop: threading.Event, log=None, on_listening=None) -> threading.Thread:
     """Listen on ``path`` until ``stop`` is set, answering each connection with
     ``handler(command_dict) -> reply_dict`` on a thread per connection, so a
-    ``ping`` gets through while an ``open`` or ``set_enabled`` waits on the GTK
-    main thread. Window state stays single-threaded: handlers that touch a
-    window go through ``backend.run_on_main``. A handler that raises, or a client that sends junk or stalls, yields an
+    ``ping`` gets through while a ``set_enabled`` waits on the GTK main thread.
+    Window state stays single-threaded: handlers that touch a window go
+    through ``backend.run_on_main`` or ``backend.post_to_main``. A handler that raises, or a client that sends junk or stalls, yields an
     ``ok: false`` reply for that client only — never a dead accept loop. The
     socket is created 0600 (the runtime dir is 0700 already; this is belt and
     braces).

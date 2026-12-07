@@ -302,6 +302,20 @@ def test_three_consecutive_timeouts_give_up_on_the_host(paths, monkeypatch):
     assert host._job is None
 
 
+def test_three_stalled_loop_refusals_in_a_row_give_up_on_the_host(paths, monkeypatch):
+    host = make(paths)
+    host.available = True
+    host._job = FakeJob()
+    host._process = FakeProcess(exited=False)
+    stalled = {"ok": False, "reason": ipc.MAIN_LOOP_STALLED}
+    monkeypatch.setattr(ipc, "request", lambda *a, **k: stalled)
+    assert host.open("u") is False
+    assert host.open("u") is False
+    assert host.available is True
+    assert host.open("u") is False
+    assert host.available is False
+
+
 def test_a_timeout_after_the_process_exited_gives_up_immediately(paths, monkeypatch):
     host = make(paths)
     host.available = True

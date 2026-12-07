@@ -37,6 +37,9 @@ class FakeBackend:
     def post_to_main(self, fn):
         fn()
 
+    def main_loop_stalled(self):
+        return False
+
     def new_window(self, url, frame_name):
         self.created += 1
         handle = self.created
@@ -283,6 +286,67 @@ def test_post_to_main_logs_a_failure_instead_of_raising():
     assert len(logged) == 1 and "no view" in logged[0]
 
 
+def test_open_is_refused_when_the_gtk_loop_is_wedged():
+    """A hung GTK thread never runs the queued open; the ping still answers
+    from the IPC thread, so the refusal is what sends the caller to a tab."""
+    queued = []
+
+    class B(FakeBackend):
+        def post_to_main(self, fn):
+            queued.append(fn)
+
+        def main_loop_stalled(self):
+            return True
+
+    h = wh.Host(PORT, B(), enabled=True)
+    reply = h.dispatch({"cmd": "open", "url": BASE + "/"})
+    assert reply == {"ok": False, "reason": wh.window_host_ipc.MAIN_LOOP_STALLED}
+    assert queued == []
+
+
+def _heartbeat_backend(now):
+    from types import SimpleNamespace
+
+    timers = []
+    glib = SimpleNamespace(timeout_add=lambda ms, fn: timers.append((ms, fn)))
+    backend = wh.GtkBackend.__new__(wh.GtkBackend)
+    backend.tk = SimpleNamespace(GLib=glib)
+    backend._beat = None
+    return backend, timers
+
+
+def test_heartbeat_marks_the_loop_stalled_only_once_it_goes_quiet(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(wh.time, "monotonic", lambda: clock[0])
+    backend, timers = _heartbeat_backend(clock)
+    assert backend.main_loop_stalled() is False  # no loop running yet
+    backend.start_heartbeat()
+    assert len(timers) == 1
+    ms, tick = timers[0]
+    assert ms == wh._HEARTBEAT_MS
+    clock[0] += wh._MAIN_STALL_S - 1
+    assert backend.main_loop_stalled() is False
+    clock[0] += 2
+    assert backend.main_loop_stalled() is True
+    assert tick() is True  # GLib.SOURCE_CONTINUE: keeps beating
+    assert backend.main_loop_stalled() is False
+
+
+def test_a_refused_queued_open_is_logged(monkeypatch):
+    from types import SimpleNamespace
+
+    queued, logged = [], []
+    backend = wh.GtkBackend.__new__(wh.GtkBackend)
+    backend.tk = SimpleNamespace(GLib=SimpleNamespace(idle_add=queued.append))
+    backend._log = logged.append
+    host = wh.Host(PORT, backend, enabled=True)
+    backend.main_loop_stalled = lambda: False
+    assert host.dispatch({"cmd": "open", "url": BASE + "/"}) == {"ok": True}
+    host.enabled = False  # set_enabled(False) ran first on the GTK thread
+    assert [fn() for fn in queued] == [False]
+    assert len(logged) == 1 and "disabled" in logged[0]
+
+
 # ---- navigation mapping ---------------------------------------------------
 
 @pytest.mark.parametrize("url,nav,button,ctrl,expected", [
@@ -509,7 +573,7 @@ def test_host_deadline_is_shorter_than_every_client_timeout():
 
 def test_open_external_never_raises_and_runs_off_the_gtk_thread(monkeypatch):
     """`open_external` is called straight from a GTK signal handler
-    (`decide-policy`) and from `run_on_main`-marshalled IPC `open`s: a slow or
+    (`decide-policy`) and from queued IPC `open`s: a slow or
     failing `xdg-open` must neither block that thread nor unwind an
     exception into it."""
     import threading
@@ -608,7 +672,8 @@ def test_main_sets_app_identity_and_a_sigterm_handler_before_serving(monkeypatch
                              unix_signal_add=FakeGLib.unix_signal_add)
     monkeypatch.setattr(wh, "load_toolkit", lambda: fake_tk)
     monkeypatch.setattr(wh, "GtkBackend",
-                        lambda *a, **k: SimpleNamespace(run_on_main=lambda fn: fn(), quit=lambda: None))
+                        lambda *a, **k: SimpleNamespace(run_on_main=lambda fn: fn(), quit=lambda: None,
+                                                       start_heartbeat=lambda: None))
 
     code = wh.main(["--port", "1", "--socket", str(tmp_path / "s"), "--state", str(tmp_path)])
     assert code == 0
@@ -656,7 +721,8 @@ def test_main_runs_without_a_sigterm_handler_when_neither_api_exists(monkeypatch
                              WebKit2=SimpleNamespace(), unix_signal_add=None)
     monkeypatch.setattr(wh, "load_toolkit", lambda: fake_tk)
     monkeypatch.setattr(wh, "GtkBackend",
-                        lambda *a, **k: SimpleNamespace(run_on_main=lambda fn: fn(), quit=lambda: None))
+                        lambda *a, **k: SimpleNamespace(run_on_main=lambda fn: fn(), quit=lambda: None,
+                                                       start_heartbeat=lambda: None))
 
     code = wh.main(["--port", "1", "--socket", str(tmp_path / "s"), "--state", str(tmp_path)])
     assert code == 0
