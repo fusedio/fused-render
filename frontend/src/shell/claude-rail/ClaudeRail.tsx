@@ -2894,8 +2894,8 @@ export function ClaudeRail({
     if (href) pressRing(t, href, 1);
   };
   // A HELD LIST GOES ON A PRESS ANYWHERE ELSE (its count item's own press is
-  // its toggle, above), and when the window loses the pointer to a frame or
-  // another app.
+  // its toggle, above), on Escape, and when the window loses the pointer to a
+  // frame or another app.
   const moreHeldOn = moreOpen?.held ? moreOpen.anchor : null;
   useEffect(() => {
     if (!moreHeldOn) return;
@@ -2905,10 +2905,18 @@ export function ClaudeRail({
       closeMore(false);
     };
     const blur = () => closeMore(false);
+    // Escape wherever the keyboard is (a click does not focus a button in
+    // every browser); one a field or a card already took is theirs.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      closeMore(false);
+    };
     document.addEventListener("pointerdown", down, true);
+    document.addEventListener("keydown", key);
     window.addEventListener("blur", blur);
     return () => {
       document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("keydown", key);
       window.removeEventListener("blur", blur);
     };
   }, [moreHeldOn, closeMore]);

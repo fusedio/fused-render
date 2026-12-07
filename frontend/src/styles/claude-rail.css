@@ -374,7 +374,8 @@
    one hover row per hidden task — the place pill, the title, the count, the
    time. One line a row: the title is the slack and ends in an ellipsis; the
    pill keeps `.place-tag`'s cap; the facts never shrink. Taller than its cap
-   (RailMoreList `moreListBox`), it scrolls. Under the app's hint (9000), which
+   (RailMoreList `moreListBox`), it scrolls; at least 200px wide, or the room
+   beside the rail where that is less. Under the app's hint (9000), which
    says a cut title whole. */
 .claude-rail-more-list {
   position: fixed;
@@ -383,7 +384,6 @@
   display: flex;
   flex-direction: column;
   width: max-content;
-  min-width: 200px;
   padding: 4px;
   overflow-x: hidden;
   overflow-y: auto;

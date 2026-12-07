@@ -103,6 +103,9 @@ export default function RailMoreList({
   onClose: (refocus: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  // What the rows say, as one value: the rail hands a new array each render
+  // (every pulse), the measures below need to run only when this moves.
+  const rowsSig = items.map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}`).join("\u0001");
   const [box, setBox] = useState<ReturnType<typeof moreListBox> | null>(null);
 
   // Measured before the paint, again whenever the rows or the window change:
@@ -123,7 +126,7 @@ export default function RailMoreList({
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [anchor, items]);
+  }, [anchor, rowsSig]);
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
   // beside the row; a title that fits says nothing more.
@@ -139,7 +142,7 @@ export default function RailMoreList({
         row.removeAttribute("data-hint-side");
       }
     }
-  }, [box, items]);
+  }, [box, rowsSig]);
 
   // FROM THE KEYBOARD, THE FIRST ROW (once it stands).
   const focused = useRef(false);
@@ -149,16 +152,19 @@ export default function RailMoreList({
     ref.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus();
   }, [focusFirst, box]);
 
-  // THE PAGE MOVED UNDER IT (a scroll anywhere but its own rows): it goes, as
-  // the hover row does — it would stand beside nothing.
+  // ITS COUNT ITEM MOVED (the rail's list, or anything holding it, scrolled):
+  // it goes — it would stand beside nothing. A scroll elsewhere (a chat
+  // following its reply, its own rows) leaves it be.
   useEffect(() => {
     const onScroll = (e: Event) => {
-      if (ref.current && e.target && ref.current.contains(e.target as Node)) return;
+      const at = e.target as Node | Document | null;
+      if (!at) return;
+      if (at !== document && !(typeof (at as Node).contains === "function" && (at as Node).contains(anchor))) return;
       onClose(false);
     };
     window.addEventListener("scroll", onScroll, true);
     return () => window.removeEventListener("scroll", onScroll, true);
-  }, [onClose]);
+  }, [anchor, onClose]);
 
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? []);
@@ -190,7 +196,7 @@ export default function RailMoreList({
       className="claude-rail-more-list"
       style={
         box
-          ? { top: box.top, right: box.right, maxWidth: box.maxWidth, maxHeight: box.maxHeight }
+          ? { top: box.top, right: box.right, maxWidth: box.maxWidth, minWidth: Math.min(200, box.maxWidth), maxHeight: box.maxHeight }
           : { top: 0, right: 0, visibility: "hidden" }
       }
       onPointerEnter={onPointerEnter}
