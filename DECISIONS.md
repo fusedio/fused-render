@@ -8940,3 +8940,7 @@ The "N% until auto-compact" line over the box is gone. The ring shows "N% left" 
 ## D1597: Tab content centres in its own box; path-field star inset (2026-12-07, tab-strip-centering)
 
 - **Decision.** This supersedes D1584's centring of a tab's label on the header line: inside the active tab, the only visible box, that label read ~2px high, so icon and label now centre in the tab's own box (`padding: 0 10px 1px` mirrors the 1px top border). The chevron and the + move down by the same amount to stay level with the labels. The star in the path field is a 20px box at `right: 12px`, so its glyph sits as far in from the field border as the leading magnifier does.
+
+## D1598: A slash command keeps the user's attachments, riding after the command as its args (2026-12-07, slash-command-keeps-attachments)
+
+`_compose_turn` used to send a slash command bare, which silently discarded a pasted screenshot or annotations. The CLI only recognizes a command at the very start of the turn, so the command stays first and the `pane-shot` / `annotations` blocks are re-attached after the words, where they arrive as the command's arguments. App state (`live-app-state`), `user-screen` and the terminal hint are still dropped for a slash turn. `_slash_turn_text` reverses this for history: trailing attachment blocks in the persisted `<command-args>` move back in front of `/x args`, the shape every other user message has, so the bubble, title strip and thumbnail reader are unchanged.
