@@ -7369,8 +7369,10 @@ function ChatBody(props: ChatBodyProps) {
             : null
       }
       task={inChat ? head.task : null}
-      // Two lines, the rail window's layout (Akshil, 2026-11-17).
-      twoLine={inChat}
+      // Two lines, the rail window's layout (Akshil, 2026-11-17) — and the
+      // home's, so its place tags stand on row 1's LEFT as a chat's do
+      // (`homePlace`; 2026-12-07: "top left in the chat").
+      twoLine={inChat || !!homePlace}
       star
       {...(fallbackTitle ? { title: fallbackTitle } : {})}
       pending={inChat && head.pending && !headLine}
