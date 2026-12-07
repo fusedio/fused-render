@@ -213,20 +213,27 @@
    have this kind of hover effect on expand sidebar right rail … no need for
    that"): the expand button and a host's panel toggle show only the cursor and
    the keyboard ring — and no fill while the panel is open either ("same for
-   expanded sidebar highlight like we did for fused logo"). */
+   expanded sidebar highlight like we did for fused logo"). The New task door
+   is the rail's head too, the Fused mark's twin (2026-12-07: "bad hover
+   effect, check how we do on fused … logo"). */
 .claude-rail > .sidebar-rail-btn:hover::after,
 .claude-rail > .sidebar-rail-btn.is-open::after,
 .claude-rail > .sidebar-rail-btn.active::after,
 .claude-rail-nav > [data-rail-door="show-panel"]:hover::after,
 .claude-rail-nav > [data-rail-door="show-panel"].is-open::after,
-.claude-rail-nav > [data-rail-door="show-panel"].active::after {
+.claude-rail-nav > [data-rail-door="show-panel"].active::after,
+.claude-rail-nav > [data-rail-door="plus"]:hover::after,
+.claude-rail-nav > [data-rail-door="plus"].is-open::after,
+.claude-rail-nav > [data-rail-door="plus"].active::after {
   background: none;
   box-shadow: none;
 }
 .claude-rail > .sidebar-rail-btn.is-open,
 .claude-rail > .sidebar-rail-btn.active,
 .claude-rail-nav > [data-rail-door="show-panel"].is-open,
-.claude-rail-nav > [data-rail-door="show-panel"].active {
+.claude-rail-nav > [data-rail-door="show-panel"].active,
+.claude-rail-nav > [data-rail-door="plus"].is-open,
+.claude-rail-nav > [data-rail-door="plus"].active {
   background: none;
   box-shadow: none;
 }
