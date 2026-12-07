@@ -105,6 +105,18 @@ def explorer_view_path(fs_path: str) -> str:
     return "/explorer/view/" + "/".join(segments)
 
 
+def entry_view_url_path(entry: str | None) -> str | None:
+    """THE APP's address, its entry page in the explorer (D1595), or None when
+    no explorer URL can name it: no entry, or a UNC entry (``\\\\server\\share``
+    / ``//server/share``), whose leading empty segments the URL drops — the
+    caller then opens the app page instead, as the shell's `appOpenUrl` does."""
+    if not entry:
+        return None
+    if entry.startswith(("\\\\", "//")):
+        return None
+    return view_url_path(entry)
+
+
 def app_page_path(folder: str) -> str:
     """The shell's app page for an app folder — `/apps/<segments>`, encoded
     exactly as the frontend's `appPageUrl` (shell/current-apps-lib.ts) does,

@@ -125,6 +125,28 @@ describe("openMovesTab (the host's Tasks form and a page hop, WS-49)", () => {
 });
 
 describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () => {
+  test("a bare open of an entry page shows the tab rendering it, whatever its query (D1595)", () => {
+    const ENTRY = "/explorer/view/Users/me/Fused/app/pin%20remake/index.html";
+    // The app wrote its own state into the address; a chat pane rides along.
+    const tabs = ["/home", FOLDER, ENTRY + "?d=01-tokyo&_side=claude"];
+    expect(planOpen(tabs, ENTRY)).toEqual({ kind: "activate", index: 2, navigate: false });
+    // Its code view is the file's, not the app: a new tab.
+    expect(planOpen(["/home", ENTRY + "?_mode=code"], ENTRY)).toEqual({ kind: "append" });
+    // An open that carries its own query keeps the exact-address rule.
+    expect(planOpen(tabs, ENTRY + "?d=02-osaka")).toEqual({ kind: "append" });
+    // Another page, or a non-html file, never matches by path.
+    expect(planOpen(tabs, "/explorer/view/Users/me/Fused/app/pin%20remake/other.html")).toEqual({ kind: "append" });
+    expect(planOpen(["/home", "/explorer/view/a/notes.md?x=1"], "/explorer/view/a/notes.md")).toEqual({ kind: "append" });
+    // A hash open keeps the exact-address rule: navigating the drifted tab
+    // to the hash would drop its own query.
+    expect(planOpen(tabs, ENTRY + "#details")).toEqual({ kind: "append" });
+    // Several tabs on the page: the one on screen, else the newest.
+    const two = ["/home", ENTRY + "?d=1", FOLDER, ENTRY + "?d=2"];
+    expect(planOpen(two, ENTRY)).toEqual({ kind: "activate", index: 3, navigate: false });
+    expect(planOpen(two, ENTRY, 1)).toEqual({ kind: "activate", index: 1, navigate: false });
+    expect(planOpen(two, ENTRY, 2)).toEqual({ kind: "activate", index: 3, navigate: false });
+  });
+
   const tabs = ["/home", FOLDER, "/tasks"];
   test("a page already open at that very address is activated, never opened twice", () => {
     expect(planOpen(tabs, FOLDER)).toEqual({ kind: "activate", index: 1, navigate: false });
@@ -597,6 +619,14 @@ describe("tabLabel", () => {
   test("the frame's title minus the brand, else the leaf", () => {
     expect(tabLabel(FILE, "a.html – Fused", "Fused")).toBe("a.html");
     expect(tabLabel(FILE, "", "Fused")).toBe("a.html");
+    // A desk app's entry page whose frame has not titled itself: the app's name (D1595)…
+    expect(tabLabel(FILE, "", "Fused", "My App")).toBe("My App");
+    expect(tabLabel(FILE, "Fused", "Fused", "My App")).toBe("My App");
+    // The interim file-name title ("a.html") is not a name while the app's is known.
+    expect(tabLabel(FILE, "a.html – Fused", "Fused", "My App")).toBe("My App");
+    expect(tabLabel(FILE, "a.html", "Fused", "My App")).toBe("My App");
+    // …until the page says its own.
+    expect(tabLabel(FILE, "Dashboard – Fused", "Fused", "My App")).toBe("Dashboard");
     expect(tabLabel("/home?x=1", "Something", "Fused")).toBe("Home");
     expect(tabLabel("/render?path=/a/app.html", null, "Fused")).toBe("app.html");
   });
@@ -1448,14 +1478,17 @@ describe("deskOpenStamp", () => {
   const never = () => {
     throw new Error("the desk is read only for a canvas");
   };
+  const app = (path: string) => ({ kind: "app" as const, path });
+  const entry = (path: string) => ({ kind: "entry" as const, path });
+  const PAGE = "/explorer/view/Users/me/app/index.html";
   test("a new tab on an app or a canvas stamps its row", () => {
-    expect(deskOpenStamp(null, "/apps/Users/me/app", never)).toBe("/Users/me/app");
-    expect(deskOpenStamp(null, "/canvases/prod/demo?node=x", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+    expect(deskOpenStamp(null, "/apps/Users/me/app", never)).toEqual(app("/Users/me/app"));
+    expect(deskOpenStamp(null, "/canvases/prod/demo?node=x", desk)).toEqual(app("/Users/me/Fused/canvas/prod/user/demo"));
   });
   test("a tab moving onto another app or canvas stamps it", () => {
-    expect(deskOpenStamp(FOLDER, "/apps/Users/me/app?_tab=files", never)).toBe("/Users/me/app");
-    expect(deskOpenStamp("/apps/Users/me/other", "/apps/Users/me/app", never)).toBe("/Users/me/app");
-    expect(deskOpenStamp("/apps/Users/me/app", "/canvases/prod/demo", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+    expect(deskOpenStamp(FOLDER, "/apps/Users/me/app?_tab=files", never)).toEqual(app("/Users/me/app"));
+    expect(deskOpenStamp("/apps/Users/me/other", "/apps/Users/me/app", never)).toEqual(app("/Users/me/app"));
+    expect(deskOpenStamp("/apps/Users/me/app", "/canvases/prod/demo", desk)).toEqual(app("/Users/me/Fused/canvas/prod/user/demo"));
   });
   test("a move inside the same app or canvas stamps nothing", () => {
     expect(deskOpenStamp("/apps/Users/me/app", "/apps/Users/me/app?_tab=tasks", never)).toBeNull();
@@ -1466,6 +1499,37 @@ describe("deskOpenStamp", () => {
     expect(deskOpenStamp(null, "/home", never)).toBeNull();
     expect(deskOpenStamp(null, "/canvases", never)).toBeNull();
     expect(deskOpenStamp(null, "/canvases/staging/other", desk)).toBeNull();
+  });
+  // D1595: a quick link opens an app on its ENTRY page, and that is an open
+  // too — the server decides whether the page is one (and puts the app on
+  // the desk), so any `.html` view asks and nothing else does.
+  test("a tab opening an .html page stamps it as a possible entry page", () => {
+    expect(deskOpenStamp(null, PAGE, never)).toEqual(entry("/Users/me/app/index.html"));
+    expect(deskOpenStamp(null, "/explorer/view/Users/me/my%20app/Page.HTML?q=1", never)).toEqual(
+      entry("/Users/me/my app/Page.HTML"),
+    );
+    expect(deskOpenStamp(null, PAGE + "?_mode=_render", never)).toEqual(entry("/Users/me/app/index.html"));
+    expect(deskOpenStamp(FOLDER, PAGE, never)).toEqual(entry("/Users/me/app/index.html"));
+    expect(deskOpenStamp("/explorer/view/Users/me/app/other.html", PAGE, never)).toEqual(entry("/Users/me/app/index.html"));
+    expect(deskOpenStamp("/apps/Users/me/app", PAGE, never)).toEqual(entry("/Users/me/app/index.html"));
+  });
+  test("another param of the rendered page, its source or chat, or a page that is no .html, stamps nothing", () => {
+    expect(deskOpenStamp(PAGE, PAGE + "?q=1", never)).toBeNull();
+    expect(deskOpenStamp(PAGE, PAGE + "?_mode=_render", never)).toBeNull();
+    // Reading the app's code (or its chat) is not opening it…
+    expect(deskOpenStamp(null, PAGE + "?_mode=code", never)).toBeNull();
+    expect(deskOpenStamp(PAGE, PAGE + "?_mode=code", never)).toBeNull();
+    expect(deskOpenStamp(null, PAGE + "?_mode=claude", never)).toBeNull();
+    expect(deskOpenStamp(FOLDER, PAGE + "?_mode=reader", never)).toBeNull();
+    expect(deskOpenStamp(null, "/explorer/view/Users/me/app/data.csv", never)).toBeNull();
+    expect(deskOpenStamp(null, "/explorer/view/s3%3A/bucket/index.html", never)).toBeNull();
+    expect(deskOpenStamp(null, "/explorer/view/Users/me/%E0%A4%A/index.html", never)).toBeNull();
+  });
+  test("…and coming back from the code to the rendered page is", () => {
+    expect(deskOpenStamp(PAGE + "?_mode=code", PAGE, never)).toEqual(entry("/Users/me/app/index.html"));
+  });
+  test("leaving the entry page for its app page is an open of the app", () => {
+    expect(deskOpenStamp(PAGE, "/apps/Users/me/app", never)).toEqual(app("/Users/me/app"));
   });
 });
 
@@ -1498,9 +1562,16 @@ describe("a window opened on an app or a canvas stamps it once (bootOpenStamp)",
   const APP = "/apps/Users/me/app";
   const desk = () => [{ path: "/Users/me/Fused/canvas/prod/user/demo", canvas: { env: "prod", name: "demo" } }];
   test("a bare deep link, freshly navigated, stamps its app or canvas", () => {
-    expect(bootOpenStamp(APP, "navigate", desk)).toBe("/Users/me/app");
-    expect(bootOpenStamp(APP + "?_tab=files", "navigate", desk)).toBe("/Users/me/app");
-    expect(bootOpenStamp("/canvases/prod/demo", "navigate", desk)).toBe("/Users/me/Fused/canvas/prod/user/demo");
+    expect(bootOpenStamp(APP, "navigate", desk)).toEqual({ kind: "app", path: "/Users/me/app" });
+    expect(bootOpenStamp(APP + "?_tab=files", "navigate", desk)).toEqual({ kind: "app", path: "/Users/me/app" });
+    expect(bootOpenStamp("/canvases/prod/demo", "navigate", desk)).toEqual({ kind: "app", path: "/Users/me/Fused/canvas/prod/user/demo" });
+  });
+  test("a bare deep link to an .html page asks whether it is an app's entry page", () => {
+    expect(bootOpenStamp("/explorer/view/Users/me/app/index.html", "navigate", desk)).toEqual({
+      kind: "entry",
+      path: "/Users/me/app/index.html",
+    });
+    expect(bootOpenStamp("/explorer/view/Users/me/app/index.html", "reload", desk)).toBeNull();
   });
   test("a reload, Back / Forward or an unreadable navigation does not", () => {
     expect(bootOpenStamp(APP, "reload", desk)).toBeNull();

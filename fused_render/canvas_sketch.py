@@ -14,11 +14,12 @@ must not import just to list canvases.
 
 Shape (`v` = 2):
 
-  nodes   [ax, ay, w, h, kind, z, color, flags, title]
+  nodes   [ax, ay, w, h, kind, z, color, flags, title, udfName]
           kind: u UDF · w widget · h html app · n note
           color: a note's `textBoxColor`, else a widget's
           `widgetBackgroundColor` ("" = the page's default)
           flags: 1 hidden (`visible = false`) · 2 note gradient off
+          udfName: the node's name (the card's hover tip)
   folders [ax, ay, w, h, folderColor, z, folderName]
   edges   [src, dst]: a node index, or -(folder index + 1)
 
@@ -81,7 +82,7 @@ def _build(folder: str) -> dict | None:
             _r(n["ax"]), _r(n["ay"]), _r(n["width"]), _r(n["height"]),
             _KIND[n["kind"]], n["z"],
             n["textBoxColor"] if note else ("" if n["kind"] == "udf" else n["widgetBackgroundColor"]),
-            flags, n["title"][:MAX_TITLE],
+            flags, n["title"][:MAX_TITLE], n["udfName"][:MAX_TITLE],
         ])
     # The page's lookup: by udfName, folders first, a later row winning.
     by_name: dict[str, int] = {}

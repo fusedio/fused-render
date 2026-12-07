@@ -38,6 +38,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from fused_render._view_url_codec import (
     app_page_path,
     embed_url_path,
+    entry_view_url_path,
     explorer_view_path,
     view_url_path,
 )
@@ -51,19 +52,45 @@ native_hooks: dict = {}
 
 def shell_path_for(fs_path: str) -> str:
     """The shell URL PATH a filesystem path opens at: an app folder (one with
-    a tagged entry page) on its app page, anything else on its explorer view /
-    embed. One rule for a native window and for a browser tab, so the
+    a tagged entry page) on THE APP — its entry page in the explorer, the app
+    page's own Open button's address (D1595; it was the app page,
+    ``/apps/<folder>``, until 2026-12-06) — anything else on its explorer
+    view / embed. One rule for a native window and for a browser tab, so the
     launcher lands on the same address whichever the preference picks."""
     fs_path = os.path.abspath(fs_path)
     if os.path.isdir(fs_path):
         try:
             from fused_render.app_listing import app_entry
 
-            if app_entry(fs_path):
-                return app_page_path(fs_path)
+            entry = app_entry(fs_path)
+            if entry:
+                # A UNC entry has no explorer URL: the app page, as before.
+                return entry_view_url_path(entry) or app_page_path(fs_path)
         except OSError:
             pass
     return view_url_path(fs_path)
+
+def app_folder_of_entry(fs_path: str) -> str | None:
+    """The app folder whose ENTRY page `fs_path` is (`app_entry` of its
+    folder names it), else None — what lets an explorer window on an app's
+    entry page count as that app running (mac_window ``open_keys``): an app
+    folder opened at `shell_path_for` lands there now (D1595). A page with no
+    marker of its own is answered without listing the folder."""
+    if not fs_path.lower().endswith(".html"):
+        return None
+    try:
+        from fused_render.app_listing import app_entry, has_fused_meta
+
+        if not os.path.isfile(fs_path) or not has_fused_meta(fs_path):
+            return None
+        folder = os.path.dirname(os.path.abspath(fs_path))
+        entry = app_entry(folder)
+        if entry and os.path.samefile(entry, fs_path):
+            return folder
+    except OSError:
+        pass
+    return None
+
 
 def app_window_path(fs_path: str) -> str:
     """The URL PATH an app opens at in its OWN native window: the app's entry
@@ -343,6 +370,10 @@ OPEN_LINK_IN_NEW_TAB = "Open Link in New Tab"
 #: platform/lib/workspace-bridge.ts WS_NATIVE_HANDLER / WS_NATIVE_OPEN_EVENT).
 WORKSPACE_HANDLER_NAME = "fusedWorkspace"
 WORKSPACE_OPEN_EVENT = "fused:ws-native-open"
+#: …and the one that asks a host to reopen the newest recently closed entry
+#: (File → Reopen Closed Tab, ⌥⇧T heard natively; SPEC §56 WS-61; frontend
+#: WS_NATIVE_REOPEN_EVENT).
+WORKSPACE_REOPEN_EVENT = "fused:ws-native-reopen"
 
 #: The shell's own pages (frontend shell/workspace/workspace-lib.ts
 #: SHELL_ROUTES / SHELL_ROUTE_PREFIXES; tests/test_window_policy_tabs.py pins
@@ -441,6 +472,37 @@ def host_open_script(url: str | None) -> str:
     ) % (json.dumps(WORKSPACE_OPEN_EVENT), WORKSPACE_HANDLER_NAME, json.dumps(path))
 
 
+def host_reopen_script() -> str:
+    """The JavaScript the native side evaluates on a host window's TOP
+    document for File → Reopen Closed Tab: the host takes the newest recently
+    closed entry (a tab into its strip, a window handed back as
+    ``window:<path>``). Unheard (no host after all, or its layout not up), it
+    hands the press back as ``reopen`` and the native side reopens the entry
+    as a window (`workspace_message`)."""
+    return (
+        "(function(){"
+        "var e=new CustomEvent(%s,{cancelable:true});"
+        "if(window.dispatchEvent(e)){"
+        "try{window.webkit.messageHandlers.%s.postMessage('reopen');}catch(x){}"
+        "}"
+        "})();"
+    ) % (json.dumps(WORKSPACE_REOPEN_EVENT), WORKSPACE_HANDLER_NAME)
+
+
+def could_be_host(url: str | None, port: int) -> bool:
+    """Could ``url`` be a workspace host's own address — a shell page a host
+    may sit on (frontend workspace-lib `hostCanSit`): an in-app page
+    (`is_tab_page`, so no embed spelling) that is not ``/render``. A window
+    that has not yet said what it is (still booting) counts as its session's
+    window when its URL could be a host's (SPEC §56 WS-57)."""
+    if not is_tab_page(url, port):
+        return False
+    try:
+        return (urlsplit(url).path or "/") != "/render"
+    except ValueError:
+        return False
+
+
 def workspace_message(body, port: int) -> tuple[str, str | None]:
     """A message from a window's top document on `WORKSPACE_HANDLER_NAME`:
     ``("host", None)`` — it is a workspace host; ``("page", None)`` — it is
@@ -448,13 +510,17 @@ def workspace_message(body, port: int) -> tuple[str, str | None]:
     (None: Home) in a new window instead; ``("tab", url)`` — a top-level
     embed leaving for a page (a ``.fused`` install page's "Open in explorer",
     a bot file's "Open bot"): a tab of the front host window, else that same
-    window loads it; ``("ignore", None)`` for anything else, an ``open:`` or
-    ``tab:`` naming no path of this server's included."""
+    window loads it; ``("window", url)`` — a host reopening a closed WINDOW
+    (SPEC §56 WS-61): a new window on ``url``, the asking window left as it
+    is; ``("reopen", None)`` — a Reopen Closed Tab the host did not take: the
+    native side reopens the newest entry as a window; ``("ignore", None)``
+    for anything else, an ``open:``, ``tab:`` or ``window:`` naming no path
+    of this server's included."""
     if not isinstance(body, str):
         return ("ignore", None)
-    if body in ("host", "page"):
+    if body in ("host", "page", "reopen"):
         return (body, None)
-    for verb in ("open", "tab"):
+    for verb in ("open", "tab", "window"):
         if not body.startswith(verb + ":"):
             continue
         rest = body[len(verb) + 1:]

@@ -34,8 +34,7 @@
      D1584): the line under the strip is the one under the panel's head and
      the left rail's top divider. */
   height: var(--chrome-head-h);
-  /* The air over the tabs (`.ws-strip`); a tab's label is lifted by as much
-     (+ its top border and the rule) so it centres on the header line. */
+  /* The air over the tabs (`.ws-strip`). */
   --ws-strip-gap: 4px;
   /* A tab's top corners, and the radius of the active tab's flare where it
      curves out into the strip's line (`.ws-tab.is-active::before`). */
@@ -87,8 +86,9 @@
   -webkit-user-select: none;
 }
 
-/* THE CHEVRON AND THE +: a 24px button on the header line (D1584) the
-   tabs' labels stand on, 2px under where a 28px control's top would be. */
+/* THE CHEVRON AND THE +: a 24px button standing level with the tab labels'
+   centre line (the label centres in the tab's own box, `.ws-strip >
+   .ws-tab`), 2px under where a 28px control's top would be. */
 .ws-strip-search,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -97,7 +97,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: calc(var(--chrome-head-pad) + 2px) 4px 0;
+  margin: calc(var(--chrome-head-pad) + 2px + (var(--ws-strip-gap) + 1px) / 2) 4px 0;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -403,10 +403,11 @@
   min-width: 28px;
   max-width: max-content;
   margin: 0;
-  /* Lifted off the strip's line by the air over the tab, its 1px top border
-     and the 1px rule, so the icon and the label centre on the header line
-     (D1584) while the tab's box still runs down over the rule. */
-  padding: 0 10px calc(var(--ws-strip-gap) + 2px);
+  /* The content centres in the tab's own box: the active tab is the only
+     visible box, and a label lifted onto the header line read ~2px high
+     inside it (owner, 2026-12-07). The 1px bottom padding mirrors the 1px
+     top border. */
+  padding: 0 10px 1px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: var(--ws-tab-r) var(--ws-tab-r) 0 0;
@@ -436,6 +437,32 @@
 }
 .ws-tab.is-pinned .ws-tab-label {
   display: none;
+}
+
+/* A TAB DRAGGED ALONG ITS GROUP (SPEC §56 WS-59; TabStrip): it rides above
+   the others, which slide aside to show where it lands. Only while a drag is
+   on: the drop puts every tab in its seat in one frame, no slide back. */
+.ws-strip > .ws-tab.is-dragged {
+  z-index: 2;
+}
+/* …and OPAQUE: the hover tint alone is see-through, and the neighbours'
+   labels would show through the tab passing over them. The strip's own
+   colour under the tint (the shown tab is the page's colour already). */
+.ws-strip > .ws-tab.is-dragged:not(.is-active) {
+  background:
+    linear-gradient(rgba(var(--tint), 0.05), rgba(var(--tint), 0.05)),
+    var(--ws-strip-bg);
+}
+.ws-strip.is-dragging > .ws-tab:not(.is-dragged) {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-strip.is-dragging > .ws-tab:not(.is-dragged) {
+    transition: none;
+  }
 }
 
 /* DOWN TO ITS ICON (owner, 2026-12-04, Chrome's; TabStrip `markFit`,
@@ -1025,25 +1052,29 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   font-size: 13px;
   line-height: 1;
 }
-/* WHERE IT LIVES: a pill at the row's right end (the sidebar's canvas tag,
-   .canvas-row-env), not run on after the name — a path beside a name read
-   as part of it (owner, 2026-11-30). A long path gives way with an ellipsis. */
+/* WHERE IT LIVES: subtle text right after the name, no pill (owner,
+   2026-12-06: "rather have it subtle font, remove pill, after the name
+   itself" — reverses 2026-11-30's right-end pill, which cut the path short).
+   It gives way first: a long path ellipsizes before the name does. */
 .ws-newtab-place {
-  flex: 0 1 auto;
+  flex: 0 100 auto;
   min-width: 0;
-  max-width: 48%;
-  margin-left: auto;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--fg-muted);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: 12px;
+  opacity: 0.8;
 }
-/* The time keeps one column, so the pills before it end on one line. */
+/* Beside a path the name never gives way first (shrink is weighted by size,
+   so a long path would still take letters off a short name): it keeps its
+   whole width up to most of the row. */
+.ws-newmenu .ws-newmenu-item .ws-newmenu-name:has(+ .ws-newtab-place),
+.ws-newtab-item .ws-newtab-name:has(+ .ws-newtab-place) {
+  flex-shrink: 0;
+  max-width: 70%;
+}
+/* The time keeps one column at the row's right end. */
 .ws-newtab-time {
   flex: 0 0 auto;
   min-width: 52px;
@@ -1052,7 +1083,4 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   color: var(--fg-muted);
   font-size: 12px;
   white-space: nowrap;
-}
-.ws-newtab-place + .ws-newtab-time {
-  margin-left: 0;
 }

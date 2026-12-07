@@ -31,6 +31,7 @@ import {
 } from "react";
 import type { Task } from "@platform/lib/api";
 import { shortTaskId } from "@platform/lib/task-id";
+import { onDragLost } from "@platform/lib/dragEnd";
 import { archiveTask, downloadTaskTranscript, unarchiveTask } from "@platform/lib/api";
 import { copyPendingText } from "@platform/lib/clipboard";
 import { notify } from "@platform/lib/notifications";
@@ -839,6 +840,7 @@ export function TaskPeek({
       applyResize();
     };
     const onUp = () => {
+      detachLost();
       seam.classList.remove("dragging");
       document.body.classList.remove("tasks-peek-dragging");
       seam.removeEventListener("pointermove", onMove);
@@ -849,6 +851,8 @@ export function TaskPeek({
       if (settled) setPeekWidth(settled);
       applyResize();
     };
+    // A release outside the window sends no pointerup: end it anyway.
+    const detachLost = onDragLost(seam, e.pointerId, onUp);
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", onUp);
     seam.addEventListener("pointercancel", onUp);
@@ -913,12 +917,14 @@ export function TaskPeek({
       setPreviewHeight(previewBox(layout.width, bodyHeight, ev.clientY - top).height);
     };
     const onUp = () => {
+      detachLost();
       seam.classList.remove("dragging");
       document.body.classList.remove("tasks-peek-dragging");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", onUp);
       seam.removeEventListener("pointercancel", onUp);
     };
+    const detachLost = onDragLost(seam, e.pointerId, onUp);
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", onUp);
     seam.addEventListener("pointercancel", onUp);

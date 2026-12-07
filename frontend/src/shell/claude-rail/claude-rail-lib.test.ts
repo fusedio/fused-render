@@ -6,6 +6,8 @@
 import { describe, expect, it } from "bun:test";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import { sortForList } from "@shell/tasks-lib";
+import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
+import { urlForFsPath } from "@platform/lib/router";
 import {
   activeRing,
   chipDoor,
@@ -26,6 +28,7 @@ import {
   onRail,
   placeName,
   placeRoot,
+  placeTabHref,
   queuedEditHref,
   capSections,
   moreLabel,
@@ -1152,5 +1155,20 @@ describe("holdThroughTab", () => {
   it("lets go after a short while", () => {
     holdThroughTab("k1", 1000);
     expect(heldThroughTab("k1", "blur", 2600)).toBe(false);
+  });
+});
+
+describe("placeTabHref (a ring's ⌘-click tab)", () => {
+  it("names the row's own place: canvas, else folder, else file, with no chat on it", () => {
+    expect(placeTabHref({ canvas: { env: "prod", name: "HLS_Data", file: "" }, project: "/w/HLS_Data", target: "" })).toBe(
+      canvasPagePathFor("prod", "HLS_Data"),
+    );
+    expect(placeTabHref({ project: "/w/proj/", target: "/w/proj/a.py" })).toBe(urlForFsPath("/w/proj"));
+    expect(placeTabHref({ project: "", target: "/w/a.py" })).toBe(urlForFsPath("/w/a.py"));
+  });
+  it("is null for a row with no place", () => {
+    expect(placeTabHref({ project: "", target: "" })).toBeNull();
+    expect(placeTabHref({ project: "/", target: "" })).toBeNull();
+    expect(placeTabHref({ project: "/", target: "/a.py" })).toBe(urlForFsPath("/a.py"));
   });
 });

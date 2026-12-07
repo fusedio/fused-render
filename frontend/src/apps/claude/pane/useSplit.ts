@@ -6,6 +6,7 @@
 // they are the parts a re-implementation would get subtly wrong.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ParamsStore } from "../params/store";
+import { onDragLost } from "@platform/lib/dragEnd";
 
 /** T:5887 — `clampPct`. The floors are the columns' minimum useful widths (see
  *  the 800px breakpoint's derivation, T:3700-3717). */
@@ -77,7 +78,7 @@ export interface SplitState {
    *  the framed document (T:1254-1255). */
   dragging: boolean;
   /** `onPointerDown` for the divider. */
-  onPointerDown: (ev: { clientX: number; preventDefault: () => void }) => void;
+  onPointerDown: (ev: { clientX: number; preventDefault: () => void; pointerId?: number; currentTarget?: unknown }) => void;
 }
 
 export function useSplit(opts: UseSplitOptions): SplitState {
@@ -102,18 +103,39 @@ export function useSplit(opts: UseSplitOptions): SplitState {
   useEffect(() => () => release.current?.(), []);
 
   const onPointerDown = useCallback(
-    (ev: { clientX: number; preventDefault: () => void }) => {
+    (ev: { clientX: number; preventDefault: () => void; pointerId?: number; currentTarget?: unknown }) => {
       if (noPane || narrow) return;
       ev.preventDefault();
       const win = opts.win ?? window;
       release.current?.(); // a second press without a release is still one drag
-      setDragPct(pctFromPointer(ev.clientX, win.innerWidth));
+      let last = pctFromPointer(ev.clientX, win.innerWidth);
+      setDragPct(last);
       const move = (e: Event) => {
-        const pct = pctFromPointer((e as PointerEvent).clientX, win.innerWidth);
-        setDragPct(pct);
+        last = pctFromPointer((e as PointerEvent).clientX, win.innerWidth);
+        setDragPct(last);
         tick.current?.();
       };
+      const commit = (pct: number) => {
+        // ONE param write, on release, as `toFixed(1)` (T:5919). `history:
+        // "replace"` because a drag is not a navigation: the once-per-visit push
+        // belongs to a real user choice, not to sizing a column (D268) — a
+        // DIVERGENCE from T:5919's bare set, recorded in design.md §2.
+        params.set({ split: pct.toFixed(1) }, { history: "replace" });
+        setDragPct(null);
+      };
+      // A release outside the window sends no pointerup: the drag ends at the
+      // last place it was seen.
+      const detachLost = onDragLost(
+        typeof Element !== "undefined" && ev.currentTarget instanceof Element ? ev.currentTarget : null,
+        ev.pointerId ?? null,
+        () => {
+          detach();
+          commit(last);
+        },
+        win,
+      );
       const detach = () => {
+        detachLost();
         win.removeEventListener("pointermove", move);
         win.removeEventListener("pointerup", up);
         win.removeEventListener("pointercancel", cancel);
@@ -121,13 +143,7 @@ export function useSplit(opts: UseSplitOptions): SplitState {
       };
       const up = (e: Event) => {
         detach();
-        const pct = pctFromPointer((e as PointerEvent).clientX, win.innerWidth);
-        // ONE param write, on release, as `toFixed(1)` (T:5919). `history:
-        // "replace"` because a drag is not a navigation: the once-per-visit push
-        // belongs to a real user choice, not to sizing a column (D268) — a
-        // DIVERGENCE from T:5919's bare set, recorded in design.md §2.
-        params.set({ split: pct.toFixed(1) }, { history: "replace" });
-        setDragPct(null);
+        commit(pctFromPointer((e as PointerEvent).clientX, win.innerWidth));
       };
       // A cancelled drag is a drag that did not happen: the column goes back to
       // the param it had, and nothing is written.

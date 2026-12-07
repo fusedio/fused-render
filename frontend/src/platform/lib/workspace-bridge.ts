@@ -141,6 +141,10 @@ export interface WorkspaceHostApi {
    *  does nothing then); false on Home alone, or with no host layout — ⌘W
    *  falls through to the window's own Close. */
   closeShownTab?(): boolean;
+  /** ⌥⇧T: REOPEN THE NEWEST RECENTLY CLOSED tab or window (SPEC §56 WS-61) —
+   *  a tab back into this window's strip, a window as a new window. True
+   *  when the host took the press (false: no host layout is mounted). */
+  reopenClosed?(): boolean;
   /** THE IN-APP SEARCH'S KEY (SPEC §57), pressed in a frame or the host's own
    *  chrome: `chord` is the press as plain data, `blocked` whether the asking
    *  document has a modal or an overlay up. True when it was the search's
@@ -237,6 +241,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openTerminal: (req) => impl?.openTerminal?.(req),
     newTab: () => impl?.newTab?.() ?? false,
     closeShownTab: () => impl?.closeShownTab?.() ?? false,
+    reopenClosed: () => impl?.reopenClosed?.() ?? false,
     searchKey: (chord, blocked, from) => impl?.searchKey?.(chord, blocked, from) ?? false,
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
@@ -431,6 +436,33 @@ export function installWorkspaceCloseTabKey(): void {
       // stays the terminal's.
       if (!e.metaKey && e.target instanceof Element && e.target.closest(".xterm")) return;
       if (workspaceHost()?.closeShownTab?.() !== true) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
+}
+
+/** IS THIS PRESS ⌥⇧T (SPEC §56 WS-61; owner, 2026-12-05: Option+Shift+T,
+ *  not ⌘⇧T — that is Window → Tasks)? Read off the PHYSICAL key: on a Mac
+ *  ⌥⇧T types "ˇ", so `key` cannot say. A typed character in a text field
+ *  is no reason to let it through: the owner chose the key knowing it. */
+export function isReopenChord(e: { code: string; altKey: boolean; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }): boolean {
+  return e.code === "KeyT" && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey;
+}
+
+/** ⌥⇧T REOPENS THE NEWEST CLOSED TAB OR WINDOW wherever the keyboard is in a
+ *  workspace — the host's chrome or any frame, each listening for itself, in
+ *  capture, as ⌘W does. Taken (and so never typed, and never the native
+ *  menu's too — a key the page took never reaches the app's menu) only when
+ *  the host took it. Nothing outside a workspace. */
+export function installWorkspaceReopenKey(): void {
+  if (typeof document === "undefined" || (!hostOn && WS_ROLE === null)) return;
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.isComposing || e.repeat || !isReopenChord(e)) return;
+      if (workspaceHost()?.reopenClosed?.() !== true) return;
       e.preventDefault();
       e.stopPropagation();
     },
@@ -710,6 +742,52 @@ export const WS_NATIVE_OPEN_EVENT = "fused:ws-native-open";
 
 /** The native side's message channel for this (`window.webkit.messageHandlers.<name>`). */
 export const WS_NATIVE_HANDLER = "fusedWorkspace";
+
+/** The event the native shell dispatches on a host window's top document for
+ *  File → Reopen Closed Tab (fused_render `window_policy.host_reopen_script`,
+ *  §56 WS-61). The host marks it handled; unheard, the script hands it back
+ *  (`reopen`) and the native side reopens the newest entry as a window. */
+export const WS_NATIVE_REOPEN_EVENT = "fused:ws-native-reopen";
+
+/** The host's `WS_NATIVE_REOPEN_EVENT` listener (main.tsx, from boot on).
+ *  Taken only once the layout is up; before that it is left unheard, so the
+ *  native side reopens the entry as a window (`host_reopen_script`) instead
+ *  of the press waiting on a layout that may never come. */
+export function onNativeWorkspaceReopen(e: Event): void {
+  const api = impl;
+  if (!api?.reopenClosed) return;
+  e.preventDefault();
+  api.reopenClosed();
+}
+
+function nativeHandler(): { postMessage(m: string): void } | null {
+  if (!IS_NATIVE_WINDOW) return null;
+  try {
+    const w = window as unknown as {
+      webkit?: { messageHandlers?: Record<string, { postMessage(m: string): void } | undefined> };
+    };
+    return w.webkit?.messageHandlers?.[WS_NATIVE_HANDLER] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** REOPEN A CLOSED WINDOW on its host path (its whole strip, WS-61): in the
+ *  desktop app a new native window (`window:<path>`); in a browser a new
+ *  browser tab or window on it. `path` is a same-origin path. */
+export function openClosedWindow(path: string): void {
+  if (!path.startsWith("/") || path.startsWith("//")) return;
+  const handler = nativeHandler();
+  if (handler) {
+    try {
+      handler.postMessage("window:" + path);
+      return;
+    } catch {
+      /* no native channel after all: the browser's way */
+    }
+  }
+  window.open(path, "_blank", "noopener");
+}
 
 /** The host's `WS_NATIVE_OPEN_EVENT` listener (main.tsx, from boot on, so
  *  an open sent while the layout mounts is kept, never a hop of the host's

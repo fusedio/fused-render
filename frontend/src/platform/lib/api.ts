@@ -1680,6 +1680,10 @@ export interface Prefs {
   /** Task keys pinned to the top of the Tasks page's Detailed view
    *  (shell/prefs.py `pinned_tasks`). */
   pinned_tasks?: string[];
+  /** The workspace's pinned tabs, ONE list for every window, in strip order
+   *  after Home (shell/prefs.py `pinned_tabs`; SPEC §56 WS-58). Each a page's
+   *  same-origin path+query; Home is never listed. */
+  pinned_tabs?: string[];
   /** Whether a finished-task notification fires for a session that entered
    *  from an interactive terminal, rather than only one started through
    *  fused-render's own Claude template (shell/prefs.py
@@ -2268,6 +2272,41 @@ export function putTasksViewTabs(tabs: string[]): Promise<Prefs> {
 /** The Detailed view's pinned task keys (`Prefs.pinned_tasks`). */
 export function putPinnedTasks(keys: string[]): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { pinned_tasks: keys });
+}
+
+/** ONE CHANGE of the workspace's shared pins (`Prefs.pinned_tabs`, WS-58),
+ *  applied atomically to the stored list (shell/prefs.py `apply_pin_op`): a
+ *  window sends what it changed, never its copy of the list, so two windows
+ *  changing it at once never undo each other. Answers the whole prefs
+ *  payload, told to every other tab and window as a PUT's is. */
+export type PinOp =
+  | { op: "add"; url: string; index: number }
+  | { op: "remove" | "order" | "merge"; urls: string[] };
+export function postPinOp(op: PinOp): Promise<Prefs> {
+  prefsInFlight = null;
+  return mutateJson<Prefs>("POST", "/api/prefs/pinned-tabs", op).then((next) => {
+    announcePrefs(next);
+    return next;
+  });
+}
+
+// ---- recently closed (shell/recently_closed.py; SPEC §56 WS-60) --------------
+
+/** An entry of the recently closed list: a tab (its page, its strip index,
+ *  whether it was pinned, the window it came from) or a window (its host
+ *  path, its whole strip). Paths only, never an origin. */
+export type ClosedEntry =
+  | { kind: "tab"; at: number; url: string; index: number; pinned: boolean; window?: string }
+  | { kind: "window"; at: number; path: string };
+
+/** A tab closed in the strip goes on the list (newest first). */
+export function pushClosedTab(tab: { url: string; index: number; pinned: boolean; window?: string }): Promise<{ entry: ClosedEntry }> {
+  return postJson<{ entry: ClosedEntry }>("/api/workspace/closed", { kind: "tab", ...tab });
+}
+
+/** Take the newest entry (of `kind`) off the list; null with none. */
+export function popClosed(kind?: "tab" | "window"): Promise<ClosedEntry | null> {
+  return postJson<{ entry: ClosedEntry | null }>("/api/workspace/closed/pop", kind ? { kind } : {}).then((r) => r.entry ?? null);
 }
 
 // ---- UI layout (shell/ui_layout.py, ~/.fused-render/ui_layout.json) ---------
@@ -3762,6 +3801,22 @@ export interface OpenCurrentAppResult {
 
 export function openCurrentApp(path: string): Promise<OpenCurrentAppResult> {
   return postJson<OpenCurrentAppResult>("/api/current-apps/open", { path });
+}
+
+/** A page was opened in a tab: if it is an app's ENTRY page, the server puts
+ *  that app on the desk (when it is not there, born opened) and stamps it
+ *  opened, as `openCurrentApp` does (D1595). `app` is the desk folder, or
+ *  null with `opened: false` for any other page (nothing changed). */
+export interface OpenCurrentAppEntryResult {
+  ok: boolean;
+  opened: boolean;
+  app: string | null;
+  added: boolean;
+  opened_at: number | null;
+}
+
+export function openCurrentAppEntry(file: string): Promise<OpenCurrentAppEntryResult> {
+  return postJson<OpenCurrentAppEntryResult>("/api/current-apps/open-entry", { path: file });
 }
 
 /** The optional `icon.svg` of the app that owns `fsPath` (the folder itself

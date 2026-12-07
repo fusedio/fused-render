@@ -35,6 +35,7 @@ from fused_render.shell.home_layout import router as home_layout_router
 from fused_render.shell.notifications import router as notifications_router
 from fused_render.shell.prefs import router as prefs_router
 from fused_render.shell.recents import router as recents_router
+from fused_render.shell.recently_closed import router as recently_closed_router
 from fused_render.shell.ui_layout import router as ui_layout_router
 
 from fused_render.server.ai import prewarm_ai, router as ai_router, shutdown_ai_session
@@ -1043,6 +1044,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
 
     app.include_router(lan_router)
     app.include_router(recents_router)
+    # Recently closed tabs and windows (SPEC §56 WS-60).
+    app.include_router(recently_closed_router)
     # The app call log (calls.py): GET /api/calls/config + the page-error
     # event POST. The records themselves are written by the middleware above.
     app.include_router(shell_calls.router)

@@ -14,7 +14,7 @@
 import { rootedFsPath } from "@platform/lib/path-url";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
-import { appPathFromPath } from "@shell/current-apps-lib";
+import { appPathFromPath, viewFsPathFromPath } from "@shell/current-apps-lib";
 import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { modeTitle } from "@platform/lib/mode-name";
 import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
@@ -442,17 +442,50 @@ export function showNavigates(at: string, url: string): boolean {
  *     none → a new tab at the end;
  *   - any other page: the tab on EXACTLY that address (`sameUrl`) is shown —
  *     navigated only to apply a hash the request carries; none → a new tab at
- *     the end, even when another tab shows the same path with other params.
+ *     the end, even when another tab shows the same path with other params —
+ *     except a BARE open of an `.html` explorer view (an app's entry page,
+ *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
  * leave guard is never asked.
  */
-export function planOpen(urls: readonly string[], url: string): OpenPlan {
+export function planOpen(urls: readonly string[], url: string, active = -1): OpenPlan {
   if (oneTabPerPage(url)) {
     const hit = urls.findIndex((u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
-  const hit = urls.findIndex((u) => sameUrl(u, url));
+  let hit = urls.findIndex((u) => sameUrl(u, url));
+  // A BARE open of a page shown rendered (a quick link to an app: its entry
+  // page, D1595) shows the tab already on that page even when the page has
+  // written its own state into the address since (`?d=…`, a chat pane's
+  // `_side`) — else every Recent click on such an app made another tab
+  // (owner, 2026-12-07, PR #2723). An open that carries a query or a hash
+  // keeps the exact-address rule (a hash navigates the tab it lands on, which
+  // would drop that tab's own query). Of several tabs on the page: the one on
+  // screen (`active`), else the newest — the one the reader opened last.
+  if (hit === -1 && isBareRenderedHtml(url)) {
+    if (active >= 0 && active < urls.length && sameRenderedPage(urls[active], url)) hit = active;
+    else for (let i = urls.length - 1; i >= 0 && hit === -1; i--) if (sameRenderedPage(urls[i], url)) hit = i;
+  }
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
+}
+
+/** An explorer view of an `.html` page with no query and no hash: a quick
+ *  link's address for an app's entry page (`appOpenUrl`, launcher
+ *  `_folder_row`). */
+function isBareRenderedHtml(url: string): boolean {
+  const { path, query, hash } = splitUrl(url);
+  return query === "" && hash === "" && explorerOf(path) === EXPLORER_VIEW && /\.html$/i.test(path);
+}
+
+/** Is tab `tab` on `url`'s page, shown rendered (no `_mode`, or `_render`) —
+ *  whatever else its query holds? */
+function sameRenderedPage(tab: string, url: string): boolean {
+  const mode = modeOf(tab);
+  return (
+    (mode === "" || mode === RENDER_MODE) &&
+    explorerOf(splitUrl(tab).path) === EXPLORER_VIEW &&
+    decodePath(splitUrl(tab).path) === decodePath(splitUrl(url).path)
+  );
 }
 
 /**
@@ -802,30 +835,58 @@ export interface DeskRowRef {
   canvas?: { env: string; name: string } | null;
 }
 
+/** What a tab's open stamps (`deskOpenStamp`): a desk row's folder (`app`,
+ *  POST /api/current-apps/open), or a page that may be an app's ENTRY page
+ *  (`entry`, POST /api/current-apps/open-entry — the server decides, and puts
+ *  the app on the desk when it is one, D1595). */
+export type DeskStamp = { kind: "app"; path: string } | { kind: "entry"; path: string };
+
 /**
  * THE DESK ROW A TAB'S MOVE FROM `prev` TO `next` OPENS, to stamp it (owner,
  * 2026-12-03: "recently opened" is the last OPEN — "not switching, not closing
  * tabs"): `next`'s app (`/apps/<path>`, its folder) or canvas editor
  * (`/canvases/<env>/<name>`, the `desk` row that is that canvas's clone),
- * when `prev` was not already on it; else null. `prev` null: a tab new on
- * `next`. A move inside one app (another `_tab`, a param) opens nothing. An
+ * when `prev` was not already on that same row; else null. `prev` null: a
+ * tab new on `next`. The row is all that is compared: another `_tab` or
+ * param of one app page, or another node of one canvas, opens nothing. An
  * app that is not on the desk is the server's to ignore; a canvas with no row
  * has no path to name. `desk` is read only for a canvas.
+ *
+ * AN APP OPENED ON ITS ENTRY PAGE opens it too (D1595: a quick link opens the
+ * app's entry page in the explorer, and an app opened that way joins Recent
+ * even when it never was on the desk): an `/explorer/view/<…>.html` page
+ * shown RENDERED (no `_mode`, or `_render`) is an `entry` stamp, by the same
+ * rule — another param of that rendered page opens nothing. Its source, its
+ * chat or any other mode is no row at all: reading an app's code is not
+ * opening it (and coming back from the code to the page is). Only `.html` —
+ * an entry page is one — so a plain file view never asks; whether the page
+ * IS its folder's entry is the server's to say, since an app off the desk
+ * has no row here to read.
  */
-export function deskOpenStamp(prev: string | null, next: string, desk: () => readonly DeskRowRef[]): string | null {
+export function deskOpenStamp(prev: string | null, next: string, desk: () => readonly DeskRowRef[]): DeskStamp | null {
   const rowOf = (url: string): string | null => {
     const { path } = splitUrl(url);
     const app = appPathFromPath(path);
     if (app !== null) return "app:" + app;
     const c = canvasNameFromPath(path);
-    return c ? "canvas:" + c.env + "/" + c.name : null;
+    if (c) return "canvas:" + c.env + "/" + c.name;
+    const file = viewFsPathFromPath(path);
+    if (file === null || !file.toLowerCase().endsWith(".html")) return null;
+    const mode = modeOf(url);
+    return mode === "" || mode === RENDER_MODE ? "entry:" + file : null;
   };
   const key = rowOf(next);
   if (key === null || (prev !== null && rowOf(prev) === key)) return null;
-  if (key.startsWith("app:")) return key.slice(4);
+  if (key.startsWith("app:")) return { kind: "app", path: key.slice(4) };
+  if (key.startsWith("entry:")) return { kind: "entry", path: key.slice(6) };
   const c = canvasNameFromPath(splitUrl(next).path);
-  return desk().find((r) => r.canvas && c && r.canvas.env === c.env && r.canvas.name === c.name)?.path ?? null;
+  const row = desk().find((r) => r.canvas && c && r.canvas.env === c.env && r.canvas.name === c.name);
+  return row ? { kind: "app", path: row.path } : null;
 }
+
+/** The explorer mode that shows an `.html` page as itself (no template) —
+ *  the registry's first `.html` mode, so also what no `_mode` shows. */
+const RENDER_MODE = "_render";
 
 /**
  * A LOAD THAT ONLY REPLAYS A PAGE: a frame (or the window) whose navigation
@@ -839,13 +900,13 @@ export function navReplay(type: unknown): boolean {
 
 /**
  * A WINDOW OPENED ON AN APP OR A CANVAS (the ⌥Space launcher's pick, a pasted
- * `/apps/<path>`) opens it: the desk row to stamp at boot, else null. Only a
- * BARE deep link — no `_tabs` (a window with any tab but Home always writes
- * it, `encodeTabsParam`, so a restore or a reload of a strip never is one) —
- * loaded by a plain navigation (`navType` "navigate": not a reload, not Back
+ * `/apps/<path>` or an app's entry page) opens it: the desk row to stamp at
+ * boot, else null. Only a BARE deep link — no `_tabs` (a window with any tab
+ * but Home always writes it, `encodeTabsParam`, so a restore or a reload of a
+ * strip never is one) — loaded by a plain navigation (`navType` "navigate": not a reload, not Back
  * / Forward, nothing unreadable).
  */
-export function bootOpenStamp(hostUrl: string, navType: unknown, desk: () => readonly DeskRowRef[]): string | null {
+export function bootOpenStamp(hostUrl: string, navType: unknown, desk: () => readonly DeskRowRef[]): DeskStamp | null {
   if (navType !== "navigate") return null;
   if (paramOf(splitUrl(stripHash(hostUrl)).query, TABS_PARAM) !== null) return null;
   const { tabs, active } = parseHostUrl(hostUrl);
@@ -975,16 +1036,34 @@ export function tabIconOf(kind: TabKind, icon: string | null): string | null {
   return kind === "git" ? null : icon;
 }
 
+/** The decoded last path segment of a URL (the file an explorer view shows),
+ *  or null. */
+export function urlFileLeaf(url: string): string | null {
+  const last = splitUrl(url).path.split("/").filter((s) => s.length > 0).pop();
+  if (!last) return null;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 const CANVAS_TITLE_PREFIX = "Canvas: ";
 
 /**
  * A tab's strip label. The frame's own `document.title` wins (every route sets
  * one), minus the ` – <brand>` suffix the whole app appends — the strip is
  * inside the brand already. Fallbacks: "Home" for Home, a shell page's own
- * name, else the decoded last path segment (`?path=`'s leaf for a runtime
- * page).
+ * name, else `fallback` when given (a desk app's name for a tab on its entry
+ * page whose frame has not titled itself yet, D1595), else the decoded last
+ * path segment (`?path=`'s leaf for a runtime page).
  */
-export function tabLabel(url: string, docTitle: string | null | undefined, brand: string): string {
+export function tabLabel(
+  url: string,
+  docTitle: string | null | undefined,
+  brand: string,
+  fallback?: string | null,
+): string {
   const { path, query } = splitUrl(url);
   if (path === "/" || path === HOME_URL) return "Home";
   const t = (docTitle || "").trim();
@@ -1000,10 +1079,14 @@ export function tabLabel(url: string, docTitle: string | null | undefined, brand
     // keeps the mark, the Bots tab's label stays "Bots" (WS-50) — the strip
     // is no place for a count that changes under the pointer.
     if (tabKind(url) === "bots") bare = bare.replace(BOTS_TITLE_MARK, "");
-    if (bare && bare !== brand) return bare;
+    // An entry page's frame titles itself with the FILE's name ("index.html")
+    // before the app's own <title> lands: with a desk app's name to show,
+    // that interim title is no name (D1595 — the strip flashed it).
+    if (bare && bare !== brand && !(fallback && bare === urlFileLeaf(url))) return bare;
   }
   const route = routeOf(path);
   if (route) return route[1];
+  if (fallback) return fallback;
   if (path === "/render") {
     const file = new URLSearchParams(query).get("path");
     const leaf = file?.split("/").filter((s) => s.length > 0).pop();
@@ -2006,4 +2089,298 @@ export function matchOpenTabs<T extends { label: string; url: string }>(tabs: re
     tabs.filter((t) => !isNewTabUrl(t.url)),
     query,
   );
+}
+
+// ---- the shared pins (SPEC §56 WS-58, D1593) ----------------------------------
+//
+// ONE PIN LIST FOR EVERY WINDOW (owner, 2026-12-05): the `pinned_tabs` pref,
+// each a page's same-origin path+query, Home never listed (it is every
+// strip's tab 0). Every window's strip is Home, then the shared pins in their
+// order, then that window's own tabs.
+
+/** How many pins the shared list keeps (shell/prefs.py MAX_PINNED_TABS). */
+export const MAX_SHARED_PINS = 50;
+/** …and how long one may be (shell/prefs.py MAX_PINNED_TAB_URL). */
+export const MAX_PIN_URL = 8 * 1024;
+
+/** May `url` stand in the shared pin list: a plain same-origin path
+ *  (`isPlainPath`), not Home, no longer than the server keeps. */
+export function isPinnableUrl(url: unknown): url is string {
+  return typeof url === "string" && url.length <= MAX_PIN_URL && isPlainPath(url) && !isHomeUrl(url);
+}
+
+/** A change of the shared pins, as the server applies it (shell/prefs.py
+ *  `apply_pin_op`; api.ts `PinOp`): exact strings. */
+export type SharedPinOp =
+  | { op: "add"; url: string; index: number }
+  | { op: "remove" | "order" | "merge"; urls: string[] };
+
+/** `cur` after `op`, exactly as the server answers it — what a window shows
+ *  while its own change is on its way (then cleaned, `cleanPins`). */
+export function applyPinOp(cur: readonly string[], op: SharedPinOp): string[] {
+  const out = Array.from(new Set(cur)).filter(isPinnableUrl);
+  if (op.op === "add") {
+    if (!isPinnableUrl(op.url) || out.includes(op.url) || out.length >= MAX_SHARED_PINS) return out;
+    out.splice(Math.max(0, Math.min(op.index, out.length)), 0, op.url);
+    return out;
+  }
+  const urls = op.urls.filter(isPinnableUrl);
+  if (op.op === "remove") return out.filter((u) => !urls.includes(u));
+  if (op.op === "merge") {
+    for (const u of urls) if (!out.includes(u) && out.length < MAX_SHARED_PINS) out.push(u);
+    return out;
+  }
+  const wanted = Array.from(new Set(urls)).filter((u) => out.includes(u));
+  const seats = out.flatMap((u, i) => (wanted.includes(u) ? [i] : []));
+  seats.forEach((seat, k) => (out[seat] = wanted[k]));
+  return out;
+}
+
+/** The list's own spelling of the pin on `url`'s page (`samePinnedPage`), else
+ *  `url` itself: a pin switched to another mode in place is still that pin,
+ *  and the server matches exact strings. */
+export function pinSpelling(list: readonly string[] | null, url: string): string {
+  return list?.find((u) => samePinnedPage(u, url)) ?? url;
+}
+
+/** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per
+ *  page (`samePinnedPage`, the first kept), in order, capped. */
+export function cleanPins(list: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const u of list) {
+    if (out.length >= MAX_SHARED_PINS) break;
+    if (!isPinnableUrl(u)) continue;
+    const url = stripHash(u);
+    if (out.some((p) => samePinnedPage(p, url))) continue;
+    out.push(url);
+  }
+  return out;
+}
+
+/** THE BOOT MERGE (WS-58): pins named by a window's own URL (`_pinned` of a
+ *  restored session, a bookmarked or copied URL) join the shared list — the
+ *  shared order kept, the missing ones appended in the URL's order. */
+export function mergePins(shared: readonly string[], extra: readonly string[]): string[] {
+  return cleanPins([...shared, ...extra]);
+}
+
+/** A tab of a strip, as the pin rules read it. */
+export interface PinTab {
+  id: string;
+  url: string;
+  pinned: boolean;
+}
+
+/** A pinned slot after a reconcile: a tab of the strip kept (or promoted
+ *  from the normal group), or a new tab on a pin's url. */
+export type PinSlot = { id: string } | { url: string };
+
+export interface PinReconcile {
+  /** The pins, in the shared order. */
+  pins: PinSlot[];
+  /** The window's own (unpinned) tabs, in their order. */
+  normals: string[];
+  /** Pinned tabs no shared pin names any more (unpinned or closed in another
+   *  window): the caller closes them — or, on a traversal, keeps them as
+   *  normal tabs (`WorkspaceHost`). */
+  orphans: string[];
+}
+
+/**
+ * A STRIP BROUGHT TO THE SHARED PINS (WS-58). `tabs`: the strip AFTER Home
+ * (tab 0 is never a pin of the list). Each shared pin takes the strip's
+ * pinned tab on that page (`samePinnedPage`: a pin switching its own modes
+ * is still that pin), else the strip's own tab already on that page by the
+ * open rules (`planOpen` — one tab per page, the Tasks tab, a canvas…),
+ * which becomes the pin, else a new tab on it. What is left: the pinned ones
+ * are orphans, the rest the window's own tabs.
+ */
+export function reconcilePins(tabs: readonly PinTab[], shared: readonly string[]): PinReconcile {
+  const used = new Set<string>();
+  const pins: PinSlot[] = [];
+  for (const url of shared) {
+    let hit = tabs.find((t) => t.pinned && !used.has(t.id) && samePinnedPage(url, t.url));
+    if (!hit) {
+      const free = tabs.filter((t) => !t.pinned && !used.has(t.id));
+      const plan = planOpen(
+        free.map((t) => t.url),
+        url,
+      );
+      if (plan.kind === "activate") hit = free[plan.index];
+    }
+    if (hit) {
+      used.add(hit.id);
+      pins.push({ id: hit.id });
+    } else pins.push({ url });
+  }
+  return {
+    pins,
+    normals: tabs.filter((t) => !t.pinned && !used.has(t.id)).map((t) => t.id),
+    orphans: tabs.filter((t) => t.pinned && !used.has(t.id)).map((t) => t.id),
+  };
+}
+
+/** The tab to show once the shown one (`order[index]`) is gone with others:
+ *  its nearest survivor to the right, else to the left (a close's own rule,
+ *  `neighborAfterClose`). Null when none survives. */
+export function survivorNear(order: readonly string[], index: number, alive: (id: string) => boolean): string | null {
+  for (let i = index + 1; i < order.length; i++) if (alive(order[i])) return order[i];
+  for (let i = index - 1; i >= 0; i--) if (alive(order[i])) return order[i];
+  return null;
+}
+
+// ---- dragging a tab (SPEC §56 WS-59) ------------------------------------------
+
+/** How far a press travels before it is a drag, not a click (px). */
+export const DRAG_SLOP = 5;
+
+/** A press on a tab that may become a drag. */
+export interface DragPress {
+  pointerId: number;
+  startX: number;
+  moved: boolean;
+}
+
+/**
+ * WHAT A POINTER MOVE DOES TO A PRESS (TabStrip): "ignore" — another
+ * pointer; "end" — the primary button is no longer down (it was released
+ * where the tab never heard it: over a frame, outside the window), so the
+ * press is over — a drag drops where it stands, as any release — and a
+ * later hover never lifts anything;
+ * "wait" — still a click; "lift" — it has travelled `DRAG_SLOP`, it is a
+ * drag from now on; "move" — a drag goes on.
+ */
+export function pressMove(p: DragPress, e: { pointerId: number; clientX: number; buttons: number }): "ignore" | "end" | "wait" | "lift" | "move" {
+  if (e.pointerId !== p.pointerId) return "ignore";
+  if ((e.buttons & 1) === 0) return "end";
+  if (p.moved) return "move";
+  return Math.abs(e.clientX - p.startX) < DRAG_SLOP ? "wait" : "lift";
+}
+
+/**
+ * WHERE A DRAGGED TAB MAY LAND (Chrome's rules): `from` and `to` are strip
+ * indices of `count` tabs whose first `pinned` are pinned (Home, tab 0,
+ * included). Home never moves and nothing goes before it; a pin moves among
+ * the pins, any other tab among the others — a drop past the boundary stops
+ * at its own group's edge (a drag never pins or unpins).
+ */
+export function clampReorder(count: number, pinned: number, from: number, to: number): number {
+  if (from <= 0 || from >= count) return from;
+  const [lo, hi] = from < pinned ? [1, pinned - 1] : [Math.max(1, pinned), count - 1];
+  return Math.max(lo, Math.min(hi, to));
+}
+
+/** `list` with the item at `from` moved to `to` (a copy). */
+export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
+  const out = list.slice();
+  if (from < 0 || from >= out.length || to < 0 || to >= out.length || from === to) return out;
+  const [item] = out.splice(from, 1);
+  out.splice(to, 0, item);
+  return out;
+}
+
+/** A tab's resting box along the strip (px): its left edge and its width. */
+export interface DragBox {
+  left: number;
+  width: number;
+}
+
+/**
+ * WHERE A DRAGGED TAB IS DRAWN AND THE SLOT IT STANDS OVER (Chrome's tab
+ * drag; owner, 2026-12-06). `boxes` are its group's resting boxes left to
+ * right, `from` its own index, `dx` how far the pointer has travelled since
+ * the press, `limit` the right edge the strip still shows (a full strip
+ * clips its last tabs). DRAWN: the pointer 1:1, kept within its group and
+ * the strip shown. THE SLOT: a neighbour gives way once the dragged tab's
+ * LEADING EDGE passes the neighbour's middle (its right edge going right,
+ * its left edge going left) — so a 36px pin swaps at half a pin, not a whole
+ * one; and held against either end of its group the tab takes that end's
+ * slot, whatever the widths (a wide tab stopped over a narrow last one, a
+ * last tab the strip clips).
+ */
+export function dragPlace(boxes: readonly DragBox[], from: number, dx: number, limit = Infinity): { dx: number; to: number } {
+  const me = boxes[from];
+  const last = boxes.length - 1;
+  if (!me || last < 1) return { dx: 0, to: from };
+  const lo = Math.min(0, boxes[0].left - me.left);
+  const hi = Math.max(0, Math.min(boxes[last].left + boxes[last].width, limit) - (me.left + me.width));
+  const at = Math.max(lo, Math.min(hi, dx));
+  // A pull against an end (a tab the strip clips has no travel left, `hi`
+  // 0: any rightward pull is against it); a tab that has not moved stays.
+  if (dx > 0 && dx >= hi) return { dx: at, to: last };
+  if (dx < 0 && dx <= lo) return { dx: at, to: 0 };
+  const left = me.left + at;
+  const right = left + me.width;
+  const mid = (b: DragBox) => b.left + b.width / 2;
+  let to = from;
+  for (let i = from + 1; i <= last && right >= mid(boxes[i]); i++) to = i;
+  if (to !== from) return { dx: at, to };
+  for (let i = from - 1; i >= 0 && left <= mid(boxes[i]); i--) to = i;
+  return { dx: at, to };
+}
+
+/** How far tab `i` of the group slides while the tab at `from` is dragged
+ *  over slot `to`: one step (the dragged tab's width and the gap) toward the
+ *  hole it leaves, for every tab between; 0 for the rest. */
+export function dragShift(i: number, from: number, to: number, step: number): number {
+  if (from < to && i > from && i <= to) return -step;
+  if (to < from && i >= to && i < from) return step;
+  return 0;
+}
+
+/**
+ * BACK AND FORWARD NEVER UNDO A DRAG (owner, 2026-12-06): `entry` is the
+ * strip a traversal lands on (ids, in the entry's order); the ids it shares
+ * with the `live` strip take the seats they have in it, but in the live
+ * order. A tab only the entry names (one the traversal brings back) keeps
+ * its seat. Membership and the shown tab follow the entry; the order the
+ * reader dragged does not.
+ */
+export function keepLiveOrder(live: readonly string[], entry: readonly string[]): string[] {
+  const shared = new Set(entry.filter((id) => live.includes(id)));
+  const inLive = live.filter((id) => shared.has(id));
+  let k = 0;
+  return entry.map((id) => (shared.has(id) ? inLive[k++] : id));
+}
+
+// ---- reopening a closed tab (SPEC §56 WS-61) ----------------------------------
+
+/** A closed tab, as the recently closed list keeps it. */
+export interface ClosedTab {
+  url: string;
+  /** Its strip index when it closed (Home 0). */
+  index: number;
+  pinned: boolean;
+}
+
+export type ReopenPlan =
+  /** The page is already in the strip (the open rules): that tab is shown. */
+  | { kind: "activate"; index: number }
+  /** A tab of the window's own on the page becomes the pin, at `at`. */
+  | { kind: "promote"; index: number; at: number }
+  /** A new tab at strip index `at`, pinned or not. */
+  | { kind: "insert"; at: number; pinned: boolean };
+
+/**
+ * WHERE A REOPENED TAB GOES, in the strip `urls` (Home at 0, the first
+ * `pinned` pinned, Home included): back at its old index, clamped into its
+ * own group — a pin among the pins, any other among the window's own tabs.
+ * A page the strip already shows is never opened twice: a pin that still
+ * stands (`samePinnedPage`) or any tab the open rules find (`planOpen`) is
+ * shown instead — but a closed PIN found as a normal tab is pinned again.
+ */
+export function planReopen(urls: readonly string[], pinned: number, tab: ClosedTab): ReopenPlan {
+  const pins = Math.max(1, Math.min(pinned, urls.length));
+  if (isHomeUrl(tab.url)) return { kind: "activate", index: 0 };
+  if (tab.pinned) {
+    const pin = urls.findIndex((u, i) => i > 0 && i < pins && samePinnedPage(tab.url, u));
+    if (pin !== -1) return { kind: "activate", index: pin };
+    const at = Math.max(1, Math.min(pins, tab.index));
+    const plan = planOpen(urls.slice(pins), tab.url);
+    if (plan.kind === "activate") return { kind: "promote", index: pins + plan.index, at };
+    return { kind: "insert", at, pinned: true };
+  }
+  const plan = planOpen(urls, tab.url);
+  if (plan.kind === "activate") return { kind: "activate", index: plan.index };
+  return { kind: "insert", at: Math.max(pins, Math.min(urls.length, tab.index)), pinned: false };
 }

@@ -36,10 +36,12 @@ import {
   navigateUrl,
   type NavCall,
   type NavDetail,
+  VIEW_PREFIX,
 } from "@platform/lib/router";
 import { attachEmbedUrlChange, detachEmbedUrlChange, type UrlChangeHook } from "@platform/lib/layout-codec";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import {
+  openClosedWindow,
   registerWorkspaceImpl,
   tabCloseHold,
   WS_ARM_BOOKMARK_EVENT,
@@ -51,11 +53,12 @@ import {
 import type { WsRole } from "@platform/lib/router";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
-import type { Task, TaskPulseTask } from "@platform/lib/api";
+import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
+import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
 import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
-import type { Config } from "@platform/lib/api";
+import type { Config, CurrentAppEntry } from "@platform/lib/api";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
@@ -83,18 +86,28 @@ import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { stampDeskOpen } from "./newtab-rows";
-import { DESK_MEMO_KEY, parseDeskMemo } from "@shell/current-apps-lib";
+import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
   adoptLegacyRight,
   legacyBotsDestination,
   oneOwnTabEach,
   buildHostUrl,
+  clampReorder,
+  type ClosedTab,
   classifyNav,
+  isPinnableUrl,
+  keepLiveOrder,
+  MAX_SHARED_PINS,
+  mergePins,
+  moveItem,
+  pinSpelling,
+  planReopen,
+  reconcilePins,
+  survivorNear,
   deskOpenStamp,
   bootOpenStamp,
   closeAsk,
   navReplay,
-  type DeskRowRef,
   gitSideAsMode,
   encodeRight,
   HOME_URL,
@@ -157,6 +170,7 @@ import {
   tabCanvasName,
   tabKindOf,
   tabLabel,
+  urlFileLeaf,
   type RightView,
 } from "./workspace-lib";
 
@@ -265,13 +279,78 @@ function makeTab(url: string, id?: string, title?: string, place?: RailPlace | n
 }
 
 /** The desk as the sidebar last fetched it (its first-paint memo,
- *  current-apps-lib): what names a canvas's row for `deskOpenStamp`. */
-function readDesk(): DeskRowRef[] {
+ *  current-apps-lib): what names a canvas's row for `deskOpenStamp`, and the
+ *  name and icon a tab on a desk app's entry page wears until its frame says
+ *  its own (the strip, D1595). */
+function readDesk(): CurrentAppEntry[] {
   try {
     return parseDeskMemo(localStorage.getItem(DESK_MEMO_KEY));
   } catch {
     return [];
   }
+}
+
+// THE WINDOW A CLOSED TAB CAME FROM (SPEC §56 WS-60): this document's own
+// mark, kept with the tab's entry on the recently closed list.
+const WINDOW_ID = `w${DOC_TOKEN}`;
+
+type Strip = { tabs: Map<string, Tab>; order: string[]; mounted: string[]; active: string; right: string | null };
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/**
+ * THE STRIP BROUGHT TO THE SHARED PINS (SPEC §56 WS-58; workspace-lib
+ * `reconcilePins`): Home, the pins in the list's order — each the strip's
+ * own pin on that page, else its tab already on it (pinned now), else a new
+ * tab, unmounted until shown — then the window's own tabs. A pinned tab the
+ * list no longer names is `orphan`'s to decide: "close" (another window
+ * unpinned or closed it: it goes here too — returned for the caller to drop)
+ * or "demote" (a traversal or a boot brought it back, or this window's own
+ * pin the server never took: it stays, unpinned, at the start of the
+ * window's own tabs). Changes `st` in place; null when nothing changed.
+ */
+function applyPins(st: Strip, list: readonly string[], orphan: (url: string) => "close" | "demote"): { gone: string[] } | null {
+  const [home, ...after] = st.order;
+  if (home === undefined) return null;
+  const rest = after.flatMap((id) => {
+    const t = st.tabs.get(id);
+    return t ? [{ id, url: t.url, pinned: t.pinned }] : [];
+  });
+  const r = reconcilePins(rest, list);
+  let changed = false;
+  const pinIds = r.pins.map((slot) => {
+    if ("id" in slot) return slot.id;
+    const t = makeTab(slot.url, undefined, undefined, undefined, true);
+    st.tabs.set(t.id, t);
+    changed = true;
+    return t.id;
+  });
+  for (const id of pinIds) {
+    const t = st.tabs.get(id);
+    if (t && !t.pinned) {
+      t.pinned = true;
+      changed = true;
+    }
+  }
+  const gone: string[] = [];
+  const kept: string[] = [];
+  for (const id of r.orphans) {
+    const t = st.tabs.get(id);
+    if (!t) continue;
+    if (orphan(t.url) === "close") gone.push(id);
+    else {
+      t.pinned = false;
+      kept.push(id);
+      changed = true;
+    }
+  }
+  const normals = [...kept, ...r.normals];
+  const next = [home, ...pinIds, ...normals];
+  if (!changed && !gone.length && sameIds(next, st.order)) return null;
+  st.order = next;
+  return { gone };
 }
 
 /** A pinned tab asks for a second close within this long (⌘W, Delete) — as
@@ -363,7 +442,16 @@ export default function WorkspaceHost({
 
   // The whole strip, initialised once from the host URL. A reload keeps its ids
   // (the entry's state survives it), so Back into an older entry still matches.
-  const S = useRef<{ tabs: Map<string, Tab>; order: string[]; mounted: string[]; active: string; right: string | null } | null>(null);
+  const S = useRef<Strip | null>(null);
+  // THE BOOT'S OWN PINS (WS-58): those the URL names (a restored session, a
+  // bookmarked or copied URL) join the shared list once it is known — now,
+  // when the boot's read landed (the effect below writes them), else when it
+  // first does (`onShared`).
+  // `protect`: those pins while the server has not yet answered the merge —
+  // a list that lacks them then is no word that they went.
+  const pinBoot = useRef<{ merge: string[] | null; protect: string[] }>({ merge: null, protect: [] }).current;
+  // This document's recently-closed pushes, in order; a pop waits on them.
+  const closedChain = useRef<Promise<void>>(Promise.resolve());
   if (S.current === null) {
     // An old URL's `_right` naming the panel's Tasks or Bots comes up as
     // that tab (WS-49, WS-50), at the end of the strip or on the one it
@@ -395,6 +483,19 @@ export default function WorkspaceHost({
     // A `_right` that names no view (an old `git:<path>`, the panel's Git
     // that is gone, WS-14) is dropped: the window boots as with none.
     S.current = { tabs, order, mounted: [active], active, right: parseRight(parsed.right) ? parsed.right : null };
+    // THE SHARED PINS FROM THE FIRST PAINT (WS-58): the list was read before
+    // this render (main.tsx), so the strip draws with them at once — never
+    // without them and then jumping.
+    const urlPins = order.slice(1).flatMap((id) => {
+      const t = tabs.get(id);
+      return t?.pinned ? [t.url] : [];
+    });
+    const known = sharedPins();
+    if (known !== null) {
+      const merged = mergePins(known, urlPins);
+      applyPins(S.current, merged, () => "demote");
+      if (!sameIds(merged, known)) pinBoot.merge = urlPins;
+    } else if (urlPins.length) pinBoot.merge = urlPins;
   }
   const st = S.current;
   const pinnedCount = () => st.order.filter((x) => st.tabs.get(x)?.pinned).length;
@@ -449,7 +550,8 @@ export default function WorkspaceHost({
   };
 
   const brand = displayName();
-  const labelOf = (t: Tab) => tabLabel(t.url, t.docTitle, brand);
+  // `fallback`: a desk app's name, for a tab on its entry page not titled yet.
+  const labelOf = (t: Tab, fallback?: string | null) => tabLabel(t.url, t.docTitle, brand, fallback);
 
   // ---- what the panel's chat marks (SPEC §56 WS-55) ------------------------
   // THE ACTIVE TAB'S PAGE, as two getters the panel's chat asks on every poll
@@ -899,11 +1001,11 @@ export default function WorkspaceHost({
   // AN APP OR A CANVAS OPENED IN A TAB is stamped on the desk, once (owner,
   // 2026-12-03: "recently opened" is the last OPEN — "not switching, not
   // closing tabs"): a new tab on it (`addTab`) or a tab moving onto it
-  // (`readTab`, `navigateTab`). Showing a tab, closing one, a reload and
-  // Back / Forward never stamp.
+  // (`readTab`, `navigateTab`) — an app's page or its entry page (D1595).
+  // Showing a tab, closing one, a reload and Back / Forward never stamp.
   const stampOpen = (prev: string | null, url: string) => {
-    const path = deskOpenStamp(prev, url, readDesk);
-    if (path) stampDeskOpen(path);
+    const stamp = deskOpenStamp(prev, url, readDesk);
+    if (stamp) stampDeskOpen(stamp);
   };
 
   const addTab = (url: string): Tab => {
@@ -989,7 +1091,7 @@ export default function WorkspaceHost({
     // is left). A page's own hops stay in its tab before they get here
     // (`takeHop`, `hopStaysInTab`); Shift (`newTab`) asks for what this does.
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
-    const plan = planOpen(urls, url);
+    const plan = planOpen(urls, url, st.order.indexOf(st.active));
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
       activate(id, "push");
@@ -1137,6 +1239,27 @@ export default function WorkspaceHost({
     rerender();
   };
 
+  // A CLOSE THE READER MADE (a ×, ⌘W, Delete, the menu's Close, the tab
+  // search's ×) goes on the recently closed list first (WS-60): its page, its
+  // index, its pin, this window. Not a close the host makes on its own (a tab
+  // yielding to another on its page, a mode switch).
+  // A PINNED TAB THE READER CLOSED IS UNPINNED EVERYWHERE (WS-58): it leaves
+  // the shared list, and every other window closes it too — told after it
+  // left this strip, so the close stays one history step of its own. Only
+  // here: a close the host makes on its own never unpins.
+  // The push is CHAINED (`closedChain`): a ⌥⇧T pressed right after waits for
+  // it, so it never pops an older entry.
+  const closeByUser = (id: string) => {
+    const t = st.tabs.get(id);
+    const index = st.order.indexOf(id);
+    if (t && index > 0) {
+      const entry = { url: t.url, index, pinned: t.pinned, window: WINDOW_ID };
+      closedChain.current = closedChain.current.then(() => pushClosedTab(entry)).then(noop, noop);
+    }
+    close(id);
+    if (t?.pinned && index > 0) unshare(t.url);
+  };
+
   // A CLOSE ASKED FOR (a ×, Delete on the strip, ⌘W): an unpinned tab goes; a
   // PINNED one only on a second ask within PINNED_CLOSE_MS (owner, 2026-12-02:
   // "by double pressing ⌘W"), the first saying so; Home never (`closeAsk`).
@@ -1151,14 +1274,14 @@ export default function WorkspaceHost({
     const ask = closeAsk(st.order.indexOf(id), st.order.length);
     if (ask !== "close") return ask === "hold";
     if (!t.pinned) {
-      close(id);
+      closeByUser(id);
       return true;
     }
     const armed = R.pinClose;
     if (armed && armed.id === id && Date.now() - armed.at < PINNED_CLOSE_MS) {
       R.pinClose = null;
       dismissPopup(armed.notice);
-      close(id);
+      closeByUser(id);
       return true;
     }
     if (armed) dismissPopup(armed.notice);
@@ -1170,17 +1293,161 @@ export default function WorkspaceHost({
   // PIN / UNPIN (the tab's menu; Chrome's): a pinned tab joins the end of the
   // pinned group, an unpinned one goes to the start of the rest. Not a
   // history step — Back never pins or unpins (the traversal keeps live pins).
+  // THE PINS ARE EVERY WINDOW'S (WS-58): the change is this window's at
+  // once and the shared list's — every other window follows (`onShared`):
+  // a pin joins their pins at the same place, an unpinned one leaves them
+  // (it stays here, this window's own tab).
   const setPinned = (id: string, on: boolean) => {
     const t = st.tabs.get(id);
     // Home stays tab 0, pinned: nothing is pinned before it.
     if (!t || t.pinned === on || st.order.indexOf(id) <= 0) return;
+    // Only a page the list can hold, and not past its size.
+    if (on && (!isPinnableUrl(t.url) || pinnedCount() - 1 >= MAX_SHARED_PINS)) return;
+    // Not a page already pinned in another of its modes (`samePinnedPage`):
+    // the list holds one pin per page, and a second pin here would lose to
+    // that one at the next reconcile — closed, later, for no reason shown.
+    if (on && pinnedElsewhere(id, t.url)) return;
     const rest = st.order.filter((x) => x !== id);
     const pins = rest.filter((x) => st.tabs.get(x)?.pinned).length;
     t.pinned = on;
     rest.splice(pins, 0, id);
     st.order = rest;
+    if (on) shareAt(t.url, pins - 1);
+    else unshare(t.url);
     replaceMirror();
     rerender();
+  };
+
+  // Is `url`'s page pinned already — in the list, or by another tab here?
+  const pinnedElsewhere = (id: string, url: string): boolean => {
+    if (sharedPins()?.some((u) => samePinnedPage(u, url))) return true;
+    return st.order.some((x) => {
+      const o = x === id ? undefined : st.tabs.get(x);
+      return !!o?.pinned && samePinnedPage(o.url, url);
+    });
+  };
+
+  // The shared list's edits: a pin put at `at` (after Home), one let go, and
+  // the pins' order as this window now has it.
+  // Each is ONE op on the server's list (shared-pins `changeSharedPins`),
+  // in the list's own spelling of a pin (`pinSpelling`).
+  const shareAt = (url: string, at: number) => {
+    const list = sharedPins();
+    if (list?.some((u) => samePinnedPage(u, url))) return;
+    void changeSharedPins({ op: "add", url, index: Math.max(0, at) });
+  };
+  const unshare = (url: string) => {
+    const urls = [...new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)])];
+    void changeSharedPins({ op: "remove", urls });
+  };
+  // The order names each pin by the list's STORED spelling (`pinSpellingsOf`:
+  // a stored `#hash` the shown list drops), else the shown one.
+  const shareOrder = () => {
+    const pins = pinnedCount();
+    const list = sharedPins();
+    const spell = (url: string) => pinSpellingsOf(url)[0] ?? pinSpelling(list, url);
+    const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(st.tabs.get(x)?.url ?? "")] : []));
+    void changeSharedPins({ op: "order", urls: local.filter(isPinnableUrl) });
+  };
+  // THE BOOT'S OWN PINS join the list (add-only: every restored window brings
+  // its own, none drops another's); until the server has answered, a list
+  // without them is no word that they went (`pinBoot.protect`).
+  const shareBootPins = () => {
+    const extra = pinBoot.merge;
+    if (!extra) return;
+    pinBoot.merge = null;
+    pinBoot.protect = extra;
+    void changeSharedPins({ op: "merge", urls: extra.filter(isPinnableUrl) }).then(() => {
+      if (pinBoot.protect === extra) pinBoot.protect = [];
+    });
+  };
+
+  // ANOTHER WINDOW CHANGED THE PINS (or a re-read found them changed, or the
+  // server answered): this strip follows (`applyPins`) — a pin it no longer
+  // has closes here as a close would, the shown tab moving to its neighbour.
+  // Except a pin this window made that the server never took ("reverted": an
+  // op of ours failed; `kept`, its pins) and its boot's own pins while their
+  // merge is out: those stay, as the window's own tabs.
+  const onShared = (list: string[], how: PinsHow, kept: readonly string[] = []) => {
+    const protect = how === "reverted" ? [...pinBoot.protect, ...kept] : pinBoot.protect;
+    const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close");
+    const before = st.order.slice();
+    const done = applyPins(st, list, orphan);
+    if (!done) return;
+    if (done.gone.length) {
+      const goneActive = done.gone.includes(st.active);
+      const show = goneActive ? survivorNear(before, before.indexOf(st.active), (x) => st.order.includes(x)) : null;
+      for (const x of done.gone) dropTab(x);
+      if (goneActive) activate(show ?? st.order[0], "none");
+    }
+    replaceMirror();
+    syncTitle();
+    rerender();
+  };
+
+  // DRAGGED IN THE STRIP (WS-59): Chrome's rules (`clampReorder`) — Home never
+  // moves, a pin among the pins (the shared order: every window), any other
+  // among this window's own tabs. The URL follows as a replace, never a
+  // history step; the shown tab stays shown.
+  const reorder = (id: string, to: number) => {
+    const from = st.order.indexOf(id);
+    const dest = clampReorder(st.order.length, pinnedCount(), from, to);
+    if (from <= 0 || dest === from) return;
+    st.order = moveItem(st.order, from, dest);
+    if (st.tabs.get(id)?.pinned) shareOrder();
+    replaceMirror();
+    rerender();
+  };
+
+  // ⌥⇧T (WS-61): the newest entry of the recently closed list — a tab back
+  // into THIS window's strip at its old place (`planReopen`: a page already
+  // here is shown, never opened twice; a pin comes back a pin, in every
+  // window), a window as a new window. True: the host takes the press
+  // whether or not anything is left to reopen.
+  const reopenClosed = (): boolean => {
+    const popped = closedChain.current.then(() => popClosed());
+    closedChain.current = popped.then(noop, noop);
+    void popped.then(
+      (entry) => {
+        if (!entry) return;
+        if (entry.kind === "window") openClosedWindow(entry.path);
+        else live.current.reopenTab(entry);
+      },
+      () => undefined,
+    );
+    return true;
+  };
+  const reopenTab = (entry: ClosedTab) => {
+    const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
+    // Pinning past the cap does nothing (as the pin menu): a closed pin then
+    // comes back as this window's own tab — only when it would ADD a pin; a
+    // pin still standing on its page is shown.
+    let plan = planReopen(urls, pinnedCount(), entry);
+    if (plan.kind !== "activate" && entry.pinned && pinnedCount() - 1 >= MAX_SHARED_PINS) plan = planReopen(urls, pinnedCount(), { ...entry, pinned: false });
+    if (plan.kind === "activate") {
+      const id = st.order[plan.index];
+      if (id) activate(id, "push");
+      return;
+    }
+    if (plan.kind === "promote") {
+      const id = st.order[plan.index];
+      const t = id ? st.tabs.get(id) : undefined;
+      if (!id || !t) return;
+      t.pinned = true;
+      st.order = moveItem(st.order, plan.index, plan.at);
+      shareAt(t.url, plan.at - 1);
+      activate(id, "push");
+      return;
+    }
+    if (plan.pinned && !isPinnableUrl(entry.url)) return;
+    stampOpen(null, entry.url);
+    const t = makeTab(entry.url, undefined, undefined, undefined, plan.pinned);
+    st.tabs.set(t.id, t);
+    const order = st.order.slice();
+    order.splice(plan.at, 0, t.id);
+    st.order = order;
+    if (plan.pinned) shareAt(t.url, plan.at - 1);
+    activate(t.id, "push");
   };
 
   // ---- the right panel (WS-16…WS-19) ------------------------------------------
@@ -1603,6 +1870,8 @@ export default function WorkspaceHost({
   // and no kept frame reloads. (It used to keep every live tab, which made
   // Back a tab switch and Forward unable to redo a close.)
   const onPopState = () => {
+    // The strip as it stands, for the order the reader dragged (below).
+    const liveOrder = st.order.slice();
     // An entry naming the panel's old Tasks or Bots (WS-49, WS-50) is that
     // tab, as at boot; the entry is rewritten to say so once the strip
     // follows it.
@@ -1653,13 +1922,21 @@ export default function WorkspaceHost({
       used.add(id);
       parsedIds.push(id);
     });
-    // The entry's strip, in its order; what it does not name is closed.
+    // The entry's strip; what it does not name is closed.
     const keep = new Set(parsedIds);
     for (const id of st.order) if (!keep.has(id)) dropTab(id);
-    // PINS ARE NOT HISTORY (`setPinned`): a live tab keeps its own, and the
-    // pinned stay the strip's first ones, in the entry's order otherwise.
-    const pinFirst = parsedIds.filter((x) => st.tabs.get(x)?.pinned);
-    st.order = [...pinFirst, ...parsedIds.filter((x) => !st.tabs.get(x)?.pinned)];
+    // A DRAG IS NOT HISTORY (owner, 2026-12-06, WS-59): the tabs the entry
+    // shares with the live strip keep the live order; a tab it brings back
+    // keeps its seat. PINS ARE NOT HISTORY either (`setPinned`): a live tab
+    // keeps its own, and the pinned stay the strip's first ones.
+    const ordered = keepLiveOrder(liveOrder, parsedIds);
+    const pinFirst = ordered.filter((x) => st.tabs.get(x)?.pinned);
+    st.order = [...pinFirst, ...ordered.filter((x) => !st.tabs.get(x)?.pinned)];
+    // …and the pins are the SHARED ones (WS-58): an entry's pin the list no
+    // longer has comes back as this window's own tab, a pin the entry lacks
+    // stands all the same.
+    const pinList = sharedPins();
+    if (pinList) applyPins(st, pinList, () => "demote");
     const idx = typeof state?.wsActive === "number" && !legacy ? state.wsActive : parsed.active;
     const target = parsedIds[idx] ?? parsedIds[parsed.active] ?? st.order[0];
     // The shown tab may be one just closed: `activate` reads only the target
@@ -1776,8 +2053,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog });
-  live.current = { onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog };
+  const live = useRef({ onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
+  live.current = { onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -1929,6 +2206,7 @@ export default function WorkspaceHost({
         }),
       newTab: () => live.current.newTab(),
       closeShownTab: () => live.current.requestClose(st.active),
+      reopenClosed: () => live.current.reopenClosed(),
       searchKey: (chord, blocked, from) => live.current.searchKey(chord, blocked === true, from ?? null),
       openTabs: (from) => live.current.openTabs(from),
       switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
@@ -2009,14 +2287,24 @@ export default function WorkspaceHost({
       } catch {
         navType = undefined;
       }
-      const path = bootOpenStamp(location.pathname + location.search, navType, readDesk);
-      if (path) stampDeskOpen(path);
+      const stamp = bootOpenStamp(location.pathname + location.search, navType, readDesk);
+      if (stamp) stampDeskOpen(stamp);
     }
     // The first mirror: the canonical spelling, with ids in the entry so Back
     // into it matches tabs by id.
     replaceMirror();
     syncTitle();
+    // THE SHARED PINS, followed from here on (WS-58) — and the boot's own
+    // pins written into the list now, when it is known (else `onShared`
+    // merges them the first time it is).
+    const offPins = onSharedPins((list, how, kept) => live.current.onShared(list, how, kept));
+    shareBootPins();
+    // …and a list that landed between the first render and this effect
+    // (the boot's read past its bound) is applied now.
+    const landed = sharedPins();
+    if (landed !== null) live.current.onShared(landed, "remote");
     return () => {
+      offPins();
       registerWorkspaceImpl(null);
       installNavSink(null);
       delete window._fusedClaudeAsk;
@@ -2034,15 +2322,28 @@ export default function WorkspaceHost({
   // 2026-12-03's "Home is not drawn"): tab 0, its house icon alone, "Home",
   // fixed — no ×, no menu (TabStrip `home`). While it is the page it is the
   // active tab.
+  // A TAB ON A DESK APP'S ENTRY PAGE wears the app's name and icon until its
+  // frame says its own (D1595: a quick link opens the app there, and the
+  // strip read "index.html" and a file glyph while it loaded). Read off the
+  // desk memo only for an `.html` view that still lacks one of the two.
+  let deskApps: CurrentApp[] | null = null;
+  const loadingEntryApp = (t: Tab): CurrentApp | null => {
+    // Titled with the file's own name is not titled yet (`tabLabel`).
+    if (t.icon && t.docTitle.trim() && tabLabel(t.url, t.docTitle, brand) !== urlFileLeaf(t.url)) return null;
+    if (!t.url.startsWith(VIEW_PREFIX) || !/\.html$/i.test(t.url.split(/[?#]/, 1)[0])) return null;
+    deskApps ??= currentApps(readDesk());
+    return deskAppOfEntryUrl(t.url, deskApps);
+  };
   const stripNow = st.order.map((id, i) => {
     const t = st.tabs.get(id)!;
     const kind = tabKindOf(t.url, t.place);
     const notes = noteCounts.get(id);
+    const entryApp = i === 0 ? null : loadingEntryApp(t);
     return {
       id,
-      label: i === 0 ? "Home" : labelOf(t),
+      label: i === 0 ? "Home" : labelOf(t, entryApp?.name),
       kind,
-      icon: tabIconOf(kind, t.icon),
+      icon: tabIconOf(kind, t.icon ?? entryApp?.iconUrl ?? null),
       canvas: tabCanvasName(t.url),
       active: id === st.active,
       home: i === 0,
@@ -2145,8 +2446,8 @@ export default function WorkspaceHost({
   // prop of TabStrip, WorkspacePanel and the rail new on every host render,
   // so nothing below could skip one. These are made once and read the
   // render's own through a ref — written here, before anything can call them.
-  const now = useRef({ activate, close, requestClose, setPinned, open, openHref, openRightView, showPage, selectInTab, pubModes });
-  now.current = { activate, close, requestClose, setPinned, open, openHref, openRightView, showPage, selectInTab, pubModes };
+  const now = useRef({ activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes });
+  now.current = { activate, close, closeByUser, requestClose, setPinned, reorder, open, openHref, openRightView, showPage, selectInTab, pubModes };
   const doors = useRef({
     onSelect: (id: string) => now.current.activate(id, "push"),
     onClose: (id: string) => {
@@ -2155,7 +2456,8 @@ export default function WorkspaceHost({
       // (Home).
       if (st.order.length <= 1) focusFrameAfterClose.current = true;
     },
-    onMenuClose: (id: string) => now.current.close(id),
+    onMenuClose: (id: string) => now.current.closeByUser(id),
+    onReorder: (id: string, to: number) => now.current.reorder(id, to),
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
     onDragClose: () => now.current.openRightView(null),
@@ -2291,6 +2593,7 @@ export default function WorkspaceHost({
           onClose={doors.onClose}
           onMenuClose={doors.onMenuClose}
           onPin={doors.onPin}
+          onReorder={doors.onReorder}
           plus={plus}
         />
         <div className="ws-pagebar" ref={setPageBar} />

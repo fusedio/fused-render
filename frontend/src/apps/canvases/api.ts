@@ -372,12 +372,13 @@ export type SketchKind = "u" | "w" | "h" | "n";
  *  absolute, `z` the page's stacking level.
  *  node: ax, ay, w, h, kind, z, colour (a note's textBoxColor, else a
  *  widget's widgetBackgroundColor; "" = default), flags (1 hidden, 2 note
- *  gradient off), title.
+ *  gradient off), title, udfName (the hover tip's name; servers before it
+ *  send nine fields).
  *  folder: ax, ay, w, h, folderColor ("" = default), z, folderName.
  *  edge: two ends, each a node index or -(folder index + 1). */
 export interface CanvasSketch {
   v: 2;
-  nodes: [number, number, number, number, SketchKind, number, string, number, string][];
+  nodes: [number, number, number, number, SketchKind, number, string, number, string, string?][];
   folders: [number, number, number, number, string, number, string][];
   edges: [number, number][];
 }

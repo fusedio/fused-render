@@ -11,13 +11,16 @@ import {
   bootWorkspaceHost,
   installWorkspaceFrameSink,
   installWorkspaceCloseTabKey,
+  installWorkspaceReopenKey,
   installWorkspaceNewTabKey,
   installWorkspaceSearchKey,
   onNativeWorkspaceOpen,
+  onNativeWorkspaceReopen,
   onWorkspaceBookmarks,
   openPageWhenReady,
   shouldHostWorkspace,
   WS_NATIVE_OPEN_EVENT,
+  WS_NATIVE_REOPEN_EVENT,
 } from "@platform/lib/workspace-bridge";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import { installSettingsFrame } from "@platform/lib/settings-modal";
@@ -38,6 +41,7 @@ import App from "@shell/App";
 import { BOTS_OPEN_EVENT } from "@apps/bots/routes";
 import { botsOpenListener } from "@shell/workspace/workspace-lib";
 import { installWorkspaceNewTabClicks } from "@shell/workspace/new-tab-clicks";
+import { hydrateSharedPins } from "@shell/workspace/shared-pins";
 import "./shell.css";
 
 // FIRST, before any of the wiring below: a throw anywhere in this module's
@@ -165,7 +169,11 @@ const CONFIG_TIMEOUT_MS = 20_000;
 // companion side pane's shut / width / full-screen stores in its first render.
 // They skip the notifications state — no embed draws the panel, and every
 // preview card on Home is an embed, so that would be one wasted request each.
-const uiState = hydrateUiState(NO_SHELL_CHROME ? [] : [hydrateNotificationsState]);
+// …and a workspace host's shared pins (SPEC §56 WS-58), so its strip paints
+// with them from the first frame instead of drawing without them and jumping.
+const uiState = hydrateUiState(
+  NO_SHELL_CHROME ? [] : shouldHostWorkspace() ? [hydrateNotificationsState, hydrateSharedPins] : [hydrateNotificationsState],
+);
 
 // The task faces' sprite, asked for NOW — before the config answers and the
 // first render mounts a workspace's tab frames, whose loads would otherwise
@@ -204,6 +212,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
       // …and every native new-window open the native side turns into a tab
       // of this window (§56 WS-52), the same way.
       window.addEventListener(WS_NATIVE_OPEN_EVENT, onNativeWorkspaceOpen);
+      // …and File → Reopen Closed Tab (§56 WS-61), the same way.
+      window.addEventListener(WS_NATIVE_REOPEN_EVENT, onNativeWorkspaceReopen);
     }
     // The native window learns whether its top document is a host (§56 WS-52).
     announceWorkspaceRole(hosting);
@@ -215,6 +225,8 @@ Promise.all([getConfig({ signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) }), uiSt
     // ⌘ / middle click on an in-app link: a tab of the host (§56 WS-51).
     installWorkspaceNewTabClicks();
     installWorkspaceCloseTabKey();
+    // ⌥⇧T: reopen the newest closed tab or window (§56 WS-61).
+    installWorkspaceReopenKey();
     // ⌘+ / ⌘− / ⌘0 in a chat, and the saved chat text size — after the layout
     // hydrate (or its bound), so the first paint is already at that size.
     installChatZoom();

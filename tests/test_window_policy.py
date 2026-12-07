@@ -222,3 +222,39 @@ def test_frame_autosave_name():
 )
 def test_window_key_of(url, key):
     assert wp.window_key_of(url) == key
+
+
+def test_shell_path_for_opens_an_app_on_its_entry_page(tmp_path):
+    # D1595: the launcher's browser tab (and a folder opened from File → Open)
+    # lands on THE APP — its entry page in the explorer — not its app page.
+    app = tmp_path / "my app"
+    app.mkdir()
+    (app / "page.html").write_text('<!doctype html><html><head><meta name="fused-app"></head></html>')
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "index.html").write_text("<p>no marker</p>")
+    assert wp.shell_path_for(str(app)) == wp.view_url_path(str(app / "page.html"))
+    assert wp.shell_path_for(str(app)).endswith("/my%20app/page.html")
+    assert wp.shell_path_for(str(plain)) == wp.view_url_path(str(plain))
+    assert wp.shell_path_for(str(plain / "index.html")) == wp.view_url_path(str(plain / "index.html"))
+
+
+def test_app_folder_of_entry(tmp_path):
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "index.html").write_text('<!doctype html><html><head><meta name="fused-app"></head></html>')
+    (app / "notes.html").write_text("<p>plain</p>")
+    assert wp.app_folder_of_entry(str(app / "index.html")) == str(app)
+    assert wp.app_folder_of_entry(str(app / "notes.html")) is None
+    assert wp.app_folder_of_entry(str(app / "gone.html")) is None
+    assert wp.app_folder_of_entry(str(app)) is None
+
+
+def test_entry_view_url_path_skips_unc_entries():
+    from fused_render._view_url_codec import entry_view_url_path
+
+    assert entry_view_url_path(None) is None
+    assert entry_view_url_path("") is None
+    assert entry_view_url_path("//server/share/app/index.html") is None
+    assert entry_view_url_path("\\\\server\\share\\app\\index.html") is None
+    assert entry_view_url_path("/Users/me/app/index.html") == "/explorer/view/Users/me/app/index.html"

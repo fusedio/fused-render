@@ -35,6 +35,7 @@ import { panelLayout, type RightView } from "./workspace-lib";
 import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
+import { onDragLost } from "@platform/lib/dragEnd";
 
 /** How far under the floor a drag shuts the panel. */
 const CLOSE_UNDER = 60;
@@ -221,6 +222,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       rowWatch?.disconnect();
+      detachLost();
       row.classList.remove("is-seam-drag");
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", end);
@@ -231,13 +233,17 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         /* never captured */
       }
     };
-    const end = () => {
+    const end = (lost?: unknown) => {
       // The last position counts, frame or no frame.
       const flush = frame !== 0;
       stop();
       if (flush) apply();
       setDragging(false);
-      if (last === -1) {
+      // A release we never saw (`onDragLost`: the window lost focus, the
+      // button came up outside) does not close the panel: it goes back to
+      // the width it had.
+      if (last === -1 && lost === true) setPanelWidth(startW);
+      else if (last === -1) {
         // Dragged shut: the next opening is at the floor — once it shut. A
         // chat's leave guard saying no keeps the panel AND its width as they
         // were before the drag.
@@ -248,6 +254,8 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       } else if (last !== null) setPanelWidth(last, true);
     };
     dragStop.current = stop;
+    // A release outside the window sends no pointerup: end it anyway.
+    const detachLost = onDragLost(seam, e.pointerId, () => end(true));
     seam.addEventListener("pointermove", onMove);
     seam.addEventListener("pointerup", end);
     seam.addEventListener("pointercancel", end);
