@@ -33,7 +33,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
-import { takeNewTabClick } from "@platform/lib/workspace-bridge";
+import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { isTasksUrl } from "@shell/tasks-tab-lib";
 import { focusIsElsewhere, registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -203,7 +204,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, homeTask, ownPlace, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { hasWhereTag, homeTask, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
@@ -6407,7 +6408,14 @@ function ChatBody(props: ChatBodyProps) {
     }
     await annDone.current();
   }, [recorder]);
+  // BESIDE THE TASKS PAGE (owner, 2026-12-07: "only in tasks page since we
+  // have screenshot and comment disabled, we shouldn't show it [unless that
+  // mode is active, in which case we show it but only to do it done/discard]
+  // … we bring open button next to kebab menu, left side of it"): the seats
+  // step aside for an Open that shows this chat's place in the left tab.
+  const onTasksPage = foreign && !!topWorkspaceHost() && isTasksUrl(currentPageUrl());
   const pageToolsNode =
+    onTasksPage && !roundOn ? null :
     // Only the SHOWN chat draws its tools: a chat kept hidden behind it marks
     // nothing (its host tells it there is no page), and its head is not on
     // screen.
@@ -6993,6 +7001,22 @@ function ChatBody(props: ChatBodyProps) {
     inChat && showHead ? (state.sessionId ?? null) : null,
     file,
   );
+  const tasksOpenHref = onTasksPage && inChat && head.task ? placeTabHref(head.task) : null;
+  const tasksOpenNode = tasksOpenHref ? (
+    <a
+      className="task-head-open is-wordy c-head-open"
+      href={tasksOpenHref}
+      aria-label="Open this chat's place in a tab"
+      data-hint="Open this chat's place in a tab"
+      onClick={(e) => {
+        if (e.button !== 0 || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        openInNewTab(tasksOpenHref);
+      }}
+    >
+      <span className="task-head-open-word">Open</span>
+    </a>
+  ) : null;
   // …AND THE ROW A HOST'S HEAD SHOWS, for the git menu's pull requests: the
   // chat portals its git menu into the host's head (`headGitHost`), and only
   // the chat that head names is handed that seat — one listing narrowed, not
@@ -7384,8 +7408,9 @@ function ChatBody(props: ChatBodyProps) {
       {...(inChat && whereTag ? { where: whereTag } : {})}
       chips={inChat && props.headerExtra ? props.headerExtra : null}
       git={gitMenu}
-      // The page tools, right before the ⋮ — on the home view too.
-      tools={pageToolsNode}
+      // The page tools, right before the ⋮ — on the home view too; beside
+      // the Tasks page, the Open instead (`tasksOpenNode`).
+      tools={onTasksPage && !roundOn ? tasksOpenNode : pageToolsNode}
       seats={
         <>
           <AnnStrip
