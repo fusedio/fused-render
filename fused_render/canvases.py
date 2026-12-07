@@ -511,7 +511,8 @@ def named_envs_supported(wait: bool = False) -> bool | None:
         try:
             child = _cli_env_unset(cli)
             proc = subprocess.run([*cli.command, "workbench", "--format", "json", "env", "list"],
-                                  capture_output=True, text=True, timeout=30,
+                                  capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=30,
                                   env=child, stdin=subprocess.DEVNULL)
             if proc.returncode == 0:
                 data = json.loads(proc.stdout or "{}")
@@ -1746,18 +1747,17 @@ def _run_env_cli(args: list[str]) -> tuple[dict | None, JSONResponse | None]:
     return data, None
 
 
-# NAMING THE LEGACY `custom` (owner, 2026-12-07): before named deployments,
-# fused-render's one on-prem Fused was the settings file's top level, env id
-# `custom`. It is copied into an ordinary `[envs.custom]` table once — same
-# key, so its clones (`~/Fused/canvas/custom/…`), their Claude sessions, the
-# links and the preferences never move — and from then on `custom` is a
-# deployment like any other: Edit, Remove, its own switch. The copy keeps
-# every `[auth]` field verbatim (the CLI's `--from-top-level`), the same
-# credentials file (no new sign-in) and the proxy setting it had; the top
-# level itself is left alone, so a bare `fused` in a script still reaches it.
-# ONCE per install (prefs `workbench_custom_named`): removing the table later
-# must not bring it back on the next start.
-CUSTOM_NAMED_PREF = "workbench_custom_named"
+# MOVING THE LEGACY `custom` (owner, 2026-12-07: "migrate and treat it
+# exactly like an added config"): before named deployments, fused-render's one
+# on-prem Fused was the settings file's top level, env id `custom`. It is MOVED
+# into an ordinary `[envs.custom]` table (the CLI's `--from-top-level`, which
+# then strips base_url, [auth] and [render] from the top level) — same key, so
+# its clones (`~/Fused/canvas/custom/…`), their Claude sessions, the links and
+# the preferences never move — and from then on `custom` is a deployment like
+# any other: Edit, Remove, its own switch. The table keeps every `[auth]` field
+# verbatim, the same credentials file (no new sign-in) and the proxy setting it
+# had. No marker: once moved there is no top level left to move, so a removed
+# `custom` stays removed; a top level something writes back later is moved again.
 _NAME_CUSTOM_LOCK = threading.Lock()
 _NAME_CUSTOM_STARTED = False
 
@@ -1773,16 +1773,11 @@ def _custom_label(api_url: str) -> str:
 
 
 def name_custom_once() -> str:
-    """Copy the legacy top level into `[envs.custom]` if it is due; returns
-    what happened (for the log and the tests): `done`, `named`, `skipped:<why>`
-    or `failed:<code>`. A transient failure leaves it due for the next start."""
-    from fused_render.shell import prefs
-
-    if prefs.read_prefs().get(CUSTOM_NAMED_PREF):
-        return "done"
-    settings = _fused_settings()
-    if fused_envs.custom_named(settings):
-        prefs.write_pref(CUSTOM_NAMED_PREF, True)
+    """Move the legacy top level into `[envs.custom]` if there is one to move;
+    returns what happened (for the log and the tests): `named`,
+    `skipped:<why>` or `failed:<code>`. A failure is tried again on the next
+    start."""
+    if fused_envs.custom_named(_fused_settings()):
         return "skipped:already_named"
     if not fused_settings_configured():
         return "skipped:not_configured"
@@ -1801,14 +1796,9 @@ def name_custom_once() -> str:
             code = json.loads(bytes(refusal.body)).get("code") or "cli_failed"
         except ValueError:
             code = "cli_failed"
-        # A table by that key appeared meanwhile: nothing to retry. Anything
-        # else (an old CLI, a bad top-level URL) retries on the next start.
-        if code == "exists":
-            prefs.write_pref(CUSTOM_NAMED_PREF, True)
-        logger.warning("could not copy the settings file's top level into [envs.custom]: %s", code)
+        logger.warning("could not move the settings file's top level into [envs.custom]: %s", code)
         return f"failed:{code}"
-    prefs.write_pref(CUSTOM_NAMED_PREF, True)
-    logger.info("copied the settings file's top level into [envs.custom] (%s)", fused_settings_path())
+    logger.info("moved the settings file's top level into [envs.custom] (%s)", fused_settings_path())
     _after_deployments_changed()
     return "named"
 
@@ -1833,7 +1823,7 @@ def _kick_name_custom() -> None:
 
     if _NAME_CUSTOM_STARTED or workbench_env_locked() or not prefs.canvases_enabled():
         return
-    if prefs.read_prefs().get(CUSTOM_NAMED_PREF) or not fused_settings_configured():
+    if not fused_settings_configured():
         return
     if fused_envs.custom_named(_fused_settings()):
         return
@@ -2074,6 +2064,20 @@ def api_canvases_deployments_check(body: dict = Body(...), x_fused: str | None =
             "reachable": reachable, "gated": gated}
 
 
+def _toml_problem(message: str) -> str:
+    """tomllib's error as a person reads it: `Invalid value (at line 2,
+    column 12)` → `Line 2: invalid value. Text needs quotes, like …`."""
+    m = re.match(r"(.*?)\s*\(at (?:line (\d+), column \d+|end of document)\)$", message)
+    what = (m.group(1) if m else message).strip().rstrip(".")
+    where = f"Line {m.group(2)}" if m and m.group(2) else "At the end"
+    text = f"{where}: {what[:1].lower()}{what[1:]}."
+    if what.lower().startswith("invalid value"):
+        text += ' Text needs quotes, like base_url = "https://fused.acme.com".'
+    elif what.lower().startswith("unterminated string"):
+        text += " A quote is left open."
+    return text
+
+
 @router.post("/api/canvases/deployments/parse")
 def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None = Header(default=None)):
     """A pasted TOML snippet, read into deployment forms: `[envs.<key>]`
@@ -2093,7 +2097,7 @@ def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None =
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        return _code_error(f"not valid TOML: {exc}", "invalid_toml")
+        return _code_error(_toml_problem(str(exc)), "invalid_toml")
     tables = data.get("envs") if isinstance(data.get("envs"), dict) else None
     if tables is None:
         tables = {"": data} if data.get("base_url") else {}
@@ -2109,7 +2113,8 @@ def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None =
             "label": table.get("label") if isinstance(table.get("label"), str) else "",
             "url": table.get("base_url") if isinstance(table.get("base_url"), str) else "",
             "auth": {f: auth[f] for f, _ in _DEPLOYMENT_AUTH_FIELDS if isinstance(auth.get(f), str)},
-            "embed_proxy": proxy if isinstance(proxy, bool) else True,
+            # Unset: None, so the dialog detects it (`deployments/check`).
+            "embed_proxy": proxy if isinstance(proxy, bool) else None,
         })
     if not out:
         return _code_error("no deployment found: paste an [envs.<key>] table or a "

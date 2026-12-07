@@ -1,23 +1,19 @@
-// Add or edit one named Fused deployment: an `[envs.<key>]` table in
-// ~/.fused/settings.toml. The server writes it through the fused CLI
-// (`fused env add`, so fused-py stays the one writer of its own file); this
-// dialog only gathers the fields.
+// Add named Fused deployments (`[envs.<key>]` tables in
+// ~/.fused/settings.toml), or edit one. The server writes them through the
+// fused CLI (`fused env add`, so fused-py stays the one writer of its own
+// file); this dialog only gathers the fields.
 //
-// ADDING IS ADDRESS-FIRST (owner, 2026-12-07: the old form of eight fields
-// and a TOML tab "needed someone from Fused on a call"). One required field,
-// the address the person opens the workbench at, then the sign-in settings
-// from the easiest source there is:
-//   1. the workbench itself — "Open workbench" lands on its Connect Fused
-//      Render dialog, whose link (`fused-render://open?deployment=…`) opens
-//      this dialog already filled in (`initialSetup`);
-//   2. a paste — that link, its JSON, or a settings block from an admin, read
-//      as it is pasted (server-side, `deployments/parse`);
-//   3. by hand — the sign-in domain and client ID; the three sign-in URLs are
-//      always `https://<domain>/authorize`, `/oauth/token`, `/v2/logout`.
-// Everything else (name, key, audience, credentials file, proxy) is
-// prefilled and folded under More options. A confirm screen then says in
-// plain words what will happen, and one click adds the deployment and opens
-// the browser to sign in.
+// ONE BOX, LIVE CARDS (owner, 2026-12-07, direction B of the mock canvas
+// 7Gbk7ro8xGXH3yMHfKQYBd, plus "users paste the config directly"). Adding is
+// a single field that takes whatever the person has: an address, the setup
+// link a workbench's Connect Fused Render makes
+// (`fused-render://open?deployment=…`, also delivered as `initialSetup`), its
+// JSON, or settings.toml text with one or more `[envs.<key>]` tables (or a
+// top-level config). A card per deployment fills in under it as it is read
+// (links and settings server-side, `deployments/parse`), so the person sees
+// the result instead of instructions. Edit turns the one card into fields in
+// place. A bare address has no sign-in settings yet: its action opens the
+// workbench, whose link fills them in.
 //
 // The proxy is detected, not asked: an anonymous request to the workbench
 // that is redirected to a sign-in page means a gate only the local proxy
@@ -27,17 +23,16 @@
 // ~/Fused/canvas/<key>, FUSED_ENV=<key>): suggested from the address, kept
 // unique, and locked once the deployment exists.
 //
-// EDITING is one screen with the same fields, prefilled from the table
-// (`status.envs[key].auth`), with Remove at the bottom.
+// EDITING shows the one card as fields, prefilled from the table
+// (`status.envs[key].auth`), with Remove in the footer.
 //
 // Shared by Preferences (Fused Workbench), the Canvases catalog (a
 // deployment with a problem) and the first-run sign-in step.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
-import { Label } from "@platform/shadcn/ui/label";
 import { Textarea } from "@platform/shadcn/ui/textarea";
 import { cn } from "@platform/lib/utils";
 import {
@@ -152,6 +147,44 @@ const labelFromHost = (host: string) => {
   return part ? part[0].toUpperCase() + part.slice(1) : host;
 };
 
+/** One deployment the dialog will add (or, editing, the one it edits). */
+interface Card extends FormState {
+  /** Its sign-in is known: read from a link or settings, or typed. False for
+   *  a bare address, whose sign-in settings come from its workbench. */
+  known: boolean;
+}
+
+/** Text that is more than an address: a setup link, its JSON, or settings. */
+const looksLikeSetup = (text: string) => {
+  const t = text.trim();
+  return /\n/.test(t) || /^fused-render:/i.test(t) || /^[[{]/.test(t) || /\bbase_url\b/.test(t);
+};
+
+const cardFromAddress = (url: string, existing: readonly string[]): Card => ({
+  url,
+  label: "",
+  key: uniqueKey(url, existing),
+  keyTouched: false,
+  auth: {},
+  proxy: "auto",
+  fromLink: false,
+  known: false,
+});
+
+const cardFromDraft = (d: DeploymentDraft, taken: readonly string[]): Card => {
+  const key = d.key && !taken.includes(d.key) ? d.key : uniqueKey(d.url, taken);
+  return {
+    url: d.url,
+    label: d.label && d.label !== d.key ? d.label : "",
+    key,
+    keyTouched: true,
+    auth: { ...(d.auth ?? {}) },
+    proxy: typeof d.embed_proxy === "boolean" && d.source !== "link" ? (d.embed_proxy ? "on" : "off") : "auto",
+    fromLink: d.source === "link",
+    known: true,
+  };
+};
+
 export function DeploymentDialog({
   envKey,
   status,
@@ -160,7 +193,7 @@ export function DeploymentDialog({
   onSaved,
   onRemoved,
 }: {
-  /** The deployment to edit; absent: add a new one. */
+  /** The deployment to edit; absent: add new ones. */
   envKey?: string | null;
   /** The status in hand: the existing keys (for the key check) and, when
    *  editing, what to start from. */
@@ -169,7 +202,7 @@ export function DeploymentDialog({
    *  Render, delivered as `fused-render://open?deployment=…`. */
   initialSetup?: string | null;
   onClose: () => void;
-  /** Written (and, when adding, a sign-in started); the caller re-reads the
+  /** Written (and, adding one, a sign-in started); the caller re-reads the
    *  status (and prefs: a new key is turned on). */
   onSaved: (key: string) => void;
   /** Removed; the caller re-reads likewise. */
@@ -177,164 +210,159 @@ export function DeploymentDialog({
 }) {
   const editing = !!envKey;
   const existing = useMemo(() => status?.deployments ?? [], [status]);
+  // A status re-read must not re-read the box (and undo edits in a card).
+  const existingKey = existing.join(",");
   const entry = envKey ? status?.envs?.[envKey] : undefined;
-  const [form, setForm] = useState<FormState>(() => ({
-    url: entry ? (entry.api_url ?? entry.base_url ?? "") : "",
-    label: envKey && entry?.label && entry.label !== envKey ? entry.label : "",
-    key: envKey ?? "",
-    keyTouched: editing,
-    // Not the credentials file: the status's is the expanded default, and
-    // sending it back would write it into the table.
-    auth: { ...(entry?.auth ?? {}) },
-    proxy: editing ? (entry?.embed_proxy === false ? "off" : "on") : "auto",
-    fromLink: false,
-  }));
-  const [initial] = useState(form);
-  const [step, setStep] = useState<"enter" | "confirm">("enter");
-  const [paste, setPaste] = useState("");
-  const [pasteNote, setPasteNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [manual, setManual] = useState(() => editing || !!domainOf(form.auth) || !!form.auth.client_id);
-  const [more, setMore] = useState(false);
-  const [check, setCheck] = useState<{ url: string; result: DeploymentCheck | null; busy: boolean } | null>(null);
+
+  const [text, setText] = useState(initialSetup ?? "");
+  const [cards, setCards] = useState<Card[]>(() =>
+    editing
+      ? [
+          {
+            url: entry ? (entry.api_url ?? entry.base_url ?? "") : "",
+            label: envKey && entry?.label && entry.label !== envKey ? entry.label : "",
+            key: envKey!,
+            keyTouched: true,
+            // Not the credentials file: the status's is the expanded default,
+            // and sending it back would write it into the table.
+            auth: { ...(entry?.auth ?? {}) },
+            proxy: entry?.embed_proxy === false ? "off" : "on",
+            fromLink: false,
+            known: true,
+          },
+        ]
+      : [],
+  );
+  const [initialCards] = useState(cards);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [open, setOpen] = useState(editing);
+  const [opened, setOpened] = useState(false);
+  const [check, setCheck] = useState<{ url: string; result: DeploymentCheck | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
-  // The address field takes focus: shadcn's Input is a function component
-  // that (React 18) passes no ref, so the element is found by its id once
-  // the dialog is up, and the Modal told to focus it (`focusSignal`).
-  const urlRef = useRef<HTMLElement | null>(null);
+
+  // The box takes focus: shadcn's Textarea passes no ref (React 18), so the
+  // element is found by its id once the dialog is up.
+  const boxRef = useRef<HTMLElement | null>(null);
   const [focusSignal, setFocusSignal] = useState(0);
   useEffect(() => {
-    urlRef.current = document.getElementById("deployment-url");
-    if (urlRef.current) setFocusSignal((n) => n + 1);
-  }, []);
+    boxRef.current = document.getElementById(editing ? "deployment-label" : "deployment-input");
+    if (boxRef.current) setFocusSignal((n) => n + 1);
+  }, [editing]);
 
-  const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
-  const setAuth = (patch: DeploymentAuth) => setForm((f) => ({ ...f, auth: { ...f.auth, ...patch } }));
-
-  const urlOk = validUrl(form.url);
-  const keyError = editing ? null : deploymentKeyError(form.key, existing);
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial) || paste.trim() !== "";
-  const title = envKey ? envInfo(envKey, status).label : "";
-  const clones = entry?.cloned_count ?? 0;
-  const domain = domainOf(form.auth);
-  const host = hostOf(form.url);
-  const label = form.label.trim() || (host ? labelFromHost(host) : form.key);
-
-  const onUrl = (url: string) =>
-    setForm((f) => ({ ...f, url, ...(f.keyTouched ? {} : { key: uniqueKey(url, existing) }) }));
-
-  // Ask what the address points at once typing pauses: reachable, and
-  // whether a sign-in gate stands in front of its workbench.
+  // The box grows with what is in it: one line for an address, the whole
+  // block for pasted settings (up to a cap, then it scrolls).
   useEffect(() => {
-    if (!urlOk) {
-      setCheck(null);
+    const el = document.getElementById("deployment-input") as HTMLTextAreaElement | null;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight + 2, 220)}px`;
+  }, [text]);
+
+  // What the box holds, read as it changes: a bare address makes one card at
+  // once; a link or settings go to the server (`deployments/parse`).
+  useEffect(() => {
+    if (editing) return;
+    const t = text.trim();
+    setParseError(null);
+    if (!t) {
+      setCards([]);
       return;
     }
-    const url = withScheme(form.url);
+    if (!looksLikeSetup(t)) {
+      setCards(validUrl(t) ? [cardFromAddress(t, existing)] : []);
+      return;
+    }
     let live = true;
     const timer = window.setTimeout(() => {
-      setCheck({ url, result: null, busy: true });
-      checkDeployment(url)
-        .then((result) => live && setCheck({ url, result, busy: false }))
-        .catch(() => live && setCheck({ url, result: null, busy: false }));
+      parseDeployments(t)
+        .then(({ deployments }) => {
+          if (!live) return;
+          if (!deployments.length) throw new Error("No deployment found in that text.");
+          const taken = [...existing];
+          setCards(
+            deployments.map((d) => {
+              const c = cardFromDraft(d, taken);
+              taken.push(c.key);
+              return c;
+            }),
+          );
+          setOpen(false);
+        })
+        .catch((e) => {
+          if (!live) return;
+          setCards([]);
+          setParseError((e as Error).message);
+        });
+    }, 300);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, editing, existingKey]);
+
+  const one = cards.length === 1 ? cards[0] : null;
+  const setOne = (patch: Partial<Card>) => setCards((cs) => (cs.length === 1 ? [{ ...cs[0], ...patch }] : cs));
+  const setAuth = (patch: DeploymentAuth) =>
+    setCards((cs) => (cs.length === 1 ? [{ ...cs[0], auth: { ...cs[0].auth, ...patch }, known: true }] : cs));
+
+  // Ask what the one address points at once typing pauses: whether a
+  // sign-in page stands in front of its workbench (the proxy then goes on).
+  const oneUrl = one && validUrl(one.url) ? withScheme(one.url) : "";
+  useEffect(() => {
+    if (!oneUrl) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      checkDeployment(oneUrl)
+        .then((result) => live && setCheck({ url: oneUrl, result }))
+        .catch(() => live && setCheck({ url: oneUrl, result: null }));
     }, 500);
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [form.url, urlOk]);
+  }, [oneUrl]);
+  const gated = check && check.url === oneUrl ? (check.result?.gated ?? null) : null;
+  const webUrl = (check && check.url === oneUrl && check.result?.web_url) || (oneUrl ? new URL(oneUrl).origin : "");
 
-  const fill = (d: DeploymentDraft) =>
-    setForm((f) => {
-      const url = d.url || f.url;
-      const key = editing ? f.key : d.key && !existing.includes(d.key) ? d.key : f.keyTouched ? f.key : uniqueKey(url, existing);
-      return {
-        url,
-        label: d.label && d.label !== d.key ? d.label : f.label,
-        key,
-        keyTouched: editing || f.keyTouched || (!!d.key && key === d.key),
-        auth: { ...f.auth, ...(d.auth ?? {}) },
-        proxy: typeof d.embed_proxy === "boolean" && d.source !== "link" ? (d.embed_proxy ? "on" : "off") : f.proxy,
-        fromLink: d.source === "link",
-      };
-    });
+  const proxyOf = (c: Card) => (c.proxy === "auto" ? (c === one ? gated !== false : true) : c.proxy === "on");
+  const labelOf = (c: Card) => c.label.trim() || (hostOf(c.url) ? labelFromHost(hostOf(c.url)) : c.key);
+  const keyErrors = cards.map((c, i) =>
+    editing ? null : deploymentKeyError(c.key, [...existing, ...cards.slice(0, i).map((o) => o.key)]),
+  );
+  const anyKeyError = keyErrors.find((e) => e) ?? null;
+  const allValid = cards.length > 0 && cards.every((c) => validUrl(c.url)) && !anyKeyError;
+  // A bare address with no sign-in typed: its workbench has the settings.
+  const needsWorkbench = !editing && !!one && !one.known && !domainOf(one.auth) && !one.auth.client_id;
+  const dirty = !!text.trim() || JSON.stringify(cards) !== JSON.stringify(initialCards);
 
-  // A paste is read as it lands: a setup link, its JSON, or a settings block.
-  const readPaste = async (text: string, goOn: boolean) => {
-    if (!text.trim()) {
-      setPasteNote(null);
-      return;
-    }
-    try {
-      const { deployments } = await parseDeployments(text);
-      const first = deployments[0];
-      if (!first) throw new Error("No deployment found in that text.");
-      fill(first);
-      setPasteNote({
-        ok: true,
-        text:
-          first.source === "link"
-            ? "Setup read from your workbench."
-            : deployments.length > 1
-              ? `Found ${deployments.length} deployments; filled in the first. Add the others one at a time.`
-              : "Settings read.",
-      });
-      if (goOn && !editing) setStep("confirm");
-      else setManual(true);
-    } catch (e) {
-      setPasteNote({ ok: false, text: (e as Error).message });
-    }
-  };
-
-  useEffect(() => {
-    if (!paste.trim()) {
-      setPasteNote(null);
-      return;
-    }
-    const timer = window.setTimeout(() => void readPaste(paste, true), 350);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paste]);
-
-  // Opened from a setup link: straight to the confirm screen.
-  useEffect(() => {
-    if (initialSetup) void readPaste(initialSetup, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSetup]);
-
-  const checked = check && check.url === withScheme(form.url) ? check : null;
-  const gated = checked?.result?.gated ?? null;
-  const embedProxy = form.proxy === "auto" ? gated !== false : form.proxy === "on";
-  const webUrl = checked?.result?.web_url ?? (urlOk ? `${new URL(withScheme(form.url)).origin}` : "");
-
-  const canContinue = urlOk && !keyError && !busy;
-
-  const onSave = async () => {
-    if (!canContinue) return;
+  const onAdd = async () => {
+    if (!allValid || busy) return;
     setBusy(true);
     setErr(null);
     try {
-      const key = editing ? envKey! : form.key;
-      const auth = trimmedAuth({
-        ...form.auth,
-        ...(form.auth.client_id && !form.auth.audience && !editing ? { audience: DEFAULT_AUDIENCE } : {}),
-      });
-      const r = await saveDeployment({
-        key,
-        label: editing ? form.label.trim() : label,
-        url: withScheme(form.url),
-        auth,
-        embed_proxy: embedProxy,
-        ...(editing ? { replace: true } : {}),
-      });
-      const saved = r.key || key;
-      if (!editing) {
-        // Adding ends in the browser's sign-in; another sign-in already in
-        // flight is not an error here — the row offers Sign in afterwards.
-        await startLogin(saved).catch(() => undefined);
+      let first = "";
+      for (const c of cards) {
+        const auth = trimmedAuth({
+          ...c.auth,
+          ...(c.auth.client_id && !c.auth.audience && !editing ? { audience: DEFAULT_AUDIENCE } : {}),
+        });
+        const r = await saveDeployment({
+          key: c.key,
+          label: editing ? c.label.trim() : labelOf(c),
+          url: withScheme(c.url),
+          auth,
+          embed_proxy: proxyOf(c),
+          ...(editing ? { replace: true } : {}),
+        });
+        first ||= r.key || c.key;
       }
-      onSaved(saved);
+      // Adding one ends in the browser's sign-in; several sign in from their
+      // rows. A sign-in already in flight is not an error here.
+      if (!editing && cards.length === 1) await startLogin(first).catch(() => undefined);
+      onSaved(first);
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -354,240 +382,224 @@ export function DeploymentDialog({
     }
   };
 
-  const field = "flex flex-col gap-1.5";
-  const hint = "m-0 text-[12px] text-[var(--fg-muted)]";
+  const title = editing ? `Edit ${envInfo(envKey!, status).label}` : "Add deployment";
+  const clones = entry?.cloned_count ?? 0;
 
-  const addressStatus: ReactNode = !urlOk ? null : !checked || checked.busy ? (
-    <span className="text-[var(--fg-muted)]">Checking…</span>
-  ) : checked.result?.reachable ? (
-    <span className="settings-dot settings-dot-ok">Found</span>
-  ) : (
-    <span className="settings-dot settings-dot-warn">No answer from this address. Check it, or carry on if you are off its network.</span>
-  );
+  // ── A deployment, as read: one row of the list under the box ───────────
+  const meta = "text-[12.5px] leading-[18px] text-[var(--fg-muted)]";
+  const cardView = (c: Card, i: number) => {
+    const label = labelOf(c);
+    const domain = domainOf(c.auth);
+    const facts: [string, ReactNode][] = [
+      ["Sign-in", domain || (c.known ? "Fused" : "Through its workbench")],
+      ["Canvases", <span className="font-mono text-[12px]">~/Fused/canvas/{c.key}</span>],
+    ];
+    if (c !== one || gated !== null || c.proxy !== "auto") {
+      facts.push(["Opens", proxyOf(c) ? "Through a local proxy" : "Directly"]);
+    }
+    return (
+      <li key={i} className="flex gap-3 px-4 py-3.5">
+        <span className="env-chip env-chip-deployment mt-px" style={envChipStyle(hueOf(c.key))} aria-hidden>
+          {chipLetters(label, c.key)}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex items-baseline gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[14px] font-medium leading-5">{label}</div>
+              <div className={cn(meta, "truncate")}>{hostOf(c.url)}</div>
+            </div>
+            {cards.length === 1 && (
+              <button
+                type="button"
+                className="cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12.5px] text-[var(--fg-muted)] hover:text-[var(--fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+                onClick={() => setOpen(true)}
+              >
+                Edit
+              </button>
+            )}
+          </div>
+          <dl className="m-0 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12.5px] leading-[18px]">
+            {facts.map(([k, v]) => (
+              <div key={k} className="contents">
+                <dt className="text-[var(--fg-muted)]">{k}</dt>
+                <dd className="m-0 min-w-0 truncate text-[var(--fg)]">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {keyErrors[i] && (
+            <p className="m-0 text-[12px] text-[var(--destructive)]" role="alert">
+              {keyErrors[i]}
+            </p>
+          )}
+        </div>
+      </li>
+    );
+  };
 
-  const fold = (open: boolean, toggle: () => void, text: string, id: string) => (
-    <button
-      type="button"
-      className="inline-flex w-fit items-center gap-1 border-0 bg-transparent p-0 text-[13px] text-[var(--fg-muted)] hover:text-[var(--fg)]"
-      aria-expanded={open}
-      aria-controls={id}
-      onClick={toggle}
-    >
-      <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} aria-hidden />
-      {text}
-    </button>
-  );
-
-  const signInFields = (
-    <div id="deployment-signin" className="flex flex-col gap-3">
-      <div className={field}>
-        <Label htmlFor="deployment-domain">Sign-in domain</Label>
-        <Input
-          id="deployment-domain"
-          value={domain}
-          placeholder="yourcompany.us.auth0.com"
-          spellCheck={false}
-          autoComplete="off"
-          disabled={busy}
-          onChange={(e) => setForm((f) => ({ ...f, auth: authForDomain(f.auth, e.target.value) }))}
-        />
-        <p className={hint}>The address of your company&rsquo;s sign-in page.</p>
-      </div>
-      <div className={field}>
-        <Label htmlFor="deployment-client_id">Client ID</Label>
-        <Input
-          id="deployment-client_id"
-          className="font-mono"
-          value={form.auth.client_id ?? ""}
-          placeholder="From your Fused admin"
-          spellCheck={false}
-          autoComplete="off"
-          disabled={busy}
-          onChange={(e) => setAuth({ client_id: e.target.value })}
-        />
-      </div>
-      <p className={hint}>Leave both empty if this Fused uses Fused&rsquo;s own sign-in.</p>
+  // ── The same deployment, as fields (Edit, and editing one) ─────────────
+  const lbl = "text-[12px] font-normal text-[var(--fg-muted)]";
+  const fieldBox = (id: string, text: string, input: ReactNode) => (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className={lbl}>
+        {text}
+      </label>
+      {input}
     </div>
   );
-
-  const moreFields = (
-    <div id="deployment-more" className="flex flex-col gap-3">
-      <div className={field}>
-        <Label htmlFor="deployment-label">Name</Label>
-        <Input
-          id="deployment-label"
-          value={form.label}
-          placeholder={host ? labelFromHost(host) : "Acme"}
-          autoComplete="off"
-          disabled={busy}
-          onChange={(e) => set({ label: e.target.value })}
-        />
+  const input = (
+    id: string,
+    value: string,
+    onChange: (v: string) => void,
+    opts: { mono?: boolean; placeholder?: string; readOnly?: boolean; invalid?: boolean } = {},
+  ) => (
+    <Input
+      id={id}
+      className={cn("h-8 text-[13px]", opts.mono && "font-mono text-[12.5px]")}
+      value={value}
+      placeholder={opts.placeholder}
+      spellCheck={false}
+      autoComplete="off"
+      autoCapitalize="off"
+      readOnly={opts.readOnly}
+      disabled={busy || opts.readOnly}
+      aria-invalid={opts.invalid || undefined}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+  const proxyChoices = editing ? (["on", "off"] as const) : (["auto", "on", "off"] as const);
+  const cardFields = (c: Card) => (
+    <div className="flex flex-col gap-4 px-4 py-4">
+      <div className="grid grid-cols-2 gap-3">
+        {fieldBox("deployment-label", "Name", input("deployment-label", c.label, (v) => setOne({ label: v }), { placeholder: labelOf(c) }))}
+        {fieldBox(
+          "deployment-key",
+          "Key",
+          input("deployment-key", c.key, (v) => setOne({ key: v.trim().toLowerCase(), keyTouched: true }), {
+            mono: true,
+            readOnly: editing,
+            invalid: !!keyErrors[0],
+          }),
+        )}
       </div>
-      <div className={field}>
-        <Label htmlFor="deployment-key">Key</Label>
-        <Input
-          id="deployment-key"
-          className="font-mono"
-          value={form.key}
-          placeholder="acme"
-          spellCheck={false}
-          autoComplete="off"
-          autoCapitalize="off"
-          readOnly={editing}
-          disabled={busy || editing}
-          aria-invalid={!!keyError && form.key !== "" ? true : undefined}
-          onChange={(e) => set({ key: e.target.value.trim().toLowerCase(), keyTouched: true })}
-        />
-        <p className={hint}>
-          Names the canvas folder <code>~/Fused/canvas/{form.key || "<key>"}</code>
-          {editing ? "." : ". It cannot change later."}
-        </p>
+      {fieldBox("deployment-url", "Address", input("deployment-url", c.url, (v) => setOne({ url: v }), { placeholder: "https://fused.yourcompany.com" }))}
+      <div className="grid grid-cols-2 gap-3">
+        {fieldBox(
+          "deployment-domain",
+          "Sign-in domain",
+          input(
+            "deployment-domain",
+            domainOf(c.auth),
+            (v) => setCards((cs) => [{ ...cs[0], auth: authForDomain(cs[0].auth, v), known: true }]),
+            { placeholder: "acme.us.auth0.com" },
+          ),
+        )}
+        {fieldBox("deployment-client_id", "Client ID", input("deployment-client_id", c.auth.client_id ?? "", (v) => setAuth({ client_id: v }), { mono: true }))}
       </div>
-      <div className={field}>
-        <Label htmlFor="deployment-audience">Audience</Label>
-        <Input
-          id="deployment-audience"
-          className="font-mono"
-          value={form.auth.audience ?? ""}
-          placeholder={DEFAULT_AUDIENCE}
-          spellCheck={false}
-          autoComplete="off"
-          disabled={busy}
-          onChange={(e) => setAuth({ audience: e.target.value })}
-        />
-      </div>
-      <div className={field}>
-        <Label htmlFor="deployment-credentials_path">Credentials file</Label>
-        <Input
-          id="deployment-credentials_path"
-          className="font-mono"
-          value={form.auth.credentials_path ?? ""}
-          placeholder={entry?.credentials_path || `~/.fused/credentials-${form.key || "<key>"}`}
-          spellCheck={false}
-          autoComplete="off"
-          disabled={busy}
-          onChange={(e) => setAuth({ credentials_path: e.target.value })}
-        />
-      </div>
-      <div className={field}>
-        <Label id="deployment-proxy-label">Open canvases through a local proxy</Label>
-        <div className="flex gap-1.5" role="radiogroup" aria-labelledby="deployment-proxy-label">
-          {(editing ? (["on", "off"] as const) : (["auto", "on", "off"] as const)).map((p) => (
-            <Button
+      {(editing || c.auth.audience || c.auth.credentials_path) && (
+        <div className="grid grid-cols-2 gap-3">
+          {fieldBox("deployment-audience", "Audience", input("deployment-audience", c.auth.audience ?? "", (v) => setAuth({ audience: v }), { mono: true, placeholder: DEFAULT_AUDIENCE }))}
+          {fieldBox(
+            "deployment-credentials_path",
+            "Credentials file",
+            input("deployment-credentials_path", c.auth.credentials_path ?? "", (v) => setAuth({ credentials_path: v }), {
+              mono: true,
+              placeholder: entry?.credentials_path || `~/.fused/credentials-${c.key || "<key>"}`,
+            }),
+          )}
+        </div>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <span id="deployment-proxy-label" className={lbl}>
+          Open canvases
+        </span>
+        <div
+          className="inline-flex w-fit rounded-lg bg-[color-mix(in_srgb,var(--fg)_6%,transparent)] p-0.5"
+          role="radiogroup"
+          aria-labelledby="deployment-proxy-label"
+        >
+          {proxyChoices.map((p) => (
+            <button
               key={p}
               type="button"
-              size="sm"
-              variant={form.proxy === p ? "accent" : "outline"}
               role="radio"
-              aria-checked={form.proxy === p}
+              aria-checked={c.proxy === p}
               disabled={busy}
-              onClick={() => set({ proxy: p })}
+              className={cn(
+                "h-7 cursor-pointer rounded-md border-0 px-3 text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]",
+                c.proxy === p
+                  ? "bg-[var(--bg-popover,var(--bg))] text-[var(--fg)] shadow-[0_1px_2px_rgba(0,0,0,.25)]"
+                  : "bg-transparent text-[var(--fg-muted)] hover:text-[var(--fg)]",
+              )}
+              onClick={() => setOne({ proxy: p })}
             >
-              {p === "auto" ? "Automatic" : p === "on" ? "On" : "Off"}
-            </Button>
+              {p === "auto" ? "Automatic" : p === "on" ? "Through a proxy" : "Directly"}
+            </button>
           ))}
         </div>
-        <p className={hint}>
-          {form.proxy === "auto"
-            ? gated === true
-              ? "Automatic: its workbench sits behind a sign-in page, so the proxy goes on."
-              : gated === false
-                ? "Automatic: its workbench opens directly, so no proxy."
-                : "Automatic: on unless its workbench turns out to open directly."
-            : "For a workbench that sits behind a sign-in page."}
-        </p>
       </div>
+      {keyErrors[0] && (
+        <p className="m-0 text-[12px] text-[var(--destructive)]" role="alert">
+          {keyErrors[0]}
+        </p>
+      )}
+      {!editing && (
+        <button
+          type="button"
+          className="w-fit cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+          onClick={() => setOpen(false)}
+        >
+          Done
+        </button>
+      )}
     </div>
   );
 
-  // ── Confirm (adding) ──────────────────────────────────────────────────
-  if (!editing && step === "confirm") {
-    return (
-      <Modal
-        title="Add an on-prem Fused"
-        onClose={onClose}
-        busy={busy}
-        dirty
-        width={520}
-        footer={
-          <div className="flex w-full items-center justify-end gap-2">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStep("enter")}>
-              Back
-            </Button>
-            <Button
-              variant="accent"
-              size="sm"
-              disabled={!canContinue}
-              title={keyError ?? undefined}
-              onClick={() => void onSave()}
-            >
-              {busy ? "Adding…" : "Add and sign in"}
-            </Button>
-          </div>
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3 rounded-lg border border-[var(--border)] p-3">
-            <span className="env-chip env-chip-deployment" style={envChipStyle(hueOf(form.key))} aria-hidden>
-              {chipLetters(label, form.key)}
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[14px] font-medium">{label}</div>
-              <div className="truncate text-[12.5px] text-[var(--fg-muted)]">
-                {host}
-                {domain ? ` · sign-in via ${domain}` : " · Fused sign-in"}
-              </div>
-            </div>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setStep("enter")}>
-              Change
-            </Button>
-          </div>
-          {form.fromLink && <p className={hint}>Set up from your workbench&rsquo;s Connect Fused Render link.</p>}
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[13px]">
-            <li className="settings-dot settings-dot-ok">
-              Canvases go in&nbsp;<code>~/Fused/canvas/{form.key}/</code>
-            </li>
-            <li className={cn("settings-dot", embedProxy ? "settings-dot-ok" : "settings-dot-idle")}>
-              {embedProxy
-                ? "Its workbench sits behind a sign-in page: it opens through a local proxy"
-                : "Its workbench opens directly"}
-            </li>
-            <li className="settings-dot settings-dot-idle">Next: your browser opens so you can sign in</li>
-          </ul>
-          {keyError && (
-            <p className="m-0 text-[12px] text-[var(--destructive)]" role="alert">
-              {keyError} Change it under More options.
-            </p>
-          )}
-          {err && (
-            <p className="canvases-settings-error" role="alert">
-              {err}
-            </p>
-          )}
-        </div>
-      </Modal>
-    );
-  }
+  const primary = editing ? (
+    <Button variant="accent" size="sm" disabled={!allValid || busy} onClick={() => void onAdd()}>
+      {busy ? "Saving…" : "Save"}
+    </Button>
+  ) : needsWorkbench ? (
+    <Button
+      variant="accent"
+      size="sm"
+      onClick={() => {
+        window.open(`${webUrl}/workbench?connect-fused-render=1`, "_blank", "noopener");
+        setOpened(true);
+      }}
+    >
+      {opened ? "Open again" : "Continue in workbench"}
+      <ExternalLink className="size-3.5" aria-hidden />
+    </Button>
+  ) : (
+    <Button
+      variant="accent"
+      size="sm"
+      disabled={!allValid || busy}
+      title={anyKeyError ?? undefined}
+      onClick={() => void onAdd()}
+    >
+      {busy ? "Adding…" : cards.length > 1 ? `Add ${cards.length} deployments` : "Add and sign in"}
+    </Button>
+  );
 
-  // ── Enter (adding) / Edit ─────────────────────────────────────────────
+  const setup = looksLikeSetup(text);
+
   return (
     <Modal
-      title={editing ? `Edit ${title}` : "Add an on-prem Fused"}
+      title={title}
       onClose={onClose}
       busy={busy}
       dirty={dirty}
-      width={540}
-      initialFocus={urlRef}
+      width={editing || open ? 500 : 460}
+      initialFocus={boxRef}
       focusSignal={focusSignal}
       footer={
         confirmRemove ? (
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             <span className="mr-auto text-[13px] text-[var(--fg-muted)]">
-              Remove {title}?{" "}
-              {clones > 0
-                ? `Its ${clones === 1 ? "canvas stays" : `${clones} canvases stay`} on disk in ~/Fused/canvas/${envKey}`
-                : `Its canvases stay on disk in ~/Fused/canvas/${envKey}`}
-              , and its sign-in file is kept.
+              Remove {envInfo(envKey!, status).label}? Its{" "}
+              {clones === 1 ? "canvas stays" : clones > 1 ? `${clones} canvases stay` : "canvases stay"} in
+              ~/Fused/canvas/{envKey}.
             </span>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmRemove(false)}>
               Cancel
@@ -600,9 +612,9 @@ export function DeploymentDialog({
           <div className="flex w-full items-center justify-end gap-2">
             {editing && (
               <Button
-                variant="destructive"
+                variant="ghost"
                 size="sm"
-                className="mr-auto"
+                className="mr-auto text-[var(--destructive)] hover:text-[var(--destructive)]"
                 disabled={busy}
                 onClick={() => setConfirmRemove(true)}
               >
@@ -612,98 +624,57 @@ export function DeploymentDialog({
             <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
               Cancel
             </Button>
-            <Button
-              variant="accent"
-              size="sm"
-              disabled={!canContinue}
-              title={!urlOk ? "Enter its address" : (keyError ?? undefined)}
-              onClick={() => (editing ? void onSave() : setStep("confirm"))}
-            >
-              {busy ? "Saving…" : editing ? "Save" : "Continue"}
-            </Button>
+            {primary}
           </div>
         )
       }
     >
-      <div className="flex flex-col gap-4">
-        <div className={field}>
-          <Label htmlFor="deployment-url">Your company&rsquo;s Fused address</Label>
-          <Input
-            id="deployment-url"
-            value={form.url}
-            placeholder="https://fused.yourcompany.com"
+      <div className="flex flex-col gap-3">
+        {!editing && (
+          <Textarea
+            id="deployment-input"
+            aria-label="Address, setup link or settings"
+            rows={1}
+            className={cn(
+              "min-h-[40px] resize-none overflow-y-auto px-3 py-[9px] text-[14px] leading-5 [scrollbar-width:thin]",
+              setup && "font-mono text-[12px] leading-[19px]",
+              parseError && "border-[color-mix(in_srgb,var(--destructive)_55%,transparent)]",
+            )}
+            value={text}
+            placeholder="fused.yourcompany.com, a setup link, or settings"
             spellCheck={false}
-            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
             disabled={busy}
-            onChange={(e) => onUrl(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setOpened(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || setup) return;
+              e.preventDefault();
+              if (!needsWorkbench) void onAdd();
+            }}
           />
-          <p className={cn(hint, "flex flex-wrap gap-x-2")}>
-            <span>The address you open the workbench at.</span>
-            {addressStatus}
-          </p>
-        </div>
-
-        {!editing && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-alt)] p-3 text-[13px]">
-            <span className="min-w-[220px] flex-1">
-              <b className="font-medium">Easiest:</b> connect from your workbench. It fills in everything below.
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!urlOk}
-              title={urlOk ? undefined : "Enter the address first"}
-              onClick={() => window.open(`${webUrl}/workbench?connect-fused-render=1`, "_blank", "noopener")}
-            >
-              Open workbench
-              <ExternalLink className="size-3.5" aria-hidden />
-            </Button>
-          </div>
         )}
-
-        {!editing && (
-          <div className={field}>
-            <Label htmlFor="deployment-paste">Or paste the setup your admin sent</Label>
-            <Textarea
-              id="deployment-paste"
-              className="min-h-[64px] font-mono text-[12.5px]"
-              value={paste}
-              placeholder="A setup link, or a settings block"
-              spellCheck={false}
-              autoCapitalize="off"
-              autoCorrect="off"
-              disabled={busy}
-              onChange={(e) => setPaste(e.target.value)}
-            />
-            {pasteNote && (
-              <p
-                className={cn("m-0 text-[12px]", pasteNote.ok ? "text-[var(--fg-muted)]" : "text-[var(--destructive)]")}
-                role={pasteNote.ok ? undefined : "alert"}
-              >
-                {pasteNote.text}
-              </p>
+        {parseError && (
+          <p className="m-0 text-[12.5px] leading-[18px] text-[var(--destructive)]" role="alert">
+            {parseError}
+          </p>
+        )}
+        {cards.length > 0 && (
+          <div className="overflow-hidden rounded-[10px] border border-[color-mix(in_srgb,var(--fg)_10%,transparent)] bg-[color-mix(in_srgb,var(--fg)_3%,transparent)]">
+            {one && open ? (
+              cardFields(one)
+            ) : (
+              <ul className="m-0 list-none divide-y divide-[color-mix(in_srgb,var(--fg)_8%,transparent)] p-0">
+                {cards.map(cardView)}
+              </ul>
             )}
           </div>
         )}
-
-        {editing ? (
-          signInFields
-        ) : (
-          <div className="flex flex-col gap-3">
-            {fold(manual, () => setManual((m) => !m), "Enter sign-in details by hand", "deployment-signin")}
-            {manual && signInFields}
-          </div>
-        )}
-
-        <div className="flex flex-col gap-3">
-          {fold(more || (!!keyError && form.key !== ""), () => setMore((m) => !m), "More options", "deployment-more")}
-          {(more || (!!keyError && form.key !== "")) && moreFields}
-        </div>
-
-        {!editing && keyError && form.key !== "" && (
-          <p className="m-0 text-[12px] text-[var(--destructive)]" role="alert">
-            {keyError}
-          </p>
+        {needsWorkbench && opened && (
+          <p className={meta}>Finish in the workbench. This fills in once it sends the settings back.</p>
         )}
         {err && (
           <p className="canvases-settings-error" role="alert">

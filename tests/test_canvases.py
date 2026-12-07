@@ -3486,7 +3486,11 @@ def test_the_default_environment_is_an_ordinary_preference(harness, tmp_path, mo
 
     # "custom" differs from the built-in default (OTHER_ENV): the PUT must move
     # it. Not ENV: unstable is no default a person can pick (it is on only
-    # for staff — fusedcli.is_staff).
+    # for staff — fusedcli.is_staff). It exists only while the settings file
+    # names it.
+    toml = tmp_path / "settings.toml"
+    toml.write_text('base_url = "https://fused.acme.example.com/server/v1"\n', encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
     res = harness.client.put("/api/prefs", json={"workbench_env": "custom"}, headers=GUARD)
     assert res.status_code == 200, res.text
     assert res.json()["workbench"]["env"] == "custom"
@@ -3579,9 +3583,7 @@ def test_named_custom_is_an_ordinary_deployment(tmp_path, monkeypatch):
     assert fusedcli.workbench_env_choices().count("custom") == 1
 
 
-def test_name_custom_once_copies_the_top_level_once(tmp_path, monkeypatch):
-    from fused_render.shell import prefs
-
+def test_name_custom_once_moves_the_top_level(tmp_path, monkeypatch):
     _named_custom_settings(monkeypatch, tmp_path, table=False)
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
     monkeypatch.setattr(canvases_mod, "_after_deployments_changed", lambda: None)
@@ -3595,15 +3597,9 @@ def test_name_custom_once_copies_the_top_level_once(tmp_path, monkeypatch):
     monkeypatch.setattr(canvases_mod, "_run_env_cli", fake_cli)
     assert canvases_mod.name_custom_once() == "named"
     assert calls == [["add", "custom", "--from-top-level", "--label", "Acme", "--no-embed-proxy"]]
-    assert prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF) is True
-    # Once: a table removed later is not brought back.
-    assert canvases_mod.name_custom_once() == "done"
-    assert len(calls) == 1
 
 
 def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
-    from fused_render.shell import prefs
-
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
     toml = tmp_path / "settings.toml"
     monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
@@ -3616,21 +3612,17 @@ def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
     toml.write_text('base_url = "https://fused.acme.example.com"\n', encoding="utf-8")
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: False)
     assert canvases_mod.name_custom_once() == "skipped:cli_outdated"
-    assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
 
 
 def test_name_custom_once_retries_a_failed_copy(tmp_path, monkeypatch):
     """The CLI refused the copy (here, a bad top-level URL): tried again on
-    the next start, never marked done."""
-    from fused_render.shell import prefs
-
+    the next start."""
     _named_custom_settings(monkeypatch, tmp_path, table=False)
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
     monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": True)
     monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: (
         None, canvases_mod._code_error("the base_url at the top is invalid", "invalid_url")))
     assert canvases_mod.name_custom_once() == "failed:invalid_url"
-    assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
 
 
 def test_named_envs_supported_wait_waits_for_a_probe_already_running(monkeypatch):

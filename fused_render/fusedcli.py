@@ -376,8 +376,14 @@ def _enabled_envs_from(stored_prefs: dict) -> tuple[str, ...]:
     member has on (`_staff_envs_from`)."""
     raw = stored_prefs.get("workbench_envs_enabled")
     deployments = deployment_keys()
+    # `custom` is on only while it names something: its table, or (not yet
+    # moved) the settings file's top level. A removed `custom` is just gone.
+    base = _settings().get("base_url")
+    custom_exists = CUSTOM_WORKBENCH_ENV in deployments or (isinstance(base, str) and bool(base.strip()))
     if isinstance(raw, list):
-        picked = {e for e in raw if e in USER_WORKBENCH_ENVS or e in deployments}
+        picked = {e for e in raw
+                  if (e in USER_WORKBENCH_ENVS and (e != CUSTOM_WORKBENCH_ENV or custom_exists))
+                  or e in deployments}
     else:
         picked = {DEFAULT_WORKBENCH_ENV}
         if stored_prefs.get("workbench_env") in USER_WORKBENCH_ENVS:

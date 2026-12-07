@@ -35,7 +35,7 @@ import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag"
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
-import { useWorkbenchShared } from "./accounts";
+import { legacyCustomShown, useWorkbenchShared } from "./accounts";
 
 // ── Tasks ──────────────────────────────────────────────────────────────────
 
@@ -233,9 +233,10 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
 export function CanvasesEmbedProxyControl({ prefs, onChange }: PrefControlProps) {
   const { status } = useWorkbenchShared();
   const locked = prefs.canvases.embed_proxy_locked === true;
-  // Only for the old top-level setup: once it is `[envs.custom]`, its proxy
-  // is set in its own Edit like every deployment's.
-  if (status?.envs?.custom?.kind === "deployment") return null;
+  // Only under the not-yet-moved top-level row: once it is `[envs.custom]`
+  // its proxy is set in its own Edit like every deployment's, and removed it
+  // is gone.
+  if (!status || !legacyCustomShown(status)) return null;
   const on = prefs.canvases.embed_proxy === true;
   return (
     <PrefToggleRow

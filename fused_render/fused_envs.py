@@ -76,9 +76,10 @@ class Deployment:
         return self.problem is None
 
 
-def read_settings(files: tuple[str, ...] = SETTINGS_FILES) -> dict:
-    """The first of `files` that parses, as fused loads it, or {}."""
-    for raw in files:
+def read_settings(files: tuple[str, ...] | None = None) -> dict:
+    """The first of `files` (default SETTINGS_FILES, read at call time so
+    the tests can repoint it) that parses, as fused loads it, or {}."""
+    for raw in SETTINGS_FILES if files is None else files:
         path = os.path.expanduser(raw)
         try:
             with open(path, "rb") as fh:

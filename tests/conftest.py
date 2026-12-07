@@ -679,10 +679,12 @@ def _no_real_fused_settings(tmp_path_factory, monkeypatch):
     that reads canvases status, and make local runs differ from CI's (which
     has no file). Tests that need one point `_FUSED_SETTINGS_FILES` at it
     themselves (a later monkeypatch wins over this one)."""
-    from fused_render import canvases
+    from fused_render import canvases, fused_envs
 
-    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES",
-                        (str(tmp_path_factory.getbasetemp() / "no-fused-settings.toml"),))
+    nowhere = (str(tmp_path_factory.getbasetemp() / "no-fused-settings.toml"),)
+    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES", nowhere)
+    # fused_envs' own reader (the `fused` wrapper's, which has no canvases).
+    monkeypatch.setattr(fused_envs, "SETTINGS_FILES", nowhere)
 
 
 @pytest.fixture(autouse=True)

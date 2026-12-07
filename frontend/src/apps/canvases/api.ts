@@ -260,7 +260,7 @@ export interface DeploymentDraft {
   label: string;
   url: string;
   auth?: DeploymentAuth;
-  embed_proxy?: boolean;
+  embed_proxy?: boolean | null;
   /** "link": read from a workbench's Connect Fused Render setup. */
   source?: "link";
 }
