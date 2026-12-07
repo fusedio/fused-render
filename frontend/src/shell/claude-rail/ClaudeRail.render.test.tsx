@@ -571,20 +571,21 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     expect(seps(r)).toBe(0);
   });
 
-  test("every tab's chats are ONE list in the List's order: no hairline, nothing faded", async () => {
+  test("every tab's chats are ONE list in the List's order: no hairline, the inactive tabs' faded", async () => {
     const OTHER = "/home/me/elsewhere";
     const theirs = chat("theirs", { target: OTHER, project: OTHER, happened_at: 500, last_active: 500 });
     const place = { kind: "file", file: FILE, dir: DIR } as const;
     const r = await mountRail({ chats: [...chats, theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
     // Four rows in three unmeasured slots: two rings and one count item —
-    // the other tab's row ranked with the rest, none faded.
+    // the other tab's row ranked with the rest (and faded: hidden here).
     const items = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem");
     expect(items.map((n) => n.props.className)).toEqual(["claude-rail-seat", "claude-rail-seat", "claude-rail-seat"]);
     expect(r.root.findAll((n) => typeof n.type === "string" && n.props["data-rail-more"] === "active").length).toBe(1);
     expect(seps(r)).toBe(0);
     // An active tab with no task of its own: just the other tabs' rows.
+    // An active tab with no task of its own: the other tab's row, faded.
     const none = await mountRail({ chats: [theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    expect(seatKeys(none)).toEqual([["theirs", "claude-rail-seat"]]);
+    expect(seatKeys(none)).toEqual([["theirs", "claude-rail-seat is-off"]]);
     expect(seps(none)).toBe(0);
   });
 
