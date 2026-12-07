@@ -41,6 +41,9 @@ export interface MoreListItem {
   unread: boolean;
   /** The chat the right panel shows: the open look its ring wears. */
   current: boolean;
+  /** An inactive tab's task: faded, as its ring is (claude-rail-lib
+   *  `flatRail`; owner, 2026-12-07). */
+  off?: boolean;
 }
 
 /** The message glyph the count wears (hints.ts `ROW_COUNT_ICON`, the Tasks
@@ -165,7 +168,7 @@ export default function RailMoreList({
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className={"claude-rail-more-row" + (it.current ? " is-current" : "")}
+          className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
           {...(it.current ? { "aria-current": "true" as const } : {})}
           data-task-key={it.key}
           onClick={() => onPick(it.key)}
