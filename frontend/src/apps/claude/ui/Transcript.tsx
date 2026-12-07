@@ -968,10 +968,27 @@ export const Transcript = memo(function Transcript({
     followTail.current = false;
   }, []));
 
+  // ONE JUMP AT A TIME: a second click (or a double-click) takes over from
+  // wherever the first one has got to.
+  const jumpAnim = useRef<(() => void) | null>(null);
   // A rail jump asks to be somewhere that is not the tail: same rule as the
-  // fold row, or the next resize snaps the smooth scroll back to the end.
+  // fold row, or the next resize snaps the smooth scroll back to the end. The
+  // gesture window goes too: ↓ near the tail is a rail key now, and its window
+  // would re-arm the follow on the jump's own scroll events.
   const dropFollow = useCallback(() => {
+    // One scroll writer at a time: a jump pill still gliding gives way.
+    jumpAnim.current?.();
+    clearGesture.current?.();
     followTail.current = false;
+  }, []);
+  // …and a rail jump whose turn could not reach the top (it landed ON the
+  // end) re-arms the follow, so a reply streaming there is followed. Only on
+  // the end itself, not within END_GAP_PX of it: a turn that landed 40px short
+  // was snapped to the tail by the next resize (a chat still settling after it
+  // opened), which read as the press doing nothing.
+  const railLanded = useCallback(() => {
+    const wrap = port.current;
+    if (wrap && wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight <= 2) followTail.current = true;
   }, []);
 
   const [jumpState, setJumpState] = useState<JumpState>(NO_JUMP);
@@ -1122,9 +1139,6 @@ export const Transcript = memo(function Transcript({
       jumpFrame.current = 0;
     };
   }, [scheduleJump]);
-  // ONE JUMP AT A TIME: a second click (or a double-click) takes over from
-  // wherever the first one has got to.
-  const jumpAnim = useRef<(() => void) | null>(null);
   useEffect(() => () => jumpAnim.current?.(), []);
   const onJump = useCallback((to: "msg" | "end" | "new-up" | "new-down") => {
     const wrap = port.current;
@@ -1198,7 +1212,7 @@ export const Transcript = memo(function Transcript({
   return (
     <RunControlsContext.Provider value={runControls}>
     <div className={railShown(state.turns, state.historyLoading) ? "chat-logwrap has-rail" : "chat-logwrap"} ref={port}>
-      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} />}
+      {state.historyLoading ? null : <ChatRail turns={state.turns} port={port} onJump={dropFollow} onLand={railLanded} />}
       {state.historyLoading || !settled ? null : (
         <JumpButton dir="up" shown={jumpState.up} newCount={jumpState.upN} onJump={onJumpUp} />
       )}

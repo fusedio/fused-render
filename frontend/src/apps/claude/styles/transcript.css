@@ -3717,7 +3717,9 @@
 .chat-root .chat-rail-tick[data-in-view="true"]::after {
   opacity: 1;
 }
-/* Previous / next turn, revealed on hover or focus. */
+/* Previous / next turn, revealed while the rail (ticks or chevrons) is hovered
+   or holds focus. The 6px gap to the strip is padding, not empty space, so the
+   pointer moving from the ticks to a chevron never leaves the rail. */
 .chat-root .chat-rail-nav {
   position: absolute;
   left: 4px;
@@ -3727,13 +3729,15 @@
   pointer-events: auto;
 }
 .chat-root .chat-rail-nav.is-prev {
-  bottom: calc(100% + 6px);
+  bottom: 100%;
+  padding-bottom: 6px;
 }
 .chat-root .chat-rail-nav.is-next {
-  top: calc(100% + 6px);
+  top: 100%;
+  padding-top: 6px;
 }
-.chat-root .chat-rail-nav:hover,
-.chat-root .chat-rail-nav:focus-within {
+.chat-root .chat-rail:hover .chat-rail-nav,
+.chat-root .chat-rail:focus-within .chat-rail-nav {
   opacity: 1;
 }
 .chat-root .chat-rail-navbtn {
@@ -3746,11 +3750,13 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--c-fg);
+  /* Grey at rest, the text colour under the pointer: no fill (owner, 2026-12-07). */
+  color: color-mix(in srgb, var(--c-fg) 45%, transparent);
   cursor: pointer;
+  transition: color 150ms;
 }
 .chat-root .chat-rail-navbtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  color: var(--c-fg);
 }
 .chat-root .chat-rail-navbtn:disabled {
   opacity: 0.35;
