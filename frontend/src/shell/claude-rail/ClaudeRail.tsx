@@ -257,6 +257,8 @@ import {
   placeLabel,
   placeRoot,
   heldThroughTab,
+  holdThroughTab,
+  placeTabHref,
   capSections,
   moreLabel,
   sectionSlots,
@@ -337,6 +339,9 @@ import { publishPlusRender, registerPlusDoor, usePlusCard, usePlusHosted, withdr
 import { RailPeek, type RailPeekHandle, type RailPeekProps } from "./RailPeek";
 import { botHasUnread, useBotsRows } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
+import { isMac } from "@platform/lib/platform";
+import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
+import { openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { BOT_PEEK_ID, botHref } from "./BotPeek";
@@ -1059,7 +1064,7 @@ export function ClaudeRail({
     // A temp + card and the list's card (the non-pin) go with the hop; a
     // pinned window is its slot's (`ListSlotCard`), not this card.
     const c = cardRef.current;
-    if (c?.pop && !c.held) shutPopRef.current();
+    if (c?.pop && !c.held && !heldThroughTab(c.door ?? null, "hop")) shutPopRef.current();
     if (!heldThroughTab(intent.current, "hop")) intent.dismiss();
   }, [root, intent]);
   const baseSeatsRef = useRef(baseSeats);
@@ -1798,7 +1803,11 @@ export function ClaudeRail({
         if (pinnedNow.current.bot && !botHeldRef.current && !document.getElementById(BOT_PEEK_ID)?.contains(a)) botIntent.dismiss();
         // Only a TEMP card goes; a pinned one ignores the frame.
         if (pinnedNow.current.tasks && !tasksCardStore.state().held && !document.getElementById(TASKS_PEEK_ID)?.contains(a)) closeTasksCard();
-        if (pinnedNow.current.pop && !cardRef.current?.held && !document.querySelector(".modal-popover")?.contains(a)) shutPopRef.current();
+        if (pinnedNow.current.pop && !cardRef.current?.held && !document.querySelector(".modal-popover")?.contains(a)) {
+          // …a draft's card its ring's ⌘-click held through that tab, too.
+          if (heldThroughTab(cardRef.current?.door ?? null, "blur")) a.blur();
+          else shutPopRef.current();
+        }
         const fav = pinnedNow.current.fav;
         if (fav && favOpen() === fav && !hasFavPin(fav) && !document.getElementById(FAV_PEEK_ID)?.contains(a)) {
           if (heldThroughTab(fav, "blur")) a.blur();
@@ -2481,10 +2490,10 @@ export function ClaudeRail({
   // draft's ring): the door of an open card does nothing — a door opens, it
   // is not a toggle, and no double-click pins (owner, 2026-11-17) —, anything
   // else opens (or keeps) it temp, or pinned in a pinned window.
-  const pressPopDoor = (door: string) => {
+  const pressPopDoor = (door: string, keepOpen = false) => {
     const c = cardRef.current;
     const own = !!c?.pop && (c.door || PLUS_DOOR) === door;
-    const act = ringClick({
+    const click = ringClick({
       mode: cardMode({ up: own, pinned: !!c?.pinned, held: !!c?.held }),
       own,
       // FREE PINS: the + card is ONE card — it has no second slot for a
@@ -2494,6 +2503,8 @@ export function ClaudeRail({
       // silently let go). The one place the window's old rule still holds.
       windowPinned: !!c?.pop && !!c.held,
     });
+    // A ⌘-click opens, never closes (`pressRing`'s `keepOpen`).
+    const act = keepOpen && click === "close" ? "keep" : click;
     if (act === "keep") {
       // FREE PINS: the door of the pinned + card raises it over the pins.
       if (own && !!c?.held) noteFrontWindow("a", PLUS_PIN);
@@ -2654,7 +2665,10 @@ export function ClaudeRail({
     focusPin(pinId);
     return true;
   };
-  const pressRing = (t: TaskPulseTask, href: string, detail: number) => {
+  // `keepOpen`: a ⌘-click (never closes the card). `hold`: that ⌘-click
+  // opened the row's place in a tab — the card it opens or keeps rides
+  // through that tab's hop and blur (`holdThroughTab`).
+  const pressRing = (t: TaskPulseTask, href: string, detail: number, keepOpen = false, hold = false) => {
     const keyboard = detail === 0;
     // FREE PINS (rail-slots-lib `pinOf`): the ring of a PINNED task raises
     // its pinned window — in whichever section it was pinned — and opens no
@@ -2684,17 +2698,21 @@ export function ClaudeRail({
         if (c && !c.pop) return;
         if (c && c.door !== row.key && popBusy(railRef.current)) return;
         draftDoors.current.set(row.key, { row, href });
-        pressPopDoor(row.key);
+        if (hold) holdThroughTab(row.key);
+        pressPopDoor(row.key, keepOpen);
         return;
       }
       // WITH THE PIN (rail-pin-lib `ringClick`): the ring of a TEMP card
       // closes it (owner, 2026-11-19); the ring of a pinned card does
       // nothing; anything else opens the card temp. No double-click pins.
       const own = pinNow.current.peekKey === t.key;
-      const act = ringClick({
+      const click = ringClick({
         mode: cardMode({ up: own, pinned: pinNow.current.pinned, held: false }),
         own,
       });
+      // A ⌘-click opens, never closes: the card its ring already has stays.
+      const act = keepOpen && click === "close" ? "keep" : click;
+      if (hold && act !== "close") holdThroughTab(t.key);
       if (act === "keep" || act === "close") {
         hideHint();
         if (act === "close") {
@@ -3203,8 +3221,22 @@ export function ClaudeRail({
                         onBlur: () => win.leaveRing("focus"),
                       })}
                   onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    // ⌘-CLICK (owner, 2026-12-07): the plain press below —
+                    // window A with the panel closed, the chat in the panel
+                    // with it open — AND the row's own place in a tab: the
+                    // tab already on it shown, else a new one made active, so
+                    // the chat and its tab read as one. The card rides
+                    // through that tab's hop and blur (`holdThroughTab`, the
+                    // place tag's way) and the press never closes it. A row
+                    // with no place is the plain press alone.
+                    const cmd = isNewTabModClick(e, isMac) && !!topWorkspaceHost();
+                    if (!cmd && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
                     e.preventDefault();
+                    const tab = cmd ? placeTabHref(t) : null;
+                    // Held only where a card opens or stays (below): the
+                    // panel's chat, a pinned window and the door have no hop
+                    // to ride.
+                    const tabbed = !!tab && openInNewTab(tab);
                     // Opened, by either door below: read (header), and the
                     // last ring pressed (header) — the favourites' own mark
                     // for a ring in their section, the list's otherwise.
@@ -3243,14 +3275,16 @@ export function ClaudeRail({
                       // FREE PINS: a pinned task's ring raises its pinned
                       // window, first.
                       if (raisePinOf(t.key)) return;
-                      const act = ringClick({
+                      const click = ringClick({
                         mode: favRing ? (hasFavPin(t.key) ? "pinned" : "temp") : "closed",
                         own: favRing,
                       });
+                      const act = cmd && click === "close" ? "keep" : click;
                       if (act === "close") {
                         clearFavOpen(t.key);
                         return;
                       }
+                      if (tabbed) holdThroughTab(t.key);
                       if (act === "keep") return;
                       requestFavFocus(t.key);
                       openFavourite(t, href);
@@ -3264,7 +3298,7 @@ export function ClaudeRail({
                       intent.dismiss();
                       if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) return;
                     }
-                    pressRing(t, href, e.detail);
+                    pressRing(t, href, e.detail, cmd, tabbed);
                   }}
                 >
                   <>
