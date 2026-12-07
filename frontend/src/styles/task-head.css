@@ -1271,11 +1271,10 @@
 .task-git-pr .chat-worktree-branch {
   flex: 1 1 auto;
 }
-/* Row 2: the ring, the agent's mark, the number and the title, in the one
-   line's own spacing. */
+/* Row 2: the ring, the number and the title, in the one line's own spacing. */
 .task-head.is-two-line .task-head-titlerow {
   gap: 12px;
-  padding-left: 4px;
+  padding-left: 0;
 }
 
 /* -- THE SAME TWO LINES IN A PANEL OR A PANE (TaskHead `twoLine`; Akshil,
@@ -1468,7 +1467,8 @@
 .task-head.task-head.is-two-line .task-head-titlerow {
   box-sizing: border-box;
   min-height: 33px;
-  padding: 4px 4px 7px;
+  /* No left inset: the ring centres under row 1's × (user, 2026-12-07). */
+  padding: 4px 4px 7px 0;
 }
 /* ONE GAP BETWEEN EVERY MARK, ONE WASH ROUND EACH (Akshil, 2026-11-22/23:
    "uniform spacing … padding inside and outside the Open button and
