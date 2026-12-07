@@ -2863,10 +2863,13 @@ export function ClaudeRail({
     // No taller than its rows (RailMoreList `natural`): window A's box,
     // shortened to them, its top level with the count item where the column
     // has room — no empty window under a short list.
+    // Level with the COUNT ITEM itself (`ringEls`), not window A's usual
+    // line, the list's first ring (`anchorOf`): "open it next to +9".
+    const own = (key ? ringEls.current.get(key) : null)?.getBoundingClientRect() ?? at;
     const fit = (box: Box): Box => {
       if (!natural || natural >= box.height) return box;
       const height = natural;
-      const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
+      const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, own.top));
       return { ...box, top: Math.round(top), height: Math.round(height) };
     };
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
