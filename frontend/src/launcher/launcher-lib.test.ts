@@ -97,6 +97,7 @@ describe("sections, glyphs and the empty list", () => {
     expect(rowGlyph({ kind: "folder", path: "/x" })).toContain("M3 7a2");
     expect(rowGlyph({ kind: "s3", path: "s3://b/d/", is_dir: true })).toContain("M3 7a2");
     expect(rowGlyph({ kind: "canvas", path: "/c" })).toBeNull();
+    expect(rowGlyph({ kind: "new-canvas", path: "prod/x" })).toContain("M12 5v14");
     expect(rowGlyph(app("a"))).toBeNull();
     expect(rowGlyph({ kind: "bot", path: "b" })).toBeNull();
   });

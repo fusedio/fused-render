@@ -2860,6 +2860,12 @@ def main() -> None:
                     _open_bots_native(as_tab=False)
                 elif kind == "canvas":
                     _open_canvas_native(key, as_tab=False)
+                elif kind == "new-canvas":
+                    # "Create canvas <name>" (launcher.new_canvas_row, key
+                    # `<env>/<name>`): the catalog, which makes it and opens it.
+                    page = launcher_mod.new_canvas_page_for(key)
+                    if page is not None:
+                        _open_page_native(page, as_tab=False)
                 elif kind == "s3":
                     # An S3 row: the explorer on its `s3://`
                     # address. Never `_open_app_native`, which reads its key

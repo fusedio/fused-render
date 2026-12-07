@@ -12,7 +12,9 @@ which covers the ``showcase`` and ``local`` tags), the linked folders
 is an installer, not an app (AF-14), and is not listed — and, by typing only,
 every bot (`_bot_registry`, ``kind: "bot"``, opened on the Bots page as the
 Dock opens one) and, with Canvases on, every canvas of the account, cloned
-or not (``kind: "canvas"``, opened in its editor). Under the app rows, a non-empty query also lists files
+or not (``kind: "canvas"``, opened in its editor) — and for "new canvas
+<name>" a "Create canvas <name>" row at the top (`new_canvas_row`,
+``kind: "new-canvas"``), which makes it in the Canvases catalog and opens it. Under the app rows, a non-empty query also lists files
 and folders from the file index (``file_results``): the home search box's
 engine, a handful of rows, opened in the explorer — and, with Canvases on,
 a few objects from the indexed S3 buckets (``remote_results``,
@@ -52,6 +54,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -405,6 +408,84 @@ def _canvases_offered() -> bool:
     return canvases_enabled()
 
 
+#: "new canvas <name>" / "create canvas <name>" — and, before the name, any
+#: prefix of "canvas" ("new c", "create canv"): the launcher's way to make a
+#: canvas (`new_canvas_row`).
+_NEW_CANVAS_RE = re.compile(r"^(?:new|create)\s+(\S+)(?:\s+(.+))?$", re.I)
+
+
+def _sanitize_canvas_name(raw: str) -> str:
+    """canvas-name.ts `sanitizeCanvasName`: spaces become underscores, the
+    rest of what a name cannot hold is dropped, capped at the 128 of
+    `_NAME_RE`."""
+    return re.sub(r"[^A-Za-z0-9_]", "", re.sub(r"\s", "_", raw))[:128]
+
+
+def _next_canvas_name(taken: set[str]) -> str:
+    """canvas-name.ts `generateCanvasName`: ``canvas_<n>``, one past the
+    highest taken ``canvas_<n>`` (casefold ``taken``), bumped until free."""
+    nums = [int(m.group(1)) for n in taken if (m := re.fullmatch(r"canvas_(\d{1,15})", n))]
+    n = max(nums) + 1 if nums else 1
+    while f"canvas_{n}" in taken:
+        n += 1
+    return f"canvas_{n}"
+
+
+def new_canvas_page_for(key: str) -> str | None:
+    """The shell URL a ``new-canvas`` row opens (key ``<env>/<name>``): the
+    Canvases catalog on that env with ``create=<name>``, which makes the
+    canvas there with no dialog and opens it (Canvases.tsx). None for a key
+    that is not an env and a canvas name."""
+    from fused_render.canvases import _NAME_RE
+    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
+
+    env, _, name = str(key or "").partition("/")
+    if env not in WORKBENCH_ENV_CHOICES or not _NAME_RE.fullmatch(name):
+        return None
+    return "/canvases?" + urllib.parse.urlencode({"env": env, "create": name})
+
+
+def new_canvas_row(query: str) -> dict | None:
+    """The "Create canvas <name>" row for a query that asks for one
+    (`_NEW_CANVAS_RE`), in the default workbench environment; None for any
+    other query, with Canvases off, signed out of that env, or when the name
+    is taken there (the canvas's own row is the answer then). No name yet
+    ("new canvas", "new c") → the catalog's suggested ``canvas_<n>``. Taken
+    is judged against this machine's clones and the listing's baseline, as
+    the search rows are; the catalog checks the live listing again before it
+    creates. Never raises."""
+    m = _NEW_CANVAS_RE.match(str(query or "").strip())
+    if m is None:
+        return None
+    word, rest = m.group(1).lower(), (m.group(2) or "").strip()
+    if not "canvas".startswith(word) or (rest and word != "canvas"):
+        return None
+    if not _canvases_offered():
+        return None
+    try:
+        from fused_render import canvases as canvases_mod
+        from fused_render.fusedcli import WORKBENCH_ENV_CHOICES, workbench_env
+
+        env = workbench_env()
+        if env not in WORKBENCH_ENV_CHOICES or not canvases_mod._logged_in(env):  # noqa: SLF001
+            return None
+        taken = {n.casefold() for e, n, _d in canvases_mod.cloned_canvases() + canvases_mod.listed_canvases()
+                 if e == env}
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.debug("new canvas row failed", exc_info=True)
+        return None
+    if rest:
+        name = _sanitize_canvas_name(rest)
+        if not name or name.casefold() in taken:
+            return None
+    else:
+        name = _next_canvas_name(taken)
+    key = f"{env}/{name}"
+    return {"path": key, "url": new_canvas_page_for(key), "name": f"Create canvas {name}",
+            "title": f"Create canvas {name}", "kind": "new-canvas", "env": env,
+            "pinned": False, "recent": False, "running": False, "icon": None}
+
+
 def recent_rows(limit: int = MAX_RESULTS) -> list[dict]:
     """The recently opened apps, newest open first — Home's definition
     (`routers.apps.recent_apps`), so the panel and the Home strip never
@@ -668,7 +749,11 @@ def results(query: str, running=frozenset()) -> list[dict]:
     outranks them on the index tiebreak."""
     if not str(query or "").strip():
         return list(search(query, registry(running))) + home_rows()
-    return list(search(query, registry(running) + home_rows()))
+    rows = list(search(query, registry(running) + home_rows()))
+    # "new canvas <name>" asks for one thing: its row leads, the search's
+    # matches (if any) follow inside the same limit.
+    create = new_canvas_row(query)
+    return ([create] + rows)[:MAX_RESULTS] if create is not None else rows
 
 
 # ---- files -----------------------------------------------------------------------------

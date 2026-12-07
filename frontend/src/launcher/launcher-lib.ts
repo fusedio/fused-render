@@ -6,7 +6,7 @@ import type { DockFace } from "../dock/lib";
 import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 
 export interface LauncherRow {
-  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "s3";
+  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3";
   /** An `s3` row (launcher.py `_remote_row`): a folder in the bucket rather than an object. */
   is_dir?: boolean;
   home?: boolean;
@@ -76,6 +76,8 @@ export function rowSubtitle(app: LauncherRow, home?: string | null): string {
   if (app.home) return app.kind === "bots" ? "Open your bots" : "Open the shell";
   // A canvas says which Fused it was cloned from, not its clone folder: the name is the title already.
   if (app.kind === "canvas") return (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
+  // "Create canvas <name>" (launcher.py `new_canvas_row`): where it will be made.
+  if (app.kind === "new-canvas") return "New " + (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
   // A bot has no path to show: its status when it is not idle (the Dock bubble's rule, dock/lib bubbleText).
   if (app.kind === "bot") return app.status && app.status !== "idle" ? app.status : "";
   // A file row names its folder: the name is already the title.
@@ -134,9 +136,14 @@ export const FILE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
   + '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
 export const FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
   + '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
-/** The line-drawn glyph a file, folder or S3 row wears; null for a row that wears an icon, a face or a tile
- *  instead (a canvas wears `canvasTile`). */
+// "Create canvas <name>": a plus.
+export const NEW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+  + '<path d="M12 5v14M5 12h14"/></svg>';
+
+/** The line-drawn glyph a file, folder, S3 or "Create canvas" row wears; null for a row that wears an icon, a face
+ *  or a tile instead (a canvas wears `canvasTile`). */
 export function rowGlyph(app: LauncherRow): string | null {
+  if (app.kind === "new-canvas") return NEW_SVG;
   const sect = rowSection(app);
   if (sect !== "files" && sect !== "remote") return null;
   return app.kind === "folder" || (app.kind === "s3" && app.is_dir) ? FOLDER_SVG : FILE_SVG;
