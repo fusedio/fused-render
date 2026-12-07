@@ -368,6 +368,64 @@
 .claude-rail-more.is-open .claude-rail-more-count {
   opacity: 1;
 }
+/* THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "a small list like
+   we have in tooltip"): the hover row's dress (tasks.css `.hint-panel.is-row`:
+   the Tasks row's hover ground, the popovers' strong edge and shadow) around
+   one hover row per hidden task — the place pill, the title, the count, the
+   time. One line a row: the title is the slack and ends in an ellipsis; the
+   pill keeps `.place-tag`'s cap; the facts never shrink. Taller than its cap
+   (RailMoreList `moreListBox`), it scrolls. Under the app's hint (9000), which
+   says a cut title whole. */
+.claude-rail-more-list {
+  position: fixed;
+  z-index: 8990;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 200px;
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--row-bg-hover);
+  border: 1px solid var(--nt-card-border-strong);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px var(--shadow-md);
+  font-size: 13px;
+  color: var(--fg);
+}
+.claude-rail-more-row {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.claude-rail-more-row:hover,
+.claude-rail-more-row:focus-visible {
+  background: var(--ctl-quiet-bg-hover);
+  outline: none;
+}
+.claude-rail-more-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
 /* THE FAVOURITES (ClaudeRail `favs`; owner, 2026-11-03): the rail's last
    section, under the git seats and a tight hairline of its own. The ring
    whose card is up (`.is-open`, the shell's FavouritePeek) wears the pinned

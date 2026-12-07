@@ -22,9 +22,10 @@
 // view to drive, and the rail draws neither door, panel open or closed
 // (owner, 2026-12-03: "remove the tasks from right side" — Tasks and Bots are
 // icons on the LEFT rail now). A count
-// item never drives the panel — its press shows the Tasks card, level with
-// the item, whose Open opens the Tasks tab; the pinned bots at the foot keep
-// their faces and cards, and their Open opens the Bots tab on that bot.
+// item shows its hidden tasks in a list beside it (RailMoreList; 2026-12-07),
+// and a row's press opens that chat here, the panel opened if need be; the
+// pinned bots at the foot keep their faces and cards, and their Open opens
+// the Bots tab on that bot.
 //
 // THE SHOW-PANEL BUTTON IN THE TASKS DOOR'S SEAT (owner, 2026-12-03: "instead
 // show the expand sidebar icon, to expand the sidebar"): while the panel is

@@ -1,0 +1,224 @@
+// THE COUNT ITEM'S LIST (owner, 2026-12-07: "+3 it shows a small list like we
+// have in tooltip … instead of projects filtered … on click it opens chat in
+// expanded sidebar"). A workspace rail's section past its slots ends in a count
+// item (claude-rail-lib `capSections`); the tasks it does not draw are listed
+// here, beside it, each in the rail ring's own hover row (hints.ts
+// `renderRowHint`: the place pill, the title, the message count, the time).
+// A row's press opens that chat in the right panel (ClaudeRail `pickMore`).
+//
+// It was a door to the Tasks page on its Project view, filtered to the
+// section's folders (PR #2557): a whole page for three rows.
+//
+// ONE LINE A ROW: unlike the hover row, whose one title wraps, a list of them
+// keeps each to a line — the title is the row's slack and ends in an ellipsis
+// (its whole words then in the app's own hint, left of the row — never the
+// browser's late `title`), the pill keeps `.place-tag`'s 120px
+// cap, the count and the time never shrink. Past the window's height the list
+// scrolls inside its own box.
+//
+// WHERE: as the hover row stands — left of the rail's column, a gap of 8
+// (hints.ts `placeBeside`) — its first row level with the count item, pushed
+// up as far as the window's bottom edge asks, never past its top.
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
+
+/** One hidden task, in the hover row's words. */
+export interface MoreListItem {
+  key: string;
+  title: string;
+  /** The task's folder or canvas (claude-rail-lib `placeLabel`); "" none. */
+  place: string;
+  /** Its message count, "" when none. */
+  count: string;
+  /** Its time, "" when none (a draft). */
+  when: string;
+}
+
+/** The window's edge the list keeps clear of, and its gap from the rail —
+ *  the hover row's (hints.ts `EDGE`, `placeBeside`). */
+const EDGE = 8;
+const GAP = 8;
+/** The list's own cap: past it, it scrolls. */
+const MAX_HEIGHT = 420;
+const MAX_WIDTH = 420;
+/** The list's top padding plus half a row: where the first row's middle is. */
+const FIRST_ROW_MID = 4 + 16;
+
+/** The message glyph the hover row's count wears (hints.ts `ROW_COUNT_ICON`). */
+function CountIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+/** Where the list stands, for an anchor and the list's own size. */
+export function moreListBox(
+  anchor: { top: number; height: number },
+  edgeLeft: number,
+  size: { height: number },
+  view: { width: number; height: number },
+): { top: number; right: number; maxWidth: number; maxHeight: number } {
+  const maxHeight = Math.max(0, Math.min(MAX_HEIGHT, view.height - 2 * EDGE));
+  const h = Math.min(size.height, maxHeight);
+  const want = anchor.top + anchor.height / 2 - FIRST_ROW_MID;
+  const top = Math.max(EDGE, Math.min(want, view.height - EDGE - h));
+  return {
+    top: Math.round(top),
+    right: Math.round(view.width - edgeLeft + GAP),
+    maxWidth: Math.max(160, Math.min(MAX_WIDTH, Math.round(edgeLeft - GAP - EDGE))),
+    maxHeight,
+  };
+}
+
+export default function RailMoreList({
+  id,
+  anchor,
+  label,
+  items,
+  focusFirst,
+  onPick,
+  onPointerEnter,
+  onPointerLeave,
+  onClose,
+}: {
+  id: string;
+  /** The count item it stands beside. */
+  anchor: HTMLElement;
+  label: string;
+  items: readonly MoreListItem[];
+  /** Opened from the keyboard: its first row takes the focus. */
+  focusFirst: boolean;
+  onPick: (key: string) => void;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+  /** `refocus`: give the keyboard back to the count item (Escape, Tab out). */
+  onClose: (refocus: boolean) => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<ReturnType<typeof moreListBox> | null>(null);
+
+  // Measured before the paint, again whenever the rows or the window change:
+  // drawn hidden first (no box yet), so it never shows where it does not stand.
+  useLayoutEffect(() => {
+    const place = () => {
+      const el = ref.current;
+      if (!el || !anchor.isConnected) return;
+      const r = anchor.getBoundingClientRect();
+      const edge = (anchor.closest("[data-hint-edge]") ?? anchor).getBoundingClientRect().left;
+      const next = moreListBox(r, edge, { height: el.scrollHeight }, { width: window.innerWidth, height: window.innerHeight });
+      setBox((was) =>
+        was && was.top === next.top && was.right === next.right && was.maxWidth === next.maxWidth && was.maxHeight === next.maxHeight
+          ? was
+          : next,
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [anchor, items]);
+
+  // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
+  // beside the row; a title that fits says nothing more.
+  useLayoutEffect(() => {
+    if (!box) return;
+    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])) {
+      const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
+      if (t && t.scrollWidth > t.clientWidth + 1) {
+        row.setAttribute("data-hint", t.textContent ?? "");
+        row.setAttribute("data-hint-side", "left");
+      } else {
+        row.removeAttribute("data-hint");
+        row.removeAttribute("data-hint-side");
+      }
+    }
+  }, [box, items]);
+
+  // FROM THE KEYBOARD, THE FIRST ROW (once it stands).
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focusFirst || !box || focused.current) return;
+    focused.current = true;
+    ref.current?.querySelector<HTMLButtonElement>("[role='menuitem']")?.focus();
+  }, [focusFirst, box]);
+
+  // THE PAGE MOVED UNDER IT (a scroll anywhere but its own rows): it goes, as
+  // the hover row does — it would stand beside nothing.
+  useEffect(() => {
+    const onScroll = (e: Event) => {
+      if (ref.current && e.target && ref.current.contains(e.target as Node)) return;
+      onClose(false);
+    };
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [onClose]);
+
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const rows = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? []);
+    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (i: number) => {
+      e.preventDefault();
+      rows[(i + rows.length) % rows.length]?.focus();
+    };
+    if (e.key === "ArrowDown") go(at + 1);
+    else if (e.key === "ArrowUp") go(at < 0 ? rows.length - 1 : at - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(rows.length - 1);
+    else if (e.key === "Escape" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(true);
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      onClose(true);
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={ref}
+      id={id}
+      role="menu"
+      aria-label={label}
+      className="claude-rail-more-list"
+      style={
+        box
+          ? { top: box.top, right: box.right, maxWidth: box.maxWidth, maxHeight: box.maxHeight }
+          : { top: 0, right: 0, visibility: "hidden" }
+      }
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onKeyDown={onKey}
+    >
+      {items.map((it) => (
+        <button
+          key={it.key}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className="claude-rail-more-row"
+          data-task-key={it.key}
+          onClick={() => onPick(it.key)}
+        >
+          {it.place ? <span className="place-tag hint-row-place">{it.place}</span> : null}
+          <span className="claude-rail-more-title">{it.title}</span>
+          {it.count ? (
+            <span className="hint-row-count">
+              {it.count}
+              <CountIcon />
+            </span>
+          ) : null}
+          {it.when ? <span className="hint-row-time">{it.when}</span> : null}
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}

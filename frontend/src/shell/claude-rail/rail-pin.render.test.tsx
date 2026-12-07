@@ -17,6 +17,7 @@ import type { RailPlace } from "./claude-rail-lib";
 
 const { ClaudeRail } = await import("./ClaudeRail");
 const { RailPeek } = await import("./RailPeek");
+const { default: RailMoreList } = await import("./RailMoreList");
 const { BotCardHost } = await import("./BotCardHost");
 const { TaskHead } = await import("@shell/TaskHead");
 const { publishTasks, rememberListing, forgetListing, resetListingFeedForTests } = await import("@shell/tasksPulse");
@@ -33,7 +34,7 @@ const dropAllPins = () => {
 const { dropSharedPrefsRead } = await import("@platform/lib/api");
 const { resetBotCardForTests } = await import("./bot-card-store");
 const { resetRailZoneForTests } = await import("./rail-zone");
-const { registerTasksCard, resetTasksCardForTests, tasksCardState, tasksCardStore } = await import("./tasks-peek-store");
+const { registerTasksCard, resetTasksCardForTests, tasksCardState } = await import("./tasks-peek-store");
 const { resetFlagsForTests: resetClaudeFlagsForTests } = await import("@apps/claude/feature-flag");
 const { getPlusCard, plusHostElement, registerPlusHost, resetPlusCardStoreForTests } = await import("./plus-card-store");
 const { doorSelector, ringSelector, botRingSelector, viewPress } = await import("./rail-pin-lib");
@@ -547,57 +548,95 @@ describe("window A and window B (rows 3, 4, 6)", () => {
   });
 });
 
-/** Past a section's slots the rail draws a count item: the Tasks card's door. */
+/** Past a section's slots the rail draws a count item: its hidden tasks'
+ *  list (RailMoreList; owner, 2026-12-07). */
 const MANY = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
 const countItem = (r: ReactTestRenderer) => r.root.find((n) => n.type === "button" && n.props["data-rail-more"] === "active");
+const moreList = (r: ReactTestRenderer) => r.root.findAllByType(RailMoreList)[0] ?? null;
+const moreRows = (r: ReactTestRenderer) =>
+  r.root.findAll((n) => n.type === "button" && n.props.role === "menuitem").map((n) => n.props["data-task-key"] as string);
 
-describe("the Tasks card by a count item (window A)", () => {
-  test("a press is temp, one press outside closes it; its own door and the rail are not outside; its door closes a temp card, never pins it; the pin icon pins; the frame closes temp only", async () => {
+describe("the count item's list (owner, 2026-12-07: \"a small list like we have in tooltip\")", () => {
+  test("a press shows the hidden tasks' rows and holds them; its own press or one outside lets them go; no Tasks card", async () => {
     const off = registerTasksCard();
     const r = await mount({ chats: MANY });
-    const door = () => countItem(r);
-    await press(door());
-    expect(tasksCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    await pressAt(onRail(doorSelector("tasks")));
-    await pressAt(onRail());
-    await pressAt(onRail(ringSelector(".claude-rail-favs", "a")));
-    expect(tasksCardState().up).toBe(true);
-    await pressAt(NOWHERE);
+    expect(moreList(r)).toBeNull();
+    await press(countItem(r));
+    expect(moreRows(r)).toEqual(["h3", "h4", "h5"]);
+    expect(countItem(r).props["aria-expanded"]).toBe(true);
+    expect(countItem(r).props.className).toContain("is-pinned");
+    // The rows are the hover row's: the place pill, the title, the time.
+    const items = moreList(r)!.props.items as { title: string; place: string; when: string }[];
+    expect(items.map((i) => i.title)).toEqual(["h3", "h4", "h5"]);
+    expect(items.every((i) => i.place === "demo" && i.when !== "")).toBe(true);
+    // Never the Tasks card it used to open.
     expect(tasksCardState().up).toBe(false);
-    await press(door(), 1);
+    // Its own press: a toggle.
+    await press(countItem(r));
+    expect(moreList(r)).toBeNull();
+    await press(countItem(r));
+    expect(moreList(r)).not.toBeNull();
+    await pressAt(NOWHERE);
+    expect(moreList(r)).toBeNull();
+    // …and a canvas frame taking the pointer.
+    await press(countItem(r));
     await frameBlur();
-    expect(tasksCardState().up).toBe(false);
-    // A double-click is two clicks: open, then close.
-    await press(door(), 1);
-    await press(door(), 2);
-    expect(tasksCardState().up).toBe(false);
-    await press(door(), 1);
-    expect(tasksCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    expect(aPins()).toEqual([]);
-    // The pin icon (DoorCard `togglePin`).
-    await act(async () => tasksCardStore.setHeld(true));
-    expect(tasksCardState()).toMatchObject({ up: true, held: true });
-    await pressAt(NOWHERE);
-    await frameBlur();
-    // …and Escape with the focus nowhere, which closed a clicked Tasks card
-    // before the pin, leaves a pinned one up.
-    await escapeOnBody();
-    expect(tasksCardState().up).toBe(true);
-    expect(aPins()).toEqual(["tasks"]);
-    // Its own door: a pinned window stays pinned, a click or a detail-2 one.
-    await press(door(), 1);
-    await press(door(), 2);
-    expect(tasksCardState()).toMatchObject({ up: true, held: true });
-    // The pin icon again: temp; its door closes it.
-    await act(async () => tasksCardStore.setHeld(false));
-    expect(tasksCardState()).toMatchObject({ up: true, pinned: true, held: false });
-    expect(aPins()).toEqual([]);
-    await press(door(), 1);
-    expect(tasksCardState().up).toBe(false);
-    await press(door(), 1);
-    await pressAt(NOWHERE);
-    expect(tasksCardState().up).toBe(false);
+    expect(moreList(r)).toBeNull();
     off();
+  });
+
+  test("a hover shows it at the rail's pace and leaving lets it go; a hover never takes a held list down", async () => {
+    const r = await mount({ chats: MANY });
+    const hover = (n: ReactTestInstance) =>
+      act(async () => {
+        n.props.onPointerEnter({ pointerType: "mouse", buttons: 0, clientX: 1370, clientY: 110, currentTarget: fakeEl() });
+        await tick(600);
+      });
+    const leave = (n: ReactTestInstance) =>
+      act(async () => {
+        n.props.onPointerLeave({ pointerType: "mouse" });
+        await tick(250);
+      });
+    await hover(countItem(r));
+    expect(moreRows(r)).toEqual(["h3", "h4", "h5"]);
+    expect(countItem(r).props.className).not.toContain("is-pinned");
+    await leave(countItem(r));
+    expect(moreList(r)).toBeNull();
+    // Held by a press: a leave keeps it.
+    await press(countItem(r));
+    await leave(countItem(r));
+    expect(moreList(r)).not.toBeNull();
+  });
+
+  test("a row's press opens its chat in the panel — closed or open — and the list goes", async () => {
+    const opened: string[] = [];
+    const panel = { ...PANEL, openChat: (t: TaskPulseTask) => (opened.push(t.key), true) };
+    rememberListing(MANY);
+    publishTasks(MANY as unknown as TaskPulseTask[]);
+    let r!: ReactTestRenderer;
+    await act(async () => {
+      r = create(
+        <ClaudeRail
+          place={{ kind: "folder", dir: DIR }}
+          newTask={{ target: DIR, waiting: null, on: null }}
+          activeSessionId={null}
+          onOpenChat={() => {}}
+          panel={panel}
+          otherPlaces={NO_PLACES}
+        />,
+        { createNodeMock: () => fakeEl() },
+      );
+    });
+    mounted.push(r);
+    await settle();
+    await press(countItem(r));
+    await act(async () => {
+      r.root.find((n) => n.type === "button" && n.props["data-task-key"] === "h4").props.onClick();
+      await tick();
+    });
+    expect(opened).toEqual(["h4"]);
+    expect(moreList(r)).toBeNull();
+    expect(shownKey(r)).toBeNull();
   });
 });
 
@@ -947,17 +986,6 @@ describe("the pin on the door of a pinned window (owner, 2026-11-18)", () => {
     expect(marks(r)).toHaveLength(1);
     await act(async () => peek(r)!.props.pinCtl.onToggle());
     expect(marks(r)).toHaveLength(0);
-  });
-
-  test("the count item: the mark while its Tasks card is pinned", async () => {
-    const off = registerTasksCard();
-    const r = await mount({ chats: MANY });
-    const door = () => countItem(r);
-    await press(door());
-    expect(marks(r)).toHaveLength(0);
-    await act(async () => tasksCardStore.setHeld(true));
-    expect(marksIn(door())).toHaveLength(1);
-    off();
   });
 
 });

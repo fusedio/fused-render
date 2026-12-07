@@ -665,6 +665,13 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect(shape(capSections(mk(4, A)))).toEqual(["a0", "a1", "active+2"]);
     expect(shape(capSections(mk(12, A)))).toEqual(["a0", "a1", "active+10"]);
   });
+  it("the count item carries the seats it hides, in the list's order (its list, 2026-12-07)", () => {
+    const more = capSections([...mk(5, A), ...mk(4, B, true)]).filter((x) => x.kind === "more");
+    expect(more.map((x) => (x.kind === "more" ? x.seats.map((s) => s.pulse.key) : []))).toEqual([
+      ["a2", "a3", "a4"],
+      ["b2", "b3"],
+    ]);
+  });
   it("each section is capped on its own, the active tab's first", () => {
     expect(shape(capSections([...mk(5, A), ...mk(3, B, true)]))).toEqual(["a0", "a1", "active+3", "b0", "b1", "b2"]);
     expect(shape(capSections([...mk(1, A), ...mk(7, B, true)]))).toEqual(["a0", "b0", "b1", "others+5"]);

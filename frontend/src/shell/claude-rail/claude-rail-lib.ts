@@ -651,7 +651,7 @@ export function sectionSlots(active: number, others: number, room: number): Sect
  *  count item — the door to the tasks it does not draw. */
 export type RailItem =
   | { kind: "seat"; seat: RailRow }
-  | { kind: "more"; section: RailSection; hidden: number };
+  | { kind: "more"; section: RailSection; hidden: number; seats: RailRow[] };
 
 /** The two sections of a workspace rail (`railRows`): the active tab's
  *  tasks, and every other tab's (the seats that carry `at`). */
@@ -680,7 +680,10 @@ export function capSections(
     const n = Math.max(slots[section], SECTION_SLOTS);
     const whole = own.length <= n;
     for (const seat of whole ? own : own.slice(0, n - 1)) out.push({ kind: "seat", seat });
-    if (!whole) out.push({ kind: "more", section, hidden: own.length - (n - 1) });
+    if (!whole) {
+      const rest = own.slice(n - 1);
+      out.push({ kind: "more", section, hidden: rest.length, seats: rest });
+    }
   }
   return out;
 }
