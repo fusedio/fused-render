@@ -46,6 +46,9 @@ import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
+// The Tasks page test, for an app (the panel chat) that may reach this lib
+// but not the Tasks tab's own (check-boundaries).
+export { isTasksUrl } from "@shell/tasks-tab-lib";
 
 /** One rail seat: the pulse row (live status) and, once the listing holds it,
  *  the full row the caption is built from. */

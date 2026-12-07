@@ -38,3 +38,19 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
   topWorkspaceHost()?.joinNextRight?.();
   return true;
 }
+
+/** THE TASKS PAGE'S OPEN, BOTH SIDES (owner, 2026-12-07: "the open here should
+ *  open the left panel and right panel both"): `t`'s place as the active left
+ *  tab — the Tasks page's own guard aside, this IS its door — then its chat in
+ *  the side panel, one history step (`joinNextRight`). False outside a
+ *  workspace, or for a row with no place or no chat: the caller keeps its
+ *  own door. */
+export function openPlaceAndChat(t: Pick<TaskPulseTask, "canvas" | "target" | "project">, chatHref: string | null): boolean {
+  const host = topWorkspaceHost();
+  if (!host || !chatHref) return false;
+  const tab = placeTabHref(t);
+  if (!tab || !openInNewTab(tab)) return false;
+  host.joinNextRight?.();
+  openInNewTab(chatHref);
+  return true;
+}
