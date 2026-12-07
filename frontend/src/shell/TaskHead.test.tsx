@@ -854,7 +854,7 @@ test("the rename pencil takes no room: next to the title where there is space, o
   expect(css).toContain(`${who}.is-rename-over:has(.task-side-peek-rename:focus-visible) .task-side-peek-title {`);
   expect(css).not.toContain(`${who}:hover:has(.task-side-peek-rename) .task-side-peek-title`);
   // Touch has no pointer to measure by: always over the end, always faded.
-  const touch = css.slice(css.lastIndexOf("@media (hover: none) {"));
+  const touch = css.slice(css.indexOf("@media (hover: none) {\n  /* No pointer to measure by"));
   expect(touch).toMatch(/\.task-side-peek-rename \{[^}]*pointer-events: auto;\s*margin-left: -24px;\s*margin-right: 0;/);
   expect(touch).toContain(`${who}:has(.task-side-peek-rename) .task-side-peek-title {`);
 });
@@ -1144,7 +1144,7 @@ test("one-row heads are left as they were: the count slot's star, the time slot'
   expect(slot(r, "task-head-timeslot")!.b.map(cls)).toEqual(["task-head-open"]);
 });
 
-test("the star comes with the window (pointer anywhere on it, or the keyboard in it), not only the head; a panel's no-time star stands", async () => {
+test("the star fades in over the time with the window (pointer anywhere on it, or the keyboard in it); a panel's no-time star stands", async () => {
   const css = (await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text()).replace(/\s+/g, " ");
   // Owner, 2026-12-04: no rule holds the star back while the window is hot
   // and the pointer is off the head — the a/b slots' own `.is-hot` rule
@@ -1152,13 +1152,16 @@ test("the star comes with the window (pointer anywhere on it, or the keyboard in
   expect(css).not.toContain(".is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git)");
   expect(css).not.toMatch(/\.is-hot:not\(:hover\)[^{]*\.task-head-starslot/);
   expect(css).toContain(".task-head:is(.is-hot, :hover, :has(.task-head-slot-b :focus-visible)) .task-head-slot > .task-head-slot-b { opacity: 1;");
+  // 2026-12-07: the star FADES IN over the time (no longer an a/b slot): the
+  // same triggers, the time stays and fades out under it, the star's right
+  // edge on the box's.
   expect(css).toContain(
-    '.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b { opacity: 1;',
+    '.task-head:is(.is-hot, :hover, :has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b { opacity: 1;',
   );
+  expect(css).toMatch(/\.task-head-starslot:has\([^{]*> \.task-head-slot-a \{ -webkit-mask-image: linear-gradient/);
+  expect(css).not.toMatch(/\.task-head-starslot[^{]*> \.task-head-slot-a \{[^}]*opacity: 0/);
   expect(css).toContain(".task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b { opacity: 1;");
-  // One box, both occupants: it is an a/b slot (the grid cell), the star at the
-  // slot's start so its gap to the count matches the time's.
-  expect(css).toContain(".task-head-starslot { justify-items: start; }");
+  expect(css).toContain(".task-head-starslot > .task-head-slot-b { position: absolute; top: 50%; right: 0;");
 });
 
 // ---- the page tools (Akshil, 2026-12-02) --------------------------------------

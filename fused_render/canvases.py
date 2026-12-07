@@ -1488,6 +1488,83 @@ def cloned_canvases() -> list[tuple[str, str, str]]:
     return out
 
 
+# A launcher keystroke never waits on the control plane: `listed_canvases`
+# answers from the listing's disk baseline only, and starts this refresh in
+# the background when that baseline is missing or old. One in flight per env,
+# and at most one start per env per `_LISTING_WARM_EVERY_S` whatever its
+# outcome, so a signed-out or offline account is not re-asked per keystroke.
+_LISTING_WARM_EVERY_S = 300.0
+_listing_warm_lock = threading.Lock()
+_listing_warm_last: dict[str, float] = {}
+
+
+def _listing_age(env: str) -> float | None:
+    try:
+        return time.time() - os.path.getmtime(_listing_cache_path(env))
+    except OSError:
+        return None
+
+
+def warm_listing(env: str, usable: bool = True) -> bool:
+    """Refresh `env`'s own-canvases listing baseline in a daemon thread
+    (`_list_entries`, which writes it). Returns whether a refresh started:
+    not when signed out of `env`, when one ran within
+    `_LISTING_WARM_EVERY_S`, or when the baseline is younger than that and
+    `usable` (the caller's `_listing_cache_read` accepted it — a young file
+    from another account or deployment is no baseline)."""
+    if not _logged_in(env):
+        return False
+    age = _listing_age(env)
+    if usable and age is not None and age < _LISTING_WARM_EVERY_S:
+        return False
+    now = time.monotonic()
+    with _listing_warm_lock:
+        last = _listing_warm_last.get(env)
+        if last is not None and now - last < _LISTING_WARM_EVERY_S:
+            return False
+        _listing_warm_last[env] = now
+
+    def run() -> None:
+        try:
+            _entries, err, _stale = _list_entries(env)
+        except Exception:  # noqa: BLE001 — a background warm-up has no one to tell
+            logger.debug("canvas listing warm-up failed for %s", env, exc_info=True)
+            return
+        if err is not None:
+            logger.debug("canvas listing warm-up failed for %s: %s", env,
+                         bytes(err.body).decode("utf-8", "replace"))
+
+    threading.Thread(target=run, name=f"canvas-listing-warm-{env}", daemon=True).start()
+    return True
+
+
+def listed_canvases() -> list[tuple[str, str, str]]:
+    """Every canvas the signed-in account owns, cloned or not, in each
+    turned-on environment (`enabled_workbench_envs`: the pinned one alone
+    under a pin): ``(env, name, clone_dir)`` — `clone_dir` where its clone is
+    or would be, the key `clone_dir_for` reads back by shape, so a row for a
+    canvas not on this machine still opens its editor (which clones it). From
+    the listing's disk baseline (`_listing_cache_read`: same account, same
+    deployment, under a week old) and never the control plane — the
+    launcher's registry asks per keystroke; a missing or old baseline starts
+    `warm_listing` instead, so the next search has it. Newest update first
+    within an env. Never raises."""
+    out: list[tuple[str, str, str]] = []
+    for env in enabled_workbench_envs():
+        if env not in WORKBENCH_ENV_CHOICES:
+            continue
+        try:
+            entries = _listing_cache_read(env)
+            warm_listing(env, usable=entries is not None)
+        except Exception:  # noqa: BLE001 — see docstring
+            logger.debug("listed canvases failed for %s", env, exc_info=True)
+            continue
+        named = [e for e in entries or [] if _NAME_RE.fullmatch(e.get("name") or "")]
+        named.sort(key=lambda e: -(e["updated_at"] if isinstance(e.get("updated_at"), (int, float)) else 0))
+        out.extend((env, e["name"], _canvas_dir(env, e["name"])) for e in named)
+    return out
+
+
 def clone_dir_for(path: str) -> tuple[str, str, str] | None:
     """The canvas CLONE `path` is, or sits inside — `(env, name, clone_dir)`
     — or None. A clone is `<clones_root(env)>/<name>` (one level under an
@@ -3355,9 +3432,9 @@ def _create_from_zip(zf: zipfile.ZipFile, name: str, env: str, origin: str,
                      scratch_prefix: str = "fused-canvas-import-"):
     """Create canvas `name` in `env`'s account from canvas zip `zf`: unpacked
     through `zip_import`'s guards, its canvas.toml renamed to `name`, then
-    `fused workbench canvas push` (which validates the folder and creates the
-    canvas on a miss). A name already in the account is refused (a push to it
-    would REPLACE its UDFs), judged on a fresh listing right before the push.
+    `fused workbench canvas create` and `push` (which validates the folder).
+    A name already in the account is refused (a push to it would REPLACE its
+    UDFs), judged on a fresh listing right before the create.
     `origin` says where the zip came from, for the log. The upload
     (api_canvases_import) and the team/public copy (api_canvases_copy) share
     it; their caller clones and opens the canvas, exactly as after Create."""
@@ -3394,15 +3471,23 @@ def _create_from_zip(zf: zipfile.ZipFile, name: str, env: str, origin: str,
         # rather than risk replacing a canvas's UDFs.
         if any(str(e.get("name", "")).lower() == name.lower() for e in entries):
             return _error(f"a canvas named {name!r} already exists — pick another name", 409)
+        # Created first, as Create does, and only then pushed. Push's own
+        # create-on-miss refuses a name a TEAM canvas holds ("managed as a
+        # team repository … open a PR"), though the account has no canvas by
+        # that name and Create makes one fine. With the canvas made, push
+        # resolves it as the account's own and never consults the team.
+        _, err = _run_cli(["workbench", "canvas", "create", name], LIST_TIMEOUT, env)
+        _cli_cache_clear(own_only=True)
+        if err is not None:
+            return err
         _, err = _run_cli(
             ["workbench", "canvas", "push", target, "--canvas", name], PUSH_TIMEOUT, env
         )
         _cli_cache_clear(own_only=True)
         if err is not None:
-            # Validation fails before push creates anything; a failure after
-            # the create (the import call) would leave an empty canvas holding
-            # the name, so a retry reads "taken". It was absent a moment ago:
-            # remove it, best effort.
+            # A failed push (validation included) leaves the empty canvas just
+            # created holding the name, so a retry reads "taken". It was absent
+            # a moment ago: remove it, best effort.
             # By id, so it can only hit the canvas that just appeared.
             after, list_err, _ = _list_entries(env)
             made = [e.get("id") for e in after or [] if e.get("name") == name and e.get("id")]
@@ -9013,7 +9098,11 @@ def _sync_start_response(env: str, name: str):
                canvas_marker.STATE_MIRROR: "its folder is a reference copy",
                canvas_marker.STATE_ADOPTING: "its folder is a reference copy whose pull has not landed",
                }.get(canvas_marker.folder_state(_canvas_dir(env, name)), "no canvas.toml")
-        return _error(f"canvas {name!r} is not cloned yet ({why})", 409)
+        # `not_cloned`: the editor, opened on a canvas with no clone (a
+        # launcher or ⌘K row, a Home link), clones it once and starts again
+        # (CanvasWorkspace `ensureSync`).
+        return JSONResponse({"error": f"canvas {name!r} is not cloned yet ({why})",
+                             "code": "not_cloned"}, status_code=409)
     # The writer lock FIRST: a refused start must not touch a folder another
     # process owns (the seeding below writes into it).
     try:

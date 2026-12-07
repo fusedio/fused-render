@@ -485,6 +485,18 @@ def _pretend_desktop_app(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_canvas_listing_warm_up(monkeypatch):
+    """The launcher's registry starts a background canvas listing
+    (`canvases.warm_listing`) when the baseline is missing — every test's —
+    and the credentials it checks are the developer's real
+    `~/.fused/credentials`, so it would run the real list helper against
+    their account. Off for the suite."""
+    from fused_render import canvases
+
+    monkeypatch.setattr(canvases, "warm_listing", lambda env, usable=True: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_archiving_of_missing_folders(monkeypatch):
     """The Tasks listing files away a task whose folder is gone from disk
     (`routers/tasks.py ARCHIVE_MISSING_FOLDERS`), and nearly every transcript

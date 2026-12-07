@@ -53,6 +53,7 @@ import { timeAgo } from "@platform/lib/format";
 import { useRefreshOnPageReturn } from "@platform/lib/hooks";
 import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
+import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
 import {
   CanvasOwnedError,
   ENV_NAMES,
@@ -246,6 +247,11 @@ export default function Canvases() {
     setErrorState(text === null ? null : { text, fix: fixOf(cause) });
   }, []);
   const [busy, setBusy] = useState<string | null>(null); // canvas being opened
+  // `?create=<name>`: the launcher's "Create canvas <name>" row (launcher.py
+  // `new_canvas_row`) opens this page to make that canvas with no dialog.
+  // Read once at mount; the name being made while it is (the status line).
+  const createParamRef = useRef<string | null>(new URLSearchParams(location.search).get("create"));
+  const [autoCreating, setAutoCreating] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<CanvasSort>("edited");
@@ -1046,6 +1052,31 @@ export default function Canvases() {
     void refresh();
   };
 
+  // The launcher's create (`?create=`): once the listing is in, the name is
+  // checked against it as the dialog would, then made exactly as the
+  // dialog's Create makes it. The parameter goes from the URL first, so a
+  // reload or Back never makes it twice; a refusal lands in the page banner.
+  useEffect(() => {
+    const raw = createParamRef.current;
+    if (raw === null || !env || existingNames === null) return;
+    createParamRef.current = null;
+    const url = new URL(location.href);
+    url.searchParams.delete("create");
+    replaceSearch(url.pathname + url.search + url.hash);
+    const name = sanitizeCanvasName(raw.trim());
+    const bad = validateCanvasName(name, existingNames);
+    if (bad) {
+      setError(`Couldn't create “${raw}”: ${bad}.`);
+      return;
+    }
+    setAutoCreating(name);
+    onCreate(name)
+      .catch((e) => setError(`Couldn't create ${name}: ${(e as Error).message}`, e))
+      .finally(() => setAutoCreating(null));
+    // onCreate is a fresh closure per render; env and the listing are what matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [env, existingNames]);
+
   // Upload mode's Create: the zip becomes canvas `name` on the server, then
   // the same clone → sync → open as a new canvas.
   const onImport = async (name: string) => {
@@ -1375,6 +1406,12 @@ export default function Canvases() {
           </div>
         )}
         {errorState && <ErrorBanner fix={errorState.fix}>{errorState.text}</ErrorBanner>}
+        {autoCreating && (
+          <p className="canvases-status is-checking" role="status">
+            <Loader2 className="canvases-status-icon is-spinning" aria-hidden />
+            Creating {autoCreating}…
+          </p>
+        )}
         <LayoutNotice layout={referenceMirror.layout} />
         {status && !status.cli_found && (
           <p>

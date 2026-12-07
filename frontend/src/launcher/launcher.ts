@@ -6,8 +6,8 @@
 // POST /api/launcher/suspend), and the size report.
 //
 // What the rows ARE is the server's call: apps (app/appfile) and, by typing, bots and — with Canvases on
-// (launcher.py `_canvases_offered`; this page never reads the flag) — cloned canvases (`kind: "canvas"`, opening the
-// canvas's editor), then files and folders, then the bottom rows (the shell home and the Bots page, `home: true`,
+// (launcher.py `_canvases_offered`; this page never reads the flag) — every canvas of the account, cloned or not
+// (`kind: "canvas"`, opening the canvas's editor, wearing its initials tile), then files and folders, then the bottom rows (the shell home and the Bots page, `home: true`,
 // kinds "home" and "bots"). The bottom rows sit under the list while the query is empty; a typed query ranks them
 // with everything else (launcher.py `results`), so the page keeps the server's `apps` order as it came.
 import "../styles/launcher-view.css";

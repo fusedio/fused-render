@@ -81,7 +81,8 @@
 // over the whole window or when window is in focus", no longer the head
 // alone; `hot` below) — in a box as wide as the wider of the two. Row 1
 // keeps Open and the ⋮ where they were. (A one-row head keeps its count ↔
-// star slot below.)
+// star slot below.) Since 2026-12-07 the star FADES IN over the time's end
+// instead of replacing it, the time still showing, faded (`timeStarSlot`).
 //
 // Row 1 is where the task lives (the place, a chevron, where in it) and its
 // facts; row 2 is the task. The three slots trade as everywhere, and nothing
@@ -749,9 +750,16 @@ export function TaskHead({
   // the slot with its `b` alone: the count slot's rule for a missing count
   // (task-head.css "A SLOT WITH NO FACT") — an empty box at rest in a rail
   // window, the star standing in a panel.
+  //
+  // THE STAR FADES IN OVER THE TIME, IT NO LONGER REPLACES IT (Akshil,
+  // 2026-12-07: "instead of replace we fade bg … so time is also still
+  // visible but faded like we do in name and edit button"): not an a/b slot
+  // any more — the time stands, the star fades in at its right end, right
+  // edge under the ⋮, and the time's end fades out under it (task-head.css
+  // "THE STAR FADES IN OVER THE TIME"). Same triggers.
   const timeStarSlot =
     starEl ? (
-      <span className="task-head-slot task-head-starslot">
+      <span className="task-head-starslot">
         {timeEl("task-head-slot-a")}
         <span className="task-head-slot-b">{starEl}</span>
       </span>
