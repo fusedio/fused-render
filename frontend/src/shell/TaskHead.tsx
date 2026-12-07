@@ -947,9 +947,12 @@ export function TaskHead({
           )
         ) : (
           <>
+            {/* A HEAD WITH NO TASK keeps its place on row 1's LEFT, where a
+                chat's stands (owner, 2026-12-07, of the panel's Claude home:
+                "this should be in top left in the chat"), the spacer after. */}
+            {who ? null : placeAndGit}
             {identity ?? (who ? null : <span className="task-head-idle" aria-hidden />)}
             {trail}
-            {who ? null : placeAndGit}
           </>
         )}
         <div className="task-head-marks">
