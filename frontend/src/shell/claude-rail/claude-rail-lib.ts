@@ -165,15 +165,29 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
 /** THE PAGE A RING'S ⌘-CLICK SHOWS IN A TAB (owner, 2026-12-07: "cmd + click
  *  opens the location in active tab or opens new tab and makes it active so
  *  i know this chat is associated with this tab"): the row's own place
- *  (`ownPlace`) — its canvas, else its folder, else its file — as a bare page
- *  address. No chat on it: the press itself opens the chat, window A's way or
- *  the panel's. Null for a row with no place. */
+ *  (`ownPlace`), as narrow as the row names it (owner, 2026-12-07: "if after
+ *  folder we have a file associated it should open the file; for a node it
+ *  should focus on node"). A canvas row on a node: the canvas with that node
+ *  selected and zoomed to (`focus=node`, the node place tag's ask — the
+ *  canvas's one tab moves onto it); else the whole canvas, nothing selected
+ *  and fit in view (`focus=canvas`, the Canvas place tag's ask). A folder row
+ *  whose file lies in it: that file (an app's index.html: the app, D1595);
+ *  else the folder. A file row: its file. No chat on it: the press itself
+ *  opens the chat, window A's way or the panel's. Null for a row with no
+ *  place. */
 export function placeTabHref(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): string | null {
   const at = ownPlace(t);
-  if (at.kind === "canvas") return canvasPagePath(at.env, at.name);
+  if (at.kind === "canvas") {
+    const scope = railScope(t, at);
+    return scope.kind === "node"
+      ? canvasPagePath(at.env, at.name, { file: scope.file, focus: "node" })
+      : canvasPagePath(at.env, at.name, { focus: "canvas" });
+  }
+  const target = t.target ? trimSlash(t.target) : "";
+  const dir = at.kind === "folder" ? trimSlash(at.dir) : "";
   // The root folder is no page: the row's file, if it names one.
-  if (at.kind === "folder" && trimSlash(at.dir)) return urlForFsPath(trimSlash(at.dir));
-  return t.target ? urlForFsPath(t.target) : null;
+  if (dir && !(target && target.startsWith(dir + "/"))) return urlForFsPath(dir);
+  return target ? urlForFsPath(target) : null;
 }
 
 /** THE PLACE A CARD'S WHERE-CHIP NAMES (RailPeek's head): the rail's own
