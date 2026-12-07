@@ -821,7 +821,7 @@
    Beats `.chat-root .c-task-head`'s `background: none` (task-head.css). */
 .ws-panel .task-head.is-two-line.c-task-head {
   position: relative;
-  background: linear-gradient(var(--ws-strip-bg), var(--ws-strip-bg)) top / 100% calc(var(--chrome-head-h) - 1px) no-repeat;
+  background: linear-gradient(var(--ws-strip-bg), var(--ws-strip-bg)) top / 100% var(--chrome-head-h) no-repeat;
 }
 .ws-panel .task-head.task-head.is-two-line .task-head-row {
   /* Its 28px controls centre in the band: 7px over and under, the rails'. */
@@ -838,11 +838,17 @@
   background: var(--chrome-rule);
   pointer-events: none;
 }
-/* The seam beside the panel fades in through the header band ("only the top
-   should fade a little bit"), so the strip's black runs into row 1's without
-   a hard cut. Hover and drag keep the seam's solid accent. */
-.ws-panel > .preview-side-divider:not(:hover):not(.dragging)::before {
-  background: linear-gradient(to bottom, transparent, var(--border) var(--chrome-head-h));
+/* THE RAILS' HEADS ON THE SAME BAND (owner, 2026-12-07: "the first row
+   should be black bg like we have tabbar bg, logo and new task icon"): the
+   left rail's Fused mark and the right rail's New task door stand on the
+   strip's ground down to the header line's rule, so the band runs edge to
+   edge. A background image over each rail's own colour, so the rest of the
+   rail keeps it. A tabs host only: elsewhere there is no strip. */
+:root.ws-host #sidebar.sidebar-collapsed,
+:root.ws-host .claude-rail {
+  background-image: linear-gradient(var(--ws-strip-bg), var(--ws-strip-bg));
+  background-size: 100% var(--chrome-head-h);
+  background-repeat: no-repeat;
 }
 
 /* The views' heads: the task head's own height and paddings, so a switch
