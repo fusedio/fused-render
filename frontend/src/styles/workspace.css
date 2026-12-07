@@ -812,6 +812,39 @@
   border-bottom-color: var(--chrome-rule);
 }
 
+/* THE PANEL'S TWO-LINE TASK HEAD: ROW 1 IS THE STRIP'S BAND (owner,
+   2026-12-07: "our header we make it black"; "the first row should have a
+   first row bottom border"; "horizontal should be as is, and the 2nd line
+   should be grey bg"). Row 1 stands on the strip's ground at the header
+   line's height, so the strip's black and its line run on across the panel;
+   the line under it is the strip's own, solid. Row 2 keeps the chat's grey.
+   Beats `.chat-root .c-task-head`'s `background: none` (task-head.css). */
+.ws-panel .task-head.is-two-line.c-task-head {
+  position: relative;
+  background: linear-gradient(var(--ws-strip-bg), var(--ws-strip-bg)) top / 100% calc(var(--chrome-head-h) - 1px) no-repeat;
+}
+.ws-panel .task-head.task-head.is-two-line .task-head-row {
+  /* Its 28px controls centre in the band: 7px over and under, the rails'. */
+  min-height: calc(var(--chrome-head-h) - 1px);
+  padding-top: 0;
+}
+.ws-panel .task-head.is-two-line::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--chrome-head-h) - 1px);
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--chrome-rule);
+  pointer-events: none;
+}
+/* The seam beside the panel fades in through the header band ("only the top
+   should fade a little bit"), so the strip's black runs into row 1's without
+   a hard cut. Hover and drag keep the seam's solid accent. */
+.ws-panel > .preview-side-divider:not(:hover):not(.dragging)::before {
+  background: linear-gradient(to bottom, transparent, var(--border) var(--chrome-head-h));
+}
+
 /* The views' heads: the task head's own height and paddings, so a switch
    between views does not jump. */
 .ws-panel-slimhead {
