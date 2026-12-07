@@ -30,6 +30,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, use
 import {
   confirmLeave,
   installNavSink,
+  leaveWouldAsk,
   NAV_EVENT,
   NAV_SETTLED_EVENT,
   NAVIGATE_URL_EVENT,
@@ -110,6 +111,7 @@ import {
   navReplay,
   gitSideAsMode,
   encodeRight,
+  homeFollowsTab,
   HOME_URL,
   isHomeUrl,
   isNewTabUrl,
@@ -2452,6 +2454,21 @@ export default function WorkspaceHost({
     const file = railNewTask.target || config.fused_dir;
     if (file) void openRightView({ kind: "chat", file, query: "" });
   };
+  // THE OPEN PANEL'S EMPTY HOME FOLLOWS THE ACTIVE TAB'S (owner, 2026-12-07:
+  // "like canvas a and canvas b, if i switch, if right side is in new chat
+  // switch it here as well"): keyed on the home only, so a chat's Back that
+  // leaves another folder's home stays until the tab changes. A replace (Back
+  // takes the tab, not each re-point); unsent words keep under their file's
+  // draft key, and a chat holding notes or a round (a leave guard) stays put
+  // rather than ask on every switch. Not at load: the URL's panel is kept.
+  const homeOf = railNewTask.target || config.fused_dir;
+  const homeSeen = useRef(homeOf);
+  useEffect(() => {
+    if (homeSeen.current === homeOf) return;
+    homeSeen.current = homeOf;
+    const next = homeFollowsTab(st.right, homeOf);
+    if (next && !leaveWouldAsk()) setRight(next, "replace");
+  }, [homeOf]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close
   // over nothing stale that way); handed down as they are, they made every
@@ -2520,7 +2537,6 @@ export default function WorkspaceHost({
   const showsJson = JSON.stringify(
     ((): RailPanelShows => {
       const shows = showsOf(view);
-      const homeOf = railNewTask.target || config.fused_dir;
       return shows.kind === "home" && view?.kind === "chat" && view.file !== homeOf
         ? { kind: "chat", sessionId: null, queued: null }
         : shows;
