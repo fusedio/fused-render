@@ -2748,9 +2748,26 @@ export function ClaudeRail({
   // The list card as it stands now, read at a press (`pressRing`).
   const pinNow = useRef({ pinned, peekKey });
   pinNow.current = { pinned, peekKey };
-  // THE RAIL'S TOP DOOR IS "NEW CHAT" (owner, 2026-12-07, with the
-  // square-and-pen glyph): the panel's Claude home.
-  const plusLabel = waiting ?? "New chat";
+  // THE RAIL'S TOP DOOR (square-and-pen glyph, the panel's Claude home)
+  // keeps the "New task" words (owner, 2026-12-07: "this tooltip should stay
+  // new task instead of new chat").
+  // …named for the ACTIVE TAB's folder (owner, 2026-12-07: "detect active
+  // tab, and detect folder name and say new task on pin-remake"): a canvas
+  // by its name, a folder by its own, a file by its folder's; none on Home,
+  // Tasks or any page with no real folder ("if it is home or tasks page etc,
+  // then only say new task"): the host's no-place is a "\u0000" folder.
+  const baseName = (p: string | null | undefined) =>
+    p && /^(\/|[A-Za-z]:[\\/])/.test(p) ? p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "" : "";
+  const onWord =
+    newTask.on ||
+    (place.kind === "canvas"
+      ? place.name
+      : place.kind === "folder"
+        ? baseName(place.dir)
+        : place.kind === "file"
+          ? baseName(place.dir || place.file.replace(/\/[^/]*$/, ""))
+          : "");
+  const plusLabel = waiting ?? (onWord ? `New task on ${onWord}` : "New task");
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
   // open"): `.is-open` while the door's window stands (a hover's preview),

@@ -82,7 +82,7 @@ export function TaskIconPick({
   // Where the picker opened, AND FOR WHICH TASK: a head that swaps to another
   // chat under an open picker (the rail card's next ring, the side peek's
   // next row) must not hand the next pick to the newcomer.
-  const [at, setAnchor] = useState<{ key: string; top: number; left: number } | null>(null);
+  const [at, setAnchor] = useState<{ key: string; top: number; left: number; el: Element } | null>(null);
   const key = task.key;
   const anchor = at && at.key === key ? at : null;
   // One write at a time, in the order pressed: the shuffle button stays up to
@@ -175,6 +175,7 @@ export function TaskIconPick({
       >
         <IconPicker
           anchor={anchor}
+          anchorEl={anchor.el}
           set={set}
           {...(worn ? { onRemove: () => save(null) } : {})}
           onClose={close}
@@ -193,7 +194,7 @@ export function TaskIconPick({
   }
   const toggle = (el: HTMLElement) => {
     const rect = el.getBoundingClientRect();
-    setAnchor((cur) => (cur && cur.key === key ? null : { key, top: rect.top, left: rect.left }));
+    setAnchor((cur) => (cur && cur.key === key ? null : { key, top: rect.top, left: rect.left, el }));
   };
   // `display: contents` (schedule.css): the ring stays the button's own grid
   // item, so nothing moves.

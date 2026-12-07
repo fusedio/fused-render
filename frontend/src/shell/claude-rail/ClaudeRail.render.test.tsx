@@ -254,26 +254,26 @@ describe("ClaudeRail beside the workspace's panel", () => {
     resetBotsPulseForTests();
   });
 
-  test("no Tasks or Bots door and no panel button, panel open or closed: the New chat door alone, no Search (owner, 2026-12-07)", async () => {
+  test("no Tasks or Bots door and no panel button, panel open or closed: the New task door alone, no Search (owner, 2026-12-07)", async () => {
     setLauncherAvailableForTests(true);
     setBotsAvailableForTests(true);
     const closed = await mountRail({ panel: { open: false } });
-    expect(navOrder(closed)).toEqual(["New chat"]);
+    expect(navOrder(closed)).toEqual(["New task on demo"]);
     expect(byLabel(closed, "Search").length).toBe(0);
     const open = await mountRail({ panel: { open: true } });
-    expect(navOrder(open)).toEqual(["New chat"]);
+    expect(navOrder(open)).toEqual(["New task on demo"]);
     expect(byLabel(closed, "Show the panel").length + byLabel(open, "Hide the panel").length).toBe(0);
     expect(byLabel(closed, "Tasks").length + byLabel(open, "Tasks").length).toBe(0);
     expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
     setLauncherAvailableForTests(null);
   });
 
-  test("the New chat door: a plain button whose press only OPENS the panel on its home — never a toggle, no card", async () => {
+  test("the New task door: a plain button whose press only OPENS the panel on its home — never a toggle, no card", async () => {
     for (const open of [false, true]) {
       let homes = 0;
       let hides = 0;
       const r = await mountRail({ panel: { open, openHome: () => (homes += 1), hide: () => (hides += 1) } });
-      const btn = byLabel(r, "New chat");
+      const btn = byLabel(r, "New task on demo");
       expect(btn.length).toBe(1);
       expect(btn[0]!.type).toBe("button");
       expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
@@ -739,7 +739,7 @@ describe("ClaudeRail: the rail never expands", () => {
     expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
     expect(String(aside(r).props.className)).not.toContain("is-expanded");
     expect(aside(r).props.style).toBeUndefined();
-    expect(navOrder(r)).toEqual(["New chat"]);
+    expect(navOrder(r)).toEqual(["New task on demo"]);
     expect(seam(r)).toBe(0);
     expect(said.get("--claude-rail-w")).toBe("48px");
   });
