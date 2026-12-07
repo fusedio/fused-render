@@ -257,8 +257,6 @@ import {
   placeLabel,
   placeRoot,
   heldThroughTab,
-  holdThroughTab,
-  placeTabHref,
   capSections,
   moreLabel,
   sectionSlots,
@@ -342,7 +340,7 @@ import { botHasUnread, useBotsRows } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
-import { openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { showPlaceTab } from "./place-tab";
 import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { BOT_PEEK_ID, botHref } from "./BotPeek";
@@ -2518,10 +2516,10 @@ export function ClaudeRail({
   // draft's ring): the door of an open card does nothing — a door opens, it
   // is not a toggle, and no double-click pins (owner, 2026-11-17) —, anything
   // else opens (or keeps) it temp, or pinned in a pinned window.
-  const pressPopDoor = (door: string, keepOpen = false) => {
+  const pressPopDoor = (door: string) => {
     const c = cardRef.current;
     const own = !!c?.pop && (c.door || PLUS_DOOR) === door;
-    const click = ringClick({
+    const act = ringClick({
       mode: cardMode({ up: own, pinned: !!c?.pinned, held: !!c?.held }),
       own,
       // FREE PINS: the + card is ONE card — it has no second slot for a
@@ -2531,8 +2529,6 @@ export function ClaudeRail({
       // silently let go). The one place the window's old rule still holds.
       windowPinned: !!c?.pop && !!c.held,
     });
-    // A ⌘-click opens, never closes (`pressRing`'s `keepOpen`).
-    const act = keepOpen && click === "close" ? "keep" : click;
     if (act === "keep") {
       // FREE PINS: the door of the pinned + card raises it over the pins.
       if (own && !!c?.held) noteFrontWindow("a", PLUS_PIN);
@@ -2693,10 +2689,7 @@ export function ClaudeRail({
     focusPin(pinId);
     return true;
   };
-  // `keepOpen`: a ⌘-click (never closes the card). `hold`: that ⌘-click
-  // opened the row's place in a tab — the card it opens or keeps rides
-  // through that tab's hop and blur (`holdThroughTab`).
-  const pressRing = (t: TaskPulseTask, href: string, detail: number, keepOpen = false, hold = false) => {
+  const pressRing = (t: TaskPulseTask, href: string, detail: number) => {
     const keyboard = detail === 0;
     // FREE PINS (rail-slots-lib `pinOf`): the ring of a PINNED task raises
     // its pinned window — in whichever section it was pinned — and opens no
@@ -2726,21 +2719,17 @@ export function ClaudeRail({
         if (c && !c.pop) return;
         if (c && c.door !== row.key && popBusy(railRef.current)) return;
         draftDoors.current.set(row.key, { row, href });
-        if (hold) holdThroughTab(row.key);
-        pressPopDoor(row.key, keepOpen);
+        pressPopDoor(row.key);
         return;
       }
       // WITH THE PIN (rail-pin-lib `ringClick`): the ring of a TEMP card
       // closes it (owner, 2026-11-19); the ring of a pinned card does
       // nothing; anything else opens the card temp. No double-click pins.
       const own = pinNow.current.peekKey === t.key;
-      const click = ringClick({
+      const act = ringClick({
         mode: cardMode({ up: own, pinned: pinNow.current.pinned, held: false }),
         own,
       });
-      // A ⌘-click opens, never closes: the card its ring already has stays.
-      const act = keepOpen && click === "close" ? "keep" : click;
-      if (hold && act !== "close") holdThroughTab(t.key);
       if (act === "keep" || act === "close") {
         hideHint();
         if (act === "close") {
@@ -2914,6 +2903,9 @@ export function ClaudeRail({
     clearUnread(t);
     setLastChat(lastChatId(t));
     if (!(row && isDraftTask(row))) {
+      // The chat's place in the left tab with it (owner, 2026-12-07: "click
+      // from dropdown +9 one doesn't open the active tab"; `showPlaceTab`).
+      showPlaceTab(t);
       if ((panel.open && panelShowsTask(panel.shows, t)) || panel.openChat(t, row)) return;
     }
     const href = seatHref(seat);
@@ -3296,22 +3288,11 @@ export function ClaudeRail({
                         onBlur: () => win.leaveRing("focus"),
                       })}
                   onClick={(e) => {
-                    // ⌘-CLICK (owner, 2026-12-07): the plain press below —
-                    // window A with the panel closed, the chat in the panel
-                    // with it open — AND the row's own place in a tab: the
-                    // tab already on it shown, else a new one made active, so
-                    // the chat and its tab read as one. The card rides
-                    // through that tab's hop and blur (`holdThroughTab`, the
-                    // place tag's way) and the press never closes it. A row
-                    // with no place is the plain press alone.
-                    const cmd = isNewTabModClick(e, isMac) && !!topWorkspaceHost();
-                    if (!cmd && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+                    // ⌘-CLICK IS THE PLAIN CLICK (owner, 2026-12-07: "plain
+                    // and cmd + click no different"); any other modifier is
+                    // the link's own.
+                    if (!isNewTabModClick(e, isMac) && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
                     e.preventDefault();
-                    const tab = cmd ? placeTabHref(t) : null;
-                    // Held only where a card opens or stays (below): the
-                    // panel's chat, a pinned window and the door have no hop
-                    // to ride.
-                    const tabbed = !!tab && openInNewTab(tab);
                     // Opened, by either door below: read (header), and the
                     // last ring pressed (header) — the favourites' own mark
                     // for a ring in their section, the list's otherwise.
@@ -3350,16 +3331,14 @@ export function ClaudeRail({
                       // FREE PINS: a pinned task's ring raises its pinned
                       // window, first.
                       if (raisePinOf(t.key)) return;
-                      const click = ringClick({
+                      const act = ringClick({
                         mode: favRing ? (hasFavPin(t.key) ? "pinned" : "temp") : "closed",
                         own: favRing,
                       });
-                      const act = cmd && click === "close" ? "keep" : click;
                       if (act === "close") {
                         clearFavOpen(t.key);
                         return;
                       }
-                      if (tabbed) holdThroughTab(t.key);
                       if (act === "keep") return;
                       requestFavFocus(t.key);
                       openFavourite(t, href);
@@ -3368,12 +3347,17 @@ export function ClaudeRail({
                     // DRIVING THE WORKSPACE'S PANEL (WS-21) a list ring's
                     // click is its chat there; a hover card of it goes. A
                     // draft keeps its New task card (pressRing).
+                    // …and its place in the left tab with it (owner,
+                    // 2026-12-07: "if the sidebar is expanded then the task
+                    // item click directly opens the left tab + claude chat";
+                    // `showPlaceTab`). A favourite's press keeps window B.
                     if (drive && !draft) {
                       hideHint();
                       intent.dismiss();
+                      showPlaceTab(t);
                       if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) return;
                     }
-                    pressRing(t, href, e.detail, cmd, tabbed);
+                    pressRing(t, href, e.detail);
                   }}
                 >
                   <>
