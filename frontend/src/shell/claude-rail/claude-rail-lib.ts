@@ -707,8 +707,8 @@ export function capSections(
  * out thing and line between sessions, rather they should be sorted by status
  * and recency, so we are removing active tab link behaviour between right
  * rail task order and active tab"): every tab's seats (`railRows`) in the
- * List's order (`sortForList`), none faded. Their `at` (the tab a row came
- * from) is kept for the doors that read it; no section reads it here.
+ * List's order (`sortForList`), the inactive tabs' rows faded (`at`, the tab
+ * a row came from) — no section, no hairline.
  */
 export function flatRail(seats: readonly RailRow[], now: number = Date.now()): RailRow[] {
   const byKey = new Map(seats.map((s) => [s.pulse.key, s]));
@@ -717,9 +717,13 @@ export function flatRail(seats: readonly RailRow[], now: number = Date.now()): R
   const seen = (s: RailRow) => s.pulse.last_active ?? s.pulse.happened_at ?? 0;
   const byRecency = [...seats].sort((a, b) => seen(b) - seen(a));
   const ranked = byRecency.map((s) => (s.row ? { ...s.row, status: s.pulse.status } : (s.pulse as Task)));
+  // FADED: an inactive tab's row (it carries `at`, the tab it came from;
+  // owner, 2026-12-07: "bring back the fading … we fade out tasks that are of
+  // inactive tabs, no sorting change"); the active tab's rows are plain.
   return sortForList(ranked, now).map((t) => {
     const s = byKey.get(t.key)!;
-    return s.off ? { ...s, off: false } : s;
+    const off = !!s.at;
+    return s.off === off ? s : { ...s, off };
   });
 }
 
