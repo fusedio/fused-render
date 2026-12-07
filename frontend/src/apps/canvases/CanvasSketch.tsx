@@ -335,9 +335,8 @@ function drawWorld(sketch: Sketch, uid: string, zoom: number, shimmer: boolean, 
     // The title above the box (not on a note), cut to the box's width.
     const showTitle = kind !== "n" && title && textOk(S.barFont);
     const chars = Math.max(4, Math.floor(bw / (S.barFont * 0.5)));
-    // `sk-n` / `sk-hl` / `--sk-o`: the card's node hover (canvases.css) —
-    // the node grows a touch and its outline fades in. Elsewhere (the
-    // ghost) the outline stays at opacity 0. Not a note: one is often a
+    // `sk-n` / `--sk-o`: the card's node hover (canvases.css) — the node
+    // grows a touch and the rest step back. Not a note: one is often a
     // backdrop under other nodes (or has no body at all), so it is left to
     // the card's link.
     const o = flags & 1 ? 0.8 : 0.9;
@@ -351,21 +350,6 @@ function drawWorld(sketch: Sketch, uid: string, zoom: number, shimmer: boolean, 
         style={hoverable ? ({ "--sk-o": o } as React.CSSProperties) : undefined}
       >
         {body}
-        {hoverable && (
-          <rect
-            className="sk-hl"
-            x={bx}
-            y={by}
-            width={bw}
-            height={bh}
-            rx={4}
-            fill="none"
-            stroke="rgba(255, 255, 255, 0.18)"
-            strokeWidth={1}
-            vectorEffect="non-scaling-stroke"
-            opacity={0}
-          />
-        )}
         {showTitle && (
           <text
             x={bx}
@@ -452,21 +436,22 @@ export const CARD_DOT_COLOR = "#2a2c31";
 // drawing. Shown by CSS alone, at once: every tip is `display: none`
 // (canvases.css) and a per-card rule `#node:hover ~ #tip` shows its own —
 // the tips are the nodes' later siblings, so they paint over every node and
-// folder pill. Laid out once, here, in the thumb's 320 x 180 units (constant
+// folder pill. Laid out once, here, in the thumb's 320 x 180 units (a card
+// draws them at ~0.75-1 px each, hence the large numbers; constant
 // type at any zoom), inside the thumb's clip even with the card's 1.04 zoom.
 const TIP_ICONS: Record<Exclude<SketchKind, "n">, { box: string; d: string }> = {
   u: { box: "0 0 448 512", d: "M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6zM286.2 404c11.1 0 20.1 9.1 20.1 20.3 0 11.3-9 20.4-20.1 20.4-11 0-20.1-9.2-20.1-20.4.1-11.3 9.1-20.3 20.1-20.3zM167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4zm-6.7-142.6c-11.1 0-20.1-9.1-20.1-20.3.1-11.3 9-20.4 20.1-20.4 11 0 20.1 9.2 20.1 20.4s-9 20.3-20.1 20.3z" },
   w: { box: "0 0 512 512", d: "M0 416c0 17.7 14.3 32 32 32l54.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48L480 448c17.7 0 32-14.3 32-32s-14.3-32-32-32l-246.7 0c-12.3-28.3-40.5-48-73.3-48s-61 19.7-73.3 48L32 384c-17.7 0-32 14.3-32 32zm128 0a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zM320 256a32 32 0 1 1 64 0 32 32 0 1 1 -64 0zm32-80c-32.8 0-61 19.7-73.3 48L32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l246.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48l54.7 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-54.7 0c-12.3-28.3-40.5-48-73.3-48zM192 128a32 32 0 1 1 0-64 32 32 0 1 1 0 64zm73.3-64C253 35.7 224.8 16 192 16s-61 19.7-73.3 48L32 64C14.3 64 0 78.3 0 96s14.3 32 32 32l86.7 0c12.3 28.3 40.5 48 73.3 48s61-19.7 73.3-48L480 128c17.7 0 32-14.3 32-32s-14.3-32-32-32L265.3 64z" },
   h: { box: "0 0 256 256", d: "M44,128H212a4,4,0,0,0,4-4V88a8,8,0,0,0-2.34-5.66l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40v84A4,4,0,0,0,44,128ZM152,44l44,44H152ZM68,160v48a8,8,0,0,1-16,0V192H32v16a8,8,0,0,1-16,0V160a8,8,0,0,1,16,0v16H52V160a8,8,0,0,1,16,0Zm56,0a8,8,0,0,1-8,8h-8v40a8,8,0,0,1-16,0V168H84a8,8,0,0,1,0-16h32A8,8,0,0,1,124,160Zm72,0v48a8,8,0,0,1-16,0V184l-9.6,12.8a8,8,0,0,1-12.8,0L148,184v24a8,8,0,0,1-16,0V160a8,8,0,0,1,14.4-4.8L164,178.67l17.6-23.47A8,8,0,0,1,196,160Zm56,48a8,8,0,0,1-8,8H216a8,8,0,0,1-8-8V160a8,8,0,0,1,16,0v40h20A8,8,0,0,1,252,208Z" },
 };
-const TIP_FONT_PX = 9.5;
+const TIP_FONT_PX = 15;
 const TIP_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const TIP_H = 17;
-const TIP_PAD = 6;
-const TIP_ICON = 9;
-const TIP_GAP = 4; // icon to name
+const TIP_H = 26;
+const TIP_PAD = 9;
+const TIP_ICON = 14;
+const TIP_GAP = 6; // icon to name
 const TIP_OFF = 3; // pill to node
-const TIP_MAX_TEXT = 170;
+const TIP_MAX_TEXT = 220;
 // Off the thumb's edges, past what the card's 1.04 hover zoom pushes out.
 const TIP_MX = 9;
 const TIP_MY = 6;
@@ -528,7 +513,7 @@ function drawTips(sketch: Sketch, uid: string, cam: SketchCamera) {
           y={0.5}
           width={tw - 1}
           height={TIP_H - 1}
-          rx={4.5}
+          rx={6}
           fill="#2b2b2b"
           fillOpacity={0.96}
           stroke="rgba(255, 255, 255, 0.16)"

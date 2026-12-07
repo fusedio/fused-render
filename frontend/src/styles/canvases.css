@@ -663,8 +663,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   cursor: default;
 }
 
-/* A node's hover, all CSS: the node under the pointer grows a touch and its
-   outline fades in, the rest step back. Only nodes take the pointer (notes,
+/* A node's hover, all CSS: the node under the pointer grows a touch and the
+   rest step back. Only nodes take the pointer (notes,
    edges, folders and pills inherit the thumb's none), so the drawing is `:hover`
    only while a node is. SVG children get no layers of their own: the move
    repaints this one drawing for its 0.18 s — no JS, no layout. A grown node
@@ -678,10 +678,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
     transition: transform 0.18s ease, opacity 0.18s ease;
   }
 
-  .canvas-card-sketch .sk-hl {
-    transition: opacity 0.18s ease;
-  }
-
   .canvas-card:not(.is-inert) .canvas-card-sketch:hover .sk-n:not(:hover) {
     opacity: calc(var(--sk-o) * 0.55);
   }
@@ -689,10 +685,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n:hover {
     opacity: 1;
     transform: scale(1.05);
-  }
-
-  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n:hover .sk-hl {
-    opacity: 1;
   }
 }
 
@@ -708,8 +700,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   .canvas-card,
   .canvas-card::after,
   .canvas-card-sketch,
-  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n,
-  .canvas-card-sketch .sk-hl {
+  .canvas-card:not(.is-inert) .canvas-card-sketch .sk-n {
     transition: none;
   }
 }
