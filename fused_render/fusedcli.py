@@ -20,6 +20,7 @@ import re
 import shlex
 import stat
 import sys
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -411,11 +412,41 @@ def enabled_workbench_envs() -> tuple[str, ...]:
     return _enabled_envs_from(prefs.read_prefs())
 
 
+# Clear while `custom` may be moving from the settings file's top level into
+# `[envs.custom]` (canvases.name_custom_once). A `custom` child decided "FUSED_ENV
+# unset" just before the file is replaced, but importing fused just after, would
+# find no top level and fall back to Fused prod; so a `custom` child's env is
+# decided only once this is set. canvases closes it at server start, before
+# anything can spawn a `custom` child, and opens it when the move has run.
+CUSTOM_SETTLED = threading.Event()
+CUSTOM_SETTLED.set()
+# The most a `custom` child waits for the move (a probe and one CLI call).
+CUSTOM_SETTLE_WAIT = 25.0
+
+
+def _on_event_loop() -> bool:
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 def set_fused_env(child: dict[str, str], env: str) -> None:
     """Point the child environment `child` at `env`: FUSED_ENV=<env>, or
     FUSED_ENV REMOVED for CUSTOM_WORKBENCH_ENV — removed rather than left as
     inherited, so an ambient value in the server's own environment cannot
     retarget a run meant to follow `~/.fused/settings.toml`."""
+    if env == CUSTOM_WORKBENCH_ENV and not CUSTOM_SETTLED.is_set():
+        # Never block the event loop (udf.runner spawns its worker there): a
+        # caller on it, or one that outwaits the move, gets FUSED_ENV=custom,
+        # which is right on either side of the move (a fused that moves reads
+        # `[envs.custom]`, else the top level).
+        if _on_event_loop() or not CUSTOM_SETTLED.wait(CUSTOM_SETTLE_WAIT):
+            child["FUSED_ENV"] = env
+            return
     if is_legacy_custom(env):
         child.pop("FUSED_ENV", None)
     else:

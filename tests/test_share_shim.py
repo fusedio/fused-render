@@ -101,6 +101,42 @@ def test_share_url_custom_unknown_host_refuses_with_the_fix(shim):
         shim._share_url("fsh_x", "app")
 
 
+def _moved(shim, base_url, shared=None):
+    """The same deployment after the move into `[envs.custom]`: FUSED_ENV=custom,
+    and fused derived `<base_url>/realtime-shared` unless the table names one."""
+    shim._env_name = "custom"
+    shim.OPTIONS.base_url = base_url
+    shim.OPTIONS.shared_udf_base_url = shared or base_url + "/realtime-shared"
+    shim.OPTIONS.envs = {"custom": types.SimpleNamespace(shared_udf_base_url=shared)}
+
+
+def test_share_url_is_the_same_after_custom_moves_into_envs(shim):
+    # The links handed out before and after the move must not change.
+    for base in ("https://acme.fused.io/server/v1", "https://fused.internal.example.com/server/v1"):
+        for shared in (None, "https://shares.example.com"):
+            _custom(shim, base, shared)
+            try:
+                before = shim._share_url("fsh_x", "app")
+            except shim.ShareError:
+                before = "refused"
+            _moved(shim, base, shared)
+            try:
+                after = shim._share_url("fsh_x", "app")
+            except shim.ShareError as exc:
+                assert "[envs.custom]" in str(exc)
+                after = "refused"
+            assert before == after, (base, shared)
+
+
+def test_share_url_of_another_named_deployment_keeps_fuseds_derived_url(shim):
+    shim._env_name = "acme"
+    shim.OPTIONS.base_url = "https://fused.internal.example.com/server/v1"
+    shim.OPTIONS.shared_udf_base_url = shim.OPTIONS.base_url + "/realtime-shared"
+    shim.OPTIONS.envs = {"acme": types.SimpleNamespace(shared_udf_base_url=None)}
+    assert shim._share_url("fsh_x", "app") == (
+        "https://fused.internal.example.com/server/v1/realtime-shared/fsh_x/app.html")
+
+
 def test_publish_refuses_an_unknown_share_host_before_anything_is_written(shim, monkeypatch):
     _custom(shim, "https://fused.internal.example.com/server/v1")
     monkeypatch.setattr(shim, "get_api", lambda: pytest.fail("reached the API"))

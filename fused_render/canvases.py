@@ -179,6 +179,7 @@ from fastapi.responses import JSONResponse, Response
 
 from fused_render import _canvas_saved, canvas_marker, canvas_sketch, canvas_snapshot, canvas_sync_state
 from fused_render import fused_envs
+from fused_render import fusedcli
 from fused_render import fixes as _fixes
 from fused_render._platform import is_within
 from fused_render.fusedcli import (
@@ -965,6 +966,15 @@ def _env_api_url(env: str) -> str:
     return dep.api_url if dep is not None else ""
 
 
+def _same_api_url(a: str, b: str) -> bool:
+    """Whether two API base_urls name one deployment, by fused's rule (a bare
+    host means `<host>/server/v1`). A clone pulled while `custom` was the
+    settings file's top level recorded that `base_url` as written; the moved
+    `[envs.custom]` table reports it normalized, and the two must match."""
+    return (a == b or (fused_envs.normalize_api_url(a) or a)
+            == (fused_envs.normalize_api_url(b) or b))
+
+
 def _repointed(env: str, name: str) -> str | None:
     """Why the clone (env, name) must not sync: its marker records the
     deployment it was pulled from and `env` now points elsewhere. None when
@@ -974,7 +984,7 @@ def _repointed(env: str, name: str) -> str | None:
         return None
     marker = canvas_marker.read(_canvas_dir(env, name))
     recorded = (marker.base_url or "").rstrip("/") if marker is not None else ""
-    if not recorded or recorded == current:
+    if not recorded or _same_api_url(recorded, current):
         return None
     return (f"canvas {name!r} was pulled from {recorded}, but the '{env}' environment now "
             f"points at {current}; syncing it would overwrite a different canvas. Point "
@@ -1782,6 +1792,10 @@ def _run_env_cli(args: list[str]) -> tuple[dict | None, JSONResponse | None]:
 # verbatim, the same credentials file (no new sign-in) and the proxy setting it
 # had. No marker: once moved there is no top level left to move, so a removed
 # `custom` stays removed; a top level something writes back later is moved again.
+# It runs at server start (`start_name_custom`), and `custom` children wait for
+# it (`fusedcli.CUSTOM_SETTLED`): one decided against the top level and started
+# after the file changed would otherwise fall back to Fused prod. Clones pulled
+# before it recorded the top level's base_url as written (`_same_api_url`).
 _NAME_CUSTOM_LOCK = threading.Lock()
 _NAME_CUSTOM_STARTED = False
 
@@ -1812,9 +1826,13 @@ def name_custom_once() -> str:
         return "skipped:cli_outdated"
     proxy = _embed_proxy_wanted(CUSTOM_WORKBENCH_ENV)
     _backup_fused_settings()
-    data, refusal = _run_env_cli(["add", CUSTOM_WORKBENCH_ENV, "--from-top-level",
-                                  "--label", _custom_label(api_url),
-                                  "--embed-proxy" if proxy else "--no-embed-proxy"])
+    try:
+        data, refusal = _run_env_cli(["add", CUSTOM_WORKBENCH_ENV, "--from-top-level",
+                                      "--label", _custom_label(api_url),
+                                      "--embed-proxy" if proxy else "--no-embed-proxy"])
+    finally:
+        # The file is final either way: `custom` children may be decided now.
+        fusedcli.CUSTOM_SETTLED.set()
     if refusal is not None:
         try:
             code = json.loads(bytes(refusal.body)).get("code") or "cli_failed"
@@ -1851,10 +1869,15 @@ def _kick_name_custom() -> None:
         return
     if fused_envs.custom_named(_fused_settings()):
         return
+    api_url = fused_envs.normalize_api_url(fused_settings_base_url()) or ""
+    if not api_url or api_url == _FUSED_DEFAULT_API_URL or api_url in _FUSED_API_WEB_URLS:
+        return
     with _NAME_CUSTOM_LOCK:
         if _NAME_CUSTOM_STARTED:
             return
         _NAME_CUSTOM_STARTED = True
+        # `custom` children wait for the move (fusedcli.CUSTOM_SETTLED).
+        fusedcli.CUSTOM_SETTLED.clear()
 
     def run() -> None:
         try:
@@ -1862,8 +1885,21 @@ def _kick_name_custom() -> None:
                         name_custom_once())
         except Exception:  # noqa: BLE001 — a background chore never takes the server down
             logger.warning("naming the legacy custom env failed", exc_info=True)
+        finally:
+            fusedcli.CUSTOM_SETTLED.set()
 
     threading.Thread(target=run, name="fused-name-custom", daemon=True).start()
+
+
+def start_name_custom() -> None:
+    """The move at server start (an `@on_startup` hook): before any request
+    is served, so no `custom` child exists yet that could have been decided
+    against the top level the move takes away."""
+    try:
+        _kick_name_custom()
+    except Exception:  # noqa: BLE001 — never worth failing startup
+        fusedcli.CUSTOM_SETTLED.set()
+        logger.warning("could not start the move of the custom env", exc_info=True)
 
 
 def _after_deployments_changed() -> None:

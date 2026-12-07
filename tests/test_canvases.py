@@ -3607,6 +3607,26 @@ def test_env_summaries_list_the_enabled_envs_without_urls(harness, tmp_path, mon
         "prod", "custom"]
 
 
+def test_a_clone_pulled_before_the_move_still_matches_its_deployment(harness, monkeypatch):
+    """A clone pulled while `custom` was the top level recorded its base_url as
+    written (a bare host, a trailing slash); the moved table reports it
+    normalized. Same deployment: the clone keeps syncing."""
+    from fused_render import canvas_marker
+
+    clone = canvases_mod._canvas_dir("custom", "kept")
+    os.makedirs(clone, exist_ok=True)
+    for recorded in ("https://fused.acme.com", "https://fused.acme.com/server/v1/"):
+        with open(canvas_marker.marker_path(clone), "w", encoding="utf-8") as fh:
+            json.dump({"version": canvas_marker.VERSION, "sync": canvas_marker.SYNC_LIVE,
+                       "scope": "user", "id": "c1", "name": "kept", "base_url": recorded}, fh)
+        monkeypatch.setattr(canvases_mod, "_env_api_url",
+                            lambda env: "https://fused.acme.com/server/v1")
+        assert canvases_mod._repointed("custom", "kept") is None, recorded
+    monkeypatch.setattr(canvases_mod, "_env_api_url",
+                        lambda env: "https://fused.globex.com/server/v1")
+    assert "was pulled from" in canvases_mod._repointed("custom", "kept")
+
+
 def test_name_custom_once_moves_the_top_level(tmp_path, monkeypatch):
     _named_custom_settings(monkeypatch, tmp_path, table=False)
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
@@ -3621,6 +3641,111 @@ def test_name_custom_once_moves_the_top_level(tmp_path, monkeypatch):
     monkeypatch.setattr(canvases_mod, "_run_env_cli", fake_cli)
     assert canvases_mod.name_custom_once() == "named"
     assert calls == [["add", "custom", "--from-top-level", "--label", "Acme", "--no-embed-proxy"]]
+
+
+@pytest.fixture
+def custom_gate():
+    from fused_render import fusedcli
+
+    yield fusedcli.CUSTOM_SETTLED
+    fusedcli.CUSTOM_SETTLED.set()
+
+
+def test_a_custom_child_is_decided_after_the_move(tmp_path, monkeypatch, custom_gate):
+    """A `custom` child decided "FUSED_ENV unset" against the top level, then
+    importing fused after the move took it away, would run against Fused
+    prod: while the move runs, `custom` children wait for it."""
+    from fused_render import fusedcli
+
+    toml = _named_custom_settings(monkeypatch, tmp_path, table=False)
+    custom_gate.clear()
+    child = {"FUSED_ENV": "prod"}
+    decided = threading.Event()
+
+    def spawn():
+        fusedcli.set_fused_env(child, "custom")
+        decided.set()
+
+    t = threading.Thread(target=spawn, daemon=True)
+    t.start()
+    assert not decided.wait(0.2)  # held while the move runs
+    toml.write_text('[envs.custom]\nbase_url = "https://fused.acme.example.com/server/v1"\n',
+                    encoding="utf-8")
+    custom_gate.set()
+    t.join(10)
+    assert child["FUSED_ENV"] == "custom"
+
+
+def test_a_custom_child_that_outwaits_the_move_names_custom(tmp_path, monkeypatch, custom_gate):
+    """FUSED_ENV=custom is right on both sides of the move, so a wait that
+    times out never falls back to "unset"."""
+    from fused_render import fusedcli
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(fusedcli, "CUSTOM_SETTLE_WAIT", 0.01)
+    custom_gate.clear()
+    child = {}
+    fusedcli.set_fused_env(child, "custom")
+    assert child["FUSED_ENV"] == "custom"
+    other = {}
+    fusedcli.set_fused_env(other, "prod")  # other envs never wait
+    assert other["FUSED_ENV"] == "prod"
+
+
+def test_a_custom_child_on_the_event_loop_never_waits(tmp_path, monkeypatch, custom_gate):
+    import asyncio
+
+    from fused_render import fusedcli
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(fusedcli, "CUSTOM_SETTLE_WAIT", 60.0)
+    custom_gate.clear()
+    child = {}
+
+    async def spawn():
+        fusedcli.set_fused_env(child, "custom")
+
+    asyncio.run(asyncio.wait_for(spawn(), 5))
+    assert child["FUSED_ENV"] == "custom"
+
+
+def test_the_move_opens_the_gate_even_when_it_fails(tmp_path, monkeypatch, custom_gate):
+    from fused_render.shell import prefs
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(canvases_mod, "_NAME_CUSTOM_STARTED", False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": False)
+    monkeypatch.setattr(canvases_mod, "_backup_fused_settings", lambda: None)
+    release = threading.Event()
+    seen = []
+
+    def refused(args):
+        seen.append(custom_gate.is_set())
+        release.wait(10)
+        return None, canvases_mod._code_error("nope", "invalid_url")
+
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", refused)
+    canvases_mod.start_name_custom()
+    assert not custom_gate.is_set()  # closed before the thread runs
+    release.set()
+    assert custom_gate.wait(10)
+    assert seen == [False]
+
+
+def test_the_move_is_not_started_for_a_hosted_top_level(tmp_path, monkeypatch, custom_gate):
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
+    toml = tmp_path / "settings.toml"
+    toml.write_text('base_url = "https://www.fused.io/server/v1"\n', encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(canvases_mod, "_NAME_CUSTOM_STARTED", False)
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: pytest.fail("must not write"))
+    canvases_mod.start_name_custom()
+    assert custom_gate.is_set() and canvases_mod._NAME_CUSTOM_STARTED is False
 
 
 def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):

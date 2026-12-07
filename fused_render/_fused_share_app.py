@@ -218,15 +218,28 @@ _ENTERPRISE_HOST = re.compile(r"^(?P<name>[a-z0-9-]+)\.fused\.io$", re.IGNORECAS
 
 def _shared_udf_base_url() -> str:
     configured = OPTIONS.shared_udf_base_url
-    if _env_name or "shared_udf_base_url" in OPTIONS.model_fields_set \
+    # `custom` moved from the top level into `[envs.custom]`: fused derives
+    # `<base_url>/realtime-shared` when the table names no
+    # `shared_udf_base_url`, but the links handed out must be the ones the top
+    # level gave before the move, so the rule below decides as it did. Other
+    # named deployments keep fused's derived URL.
+    tables = getattr(OPTIONS, "envs", None) or {}
+    if _env_name == "custom" and "custom" in tables:
+        if tables["custom"].shared_udf_base_url is not None \
+                or OPTIONS.base_url == _PROD_API_URL:
+            return configured
+        where = "[envs.custom] in ~/.fused/settings.toml"
+    elif _env_name or "shared_udf_base_url" in OPTIONS.model_fields_set \
             or configured != _PROD_SHARED_URL or OPTIONS.base_url == _PROD_API_URL:
         return configured
+    else:
+        where = "~/.fused/settings.toml"
     host = urlparse(OPTIONS.base_url).hostname or ""
     m = _ENTERPRISE_HOST.match(host)
     if m and m.group("name").lower() != "www":
         return f"https://{m.group('name').lower()}.udf.ai"
     raise ShareError(
-        f"~/.fused/settings.toml points at {OPTIONS.base_url} but does not say where "
+        f"{where} points at {OPTIONS.base_url} but does not say where "
         'that deployment serves shared UDFs; add shared_udf_base_url = "https://…" '
         "to it and retry."
     )
