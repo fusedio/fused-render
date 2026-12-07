@@ -442,7 +442,7 @@ def _user_envs() -> list[str]:
 
     return [
         e for e in fusedcli.USER_WORKBENCH_ENVS
-        if e != fusedcli.CUSTOM_WORKBENCH_ENV or canvases.fused_settings_configured()
+        if e != fusedcli.CUSTOM_WORKBENCH_ENV or canvases.custom_configured()
     ]
 
 

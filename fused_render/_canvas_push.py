@@ -92,6 +92,17 @@ _DEFAULT_FUSED_DIR = "~/Fused"
 _ENVS = ("unstable", "staging", "prod", "custom")
 
 
+def _custom_named() -> bool:
+    """`custom` is an ordinary deployment (an `[envs.custom]` table): its
+    runs set FUSED_ENV=custom like any key (fusedcli.is_legacy_custom)."""
+    try:
+        from fused_render import fused_envs
+
+        return fused_envs.custom_named()
+    except Exception:  # noqa: BLE001 — never take a `fused` run down
+        return False
+
+
 def _is_env_segment(segment: str) -> bool:
     """A built-in env, or a named deployment's key from the settings file
     (fused_envs.py: stdlib-only, imported lazily so a plain `fused` run that
@@ -539,7 +550,7 @@ def _fall_through(name: str, env: str, err, cli_env: str | None = None) -> int |
     exactly as it does in the CLI (click: an option over its envvar)."""
     target_env = cli_env or os.environ.get("FUSED_ENV")
     source = "--env" if cli_env else "FUSED_ENV"
-    if env == _CUSTOM_ENV:
+    if env == _CUSTOM_ENV and not _custom_named():
         if target_env:
             err.write(
                 "fused-render: canvas clone %r belongs to the custom environment "

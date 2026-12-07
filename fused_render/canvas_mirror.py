@@ -363,7 +363,7 @@ def eligible(env: str, *, scheduled: bool = True) -> tuple[bool, str | None]:
         return False, "unknown_env"
     if workbench_env_locked() and env != workbench_env():
         return False, "env_locked"
-    if env == CUSTOM_WORKBENCH_ENV and not canvases.fused_settings_configured():
+    if env == CUSTOM_WORKBENCH_ENV and not canvases.custom_configured():
         return False, "not_configured"
     if canvases.env_unusable(env) is not None:
         return False, "not_configured"

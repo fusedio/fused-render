@@ -213,6 +213,8 @@ function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onCha
  *  disk. Anyone else adds a named deployment instead. */
 export const legacyCustomShown = (s: CanvasesStatus): boolean => {
   const c = s.envs?.[LEGACY_ENV];
+  // Copied into `[envs.custom]`: an ordinary deployment row in the list.
+  if (c?.kind === "deployment") return false;
   if (!c) return enabledEnvsOf(s).includes(LEGACY_ENV);
   return enabledEnvsOf(s).includes(LEGACY_ENV) || c.available || c.cloned_count > 0;
 };

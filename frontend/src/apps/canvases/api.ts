@@ -311,8 +311,10 @@ export const FIXED_WORKBENCH_ENVS: readonly WorkbenchEnv[] = [...USER_WORKBENCH_
 /** A deployment key (fused-py `ENV_KEY_RE`, the same rule both sides). */
 export const ENV_KEY_RE = /^[a-z][a-z0-9-]{1,30}$/;
 
-/** Keys a deployment may not take (fused-py `RESERVED_ENV_KEYS`). */
-export const RESERVED_ENV_KEYS: readonly string[] = ["prod", "unstable", "stg", "staging", "dev", "custom"];
+/** Keys a deployment may not take (fused-py `RESERVED_ENV_KEYS`). `custom`
+ *  is a key like any other: the old top-level setup is copied into
+ *  `[envs.custom]` (canvases.name_custom_once). */
+export const RESERVED_ENV_KEYS: readonly string[] = ["prod", "unstable", "stg", "staging", "dev"];
 
 /** Whether `s` has an environment key's SHAPE: what a route segment or a
  *  query value is checked against before it is used. Not whether the env

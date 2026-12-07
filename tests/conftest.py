@@ -528,6 +528,18 @@ def _no_archiving_of_missing_folders(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_background_custom_naming(monkeypatch):
+    """A status read copies a configured settings-file top level into
+    `[envs.custom]` once, on a background thread (canvases.name_custom_once).
+    Off for the suite: a thread outliving its test would run the CLI against
+    whatever settings and prefs the next test repointed. Tests of the copy
+    call `name_custom_once` themselves."""
+    from fused_render import canvases
+
+    monkeypatch.setattr(canvases, "_NAME_CUSTOM_STARTED", True)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_session_count(monkeypatch):
     """The Claude session cap counts live hosts under the REAL runs tree, which
     on a developer machine with ten chats open would hold every scheduler test.

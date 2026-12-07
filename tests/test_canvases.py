@@ -3531,3 +3531,102 @@ def test_login_is_refused_while_its_callback_port_is_held(harness, monkeypatch):
     assert res.status_code == 409 and "Port 3000 is in use" in res.json()["error"]
     assert canvases_mod._active_login is None
     assert loopback_port.fused_login_port("custom") == (3001, None)
+
+
+# ── `custom` named in place (owner, 2026-12-07) ─────────────────────────────
+# The legacy top level is copied into `[envs.custom]` once; from then on
+# `custom` is an ordinary deployment under its old key.
+
+def _named_custom_settings(monkeypatch, tmp_path, *, table: bool):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
+    toml = tmp_path / "settings.toml"
+    text = ('base_url = "https://fused.acme.example.com/server/v1"\n'
+            '[auth]\ncredentials_path = "~/.fused/credentials-top"\n')
+    if table:
+        text += ('[envs.custom]\nlabel = "Acme"\n'
+                 'base_url = "https://fused.globex.example.com/server/v1"\n'
+                 '[envs.custom.auth]\ncredentials_path = "/x/credentials-table"\n'
+                 '[envs.custom.render]\ncanvases_embed_proxy_enabled = false\n')
+    toml.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
+    monkeypatch.delenv("FUSED_RENDER_FUSED_CREDENTIALS", raising=False)
+    return toml
+
+
+def test_named_custom_is_an_ordinary_deployment(tmp_path, monkeypatch):
+    from fused_render import fusedcli
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    assert canvases_mod._legacy_custom("custom") is True
+    assert fusedcli.is_deployment_env("custom") is False
+    child = {"FUSED_ENV": "prod"}
+    fusedcli.set_fused_env(child, "custom")
+    assert "FUSED_ENV" not in child
+    assert canvases_mod.credentials_file("custom").endswith("/.fused/credentials-top")
+
+    _named_custom_settings(monkeypatch, tmp_path, table=True)
+    assert canvases_mod._legacy_custom("custom") is False
+    assert fusedcli.is_deployment_env("custom") is True
+    fusedcli.set_fused_env(child, "custom")
+    assert child["FUSED_ENV"] == "custom"
+    # The table, not the top level, is what custom means now.
+    assert canvases_mod.credentials_file("custom") == "/x/credentials-table"
+    assert canvases_mod.workbench_base_url("custom") == "https://fused.globex.example.com"
+    assert canvases_mod._embed_proxy_wanted("custom") is False
+    ident = canvases_mod._env_identity("custom")
+    assert (ident["kind"], ident["label"]) == ("deployment", "Acme")
+    # One env id, listed once.
+    assert fusedcli.workbench_env_choices().count("custom") == 1
+
+
+def test_name_custom_once_copies_the_top_level_once(tmp_path, monkeypatch):
+    from fused_render.shell import prefs
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_after_deployments_changed", lambda: None)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": False)
+    calls = []
+
+    def fake_cli(args):
+        calls.append(args)
+        return {"ok": True, "key": "custom"}, None
+
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", fake_cli)
+    assert canvases_mod.name_custom_once() == "named"
+    assert calls == [["add", "custom", "--from-top-level", "--label", "Acme", "--no-embed-proxy"]]
+    assert prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF) is True
+    # Once: a table removed later is not brought back.
+    assert canvases_mod.name_custom_once() == "done"
+    assert len(calls) == 1
+
+
+def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
+    toml = tmp_path / "settings.toml"
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
+    monkeypatch.setattr(canvases_mod, "_run_env_cli",
+                        lambda args: pytest.fail("must not write"))
+    toml.write_text('base_url = "https://www.fused.io/server/v1"\n', encoding="utf-8")
+    assert canvases_mod.name_custom_once() == "skipped:hosted"
+    toml.write_text("", encoding="utf-8")
+    assert canvases_mod.name_custom_once() == "skipped:not_configured"
+    toml.write_text('base_url = "https://fused.acme.example.com"\n', encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: False)
+    assert canvases_mod.name_custom_once() == "skipped:cli_outdated"
+    assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
+
+
+def test_name_custom_once_stops_on_a_permanent_refusal(tmp_path, monkeypatch):
+    """Another table already has the top level's URL: nothing to retry."""
+    from fused_render.shell import prefs
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": True)
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: (
+        None, canvases_mod._code_error("same deployment as 'acme'", "invalid_url")))
+    assert canvases_mod.name_custom_once() == "failed:invalid_url"
+    assert prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF) is True

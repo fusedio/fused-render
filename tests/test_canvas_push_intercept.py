@@ -381,6 +381,23 @@ def test_a_custom_clone_refuses_a_set_fused_env_and_falls_through_unset(root, mo
     assert [c[1:] for c in server.calls] == [("alpha", "custom")]
 
 
+def test_a_named_custom_clone_needs_fused_env_custom(root, monkeypatch):
+    """Once `[envs.custom]` exists, custom is an ordinary deployment: its
+    clone wants FUSED_ENV=custom (bound on fall-through when unset) and
+    refuses another env, exactly like any key."""
+    monkeypatch.setattr(_canvas_push, "_custom_named", lambda: True)
+    clone = root.parent / "custom" / "user" / "alpha"
+    clone.mkdir(parents=True)
+    args = ["workbench", "canvas", "push", str(clone)]
+    monkeypatch.setenv("FUSED_ENV", "prod")
+    code, _, err = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
+    assert code == 1 and "FUSED_ENV=custom" in err
+    monkeypatch.delenv("FUSED_ENV")
+    code, _, _ = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
+    assert code is None
+    assert os.environ.get("FUSED_ENV") == "custom"
+
+
 def test_a_workbench_env_flag_naming_another_env_is_refused_on_fall_through(root, monkeypatch):
     """`workbench --env` beats FUSED_ENV in the CLI, so it does here: a flag
     naming another env refuses even with FUSED_ENV unset (or matching), for a

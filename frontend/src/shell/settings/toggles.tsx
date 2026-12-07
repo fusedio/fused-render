@@ -35,6 +35,7 @@ import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag"
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
+import { useWorkbenchShared } from "./accounts";
 
 // ── Tasks ──────────────────────────────────────────────────────────────────
 
@@ -230,7 +231,11 @@ export function CanvasesControl({ prefs, onChange }: PrefControlProps) {
 // once (shell/prefs.py). The settings file can pin it, like the env var that
 // pins the default environment.
 export function CanvasesEmbedProxyControl({ prefs, onChange }: PrefControlProps) {
+  const { status } = useWorkbenchShared();
   const locked = prefs.canvases.embed_proxy_locked === true;
+  // Only for the old top-level setup: once it is `[envs.custom]`, its proxy
+  // is set in its own Edit like every deployment's.
+  if (status?.envs?.custom?.kind === "deployment") return null;
   const on = prefs.canvases.embed_proxy === true;
   return (
     <PrefToggleRow

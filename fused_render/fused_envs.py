@@ -6,8 +6,13 @@ A deployment's KEY is its environment id everywhere fused-render keeps one:
 table's `base_url` and `[auth]`), the clone folder `~/Fused/canvas/<key>/`,
 the route `/canvases/<key>/<name>`, the `workbench_envs_enabled` preference,
 the embed proxy. The built-in environments (`unstable`, `staging`, `prod`)
-and the legacy `custom` — the settings file's TOP level, reached with
-FUSED_ENV unset — are not deployments and never come from here.
+are not deployments and never come from here. `custom` is: before named
+deployments it was the settings file's TOP level, reached with FUSED_ENV
+unset, and fused-render copies that top level into `[envs.custom]` once
+(canvases.name_custom_once) — from then on it is an ordinary deployment that
+happens to keep its old key, so its clones, chats and links never move.
+Until that copy exists (`custom_named` False) `custom` still means the top
+level.
 
     [envs.acme]
     label = "Acme Corp"
@@ -39,7 +44,10 @@ import urllib.parse
 # lowercase slug that starts with a letter, so it is never a dev PR number,
 # and none of the names fused or fused-render already give a meaning.
 KEY_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
-RESERVED_KEYS = frozenset({"prod", "unstable", "stg", "staging", "dev", "custom"})
+RESERVED_KEYS = frozenset({"prod", "unstable", "stg", "staging", "dev"})
+# The legacy env's key: the settings file's top level until a `[envs.custom]`
+# table takes over (`custom_named`).
+CUSTOM_KEY = "custom"
 
 # fused's settings files, in its load order (fused `_options.py`).
 SETTINGS_FILES = ("~/.fused/settings.toml", "~/.fused/settings.json")
@@ -181,6 +189,12 @@ def deployment(key: str, settings: dict | None = None) -> Deployment | None:
 
 def usable_keys(settings: dict | None = None) -> tuple[str, ...]:
     return tuple(d.key for d in deployments(settings) if d.usable)
+
+
+def custom_named(settings: dict | None = None) -> bool:
+    """Whether `custom` is an ordinary deployment (a `[envs.custom]` table,
+    usable or not) rather than the settings file's top level."""
+    return CUSTOM_KEY in all_keys(settings)
 
 
 def all_keys(settings: dict | None = None) -> tuple[str, ...]:
