@@ -341,6 +341,7 @@ import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
+import { topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { BOT_PEEK_ID, botHref } from "./BotPeek";
@@ -2903,10 +2904,13 @@ export function ClaudeRail({
     clearUnread(t);
     setLastChat(lastChatId(t));
     if (!(row && isDraftTask(row))) {
-      // The chat's place in the left tab with it (owner, 2026-12-07: "click
-      // from dropdown +9 one doesn't open the active tab"; `showPlaceTab`).
-      showPlaceTab(t);
-      if ((panel.open && panelShowsTask(panel.shows, t)) || panel.openChat(t, row)) return;
+      // The chat's place in the left tab once the panel takes it (owner,
+      // 2026-12-07: "click from dropdown +9 one doesn't open the active
+      // tab"; `showPlaceTab`).
+      if ((panel.open && panelShowsTask(panel.shows, t)) || panel.openChat(t, row)) {
+        showPlaceTab(t);
+        return;
+      }
     }
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
@@ -3291,7 +3295,9 @@ export function ClaudeRail({
                     // ⌘-CLICK IS THE PLAIN CLICK (owner, 2026-12-07: "plain
                     // and cmd + click no different"); any other modifier is
                     // the link's own.
-                    if (!isNewTabModClick(e, isMac) && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+                    // Outside a workspace a ⌘-click stays the link's own.
+                    const cmd = isNewTabModClick(e, isMac) && !!topWorkspaceHost();
+                    if (!cmd && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
                     e.preventDefault();
                     // Opened, by either door below: read (header), and the
                     // last ring pressed (header) — the favourites' own mark
@@ -3354,8 +3360,12 @@ export function ClaudeRail({
                     if (drive && !draft) {
                       hideHint();
                       intent.dismiss();
-                      showPlaceTab(t);
-                      if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) return;
+                      // Once the panel takes the chat — a row it cannot
+                      // show goes to window A below, and the tab stays.
+                      if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) {
+                        showPlaceTab(t);
+                        return;
+                      }
                     }
                     pressRing(t, href, e.detail);
                   }}

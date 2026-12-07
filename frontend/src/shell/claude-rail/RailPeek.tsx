@@ -1690,11 +1690,13 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                       // No caption over the window's head (TaskHead `quiet`).
                       quiet: true,
                       onOpen: (href) => {
-                        // The chat's place in the left tab with it (owner,
-                        // 2026-12-07; `showPlaceTab`) — not a draft's, whose
-                        // Open is its New task card.
-                        if (!head.draft) showPlaceTab(head.t);
-                        onOpenChat(href);
+                        // The chat's place in the left tab once the panel
+                        // took it (owner, 2026-12-07; `showPlaceTab`) — a
+                        // leave the panel's chat refused moves nothing; not a
+                        // draft's, whose Open is its New task card.
+                        const went = onOpenChat(href);
+                        const t = head.t;
+                        if (!head.draft) void Promise.resolve(went).then((ok) => ok !== false && showPlaceTab(t));
                         onHeld(false);
                         onDismiss("door");
                       },

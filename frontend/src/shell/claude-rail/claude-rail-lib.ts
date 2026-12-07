@@ -162,9 +162,9 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
   return { kind: "file", file: t.target || "" };
 }
 
-/** THE PAGE A RING'S ⌘-CLICK SHOWS IN A TAB (owner, 2026-12-07: "cmd + click
- *  opens the location in active tab or opens new tab and makes it active so
- *  i know this chat is associated with this tab"): the row's own place
+/** THE PAGE A RAIL CHAT'S PLACE SHOWS IN THE LEFT TAB (`showPlaceTab`, D1604;
+ *  owner, 2026-12-07: "opens the location in active tab or opens new tab and
+ *  makes it active so i know this chat is associated with this tab"): the row's own place
  *  (`ownPlace`), as narrow as the row names it (owner, 2026-12-07: "if after
  *  folder we have a file associated it should open the file; for a node it
  *  should focus on node"). A canvas row on a node: the canvas with that node

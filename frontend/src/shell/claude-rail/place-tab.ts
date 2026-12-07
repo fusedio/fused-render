@@ -8,7 +8,7 @@
 // to the task's node only when the switch changes tab — a click while that
 // canvas is on screen leaves its view alone).
 import type { TaskPulseTask } from "@platform/lib/api";
-import { openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
+import { currentPageUrl, openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { isTasksUrl } from "@shell/tasks-tab-lib";
 import { placeTabHref } from "./claude-rail-lib";
 
@@ -27,8 +27,11 @@ function pagePath(url: string): string {
  *  page already on screen (whatever its query): nothing. */
 export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): boolean {
   if (!topWorkspaceHost()) return false;
-  if (isTasksUrl(window.location.pathname + window.location.search)) return false;
+  // The active tab's page (`currentPageUrl`): the host's own address mirrors
+  // it only for a page that can sit there (an embed or app page leaves Home).
+  const here = currentPageUrl();
+  if (isTasksUrl(here)) return false;
   const tab = placeTabHref(t);
-  if (!tab || pagePath(tab) === pagePath(window.location.pathname)) return false;
+  if (!tab || pagePath(tab) === pagePath(here)) return false;
   return openInNewTab(tab);
 }
