@@ -5,7 +5,7 @@
 // Drawn in the wizard's "Quiet + Split" language (frame.tsx): a title, at
 // most one muted line, and the one thing to do now.
 //
-//   * Fused hosted: "Sign in" → a waiting ring while the browser has the
+//   * Fused prod: "Sign in" → a waiting ring while the browser has the
 //     sign-in (Escape cancels) → "You're in" with the account and Continue.
 //   * "Use my company's server" swaps the screen to the company
 //     deployments: a list of the named ones (`[envs.<key>]` in
@@ -13,8 +13,8 @@
 //     own Sign in, and "Add another" (Preferences' Add deployment dialog).
 //     With none yet, Add deployment is the one thing to do. A machine that
 //     only has the legacy top-level config (env `custom`) keeps the old
-//     shape: its settings, then the same three states. "Use Fused hosted"
-//     swaps back. Most people use Fused hosted and never see it; it opens by
+//     shape: its settings, then the same three states. "Use Fused prod"
+//     swaps back. Most people use Fused prod and never see it; it opens by
 //     itself only for a machine that already points at a deployment and is
 //     not signed in to hosted.
 //
@@ -316,7 +316,7 @@ export function SignInStep() {
     });
   }, [known, anySigned, main.signedIn, companySigned, company.signedIn, pinned, signedDeploymentKeys]);
 
-  // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused hosted is on by
+  // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused prod is on by
   // default (fusedcli `_enabled_envs_from`), and the Canvases page lists
   // canvases from the environments that are on, so someone who signs in to
   // their company's deployment here (their settings.toml may predate this
@@ -389,7 +389,7 @@ export function SignInStep() {
     !status || pinned || signIn.loggingIn || (companyList && !!status.login_env) ? null : view === "hosted" ? (
       <SecondaryButton onClick={() => setPicked("company")}>Use my company's server</SecondaryButton>
     ) : (
-      <SecondaryButton onClick={() => setPicked("hosted")}>Use Fused hosted</SecondaryButton>
+      <SecondaryButton onClick={() => setPicked("hosted")}>Use Fused prod</SecondaryButton>
     );
   const settingsLink =
     view === "company" && configured && !signIn.loggingIn ? (

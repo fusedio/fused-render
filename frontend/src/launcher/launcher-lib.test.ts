@@ -60,7 +60,7 @@ describe("rowSubtitle", () => {
   test("each kind's grey line", () => {
     expect(rowSubtitle(home)).toBe("Open the shell");
     expect(rowSubtitle(bots)).toBe("Open your bots");
-    expect(rowSubtitle({ kind: "canvas", path: "/x", env: "prod" })).toBe("Fused hosted canvas");
+    expect(rowSubtitle({ kind: "canvas", path: "/x", env: "prod" })).toBe("Fused prod canvas");
     expect(rowSubtitle({ kind: "bot", path: "b1", status: "idle" })).toBe("");
     expect(rowSubtitle({ kind: "bot", path: "b1", status: "working" })).toBe("working");
     expect(rowSubtitle(file)).toBe("~/notes");

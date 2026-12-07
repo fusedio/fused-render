@@ -52,9 +52,9 @@ import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlPro
 const FUSED_LOGIN_POLL_MS = 1500;
 
 // FUSED WORKBENCH (Preferences > Integrations > Fused Workbench): one row per environment a
-// person can turn on — Fused hosted (prod) and On-prem (custom) — each a
+// person can turn on — Fused prod (prod) and On-prem (custom) — each a
 // switch. The internal ones (Unstable, Staging) get the same row, but only
-// for a Fused employee signed in to Fused hosted (fusedcli.is_staff; the
+// for a Fused employee signed in to Fused prod (fusedcli.is_staff; the
 // registry leaves their rows out otherwise); they ride that sign-in, so
 // they carry no sign-in line of their own. An environment that is on shows its own sign-in line under
 // the switch; Custom shows its config line first, and its sign-in unlocks

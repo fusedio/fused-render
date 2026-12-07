@@ -640,7 +640,7 @@ describe("a tab that has not loaded yet", () => {
     expect(tabLabel("/canvases/prod/sales", "", "Fused")).toBe("sales");
     // A title, once read, still wins.
     expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");    // A canvas's title loses its "Canvas: " — the glyph says it.
-    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused hosted – Fused", "Fused")).toBe("sales · Fused hosted");
+    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused prod – Fused", "Fused")).toBe("sales · Fused prod");
     expect(tabLabel("/apps/x", "Canvas: notes", "Fused")).toBe("Canvas: notes");
   });
   test("its icon is its kind's", () => {

@@ -1950,7 +1950,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             prefs["workbench_env"] = value
             changed = True
         if "workbench_envs_enabled" in body:
-            # Which environments the person turned on (Fused hosted = prod,
+            # Which environments the person turned on (Fused prod = prod,
             # On-prem = custom), and for a Fused employee the internal ones
             # too (unstable, staging) — one list on the wire, two stored keys,
             # since the internal ones have their own default. Anyone else

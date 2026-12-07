@@ -1318,7 +1318,7 @@ def _login_env() -> str | None:
     return login.env if login is not None else None
 
 
-_HOSTED_LABELS = {"prod": "Fused hosted", "unstable": "Unstable", "staging": "Staging"}
+_HOSTED_LABELS = {"prod": "Fused prod", "unstable": "Unstable", "staging": "Staging"}
 _HOSTED_CHIPS = {"prod": ("F", 150), "unstable": ("U", 35), "staging": ("S", 280)}
 
 

@@ -74,7 +74,7 @@ export function FusedSettingsModal({
         setLoaded(text);
         setErr(
           `Saved to ${r.path}, but it names no base_url — the custom environment ` +
-            "still points at hosted Fused. Add one and save again.",
+            "still points at Fused prod. Add one and save again.",
         );
         setBusy(false);
         return;

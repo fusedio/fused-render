@@ -377,7 +377,7 @@ export interface EnvInfo {
 const FIXED_NAMES: Record<string, { label: string; tag: string; chip: string; kind: EnvKind }> = {
   unstable: { label: "Unstable", tag: "Unstable", chip: "U", kind: "hosted" },
   staging: { label: "Staging", tag: "Staging", chip: "S", kind: "hosted" },
-  prod: { label: "Fused hosted", tag: "Fused hosted", chip: "F", kind: "hosted" },
+  prod: { label: "Fused prod", tag: "Fused prod", chip: "F", kind: "hosted" },
   custom: { label: "On-prem ~/.fused/settings.toml", tag: "On-prem", chip: "O", kind: "legacy" },
 };
 
@@ -456,7 +456,7 @@ export function envInfo(env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs">
 }
 
 /** The environments the catalog's picker and Preferences list, in order:
- *  Fused hosted, the internal ones, the legacy custom, then each deployment
+ *  Fused prod, the internal ones, the legacy custom, then each deployment
  *  in file order. Only those `status.envs` holds (the fixed four for an older
  *  server). */
 export function orderedEnvs(status: Pick<CanvasesStatus, "envs" | "deployments"> | null | undefined): WorkbenchEnv[] {

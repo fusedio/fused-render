@@ -235,7 +235,7 @@ def deployment_keys() -> tuple[str, ...]:
 
 
 def user_workbench_envs() -> tuple[str, ...]:
-    """The environments anyone may turn on: Fused hosted, legacy custom, and
+    """The environments anyone may turn on: Fused prod, legacy custom, and
     every named deployment (USER_WORKBENCH_ENVS is defined further down)."""
     return USER_WORKBENCH_ENVS + tuple(k for k in deployment_keys()
                                        if k not in USER_WORKBENCH_ENVS)

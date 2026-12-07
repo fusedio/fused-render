@@ -559,13 +559,13 @@ const ENTRIES = [
   // switch turns it on, and an environment that is on carries its own sign-in
   // underneath. The internal ones (Unstable, Staging) come after On-prem's
   // rows and exist — for the page and for search — only for a Fused employee
-  // signed in to Fused hosted (fusedcli.is_staff).
+  // signed in to Fused prod (fusedcli.is_staff).
   {
     id: "workbench-prod",
     needs: "fused",
     group: "integrations",
     section: "Fused Workbench",
-    label: "Fused hosted",
+    label: "Fused prod",
     description: "Fused at fused.io. Used by Share and Canvases. Signing in opens fused.io in your browser.",
     keywords: "fused login sign in log out account workbench environment hosted prod production fused.io cloud canvases env default",
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
@@ -586,7 +586,7 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Sign in to the workbench through a local proxy",
-    description: "For an on-prem deployment whose workbench needs a browser login: it loads through a local proxy that adds your Fused token. Fused hosted is unaffected. canvases_embed_proxy_enabled under [render] in ~/.fused/settings.toml overrides this.",
+    description: "For an on-prem deployment whose workbench needs a browser login: it loads through a local proxy that adds your Fused token. Fused prod is unaffected. canvases_embed_proxy_enabled under [render] in ~/.fused/settings.toml overrides this.",
     keywords: "proxy embed custom on-prem deployment settings.toml render workbench login gateway bearer token",
     child: true,
     // Only means something for On-prem, and only while it is on.
@@ -614,7 +614,7 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Unstable",
-    description: "Internal, Fused employees only. Fused at unstable.fused.io, on your Fused hosted sign-in.",
+    description: "Internal, Fused employees only. Fused at unstable.fused.io, on your Fused prod sign-in.",
     keywords: "fused workbench environment unstable internal staff env canvases",
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
@@ -625,7 +625,7 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Staging",
-    description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused hosted sign-in.",
+    description: "Internal, Fused employees only. Fused at staging.fused.io, on your Fused prod sign-in.",
     keywords: "fused workbench environment staging stg internal staff env canvases",
     available: (ctx) => ctx.prefs?.workbench?.staff === true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
