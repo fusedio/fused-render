@@ -163,7 +163,8 @@ _EXPERT_CARDED = tuple("mcp__fused_render__expert_" + t for t in (
 _MCP_TITLE = re.compile(r"^(?P<server>[A-Za-z0-9_.-]+): (?P<tool>[A-Za-z0-9_.-]+)$")
 #: fused's own pane-server tools (permission_server.py).
 _FUSED_TOOLS = frozenset({"app_state", "canvas_screenshot", "terminal_list",
-                          "terminal_read", "terminal_send", "s3_search", "s3_read"})
+                          "terminal_read", "terminal_send", "s3_search", "s3_read",
+                          "workbench_envs"})
 # `session/load` answers only AFTER its replay has streamed (Cursor awaits
 # `replayConversationHistory` before replying), so the quiet wait is short;
 # kept, bounded, for an update that trails the reply.

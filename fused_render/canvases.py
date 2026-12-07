@@ -1394,6 +1394,30 @@ def _env_identity(env: str) -> dict:
     return out
 
 
+def env_summaries() -> list[dict]:
+    """The Fused environments a page (`fused.workbench.envs()`) or an agent
+    (the `workbench_envs` tool) may pick from: the ones turned on in
+    Preferences, in their order. Each is `{key, label, kind, host, available,
+    signed_in, default}`: `key` is what `env` takes everywhere, `kind` is
+    "hosted" or "deployment", `available` is whether a run can use it now,
+    `signed_in` whether its login store exists. No URL, path or token."""
+    supported = named_envs_supported()
+    default = workbench_env()
+    out = []
+    for env in enabled_workbench_envs():
+        ident = _env_identity(env)
+        out.append({
+            "key": env,
+            "label": ident["label"],
+            "kind": "hosted" if ident["kind"] == "hosted" else "deployment",
+            "host": ident["host"],
+            "available": _env_available(env, supported) and env_unusable(env) is None,
+            "signed_in": ident["signed_in"],
+            "default": env == default,
+        })
+    return out
+
+
 def _status_auth_env(env: str) -> str:
     """The env whose login `/api/canvases/status?env=` reports: `env` when it
     is one this process serves, else the auth env. Lenient on purpose — the

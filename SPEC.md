@@ -13259,6 +13259,12 @@ milliseconds.
   UDF's run key starts `"team"`, so it never shares a saved copy with the
   account's own canvas of the same name, and its saved results live in the
   home folder's store (it has no canvas folder of its own, SR-3a).
+- **SS-1b Environments.** `fused.workbench.envs()` resolves to the envs
+  turned on in Preferences (`GET /api/udf/envs`, `canvases.env_summaries`):
+  `[{key, label, kind, host, available, signedIn, default}]`, `kind`
+  `"hosted"` or `"deployment"`, empty while Fused Workbench is off. No URL,
+  path or token. Agents get the same list from the `workbench_envs` MCP
+  tool, offered and pre-allowed with the S3 tools.
 - **SS-2 Run.** `handle.run(params?, {format, cache, confirm, signal, tile})`
   returns a run: `run.saved` (a Promise of a Result or null, resolving at
   once: `await run.saved`), `run.result` (a Promise of the fresh Result;

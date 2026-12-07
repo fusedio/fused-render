@@ -3583,6 +3583,30 @@ def test_named_custom_is_an_ordinary_deployment(tmp_path, monkeypatch):
     assert fusedcli.workbench_env_choices().count("custom") == 1
 
 
+def test_env_summaries_list_the_enabled_envs_without_urls(harness, tmp_path, monkeypatch):
+    """`fused.workbench.envs()` and the agents' `workbench_envs` tool: the
+    envs turned on, each with key/label/kind/host/available/signed_in/default
+    and nothing that points at a file or carries a URL."""
+    from fused_render.shell import prefs
+
+    _named_custom_settings(monkeypatch, tmp_path, table=True)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "enabled_workbench_envs", lambda: ("prod", "custom"))
+    monkeypatch.setattr(canvases_mod, "workbench_env", lambda: "prod")
+    envs = canvases_mod.env_summaries()
+    assert [(e["key"], e["kind"], e["label"], e["default"]) for e in envs] == [
+        ("prod", "hosted", "Fused prod", True), ("custom", "deployment", "Acme", False)]
+    for e in envs:
+        assert set(e) == {"key", "label", "kind", "host", "available", "signed_in", "default"}
+    assert envs[1]["available"] is True and envs[1]["host"] == "fused.globex.example.com"
+
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    assert harness.client.get("/api/udf/envs").json() == {"envs": []}
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    assert [e["key"] for e in harness.client.get("/api/udf/envs").json()["envs"]] == [
+        "prod", "custom"]
+
+
 def test_name_custom_once_moves_the_top_level(tmp_path, monkeypatch):
     _named_custom_settings(monkeypatch, tmp_path, table=False)
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
