@@ -34,7 +34,6 @@ import { createPortal } from "react-dom";
 
 import { IS_EMBED, confirmLeave, navigateUrl, registerLeaveGuard } from "@platform/lib/router";
 import { currentPageUrl, openInNewTab, takeNewTabClick, topWorkspaceHost } from "@platform/lib/workspace-bridge";
-import { isTasksUrl } from "@shell/tasks-tab-lib";
 import { focusIsElsewhere, registerChatComposer } from "@platform/lib/chat-focus";
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
@@ -204,7 +203,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, homeTask, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { hasWhereTag, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
