@@ -59,6 +59,33 @@ export function retryPressStep(
   return { seen, spent: seen };
 }
 
+/** What a Retry now press that QUEUED has seen of its entry in the schedule
+ *  poll's pending ids (`queuedRetryStep`). `base` is the last set read (each
+ *  successful lap brings a new one); `listed`, whether any lap listed it. */
+export interface QueuedRetryWatch {
+  base: ReadonlySet<string> | null;
+  laps: number;
+  listed: boolean;
+}
+
+/**
+ * HAS THE QUEUED RETRY LEFT PENDING? Not on the press's own answer: the lap
+ * that lists the new entry can land after it, and a turn busy in that gap is
+ * not the retry's (Bugbot #2749). Gone once a lap that had listed it stops
+ * listing it — or, for one no lap ever listed (it went at once), after two
+ * fresh laps without it.
+ */
+export function queuedRetryStep(
+  watch: QueuedRetryWatch,
+  id: string,
+  ids: ReadonlySet<string> | null,
+): { watch: QueuedRetryWatch; gone: boolean } {
+  if (ids === watch.base) return { watch, gone: false };
+  if (ids?.has(id)) return { watch: { base: ids, laps: 0, listed: true }, gone: false };
+  const laps = watch.laps + 1;
+  return { watch: { base: ids, laps, listed: watch.listed }, gone: watch.listed || laps >= 2 };
+}
+
 /** Whether this poll ended on the plan limit — the one case the comeback is for. */
 export function limitHit(quota: Quota | null | undefined): quota is Quota {
   return !!quota && quota.status === "rejected" && quota.resets_at > 0;

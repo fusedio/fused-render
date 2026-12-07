@@ -8,6 +8,7 @@ import {
   continueNote,
   limitExplain,
   limitHit,
+  queuedRetryStep,
   retryPressStep,
   untilText,
 } from "./quota";
@@ -145,5 +146,28 @@ describe("retryPressStep", () => {
 
   test("idle with no turn seen yet keeps the press", () => {
     expect(retryPressStep(false, false, false)).toEqual({ seen: false, spent: false });
+  });
+});
+
+describe("queuedRetryStep", () => {
+  const start = (base: ReadonlySet<string> | null) => ({ base, laps: 0, listed: false });
+
+  test("the lap the press answered before is no news: not gone", () => {
+    const before = new Set<string>();
+    expect(queuedRetryStep(start(before), "r", before).gone).toBe(false);
+  });
+
+  test("listed pending, then a lap without it: gone", () => {
+    let st = queuedRetryStep(start(null), "r", new Set(["r"]));
+    expect(st.gone).toBe(false);
+    st = queuedRetryStep(st.watch, "r", new Set(["r"]));
+    expect(st.gone).toBe(false);
+    expect(queuedRetryStep(st.watch, "r", new Set()).gone).toBe(true);
+  });
+
+  test("never listed (it went at once): gone after two fresh laps, not one", () => {
+    const st = queuedRetryStep(start(null), "r", new Set());
+    expect(st.gone).toBe(false);
+    expect(queuedRetryStep(st.watch, "r", new Set()).gone).toBe(true);
   });
 });

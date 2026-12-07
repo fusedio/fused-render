@@ -220,7 +220,7 @@ import { WaitingCard, WaitingRow } from "./ui/Waiting";
 import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
-import { retryPressStep } from "./protocol/quota";
+import { queuedRetryStep, retryPressStep, type QueuedRetryWatch } from "./protocol/quota";
 import { useSchedule } from "./sched/useSchedule";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
@@ -6091,7 +6091,18 @@ function ChatBody(props: ChatBodyProps) {
   // still waits in the queue behind it, is not the retry's (`retryPressStep`).
   const retryTurnSeen = useRef(false);
   const turnBusy = running || sched.busy;
-  const retryHeld = limitRetrying || (!!retryQueuedId && !!sched.pendingIds?.has(retryQueuedId));
+  // A QUEUED retry holds the press until the schedule poll says it left
+  // pending — not merely until the press's answer (`queuedRetryStep`).
+  const pendingIdsNow = useRef(sched.pendingIds);
+  pendingIdsNow.current = sched.pendingIds;
+  const retryWatch = useRef<QueuedRetryWatch>({ base: null, laps: 0, listed: false });
+  useEffect(() => {
+    if (!retryQueuedId) return;
+    const step = queuedRetryStep(retryWatch.current, retryQueuedId, sched.pendingIds);
+    retryWatch.current = step.watch;
+    if (step.gone) setRetryQueuedId("");
+  }, [retryQueuedId, sched.pendingIds]);
+  const retryHeld = limitRetrying || !!retryQueuedId;
   useEffect(() => {
     if (!retryPressed) {
       retryTurnSeen.current = false;
@@ -6119,6 +6130,7 @@ function ChatBody(props: ChatBodyProps) {
     setLimitRetryNote("");
     try {
       const res = await retryAfterLimit(sid);
+      retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
       setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did
