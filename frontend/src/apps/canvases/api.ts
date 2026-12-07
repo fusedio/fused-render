@@ -339,8 +339,8 @@ export function deploymentKeyError(key: string, existing: readonly string[]): st
 }
 
 /** A key suggested from a deployment URL: the host's first label that is not
- *  `fused` or `www` (`fused.acme.internal` → `acme`, `deere.fused.io` →
- *  `deere`), lowercased into the key alphabet. "" when there is nothing. */
+ *  `fused` or `www` (`fused.acme.internal` → `acme`, `globex.fused.io` →
+ *  `globex`), lowercased into the key alphabet. "" when there is nothing. */
 export function suggestDeploymentKey(url: string): string {
   let host = "";
   try {

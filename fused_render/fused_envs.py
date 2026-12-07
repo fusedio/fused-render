@@ -9,13 +9,13 @@ the embed proxy. The built-in environments (`unstable`, `staging`, `prod`)
 and the legacy `custom` — the settings file's TOP level, reached with
 FUSED_ENV unset — are not deployments and never come from here.
 
-    [envs.deere]
-    label = "John Deere"
-    base_url = "https://deere.fused.io"        # bare host: "/server/v1" added
-    [envs.deere.auth]                          # fused's AuthOptions fields
+    [envs.acme]
+    label = "Acme Corp"
+    base_url = "https://acme.example.com"      # bare host: "/server/v1" added
+    [envs.acme.auth]                           # fused's AuthOptions fields
     client_id = "..."                          # credentials_path defaults to
-                                               # ~/.fused/credentials-deere
-    [envs.deere.render]
+                                               # ~/.fused/credentials-acme
+    [envs.acme.render]
     canvases_embed_proxy_enabled = true        # absent = on
 
 Standard library only, and no import of anything else in `fused_render`:
