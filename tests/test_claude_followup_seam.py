@@ -226,6 +226,23 @@ def test_an_injected_follow_up_is_not_counted_again_at_the_result(agent):
     assert len(agent._absorbed_turn_breaks(rows)) == 1
 
 
+def test_two_follow_ups_taken_at_one_tool_boundary_are_two_seams(agent):
+    rows = [
+        _user_row("go"),
+        _tool_use_row("t1"),
+        _tool_result_user_row("t1"),
+        _user_row("first note"),
+        _user_row("second note"),
+        _tool_use_row("t2", "Edit"),
+        _tool_result_user_row("t2"),
+        _text_row("Done."),
+        _result_row("Done."),
+    ]
+    breaks = agent._absorbed_turn_breaks(rows)
+    before = agent._segments_from_rows(rows[:3])
+    assert breaks == [{"segments": len(before), "text": 0}] * 2
+
+
 def test_a_reply_still_streaming_reports_nothing_yet(agent):
     """A follow-up is outstanding but no reply has ENDED, so the whole payload
     is still the one reply — reporting a seam here is what put the remainder

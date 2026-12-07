@@ -12856,7 +12856,8 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
     results, so everything after that echo was written with the message in
     view, and the turn's `result` only comes after every later tool call and
     card. There the seam IS the echo, where a reload splits, and it is not
-    counted again at the `result`.
+    counted again at the `result`. Several messages taken at one tool boundary
+    are each a seam at their own echo.
 
     A reply still streaming with a follow-up outstanding reports NOTHING, and
     that is correct rather than incomplete: nothing has ended yet, so the whole
@@ -12974,7 +12975,6 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                 _seam(breaks, rows, i, shape, app_reads, owned)
             else:
                 outstanding += 1
-            after_tool_result = False
         elif not _subagent_job_row(row, sub_jobs) \
                 and not _not_a_turn_row(row) and not _turn_preamble_row(row):
             after_tool_result = False
