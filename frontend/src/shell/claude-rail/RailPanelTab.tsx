@@ -26,13 +26,33 @@ export function ringIn(rail: HTMLElement | null, key: string | null): HTMLElemen
 
 /** The background of what stands just left of the rail at height `y`: the
  *  first painted background up from the element there. Null when nothing
- *  paints one (the tab keeps its default, the rail's own). */
-function fillBeside(rail: DOMRect, y: number): string | null {
-  let el = document.elementFromPoint(rail.left - 3, y);
+ *  paints one (the tab keeps its default, the rail's own).
+ *  …READ IN THE PANEL'S OWN HEIGHT: the rail's foot runs down over the
+ *  status bar and an open terminal drawer, which stop at its edge, so a
+ *  favourite ring there would take their fill (Bugbot on #2764). */
+function fillBeside(rail: HTMLElement, box: DOMRect, y: number): string | null {
+  const panel = rail.parentElement?.querySelector<HTMLElement>(":scope > .ws-panel");
+  if (panel) {
+    const p = panel.getBoundingClientRect();
+    if (p.height > 2) y = Math.min(Math.max(y, p.top + 1), p.bottom - 1);
+  }
+  let el = document.elementFromPoint(box.left - 3, y);
   while (el) {
     const bg = getComputedStyle(el).backgroundColor;
     if (bg && bg !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(bg)) return bg;
     el = el.parentElement;
+  }
+  return null;
+}
+
+/** The box `ring` is seen through: the nearest scrolling box between it and
+ *  the rail (the list's, the favourites'), else none. The tab stands in the
+ *  rail, outside that box's clip, so it clips itself to it (Bugbot on
+ *  #2764: a ring scrolled under the clip left its tab over the + and the
+ *  other section). */
+function portOf(ring: HTMLElement, rail: HTMLElement): DOMRect | null {
+  for (let el = ring.parentElement; el && el !== rail; el = el.parentElement) {
+    if (getComputedStyle(el).overflowY !== "visible") return el.getBoundingClientRect();
   }
   return null;
 }
@@ -77,13 +97,25 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured 
     }
     const r = ring.getBoundingClientRect();
     const b = rail.getBoundingClientRect();
+    // The ring's row, cut to what its scrollport shows; none when it shows
+    // none of it.
+    const port = portOf(ring, rail);
+    const top = Math.max(r.top - 2, port ? port.top : -Infinity);
+    const bottom = Math.min(r.bottom + 2, port ? port.bottom : Infinity);
+    if (bottom <= top) {
+      if (was.current) {
+        was.current = null;
+        setM(null);
+      }
+      return;
+    }
     const next: Measured = {
-      top: Math.round(r.top - 2 - b.top),
-      height: Math.round(r.height + 4),
+      top: Math.round(top - b.top),
+      height: Math.round(bottom - top),
       // From the rail's outer edge to the wash's right edge (9px short of
       // the ring's box on each side, `inset: -2px -9px`).
       width: Math.round(r.right + 9 - b.left),
-      fill: fillBeside(b, r.top + r.height / 2),
+      fill: fillBeside(rail, b, r.top + r.height / 2),
     };
     if (same(was.current, next)) return;
     was.current = next;

@@ -1119,6 +1119,14 @@ export function ClaudeRail({
   // SECTION KEEPS ITS OWN (header, `setLastFav`).
   const lastPressed = useLastChat();
   const railRef = useRef<HTMLElement | null>(null);
+  // …and the rail as state, for the panel's tab (RailPanelTab): a ref's
+  // `.current` read in render is still null on the commit that mounts the
+  // rail, and setting it renders nothing again (Bugbot on #2764).
+  const [railEl, setRailEl] = useState<HTMLElement | null>(null);
+  const railNode = useCallback((el: HTMLElement | null) => {
+    railRef.current = el;
+    setRailEl(el);
+  }, []);
   const peekRef = useRef<RailPeekHandle | null>(null);
   const ringEls = useRef(new Map<string, HTMLElement>());
   // WINDOW A STANDS AT THE LIST'S TOP (owner, 2026-11-06: "window A should
@@ -2756,17 +2764,18 @@ export function ClaudeRail({
   // by its name, a folder by its own, a file by its folder's; none on Home,
   // Tasks or any page with no real folder ("if it is home or tasks page etc,
   // then only say new task"): the host's no-place is a "\u0000" folder.
+  // Never `newTask.on`: on a canvas that is the selected node's name, and
+  // the door names the tab, not the node (Bugbot on #2763).
   const baseName = (p: string | null | undefined) =>
     p && /^(\/|[A-Za-z]:[\\/])/.test(p) ? p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "" : "";
   const onWord =
-    newTask.on ||
-    (place.kind === "canvas"
+    place.kind === "canvas"
       ? place.name
       : place.kind === "folder"
         ? baseName(place.dir)
         : place.kind === "file"
           ? baseName(place.dir || place.file.replace(/\/[^/]*$/, ""))
-          : "");
+          : "";
   const plusLabel = waiting ?? (onWord ? `New task on ${onWord}` : "New task");
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
@@ -2867,10 +2876,16 @@ export function ClaudeRail({
     // Level with the COUNT ITEM itself (`ringEls`), not window A's usual
     // line, the list's first ring (`anchorOf`): "open it next to +9".
     const own = (key ? ringEls.current.get(key) : null)?.getBoundingClientRect() ?? at;
+    // …and kept as clear of the favourite's card as `placeColumn` left it:
+    // a box placed above that card ends above it still (Bugbot, CodeRabbit
+    // on #2767); one the column put over it (its last resort) has no such
+    // bound.
     const fit = (box: Box): Box => {
       if (!natural || natural >= box.height) return box;
       const height = natural;
-      const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, own.top));
+      const aboveFav = !!favBox && box.top + box.height <= favBox.top - PEEK_GAP;
+      const bottom = Math.min(b.top + b.height, aboveFav && favBox ? favBox.top - PEEK_GAP : Infinity) - PEEK_INSET;
+      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top));
       return { ...box, top: Math.round(top), height: Math.round(height) };
     };
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
@@ -3777,7 +3792,7 @@ export function ClaudeRail({
     : null;
   return (
     <aside
-      ref={railRef}
+      ref={railNode}
       // The row hint stands against the rail's edge, where its windows do
       // (platform/lib/hints `rowEdge`).
       data-hint-edge=""
@@ -3797,7 +3812,7 @@ export function ClaudeRail({
     >
       {/* THE PANEL'S TAB (RailPanelTab): first among the rail's children, so
           the ring paints over it. */}
-      <RailPanelTab rail={railRef.current} ringKey={panelTabKey} />
+      <RailPanelTab rail={railEl} ringKey={panelTabKey} />
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
           expand sidebar icon, instead first icon will be +"). */}
       <div className="claude-rail-nav">
@@ -3818,7 +3833,10 @@ export function ClaudeRail({
           onClick={() => {
             hideHint();
             plusIntent.cancelPreview();
-            if (card?.pop) setCardCloseSignal((n) => n + 1);
+            // A held (pinned) New task or draft card stays up, as on any
+            // other door's press; a hover or temp one goes, unless it is
+            // mid-Create (`shutPop`; Bugbot on #2757).
+            if (!popIsPin()) shutPop();
             panel.openHome();
           }}
         >
