@@ -50,13 +50,19 @@ embed mode authenticates with the bearer, and a cookie scoped to the
 upstream domain would not be accepted here anyway. A 401 from upstream
 forgets the cached token so the next request fetches a refreshed one; the
 embed's own refresh ping to the parent (``fused-embed-auth-refresh``) still
-works as before.
+works as before. The ``fusedReaderUrl`` page prop (in a page's
+``__NEXT_DATA__`` and in the ``/_next/data`` JSON) is rewritten from the
+upstream origin to this one: the reader lives on the upstream origin, so
+called from the frame it would be cross-origin, and the gateway answers the
+unauthenticated CORS preflight with a redirect to its login; the request has
+to go through this proxy, like the rest, to carry the bearer.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -83,7 +89,9 @@ _HOP_BY_HOP = {
 #: Cookie: a browser scopes cookies to the host, not the port, so this
 #: origin is sent every cookie set on 127.0.0.1 (the app's own, any other
 #: local server's), none of which is the deployment's to see.
-_DROP_REQUEST = _HOP_BY_HOP | {b"host", b"authorization", b"content-length", b"cookie"}
+_DROP_REQUEST = _HOP_BY_HOP | {
+    b"host", b"authorization", b"content-length", b"cookie", b"accept-encoding",
+}
 #: Response headers never relayed: Set-Cookie (see module doc), HSTS (this
 #: origin is plain http on loopback) and the framing policies a deployment
 #: may set for its own origin, which would stop the workspace framing us.
@@ -264,6 +272,9 @@ class ProxyApp:
             await _plain(send, 502, f"could not read the fused access token: {exc}")
             return
         out_headers.append((b"authorization", f"Bearer {token}".encode()))
+        # gzip only: a body we rewrite must be one httpx can decode (brotli
+        # may not be installed), so the browser's own preference is replaced.
+        out_headers.append((b"accept-encoding", b"gzip"))
         try:
             request = client.build_request(scope["method"], url, headers=out_headers, content=body)
             response = await client.send(request, stream=True)
@@ -276,14 +287,25 @@ class ProxyApp:
                 # next request fetches a refreshed one, and relay the 401 (the
                 # embed's own refresh handling fires on it).
                 self._tokens.forget()
+            rewrite = response.status_code == 200 and _is_rewrite_candidate(
+                response.headers.get("content-type", ""), scope["path"])
+            drop = _DROP_RESPONSE | {b"content-encoding"} if rewrite else _DROP_RESPONSE
             relay = []
-            for k, v in _strip_headers(response.headers.raw, _DROP_RESPONSE):
+            for k, v in _strip_headers(response.headers.raw, drop):
                 lk = k.lower()
                 if lk.startswith(b"access-control-"):
                     continue    # see the module doc: no CORS grant leaves here
                 if lk == b"location":
                     v = self._rewrite_location(v)
                 relay.append((lk, v))
+            if rewrite:
+                await response.aread()
+                payload = self._reader_url_re().sub(self._own_reader_url, response.content)
+                relay.append((b"content-length", str(len(payload)).encode()))
+                await send({"type": "http.response.start", "status": response.status_code,
+                            "headers": relay})
+                await send({"type": "http.response.body", "body": payload, "more_body": False})
+                return
             await send({"type": "http.response.start", "status": response.status_code,
                         "headers": relay})
             async for chunk in response.aiter_raw():
@@ -293,11 +315,31 @@ class ProxyApp:
         finally:
             await response.aclose()
 
+    def _reader_url_re(self):
+        # the origin must end at "/" or the closing quote: a lookalike host
+        # (https://example.fused.io.evil.com) is not ours to rewrite
+        return re.compile(rb'"fusedReaderUrl":"' + re.escape(self.upstream.encode("latin-1"))
+                          + rb'(?=[/"])')
+
+    def _own_reader_url(self, _match) -> bytes:
+        return b'"fusedReaderUrl":"' + self._own_origin().encode("latin-1")
+
     def _rewrite_location(self, value: bytes) -> bytes:
         text = value.decode("latin-1")
         if text.startswith(self.upstream + "/") or text == self.upstream:
             return (self._own_origin() + text[len(self.upstream):]).encode("latin-1")
         return value
+
+
+def _is_rewrite_candidate(content_type: str, path: str) -> bool:
+    """HTML pages, and the JSON of Next.js data routes (which carry page props).
+
+    Other JSON (workbench API answers, UDF results) can be large and carries no
+    page props, so it keeps streaming untouched.
+    """
+    ctype = content_type.strip().lower()
+    return ctype.startswith("text/html") or (
+        ctype.startswith("application/json") and path.startswith("/_next/data/"))
 
 
 async def _read_body(receive) -> bytes:

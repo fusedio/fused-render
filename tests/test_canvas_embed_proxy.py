@@ -9,6 +9,7 @@ forgets the token so the next request fetches a fresh one.
 """
 from __future__ import annotations
 
+import gzip
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -42,6 +43,19 @@ class _Upstream(BaseHTTPRequestHandler):
             self.send_header("Location", f"{self.server.origin}/workbench/x")
             self.end_headers()
             return
+        fixture = self._rewrite_fixture()
+        if fixture is not None:
+            ctype, payload, gz, status = fixture
+            if gz:
+                payload = gzip.compress(payload)
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            if gz:
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         self.send_response(type(self).status)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Set-Cookie", "session=1; Domain=upstream.example; Secure")
@@ -52,6 +66,31 @@ class _Upstream(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Credentials", "true")
         self.end_headers()
         self.wfile.write(b"hello " + self.path.encode())
+
+    def _rewrite_fixture(self):
+        """(content-type, body, gzip?, status) for the reader-url paths."""
+        origin = self.server.origin
+
+        def prop(url):
+            return ('{"props":{"pageProps":{"fusedReaderUrl":"%s"}}}' % url).encode()
+
+        html = b'<script id="__NEXT_DATA__" type="application/json">%s</script>'
+        path = self.path
+        if path.startswith("/page-gz"):
+            return "text/html; charset=utf-8", html % prop(origin + "/reader"), True, 200
+        if path.startswith("/page-404"):
+            return "text/html", html % prop(origin + "/reader"), False, 404
+        if path.startswith("/page"):
+            return "text/html; charset=utf-8", html % prop(origin + "/reader"), False, 200
+        if path.startswith(("/_next/data/", "/server/")):
+            return "application/json", prop(origin + "/reader"), False, 200
+        if path.startswith("/evil"):
+            return "text/html", html % prop(origin + ".evil.com/reader"), False, 200
+        if path.startswith("/other"):
+            return "text/html", html % prop("https://elsewhere.example/reader"), False, 200
+        if path.startswith("/script.js"):
+            return "application/javascript", prop(origin + "/reader"), False, 200
+        return None
 
     do_GET = do_POST = _answer
 
@@ -253,3 +292,54 @@ def test_apply_restarts_on_a_new_upstream_and_stops_on_none(upstream):
     assert ctl.wait_ready() and ctl.port != first
     ctl.apply(None, None)
     assert not ctl.running and ctl.url() is None
+
+
+def _own_reader(ctl):
+    return '"fusedReaderUrl":"%s/reader"' % ctl.url().rstrip("/")
+
+
+def test_reader_url_in_a_page_is_rewritten_to_the_proxy_origin(proxy):
+    r = _get(proxy, "/page")
+    assert _own_reader(proxy) in r.text
+    assert proxy.upstream not in r.text
+    assert int(r.headers["content-length"]) == len(r.content)
+
+
+def test_reader_url_in_a_gzipped_page_is_rewritten_and_served_plain(proxy):
+    r = _get(proxy, "/page-gz")
+    assert _own_reader(proxy) in r.text
+    assert "content-encoding" not in r.headers
+    assert int(r.headers["content-length"]) == len(r.content)
+
+
+def test_reader_url_in_a_next_data_route_is_rewritten(proxy):
+    r = _get(proxy, "/_next/data/build123/page.json")
+    assert r.headers["content-type"] == "application/json"
+    assert r.json()["props"]["pageProps"]["fusedReaderUrl"] == proxy.url().rstrip("/") + "/reader"
+
+
+def test_json_outside_next_data_routes_passes_through_byte_identical(proxy):
+    r = _get(proxy, "/server/v1/thing")
+    assert r.headers["content-type"] == "application/json"
+    assert r.content == ('{"props":{"pageProps":{"fusedReaderUrl":"%s/reader"}}}'
+                         % proxy.upstream).encode()
+
+
+def test_a_lookalike_host_or_another_reader_is_left_alone(proxy):
+    evil = _get(proxy, "/evil")
+    assert f'"fusedReaderUrl":"{proxy.upstream}.evil.com/reader"' in evil.text
+    other = _get(proxy, "/other")
+    assert '"fusedReaderUrl":"https://elsewhere.example/reader"' in other.text
+
+
+def test_non_candidates_pass_through_byte_identical(proxy):
+    js = _get(proxy, "/script.js")
+    assert f'"fusedReaderUrl":"{proxy.upstream}/reader"'.encode() in js.content
+    missing = _get(proxy, "/page-404")
+    assert missing.status_code == 404
+    assert f'"fusedReaderUrl":"{proxy.upstream}/reader"'.encode() in missing.content
+
+
+def test_the_upstream_is_asked_for_gzip_only(proxy):
+    _get(proxy, "/page", **{"accept-encoding": "br, zstd, deflate"})
+    assert _Upstream.seen[-1]["headers"]["accept-encoding"] == "gzip"
