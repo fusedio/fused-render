@@ -243,6 +243,25 @@ def test_two_follow_ups_taken_at_one_tool_boundary_are_two_seams(agent):
     assert breaks == [{"segments": len(before), "text": 0}] * 2
 
 
+def test_a_mid_reply_follow_up_then_one_at_a_tool_boundary_stay_in_order(agent):
+    rows = [
+        _user_row("go"),
+        _text_row("Starting."),
+        _user_row("first note"),
+        _tool_use_row("t1"),
+        _tool_result_user_row("t1"),
+        _user_row("second note"),
+        _text_row("Done."),
+        _result_row("Done."),
+    ]
+    breaks = agent._absorbed_turn_breaks(rows)
+    before = agent._segments_from_rows(rows[:5])
+    seam = {"segments": len(before), "text": len("Starting.")}
+    assert breaks == [seam, seam]
+    tail = agent._segments_from_rows(rows)[seam["segments"]:]
+    assert "".join(x.get("text") or "" for x in tail if x.get("kind") == "text") == "Done."
+
+
 def test_a_reply_still_streaming_reports_nothing_yet(agent):
     """A follow-up is outstanding but no reply has ENDED, so the whole payload
     is still the one reply — reporting a seam here is what put the remainder

@@ -12857,7 +12857,8 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
     view, and the turn's `result` only comes after every later tool call and
     card. There the seam IS the echo, where a reload splits, and it is not
     counted again at the `result`. Several messages taken at one tool boundary
-    are each a seam at their own echo.
+    are each a seam at their own echo, and a follow-up still outstanding from
+    earlier in the reply is closed there too, so the seams stay in send order.
 
     A reply still streaming with a follow-up outstanding reports NOTHING, and
     that is correct rather than incomplete: nothing has ended yet, so the whole
@@ -12972,6 +12973,9 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                     last_result = None
                 quiet_since_result = False
             elif after_tool_result:
+                while outstanding:
+                    outstanding -= 1
+                    _seam(breaks, rows, i, shape, app_reads, owned)
                 _seam(breaks, rows, i, shape, app_reads, owned)
             else:
                 outstanding += 1
