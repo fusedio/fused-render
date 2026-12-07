@@ -2752,8 +2752,11 @@ export function ClaudeRail({
   // new task instead of new chat").
   // …named for the ACTIVE TAB's folder (owner, 2026-12-07: "detect active
   // tab, and detect folder name and say new task on pin-remake"): a canvas
-  // by its name, a folder by its own, a file by its folder's; none on Home.
-  const baseName = (p: string | null | undefined) => (p ? p.replace(/\/+$/, "").split("/").pop() || "" : "");
+  // by its name, a folder by its own, a file by its folder's; none on Home,
+  // Tasks or any page with no real folder ("if it is home or tasks page etc,
+  // then only say new task"): the host's no-place is a "\u0000" folder.
+  const baseName = (p: string | null | undefined) =>
+    p && /^(\/|[A-Za-z]:[\\/])/.test(p) ? p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "" : "";
   const onWord =
     newTask.on ||
     (place.kind === "canvas"
