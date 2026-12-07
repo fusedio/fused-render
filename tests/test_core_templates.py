@@ -21,6 +21,8 @@ from fastapi.testclient import TestClient
 
 from fused_render import core_templates
 from fused_render.core_templates import ensure_core_templates
+from fused_render.envinstall import READY_MARKER
+from fused_render.projectenv import SIDECAR_NAME
 from fused_render.server import create_app
 
 
@@ -56,8 +58,6 @@ def staged(tmp_path, monkeypatch):
 def test_editing_a_packaged_template_restages_without_a_version_bump(staged):
     ensure_core_templates()
     assert staged.served() == "<html>dark only</html>"
-    for name in ("csv", "gone"):
-        os.makedirs(os.path.join(staged.core, name, ".venv", "bin"))
 
     # The exact shape of the theme bug: a template edit, no version change.
     (staged.package / "csv" / "template.html").write_text(
@@ -67,8 +67,36 @@ def test_editing_a_packaged_template_restages_without_a_version_bump(staged):
     core_templates._reset_expected_marker_cache()
     ensure_core_templates()
     assert staged.served() == '<html data-fused-theme>light + dark</html>'
-    assert os.path.isdir(os.path.join(staged.core, "csv", ".venv", "bin"))
-    assert not os.path.exists(os.path.join(staged.core, "gone"))
+
+
+def test_a_restage_carries_each_ready_venv_and_resyncs_a_changed_lock(staged):
+    for name in ("same", "bumped", "unready", "nodeps"):
+        (staged.package / name).mkdir()
+        (staged.package / name / "uv.lock").write_text("v1", encoding="utf-8")
+        if name != "nodeps":
+            (staged.package / name / "pyproject.toml").write_text("[project]", encoding="utf-8")
+    ensure_core_templates()
+    for name in ("same", "bumped", "unready", "nodeps", "gone"):
+        venv = os.path.join(staged.core, name, ".venv")
+        os.makedirs(venv)
+        open(os.path.join(venv, SIDECAR_NAME), "w").close()
+        if name != "unready":
+            open(os.path.join(venv, READY_MARKER), "w").close()
+    os.makedirs(staged.core + ".staging.99999")
+    (staged.package / "bumped" / "uv.lock").write_text("v2", encoding="utf-8")
+    core_templates._reset_expected_marker_cache()
+
+    ensure_core_templates()
+
+    def venv(name, *rest):
+        return os.path.join(staged.core, name, ".venv", *rest)
+
+    assert os.path.isfile(venv("same", SIDECAR_NAME))
+    assert os.path.isfile(venv("bumped", READY_MARKER))
+    assert not os.path.exists(venv("bumped", SIDECAR_NAME))
+    for name in ("unready", "nodeps", "gone"):
+        assert not os.path.exists(venv(name))
+    assert not os.path.exists(staged.core + ".staging.99999")
 
 
 def test_a_dev_checkouts_venv_is_never_staged(staged):

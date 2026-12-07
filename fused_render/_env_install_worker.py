@@ -1215,8 +1215,7 @@ def _state_digest(project_dir):
 
     The manifest only, never `uv.lock`: the lock is an OUTPUT of the sync, so
     folding it in would make the environment's own side effect a reason to
-    rebuild it. That also means this no longer has to be read at any particular
-    moment relative to `uv sync` — the sync does not touch the manifest.
+    rebuild it.
 
     Byte-identical to `projectenv._compute_state_digest`, which READS what this
     writes. A divergence is not a subtle bug: every request would read its own

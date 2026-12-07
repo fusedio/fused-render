@@ -9,8 +9,8 @@ read-only app bundle.
 Reset-on-release: the copy is content-gated. A `.version` marker records
 `<app version> <sha256 of the packaged tree>`; when it doesn't match the freshly
 computed value (a fresh install, an upgrade, or an edited packaged template) the
-whole dir is wiped and re-copied, each template's `.venv` aside, so every
-release ships pristine core templates. The digest — not the version alone — is what makes the gate honest:
+templates are re-copied, so every release ships pristine core
+templates. The digest — not the version alone — is what makes the gate honest:
 version-only gating meant an edit to a packaged template inside one release was
 simply never served, which is exactly how twelve retheme'd templates shipped
 invisible. A marker holding a bare version string is a pre-digest install and
@@ -26,6 +26,7 @@ channel at ~/.fused-render/templates/ (server.USER_TEMPLATES_DIR), which is
 never touched here and always shadows a core template of the same name.
 """
 import contextlib
+import glob
 import hashlib
 import os
 import shutil
@@ -145,12 +146,36 @@ def _read_marker(marker: str):
         return None
 
 
+def _declaration(folder: str) -> list:
+    out = []
+    for name in ("pyproject.toml", "uv.lock", "uv.toml", ".python-version"):
+        try:
+            with open(os.path.join(folder, name), "rb") as f:
+                out.append(f.read())
+        except OSError:
+            out.append(None)
+    return out
+
+
+def _carry_venv(old: str, new: str) -> None:
+    from fused_render.envinstall import READY_MARKER
+    from fused_render.projectenv import SIDECAR_NAME
+
+    venv = os.path.join(old, ".venv")
+    if (os.path.isfile(os.path.join(new, "pyproject.toml"))
+            and os.path.isfile(os.path.join(venv, READY_MARKER))):
+        os.rename(venv, os.path.join(new, ".venv"))
+        if _declaration(old) != _declaration(new):
+            os.remove(os.path.join(new, ".venv", SIDECAR_NAME))
+
+
 def _stage(core_dir: str, expected: str) -> None:
     # Stage into a private sibling dir, then swap atomically. copytree never
     # targets the live dir, so a concurrent reader / a second instance can't
     # observe a partial tree, and the marker lands only inside a complete copy.
     staging = f"{core_dir}.staging.{os.getpid()}"
-    shutil.rmtree(staging, ignore_errors=True)
+    for orphan in glob.glob(glob.escape(core_dir) + ".staging.*"):
+        shutil.rmtree(orphan, ignore_errors=True)
     # `.venv` is excluded on principle rather than because one is ever
     # meant to be here: this predicate never puts one inside the package
     # (`projectenv._use_home_store` keys a bundled folder to the home
@@ -164,7 +189,7 @@ def _stage(core_dir: str, expected: str) -> None:
         f.write(expected)
     for name in os.listdir(staging):
         with contextlib.suppress(OSError):
-            os.rename(os.path.join(core_dir, name, ".venv"), os.path.join(staging, name, ".venv"))
+            _carry_venv(os.path.join(core_dir, name), os.path.join(staging, name))
     shutil.rmtree(core_dir, ignore_errors=True)
     try:
         os.replace(staging, core_dir)
