@@ -8,6 +8,7 @@ import {
   type DockPayload, type Row,
 } from "./lib";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
+import { onDragLost } from "@platform/lib/dragEnd";
 
 declare global {
   interface Window {
@@ -630,8 +631,9 @@ function onSepDown(e: PointerEvent) {
     start.want = t;
     if (!start.raf) start.raf = requestAnimationFrame(frame);
   };
-  const up = async (ev: PointerEvent) => {
-    if (ev.pointerId !== start.id) return;
+  const up = async (ev?: PointerEvent) => {
+    if (ev && ev.pointerId !== start.id) return;
+    detachLost();
     sepA.removeEventListener("pointermove", move); sepA.removeEventListener("pointerup", up); sepA.removeEventListener("pointercancel", up);
     try { sepA.releasePointerCapture(start.id); } catch (_) {}
     if (start.raf) { cancelAnimationFrame(start.raf); start.raf = 0; }
@@ -648,6 +650,8 @@ function onSepDown(e: PointerEvent) {
     }
     refresh();
   };
+  // A release outside the panel sends no pointerup: end the resize anyway, or the native cursor stays held.
+  const detachLost = onDragLost(sepA, start.id, () => void up());
   sepA.addEventListener("pointermove", move); sepA.addEventListener("pointerup", up); sepA.addEventListener("pointercancel", up);
 }
 

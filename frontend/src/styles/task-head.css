@@ -1603,19 +1603,39 @@
   margin-left: auto;
 }
 
-/* -- THE STAR SITS ON THE TIME (TaskHead `timeStarSlot`; Akshil, 2026-12-02:
-   "move the fav icon on top of the time in the second row on header hover.
-   No layout shifting — when we hover, instead of '56m ago' we show the star
-   icon … a universal header change") ---------------------------------------
+/* -- THE STAR FADES IN OVER THE TIME (TaskHead `timeStarSlot`; Akshil,
+   2026-12-07: "instead of replace we fade bg … so time is also still visible
+   but faded like we do in name and edit button"; superseding 2026-12-02's
+   "instead of '56m ago' we show the star icon") -----------------------------
    Every two-line head (the side panel's chat, the Tasks page's panel, the
-   rail's windows A and B): row 2's time is an a/b slot — THE A/B SLOTS'
-   mechanics above (one grid cell as wide as the wider occupant, `a` faded
-   out and `b` in, touch showing `b`) — the time at rest, the star while the
-   WINDOW is pointed at or holds the keyboard (below), and while a menu of
-   its row is open (the hold, PR #2324). The count beside it and the title
-   never move. A starred task shows its time at rest too. */
+   rail's windows A and B): row 2's time stands; the star fades in over its
+   right end, its right edge on the box's — under the ⋮ — and the time's end
+   fades out under it, the title's own ✎ mask (above). The box keeps the
+   wider of the two, so the count beside it and the title never move. A
+   starred task shows its time at rest too. */
 .task-head-starslot {
-  justify-items: end;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  min-width: 22px;
+  min-height: 22px;
+}
+.task-head-starslot > .task-head-slot-b {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.12s ease;
+}
+/* UNDER THE ⋮, RIGHT EDGE ON ITS RIGHT EDGE (Akshil, 2026-12-07: "align it
+   … and kebab menu in 1st row from same right side"): row 2 stops 4px inside
+   the head (`.is-two-line .task-head-titlerow` padding) and row 1's ⋮ steps
+   2px out of it (its `margin-right: -2px`), so the star steps 6px out of its
+   box. It overlays, so nothing moves. */
+.task-head.is-two-line .task-head-starslot > .task-head-slot-b {
+  right: -6px;
 }
 .task-head-starslot :is(.task-star, .claude-rail-peek-star) {
   width: 22px;
@@ -1623,29 +1643,36 @@
   margin: 0;
   border-radius: 5px;
 }
-/* ON THE WINDOW, NOT ONLY THE HEAD (owner, 2026-12-04: "right now only when
-   we hover over task header we show the star, let's change that to hover
-   over the whole window or when window is in focus"; superseding 2026-12-02's
-   "on header hover", which made the star wait for the head itself): the star
-   is one of the head's `b` items again and comes with them — the pointer
-   anywhere on the window, or the keyboard anywhere in it (TaskHead `.is-hot`:
-   a rail window, a pinned one, the side panel's chat, the Tasks page's
-   panel), by THE A/B SLOTS' own rule above. The Archive still waits for the
-   head. An open menu of its row holds it too. A panel's slot with no time (a
-   draft, a pending row) keeps its star standing (the count slot's rule, "A
-   SLOT WITH NO FACT"); a rail window's no-time slot is an empty box until
-   the window is pointed at. */
-.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
-  opacity: 0;
-  pointer-events: none;
-}
-.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b {
+/* THE TRIGGERS ARE THE OLD SLOT'S, ALL OF THEM (owner, 2026-12-04: "hover
+   over the whole window or when window is in focus"): the pointer anywhere
+   on the window or on the head, the keyboard anywhere in it (TaskHead
+   `.is-hot`: a rail window, a pinned one, the side panel's chat, the Tasks
+   page's panel), and an open menu of its row (the hold, PR #2324). The
+   Archive still waits for the head. */
+.task-head:is(.is-hot, :hover, :has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b {
   opacity: 1;
   pointer-events: auto;
 }
+.task-head:is(.is-hot, :hover, :has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
+  -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+  mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+}
+/* A SLOT WITH NO TIME (a draft, a pending row): a panel's star stands; a rail
+   window's box is empty until the window is pointed at. */
 .task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b {
   opacity: 1;
   pointer-events: auto;
+}
+/* NO HOVER TO WAIT FOR (touch): the star stands over the faded time. */
+@media (hover: none) {
+  .task-head-starslot > .task-head-slot-b {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .task-head-starslot:has(> .task-head-slot-b > :is(a, button, [role="button"])) > .task-head-slot-a {
+    -webkit-mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+    mask-image: linear-gradient(to right, var(--fg) calc(100% - 30px), transparent calc(100% - 16px));
+  }
 }
 
 /* -- THE PAGE TOOLS IN ROW 1 (TaskHead `tools`; Akshil, 2026-12-02) ----------

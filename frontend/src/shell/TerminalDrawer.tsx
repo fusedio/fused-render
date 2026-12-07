@@ -70,6 +70,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 
 import TerminalView from "@platform/ui/TerminalView";
+import { onDragLost } from "@platform/lib/dragEnd";
 import type { ShellFailure } from "@platform/lib/terminalAi";
 import TerminalTabStrip from "@shell/TerminalTabStrip";
 import {
@@ -472,6 +473,9 @@ export default function TerminalDrawer({ cwd }: { cwd?: string | null }) {
   }
 
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+  // Drops the drag's lost-release listeners (`onDragLost`); also on unmount.
+  const dragLost = useRef<(() => void) | null>(null);
+  useEffect(() => () => dragLost.current?.(), []);
   // Drag resize is coalesced to at most one `setHeight` per animation frame:
   // uncoalesced, every single `pointermove` triggered a re-render -> layout
   // -> `ResizeObserver` (TerminalView.tsx) -> `fit.fit()` -> `onResize` ->
@@ -754,7 +758,16 @@ export default function TerminalDrawer({ cwd }: { cwd?: string | null }) {
   function onHandlePointerDown(e: PointerEvent<HTMLDivElement>): void {
     drag.current = { startY: e.clientY, startHeight: heightRef.current };
     dragHeightRef.current = heightRef.current;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    const el = e.currentTarget;
+    const id = e.pointerId;
+    try {
+      el.setPointerCapture(id);
+    } catch {
+      /* no capture; the listeners still see the gesture */
+    }
+    // A release outside the window sends no pointerup: end it anyway.
+    dragLost.current?.();
+    dragLost.current = onDragLost(el, id, () => endDrag(el, id));
   }
 
   function onHandlePointerMove(e: PointerEvent<HTMLDivElement>): void {
@@ -773,8 +786,14 @@ export default function TerminalDrawer({ cwd }: { cwd?: string | null }) {
   }
 
   function onHandlePointerUp(e: PointerEvent<HTMLDivElement>): void {
+    endDrag(e.currentTarget, e.pointerId);
+  }
+
+  function endDrag(el: HTMLElement, pointerId: number): void {
     if (!drag.current) return;
     drag.current = null;
+    dragLost.current?.();
+    dragLost.current = null;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -783,7 +802,11 @@ export default function TerminalDrawer({ cwd }: { cwd?: string | null }) {
     // have already landed — the drop can arrive in the same frame as the
     // last pointermove, before that frame's rAF callback runs.
     setHeight(dragHeightRef.current);
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      el.releasePointerCapture(pointerId);
+    } catch {
+      /* already gone: released outside, or capture taken back */
+    }
     const st = stateRef.current;
     // While the tab list is unverified (null) keep the cached ids and only
     // change the height, so a drag cannot erase what the verify is about to
