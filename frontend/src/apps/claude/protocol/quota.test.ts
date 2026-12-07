@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CONTINUE_GRACE_S,
   clockText,
+  comebackWanted,
   continueDue,
   continueNote,
   limitExplain,
@@ -38,6 +39,16 @@ describe("limitHit", () => {
   });
 });
 
+describe("comebackWanted", () => {
+  test("only a reset less than five hours away books the comeback", () => {
+    const now = RESET * 1000;
+    expect(comebackWanted(q({ resets_at: RESET + 4 * 3600 + 59 * 60 }), now)).toBe(true);
+    expect(comebackWanted(q({ resets_at: RESET + 5 * 3600 }), now)).toBe(false);
+    expect(comebackWanted(q({ type: "seven_day", resets_at: RESET + 4 * 86400 }), now)).toBe(false);
+    expect(comebackWanted(q({ type: "overage", resets_at: RESET + 24 * 86400 }), now)).toBe(false);
+  });
+});
+
 describe("continueDue", () => {
   test("is the reset plus the grace, as an ISO instant", () => {
     expect(continueDue(q())).toBe(new Date((RESET + CONTINUE_GRACE_S) * 1000).toISOString());
@@ -57,6 +68,12 @@ describe("clockText", () => {
     expect(clockText(RESET + 5 * 86400, now)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{1,2}:\d{2}[ap]m$/);
     expect(clockText(RESET + 3600, now)).toMatch(/^\d{1,2}:\d{2}[ap]m$/);
   });
+  test("a week or more out carries its date, not a weekday", () => {
+    const now = RESET * 1000;
+    const d = new Date((RESET + 24 * 86400) * 1000);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    expect(clockText(RESET + 24 * 86400, now)).toStartWith(months[d.getMonth()] + " " + d.getDate() + " ");
+  });
   test("midnight is 12:xxam, noon 12:xxpm", () => {
     const local = (h: number) => new Date(2026, 0, 1, h, 5).getTime() / 1000;
     expect(clockText(local(0))).toBe("12:05am");
@@ -75,6 +92,10 @@ describe("untilText", () => {
     expect(untilText(RESET, now - (2 * 3600 + 14 * 60) * 1000)).toBe("in 2h 14m");
     expect(untilText(RESET, now - 3 * 3600 * 1000)).toBe("in 3h");
   });
+  test("days past a day — a weekly or monthly reset", () => {
+    expect(untilText(RESET, now - (24 * 86400 + 30 * 60) * 1000)).toBe("in 24d");
+    expect(untilText(RESET, now - (6 * 86400 + 4 * 3600) * 1000)).toBe("in 6d 4h");
+  });
 });
 
 describe("limitExplain", () => {
@@ -85,6 +106,12 @@ describe("limitExplain", () => {
     expect(plain).not.toContain("follow-up");
     const scheduled = limitExplain(q({ status: "rejected" }), now, true);
     expect(scheduled).toContain("A follow-up is scheduled to continue this task then");
+  });
+  test("a reset weeks out reads as a date and days, the same on the live and the restored card", () => {
+    const far = Math.floor(Date.now() / 1000) + 24 * 86400 + 600;
+    const text = limitExplain(q({ status: "rejected", type: "overage", resets_at: far }), Date.now(), false);
+    expect(text).toMatch(/It resets at (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2} \d{1,2}:\d{2}[ap]m \(in 24d\)\./);
+    expect(text).not.toContain("follow-up");
   });
 });
 

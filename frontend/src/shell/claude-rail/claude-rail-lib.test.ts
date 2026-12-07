@@ -623,7 +623,10 @@ describe("railRows with a workspace's other tabs (SPEC §56 WS-27)", () => {
   });
   it("an active tab with no place: every other tab's rows, all faded", () => {
     const seats = railRows(all, new Map(), NO_PLACE, 1_000, [folder(A), folder(B)]);
-    expect(keysOff(seats)).toEqual([...group([a1, a2], true), ...group([b1, b2], true)]);
+    // ONE list in the List's order — and a settled row with no run in its
+    // window is ordered by the time it prints (2026-12-07), not left in the
+    // order it arrived.
+    expect(keysOff(seats)).toEqual(group([a1, a2, b1, b2], true));
   });
   it("a task in two tabs' places is seated once, in the highest group it belongs to", () => {
     // `shared` is A's by its target and B's by its project.

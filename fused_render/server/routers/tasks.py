@@ -1279,7 +1279,8 @@ def _entry_turn(entry: dict) -> str:
 
 
 def _scheduled_message(entry: dict, at: float, ran_at: float,
-                       anchor: str, prompt: dict | None = None) -> dict:
+                       anchor: str, prompt: dict | None = None,
+                       held: bool = False) -> dict:
     state, turn = _entry_state(entry), _entry_turn(entry)
     limited = False
     # THE TRANSCRIPT HAS THE LAST WORD ON A FINISHED TURN (Akshil, 2026-11-23:
@@ -1293,7 +1294,7 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
     # usage-limit row is `limited`, the same fact `_chat_message` carries. A
     # prompt nothing answered keeps the watcher's word: the chat draws its own
     # red line for a turn that died (agent.py `_died_mid_turn`).
-    fate = _prompt_fate(prompt)
+    fate = _prompt_fate(prompt, held)
     if (fate is not None and str(entry.get("state") or "") == schedule.SENT
             and turn not in ("", "cancelled")):
         if fate:
@@ -1339,20 +1340,26 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
     }
 
 
-def _prompt_fate(prompt: dict | None) -> bool | None:
+def _prompt_fate(prompt: dict | None, held: bool = False) -> bool | None:
     """What the CHAT shows under this prompt, as the status reads it: True for
     an error row at the bottom of its turn, False for an answer (or a limit row
-    the chat has stopped drawing — `_limit_resolved`), None for nothing yet."""
+    the chat has stopped drawing — `_limit_resolved`), None for nothing yet.
+
+    `held`: a usage-limit comeback is still PENDING on this task, so a limit
+    whose reset has passed is not over yet — the comeback is due a minute (or,
+    with the Mac asleep, longer) after it, and until it sends the row stays
+    paused rather than flipping to done, or to In Progress off the limit row's
+    own liveness window (`_limit_outvotes_live`, QA 2026-12-07)."""
     if prompt is None:
         return None
     fate = prompt.get("failed")
-    if fate and _limit_resolved(prompt):
+    if fate and not held and _limit_resolved(prompt):
         return False
     return fate
 
 
-def _chat_message(prompt: dict) -> dict:
-    fate = _prompt_fate(prompt)
+def _chat_message(prompt: dict, held: bool = False) -> dict:
+    fate = _prompt_fate(prompt, held)
     return {
         "message_id": "",
         "kind": "chat",
@@ -1500,6 +1507,9 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
     """
     taken: set[int] = set()
     messages: list[dict] = []
+    # A comeback still waiting to send keeps a clock-resolved limit paused
+    # (`_prompt_fate`'s `held`).
+    held = _comeback_at(entries) > 0
     for entry in entries:
         at = _entry_at(entry)
         ran_at = _entry_ran_at(entry)
@@ -1519,10 +1529,11 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
                 matched = prompts[best[1]]
                 ran_at = matched["at"] or ran_at
                 anchor = matched["anchor"]
-        messages.append(_scheduled_message(entry, at, ran_at, anchor, matched))
+        messages.append(_scheduled_message(entry, at, ran_at, anchor, matched,
+                                           held))
     for j, prompt in enumerate(prompts):
         if j not in taken:
-            messages.append(_chat_message(prompt))
+            messages.append(_chat_message(prompt, held))
     # Ascending, because that is the order the ids are in. Position in the file
     # breaks a tie between two messages recorded in the same second — a
     # transcript is append-only, so later in the file is later in time.
@@ -3971,6 +3982,11 @@ def _live(path: str | None, now: float,
 # --------------------------------------------------------------- the endpoints
 
 
+# The message states that mean it WILL NEVER RUN: called off, or an occurrence
+# that was passed over. Its due time dates nothing (`_row`'s `last_active`).
+_NEVER_RUNS = (schedule.CANCELLED, "skipped")
+
+
 def _next_run(entries: list[dict]) -> tuple[float, str, bool]:
     """When this task NEXT runs, WHICH entry that run is, and whether it REPEATS
     — `(0.0, "", False)` for a task with nothing pending.
@@ -4061,6 +4077,10 @@ def _comeback_at(entries: list[dict]) -> float:
             continue
         if str(entry.get("title") or "").strip() != COMEBACK_TITLE:
             continue
+        # One booked for a reset days away is being called off (the listing's
+        # sweep, `_stale_comebacks`): it is no promise to print.
+        if schedule.comeback_too_far(entry):
+            continue
         at = _entry_at(entry)
         if not at:
             continue
@@ -4080,19 +4100,27 @@ def _stale_comebacks(task: dict) -> list[str]:
     only thing that cancelled it (`run-controller.retireErrors`), which needed
     that chat mounted and watching the reply land; this is the same rule read
     off the transcript, so a task finished elsewhere or a page reloaded later
-    drops it too. Read off the scan the row was just built from — no IO."""
+    drops it too. Read off the scan the row was just built from first; only a
+    comeback that survives that pays for a transcript-tail read.
+
+    AND EVERY OTHER COMEBACK `schedule.comeback_retired` would call off at
+    claim (Akshil, 2026-12-07): one booked for a reset five hours or more
+    away (the weekly or monthly window — a Done session read "in 24d" off one
+    due Dec 31), and one booked AFTER the reply that resumed the chat, which
+    the clock comparison above can never catch. Called off here rather than
+    at its due time, so it leaves the row, the Calendar and the chat's
+    "Paused" banner now — duplicates included, every one on the session."""
     rec = _SCAN.get(task["path"]) if task.get("path") else None
     served = float((rec or {}).get("served_at") or 0.0)
-    if not served:
-        return []
     stale = []
     for entry in task["entries"]:
         if str(entry.get("state") or "") != schedule.PENDING:
             continue
-        if not schedule.is_comeback(entry):
+        if not schedule.is_comeback(entry) or schedule._asked_again(entry):
             continue
         booked = tasks_store.epoch(entry.get("created")) or 0.0
-        if booked and served > booked:
+        if (served and booked and served > booked) \
+                or schedule.comeback_retired(entry):
             stale.append(str(entry.get("id") or ""))
     return [entry_id for entry_id in stale if entry_id]
 
@@ -4622,10 +4650,10 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
     # desk (current_apps.observe) reads this and only this to decide whether a
     # task finished under an app since the app was last opened: a message due
     # tomorrow has not happened, and a task merely asked for has not either.
-    # `last_active` cannot serve — it keeps the due time so the List sorts a
-    # future message near the top — and two attempts to lean on it anyway (a
-    # wall-clock stamp, then a max over it) each broke on exactly that (Bugbot
-    # ×2, 2026-09-07).
+    # `last_active` cannot serve — for a task with nothing behind it, it is the
+    # due time, so the List sorts a future message near the top — and two
+    # attempts to lean on it anyway (a wall-clock stamp, then a max over it)
+    # each broke on exactly that (Bugbot ×2, 2026-09-07).
     happened = active
     if not active and task["entries"]:
         # Nothing has run and there is no transcript to date: what happened is
@@ -4634,11 +4662,21 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         # 0.0` because `epoch` answers None for a stamp it cannot read, while
         # every time on this row is a float and 0.0 is how it says "never".
         active = tasks_store.epoch(task["entries"][-1].get("created")) or 0.0
-    # The sort's question is the other one: the List is read newest-first, and a
-    # message scheduled for tomorrow belongs near the top where it can be seen
-    # BEFORE it fires. So the row's `last_active` keeps the due time — only the
-    # pin's clock stops at what has happened.
-    surfaced = max(active, (newest["at"] or 0.0) if newest is not None else 0.0)
+    # The sort's question: the List is read newest-first. A task that has
+    # HAPPENED is dated by what happened — activity in the past outranks any
+    # scheduled message (Akshil, 2026-12-07: a Done session with a pending
+    # "Continue after usage limit" due Dec 31 read "in 24d" and left the
+    # reader's recent work). Only a task with nothing behind it is dated by
+    # what is coming, so a message scheduled for tomorrow sits near the top
+    # where it can be seen BEFORE it fires — and never by a message that will
+    # not run (cancelled, skipped: a called-off comeback keeps its due time).
+    if happened:
+        surfaced = happened
+    else:
+        dated = next((m for m in reversed(merged)
+                      if m["state"] not in _NEVER_RUNS), None)
+        surfaced = max(active, (dated["at"] or 0.0) if dated is not None
+                       else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
     prs = _row_prs(task["session_id"], rec, settings)

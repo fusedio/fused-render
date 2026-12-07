@@ -824,6 +824,14 @@ export interface ControllerDeps {
   /** ADDED: cancels one booked comeback (`retireLimit`). Defaults to
    *  `cancelScheduledMessage`. */
   cancelSchedule?: (id: string) => Promise<unknown>;
+  /** ADDED: when the newest usage-limit comeback the chat's schedule poll
+   *  lists as pending on this session was booked (epoch ms, 0 none). A reply
+   *  NEWER than it cancels it even when no limit row of this frame's went with
+   *  it (a reload already dropped them, another window drew them) —
+   *  `retireErrors`; an older run's reply (a reload re-attaching to the run
+   *  before the limit) does not. Absent: only a retired limit row sends the
+   *  cancel. */
+  comebackBookedAt?: () => number;
   /** ADDED: `sleep` for the 400 ms poll cadence and the follow-up wait —
    *  injectable so a test runs the loop without real time (T:16377). */
   sleep?: (ms: number) => Promise<void>;

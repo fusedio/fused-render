@@ -2677,11 +2677,12 @@ def _claim(entry_id: str, now: datetime, session_id: str = "") -> dict | None:
                 continue
             if entry.get("state") != PENDING:
                 return None
-            if is_comeback(entry) and _comeback_stale(entry):
+            if comeback_retired(entry):
                 # THE CONVERSATION WENT ON WITHOUT IT — a reply landed after
-                # the comeback was booked (another account, the terminal, a
-                # Retry now). "Continue where it stopped" fired into a chat
-                # that is not stopped redoes work, so it is called off instead.
+                # the limit (another account, the terminal, a Retry now) — or
+                # it was booked for a reset days away (`comeback_too_far`).
+                # "Continue where it stopped" fired into a chat that is not
+                # stopped redoes work, so it is called off instead.
                 entry["state"] = CANCELLED
                 _write(entries)
                 stale = dict(entry)
@@ -4854,7 +4855,8 @@ def _run_now_managed(manager, entry: dict, now: datetime) -> tuple[dict | None,
             "ahead_run": str(owner.get("run_id") or "")}, False, ""
 
 
-def run_now(entry_id: str, now: datetime | None = None) -> dict:
+def run_now(entry_id: str, now: datetime | None = None, *,
+            after_limit: bool = False) -> dict:
     """Send one PENDING message immediately: `{"ok", "entry", "reason", "found"}`.
 
     What the Board's Upcoming -> In Progress drag means. Everything about it is
@@ -4914,7 +4916,12 @@ def run_now(entry_id: str, now: datetime | None = None) -> dict:
     does run next, within a second or two of that folder freeing (`wake`).
 
     `found` distinguishes "no such id" (a 404) from "cannot run this one"
-    (a 409); the router is what turns them into status codes."""
+    (a 409); the router is what turns them into status codes.
+
+    `after_limit` (Retry now, `retry_after_limit`): a transcript whose last
+    word is the limit's own API-error row is a turn that is OVER, however
+    fresh and whatever send is still on the books for it — the `_limit_echo`
+    exception to the holds below."""
     now = now or _now()
     with _lock:
         entries = _read()
@@ -4951,10 +4958,12 @@ def run_now(entry_id: str, now: datetime | None = None) -> dict:
     absorbed = bool(token) and not held
     # The echo rule joins run-now's refusal only under the flag: main's run-now
     # refused on a warm transcript alone, and flag off stays that.
-    if session and (session in busy
+    echo = after_limit and _limit_echo(session, entries) if session else False
+    if session and ((session in busy and not echo)
                     or (_session_live(session, now)
                         and not (_pq().enabled()
-                                 and _verdict_echo(session, entries, now)))):
+                                 and _verdict_echo(session, entries, now))
+                        and not echo)):
         # "It will go on its own as soon as that turn ends" is a promise, and
         # for a message due next Tuesday it was not true: nothing would look at
         # it again until Tuesday. `_asked_now` is what makes it true — the
@@ -5191,9 +5200,38 @@ COMEBACK_PROMPT = ("Your usage limit has reset. Continue the task you were "
                    "were already completed.")
 
 
+# Seconds past the reset the chat books the comeback (`quota.ts`
+# CONTINUE_GRACE_S), and THE FURTHEST AHEAD a reset may be for one to be booked
+# at all (`quota.ts` COMEBACK_MAX_AHEAD_S, Akshil 2026-12-07). The comeback is
+# for the five-hour window: a weekly or monthly (usage-credit) limit reset days
+# away would park a "continue" prompt on the calendar for days — one booked for
+# Dec 31 put a Done session under "in 24d". The chat says when such a limit
+# resets and offers Retry now; nothing is scheduled.
+COMEBACK_GRACE_S = 60
+COMEBACK_MAX_AHEAD_S = 5 * 3600
+
+
 def is_comeback(entry: dict | None) -> bool:
     """Is this entry the chat's usage-limit comeback? Its title is the mark."""
     return bool(entry) and str(entry.get("title") or "").strip() == COMEBACK_TITLE
+
+
+def comeback_too_far(entry: dict | None, now: datetime | None = None) -> bool:
+    """Is this comeback for a reset five hours or more after it was booked (or
+    `now`, for one not stored yet) — a window that is not the five-hour one?
+    Such a comeback is never booked (`quota.comebackWanted`), and one an older
+    build booked is called off (`comeback_retired`). False when the times
+    cannot be read."""
+    if not is_comeback(entry):
+        return False
+    try:
+        due = parse_due(str(entry.get("due") or "")).timestamp()
+        created = str(entry.get("created") or "")
+        booked = (parse_due(created).timestamp() if created
+                  else (now or _now()).timestamp())
+    except ValueError:
+        return False
+    return due - COMEBACK_GRACE_S - booked >= COMEBACK_MAX_AHEAD_S
 
 
 def _comeback_session(entry: dict) -> str:
@@ -5238,13 +5276,91 @@ def supersede_comebacks(entry: dict) -> list[str]:
     return gone
 
 
+_LIMIT_WORDS = ("usage limit", "session limit")
+
+
+def _limit_row(obj: dict) -> bool:
+    """Is this transcript record the plan's usage-limit row — Claude Code's
+    API-error row, by its words or by the rejected window riding on it (the
+    same test tasks.py `_limit_facts` applies)?"""
+    if obj.get("type") != "assistant" or obj.get("isApiErrorMessage") is not True:
+        return False
+    limits = obj.get("quotaLimits")
+    if isinstance(limits, dict) and limits.get("status") == "rejected":
+        return True
+    message = obj.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    text = " ".join(str(b.get("text") or "") for b in content or []
+                    if isinstance(b, dict)).lower()
+    return any(word in text for word in _LIMIT_WORDS)
+
+
+def _limit_tail(session_id: str) -> tuple[bool, bool, float, bool] | None:
+    """`(seen, resumed, at, last)` off the transcript's tail: is there a
+    usage-limit row in it, has the conversation said anything since the LAST
+    one — any main-thread assistant row after it that is not itself an API
+    error (a reply, a bare tool call: the API served a request) — that row's
+    own timestamp (0.0 unreadable), and is it still the last message (no user
+    or assistant row after it: nobody has opened a turn since). None when the
+    transcript cannot be read."""
+    try:
+        from fused_render import session_liveness
+
+        path = session_liveness.transcript_path(session_id)
+        lines = session_liveness._tail_lines(path) if path else None
+    except Exception:  # noqa: BLE001 — no evidence
+        logger.debug("could not read the transcript for %s", session_id,
+                     exc_info=True)
+        return None
+    if lines is None:
+        return None
+    seen = resumed = last = False
+    at = 0.0
+    for line in lines:
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict) or obj.get("isSidechain"):
+            continue
+        if _limit_row(obj):
+            seen, resumed, last = True, False, True
+            try:
+                at = parse_due(str(obj.get("timestamp") or "")).timestamp()
+            except ValueError:
+                at = 0.0
+        elif obj.get("type") in ("user", "assistant") and not obj.get("isMeta"):
+            last = False
+            if (seen and obj.get("type") == "assistant"
+                    and obj.get("isApiErrorMessage") is not True):
+                resumed = True
+    return seen, resumed, at, last
+
+
 def _comeback_stale(entry: dict) -> bool:
-    """Has the conversation this comeback would continue ALREADY gone on — a
-    finished reply in its transcript newer than the moment the comeback was
-    booked? False whenever the transcript cannot say."""
+    """Has the conversation this comeback would continue ALREADY gone on?
+    False whenever the transcript cannot say.
+
+    WITH A LIMIT ROW IN THE TAIL, the question is whether Claude said anything
+    after the LAST one (`_limit_tail`) — whenever the comeback was booked.
+    A comeback can be booked AFTER the reply (a second window re-attaching to
+    the old limited run, a reload's probe), and "a reply newer than the
+    booking" never retired that one (Akshil, 2026-12-07). And a turn that
+    resumed and then failed or was stopped for another reason still resumed:
+    the window is open, there is nothing to "continue after the limit".
+
+    WITHOUT ONE (the limit row not written yet at booking, or scrolled out of
+    the tail by a long reply since), the old rule: a finished reply newer than
+    the booking."""
     session = _comeback_session(entry)
     if not session:
         return False
+    tail = _limit_tail(session)
+    if tail is None:
+        return False
+    seen, resumed, _at, _last = tail
+    if seen:
+        return resumed
     try:
         booked = parse_due(str(entry.get("created") or "")).timestamp()
     except ValueError:
@@ -5254,11 +5370,58 @@ def _comeback_stale(entry: dict) -> bool:
 
         last = session_liveness.session_last_turn(session)
     except Exception:  # noqa: BLE001 — no evidence is "not stale"
-        logger.debug("could not read the transcript for %s", session,
-                     exc_info=True)
         return False
     return bool(last) and last.get("state") == "ok" \
         and float(last.get("at") or 0.0) > booked
+
+
+def _limit_echo(session_id: str, entries: list[dict] | None = None) -> bool:
+    """Is this session's liveness — or a send still on the books for it — only
+    the ECHO of the turn the usage limit ended: the transcript's last word that
+    turn's limit row (`_limit_tail`: seen, nothing since)?
+
+    Retry now pressed within the 45-second window after the limit hit was held
+    as "a turn running right now", and the continue went up to 45 s later from
+    the scheduler, which the chat never adopted: no running state, the pause
+    still drawn over a turn that was going (2026-12-04 and 2026-12-07). Nothing
+    writes after a final API-error row; a turn someone opened since ends on a
+    `user` row or a reply and reads `open` / `ok`, which still holds."""
+    tail = _limit_tail(session_id)
+    if not tail or not tail[0] or not tail[3]:
+        return False
+    # Every send still on the books for this session went out BEFORE that
+    # limit row — so the limit row is its answer. One that fired after it (a
+    # Retry now pressed a second ago, its prompt not written yet) is in flight.
+    for entry in entries or ():
+        state = entry.get("state")
+        if state != SENDING and not (state == SENT and not entry.get("turn")):
+            continue
+        if session_id not in (str(entry.get("session_id") or ""),
+                              str(entry.get("claude_session_id") or "")):
+            continue
+        try:
+            fired = parse_due(str(entry.get("fired") or "")).timestamp()
+        except ValueError:
+            return False
+        if not tail[2] or fired >= tail[2]:
+            return False
+    return True
+
+
+def comeback_retired(entry: dict | None) -> bool:
+    """Should this PENDING comeback be called off rather than sent — booked for
+    a reset outside the five-hour window (`comeback_too_far`), or for a
+    conversation that has already gone on (`_comeback_stale`)? False for any
+    entry that is not a comeback."""
+    if not is_comeback(entry) or _asked_again(entry):
+        return False
+    return comeback_too_far(entry) or _comeback_stale(entry)
+
+
+def _asked_again(entry: dict) -> bool:
+    """A copy a PERSON asked for — "Ask again" on a comeback (`resent_from`)
+    or Retry now (`retry_of`): never called off as stale."""
+    return "resent_from" in entry or "retry_of" in entry
 
 
 def retry_after_limit(session_id: str, target: str = "", backend: str = "",
@@ -5275,9 +5438,10 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     both outcomes. Still limited: the retry dies on the limit too and the
     comeback is still due at the reset — the chat's own re-booking, if it
     makes one, supersedes it (`supersede_comebacks`), so there is never more
-    than one. Not limited: the retry is answered, and a reply newer than the
-    comeback's booking retires it (`_comeback_stale` at claim time, and the
-    tasks listing's sweep the moment the reply is seen).
+    than one. Not limited: the retry is answered, and any assistant output
+    after the last limit row retires the comeback (`_comeback_stale`, at claim
+    time and in the tasks listing's sweep the moment the reply is seen). The
+    retry entry itself (`retry_of`) is never retired as stale.
 
     With no comeback booked (cancelled, or the chat never got to post it) the
     caller names the `target` and `backend` the conversation runs in, and the
@@ -5290,7 +5454,13 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
     # A SECOND PRESS IS NOT A SECOND RETRY. One already in flight on this
     # session is the answer; one still waiting (the conversation was closing
     # its turn) is run again rather than joined by another.
-    if session_id and session_id in _busy_sessions(entries):
+    # …BUT A SEND THE LIMIT ALREADY ENDED IS NOT IN FLIGHT (QA 2026-12-07): a
+    # scheduler-run comeback that hit the limit again stays `sent` with no
+    # verdict until its watcher catches up, and `_busy_sessions` counts it —
+    # so Retry now answered "already retrying" and sent nothing. The
+    # transcript ending on the limit row (`_limit_echo`) says that run is over.
+    if session_id and session_id in _busy_sessions(entries) \
+            and not _limit_echo(session_id, entries):
         return {"ok": True, "found": True, "entry": None,
                 "comeback": str((lead or {}).get("id") or ""), "queued": False,
                 "reason": "already retrying — the continue is running now"}
@@ -5298,7 +5468,7 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
                     if e.get("state") == PENDING and "retry_of" in e
                     and _comeback_session(e) == session_id), None)
     if waiting is not None:
-        outcome = run_now(str(waiting.get("id") or ""), now)
+        outcome = run_now(str(waiting.get("id") or ""), now, after_limit=True)
         with _lock:
             stored = next((e for e in _read()
                            if e.get("id") == waiting.get("id")), waiting)
@@ -5326,7 +5496,7 @@ def retry_after_limit(session_id: str, target: str = "", backend: str = "",
                    permission_mode=permission_mode, session_learned=True,
                    origin="chat", backend=backend)
     _update(fresh["id"], retry_of=str((lead or {}).get("id") or ""))
-    outcome = run_now(fresh["id"], now)
+    outcome = run_now(fresh["id"], now, after_limit=True)
     with _lock:
         stored = next((e for e in _read()
                        if str(e.get("id") or "") == fresh["id"]), None)

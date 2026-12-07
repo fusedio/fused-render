@@ -587,3 +587,353 @@ describe("a tool-only reply", () => {
     expect(listed).toBe(0);
   });
 });
+
+// THE FIVE-HOUR GATE (Akshil, 2026-12-07: a monthly usage-credit limit booked
+// a comeback for Dec 31 and a Done session read "in 24d").
+describe("a limit that resets five hours or more away", () => {
+  const NOW_MS = RESET * 1000;
+  const far = (seconds: number, type = "overage"): Quota => ({
+    ...rejected(),
+    type,
+    resets_at: RESET + seconds,
+  });
+  function controllerAt(quota: Quota, posted: unknown[]) {
+    return createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "start"
+            ? { run_id: "r1" }
+            : poll({ done: true, error: LIMIT_TEXT, quota }),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      wallClock: () => NOW_MS,
+      hasPane: () => true,
+      schedule: ((body: unknown) => {
+        posted.push(body);
+        return Promise.resolve({ entry: { id: "e1" } });
+      }) as never,
+      listSchedule: () => Promise.resolve({ entries: [] }),
+    });
+  }
+
+  for (const [label, quota] of [
+    ["the monthly usage-credit cap (24 days)", far(24 * 86400)],
+    ["the weekly window", far(4 * 86400, "seven_day")],
+    ["exactly five hours", far(5 * 3600, "five_hour")],
+  ] as const) {
+    test(`${label}: the card with its reset, and nothing booked`, async () => {
+      const posted: unknown[] = [];
+      const c = controllerAt(quota, posted);
+      await c.sendMessage("go");
+      await flush();
+      expect(posted).toEqual([]);
+      const state = c.getState();
+      expect(state.trouble?.kind).toBe("limit");
+      expect(state.trouble?.quota?.resets_at).toBe(quota.resets_at);
+      expect(state.trouble?.scheduled).toBeUndefined();
+      // One error row, no "continuing automatically" note.
+      expect(state.turns.map((t) => t.role)).toEqual(["user", "error"]);
+    });
+  }
+
+  test("under five hours still books the comeback", async () => {
+    const posted: unknown[] = [];
+    const c = controllerAt(far(5 * 3600 - 60, "five_hour"), posted);
+    await c.sendMessage("go");
+    await flush();
+    expect(posted.length).toBe(1);
+    expect(c.getState().trouble?.scheduled).toBe(true);
+  });
+});
+
+// THE WARNING CLEARS ONCE CLAUDE RESUMES (Akshil, 2026-12-07).
+describe("a reply with a comeback the schedule still lists", () => {
+  test("cancels every pending comeback on the session even with no limit row left to retire", async () => {
+    // A reload already dropped the resolved limit rows, so the reply finds no
+    // error row — and the old early return left every comeback booked, the
+    // "Paused on your usage limit" banner with it.
+    const cancelled: string[] = [];
+    const entries: Entry[] = [
+      { id: "a", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
+      { id: "b", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
+      { id: "other", session_id: "s2", message: CONTINUE_PROMPT, state: "pending" },
+    ];
+    const BOOKED = 5_000_000;
+    let booked = BOOKED;
+    let clock = BOOKED + 60_000;
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "start" ? { run_id: "r1" } : poll({ done: true, text: "Picked it up." }),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+      wallClock: () => clock,
+      comebackBookedAt: () => booked,
+      cancelSchedule: (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      listSchedule: () => Promise.resolve({ entries }),
+    });
+    await c.sendMessage("continue");
+    await flush();
+    await flush();
+    expect(cancelled.sort()).toEqual(["a", "b"]);
+
+    // Nothing is fetched when the schedule lists none…
+    booked = 0;
+    cancelled.length = 0;
+    await c.sendMessage("and again");
+    await flush();
+    expect(cancelled).toEqual([]);
+    // …nor for a reply OLDER than the booking (a reload's run before the limit).
+    booked = BOOKED;
+    clock = BOOKED - 1;
+    await c.sendMessage("once more");
+    await flush();
+    expect(cancelled).toEqual([]);
+  });
+
+  test("a reload's probe of the run before the limit cancels nothing, and leaves this window's booking alone", async () => {
+    // The URL's `run` is the pre-limit run: the probe repairs its reply, which
+    // is old news — it must neither sweep the listed comeback nor bump the
+    // retire generation that would cancel a booking still in flight.
+    const cancelled: string[] = [];
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "history"
+            ? { turns: [], transcript: null }
+            : poll({ done: true, message: "do it", text: "Earlier reply.", segments: [] }),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      wallClock: () => 9_000_000,
+      hasPane: () => true,
+      comebackBookedAt: () => 5_000_000,
+      cancelSchedule: (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      listSchedule: () =>
+        Promise.resolve({ entries: [{ id: "cb", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+    });
+    await c.resumeRun("r-old");
+    await flush();
+    await flush();
+    expect(cancelled).toEqual([]);
+  });
+});
+
+describe("the far-comeback answer from an older server rule", () => {
+  test("a 200 that says `skipped` is no booking: no note, no scheduled line", async () => {
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        poll: () => poll({ done: true, error: LIMIT_TEXT, quota: rejected() }),
+      },
+      () => Promise.resolve({ ok: true, skipped: true, entry: null }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    const state = c.getState();
+    expect(state.trouble?.kind).toBe("limit");
+    expect(state.trouble?.scheduled).toBeUndefined();
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "error"]);
+  });
+});
+
+describe("a reload onto a chat paused on a far limit", () => {
+  test("brings the limit card back — reset time and Retry now — not only the red row", async () => {
+    const quota: Quota = { ...rejected(), type: "overage", resets_at: Math.floor(Date.now() / 1000) + 24 * 86400 };
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "history"
+            ? {
+                turns: [
+                  { role: "user" as const, text: "go", uuid: "u1" },
+                  { role: "error" as const, text: LIMIT_TEXT, quota },
+                ],
+                transcript: { path: "/p", mtime: 1, size: 1 },
+                live_run: "",
+              }
+            : { run_id: "" },
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+    });
+    await c.openSession("s1");
+    await flush();
+    const state = c.getState();
+    expect(state.trouble?.kind).toBe("limit");
+    expect(state.trouble?.quota?.resets_at).toBe(quota.resets_at);
+    // Days away: nothing was booked, so the card claims no follow-up.
+    expect(state.trouble?.scheduled).toBe(false);
+  });
+
+  test("a conversation that does not end on the limit gets no card", async () => {
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "history"
+            ? {
+                turns: [
+                  { role: "user" as const, text: "go", uuid: "u1" },
+                  { role: "assistant" as const, text: "done" },
+                ],
+                transcript: { path: "/p", mtime: 1, size: 1 },
+                live_run: "",
+              }
+            : { run_id: "" },
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+    });
+    await c.openSession("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+  });
+});
+
+describe("a history refresh after the limit", () => {
+  function rig(history: () => unknown) {
+    const cancelled: string[] = [];
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "start"
+            ? { run_id: "r1" }
+            : action === "history"
+              ? history()
+              : poll({ done: true, error: LIMIT_TEXT, quota: rejected() }),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+      schedule: (() => Promise.resolve({ entry: { id: "e1" } })) as never,
+      cancelSchedule: (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      listSchedule: () =>
+        Promise.resolve({
+          entries: [
+            { id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
+            { id: "dup", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
+          ],
+        }),
+    });
+    return { c, cancelled };
+  }
+
+  test("that shows a reply resumed elsewhere drops the limit card and every comeback", async () => {
+    // The turn went on in another window (or the terminal, or a comeback
+    // this frame never adopted): the transcript's rows replace the log, the
+    // server has dropped the resolved limit row — and the card used to stay
+    // at the tail, Retry now and all, under the reply.
+    let resumed = false;
+    let n = 0;
+    const { c, cancelled } = rig(() =>
+      resumed
+        ? {
+            turns: [
+              { role: "user" as const, text: "go", uuid: "u1" },
+              { role: "user" as const, text: CONTINUE_PROMPT, uuid: "u2" },
+              { role: "assistant" as const, text: "Picked it up." },
+            ],
+            transcript: { path: "/p", mtime: ++n, size: 1 },
+          }
+        : { turns: [], transcript: null },
+    );
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+    expect(cancelled.sort()).toEqual(["dup", "e1"]);
+  });
+
+  test("past the reset but NOT resumed (a mid-turn limit, its row dropped by the clock) keeps the card and the comeback", async () => {
+    // agent.py drops a limit row once its reset is behind us — a minute before
+    // the comeback is due. A limit hit mid-turn leaves the turn's earlier
+    // reply at the tail; that is not the conversation going on.
+    let n = 0;
+    let past = false;
+    const cancelled: string[] = [];
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "start"
+            ? { run_id: "r1" }
+            : action === "history"
+              ? past
+                ? {
+                    turns: [
+                      { role: "user" as const, text: "go", uuid: "u1" },
+                      { role: "assistant" as const, text: "Working on it…" },
+                    ],
+                    transcript: { path: "/p", mtime: ++n, size: 1 },
+                  }
+                : { turns: [], transcript: null }
+              : poll({ done: true, text: "Working on it…", error: LIMIT_TEXT, quota: rejected() }),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+      schedule: (() => Promise.resolve({ entry: { id: "e1" } })) as never,
+      cancelSchedule: (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      listSchedule: () =>
+        Promise.resolve({ entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+    });
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    past = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    expect(cancelled).toEqual([]);
+  });
+
+  test("that still ends on the limit keeps the card and the comeback", async () => {
+    let n = 0;
+    const { c, cancelled } = rig(() => ({
+      turns: [
+        { role: "user" as const, text: "go", uuid: "u1" },
+        { role: "error" as const, text: LIMIT_TEXT, quota: rejected() },
+      ],
+      transcript: { path: "/p", mtime: ++n, size: 1 },
+    }));
+    await c.sendMessage("go");
+    await flush();
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    expect(cancelled).toEqual([]);
+  });
+});

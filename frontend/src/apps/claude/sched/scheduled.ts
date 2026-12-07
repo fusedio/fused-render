@@ -56,6 +56,14 @@ export interface SchedEntry {
    *  decide which conversation a message belongs to when it names no session of
    *  its own, which every follower does until the server claims it. */
   follow_of?: string;
+  /** When the server stored it (ISO). */
+  created?: string;
+  /** A Retry now's continue (`schedule.retry_after_limit`) — the comeback it
+   *  ran ahead of, "" when none was booked. Present means "a person pressed
+   *  for this", never a booked comeback. */
+  retry_of?: string;
+  /** An "Ask again" copy of the entry named. */
+  resent_from?: string;
 }
 
 /** The `/api/tasks` row, narrowed the same way (T:17010-17014). */
@@ -488,6 +496,25 @@ export function schedIsComeback(entry: SchedEntry | null | undefined): boolean {
   if (String(entry.title || "").trim() === CONTINUE_TITLE) return true;
   const said = String(entry.message || "").replace(/\s+/g, " ").trim();
   return said === CONTINUE_PROMPT.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * WHEN THE NEWEST BOOKED COMEBACK STILL PENDING HERE WAS STORED — epoch ms,
+ * 0 for none. "Booked" is the chat's own usage-limit comeback: a Retry now's
+ * continue and an "Ask again" copy carry the same prompt but are a person's
+ * press, already on its way (QA 2026-12-07: the card said "A follow-up is
+ * scheduled" over the retry that was running). A reply newer than this is what
+ * cancels them (`ControllerDeps.comebackBookedAt`).
+ */
+export function schedComebackBookedAt(rows: readonly SchedEntry[]): number {
+  let at = 0;
+  for (const e of rows) {
+    if (!schedIsPending(e) || !schedIsComeback(e)) continue;
+    if (e.retry_of !== undefined || e.resent_from !== undefined) continue;
+    const ms = Date.parse(String(e.created || ""));
+    at = Math.max(at, Number.isFinite(ms) && ms > 0 ? ms : 1);
+  }
+  return at;
 }
 
 /** T:17082-17086 — WHY the box is shut, in one sentence, and it has one author:

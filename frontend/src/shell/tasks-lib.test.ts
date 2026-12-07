@@ -6197,10 +6197,55 @@ describe("the time a task row prints", () => {
       msg({ at: T("2026-08-16T09:00:00"), ran_at: T("2026-08-16T09:00:00") }),
     ] });
     expect(taskWhen(upcomingNoNext, NOW)).toMatchObject({ kind: "last" });
-    // ...and a Done task with a repeat still coming has a next run to show.
-    const doneWithNext = task({ status: "done", next_run: T("2026-08-21T09:00:00"),
+    // ...and a Done task with a repeat still coming and NO clock of its own has
+    // the next run to show.
+    const doneWithNext = task({ status: "done", next_run: T("2026-08-21T09:00:00"), last_active: 0,
       messages: [msg({ state: "pending", ran_at: 0, at: T("2026-08-21T09:00:00") })] });
     expect(taskWhen(doneWithNext, NOW)).toMatchObject({ kind: "next" });
+  });
+
+  it("prints the PAST over any scheduled message once the task has happened", () => {
+    // Akshil, 2026-12-07: a Done session whose window held only a pending and a
+    // cancelled "Continue after usage limit" read "in 24d". Activity in the
+    // past outranks a scheduled message — the session's own clock before ever
+    // the run ahead.
+    const comeback = T("2026-09-09T00:01:00");
+    const done = task({
+      status: "done",
+      next_run: comeback,
+      last_active: T("2026-08-16T11:30:00"),
+      messages: [
+        msg({ state: "cancelled", ran_at: 0, at: comeback }),
+        msg({ state: "pending", ran_at: 0, at: comeback }),
+      ],
+    });
+    const when = taskWhen(done, NOW);
+    expect(when.kind).toBe("active");
+    expect(when.at).toBe(T("2026-08-16T11:30:00"));
+    expect(when.text).toBe("30m ago");
+    // A run in the window still beats the session clock.
+    const ranDone = task({ ...done, messages: [...done.messages, msg({ at: T("2026-08-16T09:00:00"), ran_at: T("2026-08-16T09:00:00") })] });
+    expect(taskWhen(ranDone, NOW).kind).toBe("last");
+    // A purely future task (Upcoming, nothing behind it) still prints "in X".
+    const upcoming = task({ status: "upcoming", next_run: comeback, last_active: comeback,
+      messages: [msg({ state: "pending", ran_at: 0, at: comeback })] });
+    expect(taskWhen(upcoming, NOW).kind).toBe("next");
+    // A future `last_active` (the server's due time for a task with no past)
+    // is never printed as activity on a settled row.
+    const noPast = task({ ...done, last_active: comeback });
+    expect(taskWhen(noPast, NOW).kind).toBe("next");
+  });
+
+  it("never phrases past activity as future, however far the stamp runs ahead of the page clock", () => {
+    // A reply seconds old, stamped by the server's clock a little ahead of the
+    // page's minute tick, printed "in <1m" (QA 2026-12-07).
+    const ahead = Math.floor(NOW / 1000) + 30;
+    const fresh = task({ status: "done", next_run: 0, messages: [], message_count: 0, last_active: ahead });
+    const when = taskWhen(fresh, NOW);
+    expect(when.kind).toBe("active");
+    expect(when.at).toBe(ahead);
+    expect(when.text).toBe(relativeWhen(NOW / 1000, NOW));
+    expect(when.text.startsWith("in ")).toBe(false);
   });
 
   it("falls back to the SESSION's own clock when the message window is empty", () => {
@@ -7504,11 +7549,35 @@ describe("lane order", () => {
     expect(keys(groupByColumn(upcoming), "upcoming")).toEqual([
       "soon", "later", "timeless", "empty",
     ]);
+    // A SETTLED row with no run in its window sorts by the clock it prints
+    // (Akshil, 2026-12-07) — only the em-dash row, with no clock at all, goes
+    // last.
     const done = [
-      laned("nothing", "done", []),
+      task({ key: "nothing", status: "done", messages: [], message_count: 0, last_active: 0 }),
       laned("ran", "done", [ran("2026-08-16T10:00:00")]),
     ];
     expect(keys(groupByColumn(done), "done")).toEqual(["ran", "nothing"]);
+  });
+
+  it("files a Done row held up only by comebacks among the rows by its own past time", () => {
+    const comeback = SEC("2026-09-09T00:01:00");
+    const held = task({
+      key: "held",
+      status: "done",
+      next_run: comeback,
+      last_active: SEC("2026-08-16T10:30:00"),
+      message_count: 2,
+      messages: [due("2026-09-09T00:01:00"), msg({ state: "cancelled", at: comeback, ran_at: 0 })],
+    });
+    const done = [
+      laned("old", "done", [ran("2026-08-10T09:00:00")]),
+      held,
+      laned("newer", "done", [ran("2026-08-16T11:00:00")]),
+    ];
+    expect(keys(groupByColumn(done), "done")).toEqual(["newer", "held", "old"]);
+    // …and the List, lane by lane: Upcoming (future) above every Done row.
+    const soon = laned("soon", "upcoming", [due("2026-08-16T12:10:00")]);
+    expect(sortForList([...done, soon], NOW).map((t) => t.key)).toEqual(["soon", "newer", "held", "old"]);
   });
 
   it("never mutates the list it was handed", () => {

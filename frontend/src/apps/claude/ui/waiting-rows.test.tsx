@@ -1052,3 +1052,15 @@ describe("an open card never takes the composer away (D1583)", () => {
     expect(form.indexOf("answerRef.current.onAdvance();")).toBeLessThan(form.indexOf("submit();"));
   });
 });
+
+describe("the limit card's 'a follow-up is scheduled' line (QA 2026-12-07)", () => {
+  it("is withdrawn from the Retry now press, over any running turn, and once the comeback has left pending", () => {
+    expect(CHAT).toContain(
+      "comebackPending={!running && !sched.busy && !retryPressed && sched.comebackBookedAt > 0}",
+    );
+    const press = CHAT.slice(CHAT.indexOf("const retryLimitNow = useCallback("));
+    expect(press.indexOf("setRetryPressed(true);")).toBeLessThan(press.indexOf("await retryAfterLimit(sid)"));
+    // …and given back when the press fails.
+    expect(press.slice(press.indexOf("} catch (err) {"))).toContain("setRetryPressed(false);");
+  });
+});

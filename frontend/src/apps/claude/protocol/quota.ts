@@ -26,6 +26,21 @@ export const CONTINUE_TITLE = "Continue after usage limit";
  *  and a request landing exactly on it has been seen refused. */
 export const CONTINUE_GRACE_S = 60;
 
+/** THE FURTHEST AHEAD a reset may be for the comeback to be booked (Akshil,
+ *  2026-12-07): the five-hour window. A weekly or monthly (usage-credit)
+ *  limit resets days away, and a "continue" prompt parked on the calendar
+ *  that long fired into a chat that had long gone on — one booked for Dec 31
+ *  put a Done session under "in 24d". Those limits get the card with the
+ *  reset time and Retry now, and nothing scheduled. schedule.py
+ *  `COMEBACK_MAX_AHEAD_S` holds the server to the same line. */
+export const COMEBACK_MAX_AHEAD_S = 5 * 3600;
+
+/** Should this limit book the comeback — its reset less than five hours
+ *  away (`COMEBACK_MAX_AHEAD_S`)? */
+export function comebackWanted(quota: Quota, nowMs: number): boolean {
+  return quota.resets_at * 1000 - nowMs < COMEBACK_MAX_AHEAD_S * 1000;
+}
+
 /** Whether this poll ended on the plan limit — the one case the comeback is for. */
 export function limitHit(quota: Quota | null | undefined): quota is Quota {
   return !!quota && quota.status === "rejected" && quota.resets_at > 0;
@@ -49,6 +64,7 @@ export function continueDue(quota: Quota): string {
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /**
  * "12:30am" / "3:45pm" — the CLI's own clock spelling, in the local zone. A
@@ -63,10 +79,15 @@ export function clockText(epochS: number, nowMs: number = Date.now()): string {
   h = h % 12;
   if (h === 0) h = 12;
   const clock = h + ":" + (m < 10 ? "0" : "") + m + suffix;
-  return epochS * 1000 - nowMs > 24 * 3600 * 1000 ? DAYS[d.getDay()] + " " + clock : clock;
+  const ahead = epochS * 1000 - nowMs;
+  // A WEEK OR MORE OUT (a monthly usage-credit reset, which books no comeback
+  // and so is the card's ordinary case) a weekday names the wrong week, so it
+  // gets its date: "Dec 31 6:20pm" — the CLI's own red line says the date too.
+  if (ahead > 6 * 24 * 3600 * 1000) return MONTHS[d.getMonth()] + " " + d.getDate() + " " + clock;
+  return ahead > 24 * 3600 * 1000 ? DAYS[d.getDay()] + " " + clock : clock;
 }
 
-/** "in 2h 14m" / "in 3m" / "any moment now" — the distance to the reset. */
+/** "in 2h 14m" / "in 3m" / "in 6d 4h" / "any moment now" — the distance to the reset. */
 export function untilText(epochS: number, nowMs: number): string {
   const secs = epochS - nowMs / 1000;
   if (secs < 60) return "any moment now";
@@ -74,6 +95,13 @@ export function untilText(epochS: number, nowMs: number): string {
   if (mins < 60) return "in " + mins + "m";
   const h = Math.floor(mins / 60);
   const m = mins % 60;
+  // Days past a day: "in 576h" is no distance anyone reads (a weekly or
+  // monthly reset, which the card shows with no comeback behind it).
+  if (h >= 24) {
+    const d = Math.floor(h / 24);
+    const rh = h % 24;
+    return "in " + d + "d" + (rh ? " " + rh + "h" : "");
+  }
   return "in " + h + "h" + (m ? " " + m + "m" : "");
 }
 

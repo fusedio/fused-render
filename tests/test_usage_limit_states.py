@@ -549,3 +549,287 @@ def test_the_comeback_constants_match_the_chats():
     head, tail = prompt[:40], prompt[-40:]
     assert head in source.replace('" +\n  "', "")
     assert tail in source.replace('" +\n  "', "")
+
+
+# ------------------------- the five-hour gate (Akshil, 2026-12-07, "in 24d")
+
+
+def _limit_far(offset, resets_in=24 * 86400.0, kind="overage"):
+    """A weekly or monthly (usage-credit) limit: the reset is days away."""
+    row = _limit(offset, resets_in=resets_in)
+    row["quotaLimits"]["rateLimitType"] = kind
+    return row
+
+
+def _book_directly(target, due_in, created_ago=0.0):
+    """A comeback stored the way an older build stored it — no router gate."""
+    entry = schedule.create(str(target), schedule.COMEBACK_PROMPT,
+                            datetime.fromtimestamp(time.time() + due_in,
+                                                   timezone.utc),
+                            session_id=SID, title=schedule.COMEBACK_TITLE)
+    if created_ago:
+        _backdate(entry["id"], created_ago)
+    return entry
+
+
+def test_a_comeback_five_hours_or_more_out_is_not_stored(client, target):
+    """An older tab may still post one: a quiet 200 that says `skipped` (the
+    chat's card already says when), and nothing stored."""
+    for due_in in (5 * 3600 + 60 + 5, 7 * 86400, 24 * 86400):
+        r = client.post("/api/schedule", headers=WRITE, json={
+            "target": str(target), "message": schedule.COMEBACK_PROMPT,
+            "due": _iso(due_in), "session_id": SID,
+            "title": schedule.COMEBACK_TITLE})
+        assert r.status_code == 200, (due_in, r.text)
+        assert r.json() == {"ok": True, "skipped": True, "entry": None}
+    assert _comebacks() == []
+    # An ordinary message far ahead is no comeback and is stored.
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": "nightly", "due": _iso(7 * 86400)})
+    assert r.status_code == 200, r.text
+    assert r.json()["entry"]["id"]
+
+
+def test_a_comeback_under_five_hours_out_is_booked(client, target):
+    """4h59m to the reset (+ the minute's grace): the five-hour window."""
+    entry = _book_comeback(client, target, due_in=(4 * 3600 + 59 * 60) + 60)
+    assert [e["id"] for e in _pending_comebacks()] == [entry["id"]]
+
+
+def test_a_far_comeback_already_booked_is_called_off_by_the_listing(
+        client, projects_dir, target):
+    """Booked by an older build for a monthly reset (Dec 31 7:01 PM): the
+    listing cancels it, and the Done row keeps its own past time."""
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _reply("done", -880),
+                          _user("and the legend", -600), _limit_far(-590)])
+    _book_directly(target, due_in=24 * 86400, created_ago=580)
+    row = _row(client)
+    assert _pending_comebacks() == []
+    assert row["resumes_at"] == 0.0
+    assert row["last_active"] <= time.time()
+
+
+def test_a_far_comeback_is_called_off_at_send_time(projects_dir, target,
+                                                   spawned):
+    _write(projects_dir, [_user("wire up the chart", -900), _limit_far(-890)])
+    entry = _book_directly(target, due_in=-30)
+    schedule._update(entry["id"], created=_iso(-7 * 86400))
+    assert schedule.tick() == []
+    assert spawned == []
+    assert {e["state"] for e in _comebacks()} == {schedule.CANCELLED}
+
+
+def test_a_comeback_booked_after_the_reply_is_retired(client, projects_dir,
+                                                      target):
+    """A second window re-attached to the old limited run and booked again
+    AFTER the chat had gone on: no reply is newer than that booking, and it
+    used to live until it fired into a finished chat."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _user("go on", -300), _reply("Done.", -280)])
+    _book_comeback(client, target)          # created now, after the reply
+    _row(client)
+    assert _pending_comebacks() == []
+
+
+def test_every_duplicate_comeback_goes_once_claude_answers(
+        client, projects_dir, target):
+    records = [_user("wire up the chart", -900), _limit(-890)]
+    _write(projects_dir, records)
+    _book_directly(target, due_in=3600, created_ago=880)
+    _book_directly(target, due_in=3600, created_ago=870)
+    _book_directly(target, due_in=3660)
+    assert len(_pending_comebacks()) == 3
+    _row(client)
+    assert len(_pending_comebacks()) == 3, "nothing answered yet"
+    records += [_user(schedule.COMEBACK_PROMPT, -120),
+                _reply("Picked it up.", -60)]
+    _write(projects_dir, records)
+    row = _row(client)
+    assert _pending_comebacks() == []
+    assert row["blocked_reason"] == "" and row["resumes_at"] == 0.0
+
+
+def test_retry_on_a_far_limit_with_no_comeback_runs_and_lands_done(
+        client, projects_dir, target, agent, spawned):
+    """The new world: a weekly/monthly limit books nothing, and Retry now is
+    the only way on — it must send, and the answer must clear the pause."""
+    records = [_user("wire up the chart", -900), _limit_far(-890)]
+    _write(projects_dir, records, cwd=str(target))
+    row = _row(client)
+    assert row["status"] == "blocked"
+    assert row["blocked_reason"] == "usage_limit"
+    assert row["resumes_at"] == 0.0
+
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True and body["comeback"] == "" and body["note"] == ""
+    assert len(spawned) == 1 and spawned[0]["session_id"] == SID
+    assert spawned[0]["message"] == schedule.COMEBACK_PROMPT
+    # A second press while it runs starts nothing new.
+    assert _retry(client).status_code == 200
+    assert len(spawned) == 1
+
+    schedule._update(body["entry"]["id"], state=schedule.SENT, turn="ok",
+                     turn_at=_iso(-60), claude_session_id=SID)
+    records += [_user(schedule.COMEBACK_PROMPT, -120),
+                _reply("Account switched — picked it up.", -60)]
+    _write(projects_dir, records, cwd=str(target))
+    row = _row(client)
+    assert row["status"] == "done"
+    assert row["blocked_reason"] == ""
+    assert row["last_active"] <= time.time()
+    _assert_agrees(agent, records, row)
+    assert _comebacks() == []
+
+
+def test_a_session_with_past_activity_keeps_its_past_time(
+        client, projects_dir, target):
+    """A message scheduled for next week on a chat that already ran: the row
+    is dated by what happened, never by what is coming."""
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _reply("done", -880)], cwd=str(target))
+    schedule.create(str(target), "check again",
+                    datetime.fromtimestamp(time.time() + 7 * 86400,
+                                           timezone.utc), session_id=SID)
+    row = _row(client)
+    assert row["next_run"] > time.time() + 6 * 86400
+    assert row["last_active"] <= time.time()
+
+
+def test_the_five_hour_line_matches_the_chats():
+    with open(os.path.join("frontend", "src", "apps", "claude", "protocol",
+                           "quota.ts"), encoding="utf-8") as f:
+        flat = " ".join(f.read().split())
+    assert schedule.COMEBACK_MAX_AHEAD_S == 5 * 3600
+    assert "COMEBACK_MAX_AHEAD_S = 5 * 3600" in flat
+    assert f"CONTINUE_GRACE_S = {schedule.COMEBACK_GRACE_S}" in flat
+
+
+def test_retry_inside_the_liveness_window_goes_now(client, projects_dir,
+                                                   target, spawned,
+                                                   monkeypatch):
+    """Retry now pressed seconds after the limit hit: the transcript still
+    reads live (its last write is the limit row), but that turn is over — the
+    continue goes NOW, not 45 s later from the scheduler."""
+    _write(projects_dir, [_user("wire up the chart", -20), _limit(-10)],
+           cwd=str(target))
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: True)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert r.json()["queued"] is False and r.json()["note"] == ""
+    assert len(spawned) == 1
+
+
+def test_retry_still_waits_for_a_turn_somebody_opened(client, projects_dir,
+                                                      target, spawned,
+                                                      monkeypatch):
+    """…but a turn opened after the limit (the reader typed again) is live,
+    and the retry waits for it."""
+    _write(projects_dir, [_user("wire up the chart", -60), _limit(-50),
+                          _user("hello?", -5)], cwd=str(target))
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: True)
+    # The scan's newest prompt is the open one — the endpoint needs a booked
+    # comeback to know the chat is limited.
+    _book_comeback(client, target)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert spawned == []
+    assert "running right now" in r.json()["note"]
+
+
+# ----------------------------------------------- fix round (QA 2026-12-07)
+
+
+def _fresh(path):
+    now = time.time()
+    os.utime(path, (now, now))
+
+
+def test_a_comeback_booked_before_the_limit_row_lands_is_kept(
+        client, projects_dir, target, spawned):
+    """The limit row is not in the transcript yet when the chat books: the
+    last turn is the earlier ok reply, which is no reason to call it off."""
+    _write(projects_dir, [_user("wire up the chart", -900),
+                          _reply("done", -880)])
+    entry = _book_comeback(client, target)
+    _row(client)
+    assert [e["id"] for e in _pending_comebacks()] == [entry["id"]]
+    assert schedule.comeback_retired(entry) is False
+
+
+def test_a_resumed_turn_that_then_failed_still_retires_the_comeback(
+        client, projects_dir, target):
+    """Claude answered after the limit (a tool call), then the turn broke on
+    something else: the window is open, the comeback goes — even one booked
+    after all of it."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _user(schedule.COMEBACK_PROMPT, -300),
+                          _tool_call(-290), _broke(-280)])
+    _book_comeback(client, target)          # created now
+    _row(client)
+    assert _pending_comebacks() == []
+
+
+def test_ask_again_on_a_comeback_is_sent_not_retired(projects_dir, target,
+                                                     spawned):
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _user("go on", -300), _reply("Done.", -280)])
+    entry = _book_directly(target, due_in=-30, created_ago=880)
+    schedule._update(entry["id"], resent_from="orig")
+    sent = schedule.tick()
+    assert [e["id"] for e in sent] == [entry["id"]]
+    assert len(spawned) == 1
+
+
+def test_retry_after_a_scheduler_comeback_hit_the_limit_again_sends(
+        client, projects_dir, target, spawned):
+    """The comeback ran and hit the limit again; its entry is still `sent`
+    with no verdict, which used to read as "already retrying"."""
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _user(schedule.COMEBACK_PROMPT, -120),
+                          _limit(-110)], cwd=str(target))
+    entry = _book_directly(target, due_in=-130, created_ago=880)
+    schedule._update(entry["id"], state=schedule.SENT, fired=_iso(-125),
+                     claude_session_id=SID)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert r.json()["note"] == ""
+    assert len(spawned) == 1
+
+
+def test_retry_while_a_send_fired_after_the_limit_is_in_flight_waits(
+        client, projects_dir, target, spawned):
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890)],
+           cwd=str(target))
+    entry = _book_directly(target, due_in=-30, created_ago=880)
+    schedule._update(entry["id"], state=schedule.SENT, fired=_iso(-5),
+                     claude_session_id=SID)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert "already retrying" in r.json()["note"]
+    assert spawned == []
+
+
+def test_past_the_reset_with_the_comeback_still_due_the_row_stays_paused(
+        client, projects_dir, target):
+    """Between the reset and the comeback's due time (its minute of grace, or
+    longer with the Mac asleep) the row stays paused — not done, and not In
+    Progress off the limit row's own fresh write."""
+    path = _write(projects_dir, [_user("wire up the chart", -40),
+                                 _limit(-30, resets_in=-10)])
+    _fresh(path)
+    comeback = _book_comeback(client, target, due_in=50)
+    _backdate(comeback["id"], 25)
+    row = _row(client)
+    assert row["status"] == "blocked"
+    assert row["blocked_reason"] == "usage_limit"
+    assert row["resumes_at"] > time.time()
+    # …and once nothing is booked, the clock alone ends the pause as before.
+    schedule.cancel(comeback["id"])
+    _fresh(path)
+    row = _row(client)
+    assert row["blocked_reason"] != "usage_limit"
