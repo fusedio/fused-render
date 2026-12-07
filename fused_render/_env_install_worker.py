@@ -1562,6 +1562,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
     to either declare it as an ordinary dependency (so uv builds *a* wheel for
     it, not skip the build) or run `uv sync` by hand outside this app.
     """
+    digest = _state_digest(project_dir)
     uv = shutil.which("uv")
     if uv is None:
         # Plainly, because this is a supported configuration losing a capability
@@ -1702,8 +1703,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
     # writer of this same record.
     tmp = os.path.join(venv_dir, _SIDECAR_NAME + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"path": _source_identity(project_dir),
-                   "digest": _state_digest(project_dir)}, f)
+        json.dump({"path": _source_identity(project_dir), "digest": digest}, f)
     os.replace(tmp, os.path.join(venv_dir, _SIDECAR_NAME))
     with open(os.path.join(venv_dir, _READY_MARKER), "w", encoding="utf-8") as f:
         f.write("")

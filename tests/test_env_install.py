@@ -2998,6 +2998,8 @@ def test_the_worker_syncs_the_project_into_the_named_venv(tmp_path, monkeypatch)
         interpreter = worker._venv_python(venv_dir)
         os.makedirs(os.path.dirname(interpreter), exist_ok=True)
         open(interpreter, "w").close()
+        with open(os.path.join(proj, "pyproject.toml"), "a", encoding="utf-8") as f:
+            f.write("\n")
 
         class _P:
             returncode = 0
@@ -3014,8 +3016,12 @@ def test_the_worker_syncs_the_project_into_the_named_venv(tmp_path, monkeypatch)
     # on the exact, already-verified path it always exercised.
     monkeypatch.setattr(worker, "pty", None)
     monkeypatch.setattr(worker.shutil, "which", lambda name: "/usr/bin/uv")
+    synced_digest = worker._state_digest(proj)
 
     worker._build(proj, venv_dir, cache, "3.12")
+
+    with open(os.path.join(venv_dir, worker._SIDECAR_NAME), encoding="utf-8") as f:
+        assert json.load(f)["digest"] == synced_digest != worker._state_digest(proj)
 
     assert seen["cmd"] == [
         "/usr/bin/uv", "sync", "--no-default-groups", "--python", "3.12",
