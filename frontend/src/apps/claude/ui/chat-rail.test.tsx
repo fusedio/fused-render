@@ -151,25 +151,158 @@ describe("Conversation rail", () => {
   });
   test("a jump drops the follow-tail before it scrolls", async () => {
     const { ChatRail } = await import("./ChatRail");
+    const realMM = globalThis.matchMedia;
+    globalThis.matchMedia = (() => ({ matches: true })) as never;
     const order: string[] = [];
-    const rect = (top: number) => ({ top, bottom: top + 10, left: 0, right: 0, width: 0, height: 10 });
-    const nodes = [0, 100].map((top) => ({ getBoundingClientRect: () => rect(top) }));
-    const port = {
-      current: {
-        scrollTop: 0,
-        clientHeight: 100,
-        scrollHeight: 500,
-        getBoundingClientRect: () => rect(0),
-        querySelectorAll: () => nodes,
-        scrollTo: () => order.push("scroll"),
-        addEventListener() {},
-        removeEventListener() {},
-      },
-    } as never;
-    const r = mount(<ChatRail turns={[user("u1"), user("u2")]} port={port} onJump={() => order.push("drop")} />);
+    const f = fakePort([0, 100], { onScroll: () => order.push("scroll") });
+    const r = mount(<ChatRail turns={[user("u1"), user("u2")]} port={f.port} onJump={() => order.push("drop")} />);
     act(() => (strip(r)[0]!.props as Props).onFocus!({}));
     keyDown(r, "ArrowDown");
     act(() => (strip(r)[0]!.props as Props).onKeyDown!({ key: "Enter", preventDefault() {} }));
+    globalThis.matchMedia = realMM;
     expect(order).toEqual(["drop", "scroll"]);
+  });
+});
+
+// A scroller whose user turns sit at fixed content offsets, so the rects move
+// with `scrollTop` the way a real port's do. `ownerDocument` collects the
+// document listeners the rail adds, to drive its arrow keys by hand.
+function fakePort(tops: number[], o: { clientHeight?: number; scrollHeight?: number; onScroll?: () => void } = {}) {
+  const rect = (top: number) => ({ top, bottom: top + 10, left: 0, right: 0, width: 0, height: 10 });
+  const docL: Record<string, Array<(e: unknown) => void>> = {};
+  const body = { tag: "body" };
+  const doc = {
+    body,
+    documentElement: { tag: "html" },
+    addEventListener: (t: string, fn: (e: unknown) => void) => (docL[t] ??= []).push(fn),
+    removeEventListener: (t: string, fn: (e: unknown) => void) => (docL[t] = (docL[t] ?? []).filter((x) => x !== fn)),
+  };
+  let top = 0;
+  const elL: Record<string, Array<() => void>> = {};
+  const inside = new Set<unknown>();
+  const el = {
+    get scrollTop() {
+      return top;
+    },
+    set scrollTop(v: number) {
+      top = v;
+      o.onScroll?.();
+      (elL.scroll ?? []).forEach((fn) => fn());
+    },
+    clientHeight: o.clientHeight ?? 900,
+    scrollHeight: o.scrollHeight ?? 5900,
+    ownerDocument: doc,
+    getBoundingClientRect: () => rect(0),
+    querySelectorAll: () => tops.map((t) => ({ getBoundingClientRect: () => rect(t - top) })),
+    querySelector: () => null,
+    contains: (n: unknown) => n === el || inside.has(n),
+    addEventListener: (t: string, fn: () => void) => (elL[t] ??= []).push(fn),
+    removeEventListener: (t: string, fn: () => void) => (elL[t] = (elL[t] ?? []).filter((x) => x !== fn)),
+  };
+  /** A node inside the port; `owns` = it matches the rail's "owns its arrows" selectors. */
+  const node = (owns = false) => {
+    const n = { closest: () => (owns ? n : null) };
+    inside.add(n);
+    return n;
+  };
+  const fire = (t: string, e: Record<string, unknown>) => {
+    const ev = { defaultPrevented: false, preventDefault() {}, ...e, type: t };
+    act(() => (docL[t] ?? []).forEach((fn) => fn(ev)));
+  };
+  return { port: { current: el } as never, el, body, node, fire, outside: { closest: () => null } };
+}
+
+describe("Conversation rail — previous / next", () => {
+  const realMM = globalThis.matchMedia;
+  const instant = () => {
+    // Reduced motion: `animateScroll` writes the landing at once.
+    globalThis.matchMedia = (() => ({ matches: true })) as never;
+  };
+  afterEach(() => {
+    globalThis.matchMedia = realMM;
+  });
+  const navBtn = (r: ReturnType<typeof create>, i: 0 | 1) => byClass(r, "chat-rail-navbtn")[i]!.props as Props & { disabled?: boolean };
+  const turns4 = [user("u1"), reply("a1"), user("u2"), reply("a2"), user("u3"), reply("a3"), user("u4")];
+
+  test("Previous goes back past the turn just jumped to, never to it again (the stuck chevron)", async () => {
+    instant();
+    const { ChatRail } = await import("./ChatRail");
+    // Turns 2 and 3 are close together: landing on 2 leaves 3 on screen.
+    const f = fakePort([0, 1000, 1100, 2000]);
+    const r = mount(<ChatRail turns={turns4} port={f.port} />);
+    act(() => navBtn(r, 1).onClick!({}));
+    expect(f.el.scrollTop).toBe(976);
+    act(() => navBtn(r, 1).onClick!({}));
+    expect(f.el.scrollTop).toBe(1076);
+    act(() => navBtn(r, 0).onClick!({}));
+    expect(f.el.scrollTop).toBe(976);
+    act(() => navBtn(r, 0).onClick!({}));
+    expect(f.el.scrollTop).toBe(0);
+  });
+
+  test("a second press while a jump runs steps on from its landing", async () => {
+    const { ChatRail } = await import("./ChatRail");
+    const f = fakePort([0, 1000, 1100, 2000]);
+    const r = mount(<ChatRail turns={turns4} port={f.port} />);
+    act(() => navBtn(r, 1).onClick!({}));
+    act(() => navBtn(r, 1).onClick!({}));
+    await act(() => new Promise((res) => setTimeout(res, 250)));
+    expect(f.el.scrollTop).toBe(1076);
+  });
+
+  test("↑ / ↓ after a click in the chat step like the chevrons", async () => {
+    instant();
+    const { ChatRail } = await import("./ChatRail");
+    const f = fakePort([0, 1000, 1100, 2000]);
+    mount(<ChatRail turns={turns4} port={f.port} />);
+    f.fire("pointerdown", { target: f.node() });
+    f.fire("keydown", { key: "ArrowDown", target: f.body });
+    expect(f.el.scrollTop).toBe(976);
+    f.fire("keydown", { key: "ArrowDown", target: f.body });
+    f.fire("keydown", { key: "ArrowUp", target: f.body });
+    expect(f.el.scrollTop).toBe(976);
+    // A focused button in the log (a tool chip) passes the keys on too.
+    f.fire("keydown", { key: "ArrowUp", target: f.node() });
+    expect(f.el.scrollTop).toBe(0);
+  });
+
+  test("…but not from the composer, a field or an open card, with a modifier, or once taken", async () => {
+    instant();
+    const { ChatRail } = await import("./ChatRail");
+    const f = fakePort([0, 1000, 1100, 2000]);
+    mount(<ChatRail turns={turns4} port={f.port} />);
+    // Last press outside the port (the composer): keys on <body> are not ours.
+    f.fire("pointerdown", { target: f.outside });
+    f.fire("keydown", { key: "ArrowDown", target: f.body });
+    // Last press on an open question card.
+    f.fire("pointerdown", { target: f.node(true) });
+    f.fire("keydown", { key: "ArrowDown", target: f.body });
+    // Focus in a field inside the log.
+    f.fire("keydown", { key: "ArrowDown", target: f.node(true) });
+    expect(f.el.scrollTop).toBe(0);
+    f.fire("pointerdown", { target: f.node() });
+    f.fire("keydown", { key: "ArrowDown", target: f.body, shiftKey: true });
+    f.fire("keydown", { key: "ArrowDown", target: f.body, metaKey: true });
+    f.fire("keydown", { key: "ArrowDown", target: f.body, defaultPrevented: true });
+    expect(f.el.scrollTop).toBe(0);
+    f.fire("keydown", { key: "ArrowDown", target: f.body });
+    expect(f.el.scrollTop).toBe(976);
+  });
+
+  test("chevrons disable at the ends: none before the first turn, none at the bottom", async () => {
+    instant();
+    const { ChatRail } = await import("./ChatRail");
+    // max scroll 1500: turns 3 and 4 both land on the end.
+    const f = fakePort([0, 1000, 1600, 2000], { scrollHeight: 2400 });
+    const r = mount(<ChatRail turns={turns4} port={f.port} />);
+    expect(navBtn(r, 0).disabled).toBe(true);
+    expect(navBtn(r, 1).disabled).toBe(false);
+    act(() => navBtn(r, 1).onClick!({}));
+    act(() => navBtn(r, 1).onClick!({}));
+    expect(f.el.scrollTop).toBe(1500);
+    // The rail re-reads on scroll (a frame later): nothing below the end.
+    await act(() => new Promise((res) => setTimeout(res, 10)));
+    expect(navBtn(r, 0).disabled).toBe(false);
+    expect(navBtn(r, 1).disabled).toBe(true);
   });
 });

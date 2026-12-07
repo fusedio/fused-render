@@ -7,36 +7,63 @@
 // `.chat-logwrap` is the scroller, so the rail is a zero-height sticky box at
 // its top (the JumpButton's trick) with the strip centred at the port's middle
 // (`--rail-mid`). Pure logic lives in `protocol/chat-rail.ts`.
+//
+// PREVIOUS / NEXT ALWAYS MOVE (Akshil 2026-12-07: "sometimes they get stuck and
+// sometimes they don't scroll all the way"). A target is the nearest turn whose
+// LANDING is above / below the view (`navTargets`), read at the press — not a
+// "current" index cached off the last scroll event, which named the turn BELOW
+// the one just jumped to, so Previous jumped to the same turn again. A press
+// while a jump is still running steps from that jump's landing, not from the
+// half-way offset; and the scroll is the jump pills' 100ms `animateScroll`
+// with the landing re-read every frame, not the browser's long smooth glide
+// that a picture loading above could throw short.
+//
+// ↑ / ↓ AFTER A CLICK IN THE CHAT do the same as the chevrons — not in the
+// composer, a field, or an open card (they own their arrows).
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import {
-  atEnd as isAtEnd,
   currentIndex,
   indexFromPointer,
+  landing,
   markCount as markCountFor,
   markIndex as markIndexFor,
+  navTargets,
   railHeightPx,
   railTicks,
-  TARGET_OFFSET,
   topPercent,
   turnVisible,
 } from "../protocol/chat-rail";
 import type { Turn } from "../protocol/controller-api";
 import { forwardWheelToLog } from "./chatRailWheel";
+import { animateScroll, JUMP_MS } from "./scrollAnim";
 
 function userNodes(port: HTMLElement): HTMLElement[] {
   if (typeof port.querySelectorAll !== "function") return [];
   return Array.from(port.querySelectorAll<HTMLElement>(".chat-log > .turn.user"));
 }
 
-function reducedMotion(): boolean {
-  try {
-    return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
+/** Content offset of an element's top inside the scroller. */
+function topIn(port: HTMLElement, node: HTMLElement): number {
+  return node.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop;
 }
+
+/** A press here does not hand ↑ / ↓ to the rail: fields and open cards. */
+const OWNS_PRESS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .turn.perm:not(.resolved)';
+/** …nor does a key whose target is one of these: the above, the strip (its own
+ *  keys move the hover card), and the widgets that read arrows themselves. */
+const OWNS_KEYS =
+  OWNS_PRESS +
+  ', .chat-rail-strip, [role="listbox"], [role="menu"], [role="menubar"], [role="radiogroup"], [role="slider"], [role="tablist"], [role="grid"], [role="tree"], [role="combobox"], [role="toolbar"], [role="spinbutton"], [role="scrollbar"]';
+
+function closestOf(t: EventTarget | null, sel: string): boolean {
+  const c = (t as Element | null)?.closest;
+  return typeof c === "function" && !!c.call(t, sel);
+}
+
+/** How long a press may step from an unfinished jump's landing. */
+const PENDING_MS = JUMP_MS + 400;
 
 export interface ChatRailProps {
   turns: readonly Turn[];
@@ -45,30 +72,41 @@ export interface ChatRailProps {
   /** Called right before a jump scrolls, so the owner can drop its follow-tail
    *  (otherwise the next resize snaps the log back to the end). */
   onJump?: () => void;
+  /** Called when a jump lands (not when the reader cut it short), so the owner
+   *  can re-arm its follow-tail if the landing is the end. */
+  onLand?: () => void;
 }
 
-export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRailProps) {
+export const ChatRail = memo(function ChatRail({ turns, port, onJump, onLand }: ChatRailProps) {
   const items = useMemo(() => railTicks(turns), [turns]);
   const n = items.length;
   const [viewportH, setViewportH] = useState(0);
   const [rawCurrent, setCurrent] = useState<number | null>(null);
-  const [end, setEnd] = useState(false);
+  const [nav, setNav] = useState<{ prev: number | null; next: number | null }>({ prev: null, next: null });
   const [rawActive, setActive] = useState<number | null>(null);
   const [passThrough, setPassThrough] = useState(false);
 
   const railRef = useRef<HTMLDivElement | null>(null);
   const tickRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const pressOnStrip = useRef(false);
+  /** The running jump's cancel. */
+  const jumpAnim = useRef<(() => void) | null>(null);
+  /** Where the last jump lands, while it is still on its way. */
+  const pending = useRef<{ top: number; at: number } | null>(null);
 
   const railH = railHeightPx(n, viewportH);
   const marks = markCountFor(n, railH);
   const markOf = useCallback((i: number) => markIndexFor(i, n, marks), [n, marks]);
 
+  const measure = useCallback((el: HTMLElement) => {
+    const base = el.getBoundingClientRect().top - el.scrollTop;
+    return userNodes(el).map((x) => x.getBoundingClientRect().top - base);
+  }, []);
+
   const refresh = useCallback(() => {
     const el = port.current;
     if (!el || typeof el.getBoundingClientRect !== "function") return;
-    const base = el.getBoundingClientRect().top - el.scrollTop;
-    const tops = userNodes(el).map((x) => x.getBoundingClientRect().top - base);
+    const tops = measure(el);
     const visStart = el.scrollTop;
     const visEnd = el.scrollTop + el.clientHeight;
     const lit = new Set<number>();
@@ -80,12 +118,13 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRail
       const v = lit.has(m) ? "true" : "false";
       if (t.dataset.inView !== v) t.dataset.inView = v;
     });
-    const cur = currentIndex(tops, el.scrollTop, el.clientHeight);
-    const e = isAtEnd(el.scrollHeight, el.scrollTop, el.clientHeight);
+    const max = el.scrollHeight - el.clientHeight;
+    const cur = currentIndex(tops, el.scrollTop, max);
+    const nt = navTargets(tops, el.scrollTop, max);
     setViewportH((p) => (p === el.clientHeight ? p : el.clientHeight));
     setCurrent((p) => (p === cur ? p : cur));
-    setEnd((p) => (p === e ? p : e));
-  }, [port, marks]);
+    setNav((p) => (p.prev === nt.prev && p.next === nt.next ? p : nt));
+  }, [port, marks, measure]);
 
   useEffect(() => {
     const el = port.current;
@@ -140,13 +179,105 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRail
     (i: number | null) => {
       const el = port.current;
       const node = i == null || !el ? null : userNodes(el)[i];
-      if (!el || !node || typeof el.scrollTo !== "function" || typeof el.getBoundingClientRect !== "function") return;
+      if (!el || !node || typeof el.getBoundingClientRect !== "function") return;
+      // ONE JUMP AT A TIME: this one takes over from wherever the last got to.
+      jumpAnim.current?.();
       onJump?.();
-      const top = node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - TARGET_OFFSET;
-      el.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" });
+      // A turn removed mid-way (a fork, an edit) stops the scroll where it is.
+      const dest = () => (node.isConnected === false ? el.scrollTop : landing(topIn(el, node), el.scrollHeight - el.clientHeight));
+      pending.current = { top: dest(), at: Date.now() };
+      jumpAnim.current = animateScroll(el, dest, (landed) => {
+        jumpAnim.current = null;
+        if (!landed) return;
+        pending.current = null;
+        onLand?.();
+      });
     },
-    [port, onJump],
+    [port, onJump, onLand],
   );
+
+  /** Previous (-1) / next (+1) turn, from the view — or from the landing of a
+   *  jump still on its way, so quick presses (a held arrow key) keep stepping. */
+  const step = useCallback(
+    (dir: -1 | 1) => {
+      const el = port.current;
+      if (!el || typeof el.getBoundingClientRect !== "function") return;
+      const p = pending.current;
+      const pos = p && Date.now() - p.at < PENDING_MS ? p.top : el.scrollTop;
+      const t = navTargets(measure(el), pos, el.scrollHeight - el.clientHeight);
+      jump(dir < 0 ? t.prev : t.next);
+    },
+    [port, measure, jump],
+  );
+  const stepRef = useRef<((dir: -1 | 1) => void) | null>(null);
+  stepRef.current = n < 2 ? null : step;
+
+  useEffect(() => () => jumpAnim.current?.(), []);
+
+  // The reader's own wheel / touch / press ends a pending jump (other keys: the
+  // key listener below); a press on the rail does not (a quick second click on
+  // a chevron steps on from the first).
+  useEffect(() => {
+    const el = port.current;
+    if (!el || typeof el.addEventListener !== "function") return;
+    const forget = (e: Event) => {
+      if (e.type === "pointerdown" && closestOf(e.target, ".chat-rail")) return;
+      pending.current = null;
+    };
+    for (const t of ["wheel", "touchstart", "pointerdown"]) el.addEventListener(t, forget, { capture: true, passive: true });
+    return () => {
+      for (const t of ["wheel", "touchstart", "pointerdown"]) el.removeEventListener(t, forget, { capture: true });
+    };
+  }, [port]);
+
+  // ↑ / ↓ after a click in the chat. A click on the log's text focuses nothing,
+  // so the keys land on <body>: they count when the last press was in the port
+  // and not on a field or an open card. A key on something focused inside the
+  // port counts unless that thing reads arrows itself. Bubble phase, so a
+  // handler that already took the key (preventDefault) wins.
+  useEffect(() => {
+    const el = port.current;
+    const doc = el?.ownerDocument;
+    if (!el || !doc || typeof doc.addEventListener !== "function") return;
+    let pressedIn = false;
+    const onPress = (e: Event) => {
+      const t = e.target as Node | null;
+      pressedIn = !!t && typeof el.contains === "function" && el.contains(t) && !closestOf(t, OWNS_PRESS);
+    };
+    // Focus going into a frame (a preview card's iframe) is a press we never see.
+    const onBlur = () => {
+      pressedIn = false;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") {
+        // Any other key may scroll the port itself (PageUp, End): a pending
+        // jump's landing is no longer where the view is going.
+        pending.current = null;
+        return;
+      }
+      if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.isComposing) return;
+      const go = stepRef.current;
+      if (!go) return;
+      const t = e.target as Node | null;
+      const onBody = !t || t === doc.body || t === doc.documentElement;
+      if (onBody ? !pressedIn : !el.contains(t) || closestOf(t, OWNS_KEYS)) return;
+      // A modal over the chat (the launcher, a dialog) owns the keyboard even
+      // when focus was left on <body>.
+      const modal = typeof doc.querySelector === "function" ? doc.querySelector('[aria-modal="true"], dialog[open]') : null;
+      if (modal && !modal.contains(el)) return;
+      e.preventDefault();
+      go(e.key === "ArrowUp" ? -1 : 1);
+    };
+    const win = doc.defaultView;
+    doc.addEventListener("pointerdown", onPress, true);
+    doc.addEventListener("keydown", onKey);
+    win?.addEventListener("blur", onBlur);
+    return () => {
+      win?.removeEventListener("blur", onBlur);
+      doc.removeEventListener("pointerdown", onPress, true);
+      doc.removeEventListener("keydown", onKey);
+    };
+  }, [port]);
 
   const pointerIndex = (y: number): number | null => {
     const r = railRef.current?.getBoundingClientRect();
@@ -159,8 +290,8 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRail
   const current = rawCurrent == null ? null : Math.min(rawCurrent, n - 1);
   const active = rawActive == null ? null : Math.min(rawActive, n - 1);
   const hot = active == null ? null : markOf(active);
-  const prev = current != null && current > 0 ? current - 1 : null;
-  const next = current != null && !end && current + 1 < n ? current + 1 : null;
+  const canPrev = nav.prev != null;
+  const canNext = nav.next != null && nav.next < n;
   const shown = active == null ? null : items[active]!;
   const label = items[active ?? current ?? 0]!.title;
 
@@ -188,15 +319,15 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRail
     setActive(to);
   };
 
-  const chevron = (dir: "prev" | "next", target: number | null) => (
+  const chevron = (dir: "prev" | "next", enabled: boolean) => (
     <div className={"chat-rail-nav is-" + dir}>
       <button
         type="button"
         className="chat-rail-navbtn"
-        disabled={target == null}
+        disabled={!enabled}
         aria-label={dir === "prev" ? "Previous turn" : "Next turn"}
         data-hint={dir === "prev" ? "Previous turn" : "Next turn"}
-        onClick={() => jump(target)}
+        onClick={() => step(dir === "prev" ? -1 : 1)}
       >
         {dir === "prev" ? <ChevronUp className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />}
       </button>
@@ -206,7 +337,7 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRail
   return (
     <div className="chat-rail-anchor" style={{ ["--rail-mid" as string]: viewportH / 2 + "px" }}>
       <div className="chat-rail" ref={railRef} style={{ height: railH + "px" }}>
-        {chevron("prev", prev)}
+        {chevron("prev", canPrev)}
         <button
           type="button"
           className={"chat-rail-strip" + (passThrough ? " is-passthrough" : "")}
@@ -246,7 +377,7 @@ export const ChatRail = memo(function ChatRail({ turns, port, onJump }: ChatRail
             );
           })}
         </button>
-        {chevron("next", next)}
+        {chevron("next", canNext)}
         {shown ? (
           <div className="chat-rail-card" style={{ top: topPercent(active!, n) + "%" }}>
             <div className="chat-rail-card-title">{shown.title}</div>
