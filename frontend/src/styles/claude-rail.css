@@ -331,6 +331,16 @@
 .claude-rail-seat.is-off:focus-within {
   opacity: 1;
 }
+/* …and the same task's row in the count item's list (RailMoreList): an
+   inactive tab's task faded there too, plain under the pointer. */
+.claude-rail-more-row.is-off {
+  opacity: 0.5;
+  transition: opacity 120ms ease;
+}
+.claude-rail-more-row.is-off:hover,
+.claude-rail-more-row.is-off:focus-visible {
+  opacity: 1;
+}
 /* A SECTION'S COUNT ITEM (ClaudeRail `moreOf`, claude-rail-lib `capSections`;
    owner, 2026-11-30): a workspace rail draws at most three slots a section,
    and the third, when there are more tasks than that, says how many it

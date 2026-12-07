@@ -553,7 +553,7 @@ const isMoreKey = (key: string): boolean => key.startsWith(MORE_KEY);
 
 /** A hidden seat in its ring's hover row's words (ClaudeRail `ringOf`'s
  *  `data-hint-*`): the place pill, the title, the count, the time. */
-function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
+function moreItem({ pulse: t, row, off }: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
   const merged = row ? { ...row, status: t.status, ...pulseFace(t) } : t;
   const line = cardTitleLine(merged);
   const draft = !!row && isDraftTask(row);
@@ -568,6 +568,7 @@ function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows, read: (t: T
     // The ring's own rule: its read mark stands until the pulse agrees.
     unread: t.unread > 0 && !read(t),
     current: panelShowsTask(shows, t),
+    off: !!off,
   };
 }
 
