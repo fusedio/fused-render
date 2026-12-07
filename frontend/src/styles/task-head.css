@@ -1427,16 +1427,20 @@
    state — every rail window's head seats that button, so no card has to say
    it twice. The row bleeds to the head's edges: the head's side padding is
    taken back and given to the row. Row 2 (the title) keeps the head's ground.
-   The legacy heads (a bot's card) have their own row box. */
+   The legacy heads (a bot's card) have their own row box.
+   NOW THE STRIP'S BLACK (owner, 2026-12-07: "change the pin header color as
+   well … the first row should be black bg like we have tabbar bg"): the
+   ground the tab strip, the rails' heads and the side panel's row 1 stand on
+   (workspace.css `--ws-strip-bg`), in place of the hover row's grey. */
 .task-head:has(.rail-pin-btn.is-pinned) .task-head-row {
   margin: 0 -10px;
   padding: 0 10px;
-  background: var(--row-bg-hover);
+  background: var(--ws-strip-bg);
 }
 .claude-rail-peek-head:has(.rail-pin-btn.is-pinned) > .claude-rail-peek-row:first-child {
   margin: -4px -8px 0 -6px;
   padding: 4px 8px 0 6px;
-  background: var(--row-bg-hover);
+  background: var(--ws-strip-bg);
 }
 /* A head of ONE row (the Bots and Git cards, a bot's card): the row is the
    whole head, so the ground runs down to the head's rule — the head's 5px
