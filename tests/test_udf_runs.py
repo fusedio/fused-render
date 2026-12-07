@@ -225,6 +225,106 @@ def test_a_saved_udf_by_name(base):
     assert target.file_sha is None
 
 
+# ------------------------------------------------------------ team canvases
+
+
+def _team_copy(base, folder_name="Shared_2", canvas_name="Shared", marker=True):
+    """A team canvas's reference copy, as `fused canvas mirror` writes it."""
+    folder = base / ENV / "team" / folder_name
+    folder.mkdir(parents=True)
+    (folder / "canvas.toml").write_text(CANVAS_TOML, encoding="utf-8")
+    (folder / "udf_1.py").write_text(UDF_SOURCE, encoding="utf-8")
+    (folder / "helper.py").write_text("X = 1\n", encoding="utf-8")
+    if marker:
+        (folder / ".fused-canvas.json").write_text(json.dumps({
+            "version": 1, "sync": "mirror", "scope": "team", "id": "c-1",
+            "name": canvas_name, "owner": None, "revision": 3,
+            "last_updated": None, "pulled_at": None}), encoding="utf-8")
+    return folder
+
+
+def test_a_team_udf_by_name_is_loaded_from_the_teams_canvas(base):
+    target = service.resolve({"canvas": "Shared", "name": "udf_1", "env": "prod", "scope": "team"})
+    assert (target.env, target.collection, target.load_as) == ("prod", "Shared", "team/udf_1")
+    assert target.file_sha is None and target.clone_dir is None
+
+
+def test_a_team_udf_never_resolves_to_the_users_own_clone_of_that_name(clone):
+    team = service.resolve({"canvas": "demo", "name": "udf_1", "env": ENV, "scope": "team"})
+    assert team.load_as == "team/udf_1"
+    user = service.resolve({"canvas": "demo", "name": "udf_1", "env": ENV, "scope": "user"})
+    assert user.load_as == str(clone / "udf_1.py")
+    assert service.resolve({"canvas": "demo", "name": "udf_1", "env": ENV, "scope": None}).load_as \
+        == user.load_as
+
+
+@pytest.mark.parametrize("ref", [
+    {"canvas": "c", "name": "n", "scope": "public"},
+    {"canvas": "c", "name": "n", "scope": 1},
+    {"canvas": "a/b", "name": "n", "scope": "team"},
+    {"canvas": "c", "name": "a/b", "scope": "team"},
+])
+def test_bad_team_references(base, ref):
+    with pytest.raises(service.RunError) as err:
+        service.resolve(ref)
+    assert err.value.code == "bad_ref"
+
+
+def test_a_team_udf_runs_by_name_with_its_own_saved_copies(base, signed_in, fake_runner):
+    team = {"canvas": "demo", "name": "udf_1", "env": ENV, "scope": "team"}
+    user = {"canvas": "demo", "name": "udf_1", "env": ENV}
+    assert [f["type"] for f in run_frames({"ref": user})] == ["started", "done"]
+    fake_runner.requests.clear()
+    # Same canvas name, same code on Fused: still not the user's saved copy.
+    assert [f["type"] for f in run_frames({"ref": team})] == ["started", "done"]
+    assert [r["op"] for _, r in fake_runner.requests] == ["code", "run"]
+    for _, request in fake_runner.requests:
+        assert (request["source"], request["collection"]) == ("team/udf_1", "demo")
+    assert run_frames({"ref": team})[0]["type"] == "saved"
+
+
+def test_a_team_udfs_schema_is_read_from_the_teams_canvas(base, signed_in, fake_runner):
+    frames = []
+
+    async def send(f):
+        frames.append(f)
+
+    ref = {"canvas": "Shared", "name": "udf_1", "env": ENV, "scope": "team"}
+    asyncio.run(service.schema({"id": "s", "ref": ref}, send))
+    assert frames[0]["type"] == "schema"
+    request = fake_runner.requests[0][1]
+    assert (request["op"], request["source"], request["collection"]) == ("schema", "team/udf_1", "Shared")
+
+
+def test_a_node_file_of_a_team_copy_runs_as_the_team_canvas_on_fused(base):
+    folder = _team_copy(base)
+    for ref in ({"file": str(folder / "udf_1.py")},
+                # The copy's environment is the path's, like a clone's.
+                {"file": str(folder / "udf_1.py"), "env": "prod"}):
+        target = service.resolve(ref)
+        assert (target.env, target.collection, target.load_as) == (ENV, "Shared", "team/udf_1")
+    assert canvases_mod.team_node_file(str(folder / "udf_1.py")) == {
+        "env": ENV, "canvas": "Shared", "name": "udf_1"}
+
+
+def test_what_is_not_a_team_node_file_keeps_the_loose_file_rule(base):
+    folder = _team_copy(base)
+    unmarked = _team_copy(base, folder_name="Other", marker=False)
+    for path in (folder / "helper.py", unmarked / "udf_1.py"):
+        assert canvases_mod.team_node_file(str(path)) is None
+        with pytest.raises(service.RunError) as err:
+            service.resolve({"file": str(path)})
+        assert err.value.code == "bad_ref"
+        target = service.resolve({"file": str(path), "env": "prod"})
+        assert (target.load_as, target.collection) == (str(path), None)
+    # A user/ clone is never a team node file.
+    user = base / ENV / "user" / "demo"
+    user.mkdir(parents=True)
+    (user / "canvas.toml").write_text(CANVAS_TOML, encoding="utf-8")
+    (user / "udf_1.py").write_text(UDF_SOURCE, encoding="utf-8")
+    assert canvases_mod.team_node_file(str(user / "udf_1.py")) is None
+
+
 def test_the_run_key_follows_content_params_format_and_account(clone):
     path = clone / "udf_1.py"
     t1 = service.resolve({"file": str(path)})

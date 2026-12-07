@@ -32,8 +32,8 @@ may reach stdout, so whatever the SDK prints is sent to stderr.
   {"op": "cancel", "id"}   the run's next poll stops it (`_cancel_callback`)
 
 `source` is what `fused.load` takes: a .py file's absolute path or a UDF's
-name; `collection` is the canvas the name (and any `fused.load` inside the
-UDF) is looked up in.
+name (`team/<name>` for a UDF of the account's team canvas); `collection` is
+the canvas the name (and any `fused.load` inside the UDF) is looked up in.
 
 THE GATE: a UDF the hosted workbench never runs on its own (a batch job,
 batch work started inside, a map; `canvas_node_exec`) answers

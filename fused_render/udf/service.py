@@ -30,6 +30,13 @@ after loading it): without `confirmed: true` such a run answers
 needs_confirmation and nothing runs. The runtime asks the user and sends
 `confirmed` only on their yes.
 
+A UDF named by canvas and name may carry `scope: "team"`: the UDF of the
+signed-in account's TEAM canvas of that name, as saved on Fused (the SDK's
+`fused.load("team/<name>", collection_name=<canvas>)`). It never resolves to
+a file here: `team/` holds only reference copies, which may be stale. A
+`{file}` that is a UDF node of a team canvas's reference copy resolves to
+that same team UDF (`canvases.team_node_file`).
+
 A run may carry `tile: {x, y, z}` (a tile run: the SDK is called with those
 coordinates and the run key includes them).
 
@@ -64,6 +71,11 @@ MAX_BYTES = 128 * 1024 * 1024
 # A UDF's source is code someone wrote; past this it is not one.
 SOURCE_MAX_BYTES = 2 * 1024 * 1024
 TILE_MAX_Z = 30
+# Whose canvas a UDF named by canvas and name is in: the account's own or
+# its team's.
+SCOPE_USER = "user"
+SCOPE_TEAM = "team"
+SCOPES = (SCOPE_USER, SCOPE_TEAM)
 
 Send = Callable[[dict], Awaitable[None]]
 
@@ -121,10 +133,13 @@ def _env_ok(env) -> str:
 def resolve(ref) -> Target:
     """A page's reference -> a Target. `{file, env?}`: a UDF's .py on disk; a
     canvas node file runs in its canvas's environment and canvas, any other
-    .py needs `env`. `{canvas, name, env?}` (`env` defaults to the workbench
-    environment): the node file `<name>.py` of that canvas's folder on this
-    machine when there is one, resolved as `{file}`; else the UDF as saved
-    on Fused."""
+    .py needs `env`; a UDF node of a team canvas's reference copy runs as
+    that team canvas's UDF on Fused (below). `{canvas, name, env?, scope?}`
+    (`env` defaults to the workbench environment, `scope` to "user"): the
+    node file `<name>.py` of that canvas's folder on this machine when there
+    is one, resolved as `{file}`; else the UDF as saved on Fused. With
+    `scope: "team"` it is always the UDF as saved on Fused, in the team's
+    canvas of that name."""
     from fused_render import canvases
 
     if not isinstance(ref, dict):
@@ -144,6 +159,13 @@ def resolve(ref) -> Target:
             raise RunError("bad_ref", f"could not read the file: {exc}") from exc
         info = canvases.canvas_node_file(path)
         clone_dir = None
+        if info is None or info["kind"] != "udf":
+            team = canvases.team_node_file(path)
+            if team is not None:
+                # The team canvas's UDF as Fused holds it, not this copy's
+                # bytes: the copy is read-only and may be behind.
+                return resolve({"canvas": team["canvas"], "name": team["name"],
+                                "env": team["env"], "scope": SCOPE_TEAM})
         if info is not None and info["kind"] == "udf":
             env, collection, clone_dir = info["env"], info["name"], info["clone_dir"]
         else:
@@ -159,7 +181,16 @@ def resolve(ref) -> Target:
         raise RunError("bad_ref", "give a UDF as {file} or as {canvas, name}")
     if "/" in name or os.sep in name or name.endswith(".py"):
         raise RunError("bad_ref", "'name' is a UDF's name, not a path")
+    scope = ref.get("scope") or SCOPE_USER
+    if scope not in SCOPES:
+        raise RunError("bad_ref", f"'scope' must be one of: {', '.join(SCOPES)}")
     env = _env_ok(ref.get("env") or canvases.workbench_env())
+    if scope == SCOPE_TEAM:
+        if "/" in canvas or os.sep in canvas:
+            raise RunError("bad_ref", "'canvas' is a canvas's name, not a path")
+        # The key's ident starts "team": never the same as the account's own
+        # canvas of the same name ("name").
+        return Target(env, f"{SCOPE_TEAM}/{name}", canvas, ["team", canvas, name])
     if canvases._NAME_RE.fullmatch(canvas):
         path = os.path.join(canvases._canvas_dir(env, canvas), name + ".py")
         info = canvases.canvas_node_file(path)
