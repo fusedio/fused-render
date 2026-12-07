@@ -39,6 +39,7 @@ import {
   closeAsk,
   navReplay,
   parseRight,
+  homeFollowsTab,
   placeOfUrl,
   openMovesTab,
   planOpen,
@@ -1608,5 +1609,21 @@ describe("one tab per settings page and section (owner, 2026-12-04)", () => {
     expect(planOpen(urls, "/ai-models/playground")).toEqual({ kind: "activate", index: 1, navigate: true });
     expect(planOpen(urls, "/ai-models/local")).toEqual({ kind: "activate", index: 1, navigate: false });
     expect(planOpen(urls, "/marketplace/app/x")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+});
+
+describe("homeFollowsTab (owner, 2026-12-07: the empty home follows the tab)", () => {
+  test("an empty home on another file moves to the tab's home, params kept", () => {
+    expect(homeFollowsTab("chat:%2Fa:", "/b")).toBe("chat:%2Fb:");
+    expect(homeFollowsTab("chat:%2Fa:backend=codex", "/b")).toBe("chat:%2Fb:backend%3Dcodex");
+  });
+  test("the tab's own home, a task chat, a mode or a closed panel stays", () => {
+    expect(homeFollowsTab("chat:%2Fb:", "/b")).toBeNull();
+    expect(homeFollowsTab("chat:%2Fa:session_id%3Ds1", "/b")).toBeNull();
+    expect(homeFollowsTab("chat:%2Fa:queued%3Dq1", "/b")).toBeNull();
+    expect(homeFollowsTab("chat:%2Fa:run%3Dr1", "/b")).toBeNull();
+    expect(homeFollowsTab("mode:git:%2Fa", "/b")).toBeNull();
+    expect(homeFollowsTab(null, "/b")).toBeNull();
+    expect(homeFollowsTab("chat:%2Fa:", "")).toBeNull();
   });
 });
