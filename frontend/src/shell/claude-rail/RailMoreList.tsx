@@ -1,0 +1,193 @@
+// THE COUNT ITEM'S LIST (owner, 2026-12-07: "+3 it shows a small list like we
+// have in tooltip … instead of projects filtered … on click it opens chat in
+// expanded sidebar"). A workspace rail's section past its slots ends in a count
+// item (claude-rail-lib `capSections`); the tasks it does not draw are listed
+// here with the rail ring's hover row's facts (hints.ts `renderRowHint`: the
+// place pill, the title, the message count, the time) — in a plain list, not
+// the hover row's dress ("can UI be not tooltip kind just same elements …
+// normal list view"): the Tasks list's rows, hairlines between them, the
+// columns lined up. A row's press opens that chat in the right panel
+// (ClaudeRail `pickMore`).
+//
+// IT IS WINDOW A WITHOUT ITS HEAD ("this is like a window itself, just change
+// is you don't have the header pin etc"): it stands in window A's box (the
+// rail's `placeOf`: at the list's top, window A's size, clear of the
+// favourite's card), wears its card, and its hover, press and close are window
+// A's own machine's (ClaudeRail `moreOf`) — so moving from a task's ring to
+// the count item swaps the window's content where it stands.
+//
+// It was a door to the Tasks page on its Project view, filtered to the
+// section's folders (PR #2557): a whole page for three rows.
+//
+// ONE LINE A ROW: the title is the row's slack and ends in an ellipsis (its
+// whole words then in the app's own hint — never the browser's late `title`),
+// the pill keeps `.place-tag`'s 120px cap, the count and the time never
+// shrink. More rows than the window holds scroll inside it.
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import type { Box } from "./rail-peek-lib";
+
+/** One hidden task, in the hover row's words. */
+export interface MoreListItem {
+  key: string;
+  title: string;
+  /** The task's folder or canvas (claude-rail-lib `placeLabel`); "" none. */
+  place: string;
+  /** Its message count, "" when none. */
+  count: string;
+  /** Its time, "" when none (a draft). */
+  when: string;
+  /** Unread: the title in the Tasks list's unread weight. */
+  unread: boolean;
+  /** The chat the right panel shows: the open look its ring wears. */
+  current: boolean;
+}
+
+/** The message glyph the count wears (hints.ts `ROW_COUNT_ICON`, the Tasks
+ *  list's bubble). */
+function CountIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+    </svg>
+  );
+}
+
+const sameBox = (a: Box | null, b: Box | null) =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
+
+export default function RailMoreList({
+  id,
+  label,
+  items,
+  placeOf,
+  onPick,
+  onPointerEnter,
+  onPointerLeave,
+  onPressInside,
+  onClose,
+}: {
+  id: string;
+  label: string;
+  items: readonly MoreListItem[];
+  /** Window A's box now, or null with no room for it. */
+  placeOf: () => Box | null;
+  onPick: (key: string) => void;
+  onPointerEnter: () => void;
+  onPointerLeave: () => void;
+  /** A press inside: window A's (it is no outside press). */
+  onPressInside: () => void;
+  /** Escape, ArrowRight, Tab: the window goes, the keyboard back to its ring. */
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const placeRef = useRef(placeOf);
+  placeRef.current = placeOf;
+  // What the rows say, as one value: the rail hands a new array each render
+  // (every pulse); the cut-title check below runs only when this moves.
+  const rowsSig = items
+    .map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}\u0000${i.unread ? 1 : 0}${i.current ? 1 : 0}`)
+    .join("\u0001");
+
+  // WHERE WINDOW A STANDS, read before the paint on every render (the rail
+  // re-renders as its rings move) and on a resize or a scroll of the rail's
+  // list (the window follows its top, as RailPeek's does). Drawn hidden until
+  // placed, so it never shows where it does not stand.
+  useLayoutEffect(() => {
+    const next = placeRef.current();
+    setBox((was) => (sameBox(was, next) ? was : next));
+  });
+  useEffect(() => {
+    const re = (e: Event) => {
+      if (e.type === "scroll" && ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
+      const next = placeRef.current();
+      setBox((was) => (sameBox(was, next) ? was : next));
+    };
+    window.addEventListener("resize", re);
+    window.addEventListener("scroll", re, true);
+    return () => {
+      window.removeEventListener("resize", re);
+      window.removeEventListener("scroll", re, true);
+    };
+  }, []);
+
+  // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
+  // beside the row; a title that fits says nothing more.
+  useLayoutEffect(() => {
+    if (!box) return;
+    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])) {
+      const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
+      if (t && t.scrollWidth > t.clientWidth + 1) {
+        row.setAttribute("data-hint", t.textContent ?? "");
+        row.setAttribute("data-hint-side", "left");
+      } else {
+        row.removeAttribute("data-hint");
+        row.removeAttribute("data-hint-side");
+      }
+    }
+  }, [box, rowsSig]);
+
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const rows = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? []);
+    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (i: number) => {
+      e.preventDefault();
+      rows[(i + rows.length) % rows.length]?.focus();
+    };
+    if (e.key === "ArrowDown") go(at + 1);
+    else if (e.key === "ArrowUp") go(at < 0 ? rows.length - 1 : at - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(rows.length - 1);
+    else if (e.key === "Escape" || e.key === "ArrowRight" || e.key === "Tab") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    }
+  };
+
+  return createPortal(
+    <div
+      ref={ref}
+      id={id}
+      role="menu"
+      aria-label={label}
+      className={"claude-rail-more-list" + (box ? " is-on" : "")}
+      style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: 0, top: 0, visibility: "hidden" }}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onPointerDownCapture={onPressInside}
+      onKeyDown={onKey}
+    >
+      {items.map((it) => (
+        <button
+          key={it.key}
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          className={"claude-rail-more-row" + (it.current ? " is-current" : "")}
+          {...(it.current ? { "aria-current": "true" as const } : {})}
+          data-task-key={it.key}
+          onClick={() => onPick(it.key)}
+        >
+          {/* Every row draws all four cells, empty or not: the columns line
+              up down the list (claude-rail.css, a subgrid). */}
+          <span className="claude-rail-more-place">{it.place ? <span className="place-tag">{it.place}</span> : null}</span>
+          <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+          <span className="tasks-row-msgs">
+            {it.count ? (
+              <>
+                {it.count}
+                <span className="tasks-row-msgs-icon" aria-hidden="true">
+                  <CountIcon />
+                </span>
+              </>
+            ) : null}
+          </span>
+          <span className="tasks-row-time">{it.when}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}

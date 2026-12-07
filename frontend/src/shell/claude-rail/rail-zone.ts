@@ -10,10 +10,11 @@ import { RailZone, type HoverPace } from "./rail-zone-lib";
 
 /** The zone (rail-zone-lib header): the rail itself and its own cards — the
  *  chat cards, the door cards, the bot card, the favourite's (all
- *  `.claude-rail-peek`), the bridges between them and the rail, and the +'s
- *  New task card (a popover). A shut card takes no pointer, so it is never
+ *  `.claude-rail-peek`), the bridges between them and the rail, a count
+ *  item's list (RailMoreList), and the +'s New task card (a popover). A shut card takes no pointer, so it is never
  *  entered. */
-export const RAIL_ZONE_SELECTOR = ".claude-rail, .claude-rail-peek, .claude-rail-peek-bridge, .modal-popover .new-task-dialog";
+export const RAIL_ZONE_SELECTOR =
+  ".claude-rail, .claude-rail-peek, .claude-rail-peek-bridge, .claude-rail-more-list, .modal-popover .new-task-dialog";
 
 export interface PointerDoc {
   addEventListener(type: "pointerover" | "pointerout" | "pointerdown", fn: (e: PointerEvent) => void, capture: boolean): void;
