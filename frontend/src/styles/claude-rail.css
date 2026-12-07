@@ -433,11 +433,14 @@
   background: var(--row-bg-hover);
   outline: none;
 }
+/* The pill keeps its whole name and the title gives way first; a list too
+   narrow for even the pill clips it here rather than over the count. */
 .claude-rail-more-name {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  overflow: hidden;
 }
 /* The Tasks list's title (tasks.css `.tasks-title`): regular, 600 unread. */
 .claude-rail-more-title {
