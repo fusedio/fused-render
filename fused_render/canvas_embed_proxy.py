@@ -95,7 +95,11 @@ _HOP_BY_HOP = {
 #: Cookie: a browser scopes cookies to the host, not the port, so this
 #: origin is sent every cookie set on 127.0.0.1 (the app's own, any other
 #: local server's), none of which is the deployment's to see.
-_DROP_REQUEST = _HOP_BY_HOP | {b"host", b"authorization", b"content-length", b"cookie"}
+#: Accept-Encoding: the client sends its own, naming only the encodings it
+#: can decode, so a page it rewrites (module doc) never arrives as brotli or
+#: zstd it cannot read.
+_DROP_REQUEST = _HOP_BY_HOP | {b"host", b"authorization", b"content-length", b"cookie",
+                               b"accept-encoding"}
 #: Response headers never relayed: Set-Cookie (see module doc), HSTS (this
 #: origin is plain http on loopback) and the framing policies a deployment
 #: may set for its own origin, which would stop the workspace framing us.
@@ -104,9 +108,6 @@ _DROP_RESPONSE = _HOP_BY_HOP | {
     b"x-frame-options", b"content-security-policy",
 }
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
-#: Largest page whose upstream origin is rewritten (module doc); a bigger
-#: one is relayed as is rather than held in memory.
-REWRITE_MAX_BYTES = 8 * 1024 * 1024
 
 TokenSource = Callable[[], str]
 #: A cheap fingerprint of the credentials the token comes from (the store's
@@ -320,16 +321,11 @@ class ProxyApp:
 
     def _is_page(self, path: bytes, response) -> bool:
         """A page whose body names the upstream origin (module doc): HTML, or
-        the `/_next/data/` JSON a client-side navigation reads, small enough
-        to hold."""
+        the `/_next/data/` JSON a client-side navigation reads. Both are held
+        whole to rewrite; the workbench's pages are kilobytes."""
         ctype = response.headers.get("content-type", "").lower()
-        is_page = ctype.startswith("text/html") or (
+        return ctype.startswith("text/html") or (
             path.startswith(b"/_next/data/") and "json" in ctype)
-        try:
-            size = int(response.headers.get("content-length", "0"))
-        except ValueError:
-            size = 0
-        return is_page and size <= REWRITE_MAX_BYTES
 
     def _rewrite_page(self, body: bytes) -> bytes:
         """`body` with every `<upstream>` origin (followed by a path, a quote,
