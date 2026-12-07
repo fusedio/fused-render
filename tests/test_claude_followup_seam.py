@@ -184,6 +184,48 @@ def test_two_absorbed_follow_ups_report_two_seams(agent):
         "inside a segment")
 
 
+def _tool_use_row(tool_id, name="Bash"):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": tool_id, "name": name,
+         "input": {"command": "sleep 10"}}]}}
+
+
+def _steered_rows():
+    return [
+        _user_row("run three sleeps, then ask me"),
+        _tool_use_row("t1"),
+        {"type": "command_lifecycle", "state": "queued"},
+        _tool_result_user_row("t1"),
+        _user_row("keep a note of any mistake"),
+        {"type": "command_lifecycle", "state": "started"},
+        {"type": "system", "subtype": "status", "status": "requesting"},
+        _tool_use_row("t2", "Edit"),
+        _tool_result_user_row("t2"),
+        _text_row("Noted."),
+    ]
+
+
+def test_a_follow_up_injected_at_a_tool_boundary_is_a_seam_at_its_echo(agent):
+    """The CLI hands a steer to the model with the next tool results: the echo
+    follows the `tool_result` and everything after it was written with the
+    steer in view, so the seam is the echo, live, as a reload draws it."""
+    rows = _steered_rows()
+    breaks = agent._absorbed_turn_breaks(rows)
+    assert len(breaks) == 1
+    before = agent._segments_from_rows(rows[:4])
+    assert breaks[0] == {"segments": len(before), "text": 0}
+    full = agent._segments_from_rows(rows)
+    tail = full[breaks[0]["segments"]:]
+    assert [s.get("name") for s in tail if s.get("kind") == "tool"] == ["Edit"]
+    assert "".join(s.get("text") or "" for s in tail
+                   if s.get("kind") == "text") == "Noted."
+
+
+def test_an_injected_follow_up_is_not_counted_again_at_the_result(agent):
+    rows = _steered_rows() + [_result_row("Noted.")]
+    assert len(agent._absorbed_turn_breaks(rows)) == 1
+
+
 def test_a_reply_still_streaming_reports_nothing_yet(agent):
     """A follow-up is outstanding but no reply has ENDED, so the whole payload
     is still the one reply — reporting a seam here is what put the remainder
@@ -505,6 +547,8 @@ def _thinking_delta_row(body):
     # instability was invisible.
     [_user_row("q1"), _text_row("Reply A."),
      _user_row("q2"), _result_row("Reply A."), _text_row("Reply B.")],
+    [_user_row("q1"), _text_row("Reply A."), _tool_use_row("t1"),
+     _tool_result_user_row("t1"), _user_row("q2"), _text_row("Reply B.")],
 ])
 def test_every_seam_indexes_a_prefix_of_the_payloads_own_segmentation(agent, rows):
     """THE INVARIANT THE OFFSETS DEPEND ON.

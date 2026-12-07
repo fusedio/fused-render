@@ -12811,6 +12811,17 @@ def _is_api_error_row(row: dict) -> bool:
     return isinstance(row, dict) and row.get("isApiErrorMessage") is True
 
 
+def _tool_result_row(row: dict) -> bool:
+    """Whether `row` is the CLI's `tool_result` user row for a tool call."""
+    if row.get("type") != "user":
+        return False
+    message = row.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    return isinstance(content, list) and any(
+        isinstance(item, dict) and item.get("type") == "tool_result"
+        for item in content)
+
+
 def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                           sub_jobs: frozenset | None = None) -> list:
     """Where a reply ENDED inside this row window because a follow-up had been
@@ -12839,6 +12850,13 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
     `result` closes the reply it interrupted and becomes a seam. Two follow-ups
     absorbed into one reply leave two outstanding, so the next two `result`
     rows are both seams, in order.
+
+    ONE EXCEPTION: an echo straight after a `tool_result` (bookkeeping rows
+    aside). The CLI (2.1.33x) hands a steer to the model with the next tool
+    results, so everything after that echo was written with the message in
+    view, and the turn's `result` only comes after every later tool call and
+    card. There the seam IS the echo, where a reload splits, and it is not
+    counted again at the `result`.
 
     A reply still streaming with a follow-up outstanding reports NOTHING, and
     that is correct rather than incomplete: nothing has ended yet, so the whole
@@ -12878,6 +12896,7 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
     # for any genuine boundary at all, and a page with nothing to subtract
     # typed the previous reply into the new bubble (Akshil, 2026-10-14).
     quiet_since_result = False
+    after_tool_result = False
     for i, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
@@ -12885,8 +12904,13 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
         # `_read_current_turn`'s cursor and `_segments_from_rows` both make.
         if row.get("parent_tool_use_id"):
             continue
+        if _tool_result_row(row):
+            after_tool_result = True
+            quiet_since_result = False
+            continue
         if row.get("type") == "result":
             seen_result = True
+            after_tool_result = False
             if outstanding:
                 # This closes a reply a follow-up was folded into, so it is a
                 # seam — and one of the outstanding follow-ups is now the
@@ -12946,10 +12970,14 @@ def _absorbed_turn_breaks(rows: list, app_reads: bool = False,
                     _seam(breaks, rows, i, shape, app_reads, owned)
                     last_result = None
                 quiet_since_result = False
+            elif after_tool_result:
+                _seam(breaks, rows, i, shape, app_reads, owned)
             else:
                 outstanding += 1
+            after_tool_result = False
         elif not _subagent_job_row(row, sub_jobs) \
                 and not _not_a_turn_row(row) and not _turn_preamble_row(row):
+            after_tool_result = False
             # The run itself speaking after a `result` (a wake's rows): a
             # seam at that `result` would file this under the wrong turn.
             quiet_since_result = False
