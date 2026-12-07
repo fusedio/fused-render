@@ -393,6 +393,10 @@ const aDetachedMark = listMark(markStore("fused-render:a-detached"));
 export function addADetached(word: string): void {
   aDetachedMark.add(word);
 }
+/** Take the mark off `word` (an Escape putting a reused pin back). */
+export function dropADetached(word: string): void {
+  if (aDetachedMark.has(word)) aDetachedMark.drop(word);
+}
 export function isADetached(word: string): boolean {
   return aDetachedMark.has(word);
 }

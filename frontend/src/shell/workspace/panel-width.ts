@@ -60,10 +60,11 @@ export function usePanelWidth(): number {
 // to get into a pinned floating window, remember size"; panel-detach): the
 // size of the last chat dragged out of the panel into a floating window, per
 // viewer — the layout document's `wsDetachedChat`, beside the rail cards'
-// dragged sizes and in their shape. Written when a chat is dragged out, and
-// whenever the reader resizes such a window (useCardMove `commitBox`); the
-// next drag-out opens at it instead of the panel's own size. Unset until the
-// first drag-out.
+// dragged sizes and in their shape. Written only when the reader resizes a
+// dragged-out window (useCardMove `commitBox`), and only the side the resize
+// changed; the next drag-out opens at it instead of the panel's own size.
+// Unset until the first such resize: the drag-out itself writes nothing
+// (panel-detach "THE SIZE").
 export function getDetachedSize(): { width: number; height: number } | null {
   const s = getUiLayout().wsDetachedChat;
   return s && Number.isFinite(s.width) && Number.isFinite(s.height) ? { width: s.width, height: s.height } : null;

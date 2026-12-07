@@ -27,7 +27,7 @@
 //     size was fitted to this viewport, and a small window would shrink it.
 //   * NOT BACK INTO THE PANEL: from here the window is any pinned task card.
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { addADetached, addAPin, dropAPin, favPinId, favPins, aPins } from "@platform/lib/last-chat";
+import { addADetached, addAPin, dropADetached, dropAPin, isADetached, favPinId, favPins, aPins } from "@platform/lib/last-chat";
 import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
 import { onDragLost } from "@platform/lib/dragEnd";
 import { readTasksRows } from "@shell/tasksPulse";
@@ -141,6 +141,13 @@ export function usePanelDetach(o: {
       d.size = windowSize(pinId) ?? d.size;
       d.grab = { x: Math.min(d.grab.x, d.size.width), y: Math.min(d.grab.y, d.size.height) };
       d.undo = null;
+      // A section A pin dragged out answers to its task from now on, as a new
+      // one does (ClaudeRail's ring-absent rule); Escape takes a mark it did
+      // not have before back off.
+      if (win === "a" && !isADetached(word)) {
+        addADetached(word);
+        d.undo = () => dropADetached(word);
+      }
     } else {
       d.latest = detachPos(d.pointer, d.grab, d.size, viewportOf(window));
       // The mark first, then the box, then the pin: the rail's orphan rule
@@ -246,6 +253,11 @@ export function usePanelDetach(o: {
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== d.pointerId) return;
+      // The spot is the release's own, not the last move's.
+      if (d.phase !== "armed" && !d.released && drag.current === d) {
+        d.pointer = { x: ev.clientX, y: ev.clientY };
+        place(d);
+      }
       release();
     };
     const release = () => {
