@@ -33,5 +33,8 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
   if (isTasksUrl(here)) return false;
   const tab = placeTabHref(t);
   if (!tab || pagePath(tab) === pagePath(here)) return false;
-  return openInNewTab(tab);
+  if (!openInNewTab(tab)) return false;
+  // The chat that follows rides on this tab's history step: Back takes both.
+  topWorkspaceHost()?.joinNextRight?.();
+  return true;
 }

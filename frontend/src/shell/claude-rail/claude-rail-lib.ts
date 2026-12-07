@@ -702,6 +702,39 @@ export function capSections(
   return out;
 }
 
+/**
+ * A WORKSPACE RAIL'S LIST IS ONE LIST (owner, 2026-12-07: "remove the faded
+ * out thing and line between sessions, rather they should be sorted by status
+ * and recency, so we are removing active tab link behaviour between right
+ * rail task order and active tab"): every tab's seats (`railRows`) in the
+ * List's order (`sortForList`), none faded. Their `at` (the tab a row came
+ * from) is kept for the doors that read it; no section reads it here.
+ */
+export function flatRail(seats: readonly RailRow[], now: number = Date.now()): RailRow[] {
+  const byKey = new Map(seats.map((s) => [s.pulse.key, s]));
+  // Recency first, so the List's ties fall by it and not by the place's own
+  // order (a node's or a file's chats came first: `railRows`).
+  const seen = (s: RailRow) => s.pulse.last_active ?? s.pulse.happened_at ?? 0;
+  const byRecency = [...seats].sort((a, b) => seen(b) - seen(a));
+  const ranked = byRecency.map((s) => (s.row ? { ...s.row, status: s.pulse.status } : (s.pulse as Task)));
+  return sortForList(ranked, now).map((t) => {
+    const s = byKey.get(t.key)!;
+    return s.off ? { ...s, off: false } : s;
+  });
+}
+
+/** THE ONE LIST, CAPPED (`flatRail`): up to `slots` seats drawn whole; a
+ *  longer list keeps its first `slots - 1` and ends in one count item for the
+ *  rest — `capSections`' rule, for a single section. */
+export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
+  const n = Math.max(slots, SECTION_SLOTS);
+  if (seats.length <= n) return seats.map((seat) => ({ kind: "seat", seat }));
+  const out: RailItem[] = seats.slice(0, n - 1).map((seat) => ({ kind: "seat", seat }));
+  const rest = seats.slice(n - 1);
+  out.push({ kind: "more", section: "active", hidden: rest.length, seats: rest });
+  return out;
+}
+
 /** The count item's words: how many tasks it stands for, then a plus —
  *  never more than one digit (owner, 2026-11-30: "two plus, have a cap at
  *  9+"). */
