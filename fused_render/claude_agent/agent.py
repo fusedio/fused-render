@@ -4483,6 +4483,11 @@ _LEADING_DROP_OPEN = re.compile(r"<(%s)>" % "|".join(_MACHINERY_DROP))
 
 _SLASH_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.DOTALL)
 _SLASH_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.DOTALL)
+# The user's own attachment blocks (the only ones a slash turn keeps).
+_ATTACHMENT_TAGS = ("pane-shot", "annotations")
+_TRAILING_ATTACHMENT = re.compile(
+    r"(?:\A|\s)<(%s)>(?:(?!</?\1>).)*</\1>\s*\Z" % "|".join(_ATTACHMENT_TAGS),
+    re.DOTALL)
 
 
 def _slash_turn_text(text: str) -> str | None:
@@ -4502,8 +4507,22 @@ def _slash_turn_text(text: str) -> str | None:
     if not name or not name.group(1).strip():
         return None
     args = _SLASH_ARGS.search(text)
-    return " ".join(
-        p for p in (name.group(1).strip(), (args.group(1).strip() if args else "")) if p)
+    arg_text = args.group(1).strip() if args else ""
+    # `_compose_turn` puts the attachment blocks AFTER a command's words (the
+    # CLI only recognizes a command at the very start). Every other user
+    # message has them in front, and the bubble, title strip and thumbnail
+    # reader all expect that shape, so move trailing blocks back to the front.
+    blocks = []
+    while True:
+        m = _TRAILING_ATTACHMENT.search(arg_text)
+        if not m:
+            break
+        blocks.insert(0, m.group(0).strip())
+        arg_text = arg_text[:m.start()].rstrip()
+    typed = " ".join(p for p in (name.group(1).strip(), arg_text) if p)
+    if blocks:
+        return "\n\n".join(blocks) + "\n\n" + typed
+    return typed
 
 
 # A synthetic `user` record the HARNESS writes when a background shell the turn
@@ -4835,21 +4854,30 @@ def _is_slash_command(words: str) -> bool:
 
 def _compose_turn(message: str, raw_hint) -> str:
     """The final user-turn text: `message` plus the terminal hint, except that
-    a slash command goes out BARE.
+    a slash command keeps its words FIRST.
 
     The CLI recognizes a command only at the very start of the turn's text, so
     any machinery block in front (app state, pane-shot, annotations, the
     terminal hint) made `/compact` plain text for the model and it did nothing.
-    The leading blocks are peeled and dropped for that one turn; readers
-    (`_pane_file`, the Tasks title strip) already tolerate their absence."""
+    The leading blocks are peeled for that one turn. App state, the screen
+    description and the terminal hint are dropped (readers `_pane_file` and the
+    Tasks title strip tolerate their absence); the user's own attachments
+    (`pane-shot`, `annotations`) are re-attached AFTER the words so they ride as
+    the command's arguments instead of vanishing. `_slash_turn_text` moves them
+    back in front for history."""
     pos = 0
+    kept = []
     while True:
         match = _LEADING_MACHINERY.match(message, pos)
         if not match:
             break
+        if match.group(1) in _ATTACHMENT_TAGS:
+            kept.append(match.group(0).strip())
         pos = match.end()
     words = message[pos:]
     if _is_slash_command(words):
+        if kept:
+            return words.rstrip() + "\n\n" + "\n\n".join(kept)
         return words
     return _with_terminal_hint(message, raw_hint)
 
