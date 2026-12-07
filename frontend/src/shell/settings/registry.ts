@@ -630,8 +630,8 @@ const ENTRIES = [
     needs: "fused",
     group: "integrations",
     section: "Fused Workbench",
-    label: "Top-level config",
-    description: "The one on-prem deployment fused-render supported before named ones: the base_url at the top level of ~/.fused/settings.toml (no key). Shown only while it is on, configured, or has canvases on this machine. New deployments go in the list above.",
+    label: "custom",
+    description: "Your on-prem deployment from before named ones. fused-render moves it into the list above as 'custom' on its own; this row shows only until it has.",
     keywords: "fused login sign in log out account workbench environment on-prem onprem self-hosted custom legacy top level deployment settings.toml base_url config env proxy",
     child: true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
@@ -642,11 +642,11 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "Sign in to the workbench through a local proxy",
-    description: "For the top-level config's deployment, when its workbench needs a browser login: it loads through a local proxy that adds your Fused token. Named deployments set this in their own Edit. canvases_embed_proxy_enabled under [render] in ~/.fused/settings.toml overrides this.",
+    description: "For the custom deployment, when its workbench needs a browser login: it loads through a local proxy that adds your Fused token. Deployments in the list set this in their own Edit.",
     keywords: "proxy embed custom on-prem deployment settings.toml render workbench login gateway bearer token",
     child: true,
     grandchild: true,
-    // Only means something for the top-level config, and only while it is on.
+    // Only means something for the not-yet-moved custom row, while it is on.
     parent: {
       id: "workbench-custom",
       on: (prefs) => prefs.canvases?.enabled === true && (prefs.workbench?.enabled ?? []).includes("custom"),

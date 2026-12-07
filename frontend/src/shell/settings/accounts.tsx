@@ -261,11 +261,8 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
           <>
             Pinned to <b>{status.workbench_env}</b> by <code>FUSED_RENDER_WORKBENCH_ENV</code>.
           </>
-        ) : env === LEGACY_ENV ? (
-          <>
-            {configured ? `${hostOf(status.envs?.[LEGACY_ENV]?.base_url ?? "")} · ` : ""}
-            <code>base_url</code> at the top of ~/.fused/settings.toml
-          </>
+        ) : env === LEGACY_ENV && !configured ? (
+          "Not set up"
         ) : (
           hostOf(status.envs?.[env]?.base_url ?? "")
         )
@@ -295,16 +292,14 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
           <span className="settings-subrow-main">
             {configured ? (
               <span className="settings-dot settings-dot-ok">
-                Config points at <code>{hostOf(status.envs[LEGACY_ENV]?.base_url ?? "")}</code>
+                Points at <code>{hostOf(status.envs[LEGACY_ENV]?.base_url ?? "")}</code>
               </span>
             ) : (
-              <span className="settings-dot settings-dot-idle">
-                No config yet. Needs a <code>base_url</code> in <code>{status.settings_path}</code>
-              </span>
+              <span className="settings-dot settings-dot-idle">No deployment address yet</span>
             )}
           </span>
           <Button variant={configured ? "outline" : "accent"} size="sm" onClick={() => setEditing(true)}>
-            {configured ? "Edit config" : "Add config"}
+            {configured ? "Edit" : "Set up"}
           </Button>
         </div>
       )}

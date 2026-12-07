@@ -142,11 +142,12 @@ def _tables(settings: dict) -> dict:
 
 
 def deployments(settings: dict | None = None) -> list[Deployment]:
-    """Every `[envs]` table in file order, usable or not."""
+    """Every `[envs]` table in file order, usable or not. Two keys may name the
+    same deployment (two accounts, or `custom` copied next to a table that
+    already points there)."""
     if settings is None:
         settings = read_settings()
     out: list[Deployment] = []
-    seen_urls: dict[str, str] = {}
     for key, table in _tables(settings).items():
         problem = key_problem(key)
         if not isinstance(table, dict):
@@ -158,10 +159,6 @@ def deployments(settings: dict | None = None) -> list[Deployment]:
         if api is None:
             problem = problem or ("base_url is missing" if not table.get("base_url")
                                   else "base_url is not an http(s) URL")
-        elif api in seen_urls:
-            problem = problem or f"same deployment as '{seen_urls[api]}'"
-        elif problem is None:
-            seen_urls[api] = str(key)
         auth = table.get("auth") if isinstance(table.get("auth"), dict) else {}
         creds = auth.get("credentials_path")
         if not (isinstance(creds, str) and creds.strip()):

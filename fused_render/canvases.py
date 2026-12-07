@@ -522,6 +522,15 @@ def named_envs_supported(wait: bool = False) -> bool | None:
             _NAMED_ENVS_PROBE[key] = ok
             _NAMED_ENVS_PROBING.discard(key)
 
+    if running and wait:
+        # The probe another caller started: wait it out (it times out at 30 s).
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline:
+            with _NAMED_ENVS_LOCK:
+                if key not in _NAMED_ENVS_PROBING:
+                    return _NAMED_ENVS_PROBE.get(key)
+            time.sleep(0.1)
+        return None
     if running:
         return None
     if wait:
@@ -1792,9 +1801,8 @@ def name_custom_once() -> str:
             code = json.loads(bytes(refusal.body)).get("code") or "cli_failed"
         except ValueError:
             code = "cli_failed"
-        # A table by that key appeared meanwhile: nothing to retry. Another
-        # table already holding this URL is NOT final — once the person
-        # removes the duplicate, the next start copies the top level.
+        # A table by that key appeared meanwhile: nothing to retry. Anything
+        # else (an old CLI, a bad top-level URL) retries on the next start.
         if code == "exists":
             prefs.write_pref(CUSTOM_NAMED_PREF, True)
         logger.warning("could not copy the settings file's top level into [envs.custom]: %s", code)
@@ -1836,7 +1844,8 @@ def _kick_name_custom() -> None:
 
     def run() -> None:
         try:
-            name_custom_once()
+            logger.info("moving the settings file's top level into [envs.custom]: %s",
+                        name_custom_once())
         except Exception:  # noqa: BLE001 — a background chore never takes the server down
             logger.warning("naming the legacy custom env failed", exc_info=True)
 

@@ -3619,18 +3619,43 @@ def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
     assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
 
 
-def test_name_custom_once_retries_while_another_table_has_the_url(tmp_path, monkeypatch):
-    """Another table already has the top level's URL: refused now, tried
-    again on the next start (the person may remove the duplicate)."""
+def test_name_custom_once_retries_a_failed_copy(tmp_path, monkeypatch):
+    """The CLI refused the copy (here, a bad top-level URL): tried again on
+    the next start, never marked done."""
     from fused_render.shell import prefs
 
     _named_custom_settings(monkeypatch, tmp_path, table=False)
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
     monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": True)
     monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: (
-        None, canvases_mod._code_error("same deployment as 'acme'", "invalid_url")))
+        None, canvases_mod._code_error("the base_url at the top is invalid", "invalid_url")))
     assert canvases_mod.name_custom_once() == "failed:invalid_url"
     assert not prefs.read_prefs().get(canvases_mod.CUSTOM_NAMED_PREF)
+
+
+def test_named_envs_supported_wait_waits_for_a_probe_already_running(monkeypatch):
+    """A status call starts the probe in the background; the migration's
+    `wait=True` right after must get its answer, not None (which read as
+    an outdated CLI and skipped the copy on every fresh start)."""
+    import types
+
+    cli = types.SimpleNamespace(command=["fused-probe-wait-test"])
+    key = tuple(cli.command)
+    monkeypatch.setattr(canvases_mod, "fused_cli", lambda: cli)
+    monkeypatch.setattr(canvases_mod, "_NAMED_ENVS_PROBE", {})
+    monkeypatch.setattr(canvases_mod, "_NAMED_ENVS_PROBING", {key})
+
+    def finish():
+        with canvases_mod._NAMED_ENVS_LOCK:
+            canvases_mod._NAMED_ENVS_PROBE[key] = True
+            canvases_mod._NAMED_ENVS_PROBING.discard(key)
+
+    timer = threading.Timer(0.2, finish)
+    timer.start()
+    try:
+        assert canvases_mod.named_envs_supported(wait=True) is True
+    finally:
+        timer.cancel()
 
 
 def test_parse_reads_a_workbench_setup_link_and_its_json(harness):
