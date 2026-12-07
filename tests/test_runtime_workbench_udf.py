@@ -240,3 +240,43 @@ out({ code, asked: globalThis.__asked.length });
 """)
     assert got == {"code": "cancelled", "asked": 0}
 
+
+
+def test_a_team_canvas_udf_by_string_or_scope_and_user_refs_keep_their_shape():
+    got = run_js("""
+globalThis.__server = (m) => [{ type: "schema", schema: { ref: m.ref } }];
+const sent = [];
+for (const [ref, opts] of [
+  ["team/Shared/load_points", { env: "prod" }],
+  [{ canvas: "Shared", name: "load_points", scope: "team" }, undefined],
+  ["Shared/load_points", { scope: "team" }],
+  [{ canvas: "Shared", name: "load_points" }, { scope: "team" }],
+  [{ canvas: "Mine", name: "load_points", scope: "user" }, undefined],
+  ["Mine/load_points", undefined],
+]) {
+  sent.push((await workbench.udf(ref, opts).schema()).ref);
+}
+out({ sent });
+""")
+    team = {"canvas": "Shared", "name": "load_points", "env": None, "scope": "team"}
+    assert got["sent"] == [dict(team, env="prod"), team, team, team,
+                           {"canvas": "Mine", "name": "load_points", "env": None},
+                           {"canvas": "Mine", "name": "load_points", "env": None}]
+
+
+def test_a_bad_scope_or_a_three_part_string_that_is_not_team_throws():
+    got = run_js("""
+const bad = [];
+for (const [ref, opts] of [
+  [{ canvas: "c", name: "n", scope: "public" }, undefined],
+  ["c/n", { scope: "org" }],
+  ["a/b/c", undefined],
+  ["team//n", undefined],
+  ["team/c/", undefined],
+  ["team/c/n/x", undefined],
+]) {
+  try { workbench.udf(ref, opts); bad.push("ok"); } catch (e) { bad.push(e.name); }
+}
+out({ bad });
+""")
+    assert got["bad"] == ["TypeError"] * 6

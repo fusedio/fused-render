@@ -1,7 +1,9 @@
 // The launcher's shared pure parts (launcher-lib): what the native panel and the in-app search (SPEC §57) both
 // draw from one GET /api/launcher reply.
 import { describe, expect, test } from "bun:test";
+import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 import {
+  canvasTile,
   emptyCopy,
   listIsEmpty,
   orderRows,
@@ -90,13 +92,20 @@ describe("sections, glyphs and the empty list", () => {
   test("rowSection", () => {
     expect([home, app("a"), file, s3, { kind: "folder", path: "/x" } as LauncherRow].map(rowSection)).toEqual(["", "apps", "files", "remote", "files"]);
   });
-  test("rowGlyph: files, folders, S3 and canvases draw a glyph; apps and bots do not", () => {
+  test("rowGlyph: files, folders and S3 draw a glyph; apps, bots and canvases do not", () => {
     expect(rowGlyph(file)).toContain("M14 3H7");
     expect(rowGlyph({ kind: "folder", path: "/x" })).toContain("M3 7a2");
     expect(rowGlyph({ kind: "s3", path: "s3://b/d/", is_dir: true })).toContain("M3 7a2");
-    expect(rowGlyph({ kind: "canvas", path: "/c" })).toContain("circle");
+    expect(rowGlyph({ kind: "canvas", path: "/c" })).toBeNull();
+    expect(rowGlyph({ kind: "new-canvas", path: "prod/x" })).toContain("M12 5v14");
     expect(rowGlyph(app("a"))).toBeNull();
     expect(rowGlyph({ kind: "bot", path: "b" })).toBeNull();
+  });
+  test("canvasTile: a canvas wears CanvasTile's initials and tint, from its name", () => {
+    const t = canvasTile({ kind: "canvas", path: "/c", name: "sentinel_mosaic" });
+    expect(t).toEqual({ initials: initialsOf("sentinel_mosaic"), tint: tintIndex("sentinel_mosaic") });
+    expect(t!.initials).toBe("SM");
+    expect(canvasTile(app("a"))).toBeNull();
   });
   test("listIsEmpty / emptyCopy", () => {
     expect(listIsEmpty([home, bots], "")).toBe(true);
