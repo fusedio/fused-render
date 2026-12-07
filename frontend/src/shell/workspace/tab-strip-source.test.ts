@@ -53,8 +53,8 @@ describe("a tab fits its name and shrinks when the bar is full", () => {
   test("pinned tabs (Home among them) never shrink", () => {
     const pinned = rule(".ws-strip > .ws-tab.is-pinned");
     expect(pinned).toContain("flex: 0 0 auto;");
-    expect(pinned).toContain("min-width: 36px;");
-    // After the shown tab's floor, so a pinned shown tab keeps 36px.
+    expect(pinned).toContain("min-width: 32px;");
+    // After the shown tab's floor, so a pinned shown tab keeps 32px.
     expect(CSS.indexOf("\n.ws-strip > .ws-tab.is-pinned {")).toBeGreaterThan(CSS.indexOf("\n.ws-strip > .ws-tab.is-active {\n  min-width"));
   });
   test("the × shows under the pointer only, over the name's end, no seat", () => {
