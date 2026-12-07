@@ -1168,10 +1168,24 @@ describe("holdThroughTab", () => {
 describe("placeTabHref (a ring's ⌘-click tab)", () => {
   it("names the row's own place: canvas, else folder, else file, with no chat on it", () => {
     expect(placeTabHref({ canvas: { env: "prod", name: "HLS_Data", file: "" }, project: "/w/HLS_Data", target: "" })).toBe(
-      canvasPagePathFor("prod", "HLS_Data"),
+      canvasPagePathFor("prod", "HLS_Data", { focus: "canvas" }),
     );
-    expect(placeTabHref({ project: "/w/proj/", target: "/w/proj/a.py" })).toBe(urlForFsPath("/w/proj"));
+    expect(placeTabHref({ project: "/w/proj/", target: "/w/proj" })).toBe(urlForFsPath("/w/proj"));
     expect(placeTabHref({ project: "", target: "/w/a.py" })).toBe(urlForFsPath("/w/a.py"));
+  });
+  it("narrows to the row's file in its folder, and to the canvas node, focused", () => {
+    // An app's entry page: the app itself (D1595), not its folder listing.
+    expect(placeTabHref({ project: "/w/app/pin", target: "/w/app/pin/index.html" })).toBe(urlForFsPath("/w/app/pin/index.html"));
+    expect(placeTabHref({ project: "/w/proj/", target: "/w/proj/src/a.py" })).toBe(urlForFsPath("/w/proj/src/a.py"));
+    // A file outside the folder is not the folder's: the folder.
+    expect(placeTabHref({ project: "/w/proj", target: "/w/projX/a.py" })).toBe(urlForFsPath("/w/proj"));
+    expect(placeTabHref({ canvas: { env: "unstable", name: "C", file: "udf_2.py" }, project: "/w/C", target: "" })).toBe(
+      canvasPagePathFor("unstable", "C", { file: "udf_2.py", focus: "node" }),
+    );
+    // The canvas row's node from its target file, as the rail scopes it.
+    expect(placeTabHref({ canvas: { env: "unstable", name: "C", file: "" }, project: "/w/C", target: "/w/C/udf_1.py" })).toBe(
+      canvasPagePathFor("unstable", "C", { file: "udf_1.py", focus: "node" }),
+    );
   });
   it("is null for a row with no place", () => {
     expect(placeTabHref({ project: "", target: "" })).toBeNull();
