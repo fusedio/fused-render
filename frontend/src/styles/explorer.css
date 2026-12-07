@@ -1365,10 +1365,15 @@ table.listing-table tr.skel-row:hover {
    field's own border rather than out past it. `margin-left` overrides the
    path-tightening -6px `#breadcrumb .bookmark-star-btn` carries for the star's
    other position (further down) — that pairing does not exist in here, and
-   the negative margin would just pull the glyph off-centre in its 24px box. */
+   the negative margin would just pull the glyph off-centre in its 20px box.
+   `right: 12px` and `padding: 3px` (a 20px box round the 14px glyph, not 24px)
+   put the glyph's edge ~15px in from the field border, matching the leading
+   magnifier's ~16px, where it used to hug the field's top, bottom and right
+   edges. */
 #breadcrumb .crumb-search-slot .listing-search-box .bookmark-star-btn {
   position: absolute;
-  right: 8px;
+  right: 12px;
+  padding: 3px;
   top: 50%;
   transform: translateY(-50%);
   margin-left: 0;
@@ -1589,7 +1594,7 @@ table.listing-table tr.skel-row:hover {
    above for the full mechanism. */
 
 /* The crumb-slot host's own star sits at the box's true right edge
-   (`.bookmark-star-btn` below, `right: 8px` in a 24px hit box) — the plain
+   (`.bookmark-star-btn` below, `right: 12px` in a 20px box, the glyph edge ~15px in like the leading magnifier's ~16px) — the plain
    `right: 10px` above only clears the box's own border, not that button, so
    PathCrumbs.tsx's tail-pinned scrollLeft (the comment above explains why it
    pins to the END, not this rule packing the content) drove the current
