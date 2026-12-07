@@ -41,6 +41,24 @@ export function comebackWanted(quota: Quota, nowMs: number): boolean {
   return quota.resets_at * 1000 - nowMs < COMEBACK_MAX_AHEAD_S * 1000;
 }
 
+/**
+ * ONE STEP OF A RETRY NOW PRESS'S LIFE (`ClaudeChat` `retryPressed`): the press
+ * is spent once a turn that is the RETRY'S has run and ended. `held` — the
+ * press's answer is still out, or the retry is still waiting in the queue
+ * behind a turn already running — means any busy turn now is not the retry's,
+ * so its end must not spend the press (Bugbot #2749: the card said "a
+ * follow-up is scheduled" again between that turn and the retry).
+ */
+export function retryPressStep(
+  seen: boolean,
+  busy: boolean,
+  held: boolean,
+): { seen: boolean; spent: boolean } {
+  if (held) return { seen: false, spent: false };
+  if (busy) return { seen: true, spent: false };
+  return { seen, spent: seen };
+}
+
 /** Whether this poll ended on the plan limit — the one case the comeback is for. */
 export function limitHit(quota: Quota | null | undefined): quota is Quota {
   return !!quota && quota.status === "rejected" && quota.resets_at > 0;

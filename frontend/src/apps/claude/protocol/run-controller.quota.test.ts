@@ -62,7 +62,15 @@ function poll(over: Partial<PollResponse> = {}): PollResponse {
 
 type Handler = (fields: Record<string, unknown>, call: number) => unknown;
 
-type Entry = { id: string; session_id: string; message: string; state: string; created?: string };
+type Entry = {
+  id: string;
+  session_id: string;
+  message: string;
+  state: string;
+  created?: string;
+  retry_of?: string;
+  resent_from?: string;
+};
 function make(
   handlers: Record<string, Handler>,
   schedule?: (body: unknown) => Promise<unknown>,
@@ -660,6 +668,10 @@ describe("a reply with a comeback the schedule still lists", () => {
       { id: "a", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
       { id: "b", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
       { id: "other", session_id: "s2", message: CONTINUE_PROMPT, state: "pending" },
+      // A queued Retry now and an "Ask again" copy carry the same prompt but
+      // are a person's press waiting its turn: never swept.
+      { id: "retry", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", retry_of: "a" },
+      { id: "again", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", resent_from: "b" },
     ];
     const BOOKED = 5_000_000;
     let booked = BOOKED;

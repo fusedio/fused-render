@@ -7076,6 +7076,11 @@ export interface ScheduledMessage {
   target: string;
   message: string;
   due: string;
+  // A Retry now's continue (`schedule.retry_after_limit`): the comeback it ran
+  // ahead of. Present = a person's press, never a booked comeback.
+  retry_of?: string;
+  // An "Ask again" copy of the entry named (`schedule.resend`).
+  resent_from?: string;
   // Task-shot paths attached in the New task form (server: schedule.shots_dir()).
   // Read back so an edit — which is cancel + re-create — can re-state them.
   images?: string[];

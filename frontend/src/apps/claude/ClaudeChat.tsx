@@ -220,6 +220,7 @@ import { WaitingCard, WaitingRow } from "./ui/Waiting";
 import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
+import { retryPressStep } from "./protocol/quota";
 import { useSchedule } from "./sched/useSchedule";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
@@ -1460,6 +1461,10 @@ function ChatBody(props: ChatBodyProps) {
    *  when the turn that followed ends, when the press fails, and with the
    *  session. */
   const [retryPressed, setRetryPressed] = useState(false);
+  /** The entry a Retry now press queued behind a turn already running (the
+   *  server's `queued`), "" for none: while the schedule lists it pending, a
+   *  busy turn is not the retry's. */
+  const [retryQueuedId, setRetryQueuedId] = useState("");
   const [limitRetryNote, setLimitRetryNote] = useState("");
   /**
    * RUN NEXT WAS ACCEPTED, AND NO ROW HAS ANSWERED SINCE — the row generation as
@@ -6080,19 +6085,29 @@ function ChatBody(props: ChatBodyProps) {
    *  the log carries the press instead, so it is on screen exactly once. */
   const comebackBanner = sched.comebackBooked;
   const limitRetryLive = useRef(false);
-  // The press is spent once a turn has run and ended (`sched.busy` covers one
-  // the scheduler runs that this chat has not adopted), or the chat moved on.
+  // The press is spent once the RETRY'S turn has run and ended (`sched.busy`
+  // covers one the scheduler runs that this chat has not adopted), or the chat
+  // moved on. A turn seen while the press's answer is out, or while the retry
+  // still waits in the queue behind it, is not the retry's (`retryPressStep`).
   const retryTurnSeen = useRef(false);
   const turnBusy = running || sched.busy;
+  const retryHeld = limitRetrying || (!!retryQueuedId && !!sched.pendingIds?.has(retryQueuedId));
   useEffect(() => {
     if (!retryPressed) {
       retryTurnSeen.current = false;
       return;
     }
-    if (turnBusy) retryTurnSeen.current = true;
-    else if (retryTurnSeen.current) setRetryPressed(false);
-  }, [retryPressed, turnBusy]);
-  useEffect(() => setRetryPressed(false), [state.sessionId]);
+    const step = retryPressStep(retryTurnSeen.current, turnBusy, retryHeld);
+    retryTurnSeen.current = step.seen;
+    if (step.spent) {
+      setRetryPressed(false);
+      setRetryQueuedId("");
+    }
+  }, [retryPressed, turnBusy, retryHeld]);
+  useEffect(() => {
+    setRetryPressed(false);
+    setRetryQueuedId("");
+  }, [state.sessionId]);
   const retryLimitNow = useCallback(async () => {
     const sid = state.sessionId;
     // One press at a time: the card's button cannot be disabled, so a second
@@ -6104,6 +6119,7 @@ function ChatBody(props: ChatBodyProps) {
     setLimitRetryNote("");
     try {
       const res = await retryAfterLimit(sid);
+      setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did
       // not simply go says so in the log, where the card is.

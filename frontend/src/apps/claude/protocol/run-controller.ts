@@ -1450,9 +1450,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const { entries } = await list();
       const booked = await Promise.all([...bookings]);
       const keep = new Set(booked.filter((b) => b.sid === sid && b.mark >= generation).map((b) => b.id));
+      // A Retry now's continue (`retry_of`) and an "Ask again" copy
+      // (`resent_from`) carry the same prompt but are a person's press, still
+      // waiting its turn: never swept (Bugbot #2749; schedule.py `_asked_again`).
       const mine = entries.filter(
         (e) =>
-          e.session_id === sid && e.message === CONTINUE_PROMPT && e.state === "pending" && !keep.has(e.id),
+          e.session_id === sid &&
+          e.message === CONTINUE_PROMPT &&
+          e.state === "pending" &&
+          e.retry_of === undefined &&
+          e.resent_from === undefined &&
+          !keep.has(e.id),
       );
       await Promise.all(mine.map((e) => cancel(e.id)));
       if (mine.length) announceTasksChanged();

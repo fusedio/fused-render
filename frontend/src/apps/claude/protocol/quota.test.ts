@@ -8,6 +8,7 @@ import {
   continueNote,
   limitExplain,
   limitHit,
+  retryPressStep,
   untilText,
 } from "./quota";
 import type { Quota } from "./types";
@@ -120,5 +121,29 @@ describe("continueNote", () => {
     expect(continueNote(q())).toBe(
       "Usage limit reached · continuing automatically at " + clockText(RESET),
     );
+  });
+});
+
+describe("retryPressStep", () => {
+  test("a turn already running when the retry queues behind it does not spend the press", () => {
+    // Pressed while another turn ran: the retry is held in the queue.
+    let st = retryPressStep(false, true, true);
+    expect(st).toEqual({ seen: false, spent: false });
+    // That turn ends, the retry still waits: not spent.
+    st = retryPressStep(st.seen, false, true);
+    expect(st.spent).toBe(false);
+    // The retry leaves the queue and runs, then ends: spent.
+    st = retryPressStep(st.seen, true, false);
+    expect(st).toEqual({ seen: true, spent: false });
+    expect(retryPressStep(st.seen, false, false)).toEqual({ seen: true, spent: true });
+  });
+
+  test("a retry that runs at once is spent when its turn ends", () => {
+    const st = retryPressStep(false, true, false);
+    expect(retryPressStep(st.seen, false, false).spent).toBe(true);
+  });
+
+  test("idle with no turn seen yet keeps the press", () => {
+    expect(retryPressStep(false, false, false)).toEqual({ seen: false, spent: false });
   });
 });
