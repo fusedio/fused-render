@@ -1919,3 +1919,27 @@ a.claude-rail-peek-scope:focus-visible {
   margin-top: 2px;
 }
 
+
+/* THE PANEL'S CHAT RING AS ITS TAB (RailPanelTab.tsx; owner, 2026-12-07:
+   "just bg change is not prominent enough … it looks like from rail the chat
+   opens"; #2560's attached side panel, always on). In the rail, under the
+   ring (first in tree order), from the rail's outer edge — over its left
+   border — to the ring's wash's right edge; filled with what stands beside
+   it at that row (the panel chat's background, set inline; the rail's own
+   until read), edged over, round and under in the rail's border, open on
+   the left. Under no pointer. */
+.claude-rail-attach-tab {
+  position: absolute;
+  left: -1px;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+/* The tab's ring: its own wash steps aside, the tab is its look. */
+.claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
+  background: none;
+  box-shadow: none;
+}
