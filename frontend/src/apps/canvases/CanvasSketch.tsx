@@ -360,7 +360,7 @@ function drawWorld(sketch: Sketch, uid: string, zoom: number, shimmer: boolean, 
             height={bh}
             rx={4}
             fill="none"
-            stroke="rgba(255, 255, 255, 0.3)"
+            stroke="rgba(255, 255, 255, 0.18)"
             strokeWidth={1}
             vectorEffect="non-scaling-stroke"
             opacity={0}
