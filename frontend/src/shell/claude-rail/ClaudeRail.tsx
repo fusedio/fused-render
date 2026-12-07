@@ -257,12 +257,11 @@ import {
   placeLabel,
   placeRoot,
   heldThroughTab,
-  capSections,
+  capList,
+  flatRail,
   moreLabel,
-  sectionSlots,
   slotsThatFit,
   SECTION_SLOTS_MAX,
-  sectionOf,
   type RailItem,
   type RailSection,
   queuedEditHref,
@@ -341,6 +340,7 @@ import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
+import { topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { BOT_PEEK_ID, botHref } from "./BotPeek";
@@ -945,7 +945,9 @@ export function ClaudeRail({
   // drawn here, not from the sprite.
   const facesReady = useTaskSpriteSettled();
   const anyRing = allSeats.length > 0 && facesReady;
-  const baseSeats = allSeats;
+  // ONE LIST, SORTED BY STATUS AND RECENCY (claude-rail-lib `flatRail`;
+  // owner, 2026-12-07): no active-tab section, nothing faded.
+  const baseSeats = useMemo(() => flatRail(allSeats), [allSeats]);
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
   // and below the scrolled box — read on every scroll and whenever the
@@ -2795,9 +2797,8 @@ export function ClaudeRail({
     return () => ro.disconnect();
   }, [anyRing]);
   const railItems = useMemo<RailItem[]>(() => {
-    const others = baseSeats.filter((s) => sectionOf(s) === "others").length;
-    const room = slotsThatFit(listRoomPx, others > 0);
-    return capSections(baseSeats, sectionSlots(baseSeats.length - others, others, room));
+    // One list (`flatRail`): one cap for the room, one count item.
+    return capList(baseSeats, Math.min(slotsThatFit(listRoomPx, false), SECTION_SLOTS_MAX * 2));
   }, [baseSeats, listRoomPx]);
   // THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "+3 it shows a
   // small list … instead of projects filtered … on click it opens chat in
@@ -2903,10 +2904,14 @@ export function ClaudeRail({
     clearUnread(t);
     setLastChat(lastChatId(t));
     if (!(row && isDraftTask(row))) {
-      // The chat's place in the left tab with it (owner, 2026-12-07: "click
-      // from dropdown +9 one doesn't open the active tab"; `showPlaceTab`).
-      showPlaceTab(t);
-      if ((panel.open && panelShowsTask(panel.shows, t)) || panel.openChat(t, row)) return;
+      // The chat's place in the left tab once the panel takes it (owner,
+      // 2026-12-07: "click from dropdown +9 one doesn't open the active
+      // tab"; `showPlaceTab`).
+      if (panel.open && panelShowsTask(panel.shows, t)) {
+        showPlaceTab(t);
+        return;
+      }
+      if (panel.openChat(t, row, () => showPlaceTab(t))) return;
     }
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
@@ -2915,7 +2920,7 @@ export function ClaudeRail({
   const moreOf = (section: RailSection, hidden: number) => {
     const key = moreKey(section);
     const open = peekKey === key;
-    const words = `${hidden} more ${section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`;
+    const words = `${hidden} more tasks`;
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
         <button
@@ -2964,7 +2969,7 @@ export function ClaudeRail({
   const moreList = shownMore ? (
     <RailMoreList
       id={MORE_LIST_ID}
-      label={`${shownMore.hidden} more ${shownMore.section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`}
+      label={`${shownMore.hidden} more tasks`}
       items={shownMore.seats.map((s) => moreItem(s, panel.shows, (t) => dotCleared(marks.get(t.key), t)))}
       placeOf={moreBox}
       onPick={pickMore}
@@ -3291,7 +3296,9 @@ export function ClaudeRail({
                     // ⌘-CLICK IS THE PLAIN CLICK (owner, 2026-12-07: "plain
                     // and cmd + click no different"); any other modifier is
                     // the link's own.
-                    if (!isNewTabModClick(e, isMac) && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+                    // Outside a workspace a ⌘-click stays the link's own.
+                    const cmd = isNewTabModClick(e, isMac) && !!topWorkspaceHost();
+                    if (!cmd && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
                     e.preventDefault();
                     // Opened, by either door below: read (header), and the
                     // last ring pressed (header) — the favourites' own mark
@@ -3354,8 +3361,15 @@ export function ClaudeRail({
                     if (drive && !draft) {
                       hideHint();
                       intent.dismiss();
-                      showPlaceTab(t);
-                      if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) return;
+                      // Once the panel takes the chat — a row it cannot
+                      // show goes to window A below, and the tab stays.
+                      // The left tab first, then the chat (owner,
+                      // 2026-12-07: "left panel should change first").
+                      if (panelShowsTask(drive.shows, t)) {
+                        showPlaceTab(t);
+                        return;
+                      }
+                      if (drive.openChat(t, row ?? null, () => showPlaceTab(t))) return;
                     }
                     pressRing(t, href, e.detail);
                   }}
@@ -3835,24 +3849,11 @@ export function ClaudeRail({
             }
             onScroll={measureEdges}
           >
-            {railItems.map((item, i, all) => {
-              const at = (x: RailItem) => (x.kind === "seat" ? sectionOf(x.seat) : x.section);
-              const prev = i > 0 ? all[i - 1] : null;
+            {railItems.map((item) => {
               return (
                 <Fragment key={item.kind === "seat" ? item.seat.pulse.key : `more:${item.section}`}>
-                  {/* THE NODE'S CHATS, THEN A HAIRLINE, THEN THE REST faded
-                      (claude-rail-lib `railRows`; owner, 2026-11-10). */}
-                  {/* IN A WORKSPACE THE HAIRLINE IS THE TABS' (owner,
-                      2026-11-30: "active tabs tasks, then a separator and then
-                      inactive tabs tasks"): above the other tabs' first slot,
-                      and none between the node's chats and the active tab's
-                      faded rest. It stands even when the active tab has no
-                      task of its own, right under the + ("if the active tab
-                      doesn't have any tasks, then there will be a separator
-                      above all tasks"). */}
-                  {at(item) === "others" && (!prev || at(prev) !== "others") && (
-                    <span className="claude-rail-node-sep" aria-hidden="true" />
-                  )}
+                  {/* ONE LIST, NO HAIRLINE (owner, 2026-12-07: "remove the faded
+                      out thing and line between sessions"; `flatRail`). */}
                   {item.kind === "seat" ? ringOf(item.seat) : moreOf(item.section, item.hidden)}
                 </Fragment>
               );

@@ -99,6 +99,8 @@
 // what it does on Archive and Delete (advance to the next task, go back to the
 // list, close the dialog) is the host's business; the head only seats it. The
 // same for `chips`, `seats`, `tools` and `git`.
+import { isMac } from "@platform/lib/platform";
+import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, ChevronUp, MessageSquare, X } from "lucide-react";
 import type { Task } from "@platform/lib/api";
@@ -157,6 +159,11 @@ export interface TaskHeadOpen {
    *  panel hung over the head it was pressed in. The rail's windows. The
    *  accessible name stays (`label`). */
   quiet?: boolean;
+  /** ⌘-CLICK IS THE PLAIN CLICK (a rail window's Open; owner, 2026-12-07:
+   *  "cmd + click is weird when we click on open in window … it should open
+   *  left side as well"): the modified press calls `onOpen` too, rather than
+   *  leaving the link to the browser. */
+  modSame?: boolean;
   onOpen(href: string): void | boolean | Promise<boolean | void>;
 }
 
@@ -676,7 +683,8 @@ export function TaskHead({
       aria-label={open.label}
       {...(open.quiet ? {} : { "data-hint": who && whenFact?.title ? `${open.label} · ${whenFact.title}` : open.label })}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        const mod = open.modSame && isNewTabModClick(e, isMac);
+        if (!mod && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
         e.preventDefault();
         void open.onOpen(open.href);
       }}

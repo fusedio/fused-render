@@ -88,6 +88,11 @@ export interface WorkspaceHostApi {
    *  `url` is no in-app page (another origin, `/api/…`): the caller keeps its
    *  own way of opening it. */
   openInNewTab?(url: string): boolean;
+  /** The PANEL'S NEXT CHANGE rides on the history step a tab open just made
+   *  (a rail chat's place tab, then its chat: claude-rail place-tab): one
+   *  step, so Back takes both — the left tab first, then the panel — never
+   *  the panel alone. Spent by that change, or gone in a moment. */
+  joinNextRight?(): void;
   /** Show `view` (an encoded `_right`, null = closed) in the right panel. */
   openRight?(view: string | null, opts?: { replace?: boolean }): void;
   /** A hop a FRAME is about to make: true when the host took it (the right
@@ -228,6 +233,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openPage: (url, opts) => (impl ? impl.openPage(url, opts) : fallback(url)),
     openHref: (url, opts) => (impl?.openHref ? impl.openHref(url, opts) : fallback(url)),
     openInNewTab: (url) => impl?.openInNewTab?.(url) ?? false,
+    joinNextRight: () => impl?.joinNextRight?.(),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win, hint) => impl?.takeHop?.(url, role, win, hint) ?? false,
     takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
