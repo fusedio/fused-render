@@ -3750,11 +3750,13 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--c-fg);
+  /* Grey at rest, the text colour under the pointer: no fill (owner, 2026-12-07). */
+  color: color-mix(in srgb, var(--c-fg) 45%, transparent);
   cursor: pointer;
+  transition: color 150ms;
 }
 .chat-root .chat-rail-navbtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  color: var(--c-fg);
 }
 .chat-root .chat-rail-navbtn:disabled {
   opacity: 0.35;
