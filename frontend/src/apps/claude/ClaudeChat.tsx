@@ -7104,8 +7104,10 @@ function ChatBody(props: ChatBodyProps) {
   // task will — read off its target (claude-rail-lib `homeTask`).
   const homeDir = props.placeInHead && props.pageRoot !== undefined && !inChat ? chatWorkdir(file, pane.noun) : null;
   const homeAt = homeDir && file ? homeTask(file, homeDir) : null;
+  // …in the HEAD's place seat, top left, as a chat's are (owner,
+  // 2026-12-07: "this should be in top left in the chat instead of below it").
   const homePlace = homeAt ? (
-    <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} />
+    <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
   // THE GIT BUTTONS (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03) after
   // the folder tag — after the where-tag when the head shows one — in place
@@ -7402,7 +7404,7 @@ function ChatBody(props: ChatBodyProps) {
         headPlace ??
         (inChat && head.task
           ? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)
-          : null)
+          : homePlace)
       }
       {...(inChat && whereTag ? { where: whereTag } : {})}
       chips={inChat && props.headerExtra ? props.headerExtra : null}
@@ -7962,7 +7964,6 @@ function ChatBody(props: ChatBodyProps) {
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
-            place={homePlace}
           />
         )}
         {/* THE NOTE COMPOSER'S IDLE HOME (T:7291): ONE node, parked in the chat
