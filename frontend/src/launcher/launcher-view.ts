@@ -16,6 +16,7 @@
 //   - The field is a combobox over the list (`aria-controls`, `aria-activedescendant` on the selected option).
 import { faceSvg } from "../dock/lib";
 import {
+  canvasTile,
   emptyCopy,
   homeIconScale,
   listIsEmpty,
@@ -178,6 +179,12 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       icon.appendChild(img);
     } else if (row.kind === "bot") {
       icon.innerHTML = faceSvg({ id: row.id || row.path, name: row.name, face: row.face });
+    } else if (canvasTile(row)) {
+      const t = canvasTile(row)!;
+      const d = el("div", "lv-canvas-tile");
+      d.style.setProperty("--lv-tint", `var(--lv-tint-${t.tint})`);
+      d.textContent = t.initials;
+      icon.appendChild(d);
     } else if (rowGlyph(row)) {
       const g = el("div", "lv-glyph");
       g.innerHTML = rowGlyph(row)!;

@@ -42,6 +42,17 @@
   --lv-dot-shine: var(--search-dot-shine);
   --lv-dot-shine-0: var(--search-dot-shine-0);
   --lv-dot-shadow: var(--search-dot-shadow);
+  /* A canvas tile's ten hues: marketplace.css `.as-tint-0` … `-9`, in order. */
+  --lv-tint-0: var(--app-icon-blue);
+  --lv-tint-1: var(--app-icon-green);
+  --lv-tint-2: var(--app-icon-purple);
+  --lv-tint-3: var(--app-icon-orange);
+  --lv-tint-4: var(--app-icon-pink);
+  --lv-tint-5: var(--series-5);
+  --lv-tint-6: var(--app-icon-red);
+  --lv-tint-7: var(--task-c7);
+  --lv-tint-8: var(--series-1);
+  --lv-tint-9: var(--app-icon-brown);
   width: 680px;
   max-width: 100%;
   max-height: calc(100vh - 64px);

@@ -1050,10 +1050,23 @@ export default function CanvasWorkspace({
   // `owned` and gives the clone dir; a 409 `owned` (another fused-render
   // process holds the clone's lock) sets `owned` instead, which keeps the
   // workbench frame, the delta relay and the events socket down until a
-  // retry gets the lock. Anything else is thrown to the caller.
+  // retry gets the lock. A 409 `not_cloned` (the page was opened on a canvas
+  // with no clone here — a launcher or ⌘K row, a Home link) clones it ONCE
+  // per page and starts again, as the catalog's open does; never a second
+  // time, so the 5 s retry cannot turn a failing clone into a pull loop, and
+  // never for an existing clone, whose unpushed edits a pull would reset.
+  // Anything else is thrown to the caller.
+  const cloneTriedRef = useRef<string | null>(null);
   const ensureSync = useCallback(async (): Promise<void> => {
     try {
-      const started = await startSync(env, name);
+      const key = `${env}/${name}`;
+      const started = await startSync(env, name).catch(async (e: unknown) => {
+        const code = ((e as { body?: { code?: unknown } }).body ?? {}).code;
+        if (code !== "not_cloned" || cloneTriedRef.current === key) throw e;
+        cloneTriedRef.current = key;
+        await cloneCanvas(env, name);
+        return startSync(env, name);
+      });
       setOwned(null);
       setTakeoverError(null);
       setForceQuitPid(null);
