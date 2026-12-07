@@ -1156,9 +1156,9 @@ test("the star comes with the window (pointer anywhere on it, or the keyboard in
     '.task-head:is(:has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b { opacity: 1;',
   );
   expect(css).toContain(".task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b { opacity: 1;");
-  // One box, both occupants: it is an a/b slot (the grid cell), right-aligned
-  // like the time column.
-  expect(css).toContain(".task-head-starslot { justify-items: end; }");
+  // One box, both occupants: it is an a/b slot (the grid cell), the star at the
+  // slot's start so its gap to the count matches the time's.
+  expect(css).toContain(".task-head-starslot { justify-items: start; }");
 });
 
 // ---- the page tools (Akshil, 2026-12-02) --------------------------------------

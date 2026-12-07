@@ -1613,9 +1613,11 @@
    out and `b` in, touch showing `b`) — the time at rest, the star while the
    WINDOW is pointed at or holds the keyboard (below), and while a menu of
    its row is open (the hold, PR #2324). The count beside it and the title
-   never move. A starred task shows its time at rest too. */
+   never move. A starred task shows its time at rest too. The star sits at
+   the slot's start so its gap to the count matches the time's (user,
+   2026-12-07: "too much gap between the chat count and star icon"). */
 .task-head-starslot {
-  justify-items: end;
+  justify-items: start;
 }
 .task-head-starslot :is(.task-star, .claude-rail-peek-star) {
   width: 22px;
