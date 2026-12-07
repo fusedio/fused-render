@@ -254,42 +254,35 @@ describe("ClaudeRail beside the workspace's panel", () => {
     resetBotsPulseForTests();
   });
 
-  test("no Tasks or Bots door, panel open or closed; the panel button keeps its seat either way, no Search (owner, 2026-12-03)", async () => {
+  test("no Tasks or Bots door and no panel button, panel open or closed: the New chat door alone, no Search (owner, 2026-12-07)", async () => {
     setLauncherAvailableForTests(true);
     setBotsAvailableForTests(true);
     const closed = await mountRail({ panel: { open: false } });
-    expect(navOrder(closed)).toEqual(["Show the panel", "New task"]);
+    expect(navOrder(closed)).toEqual(["New chat"]);
     expect(byLabel(closed, "Search").length).toBe(0);
     const open = await mountRail({ panel: { open: true } });
-    // A toggle that never leaves its seat: open, it reads "Hide the panel".
-    expect(navOrder(open)).toEqual(["Hide the panel", "New task"]);
-    expect(byLabel(open, "Hide the panel")[0]!.props["aria-pressed"]).toBe(true);
-    expect(byLabel(closed, "Show the panel")[0]!.props["aria-pressed"]).toBe(false);
-    let hides = 0;
-    let homes = 0;
-    const toggled = await mountRail({ panel: { open: true, hide: () => (hides += 1), openHome: () => (homes += 1) } });
-    await act(async () => {
-      byLabel(toggled, "Hide the panel")[0]!.props.onClick();
-    });
-    expect([hides, homes]).toEqual([1, 0]);
+    expect(navOrder(open)).toEqual(["New chat"]);
+    expect(byLabel(closed, "Show the panel").length + byLabel(open, "Hide the panel").length).toBe(0);
     expect(byLabel(closed, "Tasks").length + byLabel(open, "Tasks").length).toBe(0);
     expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
     setLauncherAvailableForTests(null);
   });
 
-  test("the show-panel button: a plain button whose press opens the panel on its home", async () => {
-    let homes = 0;
-    const r = await mountRail({ panel: { open: false, openHome: () => (homes += 1) } });
-    const btn = byLabel(r, "Show the panel");
-    expect(btn.length).toBe(1);
-    expect(btn[0]!.type).toBe("button");
-    expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
-    expect(btn[0]!.props.onPointerEnter).toBeUndefined();
-    expect(btn[0]!.props.tabIndex === undefined || btn[0]!.props.tabIndex >= 0).toBe(true);
-    await act(async () => {
-      btn[0]!.props.onClick();
-    });
-    expect(homes).toBe(1);
+  test("the New chat door: a plain button whose press only OPENS the panel on its home — never a toggle, no card", async () => {
+    for (const open of [false, true]) {
+      let homes = 0;
+      let hides = 0;
+      const r = await mountRail({ panel: { open, openHome: () => (homes += 1), hide: () => (hides += 1) } });
+      const btn = byLabel(r, "New chat");
+      expect(btn.length).toBe(1);
+      expect(btn[0]!.type).toBe("button");
+      expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
+      expect(btn[0]!.props.onPointerEnter).toBeUndefined();
+      await act(async () => {
+        btn[0]!.props.onClick();
+      });
+      expect([homes, hides]).toEqual([1, 0]);
+    }
   });
 
   test("a chat here, the panel on its home or on that chat: the list stands, registered, no seam", async () => {
@@ -745,7 +738,7 @@ describe("ClaudeRail: the rail never expands", () => {
     expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
     expect(String(aside(r).props.className)).not.toContain("is-expanded");
     expect(aside(r).props.style).toBeUndefined();
-    expect(navOrder(r)).toEqual(["Show the panel", "New task"]);
+    expect(navOrder(r)).toEqual(["New chat"]);
     expect(seam(r)).toBe(0);
     expect(said.get("--claude-rail-w")).toBe("48px");
   });
