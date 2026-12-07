@@ -1492,12 +1492,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
                               `.venv` at all, so its build has to land in the home
                               store instead (D376). A staged core template's
                               folder is writable and takes the in-tree path like
-                              any other project; a release-time re-stage wipes its
-                              `.venv` along with the rest of the staged tree, and
-                              the rebuild is a hardlink relink from the uv cache
-                              (which lives outside the staged tree) rather than a
-                              re-download — an accepted cost, not a reason to
-                              route it through the home store (D630).
+                              any other project (D630).
       UV_CACHE_DIR            set ONLY when `uv_cache_dir` is not None — which is
                               only when the caller asked for isolation
                               (`FUSED_RENDER_HOME`; see `projectenv.uv_cache_dir()`).

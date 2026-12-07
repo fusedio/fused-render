@@ -9,8 +9,8 @@ read-only app bundle.
 Reset-on-release: the copy is content-gated. A `.version` marker records
 `<app version> <sha256 of the packaged tree>`; when it doesn't match the freshly
 computed value (a fresh install, an upgrade, or an edited packaged template) the
-whole dir is wiped and re-copied, so every release ships pristine core
-templates. The digest — not the version alone — is what makes the gate honest:
+whole dir is wiped and re-copied, each template's `.venv` aside, so every
+release ships pristine core templates. The digest — not the version alone — is what makes the gate honest:
 version-only gating meant an edit to a packaged template inside one release was
 simply never served, which is exactly how twelve retheme'd templates shipped
 invisible. A marker holding a bare version string is a pre-digest install and
@@ -25,6 +25,7 @@ This is the core-template channel; it is distinct from the *user* override
 channel at ~/.fused-render/templates/ (server.USER_TEMPLATES_DIR), which is
 never touched here and always shadows a core template of the same name.
 """
+import contextlib
 import hashlib
 import os
 import shutil
@@ -161,6 +162,9 @@ def _stage(core_dir: str, expected: str) -> None:
     shutil.copytree(PACKAGE_TEMPLATES_DIR, staging, ignore=shutil.ignore_patterns(".venv"))
     with open(_marker_path(staging), "w", encoding="utf-8") as f:
         f.write(expected)
+    for name in os.listdir(staging):
+        with contextlib.suppress(OSError):
+            os.rename(os.path.join(core_dir, name, ".venv"), os.path.join(staging, name, ".venv"))
     shutil.rmtree(core_dir, ignore_errors=True)
     try:
         os.replace(staging, core_dir)

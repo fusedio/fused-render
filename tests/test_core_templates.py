@@ -56,6 +56,8 @@ def staged(tmp_path, monkeypatch):
 def test_editing_a_packaged_template_restages_without_a_version_bump(staged):
     ensure_core_templates()
     assert staged.served() == "<html>dark only</html>"
+    for name in ("csv", "gone"):
+        os.makedirs(os.path.join(staged.core, name, ".venv", "bin"))
 
     # The exact shape of the theme bug: a template edit, no version change.
     (staged.package / "csv" / "template.html").write_text(
@@ -65,6 +67,8 @@ def test_editing_a_packaged_template_restages_without_a_version_bump(staged):
     core_templates._reset_expected_marker_cache()
     ensure_core_templates()
     assert staged.served() == '<html data-fused-theme>light + dark</html>'
+    assert os.path.isdir(os.path.join(staged.core, "csv", ".venv", "bin"))
+    assert not os.path.exists(os.path.join(staged.core, "gone"))
 
 
 def test_a_dev_checkouts_venv_is_never_staged(staged):
