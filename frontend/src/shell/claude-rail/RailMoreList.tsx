@@ -73,8 +73,9 @@ export default function RailMoreList({
   id: string;
   label: string;
   items: readonly MoreListItem[];
-  /** Window A's box now, or null with no room for it. */
-  placeOf: () => Box | null;
+  /** Window A's box now, or null with no room for it — no taller than
+   *  `natural` (the rows' own height) when given. */
+  placeOf: (natural?: number) => Box | null;
   onPick: (key: string) => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
@@ -97,14 +98,28 @@ export default function RailMoreList({
   // re-renders as its rings move) and on a resize or a scroll of the rail's
   // list (the window follows its top, as RailPeek's does). Drawn hidden until
   // placed, so it never shows where it does not stand.
+  // AS TALL AS ITS ROWS, window A's size at most (owner, 2026-12-07: "it
+  // should be max window a size, but if there is less items it should be
+  // reduced height, let's not have empty space, and open it next to +9"):
+  // the rows' own height, read off the drawn rows (box padding and border
+  // included), handed to the placement.
+  const natural = (): number | undefined => {
+    const el = ref.current;
+    if (!el || el.children.length === 0) return undefined;
+    const cs = getComputedStyle(el);
+    const px = (v: string) => parseFloat(v) || 0;
+    let h = px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+    for (const c of Array.from(el.children)) h += (c as HTMLElement).offsetHeight;
+    return Math.ceil(h);
+  };
   useLayoutEffect(() => {
-    const next = placeRef.current();
+    const next = placeRef.current(natural());
     setBox((was) => (sameBox(was, next) ? was : next));
   });
   useEffect(() => {
     const re = (e: Event) => {
       if (e.type === "scroll" && ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
-      const next = placeRef.current();
+      const next = placeRef.current(natural());
       setBox((was) => (sameBox(was, next) ? was : next));
     };
     window.addEventListener("resize", re);
