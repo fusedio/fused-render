@@ -13,6 +13,7 @@
 // window.innerWidth: the shell's sidebar takes width the page cannot use.
 import { botsMounted, botsRoot } from "./root";
 import { isLanHost } from "@platform/lib/host";
+import { onDragLost } from "@platform/lib/dragEnd";
 
 export const LAYOUT_KEY = "browser-bot.layout";
 export interface Layout { lw: number; rw: number; cw: number; lcol: boolean; rcol: boolean }
@@ -401,9 +402,14 @@ export function startGutterDrag(side: Side, g: HTMLElement, e: PointerEvent): vo
     layout = dragStep(layout, "l", w0 + ev.clientX - x0, roomFor());
     applyLayout(false);
   };
-  const up = () => { g.removeEventListener("pointermove", move); g.classList.remove("drag"); body().classList.remove("dragging"); applyLayout(true); dragEnd?.(); };
+  // A release outside the window sends no pointerup: `onDragLost` ends it anyway (platform/lib/dragEnd.ts).
+  const up = () => {
+    detachLost(); g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+    g.classList.remove("drag"); body().classList.remove("dragging"); applyLayout(true); dragEnd?.();
+  };
+  const detachLost = onDragLost(g, e.pointerId, up);
   g.addEventListener("pointermove", move);
-  g.addEventListener("pointerup", up, { once: true }); g.addEventListener("pointercancel", up, { once: true });
+  g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
 }
 
 /** Where a drag starts: the width the grid shows for the panel, not the saved one. The saved width has no ceiling but the
@@ -477,9 +483,14 @@ function startBrowserDrag(main: HTMLElement, g: HTMLElement, e: PointerEvent): v
     previewStep(b);
     applyLayout(false);
   };
-  const up = () => { g.removeEventListener("pointermove", move); g.classList.remove("drag"); body().classList.remove("dragging"); applyLayout(true); dragEnd?.(); };
+  // A release outside the window sends no pointerup: `onDragLost` ends it anyway (platform/lib/dragEnd.ts).
+  const up = () => {
+    detachLost(); g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+    g.classList.remove("drag"); body().classList.remove("dragging"); applyLayout(true); dragEnd?.();
+  };
+  const detachLost = onDragLost(g, e.pointerId, up);
   g.addEventListener("pointermove", move);
-  g.addEventListener("pointerup", up, { once: true }); g.addEventListener("pointercancel", up, { once: true });
+  g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
 }
 
 /** Boot: apply the saved layout and refit on every resize of <main>. Returns the teardown. */
