@@ -162,6 +162,18 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
   return { kind: "file", file: t.target || "" };
 }
 
+/** A NEW CHAT'S TASK FACTS (the panel's Claude home, no task yet; owner,
+ *  2026-12-07: "these pills have them in expanded sidebar as well, in new
+ *  task chat page"): what its task will say once it runs, for `ownPlace` /
+ *  `railScope` — the canvas clone the target is or sits in (the server's
+ *  `canvases.clone_dir_for` shape, `…/canvas/<env>/user/<name>`), else the
+ *  folder it works in (`workdir`, agent.py's `_workdir`). */
+export function homeTask(target: string, workdir: string): Pick<TaskPulseTask, "canvas" | "target" | "project"> {
+  const clone = /^(.*\/canvas\/(unstable|staging|prod|custom)\/user\/([A-Za-z0-9_]+))(?:\/|$)/.exec(target);
+  if (clone) return { canvas: { env: clone[2] as WorkbenchEnv, name: clone[3], file: "" }, target, project: clone[1] };
+  return { canvas: null, target, project: workdir };
+}
+
 /** THE PAGE A RAIL CHAT'S PLACE SHOWS IN THE LEFT TAB (`showPlaceTab`, D1604;
  *  owner, 2026-12-07: "opens the location in active tab or opens new tab and
  *  makes it active so i know this chat is associated with this tab"): the row's own place
