@@ -1442,6 +1442,18 @@
   padding: 4px 8px 0 6px;
   background: var(--ws-strip-bg);
 }
+/* …AND THE REST OF IT IS THE SIDE PANEL'S HEAD (owner, 2026-12-08: "when i
+   click and drag i initiate pin behaviour, in that case make another line and
+   make 2nd row bg similar to 2nd row bg we have in expanded sidebar"): the
+   header line's rule under row 1, and row 2 on the panel's ground (the chat
+   column's `--c-panel`, `--bg-alt`), as workspace.css draws the panel's own
+   two-line head. Only a head of two rows: a one-row head's row is all of it. */
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
+  background: var(--bg-alt);
+}
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) .task-head-row {
+  box-shadow: inset 0 -1px 0 var(--chrome-rule);
+}
 /* A head of ONE row (the Bots and Git cards, a bot's card): the row is the
    whole head, so the ground runs down to the head's rule — the head's 5px
    foot was left dark under it (Akshil, 2026-11-17: "header line below black,
