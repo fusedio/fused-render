@@ -162,6 +162,20 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
   return { kind: "file", file: t.target || "" };
 }
 
+/** THE PAGE A RING'S ⌘-CLICK SHOWS IN A TAB (owner, 2026-12-07: "cmd + click
+ *  opens the location in active tab or opens new tab and makes it active so
+ *  i know this chat is associated with this tab"): the row's own place
+ *  (`ownPlace`) — its canvas, else its folder, else its file — as a bare page
+ *  address. No chat on it: the press itself opens the chat, window A's way or
+ *  the panel's. Null for a row with no place. */
+export function placeTabHref(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): string | null {
+  const at = ownPlace(t);
+  if (at.kind === "canvas") return canvasPagePath(at.env, at.name);
+  // The root folder is no page: the row's file, if it names one.
+  if (at.kind === "folder" && trimSlash(at.dir)) return urlForFsPath(trimSlash(at.dir));
+  return t.target ? urlForFsPath(t.target) : null;
+}
+
 /** THE PLACE A CARD'S WHERE-CHIP NAMES (RailPeek's head): the rail's own
  *  place when the row is in it, else the row's own (`ownPlace`) — a
  *  favourite from another canvas or folder, hovered on this rail, says where
