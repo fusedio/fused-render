@@ -493,7 +493,7 @@ def _no_canvas_listing_warm_up(monkeypatch):
     their account. Off for the suite."""
     from fused_render import canvases
 
-    monkeypatch.setattr(canvases, "warm_listing", lambda env: False)
+    monkeypatch.setattr(canvases, "warm_listing", lambda env, usable=True: False)
 
 
 @pytest.fixture(autouse=True)

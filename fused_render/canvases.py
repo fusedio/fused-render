@@ -1505,15 +1505,17 @@ def _listing_age(env: str) -> float | None:
         return None
 
 
-def warm_listing(env: str) -> bool:
+def warm_listing(env: str, usable: bool = True) -> bool:
     """Refresh `env`'s own-canvases listing baseline in a daemon thread
     (`_list_entries`, which writes it). Returns whether a refresh started:
     not when signed out of `env`, when one ran within
-    `_LISTING_WARM_EVERY_S`, or when the baseline is younger than that."""
+    `_LISTING_WARM_EVERY_S`, or when the baseline is younger than that and
+    `usable` (the caller's `_listing_cache_read` accepted it — a young file
+    from another account or deployment is no baseline)."""
     if not _logged_in(env):
         return False
     age = _listing_age(env)
-    if age is not None and age < _LISTING_WARM_EVERY_S:
+    if usable and age is not None and age < _LISTING_WARM_EVERY_S:
         return False
     now = time.monotonic()
     with _listing_warm_lock:
@@ -1524,9 +1526,13 @@ def warm_listing(env: str) -> bool:
 
     def run() -> None:
         try:
-            _list_entries(env)
+            _entries, err, _stale = _list_entries(env)
         except Exception:  # noqa: BLE001 — a background warm-up has no one to tell
             logger.debug("canvas listing warm-up failed for %s", env, exc_info=True)
+            return
+        if err is not None:
+            logger.debug("canvas listing warm-up failed for %s: %s", env,
+                         bytes(err.body).decode("utf-8", "replace"))
 
     threading.Thread(target=run, name=f"canvas-listing-warm-{env}", daemon=True).start()
     return True
@@ -1549,7 +1555,7 @@ def listed_canvases() -> list[tuple[str, str, str]]:
             continue
         try:
             entries = _listing_cache_read(env)
-            warm_listing(env)
+            warm_listing(env, usable=entries is not None)
         except Exception:  # noqa: BLE001 — see docstring
             logger.debug("listed canvases failed for %s", env, exc_info=True)
             continue
@@ -9084,7 +9090,11 @@ def _sync_start_response(env: str, name: str):
                canvas_marker.STATE_MIRROR: "its folder is a reference copy",
                canvas_marker.STATE_ADOPTING: "its folder is a reference copy whose pull has not landed",
                }.get(canvas_marker.folder_state(_canvas_dir(env, name)), "no canvas.toml")
-        return _error(f"canvas {name!r} is not cloned yet ({why})", 409)
+        # `not_cloned`: the editor, opened on a canvas with no clone (a
+        # launcher or ⌘K row, a Home link), clones it once and starts again
+        # (CanvasWorkspace `ensureSync`).
+        return JSONResponse({"error": f"canvas {name!r} is not cloned yet ({why})",
+                             "code": "not_cloned"}, status_code=409)
     # The writer lock FIRST: a refused start must not touch a folder another
     # process owns (the seeding below writes into it).
     try:
