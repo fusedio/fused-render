@@ -34,8 +34,7 @@
      D1584): the line under the strip is the one under the panel's head and
      the left rail's top divider. */
   height: var(--chrome-head-h);
-  /* The air over the tabs (`.ws-strip`); a tab's label is lifted by as much
-     (+ its top border and the rule) so it centres on the header line. */
+  /* The air over the tabs (`.ws-strip`). */
   --ws-strip-gap: 4px;
   /* A tab's top corners, and the radius of the active tab's flare where it
      curves out into the strip's line (`.ws-tab.is-active::before`). */
@@ -87,8 +86,9 @@
   -webkit-user-select: none;
 }
 
-/* THE CHEVRON AND THE +: a 24px button on the header line (D1584) the
-   tabs' labels stand on, 2px under where a 28px control's top would be. */
+/* THE CHEVRON AND THE +: a 24px button standing level with the tab labels'
+   centre line (the label centres in the tab's own box, `.ws-strip >
+   .ws-tab`), 2px under where a 28px control's top would be. */
 .ws-strip-search,
 .ws-strip-new {
   flex: 0 0 auto;
@@ -97,7 +97,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: calc(var(--chrome-head-pad) + 2px) 4px 0;
+  margin: calc(var(--chrome-head-pad) + 2px + (var(--ws-strip-gap) + 1px) / 2) 4px 0;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -403,10 +403,11 @@
   min-width: 28px;
   max-width: max-content;
   margin: 0;
-  /* Lifted off the strip's line by the air over the tab, its 1px top border
-     and the 1px rule, so the icon and the label centre on the header line
-     (D1584) while the tab's box still runs down over the rule. */
-  padding: 0 10px calc(var(--ws-strip-gap) + 2px);
+  /* The content centres in the tab's own box: the active tab is the only
+     visible box, and a label lifted onto the header line read ~2px high
+     inside it (owner, 2026-12-07). The 1px bottom padding mirrors the 1px
+     top border. */
+  padding: 0 10px 1px;
   border: 1px solid transparent;
   border-bottom: none;
   border-radius: var(--ws-tab-r) var(--ws-tab-r) 0 0;
