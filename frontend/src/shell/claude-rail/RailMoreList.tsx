@@ -2,8 +2,12 @@
 // have in tooltip … instead of projects filtered … on click it opens chat in
 // expanded sidebar"). A workspace rail's section past its slots ends in a count
 // item (claude-rail-lib `capSections`); the tasks it does not draw are listed
-// here, beside it, each in the rail ring's own hover row (hints.ts
-// `renderRowHint`: the place pill, the title, the message count, the time).
+// here, beside it, with the rail ring's hover row's facts (hints.ts
+// `renderRowHint`: the place pill, the title, the message count, the time) —
+// in a plain list, not the hover row's dress (owner, 2026-12-07: "can UI be
+// not tooltip kind just same elements … normal list view"): the rail
+// window's card, the Tasks list's rows, hairlines between them, the columns
+// lined up.
 // A row's press opens that chat in the right panel (ClaudeRail `pickMore`).
 //
 // It was a door to the Tasks page on its Project view, filtered to the
@@ -47,10 +51,12 @@ const GAP = 8;
 /** The list's own cap: past it, it scrolls. */
 const MAX_HEIGHT = 420;
 const MAX_WIDTH = 420;
-/** The list's top padding plus half a row: where the first row's middle is. */
-const FIRST_ROW_MID = 4 + 16;
+/** Half a row (claude-rail.css `.claude-rail-more-row`, 36px): where the
+ *  first row's middle is. */
+const FIRST_ROW_MID = 18;
 
-/** The message glyph the hover row's count wears (hints.ts `ROW_COUNT_ICON`). */
+/** The message glyph the count wears (hints.ts `ROW_COUNT_ICON`, the Tasks
+ *  list's bubble). */
 function CountIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -215,15 +221,19 @@ export default function RailMoreList({
           data-task-key={it.key}
           onClick={() => onPick(it.key)}
         >
-          {it.place ? <span className="place-tag hint-row-place">{it.place}</span> : null}
+          {/* Every row draws all four cells, empty or not: the columns line
+              up down the list (claude-rail.css, a subgrid). */}
+          <span className="claude-rail-more-place">{it.place ? <span className="place-tag">{it.place}</span> : null}</span>
           <span className="claude-rail-more-title">{it.title}</span>
-          {it.count ? (
-            <span className="hint-row-count">
-              {it.count}
-              <CountIcon />
-            </span>
-          ) : null}
-          {it.when ? <span className="hint-row-time">{it.when}</span> : null}
+          <span className="tasks-row-msgs">
+            {it.count ? (
+              <>
+                {it.count}
+                <CountIcon />
+              </>
+            ) : null}
+          </span>
+          <span className="tasks-row-time">{it.when}</span>
         </button>
       ))}
     </div>,

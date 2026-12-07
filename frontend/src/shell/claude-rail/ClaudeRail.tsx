@@ -568,7 +568,9 @@ function moreItem({ pulse: t, row }: RailRow): MoreListItem {
     key: t.key,
     title: line.hint || line.text || t.title || "Chat",
     place: placeLabel(t),
-    count: row && !draft && (row.message_count ?? 0) > 0 ? String(row.message_count) : "",
+    // The Tasks list's own count (ScheduleTaskViews: never under one — a
+    // session of slash commands alone counts no typed message).
+    count: row && !draft ? String(Math.max(1, row.message_count ?? 0)) : "",
     when: draft ? "" : row ? taskWhen(merged as Task).text : relativeWhen(t.happened_at || t.last_active || 0),
   };
 }

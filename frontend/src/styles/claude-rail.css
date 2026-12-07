@@ -368,63 +368,81 @@
 .claude-rail-more.is-open .claude-rail-more-count {
   opacity: 1;
 }
-/* THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "a small list like
-   we have in tooltip"): the hover row's dress (tasks.css `.hint-panel.is-row`:
-   the Tasks row's hover ground, the popovers' strong edge and shadow) around
-   one hover row per hidden task — the place pill, the title, the count, the
-   time. One line a row: the title is the slack and ends in an ellipsis; the
-   pill keeps `.place-tag`'s cap; the facts never shrink. Taller than its cap
-   (RailMoreList `moreListBox`), it scrolls; at least 200px wide, or the room
+/* THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "a small list …
+   same elements … normal list view UI"): the rail window's card
+   (`.claude-rail-peek-card`: the ground, the contrasting edge and its halo,
+   the shadow) holding Tasks-list rows (tasks.css `.tasks-row`: 13px on a 16px
+   line, 9px above and below, the hover fill, hairlines between rows). One
+   line a row: the place pill, the title — the slack, ending in an ellipsis —
+   the message count and the time, in columns that line up down the list (a
+   subgrid: every row draws all four cells). Taller than its cap
+   (RailMoreList `moreListBox`) it scrolls; at least 200px wide, or the room
    beside the rail where that is less. Under the app's hint (9000), which
    says a cut title whole. */
 .claude-rail-more-list {
   position: fixed;
   z-index: 8990;
   box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-content: start;
   width: max-content;
-  padding: 4px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  background: var(--row-bg-hover);
-  border: 1px solid var(--nt-card-border-strong);
-  border-radius: 8px;
-  box-shadow: 0 6px 24px var(--shadow-md);
-  font-size: 13px;
+  background: var(--bg);
   color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--bg) 70%, transparent),
+    0 14px 36px var(--shadow-sm),
+    0 2px 6px var(--shadow-ink-soft);
+  font-size: 13px;
 }
 .claude-rail-more-row {
   appearance: none;
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
-  flex: 0 0 auto;
+  column-gap: 8px;
+  box-sizing: border-box;
   min-width: 0;
-  height: 32px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 9px 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   background: none;
   color: inherit;
   font: inherit;
+  line-height: 16px;
   text-align: left;
   cursor: pointer;
 }
+.claude-rail-more-row + .claude-rail-more-row {
+  border-top: 1px solid var(--border);
+}
 .claude-rail-more-row:hover,
 .claude-rail-more-row:focus-visible {
-  background: var(--ctl-quiet-bg-hover);
+  background: var(--row-bg-hover);
   outline: none;
 }
+.claude-rail-more-place {
+  display: flex;
+  min-width: 0;
+}
 .claude-rail-more-title {
-  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+.claude-rail-more-row .tasks-row-msgs,
+.claude-rail-more-row .tasks-row-time {
+  justify-self: end;
 }
 /* THE FAVOURITES (ClaudeRail `favs`; owner, 2026-11-03): the rail's last
    section, under the git seats and a tight hairline of its own. The ring

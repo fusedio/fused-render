@@ -5,7 +5,7 @@ describe("moreListBox: where the count item's list stands", () => {
   const view = { width: 1400, height: 900 };
   test("left of the rail's column by 8, its first row level with the count item", () => {
     const box = moreListBox({ top: 148, height: 28 }, 1352, { height: 200 }, view);
-    expect(box).toEqual({ top: 142, right: 56, maxWidth: 420, maxHeight: 420 });
+    expect(box).toEqual({ top: 144, right: 56, maxWidth: 420, maxHeight: 420 });
   });
   test("pushed up by the window's bottom edge, never past its top", () => {
     expect(moreListBox({ top: 800, height: 28 }, 1352, { height: 300 }, view).top).toBe(900 - 8 - 300);
