@@ -188,10 +188,15 @@ export default function RailMoreList({
           data-task-key={it.key}
           onClick={() => onPick(it.key)}
         >
-          {/* Every row draws all four cells, empty or not: the columns line
-              up down the list (claude-rail.css, a subgrid). */}
-          <span className="claude-rail-more-place">{it.place ? <span className="place-tag">{it.place}</span> : null}</span>
-          <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+          {/* Every row draws all three cells, empty or not: the count and the
+              time line up down the list (claude-rail.css, a subgrid). The pill
+              and the title are ONE cell — the title right after its own pill,
+              never after the widest pill in the list (owner, 2026-12-07: "it
+              should be tag and name, why is there unnecessary padding"). */}
+          <span className="claude-rail-more-name">
+            {it.place ? <span className="place-tag">{it.place}</span> : null}
+            <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+          </span>
           <span className="tasks-row-msgs">
             {it.count ? (
               <>
