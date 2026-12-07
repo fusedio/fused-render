@@ -108,8 +108,10 @@ export default function RailMoreList({
   const rowsSig = items.map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}`).join("\u0001");
   const [box, setBox] = useState<ReturnType<typeof moreListBox> | null>(null);
 
-  // Measured before the paint, again whenever the rows or the window change:
-  // drawn hidden first (no box yet), so it never shows where it does not stand.
+  // Measured before the paint, on every render (the rail re-renders when its
+  // items move — a count item a seat lower keeps its element and its rows)
+  // and on a resize: drawn hidden first (no box yet), so it never shows where
+  // it does not stand. A box that did not move sets nothing.
   useLayoutEffect(() => {
     const place = () => {
       const el = ref.current;
@@ -126,7 +128,7 @@ export default function RailMoreList({
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [anchor, rowsSig]);
+  });
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
   // beside the row; a title that fits says nothing more.

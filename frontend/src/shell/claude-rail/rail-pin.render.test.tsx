@@ -606,6 +606,18 @@ describe("the count item's list (owner, 2026-12-07: \"a small list like we have 
     await press(countItem(r));
     await leave(countItem(r));
     expect(moreList(r)).not.toBeNull();
+    await press(countItem(r));
+    expect(moreList(r)).toBeNull();
+    // The keyboard entering a hover's list holds it (Bugbot on #2737).
+    await hover(countItem(r));
+    expect(countItem(r).props.className).not.toContain("is-pinned");
+    await act(async () => {
+      countItem(r).props.onKeyDown({ key: "ArrowLeft", preventDefault() {}, currentTarget: fakeEl() });
+      await tick();
+    });
+    expect(countItem(r).props.className).toContain("is-pinned");
+    await leave(countItem(r));
+    expect(moreList(r)).not.toBeNull();
   });
 
   test("a row's press opens its chat in the panel — closed or open — and the list goes", async () => {

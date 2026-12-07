@@ -1794,7 +1794,11 @@ export function ClaudeRail({
   // iframe, heard as the window's blur) is outside it; a pinned one ignores it.
   // (Free pins: the open favourite is never one of the pinned ones.)
   const favTempKey = openFavKey !== null && !favPinKeys.includes(openFavKey) ? openFavKey : null;
-  const anyPinned = pinnedUp || botPinnedUp || popPinnedUp || tasksHeldUp || favTempKey !== null;
+  // The count item's list (`moreOf`, below), held by a press: the page's
+  // frame must not take the keyboard as the pointer crosses into it either.
+  const [moreOpen, setMoreOpen] = useState<MoreOpen | null>(null);
+  const moreHeldUp = !!moreOpen?.held;
+  const anyPinned = pinnedUp || botPinnedUp || popPinnedUp || tasksHeldUp || favTempKey !== null || moreHeldUp;
   const pinnedNow = useRef({ task: pinnedUp, bot: botPinnedUp, pop: popPinnedUp, tasks: tasksHeldUp, fav: favTempKey });
   pinnedNow.current = { task: pinnedUp, bot: botPinnedUp, pop: popPinnedUp, tasks: tasksHeldUp, fav: favTempKey };
   const shutPopRef = useRef<() => boolean>(() => false);
@@ -2819,7 +2823,6 @@ export function ClaudeRail({
   //     when it is closed (`panel.openChat`) — a draft, which has no chat,
   //     keeps its ring's own press (its New task card).
   // One list at a time; it goes with its count item, and with the place.
-  const [moreOpen, setMoreOpen] = useState<MoreOpen | null>(null);
   const moreOpenRef = useRef(moreOpen);
   moreOpenRef.current = moreOpen;
   const moreTimer = useRef<number | null>(null);
@@ -2847,6 +2850,8 @@ export function ClaudeRail({
     const anchor = e.currentTarget;
     const show = () => {
       moreTimer.current = null;
+      // Its count item went during the wait (the section shrank).
+      if (anchor.isConnected === false) return;
       hideHint();
       railPace.shown();
       setMoreOpen({ section, anchor, held: false, keyboard: false });
@@ -2896,6 +2901,19 @@ export function ClaudeRail({
   // A HELD LIST GOES ON A PRESS ANYWHERE ELSE (its count item's own press is
   // its toggle, above), on Escape, and when the window loses the pointer to a
   // frame or another app.
+  const moreUp = moreOpen !== null;
+  useEffect(() => {
+    if (!moreUp) return;
+    // Escape wherever the keyboard is — a hover's list or a held one (a
+    // click does not focus a button in every browser); an Escape a field or
+    // a card already took is theirs.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      closeMore(false);
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [moreUp, closeMore]);
   const moreHeldOn = moreOpen?.held ? moreOpen.anchor : null;
   useEffect(() => {
     if (!moreHeldOn) return;
@@ -2905,18 +2923,10 @@ export function ClaudeRail({
       closeMore(false);
     };
     const blur = () => closeMore(false);
-    // Escape wherever the keyboard is (a click does not focus a button in
-    // every browser); one a field or a card already took is theirs.
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      closeMore(false);
-    };
     document.addEventListener("pointerdown", down, true);
-    document.addEventListener("keydown", key);
     window.addEventListener("blur", blur);
     return () => {
       document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("keydown", key);
       window.removeEventListener("blur", blur);
     };
   }, [moreHeldOn, closeMore]);
@@ -2959,9 +2969,13 @@ export function ClaudeRail({
               closeMore(true);
             } else if (e.key === "ArrowLeft" || (e.key === "ArrowDown" && open)) {
               // Into the list, as ArrowLeft takes a ring into its card.
+              // The keyboard holds it: a pointer leaving lets it be.
               e.preventDefault();
-              if (open) document.getElementById(MORE_LIST_ID)?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
-              else setMoreOpen({ section, anchor: e.currentTarget, held: true, keyboard: true });
+              stopMoreTimer();
+              if (open) {
+                if (!open.held) setMoreOpen({ ...open, held: true });
+                document.getElementById(MORE_LIST_ID)?.querySelector<HTMLElement>("[role='menuitem']")?.focus();
+              } else setMoreOpen({ section, anchor: e.currentTarget, held: true, keyboard: true });
             }
           }}
         >
