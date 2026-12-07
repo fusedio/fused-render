@@ -26,14 +26,15 @@
   background: var(--bg);
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
 }
-/* THE HEADER RULE UNDER THE TOGGLE (owner, 2026-12-04: "a line below the logo
-   on the left, on the right no line"): a host's panel toggle (ClaudeRail
-   `show-panel`) is this rail's head, as the Fused mark is the left rail's, and
+/* THE HEADER RULE UNDER THE TOP DOOR (owner, 2026-12-04: "a line below the logo
+   on the left, on the right no line"; 2026-12-07: "a line below the new chat
+   icon … consistent with the header tabbar, full width"): the rail's New chat
+   door (ClaudeRail `plus`) is this rail's head, as the Fused mark is the left rail's, and
    the same rule falls under it — the rail's full inner width, the left rail's
    divider's colour and thickness (base.css `--chrome-rule`, sidebar.css
    `.sidebar-rail-items`), on the header line's y (D1584). The doors below
    start as far under it as the left rail's do (8px under the rule). */
-.claude-rail:has(> .claude-rail-nav > [data-rail-door="show-panel"])::before {
+.claude-rail:has(> .claude-rail-nav > [data-rail-door="plus"])::before {
   content: "";
   position: absolute;
   top: calc(var(--chrome-head-h) - 1px);
@@ -43,7 +44,7 @@
   background: var(--chrome-rule);
   pointer-events: none;
 }
-.claude-rail-nav > [data-rail-door="show-panel"] {
+.claude-rail-nav > [data-rail-door="plus"] {
   /* 8px under the rule less the nav's 4px gap. */
   margin-bottom: calc(var(--chrome-head-pad) + 8px - 4px);
 }

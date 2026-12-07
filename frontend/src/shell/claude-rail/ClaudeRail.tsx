@@ -189,7 +189,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { Plus } from "lucide-react";
+import { SquarePen } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
@@ -368,7 +368,6 @@ import {
 } from "./tasks-peek-store";
 import { panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import RailMoreList, { type MoreListItem } from "./RailMoreList";
-import PanelIcon from "@platform/ui/PanelIcon";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
  *  notification modal to the right a little bit so it doesn't cover the mini
@@ -2434,9 +2433,6 @@ export function ClaudeRail({
       tasksPinned: tasksCard.up && tasksCard.pinned && !tasksCard.held,
       modalCard: !!card && !card.pop,
     });
-  // A hover on the + previews only where its press opens the popover card,
-  // and never over a draft's (modal) card or another pinned window A card.
-  const plusHovers = () => !waiting && aHovers() && !driveDoor("home");
   // WINDOW A'S SIZE, DRAGGED ON THE + POPOVER (owner, 2026-11-08: "that modal
   // is supposed to be window A, but resize is not working for that modal"):
   // the chassis' grips (Modal `popover.resize`) report the size let go at,
@@ -2543,18 +2539,7 @@ export function ClaudeRail({
     pendingHeld.current = act === "pin" ? door : null;
     plusIntent.press(door);
   };
-  const openNewTask = () => {
-    // DRIVING THE WORKSPACE'S PANEL the + is the active tab's Claude home
-    // there (WS-21); its hover card stays the New task form, and goes.
-    if (drive) {
-      plusIntent.cancelPreview();
-      if (card?.pop) setCardCloseSignal((n) => n + 1);
-      drive.openHome();
-      return;
-    }
-    if (waiting || (card && !card.pop)) return;
-    pressPopDoor(PLUS_DOOR);
-  };
+
   // THE NEW TASK CARD FROM OFF THE RAIL (plus-card-store `openPlusDoor`: the
   // Tasks card's "+ New task"; owner, 2026-12-01): the + door's own press —
   // the popover, never the panel's home, whatever this rail drives, since the
@@ -2761,7 +2746,9 @@ export function ClaudeRail({
   // The list card as it stands now, read at a press (`pressRing`).
   const pinNow = useRef({ pinned, peekKey });
   pinNow.current = { pinned, peekKey };
-  const plusLabel = waiting ?? (newTask.on ? `New task on ${newTask.on}` : "New task");
+  // THE RAIL'S TOP DOOR IS "NEW CHAT" (owner, 2026-12-07, with the
+  // square-and-pen glyph): the panel's Claude home.
+  const plusLabel = waiting ?? "New chat";
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
   // open"): `.is-open` while the door's window stands (a hover's preview),
@@ -3772,58 +3759,32 @@ export function ClaudeRail({
         lastPointer.current = null;
       }}
     >
-      {/* THE NAV DOORS' TOP: the show-panel button (closed panel
-          only) and the + (rail-panel.ts); no hairline between them (owner,
-          2026-11-08). */}
+      {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
+          expand sidebar icon, instead first icon will be +"). */}
       <div className="claude-rail-nav">
-        {/* THE SHOW-PANEL BUTTON (rail-panel `drawsShowPanel`; owner,
-            2026-12-03: "instead show the expand sidebar icon, to expand the
-            sidebar"): its seat is beside the workspace's CLOSED
-            panel. A plain button — no card, no preview: its press opens the
-            panel on its home (`openHome`, the active tab's Claude home). */}
-        <button
-          type="button"
-          data-rail-door="show-panel"
-          className={"sidebar-rail-btn claude-rail-item" + (panel.open ? " is-open" : "")}
-          {...doorHint(panel.open ? "Hide the panel" : "Show the panel", false, "none")}
-          aria-label={panel.open ? "Hide the panel" : "Show the panel"}
-          aria-pressed={panel.open}
-          onClick={() => {
-            hideHint();
-            // A TOGGLE that keeps its seat (owner, 2026-12-03).
-            if (panel.open) panel.hide();
-            else panel.openHome();
-          }}
-        >
-          <PanelIcon side="right" />
-        </button>
         <button
           ref={plusRef}
           type="button"
           data-rail-door="plus"
-          className={
-            "sidebar-rail-btn claude-rail-item" +
-            // The panel's home is the DRIVEN +'s alone: where clicks keep
-            // their cards the + is the New task card's door, never the home's.
-            (driveDoor("home") ? " is-open" : doorOpen(!!card?.pop && card.door === PLUS_DOOR, !!card?.pinned))
-          }
-          {...doorHint(plusLabel, (!!card?.pop && card.door === PLUS_DOOR) || plusHovers())}
+          // NO WINDOW A ON THE + (owner, 2026-12-07: "the plus will not have
+          // window a, it will directly expand sidebar in the claude chat
+          // empty state"): no hover card, no popover — its press opens the
+          // panel on the active tab's Claude home (`openHome`), lit while
+          // the panel shows that home.
+          className={"sidebar-rail-btn claude-rail-item" + (driveDoor("home") ? " is-open" : "")}
+          {...doorHint(plusLabel, false)}
           aria-label={plusLabel}
-          aria-haspopup="dialog"
-          aria-expanded={!!card?.pop && card.door === PLUS_DOOR}
           aria-busy={waiting !== null || undefined}
-          // Never held while the card's read is out: a press during a
-          // hover's read is the pin (plus-pop-lib.ts), and a disabled
-          // button would swallow it.
           disabled={waiting !== null}
-          onClick={openNewTask}
-          onPointerEnter={(e) => {
-            if (e.pointerType !== "touch" && !dragging(e) && plusHovers()) plusIntent.enterPlus();
+          onClick={() => {
+            hideHint();
+            plusIntent.cancelPreview();
+            if (card?.pop) setCardCloseSignal((n) => n + 1);
+            panel.openHome();
           }}
-          onPointerLeave={() => plusIntent.leavePlus()}
         >
           <>
-            <Plus size={16} aria-hidden="true" />
+            <SquarePen size={16} aria-hidden="true" />
             {pinMark(popHeld && card?.door === PLUS_DOOR)}
           </>
         </button>
