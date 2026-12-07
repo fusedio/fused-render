@@ -137,10 +137,46 @@ STATE = '<live-app-state>pane {"entry": "/a/b.html"}</live-app-state>\n\n'
 @pytest.mark.parametrize("words", [
     "/compact", "/compact  ", "/plugin:skill args here", "/foo.bar-baz x\nmore"])
 def test_slash_command_is_sent_bare(agent, words):
-    for prefix in ("", STATE, STATE + "<pane-shot>x</pane-shot>\n\n"):
+    for prefix in ("", STATE, STATE + "<user-screen>s</user-screen>\n\n"):
         out = agent._compose_turn(prefix + words, HINT)
         assert out == words
         assert "<terminal-hint>" not in out and "<live-app-state>" not in out
+
+
+@pytest.mark.parametrize("blocks", [[_SHOT], [_NOTES], [_SHOT, _NOTES]])
+@pytest.mark.parametrize("words", ["/compact", "/ui:diagnosing-ui off center\nplease"])
+def test_slash_command_keeps_attachments_after_the_words(agent, words, blocks):
+    prefix = STATE + "\n\n".join(blocks) + "\n\n"
+    out = agent._compose_turn(prefix + words, HINT)
+    assert agent._is_slash_command(out)
+    assert out == words + "\n\n" + "\n\n".join(blocks)
+    assert "<terminal-hint>" not in out and "<live-app-state>" not in out
+
+
+def test_slash_turn_text_moves_trailing_attachments_in_front(agent):
+    sent = agent._compose_turn(STATE + _SHOT + "\n\n" + _NOTES + "\n\n/x some args", HINT)
+    persisted = ("<command-message>x</command-message>\n<command-name>/x</command-name>\n"
+                 "<command-args>" + sent.split(" ", 1)[1] + "</command-args>")
+    assert agent._slash_turn_text(persisted) == _SHOT + "\n\n" + _NOTES + "\n\n/x some args"
+
+
+def test_slash_turn_text_literal_opening_tag_in_words_stays_in_words(agent):
+    persisted = ("<command-name>/x</command-name>\n<command-args>"
+                 "explain <annotations> rendering\n\n<annotations>REAL</annotations>"
+                 "</command-args>")
+    assert agent._slash_turn_text(persisted) == (
+        "<annotations>REAL</annotations>\n\n/x explain <annotations> rendering")
+
+
+def test_slash_turn_text_bare_command_with_attachment(agent):
+    persisted = ("<command-name>/compact</command-name>\n<command-args>"
+                 + _SHOT + "</command-args>")
+    assert agent._slash_turn_text(persisted) == _SHOT + "\n\n/compact"
+
+
+def test_slash_turn_text_without_blocks_unchanged(agent):
+    persisted = "<command-name>/x</command-name>\n<command-args>a b</command-args>"
+    assert agent._slash_turn_text(persisted) == "/x a b"
 
 
 @pytest.mark.parametrize("words", [
