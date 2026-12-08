@@ -1133,6 +1133,16 @@
      message for width — the overlap that once forced a stacked card is gone
      at the source. The message is prose, so it keeps the body face. */
   .row.stash .path { font-family: inherit; font-size: inherit; }
+  .row.stash a.wt-open { color: inherit; text-decoration: none; }
+  .row.stash a.wt-open:hover { text-decoration: underline; }
+  .row.stash .wt-badge {
+    flex: 0 0 auto;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink-3);
+    font-size: 10px;
+  }
   /* A worktree row is a stash row with the folder as quiet second text. */
   .row.stash .wt-dir {
     flex: 0 1 auto;
@@ -3893,13 +3903,68 @@ function wtNotClean(wt) {
     || wt.dirty_files > 0 || wt.unpushed > 0;
 }
 
+/* Navigation into another worktree's git view. Mirrors the markdown view's
+   `shellPrefix` / `urlForFsPath` / `navigateShell` (and frontend/src/lib/
+   router.ts): the prefix this session is already in, every path segment
+   encoded, then pushState + "fused:navigate" on the top window so the shell
+   re-routes without a reload. No edits to flush here, unlike a note. */
+function shellPrefix() {
+  try {
+    const p = window.top.location.pathname;
+    if (p.startsWith("/explorer/embed/") || p === "/explorer/embed") return "/explorer/embed/";
+  } catch (e) { /* cross-origin — assume the normal shell */ }
+  return "/explorer/view/";
+}
+
+function urlForFsPath(fsPath, search) {
+  const norm = /^[A-Za-z]:[\\/]/.test(fsPath) ? fsPath.replace(/\\/g, "/") : fsPath;
+  const encoded = norm.replace(/^\/+/, "").split("/").filter(Boolean)
+    .map(encodeURIComponent).join("/");
+  return shellPrefix() + encoded + (search ? "?" + search : "");
+}
+
+function navigateShell(fsPath, search) {
+  const url = urlForFsPath(fsPath, search);
+  try {
+    const top = window.top;
+    void top.location.href; // throws when cross-origin
+    top.history.pushState(null, "", url);
+    top.dispatchEvent(new Event("fused:navigate"));
+    return;
+  } catch (e) { /* fall through */ }
+  try { window.top.location.href = url; } catch (e) { location.href = url; }
+}
+
+/* The row's primary label: a real link where the worktree can be opened (so
+   middle- and cmd-click open a new tab natively), plain text where it cannot —
+   the worktree this view is already in, and one whose folder is gone. */
+function worktreeLabel(wt) {
+  if (wt.current || wt.prunable) {
+    return el("span", { className: "path", textContent: wtName(wt) });
+  }
+  const a = el("a", {
+    className: "path wt-open",
+    href: urlForFsPath(wt.path, "_mode=git"),
+    title: "Open " + wt.path + " in the git view",
+    textContent: wtName(wt),
+  });
+  a.addEventListener("click", (event) => {
+    if (event.defaultPrevented || (event.button || 0) !== 0
+        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigateShell(wt.path, "_mode=git");
+  });
+  return a;
+}
+
 function worktreeLine(wt, main) {
   const line = el("div", { className: "line" });
   line.append(el("div", {
     className: "row stash",
     title: wt.path + (wt.lock_reason ? " — locked: " + wt.lock_reason : ""),
   },
-    el("span", { className: "path", textContent: wtName(wt) }),
+    worktreeLabel(wt),
+    wt.main ? el("span", { className: "wt-badge", textContent: "main" }) : null,
     el("span", { className: "wt-dir", textContent: wtRelative(wt.path, main) })));
   const notes = [];
   if (wt.current) notes.push("current");
@@ -3910,7 +3975,7 @@ function worktreeLine(wt, main) {
   const name = wtBase(wt.path);
   /* Nothing to offer on the worktree this view is open in, a locked one (git
      and ops.py both refuse it), or one whose folder is already gone (Prune). */
-  if (!wt.current && !wt.locked && !wt.prunable) {
+  if (!wt.main && !wt.current && !wt.locked && !wt.prunable) {
     const key = encodeURIComponent(wt.path);
     line.append(el("div", { className: "acts" },
       wtNotClean(wt) && "dirty_files" in wt
@@ -4586,7 +4651,10 @@ function render(data, stashes, diff) {
             onClick: () => run("worktree_prune", { op: "worktree_prune" }),
           })
         : null,
-      linked.map((w) => worktreeLine(w, allWorktrees[0].path)),
+      /* Viewing a LINKED worktree, the main one is a row too (a way back); it
+         has no remove action and is not counted. */
+      (allWorktrees.some((w) => w.current && !w.main) ? [allWorktrees[0]] : [])
+        .concat(linked).map((w) => worktreeLine(w, allWorktrees[0].path)),
       "No other worktrees.",
       null,
       null,

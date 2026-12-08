@@ -83,7 +83,7 @@ class El {
       if (f !== fn) (this._listeners[type] ||= []).push(f);
     });
   }
-  click() {
+  click(init) {
     // A real DOM dispatches no click at all on a disabled element — the
     // browser eats the event before any listener sees it. `action()`
     // (template.html) guards its own handler only on `busy !== null`, not on
@@ -92,7 +92,10 @@ class El {
     // reasons — that no browser would ever deliver (finding 6, second
     // review round).
     if (this.disabled) return;
-    const event = { type: "click", preventDefault() {}, stopPropagation() {} };
+    const event = { type: "click", button: 0, defaultPrevented: false,
+                    preventDefault() { this.defaultPrevented = true; },
+                    stopPropagation() {}, ...(init || {}) };
+    this.lastClick = event;
     for (const fn of (this._listeners?.click ?? []).slice()) fn(event);
   }
   focus() {}
@@ -282,6 +285,16 @@ const window = {
   postMessage: () => {},
   scrollTo: () => {},
 };
+// `fixture.topFrame` ({pathname}) gives the page a `window.top` that records
+// pushState + dispatched events into `navigations`, like the shell does.
+const navigations = [];
+if (fixture.topFrame) {
+  window.top = {
+    location: { pathname: fixture.topFrame.pathname, href: "" },
+    history: { pushState: (_s, _t, url) => navigations.push({ pushState: url }) },
+    dispatchEvent: (ev) => { navigations.push({ event: ev.type }); return true; },
+  };
+}
 window.self = window;
 window.window = window;
 
@@ -334,6 +347,7 @@ function findWhere(node, pred) {
   }
   return null;
 }
+const clickResults = [];
 for (const step of fixture.actions || []) {
   // `{ setParam: [key, value] }` writes a URL param the way the page would,
   // firing `onChange` (e.g. `pages` forces a full refetch of every list).
@@ -370,7 +384,10 @@ for (const step of fixture.actions || []) {
     unhandled.push("probe action target is disabled, click blocked: " + JSON.stringify(step));
     continue;
   }
-  target.click();
+  target.click(step.eventInit);
+  if (target.lastClick) {
+    clickResults.push({ defaultPrevented: target.lastClick.defaultPrevented });
+  }
   // Every handler here either repaints synchronously (`select`, `preview`)
   // or kicks off an async `draw()` — settle the same way the initial paint
   // does before the next action reads the DOM it left behind.
@@ -394,7 +411,8 @@ function serialize(node) {
   // whole point of turning the old dead-end button into a live one — needs
   // them surfaced here too, the same way a real `outerHTML` would show them.
   const extra = (node.disabled ? ' disabled=""' : "")
-    + (node.checked ? ' checked=""' : "");
+    + (node.checked ? ' checked=""' : "")
+    + (typeof node.href === "string" ? ` href="${node.href}"` : "");
   const kids = (node.children || []).map(serialize).join("");
   return `<${node.tagName.toLowerCase()}${attrs}${extra}>${node._text || ""}${kids}</${node.tagName.toLowerCase()}>`;
 }
@@ -409,5 +427,7 @@ process.stdout.write(JSON.stringify({
   error: fatal,
   unhandled,
   calls,
+  navigations,
+  clickResults,
   finalParams: Object.fromEntries(params),
 }, null, 1));

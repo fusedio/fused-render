@@ -149,7 +149,8 @@ def conflicted_repo(root):
 
 def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
            preview_capable=False, git_app_folder=None, actions=None,
-           commit_sha=None, extra_payloads=None, sequences=None):
+           commit_sha=None, extra_payloads=None, sequences=None,
+           top_frame=None):
     """Run the template's script against `repo`'s real reader payloads.
 
     `repo_patch` overrides fields on the `overview` payload's `repo` dict
@@ -201,6 +202,8 @@ def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
         "actions": actions or [],
         "sequences": sequences or {},
     }
+    if top_frame is not None:
+        fixture_obj["topFrame"] = {"pathname": top_frame}
     if git_app_folder is not None:
         fixture_obj["gitAppFolder"] = git_app_folder
     fixture.write_text(json.dumps(fixture_obj))
@@ -716,3 +719,88 @@ def test_a_failed_worktrees_read_while_unfolded_is_retried_not_stuck(reader, tmp
                           {"setParam": ["pages", "2"]}])
     _assert_painted(out, "failed worktrees read while unfolded")
     assert "side-branch" in out["viewText"], out["viewText"]
+
+
+# ------------------------------------------------- opening a worktree's git view
+
+
+def _enc(path):
+    from urllib.parse import quote
+    return "/".join(quote(seg, safe="!~*'()") for seg in path.strip("/").split("/"))
+
+
+def _open_worktrees():
+    return [{"titleIncludes": "Expand worktrees"}]
+
+
+def test_worktree_label_is_a_real_link_to_its_git_view(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt link")  # a space: must be encoded
+    out = render(reader, root, tmp_path, actions=_open_worktrees())
+    _assert_painted(out, "worktree link")
+    assert f'href="/explorer/view/{_enc(wt)}?_mode=git"' in out["viewHTML"], out["viewHTML"]
+    assert "%20" in out["viewHTML"]
+
+
+def test_plain_click_on_the_label_navigates_the_shell(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-nav")
+    out = render(reader, root, tmp_path, extra_payloads=None,
+                 actions=_open_worktrees() + [
+                     {"titleIncludes": f"Open {wt} in the git view"}],
+                 top_frame="/explorer/view/some/where")
+    _assert_painted(out, "worktree navigate")
+    url = f"/explorer/view/{_enc(wt)}?_mode=git"
+    assert out["navigations"] == [{"pushState": url}, {"event": "fused:navigate"}]
+    assert out["clickResults"][-1] == {"defaultPrevented": True}
+
+
+def test_label_click_keeps_the_embed_prefix(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-embed")
+    out = render(reader, root, tmp_path,
+                 actions=_open_worktrees() + [
+                     {"titleIncludes": f"Open {wt} in the git view"}],
+                 top_frame="/explorer/embed/some/where")
+    assert out["navigations"][0] == {
+        "pushState": f"/explorer/embed/{_enc(wt)}?_mode=git"}
+
+
+def test_modified_click_is_left_to_the_browser(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-mod")
+    for init in ({"metaKey": True}, {"ctrlKey": True}, {"shiftKey": True},
+                 {"button": 1}):
+        out = render(reader, root, tmp_path,
+                     actions=_open_worktrees() + [
+                         {"titleIncludes": f"Open {wt} in the git view",
+                          "eventInit": init}],
+                     top_frame="/explorer/view/x")
+        _assert_painted(out, f"modified click {init}")
+        assert out["navigations"] == [], init
+        assert out["clickResults"][-1] == {"defaultPrevented": False}, init
+
+
+def test_prunable_worktree_label_is_not_a_link(reader, tmp_path):
+    import shutil
+    root, wt = _linked_worktree_repo(tmp_path, "wt-nolink")
+    shutil.rmtree(wt)
+    out = render(reader, root, tmp_path, actions=_open_worktrees())
+    _assert_painted(out, "prunable no link")
+    assert "side-branch" in out["viewText"]
+    assert "in the git view" not in out["viewHTML"] and "_mode=git" not in out["viewHTML"]
+
+
+def test_main_worktree_row_only_when_viewing_a_linked_worktree(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-back")
+    from_main = render(reader, root, tmp_path, actions=_open_worktrees())
+    _assert_painted(from_main, "from main")
+    assert "wt-back" not in from_main["viewText"].replace("wt-back-linked", "")
+    assert f"Open {os.path.realpath(root)} in the git view" not in from_main["viewHTML"]
+
+    from_linked = render(reader, wt, tmp_path, actions=_open_worktrees())
+    _assert_painted(from_linked, "from linked")
+    html = from_linked["viewHTML"]
+    main_path = os.path.realpath(root)
+    assert f'href="/explorer/view/{_enc(main_path)}?_mode=git"' in html, html
+    assert "main" in from_linked["viewText"]
+    assert 'aria-label="Remove worktree wt-back"' not in html
+    # the current (linked) row is plain text; the count stays the linked number
+    assert f'href="/explorer/view/{_enc(wt)}?_mode=git"' not in html
+    assert "Worktrees1" in from_linked["viewText"].replace(" ", ""), from_linked["viewText"]
