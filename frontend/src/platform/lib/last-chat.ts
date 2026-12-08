@@ -342,6 +342,7 @@ export function addFavPin(key: string): void {
 /** Let one favourite's pin go; the others stay. */
 export function dropFavPin(key: string): void {
   if (!favPinnedMark.has(key)) return;
+  keepTaskPinSize(key, favPinId(key));
   favPinnedMark.drop(key);
   settlePinPos(favPinId(key));
 }
@@ -371,6 +372,7 @@ export function addAPin(word: string): void {
 export function dropAPin(word: string): void {
   aDetachedMark.drop(word);
   if (!aPinnedMark.has(word)) return;
+  if (word.startsWith("task:")) keepTaskPinSize(word.slice(5), word);
   aPinnedMark.drop(word);
   settlePinPos(word);
 }
@@ -539,6 +541,57 @@ function settlePinPos(id: string): void {
     pinSettles.delete(id);
     if (!isPinnedId(id)) setPinPosRaw(id, null);
   }, 0);
+}
+
+// THE SIZE A TASK'S WINDOW HAD WHEN ITS PIN WENT (owner, 2026-12-08: "if i
+// have a certain window size and i open and i drag to pin it again, it
+// follows a different size from what it was before"): kept by task key — a
+// pin's box goes with its pin (above), so a window opened into the panel
+// would come back out at another size. sessionStorage
+// `fused-render:task-pin-size`, a JSON object from task key to `{width,
+// height}`, newest last, at most TASK_SIZES_MAX; the panel's drag-out reads it
+// first (shell/workspace panel-detach).
+const taskPinSizeMark = markStore("fused-render:task-pin-size");
+const TASK_SIZES_MAX = 40;
+type PinSize = { width: number; height: number };
+function isPinSize(v: unknown): v is PinSize {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.width === "number" && typeof o.height === "number" && o.width > 0 && o.height > 0;
+}
+function taskPinSizes(): Record<string, PinSize> {
+  const raw = taskPinSizeMark.get();
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Record<string, PinSize> = {};
+    for (const [k, s] of Object.entries(v as Record<string, unknown>)) if (isPinSize(s)) out[k] = { width: s.width, height: s.height };
+    return out;
+  } catch {
+    return {};
+  }
+}
+/** Pin `pinId`'s stored size, kept as task `key`'s last window size. */
+function keepTaskPinSize(key: string, pinId: string): void {
+  let size: unknown = null;
+  try {
+    const raw = pinPosRaw(pinId);
+    size = raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    size = null;
+  }
+  if (!isPinSize(size)) return;
+  const all = taskPinSizes();
+  delete all[key];
+  all[key] = { width: Math.round(size.width), height: Math.round(size.height) };
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - TASK_SIZES_MAX))) delete all[k];
+  taskPinSizeMark.set(JSON.stringify(all));
+}
+/** The size task `key`'s window had when its pin last went, or null. */
+export function lastTaskPinSize(key: string): PinSize | null {
+  return taskPinSizes()[key] ?? null;
 }
 
 // A pin's box the window's storage kept with no pin beside it (the pin went

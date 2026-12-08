@@ -176,6 +176,13 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     setView: (view) => live.current.onDetachView(view),
   });
 
+  // …AND ITS GRAB CURSOR (owner, 2026-12-08: "there is no grab icon? make
+  // sure experience is nearly same"): a chat with a session that has run —
+  // the folder's home and a queued chat have nothing to drag out.
+  const shownSeat = v?.kind === "chat" ? p.chats.seats.find((s) => s.id === p.chats.shown) : undefined;
+  const shownQ = shownSeat ? new URLSearchParams(shownSeat.query) : null;
+  const detachable = !!shownQ?.get("session_id") && !shownQ.get("queued");
+
   const onSeamDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -316,7 +323,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className="ws-panel-col" onPointerDown={onHeadDown}>
+      <div className={"ws-panel-col" + (detachable ? " is-detachable" : "")} onPointerDown={onHeadDown}>
         {drawOrder(p.chats).map((seat) => {
           const shown = v?.kind === "chat" && seat.id === p.chats.shown;
           const q = new URLSearchParams(seat.query);

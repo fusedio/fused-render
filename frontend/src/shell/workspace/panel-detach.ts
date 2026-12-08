@@ -27,7 +27,7 @@
 //     size was fitted to this viewport, and a small window would shrink it.
 //   * NOT BACK INTO THE PANEL: from here the window is any pinned task card.
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { addADetached, addAPin, dropADetached, dropAPin, isADetached, favPinId, favPins, aPins } from "@platform/lib/last-chat";
+import { addADetached, addAPin, dropADetached, dropAPin, isADetached, lastTaskPinSize, favPinId, favPins, aPins } from "@platform/lib/last-chat";
 import { chatDraftKey, peekDraftSyncer } from "@platform/lib/drafts";
 import { onDragLost } from "@platform/lib/dragEnd";
 import { readTasksRows } from "@shell/tasksPulse";
@@ -119,6 +119,7 @@ export function usePanelDetach(o: {
     if (d.phase === "armed") return;
     setSnapGuides([], []);
     setCardMoving(false);
+    document.documentElement.classList.remove("ws-panel-detaching");
     if (d.pin === null) return;
     setRailResizing(false);
     if (commit && d.latest) {
@@ -214,12 +215,16 @@ export function usePanelDetach(o: {
     const start = () => {
       d.phase = "closing";
       setCardMoving(true);
+      document.documentElement.classList.add("ws-panel-detaching");
       try {
         window.getSelection?.()?.removeAllRanges();
       } catch {
         // No selection API: nothing was selected.
       }
-      d.size = detachSize(getDetachedSize(), { width: d.panel.width, height: d.panel.height }, viewportOf(window));
+      // This task's own last window size first (last-chat
+      // `lastTaskPinSize`), else the remembered drag-out size, else the
+      // panel's.
+      d.size = detachSize(lastTaskPinSize(key) ?? getDetachedSize(), { width: d.panel.width, height: d.panel.height }, viewportOf(window));
       d.grab = detachGrab({ x: d.sx, y: d.sy }, d.panel, d.size);
       place(d);
       // The unsent words are written before the panel closes (header).

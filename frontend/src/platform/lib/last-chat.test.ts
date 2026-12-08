@@ -14,6 +14,7 @@ import {
   favPins,
   hasAPin,
   isADetached,
+  lastTaskPinSize,
   isPinnedId,
   parsePinList,
   pinIdSection,
@@ -300,6 +301,16 @@ describe("the pin marks", () => {
     expect(isADetached("task:k2")).toBe(false);
     dropAPin("task:k1");
     expect(isADetached("task:k1")).toBe(false);
+  });
+  it("a task's window keeps its size by task when its pin goes", async () => {
+    dropAll();
+    addAPin("task:k3");
+    setPinPosRaw("task:k3", JSON.stringify({ left: 10, top: 20, width: 500, height: 640 }));
+    expect(lastTaskPinSize("k3")).toBeNull();
+    dropAPin("task:k3");
+    expect(lastTaskPinSize("k3")).toEqual({ width: 500, height: 640 });
+    expect(lastTaskPinSize("k4")).toBeNull();
+    await settle();
   });
   it("a pin's id says its section and whether it is pinned now", async () => {
     expect(favPinId("k")).toBe("fav:k");
