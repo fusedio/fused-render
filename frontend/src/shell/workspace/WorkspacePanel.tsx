@@ -43,6 +43,8 @@ import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
 import { onDragLost } from "@platform/lib/dragEnd";
 import { usePanelDetach } from "./panel-detach";
+import { detachTaskKey } from "./panel-detach-lib";
+import { useTasksPulseRows } from "@shell/tasksPulse";
 
 /** How far under the floor a drag shuts the panel. */
 const CLOSE_UNDER = 60;
@@ -181,7 +183,12 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   // the folder's home and a queued chat have nothing to drag out.
   const shownSeat = v?.kind === "chat" ? p.chats.seats.find((s) => s.id === p.chats.shown) : undefined;
   const shownQ = shownSeat ? new URLSearchParams(shownSeat.query) : null;
-  const detachable = !!shownQ?.get("session_id") && !shownQ.get("queued");
+  // …nor an archived task, nor one the pulse has no row for yet (owner,
+  // 2026-12-08: "for archived tasks let's not show the grab icon"): the drag's
+  // own test (panel-detach-lib `detachTaskKey`).
+  const shownSession = shownQ?.get("session_id") || null;
+  const pulseRows = useTasksPulseRows(shownSession !== null);
+  const detachable = detachTaskKey(shownSession, shownQ?.get("queued") || null, pulseRows) !== null;
 
   const onSeamDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
