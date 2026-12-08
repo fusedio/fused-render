@@ -142,3 +142,40 @@ def test_a_corrupt_stored_map_reads_as_its_valid_entries(state_dir):
     assert tasks_store.seen_done() == {"a": 1}
     (state_dir / tasks_store.READ_FILE).write_text('{"__seen_done__": [1]}', encoding="utf-8")
     assert tasks_store.seen_done() == {}
+
+
+# ------------------------------------------------- reaching the OTHER windows
+#
+# Found by a two-window sync test (2026-12-08): window A on /tasks stamped a
+# completion seen, the server stored it, and window B's green dot stayed lit
+# until a reload. B's listing feed was running, so B never polled the pulse —
+# the only answer that carried the map — again. The map now rides every
+# `/api/tasks/changes` answer, and a changed map wakes the long-polls.
+
+
+def test_every_changes_answer_carries_the_seen_map(client):
+    gen = client.get("/api/tasks").json()["generation"]
+    tasks_store.set_seen_done({"sess-a": 5})
+    body = client.get(f"/api/tasks/changes?since={gen}&wait=0").json()
+    assert body["seen"] == {"sess-a": 5}
+
+
+def test_a_changed_seen_map_wakes_the_change_feed(client):
+    from fused_render import tasks_watch
+    gen = client.get("/api/tasks").json()["generation"]
+    r = client.post("/api/tasks/seen", json={"seen": {"sess-a": 5}}, headers=H)
+    assert r.status_code == 200, r.text
+    assert tasks_watch.generation() > gen
+    body = client.get(f"/api/tasks/changes?since={gen}&wait=0").json()
+    assert body["seen"] == {"sess-a": 5}
+    assert body["rows"] == [] and body["gone"] == []
+
+
+def test_rewriting_the_same_seen_map_does_not_wake_anyone(client):
+    """The Tasks page re-stamps on every pulse it gets; an unchanged map must not
+    cost every open window a long-poll round trip."""
+    from fused_render import tasks_watch
+    client.post("/api/tasks/seen", json={"seen": {"sess-a": 5}}, headers=H)
+    gen = tasks_watch.generation()
+    client.post("/api/tasks/seen", json={"seen": {"sess-a": 5}}, headers=H)
+    assert tasks_watch.generation() == gen

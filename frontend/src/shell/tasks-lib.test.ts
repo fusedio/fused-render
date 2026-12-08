@@ -6190,6 +6190,20 @@ describe("the time a task row prints", () => {
     }
   });
 
+  it("never says a run that HAPPENED is upcoming, even one newer than `now`", () => {
+    // Two-window sync test, 2026-12-08: `now` is the page's ticking clock, so a
+    // run landing between two ticks is a few seconds AHEAD of it, and a task
+    // that had just finished said "in <1m" until the next tick.
+    const nowS = NOW / 1000;
+    const justRan = task({ status: "done", messages: [msg({ at: nowS + 20, ran_at: nowS + 20 })] });
+    const when = taskWhen(justRan, NOW);
+    expect(when).toMatchObject({ kind: "last", text: JUST_NOW, at: nowS + 20 });
+    // The future direction is untouched where it is the point: a next run.
+    const soon = task({ status: "upcoming", next_run: nowS + 20,
+      messages: [msg({ state: "pending", ran_at: 0, at: nowS + 20 })] });
+    expect(taskWhen(soon, NOW)).toMatchObject({ kind: "next", text: IMMINENT });
+  });
+
   it("falls back to the other time rather than printing nothing", () => {
     // An Upcoming task whose pending message is outside the window still ran once,
     // and that run is the only time it has.
