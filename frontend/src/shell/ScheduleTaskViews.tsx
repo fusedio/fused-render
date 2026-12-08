@@ -69,7 +69,6 @@ import {
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
-import { taskHref } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { Task, TaskMessage } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
@@ -4383,7 +4382,7 @@ function TaskNode({
         // BOTH SIDES in a workspace (owner, 2026-12-07: "the open here should
         // open the left panel and right panel both"): the place's tab, then
         // the chat in the side panel (claude-rail `openPlaceAndChat`).
-        if (openPlaceAndChat(task, task.session_id ? taskHref(task) : null)) return;
+        if (openPlaceAndChat(task)) return;
         navigateUrl(to);
       }}
     >
@@ -7132,7 +7131,7 @@ function TaskCard({
                 if (opensElsewhere(e)) return;
                 e.preventDefault();
                 e.stopPropagation();
-                if (openPlaceAndChat(task, task.session_id ? taskHref(task) : null)) return;
+                if (openPlaceAndChat(task)) return;
                 navigateUrl(page);
               }}
             >
