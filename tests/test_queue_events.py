@@ -21,6 +21,7 @@ The manager itself is a fake everywhere below (`queue_manager.reset_for_tests`)
 — what it DOES with an event has its own suite; what this file cares about is
 that the event arrives, once, with the right task key.
 """
+import concurrent.futures
 import importlib.util
 import json
 import os
@@ -573,16 +574,16 @@ def test_no_switch_without_a_live_different_server_of_this_install(
 def _boots_late(origin, after):
     """The relaunched server: server.json already names `origin`, but it
     only listens `after` seconds later (uvicorn binds after the lifespan
-    startup). Returns a holder whose `server` is set once it listens."""
-    holder = {}
+    startup). Returns a future of the server, set once it listens."""
+    booted = concurrent.futures.Future()
 
     def boot():
         time.sleep(after)
         _release(origin)
-        holder["server"] = _LiveServer(port=int(origin.rsplit(":", 1)[1]))
+        booted.set_result(_LiveServer(port=int(origin.rsplit(":", 1)[1])))
 
     threading.Thread(target=boot, daemon=True).start()
-    return holder
+    return booted
 
 
 @pytest.mark.parametrize("name", ["session_host", "copilot_host",
@@ -599,10 +600,9 @@ def test_the_fallback_waits_for_a_relaunched_server_still_booting(
     late = _boots_late(new_origin, 0.4)
     try:
         host._post_event(str(host_run), "turn_ended").join(10)
-        assert late["server"].kinds(host_run.name) == ["turn_ended"]
+        assert late.result(10).kinds(host_run.name) == ["turn_ended"]
     finally:
-        if "server" in late:
-            late["server"].close()
+        late.add_done_callback(lambda f: f.result().close())
 
 
 def test_the_fallback_gives_up_once_its_budget_is_spent(
@@ -642,11 +642,10 @@ def test_the_exiting_host_waits_for_the_fallback_before_it_returns(
     late = _boots_late(new_origin, 1.5)
     try:
         _drive_host(monkeypatch, host, host_run, [])
-        assert "server" in late, "the host returned before the fallback landed"
-        assert "exited" in late["server"].kinds(host_run.name)
+        assert "exited" in late.result(10).kinds(host_run.name), (
+            "the host returned before the fallback landed")
     finally:
-        if "server" in late:
-            late["server"].close()
+        late.add_done_callback(lambda f: f.result().close())
 
 
 def test_the_permission_server_posts_its_card_to_the_relaunched_server(

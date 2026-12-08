@@ -239,21 +239,14 @@ test("a pinned rail card wears no accent: no edge on the card, no accent ink on 
   expect(css).not.toMatch(/\.rail-pin-btn\.is-pinned[^{]*\{[^}]*var\(--accent/);
 });
 
-test("a pinned rail window's first row wears the hover row's ground (2026-11-17)", () => {
-  // Owner: "for pin, make the first row same color hover task header". The
-  // ground is the ring hover row's own token, keyed off the pressed pin, and
-  // the row bleeds to the head's edges (the head's 10px side padding).
+test("a pinned rail window's first row stands on the tab strip's ground (2026-12-07)", () => {
   const head = read("../styles/task-head.css");
-  const tasks = read("../styles/tasks.css");
-  const rowRule = tasks.slice(tasks.indexOf(".hint-panel.is-row {"));
-  expect(rowRule.slice(0, rowRule.indexOf("}"))).toContain("background: var(--row-bg-hover);");
   expect(head).toMatch(
-    /\.task-head:has\(\.rail-pin-btn\.is-pinned\) \.task-head-row \{\s*margin: 0 -10px;\s*padding: 0 10px;\s*background: var\(--row-bg-hover\);\s*\}/,
+    /\.task-head:has\(\.rail-pin-btn\.is-pinned\) \.task-head-row \{\s*margin: 0 -10px;\s*padding: 0 10px;\s*background: var\(--ws-strip-bg\);\s*\}/,
   );
   expect(head).toMatch(/\n\.task-head \{[^}]*padding: 0 10px;/);
-  // The legacy heads (a bot's card) have their own first row.
   expect(head).toMatch(
-    /\.claude-rail-peek-head:has\(\.rail-pin-btn\.is-pinned\) > \.claude-rail-peek-row:first-child \{[^}]*background: var\(--row-bg-hover\);/,
+    /\.claude-rail-peek-head:has\(\.rail-pin-btn\.is-pinned\) > \.claude-rail-peek-row:first-child \{[^}]*background: var\(--ws-strip-bg\);/,
   );
   // A one-row head is filled down to its rule (2026-11-17: "header line
   // below black, not full fill?"): the head's 5px foot is the row's.

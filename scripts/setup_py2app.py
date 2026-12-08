@@ -140,7 +140,7 @@ ALREADY_IN_INCLUDES = {"_duckdb", "_cffi_backend"}
 # namespace parents). `tests/test_bundle_contents.py` rejects dotted entries.
 # build_dmg.sh copies each entry in as a plain directory, no modulegraph
 # involvement. `opentelemetry` (opentelemetry-api) is one: FastAPI >= 0.165
-# imports it at module scope, and pyproject declares it for its version cap.
+# imports it at module scope.
 STAGED_PACKAGES = ["opentelemetry"]
 
 
