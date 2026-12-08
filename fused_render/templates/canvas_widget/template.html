@@ -579,14 +579,35 @@
         }
         return {};
       }
+      case "keep": {
+        // A file of the loading run `run` from bytes the frame holds itself
+        // (it never registered them as a file).
+        sqlArgs(Number.isInteger(m.index) && m.bytes instanceof ArrayBuffer);
+        const run = sqlRunId(m.run);
+        sqlRuns.add(run);
+        await sqlCall("/saved/put/" + encodeURIComponent(run) + "/" + m.index, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: m.bytes,
+        });
+        return {};
+      }
       case "saved": {
         sqlArgs(sqlName(m.key));
         const res = await sqlCall("/saved/lookup", sqlJson({ key: m.key }));
         const data = await res.json();
-        return {
-          handles: Array.isArray(data.handles) ? data.handles : null,
-          savedAt: typeof data.saved_at === "number" ? data.saved_at : null,
-        };
+        const handles = Array.isArray(data.handles) ? data.handles : null;
+        const savedAt = typeof data.saved_at === "number" ? data.saved_at : null;
+        // `read`: the run's bytes themselves, file by file, for a frame that
+        // draws them instead of linking them into the engine.
+        if (m.read !== true || !handles) return { handles, savedAt };
+        const files = await Promise.all(
+          handles.map(async (_, index) => {
+            const file = await sqlCall("/saved/read", sqlJson({ key: m.key, index }));
+            return file.arrayBuffer();
+          }),
+        );
+        return { handles, savedAt, files };
       }
       case "commit": {
         sqlArgs(sqlName(m.key) && Number.isInteger(m.count));
@@ -674,7 +695,7 @@
       };
     }
     if (gen !== frameGen) return;
-    const transfer = [reply.ipc, reply.bytes].filter(
+    const transfer = [reply.ipc, reply.bytes, ...(reply.files || [])].filter(
       (b) => b instanceof ArrayBuffer,
     );
     post({ type: "fused-embed-sql-result", req: m.req, ...reply }, transfer);

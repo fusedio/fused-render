@@ -12914,14 +12914,16 @@ is never sent it, and every alternation of their generations resets the view
   `query {sql}`; `register {name, bytes | text | handle, keep?}` (`handle`:
   `udf:<token>` or `run:<key>.<i>`, linked, not copied; `keep: {run,
   index}` also keeps the file as file `index` of the loading run `run`,
-  §55.6); `saved {key}` (answers `handles`, the saved run's files in order,
-  or null, and `savedAt`); `commit {key, run, count}` (the run's files
+  §55.6); `keep {run, index, bytes}` (bytes the frame holds itself kept as
+  file `index` of `run`); `saved {key, read?}` (answers `handles`, the saved
+  run's files in order, or null, and `savedAt`; with `read: true` also
+  `files`, their bytes); `commit {key, run, count}` (the run's files
   0..count-1 become the saved run of `key`); `discard {run}`; `drop {name}`; `export {name}`;
   `insert {table, ipc, create}` (`ipc`: an Arrow IPC stream); `cancel
   {target}` (the `req` of a running query); `reset`. Names and tables follow
   §55.2 and are refused as `invalid_args` before any call. Page to frame,
-  `fused-embed-sql-result {req, ok: true, ipc?, bytes?}` (`ipc` for a query,
-  `bytes` for an export) or `{req, ok: false, error: {code, message}}`,
+  `fused-embed-sql-result {req, ok: true, ipc?, bytes?, files?}` (`ipc` for a query,
+  `bytes` for an export, `files` for a read) or `{req, ok: false, error: {code, message}}`,
   `code` one of `invalid_args`, `not_found`, `cancelled`, `engine_error`,
   `too_large`, `unsupported`; a route's `{code, message}` passes through,
   a network failure is `engine_error`, and a handler that throws still
@@ -13411,6 +13413,8 @@ All guarded by `X-Fused` (GETs too); none is on the LAN allowlist.
 | `DELETE /api/sql/session/{s}` | | `{}` |
 | `POST …/{s}/saved/lookup` | `{key}` | `{handles, saved_at, bytes}` or `{handles: null}` (§55.6) |
 | `POST …/{s}/saved/stage` | `{run, index, name}` | `{}`; `files/<name>` kept as file `index` of `run` |
+| `PUT …/{s}/saved/put/{run}/{index}` | raw bytes | `{}`; the body kept as file `index` of `run` |
+| `POST …/{s}/saved/read` | `{key, index}` | the bytes of file `index` of the key's run; `not_found` when absent |
 | `POST …/{s}/saved/commit` | `{key, run, count}` | `{saved_at, bytes}`; `not_found` when a file 0..count-1 was not staged |
 | `POST …/{s}/saved/discard` | `{run}` | `{}`; no live session needed |
 
@@ -13520,6 +13524,8 @@ fetch in the frame (NW-7), the counterpart of the UDF relay's saved results
 - **SQ-3 Reading.** `lookup` answers the run's files as `run:<key>.<i>`
   handles, which `register_link` hard-links into `files/` (§55.3). A saved
   run is always the page's to label saved; it is not checked for freshness.
+  A page that draws bytes instead of querying them (map tiles, one run per
+  tile) stages each with `saved/put` and reads them back with `saved/read`.
 - **SQ-4 Bounds.** `<home>/cache/sql-saved/runs/<key>/` (files `0..n-1` and
   `run.json`), never in a canvas folder. As SR-3: no size limit, older than
   7 days is a miss and is removed, the daily UDF prune (`store.prune`) also

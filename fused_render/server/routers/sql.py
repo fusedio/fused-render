@@ -303,6 +303,54 @@ async def api_sql_saved_stage(session: str, request: Request,
     return {}
 
 
+@router.put("/api/sql/session/{session}/saved/put/{run}/{index}")
+async def api_sql_saved_put(session: str, run: str, index: int, request: Request,
+                            x_fused: str | None = Header(default=None)):
+    """Keep the body as file `index` of the loading run `run`, for a page
+    that holds its bytes itself instead of registering them as a file."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    tmp = None
+    try:
+        tmp = runner.io_path(session)
+        await _spool_body(request, tmp)
+        await asyncio.to_thread(saved.stage, run, index, tmp)
+    except _TooLarge:
+        return _too_large_upload()
+    except OSError as exc:
+        return _err("engine_error", f"could not keep the file: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    finally:
+        if tmp:
+            _remove(tmp)
+    return {}
+
+
+@router.post("/api/sql/session/{session}/saved/read")
+async def api_sql_saved_read(session: str, request: Request,
+                             x_fused: str | None = Header(default=None)):
+    """The bytes of file `index` of the saved run of `key`."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = await _json_body(request)
+    if body is None:
+        return _err("invalid_args", "the body must be a JSON object")
+    index = body.get("index")
+    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < saved.MAX_FILES:
+        return _err("invalid_args", "an index is a non-negative integer")
+    try:
+        key = saved.run_key(runner.session_scope(session), body.get("key"))
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    path = saved.open_file(f"{key}.{index}")
+    if path is None:
+        return _err("not_found", "no such saved file")
+    return FileResponse(path, media_type="application/octet-stream", headers=_FILE_HEADERS)
+
+
 @router.post("/api/sql/session/{session}/saved/commit")
 async def api_sql_saved_commit(session: str, request: Request,
                                x_fused: str | None = Header(default=None)):
