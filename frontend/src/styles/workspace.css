@@ -838,6 +838,14 @@
   background: var(--chrome-rule);
   pointer-events: none;
 }
+/* …NOT ON A HEAD WITH NO ROW 2 (the Claude home; Akshil, 2026-12-08: "border
+   bottom color looks different"): row 1 is the whole head, so this rule fell
+   on the head's own border-bottom and the two stacked read brighter than
+   every other column's line. The band's rule stays the line — at the
+   strip's y, as on an open chat — and the border under it is clear. */
+.ws-panel .task-head.is-two-line:not(:has(> .task-head-titlerow)) {
+  border-bottom-color: transparent;
+}
 /* THE RAILS' HEADS ON THE SAME BAND (owner, 2026-12-07: "the first row
    should be black bg like we have tabbar bg, logo and new task icon"): the
    left rail's Fused mark and the right rail's New task door stand on the

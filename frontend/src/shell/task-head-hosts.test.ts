@@ -197,7 +197,10 @@ test("the folder seat: hosts with no place of their own take the head's chip; th
   // the name is not drawn; where in it rides the head's `where` seat
   // (2026-11-16).
   expect(chat).toContain("? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)\n          : homePlace");
-  expect(chat).toContain("{...(inChat && whereTag ? { where: whereTag } : {})}");
+  expect(chat).toContain("{...(inChat && whereTag ? { where: whereTag } : !inChat && homeWhere ? { where: homeWhere } : {})}");
+  // The panel's Claude home wears row 1's crumb and band when it names its
+  // place (2026-12-08).
+  expect(chat).toContain("twoLine={inChat || !!homePlace}");
 });
 
 test("the rail card: its pulse's facts ride the head's own slots, its star and archive the slots' other seats", () => {

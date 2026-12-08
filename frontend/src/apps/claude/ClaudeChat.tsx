@@ -7205,9 +7205,17 @@ function ChatBody(props: ChatBodyProps) {
   const homeAt = homeDir && file ? homeTask(file, homeDir) : null;
   // …in the HEAD's place seat, top left, as a chat's are (owner,
   // 2026-12-07: "this should be in top left in the chat instead of below it").
-  const homePlace = homeAt ? (
-    <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} part="place" />
+  const homeOwn = homeAt ? ownPlace(homeAt) : null;
+  const homeScope = homeAt && homeOwn ? railScope(homeAt, homeOwn) : null;
+  const homePlace = homeScope && homeOwn ? (
+    <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
+  // …AND WHERE IN IT, as a chat's head says (Akshil, 2026-12-08: the home's
+  // path pill must be the task page's — `folder › index.html`, one crumb).
+  const homeWhere =
+    homeScope && homeOwn && hasWhereTag(homeScope, homeOwn) ? (
+      <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="where" />
+    ) : null;
   // THE GIT BUTTONS (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03) after
   // the folder tag — after the where-tag when the head shows one — in place
   // of the worktree tag, the worktree hint, the PR tag and the place's git
@@ -7491,8 +7499,9 @@ function ChatBody(props: ChatBodyProps) {
             : null
       }
       task={inChat ? head.task : null}
-      // Two lines, the rail window's layout (Akshil, 2026-11-17).
-      twoLine={inChat}
+      // Two lines, the rail window's layout (Akshil, 2026-11-17) — and the
+      // home's row 1 (crumb + band) when it names its place (2026-12-08).
+      twoLine={inChat || !!homePlace}
       star
       {...(fallbackTitle ? { title: fallbackTitle } : {})}
       pending={inChat && head.pending && !headLine}
@@ -7505,7 +7514,7 @@ function ChatBody(props: ChatBodyProps) {
           ? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)
           : homePlace)
       }
-      {...(inChat && whereTag ? { where: whereTag } : {})}
+      {...(inChat && whereTag ? { where: whereTag } : !inChat && homeWhere ? { where: homeWhere } : {})}
       chips={inChat && props.headerExtra ? props.headerExtra : null}
       git={gitMenu}
       // The page tools, right before the ⋮ — on the home view too; beside
