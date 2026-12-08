@@ -712,12 +712,27 @@ def test_the_usage_limit_comeback_title_is_not_a_user_name(client, projects_dir)
     _write_transcript(projects_dir, "sess-a", "/p", [
         _user("pull the news", T9), _ai_title("News puller"),
     ])
-    _seed_schedule([_entry("e1", "Your usage limit has reset.", T10,
+    _seed_schedule([_entry("e1", schedule.COMEBACK_PROMPT, T10,
                            state=schedule.SENT, fired=T10, turn="ok",
                            claude_session_id="sess-a",
                            title=tasks_mod.COMEBACK_TITLE)])
     task = _tasks(client)[0]
     assert (task["title"], task["title_source"]) == ("News puller", "ai")
+
+
+def test_a_users_own_entry_titled_like_the_comeback_is_a_user_name(
+        client, projects_dir):
+    """Only the comeback's BOTH marks (title and fixed prompt) make it the
+    chat's comeback; a person's own message under that title is their name."""
+    _write_transcript(projects_dir, "sess-a", "/p", [
+        _user("pull the news", T9), _ai_title("News puller"),
+    ])
+    _seed_schedule([_entry("e1", "carry on with the report", T10,
+                           state=schedule.SENT, fired=T10, turn="ok",
+                           claude_session_id="sess-a",
+                           title=tasks_mod.COMEBACK_TITLE)])
+    task = _tasks(client)[0]
+    assert (task["title"], task["title_source"]) == (tasks_mod.COMEBACK_TITLE, "user")
 
 
 _LONG_LINE = ("pull today's news and file it in the shared folder every "
@@ -3156,7 +3171,7 @@ def test_a_usage_limit_with_a_comeback_scheduled_says_when_it_resumes(
         _user("wire up the chart", fresh, uuid="a1"),
         _api_error("You've hit your session limit \u00b7 resets 7:20pm", fresh,
                    status=429)])
-    _seed_schedule([_entry("e1", "Your usage limit has reset. Continue.", later,
+    _seed_schedule([_entry("e1", schedule.COMEBACK_PROMPT, later,
                            target=str(tmp_path), session_id="sess-a",
                            claude_session_id="sess-a",
                            title="Continue after usage limit")])
@@ -3187,7 +3202,7 @@ def test_resumes_at_is_the_comeback_entry_and_not_whatever_runs_next(
         _entry("e0", "post the digest", soon, target=str(tmp_path),
                session_id="sess-a", claude_session_id="sess-a",
                title="Nightly digest"),
-        _entry("e1", "Your usage limit has reset. Continue.", later,
+        _entry("e1", schedule.COMEBACK_PROMPT, later,
                target=str(tmp_path), session_id="sess-a",
                claude_session_id="sess-a",
                title="Continue after usage limit"),

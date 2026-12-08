@@ -89,6 +89,7 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         text: t.text || "",
         kind: troubleFromMessage(t.text || "", true, undefined, resp.backend).kind,
         ...(t.quota ? { quota: t.quota } : {}),
+        ...(typeof t.at === "number" ? { at: t.at } : {}),
       };
     }
     // A compaction summary, for the same reason as `error` above: unknown
@@ -129,6 +130,8 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
       // it fires: silently dropping the flag would make a payload change look
       // like a rendering bug rather than a contract that moved.
       ...(t.stopped && i === last ? { stopped: true as const } : {}),
+      // When the reply opened: what places it before or after a limit row.
+      ...(typeof t.at === "number" ? { at: t.at } : {}),
     };
   });
 }

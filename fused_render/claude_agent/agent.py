@@ -15552,6 +15552,7 @@ def _history(file: str, session_id: str, app_reads: bool = False,
             opener = str(r.get("uuid") or "")
             if opener:
                 break
+        opened = next((t for t in map(_row_ts, stretch) if t is not None), None)
         del stretch[:]
         if not segments:
             return
@@ -15561,6 +15562,8 @@ def _history(file: str, session_id: str, app_reads: bool = False,
             reply = {"role": "assistant", "text": "", "segments": segments}
             if opener:
                 reply["uuid"] = opener
+            if opened is not None:
+                reply["at"] = opened
             turns.append(reply)
 
     wt_scan = _WorktreeScan()  # `_worktree_hint` over every assistant tool_use, in order
@@ -15759,6 +15762,12 @@ def _history(file: str, session_id: str, app_reads: bool = False,
                     info = _quota_info({"rate_limit_info": limits})
                     if info is not None:
                         err_turn["quota"] = info
+                # WHEN it failed (`at`, epoch seconds — not `ts`, the user
+                # rows' hover clock) — the page places a limit by it: only a reply opened AFTER this instant shows the chat
+                # went on past the limit (run-controller `refreshHistory`).
+                err_ts = _row_ts(row)
+                if err_ts is not None:
+                    err_turn["at"] = err_ts
                 turns.append(err_turn)
                 continue
             stretch.append(row)
@@ -15776,6 +15785,12 @@ def _history(file: str, session_id: str, app_reads: bool = False,
                     opener = str(row.get("uuid") or "")
                     if opener:
                         reply["uuid"] = opener
+                    # ...and when it opened (`at`, epoch seconds), from the first
+                    # row of the stretch it closes: the page's proof a reply
+                    # came AFTER a limit row (run-controller `refreshHistory`).
+                    opened = next((t for t in map(_row_ts, stretch) if t is not None), None)
+                    if opened is not None:
+                        reply["at"] = opened
                     turns.append(reply)
     close_stretch()
     # An error row the conversation has outlived (a reply after it; for the

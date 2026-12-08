@@ -956,6 +956,9 @@ export interface HistoryAssistantTurn {
   segments?: Segment[];
   /** Only on the LAST turn and only when true (agent.py:5049-5050). */
   stopped?: true;
+  /** When the reply OPENED, epoch seconds (its first record's `_row_ts`).
+   *  Not `ts`: nothing draws it. Absent on an older server or an unstamped row. */
+  at?: number;
 }
 /** A turn that FAILED — Claude Code's own `isApiErrorMessage` record (no
  *  network, a 429, an exhausted usage limit), which agent.py `_history` lifts
@@ -966,6 +969,8 @@ export interface HistoryErrorTurn {
   text: string;
   /** The transcript's `quotaLimits` on a failed row — only a limit hit has it. */
   quota?: Quota;
+  /** When it failed, epoch seconds (`_row_ts`). Absent on an older server. */
+  at?: number;
 }
 /** Claude Code's compaction summary (`isCompactSummary` user record), lifted
  *  out of the user stream by agent.py `_history` so it draws as a divider and

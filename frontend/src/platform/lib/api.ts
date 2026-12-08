@@ -7079,6 +7079,11 @@ export interface ScheduledMessage {
   target: string;
   message: string;
   due: string;
+  // A Retry now's continue (`schedule.retry_after_limit`): the comeback it ran
+  // ahead of. Present = a person's press, never a booked comeback.
+  retry_of?: string;
+  // An "Ask again" copy of the entry named (`schedule.resend`).
+  resent_from?: string;
   // Task-shot paths attached in the New task form (server: schedule.shots_dir()).
   // Read back so an edit — which is cancel + re-create — can re-state them.
   images?: string[];
@@ -7293,8 +7298,10 @@ export function scheduleMessage(body: {
   // NOT covered by `session_id`: a brand-new chat has no session id at all, and
   // its record is keyed `new:<file>` precisely because of it.
   draft_key?: string;
-}): Promise<{ entry: ScheduledMessage }> {
-  return postJson<{ entry: ScheduledMessage }>("/api/schedule", body);
+}): Promise<{ entry: ScheduledMessage; skipped?: boolean }> {
+  // `skipped: true` (with `entry: null`) is a usage-limit comeback asked for
+  // five hours or more out: nothing was stored (`editNotBooked`).
+  return postJson<{ entry: ScheduledMessage; skipped?: boolean }>("/api/schedule", body);
 }
 
 // Un-skip a skipped recurring run: cancelled occurrence -> pending again.

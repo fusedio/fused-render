@@ -529,6 +529,20 @@ def api_schedule_create(body: dict = Body(...),
             return _error("delay_seconds: must be positive", status=400)
         due = datetime.now(timezone.utc) + timedelta(seconds=seconds)
 
+    # A USAGE-LIMIT COMEBACK IS FOR THE FIVE-HOUR WINDOW ONLY (Akshil,
+    # 2026-12-07). The chat no longer asks for one further out
+    # (`quota.comebackWanted`); one from anything that still does (a tab on an
+    # older build) is not stored, so no "continue" prompt is parked days ahead
+    # on a weekly or monthly reset. A 200 that says so, not an error: the
+    # chat's limit card already says when the window reopens, and a refusal
+    # would only print "Could not schedule the follow-up" under it.
+    # `due` is a datetime by now for a `delay_seconds` body: the same gate.
+    if schedule.is_comeback(body) and isinstance(due, (str, datetime)) \
+            and schedule.comeback_too_far({
+                "title": body.get("title"), "message": body.get("message"),
+                "due": due.isoformat() if isinstance(due, datetime) else due}):
+        return {"ok": True, "skipped": True, "entry": None}
+
     # Everything optional on the body is forwarded by `create_entry`, which
     # documents at length what is passed through unvalidated and why. THE ONE
     # ENDPOINT ALLOWED TO MAKE A FOLDER is this one: the New task form lets you
