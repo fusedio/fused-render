@@ -26,8 +26,11 @@ Every git spawn goes through `claude_agent.worktrees._git`: absolute exe path,
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
+import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -205,37 +208,64 @@ def _branch(path: str) -> str | None:
     return name if rc == 0 and name and name != "HEAD" else None
 
 
-def _default_ref(path: str) -> str | None:
-    """The local ref of the default remote branch: origin/HEAD, else origin/main,
-    else origin/master. Local refs only (never fetched: a stale ref errs toward
-    keeping the worktree)."""
-    rc, out = _git(path, "rev-parse", "--abbrev-ref", "origin/HEAD")
-    name = out.strip()
-    if rc == 0 and name and name != "origin/HEAD":
-        return name
-    for cand in ("origin/main", "origin/master"):
-        rc, _ = _git(path, "rev-parse", "--verify", "--quiet", cand)
-        if rc == 0:
+#: Where `gh` may live when the app's PATH is minimal (a Finder launch).
+_GH_FALLBACKS = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+_GH_S = 20.0
+_GITHUB_REMOTE = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+
+
+def _gh_bin() -> str | None:
+    found = shutil.which("gh")
+    if found:
+        return found
+    for cand in _GH_FALLBACKS:
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
     return None
 
 
-def _contained_in_default(path: str) -> bool:
-    """Is everything HEAD changed already in the default remote branch (a squash
-    merge leaves the commits unreachable from it)? Merging HEAD into it must yield
-    exactly its own tree. Any error, an old git, or a conflict is False."""
-    ref = _default_ref(path)
-    if not ref:
-        return False
-    rc, out = _git(path, "merge-tree", "--write-tree", ref, "HEAD")
-    if rc != 0:
-        return False
-    merged = out.strip().splitlines()[0].strip() if out.strip() else ""
-    rc, tree = _git(path, "rev-parse", f"{ref}^{{tree}}")
-    return rc == 0 and bool(merged) and merged == tree.strip()
+def _merged_pr_heads(path: str, cache: dict) -> set[str]:
+    """The `headRefOid` of every merged pull request of `path`'s GitHub repo
+    (`gh pr list --state merged`, newest 500), asked once per repo per `cache`.
+    `-R owner/repo` from the origin URL rather than `cwd=` (the posix_spawn
+    rule). gh missing, signed out, slow, failing or unparseable: the empty set,
+    so nothing counts as merged."""
+    rc, out = _git(path, "remote", "get-url", "origin")
+    m = _GITHUB_REMOTE.search(out.strip()) if rc == 0 else None
+    if not m:
+        return set()
+    slug = m.group(1)
+    if slug in cache:
+        return cache[slug]
+    heads: set[str] = set()
+    exe = _gh_bin()
+    if exe:
+        try:
+            proc = subprocess.run(
+                [exe, "pr", "list", "-R", slug, "--state", "merged",
+                 "--limit", "500", "--json", "headRefOid"],
+                capture_output=True, timeout=_GH_S, check=False,
+                stdin=subprocess.DEVNULL, close_fds=False)
+            if proc.returncode == 0:
+                rows = json.loads(proc.stdout.decode("utf-8", "replace"))
+                heads = {str(r["headRefOid"]) for r in rows
+                         if isinstance(r, dict) and r.get("headRefOid")}
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError,
+                KeyError):
+            heads = set()
+    cache[slug] = heads
+    return heads
 
 
-def inspect_worktree(path: str) -> dict:
+def _is_merged_pr_head(path: str, cache: dict) -> bool:
+    """Is HEAD exactly the head commit of a merged pull request? Any commit made
+    after the merge changes HEAD, so it is kept."""
+    rc, out = _git(path, "rev-parse", "HEAD")
+    sha = out.strip()
+    return rc == 0 and bool(sha) and sha in _merged_pr_heads(path, cache)
+
+
+def inspect_worktree(path: str, gh_cache: dict | None = None) -> dict:
     """What a worktree would lose if it were removed.
 
     `dirty_files`: changed plus untracked paths (the `git status --porcelain`
@@ -245,8 +275,8 @@ def inspect_worktree(path: str) -> dict:
     `unpushed`: commits on HEAD that the
     upstream does not have — `@{upstream}..HEAD`, and where there is no upstream
     `HEAD --not --remotes` (what no remote branch holds) — None when git errors
-    both ways; 0 with `merged: True` when HEAD's changes are already in the default
-    remote branch (a squash merge). `exists` False means the folder is already gone: nothing held."""
+    both ways; 0 with `merged: True` when HEAD is the head commit of a merged GitHub
+    pull request (`gh`; `gh_cache` shares one gh call across worktrees). `exists` False means the folder is already gone: nothing held."""
     if not os.path.isdir(path):
         return {"path": path, "exists": False, "dirty_files": 0,
                 "tracked_dirty": 0, "unpushed": 0}
@@ -260,7 +290,8 @@ def inspect_worktree(path: str) -> dict:
         unpushed = _count(path, "HEAD", "--not", "--remotes")
     info = {"path": path, "exists": True, "dirty_files": dirty,
             "tracked_dirty": tracked, "unpushed": unpushed, "branch": _branch(path)}
-    if unpushed and _contained_in_default(path):
+    if unpushed and _is_merged_pr_head(
+            path, gh_cache if gh_cache is not None else {}):
         info["unpushed"] = 0
         info["merged"] = True
     return info
@@ -298,9 +329,10 @@ def teardown_worktrees(paths, force: bool = False, in_use=()) -> dict:
     removed: list[str] = []
     kept: list[dict] = []
     gone: list[str] = []
+    gh_cache: dict = {}
     busy = {os.path.realpath(str(p)) for p in in_use or ()}
     for path in dict.fromkeys(str(p) for p in paths or []):
-        info = inspect_worktree(path)
+        info = inspect_worktree(path, gh_cache)
         if not info["exists"]:
             gone.append(path)
             continue
@@ -353,6 +385,7 @@ def holds_for(paths) -> list[dict]:
     left out. Kept off the list payload (git per row per rebuild is too slow);
     asked for by the visible rows only. Blocking: call from a worker thread."""
     out = []
+    gh_cache: dict = {}
     now = time.monotonic()
     for path in dict.fromkeys(str(p) for p in paths or []):
         with _HOLDS_LOCK:
@@ -360,7 +393,7 @@ def holds_for(paths) -> list[dict]:
         if hit is not None and now - hit[0] < HOLDS_TTL_S:
             info = hit[1]
         else:
-            info = inspect_worktree(path)
+            info = inspect_worktree(path, gh_cache)
             with _HOLDS_LOCK:
                 _HOLDS[path] = (now, info)
         if info.get("exists"):
