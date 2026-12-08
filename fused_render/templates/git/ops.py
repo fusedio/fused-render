@@ -1574,6 +1574,33 @@ def _worktree_target(root, path):
     return hit, label, want
 
 
+def _already_in_default(path):
+    """True when HEAD's changes are already in the default remote branch
+    (origin/HEAD, else origin/main, else origin/master; local refs only): a
+    squash merge leaves the content in but the commits out. `git merge-tree
+    --write-tree <default> HEAD` exiting 0 with the default's own tree means
+    HEAD adds nothing. Any error / old git = False. Same rule as the server's
+    teardown and the reader (not imported: a template never imports
+    fused_render)."""
+    def out(*args):
+        code, stdout, _ = _run(path, *args)
+        return stdout.decode("utf-8", "replace") if code == 0 else None
+
+    names = []
+    head = out("rev-parse", "--abbrev-ref", "origin/HEAD")
+    if head and head.strip() and head.strip() != "origin/HEAD":
+        names.append(head.strip())
+    names += ["origin/main", "origin/master"]
+    for name in names:
+        tree = out("rev-parse", "--verify", "-q", name + "^{tree}")
+        if not tree or not tree.strip():
+            continue
+        merged = out("merge-tree", "--write-tree", name, "HEAD")
+        lines = merged.splitlines() if merged else []
+        return bool(lines) and lines[0].strip() == tree.strip()
+    return False
+
+
 def _worktree_holds(path):
     """`(dirty_files, unpushed)`; None = git did not say. Same semantics as the
     reader's (and the server's `inspect_worktree`)."""
@@ -1591,6 +1618,8 @@ def _worktree_holds(path):
     unpushed = count("@{upstream}..HEAD")
     if unpushed is None:
         unpushed = count("HEAD", "--not", "--remotes")
+    if unpushed and _already_in_default(path):
+        unpushed = 0
     return dirty, unpushed
 
 

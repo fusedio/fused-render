@@ -976,3 +976,17 @@ def test_clear_clean_counts_hidden_worktree_rows(reader, tmp_path):
     _assert_painted(out, "clear clean over hidden rows")
     assert _rows(out, "wt") == 5
     assert "Clear clean (7)" in out["viewText"], out["viewText"]
+
+
+def test_a_merged_worktree_row_says_merged_not_unpushed(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-merged")
+    detailed = reader.main(file=root, op="worktrees", details=True)
+    for w in detailed["worktrees"]:
+        if w["path"] == wt:
+            w["unpushed"], w["merged"] = 0, True
+    out = render(reader, root, tmp_path,
+                 extra_payloads={"worktrees": detailed},
+                 actions=[{"titleIncludes": "Expand worktrees"}])
+    _assert_painted(out, "merged worktree row")
+    assert "merged" in out["viewText"], out["viewText"]
+    assert "unpushed" not in out["viewText"], out["viewText"]

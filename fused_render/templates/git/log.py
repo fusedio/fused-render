@@ -874,6 +874,46 @@ def _rev_count(root, *args):
         return None
 
 
+def _default_tree(path):
+    """Tree id of the local default remote branch (origin/HEAD, else origin/main,
+    else origin/master), as `(ref, tree)`; None when there is none. Local refs
+    only — nothing is fetched."""
+    names = []
+    try:
+        head = _git(path, "rev-parse", "--abbrev-ref", "origin/HEAD").decode("utf-8", "replace").strip()
+        if head and head != "origin/HEAD":
+            names.append(head)
+    except _Refused:
+        pass
+    names += ["origin/main", "origin/master"]
+    for name in names:
+        try:
+            tree = _git(path, "rev-parse", "--verify", "-q", name + "^{tree}").decode("utf-8", "replace").strip()
+        except _Refused:
+            continue
+        if tree:
+            return name, tree
+    return None
+
+
+def _already_in_default(path):
+    """True when HEAD's changes are already in the default branch (a squash merge
+    leaves the commits unreachable from it but the content the same): merging
+    HEAD into it yields exactly the default's tree. Any error / old git = False.
+    Same rule as the server's teardown (not imported: a template never imports
+    fused_render)."""
+    found = _default_tree(path)
+    if found is None:
+        return False
+    name, tree = found
+    try:
+        out = _git(path, "merge-tree", "--write-tree", name, "HEAD")
+    except _Refused:
+        return False
+    lines = out.decode("utf-8", "replace").splitlines()
+    return bool(lines) and lines[0].strip() == tree
+
+
 def _worktree_holds(path):
     """`(dirty_files, unpushed)` for one linked worktree; None = git did not say.
 
@@ -929,6 +969,9 @@ def _worktrees(root, details=False):
         entry["current"] = os.path.realpath(entry["path"]) == here
         if details and not entry["main"] and not entry["prunable"]:
             entry["dirty_files"], entry["unpushed"] = _worktree_holds(entry["path"])
+            entry["merged"] = False
+            if entry["unpushed"] and _already_in_default(entry["path"]):
+                entry["unpushed"], entry["merged"] = 0, True
     return entries, truncated
 
 

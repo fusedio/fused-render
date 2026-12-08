@@ -4006,6 +4006,7 @@ function worktreeLine(wt, main) {
   if (wt.prunable) notes.push("missing folder");
   if (wt.dirty_files > 0) notes.push(wt.dirty_files + " uncommitted");
   if (wt.unpushed > 0) notes.push(wt.unpushed + " unpushed");
+  if (wt.merged) notes.push("merged");
   const name = wtBase(wt.path);
   /* Nothing to offer on the worktree this view is open in, a locked one (git
      and ops.py both refuse it), or one whose folder is already gone (Prune). */

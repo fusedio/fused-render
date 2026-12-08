@@ -29,7 +29,8 @@ import subprocess
 
 import pytest
 
-from _git_repo import build_repo, empty_repo, git, git_available, with_remote, write
+from _git_repo import (build_repo, empty_repo, git, git_available, squash_merge_worktree,
+                       with_remote, write)
 
 READER = os.path.join(
     os.path.dirname(__file__), "..", "fused_render", "templates", "git", "log.py")
@@ -1688,3 +1689,31 @@ def test_worktrees_are_bounded(reader, tmp_path, monkeypatch):
     monkeypatch.setattr(reader, "MAX_WORKTREES", 2)
     got = reader.main(root, op="worktrees")
     assert len(got["worktrees"]) == 2 and got["truncated"] is True
+
+
+def test_a_squash_merged_worktree_reports_unpushed_0_and_merged(reader, tmp_path):
+    root = build_repo(str(tmp_path / "sq"))
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "settle", when="2026-10-01T10:00:00+00:00")
+    with_remote(root, str(tmp_path / "sq-remote.git"))
+    wt = str(tmp_path / "sq-wt")
+    git(root, "worktree", "add", "-q", "-b", "feat", wt)
+    squash_merge_worktree(root, wt)
+    got = reader.main(root, op="worktrees", details=True)
+    entry = [w for w in got["worktrees"] if w["branch"] == "feat"][0]
+    assert entry["unpushed"] == 0 and entry["merged"] is True, entry
+
+
+def test_a_worktree_with_real_unmerged_work_keeps_its_unpushed_count(reader, tmp_path):
+    root = build_repo(str(tmp_path / "um"))
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "settle", when="2026-10-01T10:00:00+00:00")
+    with_remote(root, str(tmp_path / "um-remote.git"))
+    wt = str(tmp_path / "um-wt")
+    git(root, "worktree", "add", "-q", "-b", "feat", wt)
+    write(wt, "real.txt", "real\n")
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "real", when="2026-10-02T10:00:00+00:00")
+    got = reader.main(root, op="worktrees", details=True)
+    entry = [w for w in got["worktrees"] if w["branch"] == "feat"][0]
+    assert entry["unpushed"] == 1 and entry["merged"] is False, entry

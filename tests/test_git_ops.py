@@ -35,7 +35,7 @@ import subprocess
 
 import pytest
 
-from _git_repo import git, git_available, with_remote, write
+from _git_repo import git, git_available, squash_merge_worktree, with_remote, write
 
 OPS = os.path.join(
     os.path.dirname(__file__), "..", "fused_render", "templates", "git", "ops.py")
@@ -2413,3 +2413,23 @@ def test_worktree_remove_clean_never_forces(ops, repo, tmp_path, monkeypatch):
     removes = [a for a in argvs if a[:2] == ("worktree", "remove")]
     assert removes == [("worktree", "remove", "--", wt)]
     assert not any("--force" in a or "-f" in a for a in argvs)
+
+
+def test_worktree_remove_clean_removes_a_squash_merged_worktree(ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-squashed", "squashed")
+    squash_merge_worktree(repo, wt)
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
+    assert got["ok"] is True, got
+    assert not os.path.exists(wt)
+
+
+def test_worktree_remove_clean_still_refuses_real_unmerged_commits(ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-real", "real")
+    write(wt, "real.txt", "real\n")
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "real", when="2026-10-02T10:00:00+00:00")
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
+    assert got["ok"] is False, got
+    assert os.path.isdir(wt)
