@@ -264,8 +264,8 @@ class RescanQueue:
         # folder -> the time it was first noted, for the deferral ceiling.
         self._pending: dict = {}
         # folder -> whether every note it has received so far is one that may
-        # be answered with a `forced` hint instead of a full recursive scan
-        # (SPEC-scan-cost.md part 2). ANDed across every note the folder gets
+        # be answered with a `forced` hint instead of a full recursive scan.
+        # ANDed across every note the folder gets
         # before it fires: `note()` (an app mutation, e.g. a rename) needs a
         # real recursive walk — see the module docstring on why a scan of the
         # folder is the whole mechanism — so one `note()` call for a folder
@@ -297,7 +297,7 @@ class RescanQueue:
         safety net must have `root` scanned, not `root`'s parent.
 
         Unlike `note()`, folders noted this way default to eligible for a
-        `forced` hint (SPEC-scan-cost.md part 2) instead of a full recursive
+        `forced` hint instead of a full recursive
         scan — the watcher already observed exactly these dirs changing, in
         process, with no journal replay needed. `hinted=False` is the
         watcher's own escape hatch for the two calls where that is NOT true —

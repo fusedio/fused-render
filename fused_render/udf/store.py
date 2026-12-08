@@ -442,6 +442,18 @@ def prune(max_age_s: float = MAX_AGE_S) -> dict:
         entries += n
         freed += size
     _sweep_tmp()
+    # The SQL engine's saved runs (SPEC §55.6) share these bounds and this
+    # daily sweep.
+    try:
+        from fused_render.sql import saved
+
+        done = saved.prune(max_age_s)
+        entries += done["entries"]
+        freed += done["bytes"]
+    except Exception:  # noqa: BLE001 - one store's failure must not skip the other's
+        import logging
+
+        logging.getLogger(__name__).exception("sql saved runs: prune failed")
     return {"entries": entries, "bytes": freed}
 
 

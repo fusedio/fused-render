@@ -3262,8 +3262,7 @@ def test_no_build_also_skips_installing_the_local_project(tmp_path, monkeypatch)
 
     `--no-install-project` must ride along with `--no-build` to prevent this.
     The trade-off (a src-layout project's own package is no longer installed
-    editable into the venv) is documented in `_build`'s docstring and in
-    DECISIONS-install-consent.md.
+    editable into the venv) is documented in `_build`'s docstring.
     """
     proj = _project(tmp_path, deps=["pip"])
     venv_dir = str(tmp_path / "home" / "venvs" / "abc")

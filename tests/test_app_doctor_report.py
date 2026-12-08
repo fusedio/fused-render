@@ -38,7 +38,7 @@ def _sync(fn):
 def _warm(app_dir):
     """Populate `git_upstream`'s remote-state cache for `app_dir` with a
     REAL `check_repo()` result, deterministically, WITHOUT going through
-    `note_app_opened`/`_check_slot` at all (C1, FIXES-round-1.md).
+    `note_app_opened`/`_check_slot` at all.
 
     `note_app_opened(..., _runner=_sync)` silently no-ops — `_sync` never
     even runs — whenever the process-wide `_check_slot` is held by some
@@ -625,15 +625,15 @@ def test_a_branch_with_no_upstream_skips_the_git_row(workspace):
 def test_no_upstream_does_not_falsely_pass_even_when_confirmed_ahead_of_origin_default(
     workspace,
 ):
-    """B2 (FIXES-round-1.md): a feature branch with NO upstream tracking ref
-    must never read as PASS merely because `git_upstream`'s cache happens to
-    hold a confirmed `behind == 0` for it. `git_upstream.check_repo` compares
-    HEAD against `origin/<default_branch>` REGARDLESS of the current
-    branch's own upstream (see api.ts's `ahead` doc comment) — a branch cut
-    from main and never pushed anywhere reads there as `behind: 0, ahead:
-    N`, which says nothing about whether ITS OWN commits are pushed
-    anywhere. The OLD `pushed` row correctly SKIPped this exact case; the
-    git/pushed consolidation regressed it into a false PASS.
+    """A feature branch with NO upstream tracking ref must never read as PASS
+    merely because `git_upstream`'s cache happens to hold a confirmed
+    `behind == 0` for it. `git_upstream.check_repo` compares HEAD against
+    `origin/<default_branch>` REGARDLESS of the current branch's own upstream
+    (see api.ts's `ahead` doc comment) — a branch cut from main and never
+    pushed anywhere reads there as `behind: 0, ahead: N`, which says nothing
+    about whether ITS OWN commits are pushed anywhere. The OLD `pushed` row
+    correctly SKIPped this exact case; the git/pushed consolidation regressed
+    it into a false PASS.
 
     Repro: clone, `git checkout -b wip` with no upstream, three commits,
     `origin/<default>` left untouched."""
@@ -746,7 +746,7 @@ def test_a_sibling_apps_unpushed_commit_is_not_this_apps_finding_for_the_git_row
 
 @pytest.mark.skipif(not __import__("shutil").which("git"), reason="git not on PATH")
 def test_behind_origin_fails_the_git_row_once_the_async_fetch_resolves(workspace):
-    """The new half of the consolidated row (SPEC-doctor-git-ai-errors.md):
+    """The new half of the consolidated row:
     a clean, fully-pushed local branch whose origin has moved on. Warmed via
     the same `_sync` seam as the up-to-date test above — a real `git fetch`
     against a local bare remote that a second clone advanced, mirroring
@@ -776,10 +776,10 @@ def test_behind_origin_fails_the_git_row_once_the_async_fetch_resolves(workspace
     assert row["state"] == "fail"
     assert row["behind"] == 1
     assert "behind origin" in row["detail"]
-    # B1/F2 (FIXES-round-1.md): clean, on the default branch, behind by a
-    # confirmed count — Pull would actually succeed here, so the row says so
-    # (`can_pull` in `_repo_health_check`) and names only "pull", never a
-    # generic "pull, commit, or push" that mentions actions nothing failed.
+    # Clean, on the default branch, behind by a confirmed count — Pull would
+    # actually succeed here, so the row says so (`can_pull` in
+    # `_repo_health_check`) and names only "pull", never a generic "pull,
+    # commit, or push" that mentions actions nothing failed.
     assert row["onDefault"] is True
     assert row["clean"] is True
     assert row["detail"] == "1 commit behind origin — pull so what you share matches what you tested"
@@ -787,11 +787,11 @@ def test_behind_origin_fails_the_git_row_once_the_async_fetch_resolves(workspace
 
 @pytest.mark.skipif(not __import__("shutil").which("git"), reason="git not on PATH")
 def test_pull_is_not_offered_off_the_default_branch_and_the_row_says_why(workspace):
-    """B1 (FIXES-round-1.md): `showsPullAction` (appdoctor-lib.ts) must not
-    offer Pull off the default branch — `git_upstream.update_repo` hard
-    refuses with `not-default` there — so the row exposes `onDefault: False`
-    and the detail explains what has to happen FIRST, instead of quietly
-    dropping "pull" off a button that would just fail."""
+    """`showsPullAction` (appdoctor-lib.ts) must not offer Pull off the
+    default branch — `git_upstream.update_repo` hard refuses with
+    `not-default` there — so the row exposes `onDefault: False` and the
+    detail explains what has to happen FIRST, instead of quietly dropping
+    "pull" off a button that would just fail."""
     d = _app(workspace)
     repo = workspace / "local"
     remote = workspace.parent / "remote.git"
@@ -839,10 +839,10 @@ def test_pull_is_not_offered_off_the_default_branch_and_the_row_says_why(workspa
 
 @pytest.mark.skipif(not __import__("shutil").which("git"), reason="git not on PATH")
 def test_pull_is_not_offered_over_a_dirty_tree_and_the_row_says_why(workspace):
-    """B1 (FIXES-round-1.md): `update_repo`'s preflight refuses a dirty tree
-    with `dirty` — a row that is behind origin AND has uncommitted paths
-    must not dangle a Pull button that would just be refused; the row
-    exposes `clean: False` and the detail says to commit or stash first."""
+    """`update_repo`'s preflight refuses a dirty tree with `dirty` — a row
+    that is behind origin AND has uncommitted paths must not dangle a Pull
+    button that would just be refused; the row exposes `clean: False` and
+    the detail says to commit or stash first."""
     d = _app(workspace)
     repo = workspace / "local"
     remote = workspace.parent / "remote.git"
@@ -873,10 +873,10 @@ def test_pull_is_not_offered_over_a_dirty_tree_and_the_row_says_why(workspace):
     assert row["behind"] == 1
     assert row["onDefault"] is True
     assert row["clean"] is False
-    # G2 (FIXES-round-3.md): this app's own uncommitted README.md makes BOTH
-    # `commit` (this row's own path-scoped bit) and `clean` (the whole-repo
-    # signal the "stash" blocker reads) fire from the very same dirty file —
-    # the advice must still say "commit" once, not "commit or commit".
+    # This app's own uncommitted README.md makes BOTH `commit` (this row's
+    # own path-scoped bit) and `clean` (the whole-repo signal the "stash"
+    # blocker reads) fire from the very same dirty file — the advice must
+    # still say "commit" once, not "commit or commit".
     assert row["detail"] == (
         "1 uncommitted path, 1 commit behind origin — "
         "commit or stash your changes to pull so what you share matches what you tested"
@@ -987,16 +987,16 @@ def test_auto_sync_is_not_assumed_when_the_default_branch_answer_is_unknown(work
 
 
 def test_repo_health_advice_names_only_what_actually_failed_no_git_needed():
-    """G2 (FIXES-round-3.md): the bug was clause duplication — "commit or
-    commit or stash your changes to pull..." — introduced when both the
-    top-level `commit` bit and the dirty-tree blocker fired off the SAME
-    uncommitted path (see the real-git-repo test just above, which caught the
-    dirty-AND-behind case with a live repo). One combination reading right
-    proves nothing about the others, since the bug is in how clauses join —
-    so this exercises `_repo_health_advice` directly, bit by bit, over every
-    single-bit case, the exact combination that used to duplicate, and a
-    three-bit case that exercises every join branch (", " and ", or ") and
-    both blocker phrases at once.
+    """The bug was clause duplication — "commit or commit or stash your
+    changes to pull..." — introduced when both the top-level `commit` bit and
+    the dirty-tree blocker fired off the SAME uncommitted path (see the
+    real-git-repo test just above, which caught the dirty-AND-behind case
+    with a live repo). One combination reading right proves nothing about the
+    others, since the bug is in how clauses join — so this exercises
+    `_repo_health_advice` directly, bit by bit, over every single-bit case,
+    the exact combination that used to duplicate, and a three-bit case that
+    exercises every join branch (", " and ", or ") and both blocker phrases
+    at once.
     """
     advice = app_doctor._repo_health_advice
 

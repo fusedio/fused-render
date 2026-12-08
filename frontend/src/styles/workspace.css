@@ -838,6 +838,14 @@
   background: var(--chrome-rule);
   pointer-events: none;
 }
+/* …NOT ON A HEAD WITH NO ROW 2 (the Claude home; Akshil, 2026-12-08: "border
+   bottom color looks different"): row 1 is the whole head, so this rule fell
+   on the head's own border-bottom and the two stacked read brighter than
+   every other column's line. The band's rule stays the line — at the
+   strip's y, as on an open chat — and the border under it is clear. */
+.ws-panel .task-head.is-two-line:not(:has(> .task-head-titlerow)) {
+  border-bottom-color: transparent;
+}
 /* THE RAILS' HEADS ON THE SAME BAND (owner, 2026-12-07: "the first row
    should be black bg like we have tabbar bg, logo and new task icon"): the
    left rail's Fused mark and the right rail's New task door stand on the
@@ -1126,4 +1134,24 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   color: var(--fg-muted);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* THE PANEL CHAT'S HEAD DRAGS OUT (owner, 2026-12-08: "there is no grab
+   icon? make sure experience is nearly same"; shell/workspace panel-detach):
+   row 1 of a chat that can leave the panel wears a pinned window's grab
+   (claude-rail.css "A PINNED WINDOW MOVES BY ITS HEAD'S FIRST ROW"), its
+   controls their own cursors; under the drag-out the pointer is the grabbing
+   hand everywhere (`.ws-panel-detaching` on <html>). */
+.ws-panel-col.is-detachable .c-task-head > .task-head-row {
+  cursor: grab;
+}
+:where(.ws-panel-col.is-detachable .c-task-head > .task-head-row) :where(button, input, textarea, select, [contenteditable]) {
+  cursor: auto;
+}
+:where(.ws-panel-col.is-detachable .c-task-head > .task-head-row) :where(a[href]) {
+  cursor: pointer;
+}
+html.ws-panel-detaching,
+html.ws-panel-detaching * {
+  cursor: grabbing !important;
 }

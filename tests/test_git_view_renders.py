@@ -149,7 +149,8 @@ def conflicted_repo(root):
 
 def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
            preview_capable=False, git_app_folder=None, actions=None,
-           commit_sha=None):
+           commit_sha=None, extra_payloads=None, sequences=None,
+           top_frame=None):
     """Run the template's script against `repo`'s real reader payloads.
 
     `repo_patch` overrides fields on the `overview` payload's `repo` dict
@@ -184,7 +185,9 @@ def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
         "overview": reader.main(file=repo, op="overview"),
         "stashes": reader.main(file=repo, op="stashes"),
         "conflicts": reader.main(file=repo, op="conflicts"),
+        "worktrees": reader.main(file=repo, op="worktrees"),
     }
+    payloads.update(extra_payloads or {})
     assert payloads["overview"]["ok"] is True, payloads["overview"]
     if repo_patch:
         payloads["overview"]["repo"].update(repo_patch)
@@ -197,7 +200,10 @@ def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
         "github": github or {},
         "previewCapable": preview_capable,
         "actions": actions or [],
+        "sequences": sequences or {},
     }
+    if top_frame is not None:
+        fixture_obj["topFrame"] = {"pathname": top_frame}
     if git_app_folder is not None:
         fixture_obj["gitAppFolder"] = git_app_folder
     fixture.write_text(json.dumps(fixture_obj))
@@ -619,3 +625,354 @@ console.log("OK");
     proc = subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert proc.returncode == 0 and "OK" in proc.stdout, (
         f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}")
+
+
+# ------------------------------------------------------------------ worktrees
+
+
+def _linked_worktree_repo(tmp_path, name, *, dirty=False):
+    root = clean_repo(str(tmp_path / name))
+    wt = str(tmp_path / (name + "-linked"))
+    git(root, "worktree", "add", "-q", "-b", "side-branch", wt)
+    if dirty:
+        _put(wt, "wip.txt", "wip\n")
+    return root, os.path.realpath(wt)
+
+
+def test_worktrees_section_is_hidden_with_only_the_main_worktree(reader, tmp_path):
+    out = render(reader, clean_repo(str(tmp_path / "wt-single")), tmp_path)
+    _assert_painted(out, "single worktree")
+    assert "Worktrees" not in out["viewText"], out["viewText"]
+    assert "worktrees" in [c["op"] for c in out["calls"] if "op" in c]
+
+
+def test_worktrees_section_is_shown_folded_and_unfolds_to_rows(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-two")
+    folded = render(reader, root, tmp_path)
+    _assert_painted(folded, "two worktrees, folded")
+    assert "Worktrees" in folded["viewText"], folded["viewText"]
+    assert "side-branch" not in folded["viewText"], "section must start folded"
+
+    opened = render(reader, root, tmp_path,
+                    actions=[{"titleIncludes": "Expand worktrees"}])
+    _assert_painted(opened, "two worktrees, unfolded")
+    assert "side-branch" in opened["viewText"], opened["viewText"]
+    assert 'aria-label="Remove worktree wt-two-linked"' in opened["viewHTML"]
+
+
+def test_worktree_remove_asks_before_it_calls(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-ask")
+    out = render(reader, root, tmp_path, actions=[
+        {"titleIncludes": "Expand worktrees"},
+        {"ariaLabel": "Remove worktree wt-ask-linked"}])
+    _assert_painted(out, "worktree remove armed")
+    assert ("Remove worktree wt-ask-linked? Its folder is deleted, including "
+            "ignored files (node_modules, .venv, .env). Branch side-branch stays."
+            ) in out["viewHTML"], out["viewHTML"]
+    assert not any(c.get("op") == "worktree_remove" for c in out["calls"])
+
+
+def test_dirty_worktree_offers_remove_anyway_with_the_stronger_question(
+        reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-dirty", dirty=True)
+    detailed = reader.main(file=root, op="worktrees", details=True)
+    assert [w.get("dirty_files") for w in detailed["worktrees"]][1] == 1
+    out = render(reader, root, tmp_path,
+                 extra_payloads={"worktrees": detailed},
+                 actions=[{"titleIncludes": "Expand worktrees"},
+                          {"ariaLabel": "Remove worktree wt-dirty-linked anyway"}])
+    _assert_painted(out, "dirty worktree remove anyway")
+    assert "1 uncommitted" in out["viewText"], out["viewText"]
+    assert "1 uncommitted file and 1 unpushed commit will be lost" in out["viewHTML"], out["viewHTML"]
+
+
+def test_a_failed_worktrees_read_never_fails_the_view(reader, tmp_path):
+    out = render(reader, clean_repo(str(tmp_path / "wt-fail")), tmp_path,
+                 extra_payloads={"worktrees": {"ok": False, "message": "nope"}})
+    _assert_painted(out, "failed worktrees read")
+    assert "Worktrees" not in out["viewText"]
+
+
+def test_prunable_worktree_gets_a_section_prune_action(reader, tmp_path):
+    import shutil
+    root, wt = _linked_worktree_repo(tmp_path, "wt-gone")
+    shutil.rmtree(wt)
+    out = render(reader, root, tmp_path,
+                 actions=[{"titleIncludes": "Expand worktrees"}])
+    _assert_painted(out, "prunable worktree")
+    assert "missing folder" in out["viewText"], out["viewText"]
+    assert 'aria-label="Prune worktrees whose folder is gone"' in out["viewHTML"]
+    assert "Remove worktree wt-gone-linked" not in out["viewHTML"]
+
+
+def test_a_failed_worktrees_read_while_unfolded_is_retried_not_stuck(reader, tmp_path):
+    """The section is unfolded, a full refetch's worktrees read fails once (an
+    empty list), and a later details read works: the rows must come back
+    instead of the section staying hidden until some other redraw."""
+    root, wt = _linked_worktree_repo(tmp_path, "wt-retry")
+    plain = reader.main(file=root, op="worktrees")
+    detailed = reader.main(file=root, op="worktrees", details=True)
+    out = render(reader, root, tmp_path,
+                 sequences={"worktrees": [plain, detailed,
+                                          {"__reject": "boom"}, detailed]},
+                 actions=[{"titleIncludes": "Expand worktrees"},
+                          {"setParam": ["pages", "2"]}])
+    _assert_painted(out, "failed worktrees read while unfolded")
+    assert "side-branch" in out["viewText"], out["viewText"]
+
+
+# ------------------------------------------------- opening a worktree's git view
+
+
+def _enc(path):
+    from urllib.parse import quote
+    return "/".join(quote(seg, safe="!~*'()") for seg in path.strip("/").split("/"))
+
+
+def _open_worktrees():
+    return [{"titleIncludes": "Expand worktrees"}]
+
+
+def test_worktree_label_is_a_real_link_to_its_git_view(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt link")  # a space: must be encoded
+    out = render(reader, root, tmp_path, actions=_open_worktrees())
+    _assert_painted(out, "worktree link")
+    assert f'href="/explorer/view/{_enc(wt)}?_mode=git"' in out["viewHTML"], out["viewHTML"]
+    assert "%20" in out["viewHTML"]
+
+
+def test_plain_click_on_the_label_navigates_the_shell(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-nav")
+    out = render(reader, root, tmp_path, extra_payloads=None,
+                 actions=_open_worktrees() + [
+                     {"titleIncludes": f"Open {wt} in the git view"}],
+                 top_frame="/explorer/view/some/where")
+    _assert_painted(out, "worktree navigate")
+    url = f"/explorer/view/{_enc(wt)}?_mode=git"
+    # lands on the tab's own explorer frame, never the workspace host above it
+    assert out["navigations"] == [{"pushState": url}, {"event": "fused:navigate"}]
+    assert out["topNavigations"] == []
+    assert out["clickResults"][-1] == {"defaultPrevented": True}
+
+
+def test_label_click_keeps_the_embed_prefix(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-embed")
+    out = render(reader, root, tmp_path,
+                 actions=_open_worktrees() + [
+                     {"titleIncludes": f"Open {wt} in the git view"}],
+                 top_frame="/explorer/embed/some/where")
+    assert out["navigations"][0] == {
+        "pushState": f"/explorer/embed/{_enc(wt)}?_mode=git"}
+    assert out["topNavigations"] == []
+
+
+def test_modified_click_is_left_to_the_browser(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-mod")
+    for init in ({"metaKey": True}, {"ctrlKey": True}, {"shiftKey": True},
+                 {"button": 1}):
+        out = render(reader, root, tmp_path,
+                     actions=_open_worktrees() + [
+                         {"titleIncludes": f"Open {wt} in the git view",
+                          "eventInit": init}],
+                     top_frame="/explorer/view/x")
+        _assert_painted(out, f"modified click {init}")
+        assert out["navigations"] == [], init
+        assert out["clickResults"][-1] == {"defaultPrevented": False}, init
+
+
+def test_prunable_worktree_label_is_not_a_link(reader, tmp_path):
+    import shutil
+    root, wt = _linked_worktree_repo(tmp_path, "wt-nolink")
+    shutil.rmtree(wt)
+    out = render(reader, root, tmp_path, actions=_open_worktrees())
+    _assert_painted(out, "prunable no link")
+    assert "side-branch" in out["viewText"]
+    assert "in the git view" not in out["viewHTML"] and "_mode=git" not in out["viewHTML"]
+
+
+def test_no_worktrees_section_when_viewing_a_linked_worktree(reader, tmp_path):
+    root, wt = _linked_worktree_repo(tmp_path, "wt-back")
+    from_main = render(reader, root, tmp_path, actions=_open_worktrees())
+    _assert_painted(from_main, "from main")
+    assert "Worktrees" in from_main["viewText"]
+
+    from_linked = render(reader, wt, tmp_path)
+    _assert_painted(from_linked, "from linked")
+    assert "Worktrees" not in from_linked["viewText"], from_linked["viewText"]
+    assert "Expand worktrees" not in from_linked["viewHTML"]
+    assert "_mode=git" not in from_linked["viewHTML"]
+
+
+# ------------------------------------------------------------ clear clean
+
+
+def _three_worktrees(tmp_path, name):
+    """A repo with 4 linked worktrees plus a hand-made details payload:
+    a (clean), b (clean), c (2 uncommitted), d (clean but locked)."""
+    root = clean_repo(str(tmp_path / name))
+    paths = {}
+    for key in "abcd":
+        wt = str(tmp_path / f"{name}-{key}")
+        git(root, "worktree", "add", "-q", "-b", f"br-{key}", wt)
+        paths[key] = os.path.realpath(wt)
+    return root, paths
+
+
+def _details(reader, root, paths, **overrides):
+    import copy
+    payload = copy.deepcopy(reader.main(file=root, op="worktrees"))
+    state = {"a": (0, 0), "b": (0, 0), "c": (2, 0), "d": (0, 0)}
+    state.update(overrides)
+    by_path = {v: k for k, v in paths.items()}
+    for w in payload["worktrees"]:
+        k = by_path.get(w["path"])
+        if k:
+            w["dirty_files"], w["unpushed"] = state[k]
+            if k == "d":
+                w["locked"] = True
+    return payload
+
+
+def _clear_actions():
+    return [{"titleIncludes": "Expand worktrees"}]
+
+
+def test_clear_clean_button_counts_only_clean_unlocked_linked_rows(reader, tmp_path):
+    root, paths = _three_worktrees(tmp_path, "cc-count")
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": _details(reader, root, paths)})
+    _assert_painted(out, "clear clean count")
+    assert 'aria-label="Clear 2 clean worktrees"' in out["viewHTML"], out["viewHTML"]
+    assert "Clear clean (2)" in out["viewText"]
+
+
+def test_clear_clean_absent_without_details_or_without_clean_rows(reader, tmp_path):
+    root, paths = _three_worktrees(tmp_path, "cc-none")
+    # details never loaded: the rows carry no counts
+    plain = reader.main(file=root, op="worktrees")
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": plain})
+    _assert_painted(out, "no details")
+    assert "Clear clean" not in out["viewText"]
+    # details loaded but nothing clean
+    dirty = _details(reader, root, paths, a=(1, 0), b=(0, 3))
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": dirty})
+    _assert_painted(out, "none clean")
+    assert "Clear clean" not in out["viewText"]
+    # unknown counts are not clean
+    unknown = _details(reader, root, paths, a=(None, 0), b=(0, None))
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": unknown})
+    assert "Clear clean" not in out["viewText"]
+
+
+def test_clear_clean_asks_first_then_sends_exactly_the_clean_paths(reader, tmp_path):
+    root, paths = _three_worktrees(tmp_path, "cc:colon")  # ':' in every path
+    details = _details(reader, root, paths)
+    armed = render(reader, root, tmp_path,
+                   extra_payloads={"worktrees": details},
+                   actions=_clear_actions() + [
+                       {"ariaLabel": "Clear 2 clean worktrees"}])
+    _assert_painted(armed, "clear clean armed")
+    assert ("Remove 2 clean worktrees? Their folders are deleted, including "
+            "ignored files (node_modules, .venv, .env). Their branches stay."
+            ) in armed["viewHTML"], armed["viewHTML"]
+    assert not any(c.get("op") == "worktree_remove_clean" for c in armed["calls"])
+
+    done = render(
+        reader, root, tmp_path,
+        extra_payloads={"worktrees": details,
+                        "worktree_remove_clean": {
+                            "ok": True, "op": "worktree_remove_clean",
+                            "detail": "Removed 2 worktrees.", "removed": [], "kept": []}},
+        actions=_clear_actions() + [
+            {"ariaLabel": "Clear 2 clean worktrees"},
+            {"buttonText": "Clear clean worktrees"}])
+    _assert_painted(done, "clear clean confirmed")
+    sent = [c for c in done["calls"] if c.get("op") == "worktree_remove_clean"]
+    assert len(sent) == 1, done["calls"]
+    assert sorted(sent[0]["args"]["paths"]) == sorted([paths["a"], paths["b"]])
+    assert sent[0]["args"]["op"] == "worktree_remove_clean"
+    # the op's own detail is what the user is told
+    assert "Removed 2 worktrees." in done["viewText"], done["viewText"]
+
+
+# ------------------------------------------------------------ list cap (5 rows)
+
+def _rows(out, kind):
+    """Drawn rows, counted by their visible label: stash messages / branch names."""
+    return out["viewText"].count("parked " if kind == "stash" else "br-")
+
+
+def _stash_repo(tmp_path, name, n):
+    root = clean_repo(str(tmp_path / name))
+    for i in range(n):
+        _put(root, "README.md", f"edit {i}\n")
+        git(root, "stash", "push", "-q", "-m", f"parked {i}")
+    return root
+
+
+def _n_worktrees(tmp_path, name, n):
+    root = clean_repo(str(tmp_path / name))
+    for i in range(n):
+        git(root, "worktree", "add", "-q", "-b", f"br-{i}", str(tmp_path / f"{name}-{i}"))
+    return root
+
+
+def test_stashes_cap_at_five_with_see_all_toggle(reader, tmp_path):
+    root = _stash_repo(tmp_path, "cap-st", 7)
+    opened = [{"titleIncludes": "Expand stashes"}]
+    out = render(reader, root, tmp_path, actions=opened)
+    _assert_painted(out, "7 stashes")
+    assert _rows(out, "stash") == 5
+    assert "See all 7" in out["viewText"]
+    assert "7" in out["viewText"]  # the header count stays the full count
+
+    out = render(reader, root, tmp_path, actions=opened + [{"buttonText": "See all 7"}])
+    _assert_painted(out, "7 stashes expanded")
+    assert _rows(out, "stash") == 7
+    assert "Show less" in out["viewText"] and "See all" not in out["viewText"]
+
+
+def test_stashes_at_or_under_five_have_no_toggle(reader, tmp_path):
+    root = _stash_repo(tmp_path, "cap-st5", 5)
+    out = render(reader, root, tmp_path, actions=[{"titleIncludes": "Expand stashes"}])
+    _assert_painted(out, "5 stashes")
+    assert _rows(out, "stash") == 5
+    assert "See all" not in out["viewText"]
+
+
+def test_worktrees_cap_at_five_with_see_all_toggle(reader, tmp_path):
+    root = _n_worktrees(tmp_path, "cap-wt", 7)
+    opened = [{"titleIncludes": "Expand worktrees"}]
+    out = render(reader, root, tmp_path, actions=opened)
+    _assert_painted(out, "7 worktrees")
+    assert _rows(out, "wt") == 5
+    assert "See all 7" in out["viewText"]
+
+    out = render(reader, root, tmp_path, actions=opened + [{"buttonText": "See all 7"}])
+    _assert_painted(out, "7 worktrees expanded")
+    assert _rows(out, "wt") == 7
+    assert "Show less" in out["viewText"]
+
+
+def test_worktrees_at_or_under_five_have_no_toggle(reader, tmp_path):
+    root = _n_worktrees(tmp_path, "cap-wt5", 5)
+    out = render(reader, root, tmp_path, actions=[{"titleIncludes": "Expand worktrees"}])
+    _assert_painted(out, "5 worktrees")
+    assert _rows(out, "wt") == 5
+    assert "See all" not in out["viewText"]
+
+
+def test_clear_clean_counts_hidden_worktree_rows(reader, tmp_path):
+    root = _n_worktrees(tmp_path, "cap-cc", 7)
+    payload = reader.main(file=root, op="worktrees")
+    for w in payload["worktrees"]:
+        if not w.get("main"):
+            w["dirty_files"], w["unpushed"] = 0, 0
+    out = render(reader, root, tmp_path, actions=[{"titleIncludes": "Expand worktrees"}],
+                 extra_payloads={"worktrees": payload})
+    _assert_painted(out, "clear clean over hidden rows")
+    assert _rows(out, "wt") == 5
+    assert "Clear clean (7)" in out["viewText"], out["viewText"]

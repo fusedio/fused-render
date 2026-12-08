@@ -71,7 +71,7 @@ describe("hitsFromRank", () => {
   });
 
   test("a glob-mode hit highlights its literal pieces via the server's resolved pattern (§4)", () => {
-    // SPEC-search-space-wildcard.md §4: the caller passes `res.pattern`
+    // The caller passes `res.pattern`
     // (`IndexRankResult.pattern`) — the server's resolved, base-peeled,
     // whitespace-expanded pattern, NOT the raw typed query — as the fourth
     // argument, and `globMatch` (platform/lib/fuzzy.ts) locates each literal

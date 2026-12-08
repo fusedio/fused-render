@@ -220,6 +220,15 @@ import { WaitingCard, WaitingRow } from "./ui/Waiting";
 import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
+import {
+  RETRY_PRESS_TIMEOUT_MS,
+  queuedRetryStep,
+  retryPressAwaits,
+  retryPressStep,
+  retryPressTimes,
+  type QueuedRetryWatch,
+} from "./protocol/quota";
+import { retryEntrySpent } from "./sched/scheduled";
 import { useSchedule } from "./sched/useSchedule";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
@@ -1454,6 +1463,18 @@ function ChatBody(props: ChatBodyProps) {
   /** Retry now (usage limit) is in flight, and what its last press said when
    *  it did not simply go — the banner's note line. */
   const [limitRetrying, setLimitRetrying] = useState(false);
+  /** RETRY NOW WAS PRESSED and its turn has not ended yet: the limit card stops
+   *  saying "a follow-up is scheduled" from the press, not from whenever the
+   *  run is adopted or the schedule is re-read (QA 2026-12-07, ~2 s). Cleared
+   *  when the turn that followed ends, when the press fails, and with the
+   *  session. */
+  const [retryPressed, setRetryPressed] = useState(false);
+  /** The entry a Retry now press queued behind a turn already running (the
+   *  server's `queued`), "" for none: while the schedule lists it pending, a
+   *  busy turn is not the retry's. */
+  const [retryQueuedId, setRetryQueuedId] = useState("");
+  /** That entry once the poll saw it leave pending, until its verdict. */
+  const [retryFiredId, setRetryFiredId] = useState("");
   const [limitRetryNote, setLimitRetryNote] = useState("");
   /**
    * RUN NEXT WAS ACCEPTED, AND NO ROW HAS ANSWERED SINCE — the row generation as
@@ -1746,6 +1767,7 @@ function ChatBody(props: ChatBodyProps) {
   // (null) — and a private chat joins the registry the moment its first poll
   // names a session (`adoptKey`, below).
   const [seat] = useState(blankSeat);
+  const comebackBookedAtRef = useRef(0);
   const hiddenRef = useRef(!!props.seatHidden);
   hiddenRef.current = !!props.seatHidden;
   /** `onStop`'s outbox half, through a ref: it is defined further down. */
@@ -1763,6 +1785,9 @@ function ChatBody(props: ChatBodyProps) {
     // The controller already announces on THIS document
     // (`announceTasksChanged`); the stamp is for every OTHER one (T:16435).
     onActivity: stampChatActivity,
+    // A reply newer than a comeback this mount's schedule poll lists cancels
+    // it (`ControllerDeps.comebackBookedAt`); through a ref, `sched` is below.
+    comebackBookedAt: () => comebackBookedAtRef.current,
     // A poll saw the slash-command list move (SPEC C-2): re-fetch it.
     onCommandsChanged: () => commandsChanged.current(),
     // Follow-ups the CLI never delivered come back as "not sent" bubbles
@@ -5867,6 +5892,7 @@ function ChatBody(props: ChatBodyProps) {
       return f ? f === seat.id : all[all.length - 1]?.id === seat.id;
     },
   });
+  comebackBookedAtRef.current = sched.comebackBookedAt;
   /** Stable across renders (`useSchedule` memoises it on the watcher), so the
    *  delete below may depend on it by name. */
   const schedRefresh = sched.refresh;
@@ -6069,6 +6095,67 @@ function ChatBody(props: ChatBodyProps) {
    *  the log carries the press instead, so it is on screen exactly once. */
   const comebackBanner = sched.comebackBooked;
   const limitRetryLive = useRef(false);
+  // The press is spent once the RETRY'S turn has run and ended (`sched.busy`
+  // covers one the scheduler runs that this chat has not adopted), or the chat
+  // moved on. A turn seen while the press's answer is out, or while the retry
+  // still waits in the queue behind it, is not the retry's (`retryPressStep`).
+  const retryTurnSeen = useRef(false);
+  const turnBusy = running || sched.busy;
+  // A QUEUED retry holds the press until the schedule poll says it left
+  // pending — not merely until the press's answer (`queuedRetryStep`).
+  const pendingIdsNow = useRef(sched.pendingIds);
+  pendingIdsNow.current = sched.pendingIds;
+  const retryWatch = useRef<QueuedRetryWatch>({ base: null, laps: 0, listed: false });
+  useEffect(() => {
+    if (!retryQueuedId) return;
+    const step = queuedRetryStep(retryWatch.current, retryQueuedId, sched.pendingIds);
+    retryWatch.current = step.watch;
+    if (step.gone) {
+      setRetryFiredId(retryQueuedId);
+      setRetryQueuedId("");
+    }
+  }, [retryQueuedId, sched.pendingIds]);
+  // …and its own verdict spends the press even when its whole turn fell
+  // between two polls — before any lap saw it leave the queue, and with no
+  // busy turn ever seen (`retryEntrySpent`).
+  useEffect(() => {
+    if (!retryPressed || !retryEntrySpent(sched.allRows, retryQueuedId, retryFiredId, turnBusy)) return;
+    setRetryPressed(false);
+    setRetryQueuedId("");
+    setRetryFiredId("");
+  }, [retryPressed, retryQueuedId, retryFiredId, turnBusy, sched.allRows]);
+  const retryHeld = limitRetrying || !!retryQueuedId;
+  useEffect(() => {
+    if (!retryPressed) {
+      retryTurnSeen.current = false;
+      return;
+    }
+    const step = retryPressStep(retryTurnSeen.current, turnBusy, retryHeld);
+    retryTurnSeen.current = step.seen;
+    if (step.spent) {
+      setRetryPressed(false);
+      setRetryQueuedId("");
+      setRetryFiredId("");
+    }
+  }, [retryPressed, turnBusy, retryHeld]);
+  // A PRESS NO TURN EVER ANSWERS is spent after a short wait: its retry ran
+  // where this chat never saw it busy, or never ran (held with the queue off
+  // behind a turn this chat did not see) — and the card's "a follow-up is
+  // scheduled" line must not stay hidden until the session changes.
+  useEffect(() => {
+    if (!retryPressTimes(retryPressed, retryTurnSeen.current, turnBusy, retryHeld)) return;
+    const timer = setTimeout(() => {
+      if (retryTurnSeen.current) return;
+      setRetryPressed(false);
+      setRetryFiredId("");
+    }, RETRY_PRESS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [retryPressed, turnBusy, retryHeld]);
+  useEffect(() => {
+    setRetryPressed(false);
+    setRetryQueuedId("");
+    setRetryFiredId("");
+  }, [state.sessionId]);
   const retryLimitNow = useCallback(async () => {
     const sid = state.sessionId;
     // One press at a time: the card's button cannot be disabled, so a second
@@ -6076,15 +6163,23 @@ function ChatBody(props: ChatBodyProps) {
     if (!sid || limitRetryLive.current) return;
     limitRetryLive.current = true;
     setLimitRetrying(true);
+    setRetryPressed(true);
     setLimitRetryNote("");
     try {
       const res = await retryAfterLimit(sid);
+      // An answer that started nothing ("already retrying", a lost claim)
+      // leaves no turn of its own to wait for: the press is spent now.
+      if (!retryPressAwaits(res)) setRetryPressed(false);
+      retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
+      setRetryFiredId("");
+      setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did
       // not simply go says so in the log, where the card is.
       if (res.note && !comebackBanner) controller.addNote(res.note);
       schedRefresh();
     } catch (err) {
+      setRetryPressed(false);
       const said = "Could not retry: " + (err instanceof Error ? err.message : String(err));
       setLimitRetryNote(said);
       if (!comebackBanner) controller.addNote(said);
@@ -6972,9 +7067,13 @@ function ChatBody(props: ChatBodyProps) {
   // listing per hook instance, and a cards wall mounts a dozen.
   // …or where a host's head seats it (`headGitHost`): the paused word rides
   // the host's seat there, as it rode the slim line.
-  const limitWord = useLimitWord(
+  const pausedWord = useLimitWord(
     queueOn && (showHead || !!props.headGitHost || !!props.headStatusHost) ? taskKey : "",
   );
+  // A TURN ON SCREEN IS NOT PAUSED (Akshil, 2026-12-07): the word is the last
+  // listing read's, and a resumed turn (a comeback, Retry now, a typed
+  // "continue") is answering under it until the next read. "running" wins.
+  const limitWord = running ? "" : pausedWord;
   /**
    * THE LISTING'S ROW FOR THE CONVERSATION ON SCREEN, for the header
    * (`ui/Topbar.tsx` draws the task side peek's identity block from it).
@@ -7106,9 +7205,17 @@ function ChatBody(props: ChatBodyProps) {
   const homeAt = homeDir && file ? homeTask(file, homeDir) : null;
   // …in the HEAD's place seat, top left, as a chat's are (owner,
   // 2026-12-07: "this should be in top left in the chat instead of below it").
-  const homePlace = homeAt ? (
-    <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} part="place" />
+  const homeOwn = homeAt ? ownPlace(homeAt) : null;
+  const homeScope = homeAt && homeOwn ? railScope(homeAt, homeOwn) : null;
+  const homePlace = homeScope && homeOwn ? (
+    <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
+  // …AND WHERE IN IT, as a chat's head says (Akshil, 2026-12-08: the home's
+  // path pill must be the task page's — `folder › index.html`, one crumb).
+  const homeWhere =
+    homeScope && homeOwn && hasWhereTag(homeScope, homeOwn) ? (
+      <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="where" />
+    ) : null;
   // THE GIT BUTTONS (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03) after
   // the folder tag — after the where-tag when the head shows one — in place
   // of the worktree tag, the worktree hint, the PR tag and the place's git
@@ -7392,8 +7499,9 @@ function ChatBody(props: ChatBodyProps) {
             : null
       }
       task={inChat ? head.task : null}
-      // Two lines, the rail window's layout (Akshil, 2026-11-17).
-      twoLine={inChat}
+      // Two lines, the rail window's layout (Akshil, 2026-11-17) — and the
+      // home's row 1 (crumb + band) when it names its place (2026-12-08).
+      twoLine={inChat || !!homePlace}
       star
       {...(fallbackTitle ? { title: fallbackTitle } : {})}
       pending={inChat && head.pending && !headLine}
@@ -7406,7 +7514,7 @@ function ChatBody(props: ChatBodyProps) {
           ? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)
           : homePlace)
       }
-      {...(inChat && whereTag ? { where: whereTag } : {})}
+      {...(inChat && whereTag ? { where: whereTag } : !inChat && homeWhere ? { where: homeWhere } : {})}
       chips={inChat && props.headerExtra ? props.headerExtra : null}
       git={gitMenu}
       // The page tools, right before the ⋮ — on the home view too; beside
@@ -7756,7 +7864,12 @@ function ChatBody(props: ChatBodyProps) {
               jumpRef={jumpToCard}
               cwd={chatWorkdir(file, pane.noun)}
               state={transcriptState}
-              comebackPending={sched.blocked || sched.comebackBooked}
+              /* "A follow-up is scheduled" only for a booked comeback still
+                 pending, and never over a running turn — ours, or one the
+                 server's row says the scheduler fired — nor from the moment
+                 Retry now is pressed: a Retry now's continue carries the same
+                 prompt and is no follow-up (QA 2026-12-07). */
+              comebackPending={!running && !sched.busy && !retryPressed && sched.comebackBookedAt > 0}
               /* No second Retry now on the limit card over a turn that is
                  already running (the retry itself, usually). */
               {...(state.sessionId && !comebackBanner && !running ? { onLimitRetry: () => void retryLimitNow() } : {})}

@@ -704,18 +704,17 @@ function NativePane({
 // are a past commit's" without every template growing a line for it. That
 // held for a plain file, but not for a rendered APP: its iframe looks
 // completely, indistinguishably live, and silently serving frozen content
-// behind a normal-looking pane reads as a bug rather than a feature — see
-// DECISIONS-app-snapshot-preview.md's later entry. `TemplatePreview` below
-// now renders that same `.listing-snapshot-banner` (reused verbatim from
-// Listing.tsx's own, not a duplicate) above `.preview-frames`, gated on
-// `snapshotResolved` so it only shows once the sha is genuinely resolved for
-// THIS file's app folder. The git sidebar's commit list still carries the
-// dot and the `previewing` pill on the previewed row, and its own banner
-// still carries the way back (templates/git/template.html) — nothing here
-// duplicates that. Listing.tsx's own banner (".listing-snapshot-banner")
-// still exists for browsing the app's OWN subfolders under a snapshot, for
-// the same reason: a listing has no per-row heading a template could wear
-// instead.
+// behind a normal-looking pane reads as a bug rather than a feature.
+// `TemplatePreview` below now renders that same `.listing-snapshot-banner`
+// (reused verbatim from Listing.tsx's own, not a duplicate) above
+// `.preview-frames`, gated on `snapshotResolved` so it only shows once the
+// sha is genuinely resolved for THIS file's app folder. The git sidebar's
+// commit list still carries the dot and the `previewing` pill on the
+// previewed row, and its own banner still carries the way back
+// (templates/git/template.html) — nothing here duplicates that.
+// Listing.tsx's own banner (".listing-snapshot-banner") still exists for
+// browsing the app's OWN subfolders under a snapshot, for the same reason: a
+// listing has no per-row heading a template could wear instead.
 /** An uncached bucket object's content per mode (RemoteView.tsx, D1492). A
  *  mode whose template streams the object is framed on its `s3://` address as
  *  usual; any other mode shows `pane` (the download card) in place of its
@@ -1691,9 +1690,8 @@ function TemplatePreview({
                 that resolution's app folder actually encloses THIS file (the
                 same guard `srcFor` below trusts) — never a flash of "as of
                 commit" for a sha that turns out to belong to a different app,
-                or for a still-pending resolve. See
-                DECISIONS-app-snapshot-preview.md for why this reverses that
-                doc's "invisible outside the listing" rule. */}
+                or for a still-pending resolve. This reverses the earlier
+                "invisible outside the listing" rule. */}
             {/* `.preview-body` is a flex ROW (it also hosts the mode iframe,
                 see preview.css's own note above `.metadata-stack`), so the
                 banner needs its own flex-COLUMN wrapper here too — without

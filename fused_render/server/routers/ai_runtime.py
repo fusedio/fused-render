@@ -1578,8 +1578,7 @@ def _engine_gap_refusal(model: str):
 def _requester_identity(x_fused_requester: str | None, x_fused_requester_label: str | None,
                         x_fused_page: str | None = None) -> tuple[str, str]:
     """`requester_id`/`requester_label` for one mutating `/api/ai` route, in
-    one place instead of copy-pasted at each of the nine call sites below
-    (SPEC-model-slot-conflict.md §1).
+    one place instead of copy-pasted at each of the nine call sites below.
 
     `X-Fused-Requester` names a caller that knows its own identity — a page,
     an app, a shell surface, or `supervisor.USER_REQUESTER_ID`. A caller that
@@ -1611,7 +1610,7 @@ def api_ai_load(body: dict = Body(...), x_fused: str | None = Header(default=Non
                 x_fused_requester_label: str | None = Header(default=None)):
     """`fused.ai.models.load` (page/app code) and the AI Models page's own
     "Load" button both reach this one route — `X-Fused-Requester` is how it
-    tells them apart (SPEC-model-slot-conflict.md §1). The AI Models page's
+    tells them apart. The AI Models page's
     own control sends `X-Fused-Requester: user`
     (`supervisor.USER_REQUESTER_ID`), which keeps this an EXPLICIT load — the
     user's choice, never refused for contention, and it clears any conflict
@@ -1690,8 +1689,8 @@ def api_ai_unload(body: dict = Body(...), x_fused: str | None = Header(default=N
 @router.post("/api/ai/runtime/conflicts/resolve")
 def api_ai_runtime_conflicts_resolve(body: dict = Body(...),
                                      x_fused: str | None = Header(default=None)):
-    """The user's way out of a model-slot conflict (SPEC-model-slot-conflict.md
-    §2): `{capability, keep: "<model>"}` makes that model resident and HOLDS
+    """The user's way out of a model-slot conflict:
+    `{capability, keep: "<model>"}` makes that model resident and HOLDS
     the slot for it — the loser's request-path loads keep getting
     `ModelSlotConflict` rather than evicting it again — and `{capability,
     keep: null}` instead stops both and holds the slot empty. Either way this
@@ -1956,7 +1955,7 @@ def api_ai_image(body: dict = Body(...), x_fused: str | None = Header(default=No
     output-path fallback below is untouched — a click still opens the
     rendered file), but it DOES send `X-Fused-Source` (its own shell route),
     so a suppression check can tell whether the user is already looking at
-    the Playground when this render lands (SPEC-quiet-notifications.md bug 1).
+    the Playground when this render lands.
     """
     guard = _require_fused(x_fused)
     if guard is not None:
@@ -2276,8 +2275,7 @@ def api_ai_image(body: dict = Body(...), x_fused: str | None = Header(default=No
     except supervisor.ModelSlotConflict as e:
         # The same structured body `/api/ai` answers a conflict with — a
         # caller branching on `code: "model_slot_conflict"` sees one shape
-        # whether the verb is synchronous or job-backed (SPEC-model-slot-
-        # conflict.md §1).
+        # whether the verb is synchronous or job-backed.
         return _conflict_error(e)
     except supervisor.SupervisorError as e:
         # 409 for the same reason a load does: the request was well-formed and

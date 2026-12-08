@@ -181,7 +181,7 @@ def test_search_under_optional_query_filters_server_side(tmp_path):
     assert [e["rel"] for e in out["entries"]] == ["beta.md"]
 
 
-# -- whitespace as wildcard (SPEC-search-space-wildcard.md §3) -----------------
+# -- whitespace as wildcard -----------------
 #
 # `fused.fileIndex.search` (the public JS bridge, backed by this function)
 # gets the same space-as-wildcard semantics as `resolve_query` — a breaking
@@ -224,12 +224,12 @@ def test_search_under_single_word_query_is_unaffected(tmp_path):
 
 
 def test_search_under_a_star_query_now_globs_and_stays_precise(tmp_path):
-    """Follow-up to SPEC-search-space-wildcard.md: `expand_whitespace_query`
-    no longer leaves a whitespace-free `*`-containing query untouched (Rule 4
-    wraps the final segment regardless of whitespace), so `search_under`'s
-    mode switch — keyed on `"*" in expanded`, mirroring `resolve_query`'s own
-    `is_glob` check — flips a bare `*.md` into glob-to-regex matching instead
-    of treating the `*` as a literal character under ILIKE.
+    """`expand_whitespace_query` no longer leaves a whitespace-free
+    `*`-containing query untouched (Rule 4 wraps the final segment regardless
+    of whitespace), so `search_under`'s mode switch — keyed on
+    `"*" in expanded`, mirroring `resolve_query`'s own `is_glob` check —
+    flips a bare `*.md` into glob-to-regex matching instead of treating the
+    `*` as a literal character under ILIKE.
 
     REVERSAL (DECISIONS.md, worktree-search-trailing-space): this used to
     also swallow `beta.md.bak` — `expand_whitespace_query` appended its own
@@ -345,7 +345,7 @@ def test_rank_route_answers_ranked_hits(home, tmp_path):
 
 
 def test_rank_route_returns_the_resolved_pattern_for_a_glob_hit(home, tmp_path):
-    """SPEC-search-space-wildcard.md §4: the client needs the RESOLVED
+    """The client needs the RESOLVED
     pattern (whitespace already expanded, any base peeled off) to locate a
     glob hit's own literal pieces for highlighting — the raw `q` it typed is
     not enough, since `resolve_query`'s base walk is filesystem-dependent
@@ -914,7 +914,7 @@ def test_search_ranked_describes_the_files_source_only_once(tmp_path, monkeypatc
 
 def test_search_ranked_schema_lookup_is_cached_across_calls_until_compaction(
         tmp_path, monkeypatch):
-    """SPEC-index-search-wedge.md item 5: every keystroke against an
+    """Every keystroke against an
     unchanged index used to pay its own DESCRIBE (D707's per-call dedup only
     ever collapsed the TWO DESCRIBEs one `search_ranked` call used to issue
     into one — it never carried across calls). A manifest generation's

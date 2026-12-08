@@ -212,12 +212,12 @@ function CheckRow({
   pulling: boolean;
   onFix: (check: AppCheck) => void;
   onPull: (check: AppCheck) => void;
-  /** Fires after a navigating action — "Open in git" included (B4,
-   *  FIXES-round-1.md) — the same idiom `fixRow`/`followLive`/`runFix`
-   *  already use to dismiss the dialog once the user has actually landed
-   *  somewhere else. `undefined` from the tab, which has nothing to close. */
+  /** Fires after a navigating action — "Open in git" included — the same
+   *  idiom `fixRow`/`followLive`/`runFix` already use to dismiss the dialog
+   *  once the user has actually landed somewhere else. `undefined` from the
+   *  tab, which has nothing to close. */
   onDone?: () => void;
-  /** G1 (FIXES-round-3.md): "Open in git" shows the CALLER's own Git view —
+  /** G1: "Open in git" shows the CALLER's own Git view —
    *  the page's Git mode in a workspace tab (SPEC §56 WS-25). Owned by the
    *  caller (Listing.tsx, Preview.tsx, AppPage.tsx) because only it knows how
    *  its page gets there; this component has no Git view of its own.
@@ -322,16 +322,15 @@ function CheckRow({
               {pulling ? "Pulling…" : "Pull"}
             </Button>
           )}
-          {/* D1 (FIXES-round-1.md): a secondary text button matching
-              Fix's own size/variant, sitting BEFORE Fix — "Repo in sync
-              [Open in git] [Fix]". Styling unchanged since D1 (G1,
-              FIXES-round-3.md — the user approved this look). Never a fix
-              action: it opens the IN-APP git mode (never an external
-              client — out of scope per the spec), so it draws quietly
-              even on a passing row — there is nothing to fix, only
-              somewhere to look. Previously a bare ghost icon-only
-              button, which read as a stray mark next to Fix's solid
-              pill.
+          {/* A secondary text button matching Fix's own size/variant,
+              sitting BEFORE Fix — "Repo in sync [Open in git] [Fix]".
+              Styling unchanged since it was added (the user approved
+              this look). Never a fix action: it opens the IN-APP git
+              mode (never an external client — out of scope), so it
+              draws quietly even on a passing row — there is nothing to
+              fix, only somewhere to look. Previously a bare ghost
+              icon-only button, which read as a stray mark next to Fix's
+              solid pill.
 
               G1: what "opens". The CALLER's own Git view (`onOpenGit`:
               the page's Git mode in a workspace tab) — the row's
@@ -470,13 +469,13 @@ export function useAppDoctorReport(dir: string, onDone?: () => void) {
   useEffect(() => {
     if (!report || gitRetried.current || !gitRowFetchPending(report.checks)) return;
     const timer = setTimeout(() => {
-      // Set the ref only once the timer actually FIRES (B3, FIXES-round-1.md)
-      // — not when the effect merely schedules it. Any `setReport` before it
-      // fires (a Re-run's `load`) cancels this timer via the cleanup below
-      // and re-runs the effect; setting the ref up front would have already
-      // marked the retry "used" on the cancelled attempt, stranding the git
-      // row on SKIP forever. Deferring the flag lets the re-armed effect
-      // schedule a fresh timer instead.
+      // Set the ref only once the timer actually FIRES — not when the effect
+      // merely schedules it. Any `setReport` before it fires (a Re-run's
+      // `load`) cancels this timer via the cleanup below and re-runs the
+      // effect; setting the ref up front would have already marked the retry
+      // "used" on the cancelled attempt, stranding the git row on SKIP
+      // forever. Deferring the flag lets the re-armed effect schedule a
+      // fresh timer instead.
       gitRetried.current = true;
       void (async () => {
         try {
@@ -867,7 +866,7 @@ export function AppDoctorModal({
   /** The app FOLDER (canonical forward-slash), not its entry page. */
   dir: string;
   onClose: () => void;
-  /** G1 (FIXES-round-3.md) — see CheckRow's own doc comment. Handed down by
+  /** G1 — see CheckRow's own doc comment. Handed down by
    *  `useAppActionRows` (EntryActionsMenu.tsx), which gets it from whichever
    *  of Listing.tsx/Preview.tsx mounted it — each knows its own page's Git
    *  view, this dialog owns none. `undefined` on a surface with none (a

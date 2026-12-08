@@ -30,7 +30,7 @@
 // design, and forced up as a PREVIEW there under `?update_modal=1` — the
 // three modes are `updateDialogMode`'s, stated once in server-status.ts.
 //
-// THE RESTART CASE IS NOT DRAWN HERE AT ALL (SPEC-update-notifications.md).
+// THE RESTART CASE IS NOT DRAWN HERE AT ALL.
 // It used to be a bare-link card, then `UpdateDialog`'s "restart" mode
 // (D1) — both gone now, replaced by a status-bar notification
 // (`platform/ui/UpdateNotifier.tsx`) that owns the decision AND the in-flight

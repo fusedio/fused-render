@@ -626,15 +626,14 @@ export default function App({ config }: { config: Config }) {
   // not import up.
   useScheduleEvents(pokeTasks);
 
-  // §5's OTHER half: interactive turns and needs-input, diffed off the same
-  // task-status poll rather than a second server channel (SPEC-quiet-
-  // notifications.md §5's "Sources" — /api/tasks already computes
-  // needs_attention/in_progress/blocked/done, this only watches the poll for
-  // the transitions between them). Narrator-gated internally, same as
-  // useScheduleEvents above. A LEAF, NOT A HOOK HERE (2026-10-09): the hook
-  // subscribes to every row of the listing, and a subscription at the app
-  // root re-rendered the whole tree — sidebar, docks, the Tasks page with
-  // its old rows — on every publish, before the page's own transition
+  // The OTHER half: interactive turns and needs-input, diffed off the same
+  // task-status poll rather than a second server channel (/api/tasks already
+  // computes needs_attention/in_progress/blocked/done, this only watches the
+  // poll for the transitions between them). Narrator-gated internally, same
+  // as useScheduleEvents above. A LEAF, NOT A HOOK HERE (2026-10-09): the
+  // hook subscribes to every row of the listing, and a subscription at the
+  // app root re-rendered the whole tree — sidebar, docks, the Tasks page
+  // with its old rows — on every publish, before the page's own transition
   // rendered it again with the new ones. `<TaskStatusNotifier />` below
   // holds the subscription and renders nothing.
 
@@ -1379,10 +1378,10 @@ export default function App({ config }: { config: Config }) {
       {IS_EMBED && IS_NATIVE_WINDOW && <NativeAppSyncNotices />}
       {/* The two self-update notifications (Download available / Restart
           ready), plus in-flight restart narration re-notifying the same card
-          — SPEC-update-notifications.md's consolidation of what used to be 5
-          separate surfaces (UpdateBadge, UpdateProgressCard, the restart
-          dialog, ActivityDock's update row, RepoUpdatesDock) into "Activity =
-          progress, Notifications = decisions". Headless — mounted beside
+          — the consolidation of what used to be 5 separate surfaces
+          (UpdateBadge, UpdateProgressCard, the restart dialog, ActivityDock's
+          update row, RepoUpdatesDock) into "Activity = progress,
+          Notifications = decisions". Headless — mounted beside
           `NotificationHost` (both draw through the same notify() store)
           rather than inside it, so `NotificationHost` stays a pure renderer
           of whatever's in the store. Behind `!IS_EMBED`, same as the sidebar

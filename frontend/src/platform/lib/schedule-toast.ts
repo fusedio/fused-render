@@ -17,14 +17,13 @@ export function eventLabel(e: ScheduleEvent): string {
 // What one event becomes, as data — the decision table, kept pure and tested
 // (server-status.ts's split: the rules here, the polling and the DOM below).
 //
-// SPEC-quiet-notifications.md §5 REVERSES this module's old rule for `done`
-// (see DECISIONS-toasts-become-notifications.md for the writeup): a run that
-// finished without incident used to produce no toast at all, on the theory
-// that the Tasks page is where results live and a plain success is never
-// something worth interrupting for. That theory only held while every window
-// was assumed to be looking — "a successful run is news when you are not
-// looking at it". `started` gets the same shape for the same reason: an
-// unattended run's "your message went out" has nowhere else to surface.
+// This module's old rule for `done` is REVERSED: a run that finished without
+// incident used to produce no toast at all, on the theory that the Tasks
+// page is where results live and a plain success is never something worth
+// interrupting for. That theory only held while every window was assumed to
+// be looking — "a successful run is news when you are not looking at it".
+// `started` gets the same shape for the same reason: an unattended run's
+// "your message went out" has nowhere else to surface.
 //
 // `started`/`done` are therefore `tone: "info"` — suppressible (via
 // `source`, checked against presence in `scheduleEvents.ts`'s call to
@@ -38,7 +37,7 @@ export interface ScheduleToast {
   tone: "error" | "info";
   /** Presence-suppression key for the `info` case — the run's own
    *  chat/project (`e.target`). Unset for `error`: failed/missed never
-   *  suppress, per the table in SPEC-quiet-notifications.md §5. */
+   *  suppress. */
   source?: string;
 }
 

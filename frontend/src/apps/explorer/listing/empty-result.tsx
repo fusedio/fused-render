@@ -30,7 +30,7 @@ export function EmptyResultMessage({
    * below for why the covered-but-empty case can't reuse this. */
   scanning: boolean | null;
   /** Whether THIS box's own covered-but-empty scan trigger
-   * (`useListingSearch`, SPEC-empty-search-scan.md) has confirmed — via
+   * (`useListingSearch`) has confirmed — via
    * `requestFolderScan`'s own `started` reply — that a scan of this exact
    * root is running right now. Deliberately NOT the same signal as
    * `scanning` above: that poll is machine-wide (true for ANY scan of ANY

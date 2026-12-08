@@ -238,11 +238,11 @@ export default function Listing({
   // until it does.
   const home = useHome();
 
-  // Bumped once the covered-but-empty scan trigger (useListingSearch,
-  // SPEC-empty-search-scan.md) actually asks for a scan — restarts
-  // useIndexStatus's poll below so it looks immediately rather than waiting
-  // out its idle beat, the same `indexNonce`/`onScanRequested` pairing
-  // FilesHome.tsx's own search box already uses (FilesHome.tsx:1455,:1544).
+  // Bumped once the covered-but-empty scan trigger (useListingSearch)
+  // actually asks for a scan — restarts useIndexStatus's poll below so it
+  // looks immediately rather than waiting out its idle beat, the same
+  // `indexNonce`/`onScanRequested` pairing FilesHome.tsx's own search box
+  // already uses (FilesHome.tsx:1455,:1544).
   const [indexNonce, setIndexNonce] = useState(0);
 
   const {
@@ -1575,7 +1575,7 @@ export default function Listing({
     );
   }
 
-  // SPEC-omnibox-search-affordance.md scope item 5: the banner that used to
+  // The banner that used to
   // sit here — "press Enter to open that folder and search" for an
   // uncommitted path-shaped/escaping query, or the "No such file or
   // folder" refusal for one already committed and missing — is gone. Both

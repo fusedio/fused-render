@@ -4,7 +4,7 @@
 // both hosts (Listing.tsx over a folder, FileSearchField.tsx over a plain
 // file) render this same component rather than each carrying a copy.
 //
-// SPEC-omnibox-search-affordance.md, scope item 1: the chip lost its word.
+// The chip lost its word.
 // The 12px glyph alone carries the mode now — these tests assert the glyph
 // is still there, that a screen reader still gets a spoken label the
 // visible word used to carry, and that `--chip-inset` (scope item 2) no

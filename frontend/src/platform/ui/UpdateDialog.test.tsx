@@ -1,6 +1,6 @@
-// ONE DIALOG, ONE MODE NOW (D1; SPEC-update-notifications.md) — rendered, not
-// asserted on as source. What is pinned here is everything a reader of the
-// refresh dialog sees and everything that keeps it from being dismissed:
+// ONE DIALOG, ONE MODE NOW — rendered, not asserted on as source. What is
+// pinned here is everything a reader of the refresh dialog sees and
+// everything that keeps it from being dismissed:
 //
 //   * same title, same sentence, same "Refresh page" button it has always had;
 //   * `busy` is the chassis' "this cannot be closed from the chrome" lever: no

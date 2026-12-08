@@ -3193,3 +3193,26 @@ describe("slash-command typeahead in the task box", () => {
     expect(cm).toContain('className = "chat-cmd-menu"');
   });
 });
+
+// ---- an edit the server booked nothing for (CodeRabbit #2749) ----------------
+describe("an edit the server booked nothing for", () => {
+  test("is told apart from a booking", async () => {
+    const { editNotBooked } = await import("./NewJobModal");
+    expect(editNotBooked({ entry: null, skipped: true })).toBe(true);
+    expect(editNotBooked({ entry: null })).toBe(true);
+    expect(editNotBooked(null)).toBe(true);
+    expect(editNotBooked({ entry: { id: "e2" } })).toBe(false);
+  });
+
+  test("keeps the original: checked BEFORE the old entry is withdrawn, and said in the form", () => {
+    const src = readFileSync(join(import.meta.dir, "NewJobModal.tsx"), "utf8");
+    const guard = src.indexOf("if (editing && editNotBooked(created))");
+    const withdraw = src.indexOf("await cancelScheduledMessage(editing.id)");
+    expect(guard).toBeGreaterThan(0);
+    expect(guard).toBeLessThan(withdraw);
+    const branch = src.slice(guard, src.indexOf("return;", guard));
+    expect(branch).toContain("setError(EDIT_NOT_BOOKED)");
+    expect(branch).not.toContain("onClose");
+    expect(branch).not.toContain("onCreated");
+  });
+});

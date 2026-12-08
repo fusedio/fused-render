@@ -431,8 +431,7 @@ export function SearchField({
   // that is what actually lands in the box) — query-pristine.ts's
   // `isPristineQuery`. Nothing has been TYPED in either case, even though
   // the box's own value is non-empty in the second — the distinction
-  // `searchAffordance` below and the completion exclusion need
-  // (SPEC-omnibox-search-affordance.md correction, 2026-09-10).
+  // `searchAffordance` below and the completion exclusion need.
   //
   // FINDING 5 (code review, 2026-09-10): checked against `q` (the deferred,
   // trimmed value), not the live `query` above — the same reasoning
@@ -441,7 +440,7 @@ export function SearchField({
   // (see the `q` prop's own doc comment).
   const pristine = isPristineQuery(q, fsPath, home, crumbsPath);
 
-  // SPEC-omnibox-search-affordance.md scope item 4 (variant E): the ONE
+  // The ONE
   // pressable search offer the dropdown gets, plus the non-interactive
   // not-found notice above it for an unresolvable path-shaped query.
   // `searchAffordance` reads the SAME `isPathQuery`/`typedAddress`/
@@ -601,12 +600,11 @@ export function SearchField({
         style={shortcutHintReservationStyle}
         className={
           "listing-search-box" +
-          // No mode modifier here any more (SPEC-omnibox-search-affordance.md
-          // scope item 2): `--chip-inset` collapsed to one value once both
-          // modes render the same glyph-only chip width, so this element no
-          // longer needs a per-mode class of its own to hang it from — only
-          // `.listing-search-mode` below still carries `chipIsSearch` (its
-          // colour, not layout, keys off it).
+          // No mode modifier here any more: `--chip-inset` collapsed to one
+          // value once both modes render the same glyph-only chip width, so
+          // this element no longer needs a per-mode class of its own to hang
+          // it from — only `.listing-search-mode` below still carries
+          // `chipIsSearch` (its colour, not layout, keys off it).
           (hasPin ? " has-pin" : "") +
           (widePin ? " wide-pin" : "") +
           (hasClear ? " has-clear" : "")
@@ -666,7 +664,7 @@ export function SearchField({
               <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
             </svg>
           )}
-          {/* SPEC-omnibox-search-affordance.md scope item 1: the visible word
+          {/* The visible word
               is gone — the glyph above carries the mode alone — but a
               screen reader still needs a spoken label, since there is no
               longer a visible word for it to read. */}
@@ -873,7 +871,7 @@ export function SearchField({
         />
         {showCompletion && (
           <div className="listing-completion" role="listbox">
-            {/* SPEC-omnibox-search-affordance.md scope item 4: a path-shaped
+            {/* A path-shaped
                 query that does not resolve gets this warning line above the
                 search offer below — non-interactive (no data-idx, no
                 aria-selected: it is not a row the arrow keys ever land on),
@@ -1020,8 +1018,7 @@ export function SearchField({
             </svg>
           </button>
         )}
-        {/* SPEC-omnibox-search-affordance.md scope item 3 (variant F),
-            revised (user preference, on seeing both on a running screen):
+        {/* Revised (user preference, on seeing both on a running screen):
             the words stay — "Search ⌘L" — the defect was never the WORDS,
             it was that they wore no chassis and caught no click. It is a
             real button now, on the same `bar-ctl` family the neighbouring
@@ -1029,10 +1026,10 @@ export function SearchField({
             rather than a bespoke outlined pill (that would just reproduce
             the original complaint: four things on one line, four
             disagreeing styles). This also removes the "two magnifiers"
-            risk the spec flagged as its riskiest unverifiable detail —
-            with the left chip icon-only (scope item 1) and this button
-            carrying the word, only one magnifier glyph exists at all once
-            `!boxWide` collapses this button to it.
+            risk flagged as the riskiest unverifiable detail — with the
+            left chip icon-only and this button carrying the word, only one
+            magnifier glyph exists at all once `!boxWide` collapses this
+            button to it.
 
             `boxWide` is the SAME measurement (`HINT_WIDE_PX`, `searchBoxRef`
             above) the placeholder's own long/short switch already uses —

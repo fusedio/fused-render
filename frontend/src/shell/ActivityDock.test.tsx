@@ -270,14 +270,14 @@ test("a job crossing into terminal AFTER the first real read still pops", async 
   }
 });
 
-// D-C's own end-to-end wiring (SPEC-quiet-notifications.md §3): a
-// MULTI-member group pops on FAILURE, routed through `groupPopupTick` rather
-// than `popupTick`, but landing on the same `onJobPopup` callback — this
-// proves that pop source actually reaches the caller, not just the pure
-// function in isolation (already covered in `jobs.test.ts`). A START pop
-// used to exist here too but was removed (2026-09-23, D888): the Activity
-// chip's own progress indicator already signals "something is running", so
-// a start card was redundant.
+// End-to-end wiring of the group pop rule: a MULTI-member group pops on
+// FAILURE, routed through `groupPopupTick` rather than `popupTick`, but
+// landing on the same `onJobPopup` callback — this proves that pop source
+// actually reaches the caller, not just the pure function in isolation
+// (already covered in `jobs.test.ts`). A START pop used to exist here too
+// but was removed (2026-09-23, D888): the Activity chip's own progress
+// indicator already signals "something is running", so a start card was
+// redundant.
 test("a multi-member group pops once on FAILURE, through the real ActivityDock wiring", async () => {
   const timers = captureTimers();
   const jobsResponses = [

@@ -121,7 +121,7 @@ test("the input reserves no left gutter keyed to the magnifier's old name", () =
   expect(decls[0]).not.toMatch(/padding-left/);
 });
 
-// SPEC-omnibox-search-affordance.md scope item 3: the keyboard hint is a
+// The keyboard hint is a
 // real pressable button now, not decoration — it takes over the vacated
 // trailing slot only once the field is both unfocused and empty
 // (`hasClear` alone would leave it painting over a blurred-with-a-query

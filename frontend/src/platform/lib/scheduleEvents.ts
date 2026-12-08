@@ -7,7 +7,7 @@
 // row on /tasks that is only ever seen by someone who goes to look. These
 // toasts are what make "it ran"/"it's running"/"it didn't" arrive on their own.
 //
-// Rules (per event kind, SPEC-quiet-notifications.md §5):
+// Rules (per event kind):
 //  - failed  → persistent, with an "Open" action onto /tasks. Covers both
 //              halves of failing: the send never happened, or the turn it
 //              started died. Either way a person has to decide something.
@@ -22,8 +22,7 @@
 //              that a run beginning is never worth saying — see
 //              schedule-toast.ts's header for the writeup.
 //  - done    → same shape as `started`. Also reverses this module's own old
-//              "no toast at all" rule for `done` (D661,
-//              DECISIONS-actionable-notifications.md).
+//              "no toast at all" rule for `done` (D661).
 //
 // NARRATOR-ONLY (§1/§5): only the elected top-level window polls at all —
 // every embed iframe, and every non-narrator top-level tab, would otherwise
@@ -105,7 +104,7 @@ export function useScheduleEvents(onOutcome?: () => void): void {
       // narrating (no narrator tab open at all) means nothing acks, so the
       // event is still sitting here, undelivered, the next time any window
       // polls — suppression only ever means "already seen", never "nobody
-      // was there" (SPEC-quiet-notifications.md §5's own named trap).
+      // was there".
       try {
         await ackScheduleEvents(highest);
       } catch {

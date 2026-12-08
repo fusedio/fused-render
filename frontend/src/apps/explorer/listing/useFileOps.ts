@@ -469,10 +469,9 @@ export function useFileOps({
         // this in the list. just show popup.") — is no longer kept: it pops
         // via the plain tone: "info" default (transient) and leaves no
         // trace, same as every other non-actionable success message after
-        // the retention-narrowing reversal (DECISIONS-toasts-become-
-        // notifications.md). Its failure branch is untouched — tone:
-        // "error" still promotes to attention regardless of tier, so a
-        // failed undo/redo stays in the panel.
+        // the retention-narrowing reversal. Its failure branch is untouched
+        // — tone: "error" still promotes to attention regardless of tier,
+        // so a failed undo/redo stays in the panel.
         {
           const t = relocationToast(verb, op.kind, report);
           notify({ title: t.msg, tone: t.tone });
@@ -731,8 +730,7 @@ export function useFileOps({
   // stopped being the ordinary Windows/Linux delete and is what it always claimed
   // to be: the irreversible case. Success is SILENT (user: "lets not send
   // notifications for file deletion (no need)") — see the removed-notify
-  // comment at this function's own success branch below, and
-  // DECISIONS-toasts-become-notifications.md for the reversal.
+  // comment at this function's own success branch below.
   //
   // UNDOABLE WHERE THE DESTINATION IS NAMED, as one op for the whole batch: on
   // macOS-local and Linux-XDG the trash is a rename the server chose the
@@ -780,8 +778,7 @@ export function useFileOps({
         // in the notification surface, because that message answers "did my
         // Cmd+Z work", not "what did I just delete" — and, as of the later
         // retention-narrowing reversal, it only ever pops (transient) rather
-        // than staying in the panel; see DECISIONS-toasts-become-
-        // notifications.md for both reversals.
+        // than staying in the panel.
         //
         // One op for the batch, so a single Cmd+Z brings the whole selection
         // back. Guarded on emptiness EXPLICITLY even though recordFsOp's push

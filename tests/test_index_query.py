@@ -154,7 +154,7 @@ def test_glob_to_regex_full_match_semantics(pattern, rel, expected):
     assert bool(_re.fullmatch(regex[1:-1], rel.lower())) is expected
 
 
-# -- whitespace as wildcard (SPEC-search-space-wildcard.md) --------------------
+# -- whitespace as wildcard --------------------
 #
 # `expand_whitespace_query` is the one shared transform both `resolve_query`
 # and `search_under` run the raw typed string through, before either does
@@ -637,7 +637,7 @@ def test_resolve_a_missing_named_folder_widens_instead_of_failing(_home):
 
 def test_resolve_never_stats_a_path_under_a_blocked_mount(_home, monkeypatch, tmp_path):
     """A wedged rclone/NFS mount parks `os.path.isdir` forever
-    (SPEC-index-search-wedge.md item 1) — a `guard` handed to `resolve_query`
+    — a `guard` handed to `resolve_query`
     must refuse a candidate under a blocked tree BEFORE the walk ever calls
     `os.path.isdir` on it, not merely fail to expand it. Monkeypatched the
     same way `test_app_listing.py`'s `test_nothing_under_a_mount_is_even_stat_ed`

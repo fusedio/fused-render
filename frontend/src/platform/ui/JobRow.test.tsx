@@ -333,7 +333,7 @@ test("the dismiss control disables while its own request is in flight, so a seco
   await clicked;
 });
 
-// ---- a terminal row with a destination opens it, and clears itself (SPEC-actionable-notifications.md) --
+// ---- a terminal row with a destination opens it, and clears itself --
 
 // Captures whatever url a rowClick's `navigateToJobPage` pushes, without
 // touching the shared shim's own no-op — restored after each use so the next

@@ -26,7 +26,7 @@ const rankCalls: {
 const scanCalls: string[] = [];
 let scanReply: { started: boolean; why: string } = { started: true, why: "started" };
 // A thrown fetch (as opposed to a policy refusal the route answers
-// normally) — SPEC-empty-search-scan.md requires this to be silent too.
+// normally) must be silent too.
 let scanThrows = false;
 // The owner's unranked-search preference (D720) — `useRankedSearchEnabled`
 // (ranked-search-pref.ts) reads it via `getPrefs`, which this stub answers
@@ -190,7 +190,7 @@ describe("the request limit mirrors willResolveToGlobMode, not a bare '*' check"
   // Code review finding: the limit predicate used to be `q.includes("*")`,
   // a strict subset of `resolve_query`'s actual mode rule — a whitespace-
   // only query (no literal `*` typed at all) still settles in `mode:
-  // "glob"` server-side (SPEC-search-space-wildcard.md), so it needs the
+  // "glob"` server-side, so it needs the
   // wider glob row budget too, not the substring one.
   test("a whitespace-only query (no literal *) asks for the wider glob limit", async () => {
     const box = renderHook((p: string, r: number) => useListingSearch(p, undefined, r, false), "/d", 0);
@@ -432,7 +432,7 @@ describe("an uncoverable folder reports the index gap, not an infinite loop", ()
   });
 });
 
-describe("a covered folder with a genuinely empty answer: fire a scan (SPEC-empty-search-scan.md)", () => {
+describe("a covered folder with a genuinely empty answer: fire a scan", () => {
   test("asks for a scan of the answer's own root", async () => {
     const box = await search("newfile");
     await flush(() => rankCalls[0].reply.resolve(answer()));

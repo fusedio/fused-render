@@ -36,7 +36,8 @@ export interface SchedEntry {
   due?: string;
   message?: string;
   /** The listing's own name for it. The chat's comeback (`protocol/quota`
-   *  `CONTINUE_TITLE`) is told apart by this and nothing else. */
+   *  `CONTINUE_TITLE`) is told apart by this AND its prompt
+   *  (`schedIsComeback`). */
   title?: string;
   target?: string;
   run_id?: string;
@@ -56,6 +57,17 @@ export interface SchedEntry {
    *  decide which conversation a message belongs to when it names no session of
    *  its own, which every follower does until the server claims it. */
   follow_of?: string;
+  /** When the server stored it (ISO). */
+  created?: string;
+  /** The verdict of the turn it ran ("ok", "error", …), once its watcher saw
+   *  the turn end; absent while it runs. */
+  turn?: string;
+  /** A Retry now's continue (`schedule.retry_after_limit`) — the comeback it
+   *  ran ahead of, "" when none was booked. Present means "a person pressed
+   *  for this", never a booked comeback. */
+  retry_of?: string;
+  /** An "Ask again" copy of the entry named. */
+  resent_from?: string;
 }
 
 /** The `/api/tasks` row, narrowed the same way (T:17010-17014). */
@@ -473,10 +485,12 @@ export function schedStopTarget(entry: SchedEntry | null | undefined): string {
 
 /**
  * THE CHAT'S OWN COMEBACK — the follow-up `scheduleComeback` posts when a turn
- * dies on the plan limit (`protocol/run-controller`), told apart by the two
- * fixed marks it carries: its title (the same test `tasks.py _comeback_at`
- * spends) or, for a listing that spelled no title, its prompt — both are
- * constants the chat wrote, never the reader.
+ * dies on the plan limit (`protocol/run-controller`), told apart by BOTH fixed
+ * marks it carries: its title AND its prompt (the same pair schedule.py
+ * `is_comeback` asks for) — a person's own message filed under that title is
+ * not the comeback. A Retry now's continue (`retry_of`), which the server
+ * stores with the prompt and no title, is the same rescue on its way and
+ * reads as one.
  *
  * READ OFF THE ENTRY ONLY. The `/api/tasks` row is the CONVERSATION's, and a
  * conversation once rescued keeps that title for every later message a person
@@ -485,9 +499,62 @@ export function schedStopTarget(entry: SchedEntry | null | undefined): string {
  */
 export function schedIsComeback(entry: SchedEntry | null | undefined): boolean {
   if (!entry) return false;
-  if (String(entry.title || "").trim() === CONTINUE_TITLE) return true;
   const said = String(entry.message || "").replace(/\s+/g, " ").trim();
-  return said === CONTINUE_PROMPT.replace(/\s+/g, " ").trim();
+  if (said !== CONTINUE_PROMPT.replace(/\s+/g, " ").trim()) return false;
+  return String(entry.title || "").trim() === CONTINUE_TITLE || entry.retry_of !== undefined;
+}
+
+/**
+ * HAS THE ENTRY `id` RUN ITS TURN TO THE END — a `turn` verdict on it, or a
+ * state it can never run from (error, missed, cancelled)? False while it is
+ * pending or running, and for an entry the rows do not list. A queued Retry
+ * now's press is spent by this when its turn started and ended between two
+ * schedule polls (CodeRabbit #2749).
+ */
+export function schedEntryFinished(rows: readonly SchedEntry[] | null, id: string): boolean {
+  const e = rows?.find((r) => r && String(r.id) === id);
+  if (!e) return false;
+  if (e.turn) return true;
+  return e.state === "error" || e.state === "missed" || e.state === "cancelled";
+}
+
+/**
+ * HAS A RETRY NOW PRESS'S OWN ENTRY ENDED ITS TURN — the one it fired
+ * (`firedId`), else the one still queued (`queuedId`): a retry that left the
+ * queue, ran and ended between two schedule laps never shows a busy turn nor
+ * a lap without it, and its verdict is then the only word the press gets
+ * (Bugbot #2749: a short retry that hit the limit again left the card hiding
+ * "a follow-up is scheduled"). False while a turn is busy — that turn's own
+ * end spends the press (`retryPressStep`).
+ */
+export function retryEntrySpent(
+  rows: readonly SchedEntry[] | null,
+  queuedId: string,
+  firedId: string,
+  busy: boolean,
+): boolean {
+  if (busy) return false;
+  const id = firedId || queuedId;
+  return !!id && schedEntryFinished(rows, id);
+}
+
+/**
+ * WHEN THE NEWEST BOOKED COMEBACK STILL PENDING HERE WAS STORED — epoch ms,
+ * 0 for none. "Booked" is the chat's own usage-limit comeback: a Retry now's
+ * continue and an "Ask again" copy carry the same prompt but are a person's
+ * press, already on its way (QA 2026-12-07: the card said "A follow-up is
+ * scheduled" over the retry that was running). A reply newer than this is what
+ * cancels them (`ControllerDeps.comebackBookedAt`).
+ */
+export function schedComebackBookedAt(rows: readonly SchedEntry[]): number {
+  let at = 0;
+  for (const e of rows) {
+    if (!schedIsPending(e) || !schedIsComeback(e)) continue;
+    if (e.retry_of !== undefined || e.resent_from !== undefined) continue;
+    const ms = Date.parse(String(e.created || ""));
+    at = Math.max(at, Number.isFinite(ms) && ms > 0 ? ms : 1);
+  }
+  return at;
 }
 
 /** T:17082-17086 — WHY the box is shut, in one sentence, and it has one author:

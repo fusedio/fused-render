@@ -208,10 +208,9 @@ def test_run_going_done_writes_terminal_state(monkeypatch):
 
 def test_the_row_declares_silent_so_a_finished_scan_pops_no_card(monkeypatch):
     """User: "similarly remove notification for file indexing completion" —
-    same reasoning as the delete-toast reversal (see
-    DECISIONS-toasts-become-notifications.md). SILENT is the tier that skips
-    the pop entirely; TRANSIENT still pops for ~2.5s before leaving nowhere,
-    which is exactly the card the user asked to stop seeing."""
+    same reasoning as the delete-toast reversal. SILENT is the tier that
+    skips the pop entirely; TRANSIENT still pops for ~2.5s before leaving
+    nowhere, which is exactly the card the user asked to stop seeing."""
     _tick(monkeypatch, [_run("r1", running=True)])
     row = jobs.list_jobs()[0]
     assert row["tier"] == jobs.SILENT

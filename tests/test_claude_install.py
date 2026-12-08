@@ -517,7 +517,7 @@ def test_a_worker_that_dies_unexpectedly_frees_the_slot(monkeypatch):
 
 
 def test_the_reported_job_points_at_the_claude_config_page(monkeypatch):
-    """SPEC-actionable-notifications.md: clicking this row in Notifications
+    """Clicking this row in Notifications
     has to land on the Claude Code settings page, not just say who raised
     it."""
     captured = {}

@@ -1,4 +1,4 @@
-__version__ = "0.8.75"
+__version__ = "0.8.77"
 
 from fused_render._system_trust import use_system_trust  # noqa: E402
 

@@ -63,8 +63,8 @@ html.ws-framed #breadcrumb {
    (`.listing-search-mode`), a readout that carries no such pill — the star
    needs to read as a different kind of thing from it, not just on hover.
    (The trailing edge's own button, `.listing-search-shortcut-hint`, is
-   pressable too now — SPEC-omnibox-search-affordance.md scope item 3 — and
-   rides the app's `bar-ctl`/`bar-ctl-icon` chassis instead of this pill.)
+   pressable too now, and rides the app's `bar-ctl`/`bar-ctl-icon` chassis
+   instead of this pill.)
    Muted glyph until hovered; a FILLED FOREGROUND star when the view is
    bookmarked or an armed bookmark is live. Deliberately not accent-yellow:
    the accent means exactly one thing in this chrome, the active view mode.
@@ -1389,7 +1389,7 @@ table.listing-table tr.skel-row:hover {
    READ at the two sites below, so the pair can never drift apart the way
    two separately-typed numbers eventually would.
 
-   SPEC-omnibox-search-affordance.md scope item 2: this used to be two
+   This used to be two
    values, one per mode (`.listing-search-box.search` overrode it for the
    wider "Search" word) — the chip carried a WORD then, and "Path"/"Search"
    are different widths. The chip is glyph-only now (scope item 1), and a
@@ -1444,7 +1444,7 @@ table.listing-table tr.skel-row:hover {
    and the clear button — the whole point of a chip that never lies about
    the mode is that it also never invites a click that would do nothing.
 
-   SPEC-omnibox-search-affordance.md scope item 1: the word this chip used
+   The word this chip used
    to carry ("Path"/"Search") is gone — the 12px folder/magnifier glyph
    alone carries the mode, kept clearly different in SHAPE (not colour
    alone) so the two states stay distinguishable for more than a colour
@@ -1782,7 +1782,7 @@ table.listing-table tr.skel-row:hover {
   right: 38px;
 }
 
-/* SPEC-omnibox-search-affordance.md scope item 3 (variant F), revised: a
+/* Revised: a
    real button on the app's own `bar-ctl` family (explorer.css, above) — the
    same recipe the neighbouring `⋮` trigger rides — with the WORDS as its
    content, not a glyph: "Search ⌘L" was never the defect, an unclickable
@@ -1945,11 +1945,11 @@ table.listing-table tr.skel-row:hover {
    the timing figure or the freshness caveat — is the least actionable part
    of the chip (a caveat you cannot act on beats one you cannot even read),
    so it is what goes first. 480px is a judgment call, not a measured
-   number — a human needs to confirm it on a running screen (see
-   DECISIONS-omnibox-search-affordance.md) — chosen as comfortably above
-   the wide pin's own 210/240px (plain) / 126/156px (crumb-slot)
-   reservations, so there is still genuine room left for the query above
-   this width and the wide reservation stops paying for itself below it.
+   number — a human needs to confirm it on a running screen — chosen as
+   comfortably above the wide pin's own 210/240px (plain) / 126/156px
+   (crumb-slot) reservations, so there is still genuine room left for the
+   query above this width and the wide reservation stops paying for itself
+   below it.
 
    Rung 2 -> 3, "31 matches" -> nothing: 360px, its own number — no longer
    the shortcut hint's own breakpoint (that one now collapses the button to
@@ -2261,7 +2261,7 @@ table.listing-table tr.skel-row:hover {
   padding-bottom: 7px;
 }
 
-/* SPEC-omnibox-search-affordance.md scope item 4: a non-interactive line
+/* A non-interactive line
    above the real rows: the not-found warning for a path-shaped query that
    does not resolve. Reuses `.listing-
    completion-row`'s own padding rhythm rather than a second number, but

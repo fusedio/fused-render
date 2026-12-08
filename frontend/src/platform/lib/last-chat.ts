@@ -342,6 +342,7 @@ export function addFavPin(key: string): void {
 /** Let one favourite's pin go; the others stay. */
 export function dropFavPin(key: string): void {
   if (!favPinnedMark.has(key)) return;
+  keepTaskPinSize(key, favPinId(key));
   favPinnedMark.drop(key);
   settlePinPos(favPinId(key));
 }
@@ -369,12 +370,40 @@ export function addAPin(word: string): void {
 }
 /** Let one section A pin go; the others stay. */
 export function dropAPin(word: string): void {
+  aDetachedMark.drop(word);
   if (!aPinnedMark.has(word)) return;
+  if (word.startsWith("task:")) keepTaskPinSize(word.slice(5), word);
   aPinnedMark.drop(word);
   settlePinPos(word);
 }
 export function useAPins(): readonly string[] {
   return useSyncExternalStore(aPinnedMark.subscribe, aPinnedMark.list, aPinnedMark.list);
+}
+
+// A SECTION A PIN DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
+// "drag the sidebar header to get into a pinned floating window, remember
+// size"; shell/workspace panel-detach): its task word, for as long as the pin
+// stands — `dropAPin` lets it go with the pin. The panel can show ANY task's
+// chat (the Tasks tab opens every one there), and a pinned task whose ring
+// this rail does not draw is let go at once (ClaudeRail "A PIN GOES WITH ITS
+// RING"); a detached one answers to its task instead (gone, archived), as
+// any pin also does. sessionStorage `fused-render:a-detached`, beside the pin
+// it qualifies, so a reload keeps both.
+const aDetachedMark = listMark(markStore("fused-render:a-detached"));
+
+/** Mark section A pin `word` as dragged out of the panel (before `addAPin`). */
+export function addADetached(word: string): void {
+  aDetachedMark.add(word);
+}
+/** Take the mark off `word` (an Escape putting a reused pin back). */
+export function dropADetached(word: string): void {
+  if (aDetachedMark.has(word)) aDetachedMark.drop(word);
+}
+export function isADetached(word: string): boolean {
+  return aDetachedMark.has(word);
+}
+export function useADetached(): readonly string[] {
+  return useSyncExternalStore(aDetachedMark.subscribe, aDetachedMark.list, aDetachedMark.list);
 }
 
 /** `onLastChatStorage`, for the favourite's pin. */
@@ -514,6 +543,59 @@ function settlePinPos(id: string): void {
   }, 0);
 }
 
+// THE SIZE A TASK'S WINDOW HAD WHEN ITS PIN WENT (owner, 2026-12-08: "if i
+// have a certain window size and i open and i drag to pin it again, it
+// follows a different size from what it was before"): kept by task key — a
+// pin's box goes with its pin (above), so a window opened into the panel
+// would come back out at another size. sessionStorage
+// `fused-render:task-pin-size`, a JSON object from task key to `{width,
+// height}`, newest last, at most TASK_SIZES_MAX; the panel's drag-out reads it
+// first (shell/workspace panel-detach).
+const taskPinSizeMark = markStore("fused-render:task-pin-size");
+const TASK_SIZES_MAX = 40;
+type PinSize = { width: number; height: number };
+function isPinSize(v: unknown): v is PinSize {
+  if (!v || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return typeof o.width === "number" && typeof o.height === "number" && o.width > 0 && o.height > 0;
+}
+function taskPinSizes(): Record<string, PinSize> {
+  const raw = taskPinSizeMark.get();
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Record<string, PinSize> = {};
+    for (const [k, s] of Object.entries(v as Record<string, unknown>)) if (isPinSize(s)) out[k] = { width: s.width, height: s.height };
+    return out;
+  } catch {
+    return {};
+  }
+}
+/** Pin `pinId`'s stored size, kept as task `key`'s last window size. */
+function keepTaskPinSize(key: string, pinId: string): void {
+  let size: unknown = null;
+  try {
+    const raw = pinPosRaw(pinId);
+    size = raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    size = null;
+  }
+  if (!isPinSize(size)) return;
+  const all = taskPinSizes();
+  delete all[key];
+  all[key] = { width: Math.round(size.width), height: Math.round(size.height) };
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - TASK_SIZES_MAX))) delete all[k];
+  taskPinSizeMark.set(JSON.stringify(all));
+}
+/** The size task `key`'s window had when its pin last went, or null. */
+export function lastTaskPinSize(key: string): PinSize | null {
+  return taskPinSizes()[key] ?? null;
+}
+
 // A pin's box the window's storage kept with no pin beside it (the pin went
 // in a document that closed before its clear ran): cleared.
 for (const id of pinPosIds()) if (!isPinnedId(id)) setPinPosRaw(id, null);
+// …and a detached mark with no pin beside it, the same way.
+for (const word of aDetachedMark.list()) if (!aPinnedMark.has(word)) aDetachedMark.drop(word);

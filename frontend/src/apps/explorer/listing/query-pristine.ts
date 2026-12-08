@@ -1,4 +1,4 @@
-// SPEC-omnibox-search-affordance.md correction (2026-09-10): the field
+// The field
 // always arrives pre-filled with the path its crumbs are showing (a folder
 // host: the folder being searched; a file host: the file itself)
 // (SearchField.tsx's own `onFocus`: `setQuery(contractHome(crumbsPath,

@@ -28,8 +28,8 @@
 //             working tree. Offered only inside a work tree (the template's
 //             gate). Both moved here off the folder's kebab (2026-12-08).
 //
-// A VERSION PICKER (AppVersionPicker.tsx) beside the strip (docs/app-page-
-// version-dropdown-plan.html) — a dropdown puts THREE tabs above (Overview/Files/API —
+// A VERSION PICKER (AppVersionPicker.tsx) beside the strip — a dropdown
+// puts THREE tabs above (Overview/Files/API —
 // Tasks is unaffected, it has no notion of a commit, and App Doctor always
 // checks the live folder, see AppDoctorPanel) on a past commit of the app
 // folder, via the same `_snapshot` shell URL param and extraction machinery
@@ -634,7 +634,7 @@ export default function AppPage({
       notify({
         title: "Could not change the icon: " + (e as Error).message,
         tone: "error",
-        // Opt-in only (SPEC-quiet-notifications.md §2a) — this app's own
+        // Opt-in only — this app's own
         // page already shows the icon that didn't change, so a suppression
         // check is meaningful here. A no-op today (this is always
         // tone:"error", which `isSuppressed` never suppresses), but it keeps

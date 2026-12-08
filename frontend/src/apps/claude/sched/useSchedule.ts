@@ -23,6 +23,7 @@ import {
   BLOCKED_PLACEHOLDER,
   COMEBACK_PLACEHOLDER,
   schedIsComeback,
+  schedComebackBookedAt,
   createScheduleWatcher,
   NAV_LOCKED_REASON,
   schedBlockReason,
@@ -256,6 +257,14 @@ export interface ScheduleState {
   /** The usage-limit comeback is booked for this chat, even while a running
    *  turn holds it out of `blockers`/`blocked`. */
   comebackBooked: boolean;
+  /** When the newest booked usage-limit comeback PENDING on this session was
+   *  stored (epoch ms, 0 none) — queue on or off, held or not; a Retry now's
+   *  continue is not one (`schedComebackBookedAt`). */
+  comebackBookedAt: number;
+  /** A turn is running in this conversation: this chat's own, or — while a
+   *  comeback is listed — one the server's row says is in progress (a comeback
+   *  the scheduler fired, not yet adopted here). */
+  busy: boolean;
   /** Why, in one sentence, for the banner AND for the disabled button's tooltip
    *  and spoken name. `""` when nothing is off. */
   reason: string;
@@ -572,7 +581,15 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
    *  limit card (`comebackBanner`, `comebackPending`), which must not change
    *  just because a turn is running. */
   const comebackBooked = schedIsComeback(blockers[0]);
-  const anyComeback = blockers.some((e) => schedIsComeback(e));
+  // Off the poll's OWN rows, not `blockers`: under the queue `blockers` is
+  // always empty, so the server's In Progress word below was never subscribed
+  // there and a scheduler-run retry was drawn as paused (2026-12-07).
+  const anyComeback = allBlockers.some((e) => schedIsComeback(e));
+  /** The newest booked comeback still PENDING on this session, wherever it is
+   *  drawn (epoch ms, 0 none) — what a newer reply cancels
+   *  (`ControllerDeps.comebackBookedAt`) and what the limit card may call "a
+   *  follow-up is scheduled". */
+  const comebackBookedAt = useMemo(() => schedComebackBookedAt(allBlockers), [allBlockers]);
   /**
    * …AND THE SERVER'S WORD, because the chat is not always the one running
    * the turn. A Retry now pressed while the limit turn's liveness window is
@@ -927,6 +944,14 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
    *  a banner about the wrong message. */
   const blockAbout = queueOn ? (calendarHere[0] ?? null) : next;
 
+  // A TURN THE SERVER SAYS IS RUNNING HERE, NOT YET ADOPTED (a comeback the
+  // scheduler just fired): ask the schedule now rather than at the end of the
+  // lap, so the chat picks the run up — its running line, its reply — in a
+  // second instead of up to a lap later (QA 2026-12-07).
+  useEffect(() => {
+    if (rowRunning && !running) void watcher.tick();
+  }, [rowRunning, running, watcher]);
+
   // The held comeback's re-read once the turn is over (see `holding` above).
   useEffect(() => {
     const was = wasBusy.current;
@@ -1081,6 +1106,8 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     reason,
     placeholder: schedIsComeback(heldAbout) ? COMEBACK_PLACEHOLDER : BLOCKED_PLACEHOLDER,
     comebackBooked,
+    comebackBookedAt,
+    busy: busyNow,
     schedDisabled: shut || locked,
     rec,
     row: liveRow,
