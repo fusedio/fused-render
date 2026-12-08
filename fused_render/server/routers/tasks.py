@@ -6979,8 +6979,11 @@ async def _changes(since: int, wait: float, scope_dir: str) -> dict:
     # a window only on `/api/tasks/pulse`, and a window whose listing feed is
     # running never polls the pulse again (`fedElsewhere`), so a dot dismissed
     # in one window stayed green in every other until a reload. One small json
-    # read, off the event loop like the rest of the answer.
-    answer["seen"] = await run_in_threadpool(tasks_store.seen_done)
+    # read, off the event loop like the rest of the answer. Unscoped feeds
+    # only: a scoped one (`?under=`/`?scope=app`, a page's `fused.tasks.watch`)
+    # never adopts it, so it is not worth a read per answer there.
+    if not scope_dir:
+        answer["seen"] = await run_in_threadpool(tasks_store.seen_done)
     return answer
 
 
@@ -7356,9 +7359,8 @@ def api_tasks_seen(body: Any = Body(default=None),
             status_code=400,
             detail="expected {seen: {key: number}} with non-empty string keys "
                    "and finite numbers")
-    before = tasks_store.seen_done()
-    stored = tasks_store.set_seen_done(seen)
-    if stored != before:
+    stored, changed = tasks_store.replace_seen_done(seen)
+    if changed:
         tasks_watch.notify()
     return {"ok": True, "seen": stored}
 

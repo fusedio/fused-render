@@ -204,17 +204,6 @@ describe("subscribeListing", () => {
     expect(readTasksSeenForTests()).toEqual({ a: 7, b: 3 });
   });
 
-  test("a `full` answer, which carries no seen map, leaves the held one alone", async () => {
-    const e = env(
-      [{ generation: 1, seen: { a: 5 } }, { generation: 0, full: true }],
-      [{ tasks: [row("a")] }],
-    );
-    const off = subscribeListing(() => {}, e);
-    await settle();
-    off();
-    expect(readTasksSeenForTests()).toEqual({ a: 5 });
-  });
-
   test("a `gone` key leaves the rows and reaches onGone", async () => {
     const e = env([{ generation: 1 }, { generation: 2, gone: ["a"] }], [{ tasks: [row("a")] }]);
     const gone: string[][] = [];

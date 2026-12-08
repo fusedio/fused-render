@@ -6198,6 +6198,9 @@ describe("the time a task row prints", () => {
     const justRan = task({ status: "done", messages: [msg({ at: nowS + 20, ran_at: nowS + 20 })] });
     const when = taskWhen(justRan, NOW);
     expect(when).toMatchObject({ kind: "last", text: JUST_NOW, at: nowS + 20 });
+    // …and the `last_active` fallback (no run in the window yet) likewise.
+    const noRun = task({ status: "done", next_run: 0, last_active: nowS + 20, messages: [] });
+    expect(taskWhen(noRun, NOW)).toMatchObject({ kind: "active", text: JUST_NOW });
     // The future direction is untouched where it is the point: a next run.
     const soon = task({ status: "upcoming", next_run: nowS + 20,
       messages: [msg({ state: "pending", ran_at: 0, at: nowS + 20 })] });

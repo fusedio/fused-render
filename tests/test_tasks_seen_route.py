@@ -179,3 +179,18 @@ def test_rewriting_the_same_seen_map_does_not_wake_anyone(client):
     gen = tasks_watch.generation()
     client.post("/api/tasks/seen", json={"seen": {"sess-a": 5}}, headers=H)
     assert tasks_watch.generation() == gen
+
+
+def test_a_scoped_change_feed_does_not_carry_the_seen_map(client, tmp_path):
+    """Only the shell's unscoped feed adopts it; a page's scoped watch would pay
+    a read.json parse per answer for nothing."""
+    tasks_store.set_seen_done({"sess-a": 5})
+    gen = client.get("/api/tasks").json()["generation"]
+    body = client.get(f"/api/tasks/changes?since={gen}&wait=0&under={tmp_path}").json()
+    assert "seen" not in body
+
+
+def test_replace_seen_done_reports_whether_the_map_changed():
+    assert tasks_store.replace_seen_done({"a": 1}) == ({"a": 1}, True)
+    assert tasks_store.replace_seen_done({"a": 1}) == ({"a": 1}, False)
+    assert tasks_store.replace_seen_done({"a": 2}) == ({"a": 2}, True)
