@@ -7106,14 +7106,16 @@ function ChatBody(props: ChatBodyProps) {
   const homeAt = homeDir && file ? homeTask(file, homeDir) : null;
   // …in the HEAD's place seat, top left, as a chat's are (owner,
   // 2026-12-07: "this should be in top left in the chat instead of below it").
-  const homePlace = homeAt ? (
-    <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} part="place" />
+  const homeOwn = homeAt ? ownPlace(homeAt) : null;
+  const homeScope = homeAt && homeOwn ? railScope(homeAt, homeOwn) : null;
+  const homePlace = homeScope && homeOwn ? (
+    <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="place" />
   ) : null;
   // …AND WHERE IN IT, as a chat's head says (Akshil, 2026-12-08: the home's
   // path pill must be the task page's — `folder › index.html`, one crumb).
   const homeWhere =
-    homeAt && hasWhereTag(railScope(homeAt, ownPlace(homeAt)), ownPlace(homeAt)) ? (
-      <PlaceTags scope={railScope(homeAt, ownPlace(homeAt))} at={ownPlace(homeAt)} pageRoot={props.pageRoot ?? null} part="where" />
+    homeScope && homeOwn && hasWhereTag(homeScope, homeOwn) ? (
+      <PlaceTags scope={homeScope} at={homeOwn} pageRoot={props.pageRoot ?? null} part="where" />
     ) : null;
   // THE GIT BUTTONS (shell/TaskGitMenu; Akshil, 2026-12-02 / 12-03) after
   // the folder tag — after the where-tag when the head shows one — in place
