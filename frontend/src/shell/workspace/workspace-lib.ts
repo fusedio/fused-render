@@ -1553,6 +1553,20 @@ export function sameRight(
   return encodeRight(a) === encodeRight(b);
 }
 
+/** THE PANEL'S EMPTY HOME FOLLOWS THE ACTIVE TAB (owner, 2026-12-07: "if
+ *  right side is in new chat switch it here as well, because it is empty
+ *  chat. if there is a task then don't switch"). The `_right` that puts a
+ *  home showing another file's on `home` (its other params kept), else null:
+ *  a task chat (a session, a queued entry, a run), a mode or a closed panel
+ *  stays as it is. */
+export function homeFollowsTab(right: string | null, home: string): string | null {
+  const v = parseRight(right);
+  if (v?.kind !== "chat" || !home || v.file === home) return null;
+  const q = new URLSearchParams(v.query);
+  if (q.get("session_id") || q.get("queued") || q.get("run")) return null;
+  return encodeRight({ ...v, file: home });
+}
+
 /** A chat's own param write that turns a run into its session (`run=R` gone,
  *  `session_id=S` there): `[R, S]`, else null. The host keeps the pairs so a
  *  later door on that run finds the chat it became (`sameRight`). */

@@ -254,42 +254,35 @@ describe("ClaudeRail beside the workspace's panel", () => {
     resetBotsPulseForTests();
   });
 
-  test("no Tasks or Bots door, panel open or closed; the panel button keeps its seat either way, no Search (owner, 2026-12-03)", async () => {
+  test("no Tasks or Bots door and no panel button, panel open or closed: the New task door alone, no Search (owner, 2026-12-07)", async () => {
     setLauncherAvailableForTests(true);
     setBotsAvailableForTests(true);
     const closed = await mountRail({ panel: { open: false } });
-    expect(navOrder(closed)).toEqual(["Show the panel", "New task"]);
+    expect(navOrder(closed)).toEqual(["New task on demo"]);
     expect(byLabel(closed, "Search").length).toBe(0);
     const open = await mountRail({ panel: { open: true } });
-    // A toggle that never leaves its seat: open, it reads "Hide the panel".
-    expect(navOrder(open)).toEqual(["Hide the panel", "New task"]);
-    expect(byLabel(open, "Hide the panel")[0]!.props["aria-pressed"]).toBe(true);
-    expect(byLabel(closed, "Show the panel")[0]!.props["aria-pressed"]).toBe(false);
-    let hides = 0;
-    let homes = 0;
-    const toggled = await mountRail({ panel: { open: true, hide: () => (hides += 1), openHome: () => (homes += 1) } });
-    await act(async () => {
-      byLabel(toggled, "Hide the panel")[0]!.props.onClick();
-    });
-    expect([hides, homes]).toEqual([1, 0]);
+    expect(navOrder(open)).toEqual(["New task on demo"]);
+    expect(byLabel(closed, "Show the panel").length + byLabel(open, "Hide the panel").length).toBe(0);
     expect(byLabel(closed, "Tasks").length + byLabel(open, "Tasks").length).toBe(0);
     expect(byLabel(closed, "Bots").length + byLabel(open, "Bots").length).toBe(0);
     setLauncherAvailableForTests(null);
   });
 
-  test("the show-panel button: a plain button whose press opens the panel on its home", async () => {
-    let homes = 0;
-    const r = await mountRail({ panel: { open: false, openHome: () => (homes += 1) } });
-    const btn = byLabel(r, "Show the panel");
-    expect(btn.length).toBe(1);
-    expect(btn[0]!.type).toBe("button");
-    expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
-    expect(btn[0]!.props.onPointerEnter).toBeUndefined();
-    expect(btn[0]!.props.tabIndex === undefined || btn[0]!.props.tabIndex >= 0).toBe(true);
-    await act(async () => {
-      btn[0]!.props.onClick();
-    });
-    expect(homes).toBe(1);
+  test("the New task door: a plain button whose press only OPENS the panel on its home — never a toggle, no card", async () => {
+    for (const open of [false, true]) {
+      let homes = 0;
+      let hides = 0;
+      const r = await mountRail({ panel: { open, openHome: () => (homes += 1), hide: () => (hides += 1) } });
+      const btn = byLabel(r, "New task on demo");
+      expect(btn.length).toBe(1);
+      expect(btn[0]!.type).toBe("button");
+      expect(btn[0]!.props["aria-haspopup"]).toBeUndefined();
+      expect(btn[0]!.props.onPointerEnter).toBeUndefined();
+      await act(async () => {
+        btn[0]!.props.onClick();
+      });
+      expect([homes, hides]).toEqual([1, 0]);
+    }
   });
 
   test("a chat here, the panel on its home or on that chat: the list stands, registered, no seam", async () => {
@@ -528,12 +521,15 @@ describe("ClaudeRail on a canvas with a node selected (owner, 2026-11-10)", () =
       .map((n) => [n.findAll((c) => typeof c.props?.["data-task-key"] === "string")[0]!.props["data-task-key"], n.props.className]);
   const seps = (r: ReactTestRenderer) => r.root.findAll((n) => n.props?.className === "claude-rail-node-sep").length;
 
-  test("every canvas chat stays — the node's first, the rest faded, no hairline (the tabs' alone) — and no way-back seat", async () => {
+  // ONE LIST (owner, 2026-12-07: "remove the faded out thing and line
+  // between sessions, rather they should be sorted by status and recency"):
+  // the node no longer sorts its chats up, nothing is faded.
+  test("every canvas chat stays in the List's order, nothing faded, no hairline — and no way-back seat", async () => {
     const r = await mountRail({ chats, place: { ...CANVAS, file: "n.py" }, onSelectNode: () => {} });
-    expect(seatKeys(r)).toEqual([
-      ["mine", "claude-rail-seat"],
-      ["other", "claude-rail-seat is-off"],
-    ]);
+    // The same order as the canvas with no node selected (below).
+    const bare = await mountRail({ chats, place: CANVAS, onSelectNode: () => {} });
+    expect(seatKeys(r)).toEqual(seatKeys(bare));
+    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat", "claude-rail-seat"]);
     expect(seps(r)).toBe(0);
     expect(r.root.findAll((n) => typeof n.props?.className === "string" && n.props.className.includes("claude-rail-all")).length).toBe(0);
   });
@@ -547,9 +543,9 @@ describe("ClaudeRail on a canvas with a node selected (owner, 2026-11-10)", () =
     expect(seps(r)).toBe(0);
   });
 
-  test("a node with no chat of its own: every chat faded, no hairline above them", async () => {
+  test("a node with no chat of its own: every chat drawn plain, no hairline above them", async () => {
     const r = await mountRail({ chats, place: { ...CANVAS, file: "x.py" }, onSelectNode: () => {} });
-    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat is-off", "claude-rail-seat is-off"]);
+    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat", "claude-rail-seat"]);
     expect(seps(r)).toBe(0);
   });
 });
@@ -567,43 +563,33 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
       .map((n) => [n.findAll((c) => typeof c.props?.["data-task-key"] === "string")[0]!.props["data-task-key"], n.props.className]);
   const seps = (r: ReactTestRenderer) => r.root.findAll((n) => n.props?.className === "claude-rail-node-sep").length;
 
-  test("the folder's chats stay — the file's first, the rest faded, no hairline (the tabs' alone)", async () => {
+  test("the folder's chats stay in the List's order, nothing faded, no hairline", async () => {
     const r = await mountRail({ chats, place: { kind: "file", file: FILE, dir: DIR } });
-    expect(seatKeys(r)).toEqual([
-      ["mine", "claude-rail-seat"],
-      ["folder", "claude-rail-seat is-off"],
-      ["other", "claude-rail-seat is-off"],
-    ]);
+    // The folder page's own order (below): the file sorts nothing up.
+    const folder = await mountRail({ chats, place: { kind: "folder", dir: DIR } });
+    expect(seatKeys(r)).toEqual(seatKeys(folder));
     expect(seps(r)).toBe(0);
   });
 
-  test("the hairline is the tabs': none under the file's chats, one above the other tabs'", async () => {
+  test("every tab's chats are ONE list in the List's order: no hairline, the inactive tabs' faded", async () => {
     const OTHER = "/home/me/elsewhere";
     const theirs = chat("theirs", { target: OTHER, project: OTHER, happened_at: 500, last_active: 500 });
     const place = { kind: "file", file: FILE, dir: DIR } as const;
-    const alone = await mountRail({ chats, place, otherPlaces: [] });
-    expect(seatKeys(alone).map(([k]) => k)).toEqual(["mine", "folder", "other"]);
-    expect(seps(alone)).toBe(0);
     const r = await mountRail({ chats: [...chats, theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    expect(seatKeys(r)).toEqual([
-      ["mine", "claude-rail-seat"],
-      ["folder", "claude-rail-seat is-off"],
-      ["other", "claude-rail-seat is-off"],
-      ["theirs", "claude-rail-seat is-off"],
-    ]);
-    expect(seps(r)).toBe(1);
-    // …standing right above the first other tab's seat.
-    const sep = r.root.findAll((n) => n.props?.className === "claude-rail-node-sep")[0]!;
-    const kids = sep.parent!.findAll((n) => typeof n.type === "string" && (n.props.role === "listitem" || n.props.className === "claude-rail-node-sep"));
-    expect(kids.map((n) => n.props.className).indexOf("claude-rail-node-sep")).toBe(3);
-    // An active tab with no task of its own: the hairline still stands,
-    // above every other tab's seat (2026-11-30).
+    // Four rows in three unmeasured slots: two rings and one count item —
+    // the other tab's row ranked with the rest (and faded: hidden here).
+    const items = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem");
+    expect(items.map((n) => n.props.className)).toEqual(["claude-rail-seat", "claude-rail-seat", "claude-rail-seat"]);
+    expect(r.root.findAll((n) => typeof n.type === "string" && n.props["data-rail-more"] === "active").length).toBe(1);
+    expect(seps(r)).toBe(0);
+    // An active tab with no task of its own: just the other tabs' rows.
+    // An active tab with no task of its own: the other tab's row, faded.
     const none = await mountRail({ chats: [theirs], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
     expect(seatKeys(none)).toEqual([["theirs", "claude-rail-seat is-off"]]);
-    expect(seps(none)).toBe(1);
+    expect(seps(none)).toBe(0);
   });
 
-  test("the rail draws three slots a section: two tasks and a count item past three", async () => {
+  test("the one list draws three slots unmeasured: two tasks and one count item for the rest", async () => {
     const OTHER = "/home/me/elsewhere";
     const here = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
     const there = [1, 2, 3].map((i) => chat(`t${i}`, { target: OTHER, project: OTHER, happened_at: 500 - i, last_active: 500 - i }));
@@ -613,11 +599,11 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     const textOf = (n: { children: unknown[] }): string =>
       n.children.map((c) => (typeof c === "string" ? c : textOf(c as { children: unknown[] }))).join("");
     const r = await mountRail({ chats: [...here, ...there], place, otherPlaces: [{ kind: "folder", dir: OTHER }] });
-    // Five here: two rings and "3+"; three there: all three, no count.
-    expect(mores(r)).toEqual([["active", "3+"]]);
+    // Eight in one list: two rings and "6+".
+    expect(mores(r)).toEqual([["active", "6+"]]);
     const slots = r.root.findAll((n) => typeof n.type === "string" && n.props.role === "listitem" && String(n.props.className).startsWith("claude-rail-seat"));
-    expect(slots.length).toBe(6);
-    expect(seps(r)).toBe(1);
+    expect(slots.length).toBe(3);
+    expect(seps(r)).toBe(0);
   });
 
   test("the folder page itself: the List's order, nothing faded, no hairline", async () => {
@@ -630,9 +616,9 @@ describe("ClaudeRail on an open file (owner, 2026-11-16)", () => {
     expect(seps(r)).toBe(0);
   });
 
-  test("a file with no chat of its own: the folder's chats faded, no hairline above them", async () => {
+  test("a file with no chat of its own: the folder's chats drawn plain, no hairline above them", async () => {
     const r = await mountRail({ chats, place: { kind: "file", file: `${DIR}/x.py`, dir: DIR } });
-    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat is-off", "claude-rail-seat is-off", "claude-rail-seat is-off"]);
+    expect(seatKeys(r).map(([, c]) => c)).toEqual(["claude-rail-seat", "claude-rail-seat", "claude-rail-seat"]);
     expect(seps(r)).toBe(0);
   });
 });
@@ -753,7 +739,7 @@ describe("ClaudeRail: the rail never expands", () => {
     expect(byLabel(r, "Drag to resize the rail").length).toBe(0);
     expect(String(aside(r).props.className)).not.toContain("is-expanded");
     expect(aside(r).props.style).toBeUndefined();
-    expect(navOrder(r)).toEqual(["Show the panel", "New task"]);
+    expect(navOrder(r)).toEqual(["New task on demo"]);
     expect(seam(r)).toBe(0);
     expect(said.get("--claude-rail-w")).toBe("48px");
   });

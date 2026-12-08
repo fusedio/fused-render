@@ -60,9 +60,12 @@ export type HomeCardProps = Omit<ComposerCardProps, "variant"> & {
   /** The worktree menu (SPEC W-4, `ui/WorktreeMenu`) for a folder in a git
    *  repo: the landing has no top bar, and a fresh worktree OPENS here. */
   worktree?: ReactNode;
+  /** The place tags (shell/claude-rail PlaceTags) of a chat on no page —
+   *  the workspace panel's home: under the path, as its task's head will. */
+  place?: ReactNode;
 };
 
-export function HomeCard({ name, path, worktree, ...card }: HomeCardProps) {
+export function HomeCard({ name, path, worktree, place, ...card }: HomeCardProps) {
   const titleRef = useRef<HTMLDivElement | null>(null);
   useHomeTitleFit(titleRef, name);
   const { backend } = useAgent();
@@ -76,6 +79,7 @@ export function HomeCard({ name, path, worktree, ...card }: HomeCardProps) {
         <span>{name}</span>
       </div>
       {path ? <div className="c-home-sub">{path}</div> : null}
+      {place ? <div className="c-home-place">{place}</div> : null}
       {worktree ? <div className="c-home-worktree">{worktree}</div> : null}
       <ComposerCard {...card} variant="home" />
     </>

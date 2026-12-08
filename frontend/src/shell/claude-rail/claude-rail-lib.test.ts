@@ -9,11 +9,13 @@ import { sortForList } from "@shell/tasks-lib";
 import { canvasPagePath as canvasPagePathFor } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import {
+  homeTask,
   activeRing,
   chipDoor,
   chipPath,
   hasWhereTag,
   dragging,
+  ownPlace,
   placeTags,
   chipLabel,
   chipPlace,
@@ -1039,6 +1041,28 @@ describe("ringMarks with another window A card pinned (`windowAHeld`; Bugbot on 
     expect(list.titleOnly).toBe(true);
     expect(ringMarks({ ...o, key: "f", foot: true, windowAHeld: true }).titleOnly).toBe(false);
     expect(ringMarks({ ...o, key: "a", foot: false, windowAHeld: false }).titleOnly).toBe(false);
+  });
+});
+
+describe("homeTask (a new chat's place, the panel home; 2026-12-07)", () => {
+  const tagsOf = (target: string, workdir: string) => {
+    const t = homeTask(target, workdir);
+    return placeTags(railScope(t, ownPlace(t)), ownPlace(t), { pageRoot: null, here: false }).map((x) => x.label);
+  };
+  it("a folder is one tag; a file is folder › file", () => {
+    expect(tagsOf("/u/Fused", "/u/Fused")).toEqual(["Fused"]);
+    expect(tagsOf("/u/Fused/app/pin/index.html", "/u/Fused/app/pin")).toEqual(["pin", "index.html"]);
+  });
+  it("a canvas clone is canvas › Canvas, a node file in it canvas › node", () => {
+    expect(tagsOf("/u/Fused/canvas/prod/user/alpha", "/u/Fused/canvas/prod/user/alpha")).toEqual(["alpha", "Canvas"]);
+    expect(tagsOf("/u/Fused/canvas/prod/user/alpha/udf_1.py", "/u/Fused/canvas/prod/user/alpha")).toEqual(["alpha", "udf_1"]);
+  });
+  it("a nested path or a top-level non-node file in a clone is no canvas (tasks.py `_task_canvas`)", () => {
+    const c = "/u/Fused/canvas/prod/user/alpha";
+    expect(homeTask(c + "/data/x.py", c).canvas).toBeNull();
+    expect(homeTask(c + "/canvas.toml", c).canvas).toBeNull();
+    expect(homeTask(c + "/.sync", c).canvas).toBeNull();
+    expect(homeTask(c + "/udf_1.py", c).canvas).toEqual({ env: "prod", name: "alpha", file: "udf_1.py" });
   });
 });
 

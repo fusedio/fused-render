@@ -189,7 +189,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { Plus } from "lucide-react";
+import { SquarePen } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
@@ -257,12 +257,11 @@ import {
   placeLabel,
   placeRoot,
   heldThroughTab,
-  capSections,
+  capList,
+  flatRail,
   moreLabel,
-  sectionSlots,
   slotsThatFit,
   SECTION_SLOTS_MAX,
-  sectionOf,
   type RailItem,
   type RailSection,
   queuedEditHref,
@@ -341,6 +340,7 @@ import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
+import { topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { BOT_PEEK_ID, botHref } from "./BotPeek";
@@ -367,8 +367,8 @@ import {
   useTasksCard,
 } from "./tasks-peek-store";
 import { panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
+import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { type MoreListItem } from "./RailMoreList";
-import PanelIcon from "@platform/ui/PanelIcon";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
  *  notification modal to the right a little bit so it doesn't cover the mini
@@ -554,7 +554,7 @@ const isMoreKey = (key: string): boolean => key.startsWith(MORE_KEY);
 
 /** A hidden seat in its ring's hover row's words (ClaudeRail `ringOf`'s
  *  `data-hint-*`): the place pill, the title, the count, the time. */
-function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
+function moreItem({ pulse: t, row, off }: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
   const merged = row ? { ...row, status: t.status, ...pulseFace(t) } : t;
   const line = cardTitleLine(merged);
   const draft = !!row && isDraftTask(row);
@@ -569,6 +569,7 @@ function moreItem({ pulse: t, row }: RailRow, shows: RailPanelShows, read: (t: T
     // The ring's own rule: its read mark stands until the pulse agrees.
     unread: t.unread > 0 && !read(t),
     current: panelShowsTask(shows, t),
+    off: !!off,
   };
 }
 
@@ -945,7 +946,9 @@ export function ClaudeRail({
   // drawn here, not from the sprite.
   const facesReady = useTaskSpriteSettled();
   const anyRing = allSeats.length > 0 && facesReady;
-  const baseSeats = allSeats;
+  // ONE LIST, SORTED BY STATUS AND RECENCY (claude-rail-lib `flatRail`;
+  // owner, 2026-12-07): no active-tab section, nothing faded.
+  const baseSeats = useMemo(() => flatRail(allSeats), [allSeats]);
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
   // and below the scrolled box — read on every scroll and whenever the
@@ -1116,6 +1119,14 @@ export function ClaudeRail({
   // SECTION KEEPS ITS OWN (header, `setLastFav`).
   const lastPressed = useLastChat();
   const railRef = useRef<HTMLElement | null>(null);
+  // …and the rail as state, for the panel's tab (RailPanelTab): a ref's
+  // `.current` read in render is still null on the commit that mounts the
+  // rail, and setting it renders nothing again (Bugbot on #2764).
+  const [railEl, setRailEl] = useState<HTMLElement | null>(null);
+  const railNode = useCallback((el: HTMLElement | null) => {
+    railRef.current = el;
+    setRailEl(el);
+  }, []);
   const peekRef = useRef<RailPeekHandle | null>(null);
   const ringEls = useRef(new Map<string, HTMLElement>());
   // WINDOW A STANDS AT THE LIST'S TOP (owner, 2026-11-06: "window A should
@@ -2432,9 +2443,6 @@ export function ClaudeRail({
       tasksPinned: tasksCard.up && tasksCard.pinned && !tasksCard.held,
       modalCard: !!card && !card.pop,
     });
-  // A hover on the + previews only where its press opens the popover card,
-  // and never over a draft's (modal) card or another pinned window A card.
-  const plusHovers = () => !waiting && aHovers() && !driveDoor("home");
   // WINDOW A'S SIZE, DRAGGED ON THE + POPOVER (owner, 2026-11-08: "that modal
   // is supposed to be window A, but resize is not working for that modal"):
   // the chassis' grips (Modal `popover.resize`) report the size let go at,
@@ -2541,18 +2549,7 @@ export function ClaudeRail({
     pendingHeld.current = act === "pin" ? door : null;
     plusIntent.press(door);
   };
-  const openNewTask = () => {
-    // DRIVING THE WORKSPACE'S PANEL the + is the active tab's Claude home
-    // there (WS-21); its hover card stays the New task form, and goes.
-    if (drive) {
-      plusIntent.cancelPreview();
-      if (card?.pop) setCardCloseSignal((n) => n + 1);
-      drive.openHome();
-      return;
-    }
-    if (waiting || (card && !card.pop)) return;
-    pressPopDoor(PLUS_DOOR);
-  };
+
   // THE NEW TASK CARD FROM OFF THE RAIL (plus-card-store `openPlusDoor`: the
   // Tasks card's "+ New task"; owner, 2026-12-01): the + door's own press —
   // the popover, never the panel's home, whatever this rail drives, since the
@@ -2759,7 +2756,27 @@ export function ClaudeRail({
   // The list card as it stands now, read at a press (`pressRing`).
   const pinNow = useRef({ pinned, peekKey });
   pinNow.current = { pinned, peekKey };
-  const plusLabel = waiting ?? (newTask.on ? `New task on ${newTask.on}` : "New task");
+  // THE RAIL'S TOP DOOR (square-and-pen glyph, the panel's Claude home)
+  // keeps the "New task" words (owner, 2026-12-07: "this tooltip should stay
+  // new task instead of new chat").
+  // …named for the ACTIVE TAB's folder (owner, 2026-12-07: "detect active
+  // tab, and detect folder name and say new task on pin-remake"): a canvas
+  // by its name, a folder by its own, a file by its folder's; none on Home,
+  // Tasks or any page with no real folder ("if it is home or tasks page etc,
+  // then only say new task"): the host's no-place is a "\u0000" folder.
+  // Never `newTask.on`: on a canvas that is the selected node's name, and
+  // the door names the tab, not the node (Bugbot on #2763).
+  const baseName = (p: string | null | undefined) =>
+    p && /^(\/|[A-Za-z]:[\\/])/.test(p) ? p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "" : "";
+  const onWord =
+    place.kind === "canvas"
+      ? place.name
+      : place.kind === "folder"
+        ? baseName(place.dir)
+        : place.kind === "file"
+          ? baseName(place.dir || place.file.replace(/\/[^/]*$/, ""))
+          : "";
+  const plusLabel = waiting ?? (onWord ? `New task on ${onWord}` : "New task");
   // THE DOORS WEAR THEIR WINDOW'S OPEN STATE (owner, 2026-11-09: "show
   // highlight only when the window is open, so we know this one made it
   // open"): `.is-open` while the door's window stands (a hover's preview),
@@ -2795,9 +2812,8 @@ export function ClaudeRail({
     return () => ro.disconnect();
   }, [anyRing]);
   const railItems = useMemo<RailItem[]>(() => {
-    const others = baseSeats.filter((s) => sectionOf(s) === "others").length;
-    const room = slotsThatFit(listRoomPx, others > 0);
-    return capSections(baseSeats, sectionSlots(baseSeats.length - others, others, room));
+    // One list (`flatRail`): one cap for the room, one count item.
+    return capList(baseSeats, Math.min(slotsThatFit(listRoomPx, false), SECTION_SLOTS_MAX * 2));
   }, [baseSeats, listRoomPx]);
   // THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "+3 it shows a
   // small list … instead of projects filtered … on click it opens chat in
@@ -2843,7 +2859,7 @@ export function ClaudeRail({
   /** Window A's box, as RailPeek places a list card (`place`): at the list's
    *  top, window A's remembered size (`railCardSize`, the size the Tasks card
    *  and the + popover wear), clear of the favourite's card. */
-  const moreBox = useCallback((): Box | null => {
+  const moreBox = useCallback((natural?: number): Box | null => {
     const key = intent.current;
     const anchor = key ? anchorOf(key) : null;
     const rail = railRef.current;
@@ -2854,8 +2870,26 @@ export function ClaudeRail({
     const size = railCardSize(storedPeekSize());
     const r = rail.getBoundingClientRect();
     const b = row.getBoundingClientRect();
+    // No taller than its rows (RailMoreList `natural`): window A's box,
+    // shortened to them, its top level with the count item where the column
+    // has room — no empty window under a short list.
+    // Level with the COUNT ITEM itself (`ringEls`), not window A's usual
+    // line, the list's first ring (`anchorOf`): "open it next to +9".
+    const own = (key ? ringEls.current.get(key) : null)?.getBoundingClientRect() ?? at;
+    // …and kept as clear of the favourite's card as `placeColumn` left it:
+    // a box placed above that card ends above it still (Bugbot, CodeRabbit
+    // on #2767); one the column put over it (its last resort) has no such
+    // bound.
+    const fit = (box: Box): Box => {
+      if (!natural || natural >= box.height) return box;
+      const height = natural;
+      const aboveFav = !!favBox && box.top + box.height <= favBox.top - PEEK_GAP;
+      const bottom = Math.min(b.top + b.height, aboveFav && favBox ? favBox.top - PEEK_GAP : Infinity) - PEEK_INSET;
+      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top));
+      return { ...box, top: Math.round(top), height: Math.round(height) };
+    };
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
-    if (placed) return placed;
+    if (placed) return fit(placed);
     // …NARROWER THAN A CHAT'S FLOOR (`PEEK_MIN_WIDTH`, which keeps a chat
     // from clipping): a list has no chat to clip, so it takes the room there
     // is (CodeRabbit on #2737), down to a row's worth.
@@ -2863,7 +2897,7 @@ export function ClaudeRail({
     const height = Math.min(size.height, b.height - 2 * PEEK_INSET);
     if (width < 160 || height < 72) return null;
     const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
-    return { left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) };
+    return fit({ left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) });
   }, [intent, anchorOf, favBox]);
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, key: string) => {
     hideHint();
@@ -2903,10 +2937,14 @@ export function ClaudeRail({
     clearUnread(t);
     setLastChat(lastChatId(t));
     if (!(row && isDraftTask(row))) {
-      // The chat's place in the left tab with it (owner, 2026-12-07: "click
-      // from dropdown +9 one doesn't open the active tab"; `showPlaceTab`).
-      showPlaceTab(t);
-      if ((panel.open && panelShowsTask(panel.shows, t)) || panel.openChat(t, row)) return;
+      // The chat's place in the left tab once the panel takes it (owner,
+      // 2026-12-07: "click from dropdown +9 one doesn't open the active
+      // tab"; `showPlaceTab`).
+      if (panel.open && panelShowsTask(panel.shows, t)) {
+        showPlaceTab(t);
+        return;
+      }
+      if (panel.openChat(t, row, () => showPlaceTab(t))) return;
     }
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
@@ -2915,7 +2953,7 @@ export function ClaudeRail({
   const moreOf = (section: RailSection, hidden: number) => {
     const key = moreKey(section);
     const open = peekKey === key;
-    const words = `${hidden} more ${section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`;
+    const words = `${hidden} more tasks`;
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
         <button
@@ -2964,7 +3002,7 @@ export function ClaudeRail({
   const moreList = shownMore ? (
     <RailMoreList
       id={MORE_LIST_ID}
-      label={`${shownMore.hidden} more ${shownMore.section === "active" ? `in ${place.kind === "canvas" ? name : scope}` : "in other tabs"}`}
+      label={`${shownMore.hidden} more tasks`}
       items={shownMore.seats.map((s) => moreItem(s, panel.shows, (t) => dotCleared(marks.get(t.key), t)))}
       placeOf={moreBox}
       onPick={pickMore}
@@ -3291,7 +3329,9 @@ export function ClaudeRail({
                     // ⌘-CLICK IS THE PLAIN CLICK (owner, 2026-12-07: "plain
                     // and cmd + click no different"); any other modifier is
                     // the link's own.
-                    if (!isNewTabModClick(e, isMac) && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+                    // Outside a workspace a ⌘-click stays the link's own.
+                    const cmd = isNewTabModClick(e, isMac) && !!topWorkspaceHost();
+                    if (!cmd && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
                     e.preventDefault();
                     // Opened, by either door below: read (header), and the
                     // last ring pressed (header) — the favourites' own mark
@@ -3354,8 +3394,15 @@ export function ClaudeRail({
                     if (drive && !draft) {
                       hideHint();
                       intent.dismiss();
-                      showPlaceTab(t);
-                      if (panelShowsTask(drive.shows, t) || drive.openChat(t, row ?? null)) return;
+                      // Once the panel takes the chat — a row it cannot
+                      // show goes to window A below, and the tab stays.
+                      // The left tab first, then the chat (owner,
+                      // 2026-12-07: "left panel should change first").
+                      if (panelShowsTask(drive.shows, t)) {
+                        showPlaceTab(t);
+                        return;
+                      }
+                      if (drive.openChat(t, row ?? null, () => showPlaceTab(t))) return;
                     }
                     pressRing(t, href, e.detail);
                   }}
@@ -3738,9 +3785,14 @@ export function ClaudeRail({
     return () => withdrawListCards(token);
   }, [listHosted]);
 
+  // THE PANEL'S CHAT RING AS ITS TAB (RailPanelTab; owner, 2026-12-07): the
+  // chat the OPEN side panel shows — the list's ring, else the favourite's.
+  const panelTabKey = drive
+    ? ([...baseSeats.map((s) => s.pulse), ...favs.map((s) => s.pulse)].find((t) => panelShowsTask(drive.shows, t))?.key ?? null)
+    : null;
   return (
     <aside
-      ref={railRef}
+      ref={railNode}
       // The row hint stands against the rail's edge, where its windows do
       // (platform/lib/hints `rowEdge`).
       data-hint-edge=""
@@ -3758,58 +3810,38 @@ export function ClaudeRail({
         lastPointer.current = null;
       }}
     >
-      {/* THE NAV DOORS' TOP: the show-panel button (closed panel
-          only) and the + (rail-panel.ts); no hairline between them (owner,
-          2026-11-08). */}
+      {/* THE PANEL'S TAB (RailPanelTab): first among the rail's children, so
+          the ring paints over it. */}
+      <RailPanelTab rail={railEl} ringKey={panelTabKey} />
+      {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
+          expand sidebar icon, instead first icon will be +"). */}
       <div className="claude-rail-nav">
-        {/* THE SHOW-PANEL BUTTON (rail-panel `drawsShowPanel`; owner,
-            2026-12-03: "instead show the expand sidebar icon, to expand the
-            sidebar"): its seat is beside the workspace's CLOSED
-            panel. A plain button — no card, no preview: its press opens the
-            panel on its home (`openHome`, the active tab's Claude home). */}
-        <button
-          type="button"
-          data-rail-door="show-panel"
-          className={"sidebar-rail-btn claude-rail-item" + (panel.open ? " is-open" : "")}
-          {...doorHint(panel.open ? "Hide the panel" : "Show the panel", false, "none")}
-          aria-label={panel.open ? "Hide the panel" : "Show the panel"}
-          aria-pressed={panel.open}
-          onClick={() => {
-            hideHint();
-            // A TOGGLE that keeps its seat (owner, 2026-12-03).
-            if (panel.open) panel.hide();
-            else panel.openHome();
-          }}
-        >
-          <PanelIcon side="right" />
-        </button>
         <button
           ref={plusRef}
           type="button"
           data-rail-door="plus"
-          className={
-            "sidebar-rail-btn claude-rail-item" +
-            // The panel's home is the DRIVEN +'s alone: where clicks keep
-            // their cards the + is the New task card's door, never the home's.
-            (driveDoor("home") ? " is-open" : doorOpen(!!card?.pop && card.door === PLUS_DOOR, !!card?.pinned))
-          }
-          {...doorHint(plusLabel, (!!card?.pop && card.door === PLUS_DOOR) || plusHovers())}
+          // NO WINDOW A ON THE + (owner, 2026-12-07: "the plus will not have
+          // window a, it will directly expand sidebar in the claude chat
+          // empty state"): no hover card, no popover — its press opens the
+          // panel on the active tab's Claude home (`openHome`), lit while
+          // the panel shows that home.
+          className={"sidebar-rail-btn claude-rail-item" + (driveDoor("home") ? " is-open" : "")}
+          {...doorHint(plusLabel, false)}
           aria-label={plusLabel}
-          aria-haspopup="dialog"
-          aria-expanded={!!card?.pop && card.door === PLUS_DOOR}
           aria-busy={waiting !== null || undefined}
-          // Never held while the card's read is out: a press during a
-          // hover's read is the pin (plus-pop-lib.ts), and a disabled
-          // button would swallow it.
           disabled={waiting !== null}
-          onClick={openNewTask}
-          onPointerEnter={(e) => {
-            if (e.pointerType !== "touch" && !dragging(e) && plusHovers()) plusIntent.enterPlus();
+          onClick={() => {
+            hideHint();
+            plusIntent.cancelPreview();
+            // A held (pinned) New task or draft card stays up, as on any
+            // other door's press; a hover or temp one goes, unless it is
+            // mid-Create (`shutPop`; Bugbot on #2757).
+            if (!popIsPin()) shutPop();
+            panel.openHome();
           }}
-          onPointerLeave={() => plusIntent.leavePlus()}
         >
           <>
-            <Plus size={16} aria-hidden="true" />
+            <SquarePen size={16} aria-hidden="true" />
             {pinMark(popHeld && card?.door === PLUS_DOOR)}
           </>
         </button>
@@ -3835,24 +3867,11 @@ export function ClaudeRail({
             }
             onScroll={measureEdges}
           >
-            {railItems.map((item, i, all) => {
-              const at = (x: RailItem) => (x.kind === "seat" ? sectionOf(x.seat) : x.section);
-              const prev = i > 0 ? all[i - 1] : null;
+            {railItems.map((item) => {
               return (
                 <Fragment key={item.kind === "seat" ? item.seat.pulse.key : `more:${item.section}`}>
-                  {/* THE NODE'S CHATS, THEN A HAIRLINE, THEN THE REST faded
-                      (claude-rail-lib `railRows`; owner, 2026-11-10). */}
-                  {/* IN A WORKSPACE THE HAIRLINE IS THE TABS' (owner,
-                      2026-11-30: "active tabs tasks, then a separator and then
-                      inactive tabs tasks"): above the other tabs' first slot,
-                      and none between the node's chats and the active tab's
-                      faded rest. It stands even when the active tab has no
-                      task of its own, right under the + ("if the active tab
-                      doesn't have any tasks, then there will be a separator
-                      above all tasks"). */}
-                  {at(item) === "others" && (!prev || at(prev) !== "others") && (
-                    <span className="claude-rail-node-sep" aria-hidden="true" />
-                  )}
+                  {/* ONE LIST, NO HAIRLINE (owner, 2026-12-07: "remove the faded
+                      out thing and line between sessions"; `flatRail`). */}
                   {item.kind === "seat" ? ringOf(item.seat) : moreOf(item.section, item.hidden)}
                 </Fragment>
               );

@@ -52,8 +52,10 @@ export interface RailPanel {
   /** Is the panel open? Closed, the rail drives nothing (WS-41, header). */
   open: boolean;
   /** A list ring's click: that task's chat. False when the task has no chat
-   *  to open there (the rail then does what it always did). */
-  openChat(t: TaskPulseTask, row: Task | null): boolean;
+   *  to open there (the rail then does what it always did). `first` runs
+   *  just before the chat opens, once the panel will take it (the rail's
+   *  place tab: the left side changes first). */
+  openChat(t: TaskPulseTask, row: Task | null, first?: () => void): boolean;
   openMode(mode: string): void;
   /** The +, and the panel button while the panel is closed: the active
    *  tab's Claude home. */
