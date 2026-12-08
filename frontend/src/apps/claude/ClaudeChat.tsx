@@ -221,6 +221,7 @@ import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
 import { queuedRetryStep, retryPressStep, type QueuedRetryWatch } from "./protocol/quota";
+import { schedEntryFinished } from "./sched/scheduled";
 import { useSchedule } from "./sched/useSchedule";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
@@ -1465,6 +1466,8 @@ function ChatBody(props: ChatBodyProps) {
    *  server's `queued`), "" for none: while the schedule lists it pending, a
    *  busy turn is not the retry's. */
   const [retryQueuedId, setRetryQueuedId] = useState("");
+  /** That entry once the poll saw it leave pending, until its verdict. */
+  const [retryFiredId, setRetryFiredId] = useState("");
   const [limitRetryNote, setLimitRetryNote] = useState("");
   /**
    * RUN NEXT WAS ACCEPTED, AND NO ROW HAS ANSWERED SINCE — the row generation as
@@ -6100,8 +6103,19 @@ function ChatBody(props: ChatBodyProps) {
     if (!retryQueuedId) return;
     const step = queuedRetryStep(retryWatch.current, retryQueuedId, sched.pendingIds);
     retryWatch.current = step.watch;
-    if (step.gone) setRetryQueuedId("");
+    if (step.gone) {
+      setRetryFiredId(retryQueuedId);
+      setRetryQueuedId("");
+    }
   }, [retryQueuedId, sched.pendingIds]);
+  // …and once it has fired, its own verdict spends the press even when its
+  // whole turn fell between two polls and no busy turn was ever seen.
+  useEffect(() => {
+    if (!retryPressed || !retryFiredId || turnBusy) return;
+    if (!schedEntryFinished(sched.allRows, retryFiredId)) return;
+    setRetryPressed(false);
+    setRetryFiredId("");
+  }, [retryPressed, retryFiredId, turnBusy, sched.allRows]);
   const retryHeld = limitRetrying || !!retryQueuedId;
   useEffect(() => {
     if (!retryPressed) {
@@ -6113,11 +6127,13 @@ function ChatBody(props: ChatBodyProps) {
     if (step.spent) {
       setRetryPressed(false);
       setRetryQueuedId("");
+      setRetryFiredId("");
     }
   }, [retryPressed, turnBusy, retryHeld]);
   useEffect(() => {
     setRetryPressed(false);
     setRetryQueuedId("");
+    setRetryFiredId("");
   }, [state.sessionId]);
   const retryLimitNow = useCallback(async () => {
     const sid = state.sessionId;
@@ -6131,6 +6147,7 @@ function ChatBody(props: ChatBodyProps) {
     try {
       const res = await retryAfterLimit(sid);
       retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
+      setRetryFiredId("");
       setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");
       setLimitRetryNote(res.note || "");
       // The limit card has no note line of its own: a press from it that did

@@ -58,6 +58,9 @@ export interface SchedEntry {
   follow_of?: string;
   /** When the server stored it (ISO). */
   created?: string;
+  /** The verdict of the turn it ran ("ok", "error", …), once its watcher saw
+   *  the turn end; absent while it runs. */
+  turn?: string;
   /** A Retry now's continue (`schedule.retry_after_limit`) — the comeback it
    *  ran ahead of, "" when none was booked. Present means "a person pressed
    *  for this", never a booked comeback. */
@@ -496,6 +499,20 @@ export function schedIsComeback(entry: SchedEntry | null | undefined): boolean {
   if (String(entry.title || "").trim() === CONTINUE_TITLE) return true;
   const said = String(entry.message || "").replace(/\s+/g, " ").trim();
   return said === CONTINUE_PROMPT.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * HAS THE ENTRY `id` RUN ITS TURN TO THE END — a `turn` verdict on it, or a
+ * state it can never run from (error, missed, cancelled)? False while it is
+ * pending or running, and for an entry the rows do not list. A queued Retry
+ * now's press is spent by this when its turn started and ended between two
+ * schedule polls (CodeRabbit #2749).
+ */
+export function schedEntryFinished(rows: readonly SchedEntry[] | null, id: string): boolean {
+  const e = rows?.find((r) => r && String(r.id) === id);
+  if (!e) return false;
+  if (e.turn) return true;
+  return e.state === "error" || e.state === "missed" || e.state === "cancelled";
 }
 
 /**

@@ -5,6 +5,7 @@
 // re-rendering yesterday's turns.
 import { describe, expect, test } from "bun:test";
 import {
+  schedEntryFinished,
   createScheduleWatcher,
   NOTE_OURS,
   SB_STATES,
@@ -650,5 +651,22 @@ describe("the poll's two rates (FIX-D)", () => {
     // behind a slow poll.
     expect(schedImminent([entry({ due: "not a date" })], T0)).toBe(true);
     expect(schedImminent([entry({})], T0)).toBe(true);
+  });
+});
+
+describe("schedEntryFinished", () => {
+  test("a turn verdict or a dead state is finished; pending, running and unlisted are not", () => {
+    const rows = [
+      { id: "ok", state: "sent", turn: "ok" },
+      { id: "run", state: "sent" },
+      { id: "wait", state: "pending" },
+      { id: "gone", state: "cancelled" },
+    ];
+    expect(schedEntryFinished(rows, "ok")).toBe(true);
+    expect(schedEntryFinished(rows, "gone")).toBe(true);
+    expect(schedEntryFinished(rows, "run")).toBe(false);
+    expect(schedEntryFinished(rows, "wait")).toBe(false);
+    expect(schedEntryFinished(rows, "nope")).toBe(false);
+    expect(schedEntryFinished(null, "ok")).toBe(false);
   });
 });
