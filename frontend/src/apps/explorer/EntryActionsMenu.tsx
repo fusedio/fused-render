@@ -66,9 +66,8 @@ export interface EntryActionsMenuProps {
   snapshotPending?: boolean;
   snapshotError?: boolean;
   // Opens this page under the chrome-free embed prefix in a new tab. The URL
-  // (and its `_mode` stamp) is the caller's rule, so it builds it. On an app
-  // it is "Open as App"; elsewhere the "Embed" row of Open in ▸. Omitted, no
-  // row.
+  // (and its `_mode` stamp) is the caller's rule, so it builds it: "Open as
+  // App", on an app only. Omitted, no row.
   onOpenEmbed?: () => void;
 }
 

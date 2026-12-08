@@ -21,6 +21,7 @@ import {
   getConfig,
 } from "@platform/lib/api";
 import type { ArchiveFormat } from "@platform/lib/api";
+import { canonFsPath } from "@platform/lib/path-url";
 import { openShareBot } from "@platform/lib/share-bot";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
@@ -159,7 +160,9 @@ export function useFileOps({
       setRenameGuard({
         home: String(c.home ?? ""),
       });
-      if (typeof c.fused_dir === "string") setFusedDir(c.fused_dir);
+      // Drive-letter normalised like every explorer path (`C:\\…` → `C:/…`),
+      // or canvasCloneOf's prefix test misses on Windows.
+      if (typeof c.fused_dir === "string") setFusedDir(canonFsPath(c.fused_dir));
     }, () => {}).finally(() => {
       guardInFlightRef.current = false;
     });

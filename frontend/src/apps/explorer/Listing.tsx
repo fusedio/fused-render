@@ -723,8 +723,8 @@ export default function Listing({
 
   // THE APP ROWS (EntryActionsMenu's hook): Open as App, Share… / Download
   // app and App settings — gated on the folder having an entry page
-  // (`appEntryPath`: it IS an app) — and the Embed row of Open in ▸ on a
-  // folder that is not. The entry page is what the rows act on (export's
+  // (`appEntryPath`: it IS an app); a plain folder gets none of them. The
+  // entry page is what the rows act on (export's
   // `entry_html`), with `<folder>/index.html` as a stand-in when there is none
   // so the folder is still what the rows resolve. The server's answer is
   // os.path.abspath — backslashes on Windows — and the hook derives the
@@ -738,24 +738,12 @@ export default function Listing({
     fsPath: entryFsPath ?? fsPath + "/index.html",
     isEntry: appRowsEnabled && entryFsPath !== null,
     // Open as App — the entry page under the chrome-free embed prefix, in a
-    // new tab. Elsewhere it is the Embed row: this LISTING embedded,
-    // `_mode=_listing` stamped so the embed shows the listing rather than
-    // hopping to an entry page (the same stamp the file preview's row
-    // writes). Only where this listing owns the bar: a snapshot is not
-    // a page of its own to open.
-    onOpenEmbed: ownsBarChrome && !remote
-      ? () => {
-          if (appRowsEnabled && entryFsPath) {
-            window.open(embedUrlForFsPath(entryFsPath), "_blank", "noopener");
-            return;
-          }
-          const search = location.search;
-          const stamped = new URLSearchParams(search).has("_mode")
-            ? search
-            : (search ? search + "&" : "?") + "_mode=_listing";
-          window.open(embedUrlForFsPath(fsPath, stamped), "_blank", "noopener");
-        }
-      : undefined,
+    // new tab (the hook offers it only on an app). Only where this listing
+    // owns the bar: a snapshot is not a page of its own to open.
+    onOpenEmbed:
+      ownsBarChrome && !remote && entryFsPath
+        ? () => void window.open(embedUrlForFsPath(entryFsPath), "_blank", "noopener")
+        : undefined,
   });
   // Share… / Download app on a listing ROW that is an app folder (not the
   // folder on screen, whose rows are the hook's). Flag read at render, used at
@@ -828,8 +816,12 @@ export default function Listing({
   const entryCacheRef = useRef(makeEntryCache((path) => getAppEntry(path).then((r) => r.entry)));
   // A folder's app-ness is only as fresh as the listing that shows it: a new
   // listing (navigation, refresh, a dir-watch update) asks again.
+  // A row menu still waiting on an answer asked of the OLD listing is
+  // cancelled with it (rowMenuSeq): its late upgrade would read a folder
+  // that may have changed since. A fallback menu already up stays as it is.
   useEffect(() => {
     entryCacheRef.current.clear();
+    rowMenuSeq.current++;
   }, [fsPath, state]);
   const needsEntry = (row: { path: string; isDir: boolean }) =>
     !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir);
@@ -1165,6 +1157,8 @@ export default function Listing({
   // The menu on screen right now, for a late upgrade's "is mine still up?".
   const menuNowRef = useRef(menu);
   menuNowRef.current = menu;
+  // ContextMenu's key: bumped by a late upgrade (below).
+  const [menuGen, setMenuGen] = useState(0);
   useEffect(() => {
     const cancel = () => rowMenuSeq.current++;
     // The open menu's own rows (ContextMenu, portaled) are not "elsewhere":
@@ -1187,12 +1181,14 @@ export default function Listing({
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("contextmenu", cancel, true);
     window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", cancel);
     window.addEventListener("blur", cancel);
     return () => {
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("contextmenu", cancel, true);
       window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", cancel);
       window.removeEventListener("blur", cancel);
       rowMenuSeq.current++;
     };
@@ -1225,6 +1221,9 @@ export default function Listing({
         if (late && (shown === null || menuNowRef.current !== shown)) return;
         shown = { x, y, items };
         setMenu(shown);
+        // The upgrade inserts rows, so a flyout the fallback had open would
+        // now sit against another row's index: the menu mounts afresh.
+        if (late) setMenuGen((g) => g + 1);
       },
     );
   };
@@ -1948,6 +1947,7 @@ export default function Listing({
 
       {menu && (
         <ContextMenu
+          key={menuGen}
           x={menu.x}
           y={menu.y}
           items={menu.items}

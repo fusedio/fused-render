@@ -164,8 +164,30 @@ def test_index_counts_staged_files_and_merge_conflicts(repo):
     _git("checkout", "-q", "main", cwd=repo["root"])
     (repo["root"] / "other.txt").write_text("main\n", encoding="utf-8")
     _commit(repo["root"], "main")
-    _git("merge", "-q", "side", cwd=repo["root"], check=False)
+    # The identity rides on the command: `git merge` asks for one up front,
+    # and a CI runner has no global user.email.
+    _git("-c", "user.name=T", "-c", "user.email=t@e", "merge", "-q", "side",
+         cwd=repo["root"], check=False)
     assert gr.rail_status(str(repo["root"]))["repo"]["index"]["conflicts"] == 1
+
+
+def test_index_skips_the_source_path_of_a_work_tree_rename(repo):
+    # ` R new\0old\0` (an intent-to-add rename): the source path is its own
+    # field, not another entry — nothing is staged.
+    os.rename(repo["root"] / "other.txt", repo["root"] / "renamed.txt")
+    _git("add", "-N", "renamed.txt", cwd=repo["root"])
+    out = _porcelain(repo["root"])
+    assert out.startswith(" R renamed.txt\0other.txt\0")
+    assert gr.rail_status(str(repo["root"]))["repo"]["index"] == {"staged": 0, "conflicts": 0}
+    # A staged edit alongside it still counts.
+    (repo["root"] / "myapp" / "index.html").write_text("<html>v5</html>", encoding="utf-8")
+    _git("add", "myapp/index.html", cwd=repo["root"])
+    assert gr.rail_status(str(repo["root"]))["repo"]["index"] == {"staged": 1, "conflicts": 0}
+
+
+def _porcelain(root):
+    return _git("status", "--porcelain=v1", "-z", "--untracked-files=no",
+                cwd=root).stdout.decode()
 
 
 def test_index_is_null_when_git_cannot_answer(repo, monkeypatch):

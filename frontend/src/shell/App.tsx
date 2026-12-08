@@ -750,8 +750,11 @@ export default function App({ config }: { config: Config }) {
   // The SPLIT VIEW is gone (`/view/_panel?_layout=(…)`, and its `/embed/`
   // twin): an old link, bookmark or restored tab opens its first pane as a
   // plain view, or the start folder when the layout is unreadable. Same
-  // render-time rewrite; urlForFsPath keeps the page's own prefix.
-  if (isPanelPath(location.pathname)) {
+  // render-time rewrite; urlForFsPath keeps the page's own prefix. Not on a
+  // workspace host: it only mirrors its active tab's URL, its own query
+  // carries the strip (`_tabs`, `_right`) and its entries' state, and the
+  // tab's frame redirects itself — the host mirrors where it lands.
+  if (!wsHost && isPanelPath(location.pathname)) {
     const pane = firstPanelPane(location.search);
     history.replaceState(
       null,

@@ -72,5 +72,15 @@ describe("firstPanelPane (retired split-view URLs)", () => {
     expect(firstPanelPane("?_layout=()")).toBeNull();
     expect(firstPanelPane("?_layout=/unwrapped")).toBeNull();
     expect(firstPanelPane("?_layout=(/a")).toBeNull();
+    expect(firstPanelPane("?_layout=((),/b)")).toBeNull();
+  });
+
+  test("the split's global params join the pane's query; the pane's own win", () => {
+    expect(firstPanelPane("?city=sf&x=2&_theme=dark&_layout=(/a.html?x=1,/b)")).toMatchObject({
+      path: "/a.html",
+      query: "?x=1&city=sf",
+    });
+    expect(firstPanelPane("?city=sf&_layout=(/a.html,/b)")).toMatchObject({ query: "?city=sf" });
+    expect(firstPanelPane("?_layout=(/,/b)")).toMatchObject({ path: "/", query: "" });
   });
 });

@@ -135,8 +135,10 @@ def _index_counts(root: str) -> dict | None:
         if len(entry) < 3:
             continue
         xy = entry[:2]
-        if xy[0] in "RC":
-            i += 1  # a rename / copy carries its source path as the next field
+        if xy[0] in "RC" or xy[1] in "RC":
+            # A rename / copy — staged (X) or in the work tree (Y, e.g. after
+            # `git add -N`) — carries its source path as the next field.
+            i += 1
         if xy in UNMERGED:
             conflicts += 1
         elif xy[0] not in " ?!":

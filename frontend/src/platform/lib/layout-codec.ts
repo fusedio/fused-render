@@ -133,16 +133,27 @@ export function flattenToLeaves(node: LayoutNode): LayoutLeaf[] {
 
 // The first pane of a retired split view (`/view/_panel?_layout=(…)`, removed
 // 2026-12): an old link, bookmark or restored tab opens that pane as a plain
-// view. Null when the query carries no readable layout — the caller falls back
+// view. The split's global params (outside `_layout`, not `_`-reserved) were
+// the pane's too, through the runtime's ancestor fallback, so they join its
+// query — the pane's own value wins a shared key. Null when the query carries
+// no readable layout or the first pane names no path — the caller falls back
 // to its folder.
 export function firstPanelPane(search: string): LayoutLeaf | null {
-  const raw = splitShellSearch(search).layout;
+  const { layout: raw, params } = splitShellSearch(search);
   if (!raw || !raw.trim()) return null;
+  let first: LayoutLeaf | undefined;
   try {
-    return flattenToLeaves(parseLayout(raw))[0] ?? null;
+    first = flattenToLeaves(parseLayout(raw))[0];
   } catch {
     return null;
   }
+  if (!first || !first.path) return null;
+  const own = new URLSearchParams(first.query);
+  const inherited = new URLSearchParams();
+  for (const [k, v] of params) if (!k.startsWith("_") && !own.has(k)) inherited.append(k, v);
+  const extra = inherited.toString();
+  if (!extra) return first;
+  return { ...first, query: (first.query ? first.query + "&" : "?") + extra };
 }
 
 // --- `_layout` <-> shell URL ----------------------------------------------

@@ -131,3 +131,27 @@ export async function shownElement(
   await new Promise((r) => setTimeout(r, settleMs));
   return document.querySelector(selector);
 }
+
+
+/** True once `el`, when it is an iframe, holds a loaded document of its own
+ *  (not the initial about:blank, not one still parsing) — waits up to
+ *  `timeoutMs`, then false. Anything that is not a readable iframe is true:
+ *  there is nothing more to wait for. */
+export async function frameLoaded(el: Element | null, timeoutMs = 10000): Promise<boolean> {
+  if (!(el instanceof HTMLIFrameElement)) return true;
+  const ready = () => {
+    try {
+      const doc = el.contentDocument;
+      if (!doc) return true; // not ours to read
+      return doc.readyState === "complete" && doc.location.href !== "about:blank";
+    } catch {
+      return true;
+    }
+  };
+  const start = performance.now();
+  while (!ready()) {
+    if (performance.now() - start >= timeoutMs) return false;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return true;
+}

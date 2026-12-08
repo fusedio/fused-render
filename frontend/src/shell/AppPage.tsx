@@ -104,7 +104,7 @@ import { applyIconPick } from "@platform/lib/app-icon";
 import { notify } from "@platform/lib/notifications";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { AppDoctorPanel, type RunPreviewShot } from "@platform/ui/AppDoctorModal";
-import { captureAndSaveAppPreview, shownElement } from "@platform/lib/app-preview-shot";
+import { captureAndSaveAppPreview, frameLoaded, shownElement } from "@platform/lib/app-preview-shot";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
 import { McpFrame, folderModeSrc } from "@apps/explorer/McpDialog";
 import { AppExpertsControl } from "./AppExpertsControl";
@@ -774,8 +774,17 @@ export default function AppPage({
   // tab, whose remount is the re-run that turns the row over. The question
   // "Replace preview?" is asked on the Doctor tab, before the switch. Only
   // where there is an app to photograph.
+  //
+  // ONE SHOT AT A TIME, held here and not in the Doctor panel: the switch to
+  // Overview unmounts the panel, so its own in-flight flag would be fresh
+  // (false) on a return mid-shot. And the shot is only of THIS app's frame
+  // once its document has loaded: another app opened meanwhile, or a frame
+  // still loading, is refused (null) rather than saved over preview.png.
+  const shooting = useRef(false);
   const setPreview = useCallback<RunPreviewShot>(
     async (confirmReplace) => {
+      if (shooting.current) return false;
+      shooting.current = true;
       const back = appPageUrl(dir, "doctor", peekSearch(location.search, null));
       let left = false;
       try {
@@ -786,11 +795,14 @@ export default function AppPage({
             void navigateUrl(appPageUrl(dir, APP_PAGE_TABS[0], peekSearch(location.search, null)), {
               replace: true,
             });
-            return shownElement(".app-page-overview .app-page-frame");
+            const el = await shownElement(".app-page-overview .app-page-frame");
+            if (!(await frameLoaded(el))) return null;
+            return appPathFromPath(location.pathname) === dir ? el : null;
           },
           { confirmReplace },
         );
       } finally {
+        shooting.current = false;
         // Back to the Doctor tab — unless the reader went somewhere else
         // meanwhile (another app, another tab).
         if (
