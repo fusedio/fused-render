@@ -1599,3 +1599,92 @@ def test_pending_outside_a_repository_is_refused(reader, tmp_path):
     assert got["ok"] is False and got["reason"] == "missing"
 
 
+
+
+# ------------------------------------------------------------------ worktrees
+
+
+def _wt_repo(tmp_path, name="wt-main"):
+    root = str(tmp_path / name)
+    os.makedirs(root)
+    git(root, "init", "-q", "-b", "main")
+    write(root, "a.txt", "a\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "seed", when="2026-10-01T10:00:00+00:00")
+    return root
+
+
+def _add_wt(root, tmp_path, name, branch):
+    path = str(tmp_path / name)
+    git(root, "worktree", "add", "-q", "-b", branch, path)
+    return os.path.realpath(path)
+
+
+def test_worktrees_single_main_only(reader, tmp_path):
+    root = _wt_repo(tmp_path)
+    got = reader.main(root, op="worktrees")
+    assert got["ok"] is True and got["truncated"] is False
+    assert len(got["worktrees"]) == 1
+    only = got["worktrees"][0]
+    assert only["main"] is True and only["current"] is True
+    assert only["branch"] == "main" and only["locked"] is False
+
+
+def test_worktrees_list_shapes_and_current(reader, tmp_path):
+    root = _wt_repo(tmp_path)
+    feat = _add_wt(root, tmp_path, "wt-feat", "feat")
+    git(root, "worktree", "add", "-q", "--detach", str(tmp_path / "wt-det"))
+    git(root, "worktree", "lock", "--reason", "on a usb stick", feat)
+    got = reader.main(root, op="worktrees")
+    by = {os.path.basename(w["path"]): w for w in got["worktrees"]}
+    assert [w["main"] for w in got["worktrees"]] == [True, False, False]
+    assert by["wt-feat"]["branch"] == "feat" and by["wt-feat"]["locked"] is True
+    assert by["wt-feat"]["lock_reason"] == "on a usb stick"
+    assert by["wt-feat"]["current"] is False
+    assert by["wt-det"]["detached"] is True and by["wt-det"]["branch"] is None
+    assert by["wt-det"]["head"]
+    assert "dirty_files" not in by["wt-feat"]
+    # From inside a linked worktree, THAT one is current.
+    inside = reader.main(feat, op="worktrees")
+    cur = [w for w in inside["worktrees"] if w["current"]]
+    assert [w["path"] for w in cur] == [feat]
+    assert inside["worktrees"][0]["main"] is True
+
+
+def test_worktrees_details_dirty_unpushed_and_prunable(reader, tmp_path):
+    root = _wt_repo(tmp_path)
+    with_remote(root, str(tmp_path / "wt-remote.git"))
+    dirty = _add_wt(root, tmp_path, "wt-dirty", "dirty")
+    ahead = _add_wt(root, tmp_path, "wt-ahead", "ahead")
+    clean = _add_wt(root, tmp_path, "wt-clean", "clean")
+    gone = _add_wt(root, tmp_path, "wt-gone", "gone")
+    write(dirty, "x.txt", "x\n")
+    write(dirty, "y.txt", "y\n")
+    write(ahead, "z.txt", "z\n")
+    git(ahead, "add", "-A")
+    git(ahead, "commit", "-q", "-m", "ahead", when="2026-10-02T10:00:00+00:00")
+    import shutil
+    shutil.rmtree(gone)
+
+    got = reader.main(root, op="worktrees", details=True)
+    by = {os.path.basename(w["path"]): w for w in got["worktrees"]}
+    assert by["wt-dirty"]["dirty_files"] == 2
+    assert by["wt-ahead"]["unpushed"] == 1 and by["wt-ahead"]["dirty_files"] == 0
+    assert by["wt-clean"]["dirty_files"] == 0 and by["wt-clean"]["unpushed"] == 0
+    assert by["wt-gone"]["prunable"] is True
+    assert "dirty_files" not in by["wt-gone"]
+    assert "dirty_files" not in by["wt-main"]
+    # The string a page param carries behaves like the bool.
+    strs = reader.main(root, op="worktrees", details="true")
+    assert any("dirty_files" in w for w in strs["worktrees"])
+    off = reader.main(root, op="worktrees", details="false")
+    assert not any("dirty_files" in w for w in off["worktrees"])
+
+
+def test_worktrees_are_bounded(reader, tmp_path, monkeypatch):
+    root = _wt_repo(tmp_path)
+    for i in range(3):
+        _add_wt(root, tmp_path, f"wt-{i}", f"b{i}")
+    monkeypatch.setattr(reader, "MAX_WORKTREES", 2)
+    got = reader.main(root, op="worktrees")
+    assert len(got["worktrees"]) == 2 and got["truncated"] is True

@@ -200,6 +200,8 @@ MAX_LOG_LIMIT = 500
 # count limit + 1, so "there were more" is observed rather than guessed.
 MAX_BRANCHES = 300
 MAX_STASHES = 100
+# Linked worktrees listed; a repo with more than this is flagged `truncated`.
+MAX_WORKTREES = 100
 
 # How many out-of-scope staged PATHS the overview names. The count is separate
 # and stays a true total: the view's warning has to be able to say "17 staged
@@ -855,6 +857,81 @@ def _stashes(root):
     return stashes, truncated
 
 
+def _count_lines(root, *args):
+    """Number of non-empty output lines of one git call, or None if git failed."""
+    try:
+        raw = _git(root, *args)
+    except _Refused:
+        return None
+    return len([ln for ln in raw.decode("utf-8", "replace").split("\n") if ln.strip()])
+
+
+def _rev_count(root, *args):
+    try:
+        raw = _git(root, "rev-list", "--count", *args)
+        return int(raw.decode("utf-8", "replace").strip())
+    except (_Refused, ValueError):
+        return None
+
+
+def _worktree_holds(path):
+    """`(dirty_files, unpushed)` for one linked worktree; None = git did not say.
+
+    Same semantics as the server's `inspect_worktree` (not imported: a template
+    never imports fused_render): untracked files count as dirty, and unpushed is
+    `@{upstream}..HEAD`, falling back to `HEAD --not --remotes`."""
+    dirty = _count_lines(path, "status", "--porcelain")
+    unpushed = _rev_count(path, "@{upstream}..HEAD")
+    if unpushed is None:
+        unpushed = _rev_count(path, "HEAD", "--not", "--remotes")
+    return dirty, unpushed
+
+
+def _worktrees(root, details=False):
+    """Every worktree of this repository, main first, bounded.
+
+    One `git worktree list --porcelain` spawn. `details` additionally asks each
+    linked, non-prunable worktree what removing it would lose (`dirty_files`,
+    `unpushed`) — a `git status` and up to two `rev-list`s per row, which is why
+    it is opt-in: the view only asks once the section is unfolded."""
+    raw = _git(root, "worktree", "list", "--porcelain").decode("utf-8", "replace")
+    entries, cur = [], None
+    for line in raw.split("\n"):
+        if not line.strip():
+            cur = None
+            continue
+        key, _, val = line.partition(" ")
+        if key == "worktree":
+            cur = {"path": val, "head": None, "branch": None, "detached": False,
+                   "bare": False, "locked": False, "lock_reason": None,
+                   "prunable": False}
+            entries.append(cur)
+        elif cur is None:
+            continue
+        elif key == "HEAD":
+            cur["head"] = val
+        elif key == "branch":
+            cur["branch"] = val[len("refs/heads/"):] if val.startswith("refs/heads/") else val
+        elif key == "detached":
+            cur["detached"] = True
+        elif key == "bare":
+            cur["bare"] = True
+        elif key == "locked":
+            cur["locked"] = True
+            cur["lock_reason"] = val or None
+        elif key == "prunable":
+            cur["prunable"] = True
+    truncated = len(entries) > MAX_WORKTREES
+    entries = entries[:MAX_WORKTREES]
+    here = os.path.realpath(root)
+    for index, entry in enumerate(entries):
+        entry["main"] = index == 0
+        entry["current"] = os.path.realpath(entry["path"]) == here
+        if details and not entry["main"] and not entry["prunable"]:
+            entry["dirty_files"], entry["unpushed"] = _worktree_holds(entry["path"])
+    return entries, truncated
+
+
 def _upstream_state(root, has_commits):
     """`(upstream, ahead, behind, remote)` for the CURRENT branch.
 
@@ -979,7 +1056,7 @@ def _check_op(op, sha, entry):
     afterwards would mean an option-shaped `sha` had already caused a subprocess
     (with the target's cwd) to run. Cheap string checks come first, always.
     """
-    if op not in ("overview", "log", "commit", "worktree", "branches", "stashes",
+    if op not in ("overview", "log", "commit", "worktree", "branches", "stashes", "worktrees",
                   "pending", "conflicts"):
         raise _Refused("bad-op", f"Unknown operation: {op}")
     if op == "commit" and not _SHA_RE.match(sha or ""):
@@ -1354,6 +1431,7 @@ def main(
     sha: str = "",
     entry: str = "",
     history: bool = True,
+    details: bool = False,
 ) -> dict:
     """`history=False` drops the commit log from the `overview` payload.
 
@@ -1396,6 +1474,14 @@ def main(
         if op == "stashes":
             stashes, truncated = _stashes(root)
             return {"ok": True, "stashes": stashes, "truncated": truncated}
+        if op == "worktrees":
+            # Repo-wide like `branches`: a worktree is a repository concept.
+            # A page param can arrive as the string "true"/"false".
+            want = (details.strip().lower() in ("1", "true", "yes")
+                    if isinstance(details, str) else bool(details))
+            worktrees, truncated = _worktrees(root, want)
+            return {"ok": True, "worktrees": worktrees, "truncated": truncated,
+                    "details": want}
         if op == "log":
             commits, has_more, capped, limit, page = _log(root, rel, limit, page)
             return {"ok": True, "commits": commits, "has_more": has_more,
