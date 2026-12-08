@@ -132,38 +132,6 @@ export async function freePastePath(parentDir: string, name: string, isDir: bool
   return join(dir, candidate);
 }
 
-// POSIX single-quote quoting for a path going into a shell command: wrap the
-// whole thing in ', and close/escape/reopen around each ' inside it. Paths with
-// spaces are the common case; a quote in a filename is the one that would
-// otherwise paste as a broken (or, worse, a differently-valid) command.
-function shellQuote(s: string): string {
-  return "'" + s.replace(/'/g, `'\\''`) + "'";
-}
-
-// A dir cd's into itself; a file cd's into its parent — the folder a new
-// Claude Code session on this listing entry starts in. Shared by the copyable
-// command below and by the "Open in Claude" row that runs it in the
-// status-bar drawer directly (openTerminal({cwd, command: "claude"})) rather
-// than composing this same string a second way.
-export function claudeTerminalCwd(path: string, isDir: boolean, parentDir: string): string {
-  return isDir ? path : normDir(parentDir);
-}
-
-// The terminal command that starts a NEW Claude Code session on a listing
-// entry, for the CLIPBOARD — not a launch. It used to be a `claude-cli://`
-// deep link (the scheme Claude Code registers OS-wide, still how
-// templates_api.api_open_in_claude opens a template folder), which handed the
-// session to whichever app the OS picked. Copying instead is the same move the
-// plugin/marketplace install commands make: the user pastes it into the
-// terminal they already have open, in the session they want.
-//
-// No starter prompt: a prompt passed on the command line (`claude "…"`) is
-// SENT immediately, and the deep link's `q` was deliberately a prefilled,
-// unsent line.
-export function claudeTerminalCommand(path: string, isDir: boolean, parentDir: string): string {
-  return "cd " + shellQuote(claudeTerminalCwd(path, isDir, parentDir)) + " && claude";
-}
-
 // Wraps @platform/lib/clipboard's copyToClipboard (the app-card context menu
 // needs the same system-clipboard write and lives in another app, which may
 // not import this one, so the write itself stays platform-level) with the one
@@ -173,7 +141,7 @@ export function claudeTerminalCommand(path: string, isDir: boolean, parentDir: s
 // nothing else changes focus, so os-clipboard.ts's mount/focus-time check
 // never runs. A pending CUT is untouched: it was never on the OS clipboard to
 // begin with, so a text write there says nothing about it. Every explorer
-// call site (Copy Path, Copy Paths, the Claude session command, Preview's
+// call site (Copy path, Copy paths, Preview's
 // trouble report) imports copyToClipboard from here rather than from the
 // platform module directly, so this is the one place the rule lives FOR
 // EXPLORER-ORIGINATED WRITES. It does not cover a text write from anywhere

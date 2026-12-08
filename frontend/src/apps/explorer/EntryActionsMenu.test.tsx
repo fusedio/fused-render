@@ -1,38 +1,27 @@
-// The "Open in Terminal" row this hook contributes to both the folder menu
-// and the file menu's `open` group (bar-menus.ts) — the one piece of
-// useAppActionRows worth a dedicated test, since it is a plain function of
-// `fsPath` (via `dir`) with no probe of its own to mock out. `isEntry: false`
-// and `snapshotSha: null` below keep every OTHER effect in this hook
-// (getAppEntry, useAppDoctorChecks, useAppVersionLabel) from firing a fetch
-// this file has no server behind — none of that machinery bears on the
-// terminal row, which reads only `dir`/`name` and `IS_EMBED`.
+// useAppActionRows' rows by role — what the hook hands bar-menus' entryMenu.
+// `isEntry: false` keeps every fetch in the hook (getAppEntry,
+// useAppDoctorChecks, useAppVersionLabel) from firing on a plain page, which
+// is the case these pin: no app rows, and the Embed row of Open in ▸ only
+// when the caller has an embed to open. `appShareRows` is plain data.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { createElement } from "react";
 
-import { useAppActionRows, type AppActionRows } from "@apps/explorer/EntryActionsMenu";
-import {
-  registerTerminalDrawerMounted,
-  resetTerminalDockForTests,
-  peekPendingTerminalRequest,
-} from "@platform/lib/terminalDockStore";
+import { appShareRows, useAppActionRows, type AppActionRows } from "@apps/explorer/EntryActionsMenu";
+import type { MenuEntry } from "@platform/ui/ContextMenu";
 
 let renderers: ReactTestRenderer[] = [];
-let unregisterDrawer: () => void = () => {};
 afterEach(() => {
   for (const renderer of renderers) renderer.unmount();
   renderers = [];
-  unregisterDrawer();
-  resetTerminalDockForTests();
 });
 
-function renderRows(fsPath: string): AppActionRows {
-  unregisterDrawer = registerTerminalDrawerMounted();
+function renderRows(fsPath: string, onOpenEmbed?: () => void): AppActionRows {
   let rows!: AppActionRows;
   function Probe() {
-    rows = useAppActionRows({ fsPath, isEntry: false, onOpenMcp: () => {} });
+    rows = useAppActionRows({ fsPath, isEntry: false, onOpenEmbed });
     return null;
   }
   act(() => {
@@ -41,19 +30,40 @@ function renderRows(fsPath: string): AppActionRows {
   return rows;
 }
 
-describe("useAppActionRows — Open in Terminal", () => {
-  test("a folder listing's row (fsPath = <folder>/index.html) opens the folder itself", () => {
-    const rows = renderRows("/repo/myapp/index.html");
-    expect(rows.terminal).toHaveLength(1);
-    expect(rows.terminal[0]).toMatchObject({ label: "Open in Terminal" });
-    (rows.terminal[0] as { onClick: () => void }).onClick();
-    expect(peekPendingTerminalRequest()).toEqual({ cwd: "/repo/myapp" });
+const labels = (items: MenuEntry[]) => items.map((i) => (i === "separator" ? "—" : i.label));
+
+describe("useAppActionRows — a page that is not an app", () => {
+  test("no app rows at all: no Open as App, Share, Download app or App settings", () => {
+    const rows = renderRows("/repo/notes.txt", () => {});
+    expect(rows.isEntry).toBe(false);
+    expect(rows.openAs).toEqual([]);
+    expect(rows.share).toEqual([]);
+    expect(rows.settings).toEqual([]);
+    expect(rows.badge).toBeUndefined();
   });
 
-  test("a file preview's row opens the file's PARENT directory, not the file", () => {
-    const rows = renderRows("/repo/myapp/notes.txt");
-    expect(rows.terminal).toHaveLength(1);
-    (rows.terminal[0] as { onClick: () => void }).onClick();
-    expect(peekPendingTerminalRequest()).toEqual({ cwd: "/repo/myapp" });
+  test("the embed is the Embed row of Open in ▸, and only with an embed to open", () => {
+    let opened = 0;
+    const rows = renderRows("/repo/notes.txt", () => opened++);
+    expect(labels(rows.embed)).toEqual(["Embed"]);
+    rows.embed[0].onClick?.();
+    expect(opened).toBe(1);
+    expect(renderRows("/repo/notes.txt").embed).toEqual([]);
+  });
+});
+
+describe("appShareRows", () => {
+  test("flag on: Share… then Download app; flag off: Download app alone", () => {
+    const noop = () => {};
+    expect(labels(appShareRows({ sharing: true, onShare: noop, onDownload: noop }))).toEqual([
+      "Share…",
+      "Download app",
+    ]);
+    expect(labels(appShareRows({ sharing: false, onShare: noop, onDownload: noop }))).toEqual(["Download app"]);
+  });
+
+  test("an export in flight says so and cannot be started twice", () => {
+    const [download] = appShareRows({ sharing: false, onShare: () => {}, onDownload: () => {}, exporting: true });
+    expect(download).toMatchObject({ label: "Exporting…", disabled: true });
   });
 });

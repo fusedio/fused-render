@@ -207,7 +207,7 @@ def test_runtime_themes_only_documents_that_opt_in():
 
 
 def test_runtime_never_remounts_or_reloads_to_apply_a_theme():
-    # The standing rule (Panel.tsx / PaneModeMenu.tsx): a re-render must never
+    # The standing rule (Tabs.tsx / PaneModeMenu.tsx): a re-render must never
     # touch a live iframe, so the theme is pushed as an attribute write.
     src = read_repo_file("fused_render/static/runtime.js")
     theme_section = src[src.index(OPT_IN_ATTR) - 2000 : src.index(OPT_IN_ATTR) + 2000]

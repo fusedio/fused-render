@@ -1,17 +1,12 @@
-// Mode menu for pane/tab chrome (Panel's pane bar, Tabs' active tab). This
+// Mode menu for tab chrome (Tabs' active tab). This
 // module owns the DATA half — statting the pane's live location, resolving
 // condition.py gates, and rewriting the pane-local `_mode` (same
 // default-deletes rule as Preview's setMode, PT-9) before handing the new
 // query to the caller, which reloads its iframe imperatively (crumb-click
 // discipline — no React re-render may touch a live iframe).
 //
-// The PRESENTATION half depends on where it lands, hence `variant`:
-//
-//   "bar" (Panel's pane bar) renders the shared ModeMenu — the same icon-chip
-//         + name + caret control the title bar and the preview pane carry.
-//   "tab" (Tabs' active tab) keeps the icon-only span trigger: that trigger
-//         lives INSIDE the tab's <button>, where a nested <button> would be
-//         invalid HTML and a labelled control would not fit anyway.
+// The trigger is an icon-only span: it lives INSIDE the tab's <button>, where
+// a nested <button> would be invalid HTML and a labelled control would not fit.
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { resolveConditions, statPath, type TemplateEntry } from "@platform/lib/api";
@@ -24,7 +19,6 @@ import {
   effectiveActive,
 } from "@platform/lib/mode-visibility";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
-import { ModeMenu } from "@apps/explorer/BarMenu";
 
 // Split a pane query at its raw `_layout=(...)` span (kept byte-identical —
 // it may contain literal `&`), so the head is plain params URLSearchParams
@@ -42,9 +36,6 @@ interface PaneModeMenuProps {
   // Receives the pane's new query (leading "?" or empty); the caller writes
   // iframe.src = embedSrc(path, query) itself — it owns the iframe ref.
   onNavigate: (query: string) => void;
-  // Which trigger to render (see the module comment). Defaults to "tab", the
-  // constrained surface.
-  variant?: "bar" | "tab";
 }
 
 /** The menu's two readings of a pane's modes: `selected`, the entry the
@@ -66,7 +57,7 @@ export function paneModeChoice(
   return { defaultEntry, active, selected };
 }
 
-export default function PaneModeMenu({ path, query, onNavigate, variant = "tab" }: PaneModeMenuProps) {
+export default function PaneModeMenu({ path, query, onNavigate }: PaneModeMenuProps) {
   const [templates, setTemplates] = useState<TemplateEntry[]>([]);
   // Deferred condition.py verdicts (CT-12): null while any gated entry is
   // unresolved. The resolveConditions call is shared with Preview's (one
@@ -80,7 +71,7 @@ export default function PaneModeMenu({ path, query, onNavigate, variant = "tab" 
   const popupRef = useRef<HTMLSpanElement | null>(null);
 
   // Re-stat on every path change (pane navigation) so the menu tracks the
-  // live location's modes. Sentinel paths (/_panel, /_tab) and stat errors
+  // live location's modes. Sentinel paths (/_tab) and stat errors
   // yield no templates — the menu hides itself below.
   useEffect(() => {
     let stale = false;
@@ -142,8 +133,7 @@ export default function PaneModeMenu({ path, query, onNavigate, variant = "tab" 
   const paneParams = new URLSearchParams(splitAtLayout(query)[0]);
   const activeMode = paneParams.get("_mode");
   const isPending = (t: TemplateEntry) => isModePending(t, conditions);
-  // A pane can carry the shell's `_snapshot` (enterPanel hands the page's
-  // params to its panes): a canvas node template is live, so its menu never offers one
+  // A pane can carry the shell's `_snapshot`: a canvas node template is live, so its menu never offers one
   // under a snapshot — the same rule as the pane's own Preview.
   const snapshotRaw = paneParams.get("_snapshot");
   const visible = visibleModes(
@@ -160,7 +150,7 @@ export default function PaneModeMenu({ path, query, onNavigate, variant = "tab" 
       setPos(null);
       return;
     }
-    // position:fixed — .panel-pane clips overflow, so the dropdown can't be
+    // position:fixed — the tab bar clips overflow, so the dropdown can't be
     // absolutely positioned inside the bar. Clamped to the viewport's right edge.
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setPos({ top: r.bottom + 4, left: Math.max(0, Math.min(r.left, window.innerWidth - 150)) });
@@ -187,22 +177,6 @@ export default function PaneModeMenu({ path, query, onNavigate, variant = "tab" 
     setPos(null);
     applyMode(mode);
   };
-
-  // Pane bar: the shared control. Its own anchoring/close handling lives in
-  // BarMenu, so the local `pos` state stays unused on this branch.
-  if (variant === "bar") {
-    return (
-      <ModeMenu
-        entries={visible.map((t) => ({
-          mode: t.mode,
-          icon: templateModeIcon(t),
-          pending: isPending(t),
-        }))}
-        active={active.mode}
-        onSelect={applyMode}
-      />
-    );
-  }
 
   return (
     <span className="pane-mode-menu" ref={rootRef}>

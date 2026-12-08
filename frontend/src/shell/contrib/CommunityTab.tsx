@@ -1,6 +1,6 @@
 // The Community tab (docs/CONTRIB_LOOP.md §19.4/§19.5): the whole
 // contribution loop for one app, on the app page (`variant="page"`) or in the
-// explorer kebab's sheet (`variant="sheet"`, ContribModal). Owner's pick:
+// sheet form (`variant="sheet"`). Owner's pick:
 // "Community tab A" in the §19 design.
 //
 // TWO SIDES, ONE PLACE.
@@ -101,8 +101,8 @@ export interface CommunityTabProps {
    *  a running action's progress and outcome survive a tab switch): nothing
    *  is marked as seen while it is out of sight. */
   hidden?: boolean;
-  /** Told whenever an action of the tab's own starts or ends — the sheet
-   *  (ContribModal) stays open while one runs. */
+  /** Told whenever an action of the tab's own starts or ends — a sheet
+   *  host can stay open while one runs. */
   onBusy?: (busy: boolean) => void;
 }
 

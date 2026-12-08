@@ -2,7 +2,7 @@
 // folder — a workspace app under any shelf, or a linked app anywhere on disk —
 // as a place rather than as a folder. Five tabs, named by the `_tab` query
 // param (absent = overview; `?_tab=tasks`, `?_tab=files`, `?_tab=api`,
-// `?_tab=doctor` — current-apps-lib):
+// `?_tab=doctor`, `?_tab=mcp`, `?_tab=git`, `?_tab=community` — current-apps-lib):
 //
 //   Overview  the app itself, live in a frame — USE it here, the way the
 //             explorer's file view runs an entry page (`/render?path=`, with no
@@ -21,11 +21,15 @@
 //             `AppDoctorPanel`) — used to be a header button opening a
 //             dialog; it is a place on this page now, and the trigger carries
 //             the header dot it used to.
+//   MCP       the folder's `mcp` template (templates/mcp) in a frame — what
+//             the explorer's folder pane shows (apps/explorer/McpDialog's frame).
+//             Offered only where the folder offers that mode.
+//   Git       the folder's `git` template (templates/git) in a frame — the
+//             working tree. Offered only inside a work tree (the template's
+//             gate). Both moved here off the folder's kebab (2026-12-08).
 //
-// A VERSION PICKER (AppVersionPicker.tsx), not a sixth Git tab: this page used
-// to frame the folder's `git` template as a Git tab, offered only inside a
-// work tree. That is GONE (docs/app-page-version-dropdown-plan.html) — a
-// dropdown beside the tab strip puts THREE tabs above (Overview/Files/API —
+// A VERSION PICKER (AppVersionPicker.tsx) beside the strip (docs/app-page-
+// version-dropdown-plan.html) — a dropdown puts THREE tabs above (Overview/Files/API —
 // Tasks is unaffected, it has no notion of a commit, and App Doctor always
 // checks the live folder, see AppDoctorPanel) on a past commit of the app
 // folder, via the same `_snapshot` shell URL param and extraction machinery
@@ -35,13 +39,11 @@
 // (`rewritePathAgainst`), never a shared singleton. This picker stays
 // read-only and page-wide — it is not what the git column below is for.
 //
-// NO PANE OF ITS OWN: Claude lives in the window's right panel and Git is the
-// folder's own page mode (`?_mode=git` on its explorer view) — App Doctor's
-// "Open in git" asks the window for that (`openGit` below). This page is NOT
-// read-only about git; it is read-only about the VERSION PICKER'S past
-// commits, which is a different thing. There is no Git tab in the PAGE'S
-// strip above: that would take the app off the screen to reach the working
-// tree.
+// NO PANE OF ITS OWN: Claude lives in the window's right panel. App Doctor's
+// "Open in git" asks the window for the folder's own page mode (`?_mode=git`
+// on its explorer view, `openGit` below). The Git tab and the version picker
+// are different things: the tab is the LIVE working tree, the picker is
+// read-only about past commits. Both the MCP and Git tabs ignore the picker.
 //
 // Opened from the sidebar's "Current apps" rows and NOWHERE ELSE (owner's
 // brief): the hub's cards and the explorer keep opening the entry page as they
@@ -83,8 +85,10 @@ import {
   Download,
   Files,
   FolderOpen,
+  GitBranch,
   ListTodo,
   Loader2,
+  Plug,
   Share2,
   Stethoscope,
   Users,
@@ -99,7 +103,10 @@ import IconPicker, { type IconPick } from "@platform/ui/IconPicker";
 import { applyIconPick } from "@platform/lib/app-icon";
 import { notify } from "@platform/lib/notifications";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
-import { AppDoctorPanel } from "@platform/ui/AppDoctorModal";
+import { AppDoctorPanel, type RunPreviewShot } from "@platform/ui/AppDoctorModal";
+import { captureAndSaveAppPreview, shownElement } from "@platform/lib/app-preview-shot";
+import { useDirMode } from "@apps/explorer/lib/dir-mode";
+import { McpFrame, folderModeSrc } from "@apps/explorer/McpDialog";
 import { AppExpertsControl } from "./AppExpertsControl";
 import { AppDoctorStatusDot } from "@platform/ui/AppDoctorStatusDot";
 import { useAppDoctorChecks } from "@platform/ui/useAppDoctorChecks";
@@ -112,6 +119,7 @@ import {
   APP_PAGE_TAB_PARAM,
   APP_PAGE_TABS,
   LEGACY_PROPOSALS_TAB,
+  appPathFromPath,
   appPageTabFromSearch,
   appPageUrl,
   type AppPageTab,
@@ -174,6 +182,13 @@ type TabCtx = {
    *  the Doctor tab takes it, for its "Open in git" row; undefined outside a
    *  workspace, where the row navigates to the Git view itself. */
   openGit: (() => void) | undefined;
+  /** The Doctor tab's `preview` row: show the Overview's frame, photograph
+   *  it as preview.png, come back (`setPreview` in the page below). */
+  setPreview: RunPreviewShot | undefined;
+  /** The folder's `mcp` / `git` template documents, aimed at the folder, or
+   *  null while the probe is out or where the folder does not offer them. */
+  mcpSrc: string | null;
+  gitSrc: string | null;
   /** The folder's GitHub contribution-loop state (platform/lib/contrib.ts
    *  `useAppContrib`) — read once by this page and handed to the Overview
    *  (its block strip and one-line pointer) and the Community tab. */
@@ -369,7 +384,37 @@ const TAB_DEFS: Record<AppPageTab, TabDef> = {
     // Not keepMounted: the report is fetched fresh on every mount, so coming
     // back to the tab IS the re-run (the panel also offers one in place).
     // Ignores the version picker on purpose — see AppDoctorPanel.
-    render: ({ dir, openGit }) => <AppDoctorPanel dir={dir} onOpenGit={openGit} />,
+    render: ({ dir, openGit, setPreview }) => (
+      <AppDoctorPanel dir={dir} onOpenGit={openGit} onSetPreview={setPreview} />
+    ),
+  },
+  mcp: {
+    label: "MCP",
+    Icon: Plug, // the folder menu's MCP config row (EntryActionsMenu)
+    // The explorer's MCP config dialog, as a place: the same document
+    // (McpDialog's `McpFrame`). Not keepMounted: the manifest is read fresh.
+    render: ({ mcpSrc }) =>
+      mcpSrc ? (
+        <div className="app-page-frame-wrap">
+          <McpFrame className="app-page-frame" src={mcpSrc} />
+        </div>
+      ) : (
+        <SkeletonLines rows={2} label="Loading MCP" />
+      ),
+  },
+  git: {
+    label: "Git",
+    Icon: GitBranch,
+    // The folder's Git view — the explorer's `git` mode for the folder.
+    // Not keepMounted: a fresh `git status` on return is the point.
+    render: ({ gitSrc, slug }) =>
+      gitSrc ? (
+        <div className="app-page-frame-wrap">
+          <iframe className="app-page-frame" src={gitSrc} title={`Git: ${slug}`} />
+        </div>
+      ) : (
+        <SkeletonLines rows={2} label="Loading Git" />
+      ),
   },
   community: {
     label: "Community",
@@ -450,10 +495,26 @@ export default function AppPage({
     ((role.role === "unknown" && !!role.reason) ||
       (contrib.pendingRole?.role === "unknown" && !!contrib.pendingRole.reason));
   const communityOffered = (!!ladder.data?.ok && ownsApp(role.role)) || !!contrib.data || unknownSaid;
+  // MCP and Git: offered where the folder offers that template mode — the
+  // same probe (and verdict policy) the folder menu's rows used. While the
+  // probe is out a `?_tab=mcp`/`?_tab=git` link keeps its tab (the panel
+  // shows a skeleton) rather than flashing the Overview.
+  const folderMcp = useDirMode(dir, "mcp");
+  const folderGit = useDirMode(dir, "git");
+  const modeSrc = (m: typeof folderMcp) =>
+    !m.pending && m.entry && m.entry.path !== null ? folderModeSrc(m.entry.path, dir) : null;
+  const mcpSrc = modeSrc(folderMcp);
+  const gitSrc = modeSrc(folderGit);
+  const modeOffered = (m: typeof folderMcp, id: AppPageTab) =>
+    (!m.pending && !!m.entry && m.entry.path !== null) || (m.pending && urlTab === id);
   const offered = (id: AppPageTab) =>
-    id !== "community" ||
-    communityOffered ||
-    ((!contrib.settled || ladder.data === null) && urlTab === "community");
+    id === "mcp"
+      ? modeOffered(folderMcp, id)
+      : id === "git"
+        ? modeOffered(folderGit, id)
+        : id !== "community" ||
+          communityOffered ||
+          ((!contrib.settled || ladder.data === null) && urlTab === "community");
   const tab: AppPageTab = offered(urlTab) ? urlTab : APP_PAGE_TABS[0];
   // The tabs shown for this folder so far, for `keepAfterVisit`: written
   // during render (adding the tab on screen is idempotent), and started over
@@ -475,11 +536,17 @@ export default function AppPage({
   // REAL answers only (`answered`, a ladder read that reached the server): a
   // read that merely failed says nothing, and must not rewrite the address
   // the user typed.
+  // The same for a `?_tab=mcp`/`?_tab=git` once the folder's probe settled
+  // on "not offered" (a FAILED probe says nothing, as above).
+  const dropModeTab =
+    (urlTab === "mcp" && !folderMcp.pending && !folderMcp.failed && mcpSrc === null) ||
+    (urlTab === "git" && !folderGit.pending && !folderGit.failed && gitSrc === null);
   const dropCommunityTab = contrib.answered && ladderAnswered && urlTab === "community" && !communityOffered;
+  const dropTab = dropCommunityTab || dropModeTab;
   useEffect(() => {
-    if (!dropCommunityTab) return;
+    if (!dropTab) return;
     replaceSearch(appPageUrl(dir, APP_PAGE_TABS[0], peekSearch(location.search, null)));
-  }, [dropCommunityTab, dir]);
+  }, [dropTab, dir]);
   // The old Proposals tab's address names the Community tab: rewritten in
   // place so the URL says what is on screen — unless this folder drops the
   // tab anyway (the rewrite above lands on the Overview instead).
@@ -646,12 +713,10 @@ export default function AppPage({
         !el || el === document.body || el === document.documentElement;
       const inSidebar = !!el && !!document.getElementById("sidebar")?.contains(el);
       if (!onBody && !inSidebar) return;
-      // Every tab is always offered now (no more conditional Git tab to
-      // skip), so this steps over the route's own static list directly.
       const cur = tabRef.current;
       const step = e.key === "ArrowRight" ? 1 : -1;
       let i = APP_PAGE_TABS.indexOf(cur) + step;
-      // Skip a tab this folder does not offer (the Proposals tab, AppPage's
+      // Skip a tab this folder does not offer (MCP, Git, Community — AppPage's
       // `offered`), so an arrow never lands on a tab that is not drawn.
       while (i >= 0 && i < APP_PAGE_TABS.length && !offeredRef.current(APP_PAGE_TABS[i])) i += step;
       e.preventDefault();
@@ -701,6 +766,44 @@ export default function AppPage({
   // Where the window's rail stands (claude-rail-lib `RailPlace`): this app's
   // folder. IN A WORKSPACE TAB the window's one rail stands beside the page
   // (SPEC §56 WS-20): this app says what that rail shows, as data.
+  // App Doctor's `preview` row ("Set preview" / "Edit preview"): the picture
+  // is the Overview's frame (kept mounted behind the other tabs), so the
+  // page shows the Overview, waits for the frame to paint, photographs it
+  // (lib/app-preview-shot.ts — the explorer's "Set Current View as Preview"
+  // behaviour, confirm and toasts included), then comes back to the Doctor
+  // tab, whose remount is the re-run that turns the row over. The question
+  // "Replace preview?" is asked on the Doctor tab, before the switch. Only
+  // where there is an app to photograph.
+  const setPreview = useCallback<RunPreviewShot>(
+    async (confirmReplace) => {
+      const back = appPageUrl(dir, "doctor", peekSearch(location.search, null));
+      let left = false;
+      try {
+        return await captureAndSaveAppPreview(
+          dir,
+          async () => {
+            left = true;
+            void navigateUrl(appPageUrl(dir, APP_PAGE_TABS[0], peekSearch(location.search, null)), {
+              replace: true,
+            });
+            return shownElement(".app-page-overview .app-page-frame");
+          },
+          { confirmReplace },
+        );
+      } finally {
+        // Back to the Doctor tab — unless the reader went somewhere else
+        // meanwhile (another app, another tab).
+        if (
+          left &&
+          appPathFromPath(location.pathname) === dir &&
+          appPageTabFromSearch(location.search) === APP_PAGE_TABS[0]
+        ) {
+          void navigateUrl(back, { replace: true });
+        }
+      }
+    },
+    [dir],
+  );
   const railPlace = useMemo(() => ({ kind: "folder" as const, dir, word: "App" }), [dir]);
   useWorkspacePlace(
     IS_WS_FRAME ? { place: railPlace, newTask: { target: dir, waiting: null, on: null }, fileModes: null } : null,
@@ -1060,6 +1163,11 @@ export default function AppPage({
                       entry,
                       snapshot,
                       openGit,
+                      // Live only: a past version's Overview frames the
+                      // `_snapshot` tree, and its picture is not the app's.
+                      setPreview: entry && snapshot.sha === null ? setPreview : undefined,
+                      mcpSrc,
+                      gitSrc,
                       contrib,
                       ladder,
                       marketplace,

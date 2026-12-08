@@ -6944,6 +6944,11 @@ export interface RailGitRepo {
    *  move (the rail Git door's dots). Null with no upstream or a detached
    *  HEAD; absent from an older server. */
   upstream?: { ahead: number; behind: number } | null;
+  /** Files staged and unmerged paths (`git status`): the explorer Git mode's
+   *  dot. `{ unknown: true }` when the read timed out (a huge or busy repo:
+   *  no dot); null when git could not read the status; absent from an older
+   *  server. */
+  index?: { staged: number; conflicts: number } | { unknown: true } | null;
   /** A copy of someone else's app (contrib §17.8): the Git pane routes its
    *  push / pull, so the rail card offers neither. Absent from an older server. */
   guarded?: boolean;
@@ -6962,10 +6967,59 @@ export function getRailGit(path: string, limit?: number): Promise<RailGit> {
   return getJson<RailGit>(`/api/git/rail?path=${encodeURIComponent(path)}${n}`);
 }
 
+// SHARED READS: the window's rail (shell/claude-rail/rail-git) and the
+// explorer's Git mode dot (apps/explorer/lib/git-mode-dot) read the same path
+// on the same beats (mount, tab back in view). A read of a path joins one
+// already in flight, or one answered within RAIL_GIT_SHARE_MS, that asked for
+// at least as many commits — two identical reads cost one git run. A rail
+// check / push / pull drops the path's entry, so the read after it is fresh.
+const RAIL_GIT_SHARE_MS = 2000;
+const railGitReads = new Map<string, { limit: number; at: number | null; p: Promise<RailGit> }>();
+const railGitKey = (path: string) => path.replace(/\/+$/, "") || "/";
+
+/** Tests: forget every shared read. */
+export function resetRailGitReadsForTests(): void {
+  railGitReads.clear();
+}
+
+/** `getRailGit`, shared as above. `fresh` skips any earlier read (a caller
+ *  that knows the repository just moved) and leaves its own for the next. */
+export function readRailGit(path: string, limit: number, opts: { fresh?: boolean } = {}): Promise<RailGit> {
+  const key = railGitKey(path);
+  const hit = railGitReads.get(key);
+  if (
+    !opts.fresh &&
+    hit &&
+    hit.limit >= limit &&
+    (hit.at === null || performance.now() - hit.at < RAIL_GIT_SHARE_MS)
+  ) {
+    return hit.p;
+  }
+  const entry: { limit: number; at: number | null; p: Promise<RailGit> } = {
+    limit,
+    at: null,
+    p: getRailGit(path, limit),
+  };
+  railGitReads.set(key, entry);
+  entry.p.then(
+    () => {
+      entry.at = performance.now();
+      setTimeout(() => {
+        if (railGitReads.get(key) === entry) railGitReads.delete(key);
+      }, RAIL_GIT_SHARE_MS);
+    },
+    () => {
+      if (railGitReads.get(key) === entry) railGitReads.delete(key);
+    },
+  );
+  return entry.p;
+}
+
 /** The rail's "Check for updates": git_upstream's own bounded check, then the
  *  fresh counts. `checked` is false when no fetch landed inside its wait
  *  (no remote, unreachable, another check holding the slot, still running). */
 export function postRailGitCheck(path: string, limit?: number): Promise<RailGit & { checked: boolean }> {
+  railGitReads.delete(railGitKey(path));
   return mutateJson<RailGit & { checked: boolean }>("POST", "/api/git/rail/check", limit === undefined ? { path } : { path, limit });
 }
 
@@ -6987,6 +7041,7 @@ export function postRailGitSync(
   op: RailGitSyncOp,
   limit?: number,
 ): Promise<RailGit & { result: RailGitSyncResult }> {
+  railGitReads.delete(railGitKey(path));
   return mutateJson<RailGit & { result: RailGitSyncResult }>(
     "POST",
     "/api/git/rail/sync",

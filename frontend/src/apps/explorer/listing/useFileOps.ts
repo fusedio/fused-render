@@ -1,11 +1,10 @@
 // File operations on listing rows (paste, move, undo/redo, duplicate, compress,
-// trash, delete, rename, new file/folder, reveal, copy-path, open-in-Claude)
-// plus the context menus built from them. Owns the dialog + context-menu state;
+// trash, delete, rename, new file/folder, reveal, copy-path) plus the context
+// menus built from them (bar-menus' entryMenu). Owns the dialog + context-menu state;
 // toasts go to the global store (lib/toast), and the cut/copy clipboard and the
 // undo stack are module-level stores (lib/fs-clipboard, lib/fs-undo) — all three
 // survive this component's per-folder remount, which a move can cause mid-flight
 // by spring-loading a crumb.
-import { isBackendEnabled, useAgentBackends } from "@platform/lib/agent-backends";
 import { useEffect, useRef, useState } from "react";
 import { navigate, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
@@ -22,8 +21,8 @@ import {
   getConfig,
 } from "@platform/lib/api";
 import type { ArchiveFormat } from "@platform/lib/api";
-import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
-import { useAppShareOffered } from "@platform/lib/share-app-flag";
+import { useAppSharingFeature } from "@platform/lib/share-app-flag";
+import { openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
@@ -43,17 +42,15 @@ import {
   buildOpenWithItems,
   buildCompressItems,
   friendlyFsError,
-  claudeTerminalCommand,
-  claudeTerminalCwd,
 } from "@apps/explorer/lib/fs-actions";
-import { useCanRunInTerminal } from "@platform/lib/terminalDockStore";
-import { runOrCopyInTerminal } from "@platform/lib/runOrCopyInTerminal";
+import { openTerminal, useCanRunInTerminal } from "@platform/lib/terminalDockStore";
 import { moveEntriesInto } from "@apps/explorer/lib/fs-move";
 import {
   canRenameBase,
   crumbMenu,
-  folderMenu,
-  type FolderMenuGroups,
+  entryMenu,
+  type EntryKind,
+  type EntryMenuRows,
   type RenameBaseGuard,
 } from "@apps/explorer/lib/bar-menus";
 import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
@@ -81,6 +78,18 @@ import { nameError } from "@apps/explorer/FsDialogs";
 import type { DialogState, RowCtx } from "@apps/explorer/listing/types";
 import { pruneDescendantRows, targetDirOf, batchLabel } from "@apps/explorer/listing/row-utils";
 
+// What a single right-clicked row IS beyond file-or-folder, as the listing
+// worked it out (Listing.openRowMenu): an app folder, a canvas clone, an
+// app's entry page — and the rows that come with being one (Open as App /
+// Open as Canvas, Share… / Download, App settings), which this hook does not
+// own. Absent: a plain folder or file.
+export interface RowKind {
+  kind: EntryKind;
+  open?: MenuEntry[];
+  share?: MenuEntry[];
+  settings?: MenuEntry[];
+}
+
 export function useFileOps({
   base,
   clipboard,
@@ -102,9 +111,9 @@ export function useFileOps({
   // topbar-menu.ts. A listing embedded in a preview pane has its own chrome and
   // passes false, or the bar would answer with the wrong folder's actions.
   ownsBar?: boolean;
-  // THE folder menu, as the owning view composes it — this hook's own groups
-  // (`folderGroups`) plus whatever the view adds (Listing: the app rows, the
-  // embed row, the splits), through bar-menus' folderMenu. The bar's
+  // THE folder menu, as the owning view composes it — this hook's own rows
+  // (`folderGroups`) plus whatever the view adds (Listing: the app rows,
+  // Terminal, Embed), through bar-menus' entryMenu. The bar's
   // right-click opens it, so the bar, the kebab and the background all show one
   // list. A ref, because the view can only build it AFTER this hook has
   // returned the groups it composes from; read at click time, never captured.
@@ -113,26 +122,21 @@ export function useFileOps({
   /**
    * A folder nothing here may change — an `s3://` prefix (the bucket is
    * public and read-only). The menus keep only what reads (Open, Open in New
-   * Tab, Copy Path, Refresh), and every write this hook returns is a no-op,
+   * Tab, Copy path, Refresh), and every write this hook returns is a no-op,
    * so the listing's own shortcuts (⌘⌫, ⌘V, ⌘D, rename, new folder, undo)
    * reach nothing either. Nothing local applies (Reveal in Finder, Open
-   * With, Claude), so those go too.
+   * With, Terminal), so those go too.
    */
   readOnly?: boolean;
 }) {
-  // Whether a folder row's menu offers Share (the sheet) or the plain
-  // "Export App File" — see share-app-flag.ts; default off. Read here, at the
-  // hook's top, not inside the menu closure (which is not a render).
-  const sharing = useAppShareOffered();
-  // "Share with bot…" on a file row; absent where the server runs no bots.
+  // A file row's own Share… (the file sheet, share-file.ts) — behind the same
+  // flag as the app sheet. Read here, at the hook's top, not inside the menu
+  // closures (which are not renders).
+  const sharingFiles = useAppSharingFeature();
+  // "Send to bot…"; absent where the server runs no bots.
   const botsOffered = useBotsAvailable();
-  // Same reasoning: read once here, not inside fileGroups/folderGroups (plain
-  // closures rebuilt per call, not renders of their own).
+  // The Terminal row of Open in ▸; absent where no drawer can open one.
   const canRun = useCanRunInTerminal();
-  // "Open in Claude" FOLLOWS THE CLAUDE SWITCH (docs/COPILOT_BACKEND.md D17):
-  // with Claude Code turned off in Preferences the terminal door to it goes
-  // too. Subscribed so a flip repaints; the menus read it when they open.
-  useAgentBackends();
   // The open context menu (position + items) and the open modal, both local to
   // this folder view.
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
@@ -143,6 +147,9 @@ export function useFileOps({
   // guard reads as "fail closed" — no Rename item flashes on before /api/config
   // answers, well before a user's first right-click in practice.
   const [renameGuard, setRenameGuard] = useState<RenameBaseGuard>({});
+  // <fused_dir>, from the same read: the listing tells a canvas clone by its
+  // path (bar-menus' canvasCloneOf).
+  const [fusedDir, setFusedDir] = useState<string | undefined>(undefined);
   // Read once at mount and, should that read fail, again on the next menu open
   // (bugbot, PR #1049): a failed read used to leave the guard empty for the
   // session, and the guard now fails CLOSED on empty, so without a re-read one
@@ -158,6 +165,7 @@ export function useFileOps({
       setRenameGuard({
         home: String(c.home ?? ""),
       });
+      if (typeof c.fused_dir === "string") setFusedDir(c.fused_dir);
     }, () => {}).finally(() => {
       guardInFlightRef.current = false;
     });
@@ -492,7 +500,9 @@ export function useFileOps({
   // same reason paste is sequential (each freeDuplicatePath re-reads the folder,
   // so parallel calls would pick colliding names).
   const duplicateInFlight = useRef(false);
-  const doDuplicate = (rows: RowCtx[]) => {
+  // `announce`: say where the copy went — the kebab's Duplicate copies the
+  // folder ON SCREEN, whose copy lands in its parent, out of view.
+  const doDuplicate = (rows: RowCtx[], opts?: { announce?: boolean }) => {
     if (!rows.length || duplicateInFlight.current) return;
     duplicateInFlight.current = true;
     run(async () => {
@@ -510,7 +520,13 @@ export function useFileOps({
         if (last !== null) refetch();
         throw e;
       }
-      if (last !== null) pendingSelectRef.current = last; // select the new copy
+      if (last === null) return;
+      // The folder on screen's copy lands in its PARENT — never a row of this
+      // listing — so a pending selection would wait on a row that never comes
+      // (and the reconcile's fallback would force-select something else). Say
+      // where it went instead; a row's copy is a row here and gets selected.
+      if (opts?.announce) notify({ title: `Duplicated as ${basename(last)}`, tone: "info" });
+      else pendingSelectRef.current = last;
     }, { verb: "duplicate", name: batchLabel(rows) }).finally(() => {
       duplicateInFlight.current = false;
     });
@@ -567,27 +583,6 @@ export function useFileOps({
   const doCopyPaths = (paths: string[]) => {
     copyToClipboard(paths.join("\n")).then((ok) => {
       if (ok) notify({ title: `${paths.length} paths copied`, tone: "info" });
-    });
-  };
-
-  // Where the status-bar drawer exists, run a new Claude Code session on the
-  // row's folder there directly. Elsewhere, hand the user the command
-  // instead: a dir cd's into itself, a file into its parent, and the paste
-  // happens in the terminal (and the session) they already chose. Same shape
-  // as the config app's install commands — copy, then say so.
-  const doOpenInClaude = (path: string, isDir: boolean, parentDir: string) => {
-    void runOrCopyInTerminal("claude", {
-      cwd: claudeTerminalCwd(path, isDir, parentDir),
-      copyCommand: claudeTerminalCommand(path, isDir, parentDir),
-    });
-  };
-
-  // THE SECONDARY DOOR, only where the primary one no longer copies: a user
-  // with their own terminal should not have to fight the drawer for the
-  // string.
-  const doCopyClaudeCommand = (path: string, isDir: boolean, parentDir: string) => {
-    copyToClipboard(claudeTerminalCommand(path, isDir, parentDir)).then((ok) => {
-      if (ok) notify({ title: "Command copied — paste it in your terminal", tone: "info" });
     });
   };
 
@@ -827,198 +822,158 @@ export function useFileOps({
     });
   };
 
-  // Menu for a right-clicked row (file or dir), in macOS Finder order. Paste
-  // target follows Finder: into a dir, or the parent of a file. New File/Folder
-  // live only on the background menu (Finder shows them there, not on a row).
-  // `rows` is what the menu ACTS on: just the right-clicked row normally, or the
-  // whole selection when the right-click landed inside a multi-row selection
-  // (see openRowMenu in Listing.tsx). With several rows the entries that only
-  // make sense for one — Open / Open in New Tab / Open With / Rename / Reveal /
-  // Copy Claude session command — are dropped, and the batch entries count what
-  // they'll affect. A single row — file OR folder — gets the full list (D404;
-  // the two-item minimal menu of D398 survives only on ancestor crumbs, D399).
-  const rowMenu = (row: RowCtx, rows: RowCtx[]): MenuEntry[] => {
+  // The "Open in ▸" elsewheres of one path: a new tab, Finder (the OS's own
+  // file manager), and the terminal drawer — in the folder itself, or a file's
+  // parent. Remote: the new tab alone.
+  const openInItems = (path: string, isDir: boolean, parentDir: string): MenuItem[] => [
+    { label: "New Tab", icon: MenuIcons.newTab, onClick: () => doOpenInNewTab(path) },
+    ...(readOnly
+      ? []
+      : [
+          { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: () => doReveal(path) },
+          ...(canRun
+            ? [{ label: "Terminal", icon: MenuIcons.terminal, onClick: () => openTerminal({ cwd: isDir ? path : normDir(parentDir) }) }]
+            : []),
+        ]),
+  ];
+
+  // Menu for a right-clicked row (file or dir): bar-menus' entryMenu for the
+  // row's kind, so a folder row shows what that folder's own kebab shows and
+  // a file row what the file's does. Paste target follows Finder: into a dir,
+  // or the parent of a file. `rows` is what the menu ACTS on: just the
+  // right-clicked row normally, or the whole selection when the right-click
+  // landed inside a multi-row selection (see openRowMenu in Listing.tsx). With
+  // several rows the entries that only make sense for one — Open, Open in,
+  // Open With, Rename, Send to bot — are dropped, and the batch entries count
+  // what they'll affect. `info` is what the listing found the row to be
+  // (RowKind); absent, a plain folder or file.
+  const rowMenu = (row: RowCtx, rows: RowCtx[], info?: RowKind): MenuEntry[] => {
     const dir = targetDirOf(row);
     const n = rows.length;
+    const open: MenuEntry[] = [
+      { label: "Open", icon: MenuIcons.open, onClick: () => navigate(row.path, { isDir: row.isDir }) },
+      ...(info?.open ?? []),
+    ];
     if (readOnly) {
       if (n > 1) {
-        return [
-          {
-            label: `Copy ${n} Paths`,
-            icon: MenuIcons.copyPath,
-            onClick: () => doCopyPaths(rows.map((r) => r.path)),
-          },
-        ];
+        return [{ label: `Copy ${n} paths`, icon: MenuIcons.copyPath, onClick: () => doCopyPaths(rows.map((r) => r.path)) }];
       }
-      return [
-        { label: "Open", icon: MenuIcons.open, onClick: () => navigate(row.path, { isDir: row.isDir }) },
-        { label: "Open in New Tab", icon: MenuIcons.newTab, onClick: () => doOpenInNewTab(row.path) },
-        "separator",
-        { label: "Copy Path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(row.path) },
-      ];
+      return entryMenu(row.isDir ? "plain" : "file", {
+        open,
+        openIn: openInItems(row.path, row.isDir, row.parentDir),
+        copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(row.path) }],
+      });
     }
     if (n > 1) {
-      return [
-        { label: `Delete ${n} items`, icon: MenuIcons.trash, onClick: () => doTrash(rows) },
-        "separator",
-        { label: `Duplicate ${n} items`, icon: MenuIcons.duplicate, onClick: () => doDuplicate(rows) },
-        "separator",
-        {
-          label: `Cut ${n} items`,
-          icon: MenuIcons.cut,
-          onClick: () => setClipboard({ paths: rows.map((r) => r.path), op: "cut" }),
-        },
-        {
-          label: `Copy ${n} items`,
-          icon: MenuIcons.copy,
-          onClick: () => setClipboard({ paths: rows.map((r) => r.path), op: "copy" }),
-        },
-        { label: "Paste", icon: MenuIcons.paste, disabled: !clipboard, onClick: () => doPaste(dir) },
-        "separator",
-        {
-          label: `Copy ${n} Paths`,
-          icon: MenuIcons.copyPath,
-          onClick: () => doCopyPaths(rows.map((r) => r.path)),
-        },
-      ];
+      return entryMenu("plain", {
+        duplicate: [{ label: `Duplicate ${n} items`, icon: MenuIcons.duplicate, onClick: () => doDuplicate(rows) }],
+        clipboard: [
+          {
+            label: `Cut ${n} items`,
+            icon: MenuIcons.cut,
+            onClick: () => setClipboard({ paths: rows.map((r) => r.path), op: "cut" }),
+          },
+          {
+            label: `Copy ${n} items`,
+            icon: MenuIcons.copy,
+            onClick: () => setClipboard({ paths: rows.map((r) => r.path), op: "copy" }),
+          },
+          { label: "Paste", icon: MenuIcons.paste, disabled: !clipboard, onClick: () => doPaste(dir) },
+        ],
+        copyPath: [{ label: `Copy ${n} paths`, icon: MenuIcons.copyPath, onClick: () => doCopyPaths(rows.map((r) => r.path)) }],
+        remove: [{ label: `Delete ${n} items`, icon: MenuIcons.trash, onClick: () => doTrash(rows) }],
+      });
     }
-    return [
-      { label: "Open", icon: MenuIcons.open, onClick: () => navigate(row.path, { isDir: row.isDir }) },
-      { label: "Open in New Tab", icon: MenuIcons.newTab, onClick: () => doOpenInNewTab(row.path) },
-      { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith(row.path) },
-      "separator",
-      { label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash([row]) },
-      "separator",
-      { label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(row) },
-      { label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate([row]) },
-      // Folders only, in Finder's position (after Duplicate, before Cut/Copy).
-      // Not on the multi-select or background menus: one archive per folder.
-      ...(row.isDir
-        ? [{ label: "Compress", icon: MenuIcons.compress, submenu: loadCompress(row) } as MenuEntry]
-        : []),
-      // Folders only, like Compress: the share sheet (ShareAppModal) — a public
-      // link or the whole folder as one .fused app file (SPEC §43 AF-4). Offered
-      // on every folder rather than probing the app entry up front — both
-      // routes validate server-side and their "not a fused app" reason is
-      // what the sheet's cards then say. Behind `app_sharing_enabled`
-      // (share-app-flag.ts, default off): flag off, the row is the plain
-      // "Export App File" it was before the sheet — straight to Downloads.
-      ...(row.isDir
-        ? [sharing
-            ? {
-                label: "Share…",
-                icon: MenuIcons.share,
-                onClick: () => openShareApp({ path: row.path, name: row.name }),
-              } as MenuEntry
-            : {
-                label: "Export App File",
-                // `download`, not `compress`: the Compress row sits directly
-                // above this one, and two rows with one glyph read as one
-                // action. Same glyph as the other flag-off surfaces.
-                icon: MenuIcons.download,
-                onClick: () => void exportAppFileOnly({ path: row.path, name: row.name }),
-              } as MenuEntry]
-        : []),
+    const kind: EntryKind = info?.kind ?? (row.isDir ? "plain" : "file");
+    return entryMenu(kind, {
+      open: [...open, { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith(row.path) }],
+      openIn: openInItems(row.path, row.isDir, row.parentDir),
       // A file to a bot's FILES folder, or a folder to the folders it may
       // read, with a message (lib/share-bot-row, the one definition).
-      ...shareBotRow({
+      bot: shareBotRow({
         botsAvailable: botsOffered,
         isDir: row.isDir,
         onClick: () => openShareBot({ path: row.path, name: row.name, isDir: row.isDir }),
       }),
-      "separator",
-      { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [row.path], op: "cut" }) },
-      { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [row.path], op: "copy" }) },
-      { label: "Paste", icon: MenuIcons.paste, disabled: !clipboard, onClick: () => doPaste(dir) },
-      "separator",
-      { label: "Copy Path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(row.path) },
-      { label: "Reveal in Finder", icon: MenuIcons.reveal, onClick: () => doReveal(row.path) },
-      ...(isBackendEnabled("claude") ? [{
-        label: canRun ? "Open in Claude" : "Copy Claude session command",
-        icon: MenuIcons.openWith,
-        onClick: () => doOpenInClaude(row.path, row.isDir, row.parentDir),
-      }] : []),
-      ...(canRun && isBackendEnabled("claude")
+      // The app's / canvas's own (from the listing), or a plain file's sheet —
+      // which says itself why a type it has no viewer for can't go. Never on
+      // an app's entry page, whose Share… is the app's (Preview's shareRow).
+      share:
+        info?.share ??
+        (!row.isDir && sharingFiles
+          ? [{ label: "Share…", icon: MenuIcons.share, onClick: () => openShareFile({ path: row.path, name: row.name }) }]
+          : []),
+      rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(row) }],
+      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate([row]) }],
+      // Into THIS folder — the same verbs its own background menu carries.
+      create: row.isDir
         ? [
-            {
-              label: "Copy Claude session command",
-              icon: MenuIcons.copyPath,
-              onClick: () => doCopyClaudeCommand(row.path, row.isDir, row.parentDir),
-            },
+            { label: "New Folder…", icon: MenuIcons.newFolder, onClick: () => startNewFolder(row.path) },
+            { label: "New File…", icon: MenuIcons.newFile, onClick: () => startNewFile(row.path) },
           ]
-        : []),
-    ];
+        : [],
+      clipboard: [
+        { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [row.path], op: "cut" }) },
+        { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [row.path], op: "copy" }) },
+        { label: "Paste", icon: MenuIcons.paste, disabled: !clipboard, onClick: () => doPaste(dir) },
+      ],
+      copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(row.path) }],
+      // Folders only: one archive per folder.
+      compress: row.isDir ? [{ label: "Compress", icon: MenuIcons.compress, submenu: loadCompress(row) }] : [],
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash([row]) }],
+      settings: info?.settings,
+    });
   };
 
-  // This hook's share of the FOLDER MENU (bar-menus' folderMenu groups) —
-  // everything that operates on the current folder through the clipboard,
-  // the dialogs and the refetch this hook owns. The owning view adds its own
-  // groups (Listing: the app rows, embed, splits) and composes the one list
-  // every surface shows; nothing here is a menu on its own.
+  // This hook's share of the CURRENT FOLDER's menu (bar-menus' entryMenu
+  // rows) — everything that operates on it through the clipboard, the dialogs
+  // and the refetch this hook owns. The owning view adds its own rows (the
+  // listing: the app rows, Open as Canvas, Terminal, Embed) and composes the
+  // one list the kebab, the background and the crumb bar show.
   //
-  // Finder order within `create`: New Folder before New File. "Rename…" is in
-  // `folder` only when canRenameBase allows renaming THIS folder — root, home
-  // and mount roots never get it. Rebuilt per call, which is how Paste's
-  // enabled state tracks the clipboard.
-  const folderGroups = (): Pick<FolderMenuGroups, "create" | "folder" | "open" | "share" | "copy"> => {
+  // No Delete / Cut / Copy / Compress: they act on a ROW, and the folder you
+  // are standing in is not one. Rename… and Duplicate only where
+  // canRenameBase allows touching THIS folder — root and home never get
+  // them. Rebuilt per call, which is how Paste's enabled state tracks the
+  // clipboard.
+  const folderGroups = (): EntryMenuRows => {
     const dir = normDir(base);
-    if (readOnly) {
-      return {
-        create: [],
-        folder: [{ label: "Refresh", icon: MenuIcons.refresh, onClick: refetch }],
-        open: [{ label: "Open in New Tab", icon: MenuIcons.newTab, onClick: () => doOpenInNewTab(dir) }],
-        copy: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(dir) }],
-      };
-    }
+    const copyPath = [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(dir) }];
+    const refresh = [{ label: "Refresh", icon: MenuIcons.refresh, onClick: refetch }];
+    if (readOnly) return { openIn: openInItems(dir, true, dir), copyPath, refresh };
     loadRenameGuard(); // a failed mount-time read gets another go on every open
+    const movable = canRenameBase(dir, renameGuard);
     return {
-      create: [
-        { label: "New Folder…", icon: MenuIcons.newFolder, onClick: () => startNewFolder(base) },
-        { label: "New File…", icon: MenuIcons.newFile, onClick: () => startNewFile(base) },
-        { label: "Paste", icon: MenuIcons.paste, disabled: !clipboard, onClick: () => doPaste(base) },
-      ],
-      folder: [
-        ...(canRenameBase(dir, renameGuard)
-          ? [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRenameFolder(dir) }]
-          : []),
-        { label: "Refresh", icon: MenuIcons.refresh, onClick: refetch },
-      ],
-      // Reveal → Open in New Tab, then (from the view) embed and the splits, in
-      // the order the file menu (bar-menus' fileMenu) keeps the shared
-      // pair: the two bars are one surface to the user. Here the folder is the
-      // one being listed, so the new tab opens on the current directory.
-      open: [
-        { label: "Reveal in Finder", icon: MenuIcons.reveal, onClick: () => doReveal(dir) },
-        { label: "Open in New Tab", icon: MenuIcons.newTab, onClick: () => doOpenInNewTab(dir) },
-      ],
-      share: shareBotRow({
+      openIn: openInItems(dir, true, dir),
+      bot: shareBotRow({
         botsAvailable: botsOffered,
         isDir: true,
         onClick: () => openShareBot({ path: dir, name: basename(dir) || dir, isDir: true }),
       }),
-      copy: [
-        { label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(dir) },
-        ...(isBackendEnabled("claude") ? [{
-          label: canRun ? "Open in Claude" : "Copy Claude session command",
-          icon: MenuIcons.openWith,
-          onClick: () => doOpenInClaude(dir, true, dir),
-        }] : []),
-        ...(canRun && isBackendEnabled("claude")
-          ? [
-              {
-                label: "Copy Claude session command",
-                icon: MenuIcons.copyPath,
-                onClick: () => doCopyClaudeCommand(dir, true, dir),
-              },
-            ]
-          : []),
+      rename: movable ? [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRenameFolder(dir) }] : [],
+      duplicate: movable
+        ? [
+            {
+              label: "Duplicate",
+              icon: MenuIcons.duplicate,
+              onClick: () =>
+                doDuplicate([{ path: dir, name: basename(dir), isDir: true, parentDir: dirname(dir) }], { announce: true }),
+            },
+          ]
+        : [],
+      create: [
+        { label: "New Folder…", icon: MenuIcons.newFolder, onClick: () => startNewFolder(base) },
+        { label: "New File…", icon: MenuIcons.newFile, onClick: () => startNewFile(base) },
       ],
+      clipboard: [{ label: "Paste", icon: MenuIcons.paste, disabled: !clipboard, onClick: () => doPaste(base) }],
+      copyPath,
+      refresh,
     };
   };
 
   // The list the crumb bar's right-click opens: the view's composed menu when
-  // it published one, this hook's groups alone otherwise.
-  const barMenu = (): MenuEntry[] => folderMenuRef?.current?.() ?? folderMenu(folderGroups());
+  // it published one, this hook's rows alone (a plain folder) otherwise.
+  const barMenu = (): MenuEntry[] => folderMenuRef?.current?.() ?? entryMenu("plain", folderGroups());
 
   // Hand that menu to the crumb bar for as long as this view owns it.
   //
@@ -1071,6 +1026,7 @@ export function useFileOps({
       startNewFolder: none as unknown as typeof startNewFolder,
       rowMenu,
       folderGroups,
+      fusedDir,
     };
   }
 
@@ -1090,5 +1046,6 @@ export function useFileOps({
     startNewFolder,
     rowMenu,
     folderGroups,
+    fusedDir,
   };
 }

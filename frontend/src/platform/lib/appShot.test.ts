@@ -18,7 +18,9 @@ const read = (...p: string[]) => readFileSync(join(import.meta.dir, ...p), "utf8
 const SHOT = read("appShot.ts");
 const SHARE = read("share-app.ts");
 const MODAL = read("..", "ui", "ShareAppModal.tsx");
-const PREVIEW = read("..", "..", "apps", "explorer", "Preview.tsx");
+// The one "Set Current View as Preview" (app-preview-shot.ts, the app page's
+// Doctor tab): it moved off the explorer's file menu.
+const PREVIEW_SHOT = read("app-preview-shot.ts");
 
 // -- share never photographs the screen -------------------------------------
 
@@ -61,8 +63,8 @@ test("captureAppPreview photographs the offered element or nothing — no stage"
   expect(body).not.toContain("appendChild");
 });
 
-test("the preview header crops the SHOWN frame, which is the painted one", () => {
+test("Set Current View as Preview crops the SHOWN frame, which is the painted one", () => {
   // `.is-shown` rides `shown`, which the frame swap sets only once that frame
   // paints (see the data-fused-annotate-target comment beside it).
-  expect(PREVIEW).toContain('document.querySelector(".preview-frame.is-shown")');
+  expect(PREVIEW_SHOT).toContain('SHOWN_PREVIEW_FRAME = ".preview-frame.is-shown"');
 });

@@ -1,13 +1,11 @@
 // Shared `_layout` codec for the URL-is-state layout modes (SPEC §14/§15, D45/
-// D47). Both views/Panel.tsx (split panes) and views/Tabs.tsx (tabs) encode a
-// set of /embed locations into the reserved `_layout` query param and parse it
-// back; Breadcrumb.tsx reuses the segment encoder for its Split button. Keeping
-// one codec here means one escaping story and hand-convertible panel<->tab URLs.
-// Imports router.ts only (for the shared embed prefix); everything here is a
-// helper both modes share — codec, embed-frame URL access, and the
-// fused:urlchange hook — with no view or chrome dependencies.
+// D47). apps/explorer/Tabs.tsx encodes a set of /embed locations into the
+// reserved `_layout` query param and parses it back; App.tsx parses it to send a
+// retired split-view (`_panel`) URL to its first pane. Imports router.ts only
+// (for the shared embed prefix); everything here is codec, embed-frame URL
+// access, and the fused:urlchange hook — no view or chrome dependencies.
 //
-// Panes/tabs are /embed/<path> iframes (D39): a full chrome-free shell, so each
+// Tabs are /embed/<path> iframes (D39): a full chrome-free shell, so each
 // can browse dirs, open previews and use templates for free.
 import { EMBED_PREFIX, rootedFsPath } from "@platform/lib/router";
 
@@ -31,8 +29,6 @@ export interface LayoutSplit {
   type: "split";
   dir: "row" | "col";
   children: LayoutNode[];
-  // Assigned by Panel.tsx for React keys (parseLayout leaves it unset).
-  id?: number;
 }
 
 export type LayoutNode = LayoutLeaf | LayoutSplit;
@@ -80,19 +76,10 @@ function decSeg(s: string): string {
 }
 
 // Encode one segment (fs path + optional query, query includes its `?`).
-// Exported so the breadcrumb's Split button and Tabs.tsx can turn a location
-// into a segment without duplicating the codec.
+// Exported so Tabs.tsx can turn a location into a segment without duplicating
+// the codec.
 export function encodePaneSegment(path: string, query?: string): string {
   return encPath(path) + encQuery(query || "");
-}
-
-export function encodeNode(node: LayoutNode, parentDir?: "row" | "col"): string {
-  if (node.type === "leaf") return encodePaneSegment(node.path, node.query);
-  const sep = node.dir === "row" ? "," : ";";
-  const s = node.children.map((c) => encodeNode(c, node.dir)).join(sep);
-  // Parenthesize when nesting would be misread (a column inside a row, or a
-  // column inside a column).
-  return node.dir === "col" && parentDir ? "(" + s + ")" : s;
 }
 
 // Split on `sep` only at bracket depth 0.
@@ -142,6 +129,20 @@ export function flattenToLeaves(node: LayoutNode): LayoutLeaf[] {
   const out: LayoutLeaf[] = [];
   for (const c of node.children) out.push(...flattenToLeaves(c));
   return out;
+}
+
+// The first pane of a retired split view (`/view/_panel?_layout=(…)`, removed
+// 2026-12): an old link, bookmark or restored tab opens that pane as a plain
+// view. Null when the query carries no readable layout — the caller falls back
+// to its folder.
+export function firstPanelPane(search: string): LayoutLeaf | null {
+  const raw = splitShellSearch(search).layout;
+  if (!raw || !raw.trim()) return null;
+  try {
+    return flattenToLeaves(parseLayout(raw))[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // --- `_layout` <-> shell URL ----------------------------------------------

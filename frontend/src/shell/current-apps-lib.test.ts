@@ -135,9 +135,11 @@ describe("app page codec", () => {
     expect(appPageTabFromSearch("")).toBe("overview");
   });
 
-  it("the Git tab is gone: APP_PAGE_TABS never offers it, and a stale ?_tab=git deep link falls back to the overview like any other unknown tab", () => {
-    expect(APP_PAGE_TABS).not.toContain("git");
-    expect(appPageTabFromSearch("?_tab=git")).toBe("overview");
+  it("MCP and Git are tabs: ?_tab=mcp and ?_tab=git name them", () => {
+    expect(APP_PAGE_TABS).toContain("mcp");
+    expect(APP_PAGE_TABS).toContain("git");
+    expect(appPageTabFromSearch("?_tab=mcp")).toBe("mcp");
+    expect(appPageTabFromSearch("?_tab=git")).toBe("git");
   });
 
   it("Community replaced Proposals: ?_tab=proposals names the community tab", () => {

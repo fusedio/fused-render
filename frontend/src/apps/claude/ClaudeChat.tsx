@@ -3926,7 +3926,7 @@ function ChatBody(props: ChatBodyProps) {
    * adopted.
    */
   // Read only under the flag: a `?queued=` link made while the queue was on
-  // must not name a leader — and hide Archive / Continue in terminal — on a
+  // must not name a leader — and hide Archive / Open in terminal — on a
   // chat that is running with the queue off (flag-off audit, 2026-09-12).
   const queuedParam = queueOn ? params.get(QUEUED_PARAM) || "" : "";
   useEffect(() => {

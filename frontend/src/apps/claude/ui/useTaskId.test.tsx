@@ -396,7 +396,7 @@ test("still answers the number the listing holds for a pending: key", async () =
 // Read off the source, for the reason the P3R1-5 test above is: base-ui mounts
 // no item without a real pointer event. `queued` means the task row says so, or
 // this conversation is a message that has never run — either way there is no
-// session behind it, so "Continue in terminal" would resume a conversation that
+// session behind it, so "Open in terminal" would resume a conversation that
 // does not exist and Archive would file work that has not happened. Delete
 // stays, because calling the message off IS what a reader wants here (Akshil,
 // 2026-09-12).
@@ -412,7 +412,7 @@ test("offers Download transcript on any chat with a task behind it, not the land
   );
 });
 
-test("hides Continue in terminal and Archive while the chat is queued", () => {
+test("hides Open in terminal and Archive while the chat is queued", () => {
   const src = readFileSync(join(import.meta.dir, "Kebab.tsx"), "utf8");
   expect(src).toContain("queued?: boolean");
   expect(src).toContain("queued = false,");

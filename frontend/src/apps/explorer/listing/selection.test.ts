@@ -378,7 +378,7 @@ describe("the listing rows wire both halves of the model", () => {
     expect(rows).toHaveLength(2);
     for (const row of rows) {
       const props = row.slice(0, row.indexOf("onContextMenu"));
-      expect(props).toContain("onPointerDown={(e) => onRowPointerDown(e, childPath)}");
+      expect(props).toContain("onPointerDown={(e) => onRowPointerDown(e, childPath, entry.is_dir)}");
       expect(props).not.toContain("onClick=");
       expect(props).not.toContain("onMouseDown=");
     }

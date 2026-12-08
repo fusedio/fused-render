@@ -75,7 +75,7 @@
 // Shared by the shell and the explorer, so it spells its own routes rather than
 // importing either app's helpers (an app may not import the shell — the same
 // reason Preview.tsx spells `/apps/<folder>?_tab=tasks` by hand).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Check,
   CircleAlert,
@@ -126,6 +126,24 @@ import {
   DialogTitle,
 } from "@platform/shadcn/ui/dialog";
 import { Button } from "@platform/shadcn/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@platform/shadcn/ui/alert-dialog";
+import {
+  SHOWN_PREVIEW_FRAME,
+  captureAndSaveAppPreview,
+  otherSheetOpen,
+  shownElement,
+  shownFrameFor,
+  type ConfirmReplace,
+} from "@platform/lib/app-preview-shot";
 import { cn } from "@platform/lib/utils";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { SkeletonLines } from "@platform/ui/Skeleton";
@@ -178,6 +196,8 @@ function CheckRow({
   onPull,
   onDone,
   onOpenGit,
+  onPreview,
+  previewing,
   appDir,
 }: {
   check: AppCheck;
@@ -205,6 +225,12 @@ function CheckRow({
    *  pane), in which case the row navigates to the repo root's Git mode so the
    *  action still does something rather than silently no-op. */
   onOpenGit?: () => void;
+  /** The `preview` row's "Set preview" / "Edit preview": photograph the app
+   *  as it shows now and save it as preview.png (lib/app-preview-shot.ts).
+   *  `undefined` where no app frame can be brought on screen. */
+  onPreview?: () => void;
+  /** A preview shot is in flight. */
+  previewing?: boolean;
 }) {
   const { shown, hidden } = splitFindings(check.findings);
   const failing = check.state === "fail";
@@ -214,7 +240,10 @@ function CheckRow({
   // the `git` row once it has resolved a real repo root: "Open in git" is
   // worth offering even on a PASSING row (there is nothing to fix, but there
   // is still somewhere to look).
-  const hasAction = failing || openInGit;
+  // The `preview` row's shot is offered whatever its state: "Set" while the
+  // folder has no preview.png, "Edit" once it has one.
+  const previewAction = check.id === "preview" && !!onPreview;
+  const hasAction = failing || openInGit || previewAction;
   return (
     <li
       className={cn(
@@ -312,6 +341,17 @@ function CheckRow({
               (`onOpenGit` undefined — a snapshot or panel pane), it
               navigates to the repo root in `_mode=git`, so the action
               still does something instead of silently no-op'ing. */}
+          {previewAction && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={previewing}
+              title="Save what the app shows now as its preview.png"
+              onClick={onPreview}
+            >
+              {check.state === "pass" ? "Edit preview" : "Set preview"}
+            </Button>
+          )}
           {openInGit && check.gitRoot && (
             <Button
               variant="secondary"
@@ -556,6 +596,86 @@ export function useAppDoctorReport(dir: string, onDone?: () => void) {
 
 type Report = ReturnType<typeof useAppDoctorReport>;
 
+/** This dialog's own sheet — and its "Replace preview?" question nested in
+ *  it — which a shot may find still fading out; any OTHER sheet is in the way. */
+const APPDOC_SHEET = "[data-appdoc-sheet]";
+
+// "Replace preview?" — the same question the explorer's "Set Current View as
+// Preview" asks, as a promise the shared shot (lib/app-preview-shot.ts) awaits.
+function useConfirmReplace(): { ask: ConfirmReplace; node: ReactNode } {
+  type Q = Parameters<ConfirmReplace>[0] & { resolve: (yes: boolean) => void };
+  const [q, setQ] = useState<Q | null>(null);
+  const [open, setOpen] = useState(false);
+  const ask = useCallback<ConfirmReplace>(
+    (x) =>
+      new Promise<boolean>((resolve) => {
+        setQ({ ...x, resolve });
+        setOpen(true);
+      }),
+    [],
+  );
+  const answer = (yes: boolean) => {
+    q?.resolve(yes);
+    setOpen(false);
+  };
+  const node: ReactNode = q ? (
+    <AlertDialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) answer(false);
+      }}
+    >
+      <AlertDialogContent data-appdoc-sheet="">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{q.title}</AlertDialogTitle>
+          <AlertDialogDescription>{q.message}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction onClick={() => answer(true)}>{q.confirmLabel}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  ) : null;
+  return { ask, node };
+}
+
+/** Runs one preview shot for the `preview` row: `run` is the caller's way of
+ *  getting its app frame on screen and photographing it. Resolves true when
+ *  a preview.png was written. */
+export type RunPreviewShot = (confirmReplace: ConfirmReplace) => Promise<boolean>;
+
+// The `preview` row's button state: the confirm, the in-flight flag, and a
+// re-run of the checks once a file was written so the row turns over.
+function usePreviewShot(run: RunPreviewShot | undefined, reload: () => Promise<void>) {
+  const confirm = useConfirmReplace();
+  const [previewing, setPreviewing] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const onPreview = run
+    ? () => {
+        if (previewing) return;
+        setPreviewing(true);
+        void run(confirm.ask).then(
+          (saved) => {
+            if (!alive.current) return;
+            setPreviewing(false);
+            if (saved) void reload();
+          },
+          () => {
+            if (alive.current) setPreviewing(false);
+          },
+        );
+      }
+    : undefined;
+  return { onPreview, previewing, confirmNode: confirm.node };
+}
+
 // The one-line summary: what the report amounts to, with the count at full
 // foreground because it is the part worth finding again on a second look.
 // The dialog renders it as its `DialogDescription` (so a screen reader hears
@@ -579,11 +699,16 @@ function AppDoctorChecklist({
   pullRow,
   onDone,
   onOpenGit,
+  onPreview,
+  previewing,
 }: Report & {
   /** G1 — see CheckRow's own doc comment. Not part of `useAppDoctorReport`'s
    *  state (it knows nothing about any sidebar); threaded in separately by
    *  each caller of `AppDoctorChecklist`. */
   onOpenGit?: () => void;
+  /** The `preview` row's shot — see CheckRow's own doc comment. */
+  onPreview?: () => void;
+  previewing?: boolean;
 }) {
   return (
     <>
@@ -613,6 +738,8 @@ function AppDoctorChecklist({
                   onPull={(check) => void pullRow(check)}
                   onDone={onDone}
                   onOpenGit={onOpenGit}
+                  onPreview={onPreview}
+                  previewing={previewing}
                 />
               ))}
             </ul>
@@ -673,6 +800,7 @@ function AppDoctorFixAllButton({ report, busy, liveTask, fixAll, followLive }: R
 export function AppDoctorPanel({
   dir,
   onOpenGit,
+  onSetPreview,
 }: {
   dir: string;
   /** Opens the app page's OWN right-hand git column (AppPage.tsx), the way
@@ -683,8 +811,12 @@ export function AppDoctorPanel({
    *  else. Still optional — a caller that mounts this panel without a column
    *  of its own gets the navigating fallback, unchanged. */
   onOpenGit?: () => void;
+  /** The app page's preview shot: it shows its Overview frame, photographs
+   *  it and comes back (AppPage.tsx). `undefined` = no button. */
+  onSetPreview?: RunPreviewShot;
 }) {
   const r = useAppDoctorReport(dir);
+  const shot = usePreviewShot(onSetPreview, r.load);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-x-hidden overflow-y-auto">
@@ -693,8 +825,14 @@ export function AppDoctorPanel({
             <SummaryText report={r.report} />
           </p>
         )}
-        <AppDoctorChecklist {...r} onOpenGit={onOpenGit} />
+        <AppDoctorChecklist
+          {...r}
+          onOpenGit={onOpenGit}
+          onPreview={shot.onPreview}
+          previewing={shot.previewing}
+        />
       </div>
+      {shot.confirmNode}
       <div className="mt-4 flex flex-none items-center justify-between gap-3 border-t border-t-[var(--border)] pt-4">
         <span className="appdoc-foot-note">
           {r.report === null ? "" : reviewNote(r.report.checks)}
@@ -737,13 +875,42 @@ export function AppDoctorModal({
   onOpenGit?: () => void;
 }) {
   const r = useAppDoctorReport(dir, onClose);
+  // The preview row's shot photographs the explorer's shown frame — offered
+  // only when, as the dialog opens, that frame is on screen showing THIS app
+  // (live, not a snapshot) and no other sheet is open: nested in another
+  // dialog (Share…), hiding only this one would photograph the other. Both
+  // are checked again as the shot is taken. The dialog steps aside while the
+  // shot is taken (`hidden`), or it would be in the picture, and comes back
+  // for the re-run.
+  const [offerShot] = useState(() => !!shownFrameFor(dir) && !otherSheetOpen());
+  const [hidden, setHidden] = useState(false);
+  const runShot: RunPreviewShot | undefined = offerShot
+    ? async (confirmReplace) => {
+        try {
+          return await captureAndSaveAppPreview(
+            dir,
+            async () => {
+              setHidden(true);
+              await shownElement(SHOWN_PREVIEW_FRAME, { settleMs: 250 });
+              // Null = refused ("Preview not captured") rather than a
+              // picture of the wrong app or of a sheet over it.
+              return otherSheetOpen(APPDOC_SHEET) ? null : shownFrameFor(dir);
+            },
+            { confirmReplace },
+          );
+        } finally {
+          setHidden(false);
+        }
+      }
+    : undefined;
+  const shot = usePreviewShot(runShot, r.load);
   return (
     // Always open while mounted: the caller renders this behind
     // `{open && …}`, so the only close this dialog can report is the user's.
     // The fix task keeps running server-side whether or not the dialog is
     // open, so closing mid-create abandons nothing.
     <Dialog
-      open
+      open={!hidden}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -753,6 +920,7 @@ export function AppDoctorModal({
           `minmax(0, 1fr)` on the middle row is what lets it actually shrink
           to the 80vh cap instead of pushing the footer off-screen. */}
       <DialogContent
+        data-appdoc-sheet=""
         className="grid-rows-[auto_minmax(0,1fr)_auto] gap-4 overflow-hidden p-6 sm:max-w-[620px] max-h-[80vh]"
         showCloseButton={false}
       >
@@ -778,7 +946,12 @@ export function AppDoctorModal({
           )}
         </DialogHeader>
         <div className="flex min-h-0 min-w-0 flex-col gap-5 overflow-x-hidden overflow-y-auto">
-          <AppDoctorChecklist {...r} onOpenGit={onOpenGit} />
+          <AppDoctorChecklist
+            {...r}
+            onOpenGit={onOpenGit}
+            onPreview={shot.onPreview}
+            previewing={shot.previewing}
+          />
         </div>
         {/* The footer's hairline is the dialog's own border colour, not the
             button ground's — it separates the list from the action without
@@ -794,6 +967,9 @@ export function AppDoctorModal({
             <AppDoctorFixAllButton {...r} />
           </div>
         </DialogFooter>
+        {/* Inside the dialog's tree, so the question nests in it: a click
+            on it is not an outside press that would close App Doctor. */}
+        {shot.confirmNode}
       </DialogContent>
     </Dialog>
   );

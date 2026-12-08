@@ -2,6 +2,7 @@
 (tests/test_git_commits.py's fixture style)."""
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -142,6 +143,53 @@ def test_upstream_counts_what_a_push_or_pull_would_move(repo, tmp_path):
     # Detached: no upstream.
     _git("checkout", "-q", "--detach", cwd=repo["root"])
     assert gr.rail_status(str(repo["root"]))["repo"]["upstream"] is None
+
+
+def test_index_counts_staged_files_and_merge_conflicts(repo):
+    # Clean: nothing staged, nothing unmerged. An unstaged edit and an
+    # untracked file count for neither.
+    assert gr.rail_status(str(repo["root"]))["repo"]["index"] == {"staged": 0, "conflicts": 0}
+    (repo["root"] / "other.txt").write_text("unstaged\n", encoding="utf-8")
+    (repo["root"] / "new.txt").write_text("untracked\n", encoding="utf-8")
+    assert gr.rail_status(str(repo["root"]))["repo"]["index"] == {"staged": 0, "conflicts": 0}
+    # Staged: an edit and a rename (whose source path rides as its own field).
+    _git("add", "other.txt", cwd=repo["root"])
+    _git("mv", "myapp/index.html", "myapp/main.html", cwd=repo["root"])
+    assert gr.rail_status(str(repo["root"]))["repo"]["index"] == {"staged": 2, "conflicts": 0}
+    _git("reset", "-q", "--hard", cwd=repo["root"])
+    # A merge conflict: both sides changed other.txt.
+    _git("checkout", "-q", "-b", "side", "HEAD~1", cwd=repo["root"])
+    (repo["root"] / "other.txt").write_text("side\n", encoding="utf-8")
+    _commit(repo["root"], "side")
+    _git("checkout", "-q", "main", cwd=repo["root"])
+    (repo["root"] / "other.txt").write_text("main\n", encoding="utf-8")
+    _commit(repo["root"], "main")
+    _git("merge", "-q", "side", cwd=repo["root"], check=False)
+    assert gr.rail_status(str(repo["root"]))["repo"]["index"]["conflicts"] == 1
+
+
+def test_index_is_null_when_git_cannot_answer(repo, monkeypatch):
+    monkeypatch.setattr(gr.gu, "_run_safe", lambda *a, **k: None)
+    assert gr._index_counts(str(repo["root"])) is None
+
+
+def test_index_status_is_lock_free_bounded_and_unknown_on_timeout(repo, monkeypatch):
+    seen = {}
+    real = gr.gu._run_safe
+
+    def spy(root, *args, **kw):
+        seen["args"], seen["timeout"] = args, kw.get("timeout")
+        return real(root, *args, **kw)
+
+    monkeypatch.setattr(gr.gu, "_run_safe", spy)
+    assert gr._index_counts(str(repo["root"])) == {"staged": 0, "conflicts": 0}
+    assert seen["args"][0] == "--no-optional-locks"
+    assert "--ignore-submodules" in seen["args"]
+    assert seen["timeout"] == gr.STATUS_TIMEOUT_S
+    # A status that runs out its bound is "unknown" (no dot), not an error.
+    monkeypatch.setattr(gr, "STATUS_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(gr.gu, "_run_safe", lambda *a, **k: time.sleep(0.02))
+    assert gr._index_counts(str(repo["root"])) == {"unknown": True}
 
 
 def _tracked_clone(repo, tmp_path):

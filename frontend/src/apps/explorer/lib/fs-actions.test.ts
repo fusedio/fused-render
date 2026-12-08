@@ -22,7 +22,6 @@ const {
   archiveName,
   buildCompressItems,
   buildOpenWithItems,
-  claudeTerminalCommand,
   copyToClipboard,
   freeArchivePath,
 } = await import("@apps/explorer/lib/fs-actions");
@@ -129,28 +128,9 @@ test("no submenu entry carries a nested submenu (only one level is rendered)", (
   }
 });
 
-// ---- claudeTerminalCommand ------------------------------------------------
-// This string goes to the CLIPBOARD for the user to paste into a shell, so it
-// has to survive that paste verbatim: a quote in a filename is the case that
-// would otherwise produce a broken — or a differently-valid — command.
-test("claudeTerminalCommand cd's a dir into itself and a file into its parent", () => {
-  expect(claudeTerminalCommand("/Users/a/proj", true, "/Users/a")).toBe("cd '/Users/a/proj' && claude");
-  expect(claudeTerminalCommand("/Users/a/proj/index.html", false, "/Users/a/proj")).toBe(
-    "cd '/Users/a/proj' && claude",
-  );
-  // A file at the filesystem root: normDir's own edge (see the root-parent case
-  // above), and the one input that could emit `cd '' && claude`.
-  expect(claudeTerminalCommand("/index.html", false, "")).toBe("cd '/' && claude");
-});
-
-test("claudeTerminalCommand quotes a path a shell would otherwise split or reinterpret", () => {
-  expect(claudeTerminalCommand("/Users/a/my proj", true, "/Users/a")).toBe("cd '/Users/a/my proj' && claude");
-  expect(claudeTerminalCommand("/Users/a/it's", true, "/Users/a")).toBe(`cd '/Users/a/it'\\''s' && claude`);
-});
-
 // ---- copyToClipboard --------------------------------------------------------
 // Every explorer surface that writes text to the system clipboard (Copy Path,
-// Copy Paths, the Claude session command, Preview's trouble report) goes
+// Copy paths, Preview's trouble report) goes
 // through this one wrapper, precisely so the rule below lives in one place
 // rather than being repeated at each call site.
 function stubNavigatorClipboard(writeText: (text: string) => Promise<void>) {

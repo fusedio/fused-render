@@ -19,7 +19,7 @@
 // into the crumb strip as bare glyphs.
 //
 // Both popups are position:fixed off the trigger's rect rather than absolutely
-// positioned: .panel-pane and the tab bar clip their overflow, and a menu that
+// positioned: the tab bar clips its overflow, and a menu that
 // works in three of four bars is a menu that will be reported as broken in the
 // fourth. And they are PORTALED TO <body> (see ContextMenu.tsx for the why): a
 // fixed box left under the bar is pinned to whichever ancestor is a containing
@@ -204,6 +204,44 @@ export interface ModeMenuEntry {
   // Not a second spelling of `pending`: pending says "we don't know yet" and
   // spins, this says "we know, and here is the answer".
   disabledReason?: string;
+  // A status dot on the entry's icon (the `git` entry's repository state:
+  // red > yellow > green, apps/explorer/lib/git-mode-dot), with its words —
+  // the dot's title and aria-label ("Git: 2 to push").
+  dot?: "red" | "yellow" | "green";
+  dotLabel?: string;
+}
+
+// The dot's hue in the rail's own vocabulary (sidebar.css `.sidebar-rail-dot`):
+// red = attention, yellow = running, green = unread — the same three hues the
+// rail's Git door wears.
+const DOT_HUE = { red: "is-attention", yellow: "is-running", green: "is-unread" } as const;
+
+function ModeDot({ entry }: { entry: Pick<ModeMenuEntry, "dot" | "dotLabel"> | undefined }) {
+  if (!entry?.dot) return null;
+  return (
+    <span
+      className={"sidebar-rail-dot mode-dot " + DOT_HUE[entry.dot]}
+      role="img"
+      aria-label={entry.dotLabel}
+      title={entry.dotLabel}
+    />
+  );
+}
+
+// The worst dot among `entries` (red > yellow > green): what a control that
+// folds them away (the trigger, More) shows so the state is seen unopened.
+function worstDot(entries: ModeMenuEntry[]): ModeMenuEntry | undefined {
+  for (const hue of ["red", "yellow", "green"] as const) {
+    const hit = entries.find((e) => e.dot === hue);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+// An accessible name that overrides the button's content also hides the
+// dot's own label inside it, so the dot's words ride on the end of it.
+function withDot(name: string, entry: ModeMenuEntry | undefined): string {
+  return entry?.dot && entry.dotLabel ? `${name} (${entry.dotLabel})` : name;
 }
 
 interface ModeMenuProps {
@@ -301,13 +339,14 @@ function ModeMenuTrigger({
       className="bar-ctl bar-ctl-bordered mode-menu-btn"
       aria-haspopup="menu"
       aria-expanded={open}
-      aria-label={activeEntry || switching ? "View mode: " + label : label}
+      aria-label={withDot(activeEntry || switching ? "View mode: " + label : label, worstDot(entries))}
       title={switching ? label + " — switching…" : "Change view mode"}
       onClick={onClick}
     >
       {/* The spinner takes the icon's place for the length of the switch. */}
       <span className="mode-menu-icon">
         {switching ? <span className="mode-icon-spinner" /> : activeEntry?.icon}
+        <ModeDot entry={worstDot(entries)} />
       </span>
       {/* The label slot is sized by EVERY mode name at once (hidden ghost
           rows stacked on one grid cell), so the trigger holds the widest
@@ -370,6 +409,7 @@ function ModeMenuPopup({
         >
           <span className="bar-menu-item-icon">
             {e.pending ? <span className="mode-icon-spinner" /> : e.icon}
+            <ModeDot entry={e} />
           </span>
           <span className="bar-menu-item-label">{modeTitle(e.mode)}</span>
         </button>
@@ -701,7 +741,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                   type="button"
                   role="radio"
                   aria-checked={isActive}
-                  aria-label={word ? undefined : name}
+                  aria-label={word ? undefined : withDot(name, e)}
                   className={"bar-ctl mode-tab" + (word ? "" : " bar-ctl-icon") + (isActive ? " active" : "")}
                   tabIndex={e.mode === tabStop ? 0 : -1}
                   onKeyDown={onSegmentKey}
@@ -711,6 +751,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                 >
                   <span className="mode-menu-icon">
                     {e.pending || e.mode === busyMode ? <span className="mode-icon-spinner" /> : e.icon}
+                    <ModeDot entry={e} />
                   </span>
                   {/* The segment hugs its own icon and word (owner, 2026-12-01:
                       "make it fit the word and icon"); only the ghosts below
@@ -726,7 +767,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
               className={"bar-ctl mode-tab mode-tab-more" + (view === "compact" ? " bar-ctl-icon" : "")}
               aria-haspopup="menu"
               aria-expanded={moreMenu.pos !== null}
-              aria-label={moreViews}
+              aria-label={withDot(moreViews, worstDot(more))}
               title={view === "compact" ? moreViews : undefined}
               onClick={moreMenu.toggle}
             >
@@ -742,6 +783,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                 ) : (
                   <CaretIcon open={moreMenu.pos !== null} />
                 )}
+                <ModeDot entry={worstDot(more)} />
               </span>
             </button>
           )}
@@ -816,37 +858,190 @@ function ModeTabsGhost({
 
 // One vocabulary for every menu in the explorer: the bars' `⋮` rows are
 // ContextMenu's MenuItem, so a list built once (the folder menu, bar-menus'
-// folderMenu) renders in this dropdown and in a right-click <ContextMenu>
+// entryMenu) renders in this dropdown and in a right-click <ContextMenu>
 // without conversion. `icon` is the same 16px slot the mode rows use
 // (.bar-menu-item-icon) — a menu is all-or-nothing about icons in practice, so
 // a caller either gives every item one or none. `disabled` + `title` is a row
 // listed but not clickable with the reason as the native tooltip: a row that
 // vanishes while its precondition is unmet reads as a menu that changes shape,
 // a dimmed row as the same menu with one thing unavailable right now.
-// `submenu` has no home in this flat dropdown and is rendered as a plain,
-// disabled row — the folder menu carries none.
+// `submenu` opens a flyout to the row's LEFT (the kebab sits at the bar's
+// right edge) on hover or click — the menus' one nested row, "Open in ▸",
+// works in the kebab exactly as in the right-click.
 export type OverflowItem = MenuItem;
 export type OverflowEntry = MenuEntry;
 
 // THE PATH `···`/`⋮` IS GONE from this module. It held the two low-frequency
-// one-shots every view OF A PATH offers (reveal, copy path) plus — over a file —
-// the two splits, and it had two homes: the crumb bar for a file/preview and the
+// one-shots every view OF A PATH offers (reveal, copy path), and it had two
+// homes: the crumb bar for a file/preview and the
 // listing's own search row for a folder.
 //
 // Both callers took the items somewhere better. The folder's are in THE FOLDER
-// MENU (lib/bar-menus' folderMenu) — one list that the listing's kebab, its
+// MENU (lib/bar-menus' entryMenu) — one list that the listing's kebab, its
 // background right-click and the crumb bar's right-click all open. The file's
 // are in the CRUMB BAR'S RIGHT-CLICK MENU (Breadcrumb's onBarContextMenu, items
 // from lib/bar-menus), which is where the hand goes first on a bar and where
-// they cost no chrome at all — and which is also how Rename and "Open in Claude
-// Code", both missing from the four-item dropdown, joined them.
+// they cost no chrome at all — and which is also how Rename, missing from the
+// four-item dropdown, joined them.
 //
-// `OverflowMenu` below stays: the panel pane bars use it for their own one-shot
-// ("Open in a new tab"), the file preview's crumb bar uses it as THE kebab for
-// the file menu (bar-menus' fileMenu: the app-level actions that used to stand
-// in that bar as bordered buttons — App Doctor, Share, Open as project, MCP
-// config — with the file's own rows), and the folder listing's search row uses
-// it for the folder menu.
+// `OverflowMenu` below stays: the file preview's crumb bar uses it as THE kebab for
+// the file menu (bar-menus' entryMenu: the app-level rows with the file's
+// own), and the folder listing's search row uses it for the folder menu.
+
+// How long the pointer rests on a row before the flyout opens (or, leaving for
+// a sibling, before the open one closes) — ContextMenu's HOVER_INTENT_MS, so a
+// diagonal trip from the trigger into the flyout clips the rows in between
+// without flickering it shut, exactly as in the right-click.
+const FLYOUT_HOVER_MS = 120;
+
+// Where the keyboard goes in the kebab's flyout ("Open in ▸", opened to the
+// LEFT): toward it (←, Enter, Space) opens and enters it; away from it (→,
+// Escape) closes the flyout ALONE and hands the focus back to its trigger.
+// Pure, so the key map is testable without a DOM.
+export function flyoutTriggerKey(key: string): "enter" | "close" | null {
+  if (key === "ArrowLeft" || key === "Enter" || key === " ") return "enter";
+  if (key === "ArrowRight") return "close";
+  return null;
+}
+export function flyoutPopupKey(
+  key: string,
+  at: number,
+  count: number,
+): { focus: number } | "close" | null {
+  if (key === "Escape" || key === "ArrowRight") return "close";
+  if (count === 0) return null;
+  if (key === "ArrowDown") return { focus: (at + 1) % count };
+  if (key === "ArrowUp") return { focus: at <= 0 ? count - 1 : at - 1 };
+  if (key === "Home") return { focus: 0 };
+  if (key === "End") return { focus: count - 1 };
+  return null;
+}
+
+// The kebab's one flyout. KEYED BY THE TRIGGER'S LABEL, not its row index:
+// the caller rebuilds `items` every render and an async answer (the app rows)
+// can land while the flyout is up, shifting every index under it — an
+// index-keyed flyout then vanished or hung under the wrong row.
+function useFlyout(menuOpen: boolean) {
+  const [sub, setSub] = useState<{ label: string; items: MenuEntry[] | null } | null>(null);
+  const seq = useRef(0);
+  const timer = useRef<number | null>(null);
+  // Set when the keyboard opened it: the first enabled row takes the focus as
+  // soon as the loader answers.
+  const focusFirst = useRef(false);
+  const popupRef = useRef<HTMLDivElement | null>(null);
+
+  const cancelHover = () => {
+    if (timer.current === null) return;
+    window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const shut = () => {
+    cancelHover();
+    seq.current++;
+    focusFirst.current = false;
+    setSub(null);
+  };
+  const load = (item: MenuItem) => {
+    const n = ++seq.current;
+    setSub({ label: item.label, items: null });
+    item.submenu!().then(
+      (rows) => n === seq.current && setSub({ label: item.label, items: rows }),
+      () => n === seq.current && setSub({ label: item.label, items: [{ label: "Failed to load", disabled: true }] }),
+    );
+  };
+
+  // The kebab closed (or unmounted): no flyout, no late loader answer, no
+  // pending hover open — refs and a setter only, so nothing to depend on.
+  useEffect(() => {
+    if (menuOpen) return;
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+    seq.current++;
+    focusFirst.current = false;
+    setSub(null);
+  }, [menuOpen]);
+  useEffect(
+    () => () => {
+      seq.current++;
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  const rows = () =>
+    Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled)") ?? []);
+  useEffect(() => {
+    if (!focusFirst.current || !sub || sub.items === null) return;
+    focusFirst.current = false;
+    rows()[0]?.focus({ preventScroll: true });
+  }, [sub]);
+
+  const isOpen = (label: string) => sub?.label === label;
+  return {
+    items: sub?.items ?? null,
+    popupRef,
+    cancelHover,
+    isOpen,
+    hoverTrigger: (item: MenuItem) => {
+      cancelHover();
+      if (isOpen(item.label)) return;
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        load(item);
+      }, FLYOUT_HOVER_MS);
+    },
+    // A plain row: the open flyout closes once the pointer rests here.
+    hoverOther: () => {
+      cancelHover();
+      if (!sub) return;
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        shut();
+      }, FLYOUT_HOVER_MS);
+    },
+    // A click on the trigger toggles: it opens at once (not waiting out the
+    // hover window) and a second click shuts it.
+    clickTrigger: (item: MenuItem) => {
+      if (isOpen(item.label)) shut();
+      else {
+        cancelHover();
+        load(item);
+      }
+    },
+    triggerKey: (e: ReactKeyboardEvent<HTMLButtonElement>, item: MenuItem) => {
+      const act = flyoutTriggerKey(e.key);
+      if (!act) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (act === "close") {
+        if (isOpen(item.label)) shut();
+        return;
+      }
+      cancelHover();
+      if (isOpen(item.label) && sub?.items !== null) {
+        rows()[0]?.focus({ preventScroll: true });
+        return;
+      }
+      focusFirst.current = true;
+      if (!isOpen(item.label)) load(item);
+    },
+    // Inside the flyout. Escape stops here — the menu's own Escape (document
+    // listener, useMenuAnchor) would close the whole kebab.
+    popupKey: (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      const list = rows();
+      const act = flyoutPopupKey(e.key, list.indexOf(document.activeElement as HTMLButtonElement), list.length);
+      if (!act) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (act === "close") {
+        const trigger = popupRef.current?.previousElementSibling as HTMLElement | null;
+        shut();
+        trigger?.focus({ preventScroll: true });
+        return;
+      }
+      list[act.focus]?.focus({ preventScroll: true });
+    },
+  };
+}
 
 // `⋮` menu for the bars. Renders nothing when it has no items, so a caller can
 // pass a conditional list without guarding the control itself.
@@ -863,6 +1058,8 @@ export function OverflowMenu({
   badge?: ReactNode;
 }) {
   const { pos, rootRef, popupRef, toggle, close, backdrop } = useMenuAnchor("right");
+  const open = pos !== null;
+  const flyout = useFlyout(open);
   if (items.length === 0) return null;
   return (
     <div className="bar-overflow" ref={rootRef}>
@@ -898,22 +1095,82 @@ export function OverflowMenu({
             item === "separator" ? (
               <div key={"sep" + i} className="bar-menu-sep" role="separator" />
             ) : (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                className="bar-menu-item"
-                disabled={item.disabled || item.submenu !== undefined}
-                title={item.title}
-                onClick={() => {
-                  close();
-                  item.onClick?.();
-                }}
-              >
-                {item.icon && <span className="bar-menu-item-icon">{item.icon}</span>}
-                <span className="bar-menu-item-label">{item.label}</span>
-                {item.trailing && <span className="bar-menu-item-trailing">{item.trailing}</span>}
-              </button>
+              item.submenu ? (
+                <div key={item.label} className="bar-menu-subrow">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={flyout.isOpen(item.label)}
+                    className={"bar-menu-item" + (flyout.isOpen(item.label) ? " open" : "")}
+                    disabled={item.disabled}
+                    title={item.title}
+                    onMouseEnter={() => flyout.hoverTrigger(item)}
+                    onClick={() => flyout.clickTrigger(item)}
+                    onKeyDown={(e) => flyout.triggerKey(e, item)}
+                  >
+                    {item.icon && <span className="bar-menu-item-icon">{item.icon}</span>}
+                    <span className="bar-menu-item-label">{item.label}</span>
+                    <span className="context-menu-arrow">›</span>
+                  </button>
+                  {flyout.isOpen(item.label) && (
+                    <div
+                      ref={flyout.popupRef}
+                      className="bar-menu-popup bar-menu-subpopup"
+                      role="menu"
+                      aria-label={item.label}
+                      onMouseEnter={flyout.cancelHover}
+                      onKeyDown={flyout.popupKey}
+                    >
+                      {flyout.items === null ? (
+                        <button type="button" className="bar-menu-item" disabled>
+                          Loading…
+                        </button>
+                      ) : (
+                        flyout.items.map((s, j) =>
+                          s === "separator" ? (
+                            <div key={"sep" + j} className="bar-menu-sep" role="separator" />
+                          ) : (
+                            <button
+                              key={s.label}
+                              type="button"
+                              role="menuitem"
+                              className="bar-menu-item"
+                              disabled={s.disabled}
+                              title={s.title}
+                              onClick={() => {
+                                close();
+                                s.onClick?.();
+                              }}
+                            >
+                              {s.icon && <span className="bar-menu-item-icon">{s.icon}</span>}
+                              <span className="bar-menu-item-label">{s.label}</span>
+                            </button>
+                          )
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  className="bar-menu-item"
+                  disabled={item.disabled}
+                  title={item.title}
+                  onMouseEnter={flyout.hoverOther}
+                  onClick={() => {
+                    close();
+                    item.onClick?.();
+                  }}
+                >
+                  {item.icon && <span className="bar-menu-item-icon">{item.icon}</span>}
+                  <span className="bar-menu-item-label">{item.label}</span>
+                  {item.trailing && <span className="bar-menu-item-trailing">{item.trailing}</span>}
+                </button>
+              )
             )
           )}
         </div>,

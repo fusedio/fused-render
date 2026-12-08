@@ -304,7 +304,7 @@ export interface KebabProps {
    * or this conversation is a message that has never run (Akshil, 2026-09-12).
    *
    * Two items go, and for the same reason: there is no session behind this chat
-   * yet. "Continue in terminal" would hand the reader a `claude --resume` for a
+   * yet. "Open in terminal" would hand the reader a `claude --resume` for a
    * conversation that does not exist, and Archive would file work that has not
    * happened — which this page spells Delete, and Delete STAYS.
    *
@@ -369,7 +369,7 @@ export function Kebab({
   const busy = useRef(false);
   const timers = useRef<number[]>([]);
   const canRun = useCanRunInTerminal();
-  // "Continue with Copilot in terminal" (D18): the agent's own word, since the
+  // "Open Copilot in terminal" (D18): the agent's own word, since the
   // command this hands over is that agent's `--resume`. ONE helper for the
   // item's resting label and the two places that put it back, and gated like
   // TaskPeek's item (`agentNamed`): with only Claude to name, the words are the

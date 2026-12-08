@@ -7,7 +7,7 @@
 // The resolved theme lives in ONE place: `data-theme` on the shell document's
 // <html>. `shell.css` keys its light palette off it, so a repaint is a single
 // attribute write — no re-render, and therefore nothing that could touch a
-// live iframe (the standing rule in Panel.tsx / PaneModeMenu.tsx). View
+// live iframe (the standing rule in Tabs.tsx / PaneModeMenu.tsx). View
 // documents are NOT reached from here: their injected runtime (static/
 // runtime.js) resolves the same key itself, so a theme change never re-mounts
 // or reloads an iframe.

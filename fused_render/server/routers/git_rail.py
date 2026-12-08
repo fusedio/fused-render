@@ -33,6 +33,12 @@ folder): the rail then draws no Git section at all. Otherwise:
                   (``@{u}``): what a push / pull would move — the rail Git
                   door's push and pull dots (owner, 2026-11-10). Null with no
                   upstream (an unpublished branch) or a detached HEAD
+  index           ``{staged, conflicts}`` — files staged for the next commit
+                  and unmerged paths (``git status --porcelain``, untracked
+                  not asked): the explorer Git mode's dot (red for a
+                  conflict, green for staged work). ``{unknown: true}``
+                  when the status read timed out (no dot); null when it
+                  could not be read (the dot's "error")
   guarded         a copy of someone else's app (contrib §17.8): its push and
                   pull are routed by the Git pane, so the card offers neither
   commits         ``git log -n<limit>`` scoped to the path (git_snapshot
@@ -93,6 +99,51 @@ def _upstream_counts(root: str) -> dict | None:
     return {"ahead": int(parts[0]), "behind": int(parts[1])}
 
 
+# `git status --porcelain` XY pairs that mean an unmerged path.
+UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
+
+
+# The status read's own bound, well under git_upstream's: the dot is a hint,
+# and a huge or busy repository must not hold the rail's answer.
+STATUS_TIMEOUT_S = 3.0
+
+
+def _index_counts(root: str) -> dict | None:
+    """``{staged, conflicts}`` off one ``git status --porcelain=v1 -z``
+    (untracked files not walked, submodules not entered — neither count reads
+    them; ``--no-optional-locks`` so this background read never takes
+    ``index.lock`` from under a commit). ``{"unknown": True}`` when git ran
+    past STATUS_TIMEOUT_S — not an error, the dot just says nothing — and
+    None when git could not answer."""
+    t0 = time.monotonic()
+    result = gu._run_safe(
+        root, "--no-optional-locks", "status", "--porcelain=v1", "-z",
+        "--untracked-files=no", "--ignore-submodules", timeout=STATUS_TIMEOUT_S,
+    )
+    if result is None and time.monotonic() - t0 >= STATUS_TIMEOUT_S * 0.9:
+        # `_run` folds a timeout into None with a failed spawn; only the
+        # clock tells them apart (a spawn that fails does so at once).
+        return {"unknown": True}
+    if not gu._ok(result):
+        return None
+    staged = conflicts = 0
+    parts = result[1].decode("utf-8", "replace").split("\0")
+    i = 0
+    while i < len(parts):
+        entry = parts[i]
+        i += 1
+        if len(entry) < 3:
+            continue
+        xy = entry[:2]
+        if xy[0] in "RC":
+            i += 1  # a rename / copy carries its source path as the next field
+        if xy in UNMERGED:
+            conflicts += 1
+        elif xy[0] not in " ?!":
+            staged += 1
+    return {"staged": staged, "conflicts": conflicts}
+
+
 def _has_remote(root: str) -> bool:
     return gu._ok(gu._run_safe(root, "remote", "get-url", "origin"))
 
@@ -143,6 +194,7 @@ def rail_status(path: str, *, ask: bool = False, limit: int | None = None) -> di
             "ahead": ahead,
             "behind": behind,
             "upstream": _upstream_counts(root) if head else None,
+            "index": _index_counts(root),
             "guarded": has_remote and _guarded(root),
             "commits": commits[:n],
         },
