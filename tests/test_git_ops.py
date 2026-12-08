@@ -2183,3 +2183,125 @@ def test_unguarded_repos_keep_every_op(ops, wired):
     assert ops.main(root, op="reset", sha=first)["ok"] is True
     _author_publishes(other, "theirs\n")
     assert ops.main(root, op="pull")["ok"] is True
+
+
+# ------------------------------------------------------------------ worktrees
+
+
+def _wt(repo, tmp_path, name, branch):
+    path = str(tmp_path / name)
+    git(repo, "worktree", "add", "-q", "-b", branch, path)
+    return os.path.realpath(path)
+
+
+def _remote_for(repo, tmp_path):
+    with_remote(repo, str(tmp_path / "wt-remote.git"))
+
+
+def test_worktree_ops_classification(ops):
+    assert "worktree_remove" in ops.DESTRUCTIVE_OPS
+    assert "worktree_remove_force" in ops.DESTRUCTIVE_OPS
+    assert "worktree_prune" in ops._SAFE_OPS
+
+
+def test_worktree_remove_clean_succeeds_keeps_branch_and_deletes_ignored(
+        ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-clean", "keepme")
+    write(repo, ".git/info/exclude", "node_modules/\n")  # shared by worktrees
+    write(wt, "node_modules/x.js", "x\n")
+    got = ops.main(repo, op="worktree_remove", name=wt)
+    assert got["ok"] is True and got["op"] == "worktree_remove", got
+    assert "wt-clean" in got["detail"] and "keepme" in got["detail"]
+    assert not os.path.exists(wt)
+    assert "keepme" in git(repo, "branch", "--list", "keepme")
+
+
+def test_worktree_remove_refuses_unknown_main_self_and_bad_strings(
+        ops, repo, tmp_path):
+    wt = _wt(repo, tmp_path, "wt-a", "a")
+    for bad in ("", "relative/path", "/abs/with\nnewline", "/abs/with\0nul"):
+        got = ops.main(repo, op="worktree_remove", name=bad)
+        assert got["ok"] is False and got["reason"] == "bad-worktree"
+    got = ops.main(repo, op="worktree_remove", name=str(tmp_path / "nope"))
+    assert got["reason"] == "no-such-worktree"
+    got = ops.main(wt, op="worktree_remove", name=os.path.realpath(repo))
+    assert got["reason"] == "main-worktree"
+    got = ops.main(wt, op="worktree_remove_force", name=os.path.realpath(repo))
+    assert got["reason"] == "main-worktree"
+    got = ops.main(wt, op="worktree_remove", name=wt)
+    assert got["reason"] == "current-worktree"
+    got = ops.main(wt, op="worktree_remove_force", name=wt)
+    assert got["reason"] == "current-worktree"
+    assert os.path.isdir(wt)
+
+
+def test_worktree_remove_refuses_locked_even_with_force(ops, repo, tmp_path):
+    wt = _wt(repo, tmp_path, "wt-lock", "lock")
+    git(repo, "worktree", "lock", wt)
+    for op in ("worktree_remove", "worktree_remove_force"):
+        got = ops.main(repo, op=op, name=wt)
+        assert got["ok"] is False and got["reason"] == "worktree-locked"
+    assert os.path.isdir(wt)
+
+
+def test_worktree_remove_refuses_dirty_naming_the_count(ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-dirty", "dirty")
+    write(wt, "a.txt", "1\n")
+    write(wt, "b.txt", "2\n")
+    write(wt, "c.txt", "3\n")
+    got = ops.main(repo, op="worktree_remove", name=wt)
+    assert got["ok"] is False and got["reason"] == "worktree-not-clean"
+    assert "3 uncommitted files" in got["message"]
+    assert os.path.isdir(wt)
+
+
+def test_worktree_remove_refuses_unpushed_naming_the_count(ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-ahead", "ahead")
+    for i in range(2):
+        write(wt, f"n{i}.txt", "n\n")
+        git(wt, "add", "-A")
+        git(wt, "commit", "-q", "-m", f"c{i}", when="2026-10-02T10:00:00+00:00")
+    got = ops.main(repo, op="worktree_remove", name=wt)
+    assert got["ok"] is False and got["reason"] == "worktree-not-clean"
+    assert "2 commits not on any remote" in got["message"]
+    assert os.path.isdir(wt)
+
+
+def test_worktree_remove_without_any_remote_counts_local_commits_as_unpushed(
+        ops, repo, tmp_path):
+    wt = _wt(repo, tmp_path, "wt-noremote", "nr")
+    got = ops.main(repo, op="worktree_remove", name=wt)
+    assert got["ok"] is False and "not on any remote" in got["message"]
+
+
+def test_worktree_remove_force_discards_dirty_and_unpushed(ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-force", "force")
+    write(wt, "dirty.txt", "d\n")
+    got = ops.main(repo, op="worktree_remove_force", name=wt)
+    assert got["ok"] is True and got["op"] == "worktree_remove_force", got
+    assert not os.path.exists(wt)
+    assert "force" in git(repo, "branch", "--list", "force")
+
+
+def test_worktree_remove_of_a_missing_folder_points_at_prune(ops, repo, tmp_path):
+    import shutil
+    wt = _wt(repo, tmp_path, "wt-gone", "gone")
+    shutil.rmtree(wt)
+    got = ops.main(repo, op="worktree_remove", name=wt)
+    assert got["ok"] is False and got["reason"] == "worktree-missing"
+
+
+def test_worktree_prune_drops_only_missing_folders(ops, repo, tmp_path):
+    import shutil
+    gone = _wt(repo, tmp_path, "wt-gone", "gone")
+    live = _wt(repo, tmp_path, "wt-live", "live")
+    shutil.rmtree(gone)
+    got = ops.main(repo, op="worktree_prune")
+    assert got["ok"] is True and got["op"] == "worktree_prune"
+    listed = git(repo, "worktree", "list", "--porcelain")
+    assert "wt-gone" not in listed and "wt-live" in listed
+    assert os.path.isdir(live)

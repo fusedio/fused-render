@@ -18,6 +18,10 @@ The ops, grouped by what they can cost you:
               branch_checkout, stash_push, stash_apply, stash_pop, fetch, pull,
               push, set_identity, remote_add
   destructive discard, discard_all, stash_drop   ← can lose uncommitted work
+              worktree_remove, worktree_remove_force  ← delete a linked worktree's
+              folder, ignored files included (the one deliberate exception to
+              the no-ignored-files rule below, and why both are confirmed)
+  prune       worktree_prune (safe: drops metadata of already-missing folders)
 
 Every destructive op is **individually addressable and never a side effect of a
 safe one** (GT-16). The view confirms before calling them; that is the view's
@@ -197,6 +201,8 @@ _SAFE_OPS = (
     "stash_push", "stash_apply", "stash_pop",
     "fetch", "pull", "push",
     "set_identity", "remote_add",
+    # Only drops metadata for worktrees whose folder is ALREADY gone.
+    "worktree_prune",
 )
 #
 # `resolve` is here rather than in `_SAFE_OPS` because it OVERWRITES a file in
@@ -217,8 +223,14 @@ _SAFE_OPS = (
 # uncommitted change is discarded outright — the exact reason it goes through
 # `_require_clean` too, same as `revert`, even though a clean tree only
 # removes ONE of the two ways this can lose work (D745).
+#
+# `worktree_remove` / `worktree_remove_force` delete a linked worktree's whole
+# folder — including ignored files (node_modules, .venv, .env) git never tracked
+# and can never give back — so both always get the confirmation step, the
+# non-force one too, even though it only runs on a clean, pushed worktree.
 DESTRUCTIVE_OPS = ("discard", "discard_all", "stash_drop", "resolve",
-                   "app_restore", "revert", "reset")
+                   "app_restore", "revert", "reset",
+                   "worktree_remove", "worktree_remove_force")
 _OPS = _SAFE_OPS + DESTRUCTIVE_OPS
 
 # Ops that take an explicit `paths` list, and ops that operate on the whole open
@@ -653,6 +665,14 @@ def _check_strings(op, paths, message, name, index, content="", email="",
         if name.startswith("-"):
             raise _Refused("bad-branch",
                            f"{name!r} is not a valid branch name.")
+
+    if op in ("worktree_remove", "worktree_remove_force"):
+        # The target travels in `name`: an ABSOLUTE path (the reader's own
+        # `path`), matched against `git worktree list` at run time.
+        if (not isinstance(name, str) or not name.strip()
+                or not os.path.isabs(name) or "\0" in name
+                or "\n" in name or "\r" in name):
+            raise _Refused("bad-worktree", "That is not a worktree path.")
 
     if op in ("stash_apply", "stash_pop", "stash_drop"):
         if not isinstance(index, int) or isinstance(index, bool) or index < 0:
@@ -1482,6 +1502,103 @@ def _branch_delete(root, name):
     return _ok("branch_delete", f"Deleted {name}.", branch=name)
 
 
+def _worktree_entries(root):
+    """`[{path, locked, prunable}]` from one `git worktree list --porcelain`,
+    main first."""
+    out = _git_ok(root, "worktree", "list", "--porcelain").decode("utf-8", "replace")
+    entries = []
+    for line in out.split("\n"):
+        key, _, val = line.partition(" ")
+        if key == "worktree":
+            entries.append({"path": val, "branch": None, "locked": False,
+                            "prunable": False})
+        elif not entries:
+            continue
+        elif key == "branch":
+            entries[-1]["branch"] = (val[len("refs/heads/"):]
+                                     if val.startswith("refs/heads/") else val)
+        elif key == "locked":
+            entries[-1]["locked"] = True
+        elif key == "prunable":
+            entries[-1]["prunable"] = True
+    return entries
+
+
+def _worktree_target(root, path):
+    """The non-main, non-current, unlocked entry `path` names, or refuse."""
+    entries = _worktree_entries(root)
+    want = os.path.realpath(path)
+    hit = next((e for i, e in enumerate(entries)
+                if os.path.realpath(e["path"]) == want), None)
+    if hit is None:
+        raise _Refused("no-such-worktree",
+                       f"{path} is not a worktree of this repository.")
+    label = os.path.basename(want) or want
+    if hit is entries[0]:
+        raise _Refused("main-worktree",
+                       f"{label} is the main worktree; it cannot be removed here.")
+    if want == os.path.realpath(root):
+        raise _Refused("current-worktree",
+                       f"{label} is the worktree this view is open in; open the "
+                       "main worktree to remove it.")
+    if hit["locked"]:
+        raise _Refused("worktree-locked",
+                       f"{label} is locked. Unlock it first "
+                       "(`git worktree unlock`), then remove it.")
+    return hit, label, want
+
+
+def _worktree_holds(path):
+    """`(dirty_files, unpushed)`; None = git did not say. Same semantics as the
+    reader's (and the server's `inspect_worktree`)."""
+    code, out, _ = _run(path, "status", "--porcelain")
+    dirty = (len([ln for ln in out.decode("utf-8", "replace").split("\n")
+                  if ln.strip()]) if code == 0 else None)
+
+    def count(*args):
+        code, out, _ = _run(path, "rev-list", "--count", *args)
+        try:
+            return int(out.decode("utf-8", "replace").strip()) if code == 0 else None
+        except ValueError:
+            return None
+
+    unpushed = count("@{upstream}..HEAD")
+    if unpushed is None:
+        unpushed = count("HEAD", "--not", "--remotes")
+    return dirty, unpushed
+
+
+def _worktree_remove(root, path, force):
+    hit, label, want = _worktree_target(root, path)
+    if hit["prunable"]:
+        raise _Refused("worktree-missing",
+                       f"{label}'s folder is already gone; use Prune to drop it.")
+    if not force:
+        dirty, unpushed = _worktree_holds(want)
+        problems = []
+        if dirty is None or unpushed is None:
+            problems.append("git could not say what it holds")
+        if dirty:
+            problems.append(f"{_n(dirty, 'uncommitted file')}")
+        if unpushed:
+            problems.append(f"{_n(unpushed, 'commit')} not on any remote")
+        if problems:
+            raise _Refused("worktree-not-clean",
+                           f"{label} has {' and '.join(problems)}. "
+                           "Remove it anyway to discard that work.")
+        _git_ok(root, "worktree", "remove", "--", want)
+    else:
+        _git_ok(root, "worktree", "remove", "--force", "--", want)
+    kept = (f" Branch {hit['branch']} is kept." if hit["branch"] else "")
+    return _ok("worktree_remove_force" if force else "worktree_remove",
+               f"Removed worktree {label}.{kept}", path=want)
+
+
+def _worktree_prune(root):
+    _git_ok(root, "worktree", "prune")
+    return _ok("worktree_prune", "Pruned worktrees whose folder is gone.")
+
+
 def _stash_push(root, rel, message, include_untracked):
     args = ["stash", "push"]
     if include_untracked:
@@ -1844,6 +1961,10 @@ def main(
             return _stash_apply(root, index, sha, pop=True)
         if op == "stash_drop":
             return _stash_drop(root, index, sha)
+        if op in ("worktree_remove", "worktree_remove_force"):
+            return _worktree_remove(root, name, op == "worktree_remove_force")
+        if op == "worktree_prune":
+            return _worktree_prune(root)
         if op == "fetch":
             return _fetch(root)
         if op == "pull":
