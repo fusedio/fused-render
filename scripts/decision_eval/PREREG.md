@@ -79,3 +79,9 @@ log, not in the nearby code, and an older superseded entry states the opposite.
 - **R-condense.** Ship the condensed log in place of the full one only if C ≥ D − 1 on both tasks. Otherwise keep the full
   log.
 - **R-instr.** Keep the decision section of the root file only if D − A ≥ 2 on at least one task. Otherwise drop it.
+
+## Amendment before the first run
+
+The first commit of `AGENTS.md` used `D1391` as its example grep. That is T1's decision, so the example would have pointed
+C and D at the answer. It now reads `D268`, which neither task involves. The harness builds C and D from this second commit.
+No run had started.
