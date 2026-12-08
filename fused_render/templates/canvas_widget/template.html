@@ -561,15 +561,21 @@
           await sqlCall(path + "/link", sqlJson({ handle: m.handle }));
         }
         // `keep: {run, index}`: the file is also kept aside as file `index`
-        // of the loading run `run` (SPEC §55.6), saved once committed.
+        // of the loading run `run` (SPEC §55.6), saved once committed. Best
+        // effort: the file is registered either way, and a file that was not
+        // kept makes the run's `commit` fail instead of this load.
         if (m.keep !== undefined && m.keep !== null) {
-          sqlArgs(typeof m.keep === "object" && Number.isInteger(m.keep.index));
-          const run = sqlRunId(m.keep.run);
-          sqlRuns.add(run);
-          await sqlCall(
-            "/saved/stage",
-            sqlJson({ run, index: m.keep.index, name: m.name }),
-          );
+          try {
+            sqlArgs(typeof m.keep === "object" && Number.isInteger(m.keep.index));
+            const run = sqlRunId(m.keep.run);
+            sqlRuns.add(run);
+            await sqlCall(
+              "/saved/stage",
+              sqlJson({ run, index: m.keep.index, name: m.name }),
+            );
+          } catch {
+            // Not kept: the run's commit answers not_found and nothing is saved.
+          }
         }
         return {};
       }

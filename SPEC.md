@@ -13513,7 +13513,9 @@ fetch in the frame (NW-7), the counterpart of the UDF relay's saved results
   it is registered (`staging/<run>/<index>`, a hard link to the engine's
   `files/<name>`, read-only on POSIX); `commit` with `count` makes files
   0..count-1 the key's run, replacing the previous one (engines that linked
-  the old files keep them), and fails `not_found` when one is missing. An
+  the old files keep them), and fails `not_found` when one is missing;
+  `count` 0 (an empty answer) removes the key's run instead. A file the
+  relay could not stage still registers; its run then fails to commit. An
   unfinished run is discarded by the page or swept after an hour.
 - **SQ-3 Reading.** `lookup` answers the run's files as `run:<key>.<i>`
   handles, which `register_link` hard-links into `files/` (§55.3). A saved

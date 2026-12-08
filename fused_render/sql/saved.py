@@ -154,13 +154,20 @@ def discard(run: str) -> None:
 def commit(run: str, key: str, count) -> dict:
     """Make the `count` files staged by `run` (indexes 0..count-1) the saved
     run of `key`, replacing the previous one. Missing when any is absent;
-    the staged run is dropped either way."""
+    the staged run is dropped either way. A count of 0 (the run finished
+    with nothing to register) removes the saved run of `key`: an empty
+    answer is not kept, and the previous one must not outlive it."""
     run = _check_run(run)
     if not isinstance(key, str) or not _KEY_RE.match(key):
         raise BadArgs("not a store key")
-    if not isinstance(count, int) or isinstance(count, bool) or not 0 < count <= MAX_FILES:
-        raise BadArgs(f"a count is an integer from 1 to {MAX_FILES}")
+    if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= MAX_FILES:
+        raise BadArgs(f"a count is an integer from 0 to {MAX_FILES}")
     folder = os.path.join(_staging_dir(), run)
+    if count == 0:
+        with _LOCK:
+            _rmtree(os.path.join(_runs_dir(), key))
+        _rmtree(folder)
+        return {"count": 0, "bytes": 0, "saved_at": None}
     try:
         total = 0
         for i in range(count):
