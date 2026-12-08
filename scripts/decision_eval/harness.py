@@ -59,7 +59,7 @@ def build(condensed: Path):
     trees = OUT / "trees"
     shutil.rmtree(OUT, ignore_errors=True)
     trees.mkdir(parents=True)
-    agents_md = sh(["git", "-C", str(REPO), "show", "HEAD:AGENTS.md"])
+    agents_md = sh(["git", "-C", str(REPO), "show", "75e3b5d:AGENTS.md"])
     for c in CONDS:
         t = trees / c
         t.mkdir()
