@@ -519,6 +519,26 @@ export function schedEntryFinished(rows: readonly SchedEntry[] | null, id: strin
 }
 
 /**
+ * HAS A RETRY NOW PRESS'S OWN ENTRY ENDED ITS TURN — the one it fired
+ * (`firedId`), else the one still queued (`queuedId`): a retry that left the
+ * queue, ran and ended between two schedule laps never shows a busy turn nor
+ * a lap without it, and its verdict is then the only word the press gets
+ * (Bugbot #2749: a short retry that hit the limit again left the card hiding
+ * "a follow-up is scheduled"). False while a turn is busy — that turn's own
+ * end spends the press (`retryPressStep`).
+ */
+export function retryEntrySpent(
+  rows: readonly SchedEntry[] | null,
+  queuedId: string,
+  firedId: string,
+  busy: boolean,
+): boolean {
+  if (busy) return false;
+  const id = firedId || queuedId;
+  return !!id && schedEntryFinished(rows, id);
+}
+
+/**
  * WHEN THE NEWEST BOOKED COMEBACK STILL PENDING HERE WAS STORED — epoch ms,
  * 0 for none. "Booked" is the chat's own usage-limit comeback: a Retry now's
  * continue and an "Ask again" copy carry the same prompt but are a person's

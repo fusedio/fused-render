@@ -71,6 +71,7 @@ import {
   continueNote,
   limitHit,
   isPlanLimitText,
+  replyEventMs,
 } from "./quota";
 import { pollBody, type SegmentView } from "./segments";
 import { advanceTurnClock } from "./turn-clock";
@@ -2527,7 +2528,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
             // THE PLAN LIMIT IS OVER THE MOMENT THE RETRY'S REPLY OPENS — a
             // tool call is already the API answering — not at the end of a
             // turn that may run for minutes with the red card still above it.
-            if (loopSeq === seat) retireErrors({ limitOnly: true, at: wallClock() });
+            // Dated by the reply's OWN clock, never by receipt (`replyEventMs`).
+            if (loopSeq === seat)
+              retireErrors({ limitOnly: true, at: replyEventMs(mySegs, poll.turn_started_at) });
           }
           // A REPLY THE PAYLOAD HAS CLOSED OFF WITH A SEAM IS FINISHED, and
           // saying so here rather than only at `poll.done` is what keeps the
@@ -2675,7 +2678,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // finished before a stop landed is still a reply, and an empty end
           // is not one.
           else if (loopSeq === seat && end.keepText && live.length)
-            retireErrors({ limitOnly: !hasWords(fullText, segs), at: wallClock() });
+            retireErrors({ limitOnly: !hasWords(fullText, segs), at: replyEventMs(segs, poll.turn_started_at) });
           // Same guard: a superseded loop's own "Stopped." must not land in the
           // log while the newer loop's turn is the one actually streaming.
           if (loopSeq === seat && end.note) addNote(end.note, "⏹");

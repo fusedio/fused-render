@@ -252,3 +252,18 @@ export function buildSchedulePayload(form: {
       ? { attachments: form.attachments } : {}),
   };
 }
+
+/** What the edit form says when the server stored NOTHING for the new time
+ *  (`POST /api/schedule` → `{skipped: true, entry: null}`): the usage-limit
+ *  comeback is for the five-hour window only, so one moved five hours or more
+ *  out is not booked. The original stays as it was. */
+export const EDIT_NOT_BOOKED =
+  "Not rescheduled — an automatic resume after a usage limit can't be booked five hours or more ahead. " +
+  "The original time is kept.";
+
+/** Did the create an edit makes book NOTHING (`skipped`, or no entry back)?
+ *  Then the edit must not withdraw the original: an edit is create-then-cancel,
+ *  and cancelling here left the person with neither (CodeRabbit #2749). */
+export function editNotBooked(created: { entry?: unknown; skipped?: boolean } | null | undefined): boolean {
+  return !created || created.skipped === true || created.entry == null;
+}

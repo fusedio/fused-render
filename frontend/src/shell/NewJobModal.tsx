@@ -170,6 +170,8 @@ export {
 // …and the payload builder, shared the same way (schedule-payload.ts).
 import {
   buildSchedulePayload,
+  EDIT_NOT_BOOKED,
+  editNotBooked,
   firstLine,
   shortTitle,
   taskFieldsOf,
@@ -178,6 +180,8 @@ import {
 export {
   buildSchedulePayload,
   composeTaskMessage,
+  EDIT_NOT_BOOKED,
+  editNotBooked,
   firstLine,
   shortTitle,
   taskFieldsOf,
@@ -4413,6 +4417,14 @@ export default function NewJobModal({
         }),
       );
       rememberRecent(target);
+      // AN EDIT THE SERVER BOOKED NOTHING FOR (a usage-limit comeback moved
+      // five hours or more out: `skipped`) withdraws nothing either — the
+      // original stays, and the form stays open saying why.
+      if (editing && editNotBooked(created)) {
+        setBusy(false);
+        setError(EDIT_NOT_BOOKED);
+        return;
+      }
       if (editing) {
         // Replacement first, THEN withdraw — a failed create must never leave
         // the user with neither task. A 404 here is the fine race: the old

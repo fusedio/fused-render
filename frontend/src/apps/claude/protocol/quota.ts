@@ -7,7 +7,7 @@
 // continuing automatically at 12:30am". A reader who has seen the CLI say it
 // should recognise the same sentence here (Jakob's law), so these do not
 // paraphrase it.
-import type { Quota } from "./types";
+import type { Quota, Segment } from "./types";
 
 /**
  * The fixed prompt the comeback sends. NOT the user's last message: the CLI's
@@ -103,8 +103,11 @@ export function queuedRetryStep(
 ): { watch: QueuedRetryWatch; gone: boolean } {
   if (ids === watch.base) return { watch, gone: false };
   if (ids?.has(id)) return { watch: { base: ids, laps: 0, listed: true }, gone: false };
+  // AN ENTRY THE PRESS'S OWN SNAPSHOT ALREADY LISTED (a waiting retry run
+  // again) was listed: the first lap that drops it is the one (Bugbot #2749).
+  const listed = watch.listed || !!watch.base?.has(id);
   const laps = watch.laps + 1;
-  return { watch: { base: ids, laps, listed: watch.listed }, gone: watch.listed || laps >= 2 };
+  return { watch: { base: ids, laps, listed }, gone: listed || laps >= 2 };
 }
 
 /** Whether this poll ended on the plan limit — the one case the comeback is for. */
@@ -183,4 +186,26 @@ export function limitExplain(quota: Quota, nowMs: number, scheduled: boolean): s
 /** The note row the comeback leaves in the log — the CLI's own wait line. */
 export function continueNote(quota: Quota): string {
   return "Usage limit reached · continuing automatically at " + clockText(quota.resets_at);
+}
+
+/**
+ * WHEN A REPLY HAPPENED, BY ITS OWN EVIDENCE — epoch MILLISECONDS, for the
+ * comeback sweep's "did this reply land after the booking?"
+ * (`run-controller.sweepComebacks`). The newest clock its segments carry (the
+ * transcript's own row times), else the server's stamp of when the turn
+ * opened (`PollResponse.turn_started_at`, seconds), else undefined — and then
+ * the reply cancels no booking on time alone. NEVER the moment the page
+ * received it: a delayed poll replaying output from before the limit is
+ * received after another window's booking, and dated by receipt it cancelled
+ * that booking (CodeRabbit #2749).
+ */
+export function replyEventMs(segs: readonly Segment[], turnStartedAt: number | null | undefined): number | undefined {
+  let newest = 0;
+  for (const sg of segs) {
+    const clock = sg as { ts?: number; ended?: number };
+    for (const v of [clock.ts, clock.ended]) if (typeof v === "number" && v > newest) newest = v;
+  }
+  if (newest > 0) return newest * 1000;
+  const opened = Number(turnStartedAt || 0);
+  return opened > 0 ? opened * 1000 : undefined;
 }

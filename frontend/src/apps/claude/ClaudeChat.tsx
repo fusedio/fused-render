@@ -228,7 +228,7 @@ import {
   retryPressTimes,
   type QueuedRetryWatch,
 } from "./protocol/quota";
-import { schedEntryFinished } from "./sched/scheduled";
+import { retryEntrySpent } from "./sched/scheduled";
 import { useSchedule } from "./sched/useSchedule";
 import type { QueueFacts } from "@platform/lib/queue";
 import { PENDING_KEY_PREFIX, QUEUED_PARAM } from "@platform/lib/queue";
@@ -6115,14 +6115,15 @@ function ChatBody(props: ChatBodyProps) {
       setRetryQueuedId("");
     }
   }, [retryQueuedId, sched.pendingIds]);
-  // …and once it has fired, its own verdict spends the press even when its
-  // whole turn fell between two polls and no busy turn was ever seen.
+  // …and its own verdict spends the press even when its whole turn fell
+  // between two polls — before any lap saw it leave the queue, and with no
+  // busy turn ever seen (`retryEntrySpent`).
   useEffect(() => {
-    if (!retryPressed || !retryFiredId || turnBusy) return;
-    if (!schedEntryFinished(sched.allRows, retryFiredId)) return;
+    if (!retryPressed || !retryEntrySpent(sched.allRows, retryQueuedId, retryFiredId, turnBusy)) return;
     setRetryPressed(false);
+    setRetryQueuedId("");
     setRetryFiredId("");
-  }, [retryPressed, retryFiredId, turnBusy, sched.allRows]);
+  }, [retryPressed, retryQueuedId, retryFiredId, turnBusy, sched.allRows]);
   const retryHeld = limitRetrying || !!retryQueuedId;
   useEffect(() => {
     if (!retryPressed) {

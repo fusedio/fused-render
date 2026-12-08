@@ -681,13 +681,18 @@ describe("a reply with a comeback the schedule still lists", () => {
     ];
     const BOOKED = 5_000_000;
     let booked = BOOKED;
+    // The reply's OWN clock (the server's stamp of the turn's opening, ms
+    // here) — never the page's receipt time, `clock`.
+    let opened = BOOKED + 60_000;
     let clock = BOOKED + 60_000;
     const c = createChatController({
       file: "/proj/app.py",
       params: createMemoryParamsStore(),
       run: ((action: string) =>
         Promise.resolve(
-          action === "start" ? { run_id: "r1" } : poll({ done: true, text: "Picked it up." }),
+          action === "start"
+            ? { run_id: "r1" }
+            : poll({ done: true, text: "Picked it up.", turn_started_at: opened / 1000 }),
         )) as unknown as typeof runAgent,
       sleep: () => Promise.resolve(),
       now: () => 1_000,
@@ -713,10 +718,53 @@ describe("a reply with a comeback the schedule still lists", () => {
     expect(cancelled).toEqual([]);
     // …nor for a reply OLDER than the booking (a reload's run before the limit).
     booked = BOOKED;
-    clock = BOOKED - 1;
+    opened = BOOKED - 1;
     await c.sendMessage("once more");
     await flush();
     expect(cancelled).toEqual([]);
+    // …HOWEVER LATE IT IS RECEIVED (CodeRabbit #2749): a delayed poll carrying
+    // pre-limit output lands after another window's booking; dated by receipt
+    // it cancelled that booking.
+    clock = BOOKED + 3_600_000;
+    await c.sendMessage("delayed");
+    await flush();
+    expect(cancelled).toEqual([]);
+    // …and a reply with no clock of its own cancels nothing on time alone.
+    opened = 0;
+    await c.sendMessage("unstamped");
+    await flush();
+    expect(cancelled).toEqual([]);
+    // Its segments' own row times count as its clock too.
+    opened = 0;
+    clock = BOOKED - 10_000;
+    const stamped = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "start"
+            ? { run_id: "r2" }
+            : poll({
+                done: true,
+                text: "Back.",
+                segments: [{ kind: "text", text: "Back.", ts: (BOOKED + 30_000) / 1000 }],
+              }),
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+      wallClock: () => clock,
+      comebackBookedAt: () => BOOKED,
+      cancelSchedule: (id) => {
+        cancelled.push(id);
+        return Promise.resolve({});
+      },
+      listSchedule: () => Promise.resolve({ entries }),
+    });
+    await stamped.sendMessage("go on");
+    await flush();
+    await flush();
+    expect(cancelled.sort()).toEqual(["a", "b"]);
   });
 
   test("a reload's probe of the run before the limit cancels nothing, and leaves this window's booking alone", async () => {

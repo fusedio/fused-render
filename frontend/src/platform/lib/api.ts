@@ -7295,8 +7295,10 @@ export function scheduleMessage(body: {
   // NOT covered by `session_id`: a brand-new chat has no session id at all, and
   // its record is keyed `new:<file>` precisely because of it.
   draft_key?: string;
-}): Promise<{ entry: ScheduledMessage }> {
-  return postJson<{ entry: ScheduledMessage }>("/api/schedule", body);
+}): Promise<{ entry: ScheduledMessage; skipped?: boolean }> {
+  // `skipped: true` (with `entry: null`) is a usage-limit comeback asked for
+  // five hours or more out: nothing was stored (`editNotBooked`).
+  return postJson<{ entry: ScheduledMessage; skipped?: boolean }>("/api/schedule", body);
 }
 
 // Un-skip a skipped recurring run: cancelled occurrence -> pending again.

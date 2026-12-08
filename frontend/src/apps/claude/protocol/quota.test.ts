@@ -9,6 +9,7 @@ import {
   limitExplain,
   limitHit,
   queuedRetryStep,
+  replyEventMs,
   retryPressAwaits,
   retryPressStep,
   retryPressTimes,
@@ -127,6 +128,17 @@ describe("continueNote", () => {
   });
 });
 
+describe("replyEventMs", () => {
+  test("the reply's own clock — newest segment time, else the turn's opening — never receipt", () => {
+    expect(replyEventMs([{ kind: "text", text: "a", ts: 100, ended: 120 }, { kind: "text", text: "b", ts: 110 }], 50)).toBe(
+      120_000,
+    );
+    expect(replyEventMs([{ kind: "text", text: "live delta" }], 90)).toBe(90_000);
+    expect(replyEventMs([], 0)).toBeUndefined();
+    expect(replyEventMs([], undefined)).toBeUndefined();
+  });
+});
+
 describe("a Retry now press no turn answers", () => {
   test("an answer with no entry (already retrying, a lost claim) is spent at once", () => {
     expect(retryPressAwaits({ entry: null })).toBe(false);
@@ -191,5 +203,9 @@ describe("queuedRetryStep", () => {
     const st = queuedRetryStep(start(null), "r", new Set());
     expect(st.gone).toBe(false);
     expect(queuedRetryStep(st.watch, "r", new Set()).gone).toBe(true);
+  });
+  test("already in the press's snapshot (a waiting retry run again): the first lap without it is gone", () => {
+    const snapshot = new Set(["r"]);
+    expect(queuedRetryStep(start(snapshot), "r", new Set()).gone).toBe(true);
   });
 });

@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   schedEntryFinished,
+  retryEntrySpent,
   createScheduleWatcher,
   NOTE_OURS,
   SB_STATES,
@@ -669,5 +670,23 @@ describe("schedEntryFinished", () => {
     expect(schedEntryFinished(rows, "wait")).toBe(false);
     expect(schedEntryFinished(rows, "nope")).toBe(false);
     expect(schedEntryFinished(null, "ok")).toBe(false);
+  });
+});
+
+describe("retryEntrySpent", () => {
+  const rows = [
+    { id: "q", state: "sent", turn: "error" },
+    { id: "f", state: "sent", turn: "ok" },
+    { id: "wait", state: "pending" },
+  ];
+  test("a queued retry that ran and ended between two laps spends the press on its own verdict", () => {
+    // Still recorded as QUEUED (no lap saw it leave pending), no busy turn seen.
+    expect(retryEntrySpent(rows, "q", "", false)).toBe(true);
+    expect(retryEntrySpent(rows, "", "f", false)).toBe(true);
+  });
+  test("not while it waits, not while a turn is busy, not with no entry", () => {
+    expect(retryEntrySpent(rows, "wait", "", false)).toBe(false);
+    expect(retryEntrySpent(rows, "q", "", true)).toBe(false);
+    expect(retryEntrySpent(rows, "", "", false)).toBe(false);
   });
 });
