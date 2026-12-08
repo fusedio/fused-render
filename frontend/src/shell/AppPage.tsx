@@ -104,7 +104,7 @@ import { applyIconPick } from "@platform/lib/app-icon";
 import { notify } from "@platform/lib/notifications";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { AppDoctorPanel, type RunPreviewShot } from "@platform/ui/AppDoctorModal";
-import { captureAndSaveAppPreview, frameLoaded, shownElement } from "@platform/lib/app-preview-shot";
+import { captureAndSaveAppPreview, frameLoaded, otherSheetOpen, shownElement } from "@platform/lib/app-preview-shot";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
 import { McpFrame, folderModeSrc } from "@apps/explorer/McpDialog";
 import { AppExpertsControl } from "./AppExpertsControl";
@@ -797,7 +797,12 @@ export default function AppPage({
             });
             const el = await shownElement(".app-page-overview .app-page-frame");
             if (!(await frameLoaded(el))) return null;
-            return appPathFromPath(location.pathname) === dir ? el : null;
+            // Still this app, live (a past version picked meanwhile is not
+            // its picture), and nothing drawn over it (a sheet opened while
+            // the frame loaded would be in the pixels).
+            if (appPathFromPath(location.pathname) !== dir) return null;
+            if (new URLSearchParams(location.search).has("_snapshot") || otherSheetOpen()) return null;
+            return el;
           },
           { confirmReplace },
         );

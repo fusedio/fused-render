@@ -1627,3 +1627,11 @@ describe("homeFollowsTab (owner, 2026-12-07: the empty home follows the tab)", (
     expect(homeFollowsTab("chat:%2Fa:", "")).toBeNull();
   });
 });
+
+describe("samePinnedPage: a pin on the retired split view", () => {
+  test("the split's redirect to its first pane is still the pin's page; other pins keep the guard", async () => {
+    const { samePinnedPage } = await import("./workspace-lib");
+    expect(samePinnedPage("/explorer/view/_panel?_layout=(/a.html,/b)", "/explorer/view/a.html")).toBe(true);
+    expect(samePinnedPage("/explorer/view/x", "/explorer/view/y")).toBe(false);
+  });
+});

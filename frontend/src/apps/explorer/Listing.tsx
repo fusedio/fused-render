@@ -816,12 +816,13 @@ export default function Listing({
   const entryCacheRef = useRef(makeEntryCache((path) => getAppEntry(path).then((r) => r.entry)));
   // A folder's app-ness is only as fresh as the listing that shows it: a new
   // listing (navigation, refresh, a dir-watch update) asks again.
-  // A row menu still waiting on an answer asked of the OLD listing is
-  // cancelled with it (rowMenuSeq): its late upgrade would read a folder
-  // that may have changed since. A fallback menu already up stays as it is.
+  // An answer asked of an OLD listing (`listingGen` moved since the press)
+  // is not trusted: the menu opens as a plain folder's, and a late upgrade is
+  // dropped — the folder may have changed since. The menu itself still opens.
+  const listingGen = useRef(0);
   useEffect(() => {
     entryCacheRef.current.clear();
-    rowMenuSeq.current++;
+    listingGen.current++;
   }, [fsPath, state]);
   const needsEntry = (row: { path: string; isDir: boolean }) =>
     !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir);
@@ -1210,12 +1211,15 @@ export default function Listing({
       return;
     }
     let shown: { x: number; y: number; items: MenuEntry[] } | null = null;
+    const gen = listingGen.current;
     awaitRowEntry(
       entryCacheRef.current.get(row.path),
       ROW_KIND_WAIT_MS,
       () => seq === rowMenuSeq.current,
       (entry, late) => {
-        const items = rowMenu(row, rows, rowKindFor(row, entry));
+        const stale = gen !== listingGen.current;
+        if (late && stale) return;
+        const items = rowMenu(row, rows, rowKindFor(row, stale ? null : entry));
         // Late: upgrade THIS menu while it is up — never reopen a closed one
         // or rewrite another surface's.
         if (late && (shown === null || menuNowRef.current !== shown)) return;

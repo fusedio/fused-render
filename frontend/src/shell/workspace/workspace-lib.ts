@@ -212,6 +212,11 @@ export function samePath(a: string, b: string): boolean {
  */
 export function samePinnedPage(pinned: string, url: string): boolean {
   if (samePath(pinned, url) || sameTab(pinned, url)) return true;
+  // A pin restored on the RETIRED split view (`_panel`, removed 2026-12): its
+  // frame redirects itself to the split's first pane (App.tsx), and that is
+  // still the pin's page — put back, it would redirect again, forever. The
+  // tab's url then takes the landing, so the pin migrates.
+  if (/^\/explorer\/(view|embed)\/_panel$/.test(splitUrl(pinned).path)) return true;
   if (isSpaUrl(pinned) || isSpaUrl(url)) return false;
   const a = splitUrl(pinned);
   const b = splitUrl(url);
