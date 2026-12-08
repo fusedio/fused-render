@@ -4,6 +4,7 @@ reason. Real git repositories in tmp dirs — the unpushed and dirty rules are
 git's, and a faked `_git` would only prove the fake."""
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -309,7 +310,7 @@ def test_holds_for_is_cached_for_the_ttl(repo, monkeypatch):
     calls = []
     real = td.inspect_worktree
     monkeypatch.setattr(td, "inspect_worktree",
-                        lambda p: calls.append(p) or real(p))
+                        lambda p, *a: calls.append(p) or real(p, *a))
     clock = [500.0]
     monkeypatch.setattr(td.time, "monotonic", lambda: clock[0])
     td.holds_for([path])
@@ -335,3 +336,146 @@ def test_a_raising_remove_is_kept_and_the_rest_still_processed(repo, monkeypatch
     assert [k["path"] for k in got["kept"]] == [paths[0]]
     assert "remove-failed" in got["kept"][0]["reasons"]
     assert "git said no" in got["kept"][0]["error"]
+
+
+# ------------------------------------------------ squash-merged (GitHub PR) branches
+
+
+def _commit_file(path, name, text, msg):
+    with open(os.path.join(path, name), "w") as fh:
+        fh.write(text)
+    _run(path, "add", name)
+    _run(path, "commit", "-m", msg)
+
+
+def _github_origin(repo):
+    """Fetches look like GitHub (what `gh -R` is derived from); pushes still go
+    to the local bare repo."""
+    bare = subprocess.run(["git", "remote", "get-url", "origin"], cwd=repo,
+                          check=True, capture_output=True, text=True).stdout.strip()
+    _run(repo, "remote", "set-url", "origin", "https://github.com/o/r.git")
+    _run(repo, "remote", "set-url", "--push", "origin", bare)
+
+
+def _head(path):
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=path, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture()
+def fake_gh(tmp_path, monkeypatch):
+    """A `gh` on PATH printing the oids in `bin/oids.json`; every call is logged."""
+    d = tmp_path / "bin"
+    d.mkdir()
+    log = d / "calls.log"
+    script = d / "gh"
+    script.write_text(
+        '#!/bin/sh\necho "$@" >> "%s"\n'
+        '[ -f "%s/fail" ] && exit 1\ncat "%s/oids.json"\n' % (log, d, d))
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{d}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(td, "_GH_FALLBACKS", ())
+
+    class Gh:
+        def merged(self, *oids):
+            (d / "oids.json").write_text(
+                json.dumps([{"headRefOid": o} for o in oids]))
+
+        def fail(self):
+            (d / "fail").write_text("")
+
+        def calls(self):
+            return len(log.read_text().splitlines()) if log.exists() else 0
+    g = Gh()
+    g.merged()
+    return g
+
+
+def _merged_pr_worktree(repo, name, gh):
+    _github_origin(repo)
+    path = _worktree(repo, name)
+    _commit_file(path, "b.txt", "b", "feature")
+    gh.merged(_head(path))
+    return path
+
+
+def test_a_branch_whose_head_is_a_merged_prs_head_is_removed(repo, fake_gh):
+    path = _merged_pr_worktree(repo, "sq", fake_gh)
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 0 and got["merged"] is True
+    assert td.holds_open(got) == []
+    out = td.teardown_worktrees([path])
+    assert out["removed"] == [path]
+    assert not os.path.exists(path)
+
+
+def test_a_commit_after_the_merged_head_is_kept(repo, fake_gh):
+    path = _merged_pr_worktree(repo, "after", fake_gh)
+    _commit_file(path, "c.txt", "c", "after the merge")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 2 and "merged" not in got
+    assert td.teardown_worktrees([path])["removed"] == []
+
+
+def test_a_merged_head_that_is_dirty_is_still_kept(repo, fake_gh):
+    path = _merged_pr_worktree(repo, "sqdirty", fake_gh)
+    open(os.path.join(path, "scratch"), "w").write("x")
+    out = td.teardown_worktrees([path])
+    assert out["removed"] == []
+    assert out["kept"][0]["reasons"] == ["dirty"]
+
+
+def test_a_failing_gh_keeps_the_worktree(repo, fake_gh):
+    path = _merged_pr_worktree(repo, "ghfail", fake_gh)
+    fake_gh.fail()
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 1 and "merged" not in got
+    assert td.teardown_worktrees([path])["removed"] == []
+
+
+def test_no_gh_keeps_the_worktree(repo, fake_gh, monkeypatch):
+    path = _merged_pr_worktree(repo, "nogh", fake_gh)
+    monkeypatch.setattr(td.shutil, "which", lambda *_a, **_k: None)
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 1 and "merged" not in got
+
+
+def test_gh_is_asked_once_for_several_worktrees_of_one_repo(repo, fake_gh):
+    _github_origin(repo)
+    paths = []
+    heads = []
+    for n in ("m1", "m2", "m3"):
+        p = _worktree(repo, n)
+        _commit_file(p, f"{n}.txt", n, n)
+        paths.append(p)
+        heads.append(_head(p))
+    fake_gh.merged(*heads)
+    out = td.teardown_worktrees(paths)
+    assert sorted(out["removed"]) == sorted(paths)
+    assert fake_gh.calls() == 1
+
+
+def test_gh_is_not_asked_when_nothing_is_unpushed(repo, fake_gh):
+    _github_origin(repo)
+    path = _worktree(repo, "pushed", push=True)
+    assert td.teardown_worktrees([path])["removed"] == [path]
+    assert fake_gh.calls() == 0
+
+
+def test_a_commit_not_in_main_is_still_unpushed(repo):
+    path = _worktree(repo, "new")
+    _commit_file(path, "b.txt", "b", "feature")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 1 and "merged" not in got
+    assert td.teardown_worktrees([path])["removed"] == []
+
+
+def test_without_an_origin_remote_nothing_changes(tmp_path):
+    root = tmp_path / "solo"
+    root.mkdir()
+    _run(root, "init", "-b", "main")
+    _commit_file(str(root), "a.txt", "a", "one")
+    path = _worktree(root, "solo")
+    _commit_file(path, "b.txt", "b", "two")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 2 and "merged" not in got  # no remote: every commit

@@ -774,11 +774,29 @@ def _worktree_adds(cmd: str, cwd: str):
                 break
 
 
+_WT_TAG_RE = re.compile(r"<worktreePath>([^<]+)</worktreePath>")
+
+
+def _strings(node, depth: int = 0):
+    """Every string value in a decoded JSON object (bounded depth)."""
+    if isinstance(node, str):
+        yield node
+    elif depth < 8 and isinstance(node, dict):
+        for v in node.values():
+            yield from _strings(v, depth + 1)
+    elif depth < 8 and isinstance(node, list):
+        for v in node:
+            yield from _strings(v, depth + 1)
+
+
 def _note_worktrees(rec: dict, line: str) -> None:
-    """Attach the worktrees this session made, from the two places that say so:
-    the result of the CLI's EnterWorktree tool (`toolUseResult.worktreePath`) and
-    a Bash `git worktree add <path>` command. The path is what teardown removes
-    when the task is archived, so it is read only from those, never guessed."""
+    """Attach the worktrees this session made, from the three places that say so:
+    the result of the CLI's EnterWorktree tool (`toolUseResult.worktreePath`), a
+    Bash `git worktree add <path>` command, and the `<worktreePath>` tag in the
+    task-notification an isolated subagent reports (on `queue-operation`, `user`
+    and `queued_command` attachment lines only: hook-context and api-request
+    lines can quote OTHER sessions). The path is what teardown removes when the
+    task is archived, so it is read only from those, never guessed."""
     try:
         obj = json.loads(line)
     except ValueError:
@@ -786,6 +804,13 @@ def _note_worktrees(rec: dict, line: str) -> None:
     if not isinstance(obj, dict):
         return
     cwd = obj.get("cwd") if isinstance(obj.get("cwd"), str) else ""
+    att = obj.get("attachment")
+    if obj.get("type") in ("queue-operation", "user") or (
+            obj.get("type") == "attachment" and isinstance(att, dict)
+            and att.get("type") == "queued_command"):
+        for text in _strings(obj):
+            for found in _WT_TAG_RE.findall(text):
+                _add_worktree(rec, found, cwd)
     result = obj.get("toolUseResult")
     if isinstance(result, dict) and isinstance(result.get("worktreePath"), str):
         _add_worktree(rec, result["worktreePath"], cwd)
@@ -812,7 +837,8 @@ def _absorb(rec: dict, line: str) -> None:
     # reason as below. A `gh pr` tool_use line has no URL yet, so screen for it.
     if ("github.com" in line and "pull" in line) or "gh pr " in line:
         _note_prs(rec, line)
-    if '"worktreePath"' in line or "worktree add" in line:
+    if ('"worktreePath"' in line or "worktree add" in line
+            or "<worktreePath>" in line):
         _note_worktrees(rec, line)
     # An assistant reply is the one non-user line with a fact to contribute:
     # whether the newest prompt's last answer was an API error. Substring tests
