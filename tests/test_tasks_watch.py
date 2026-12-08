@@ -266,8 +266,11 @@ def test_notify_all_makes_every_waiter_reload_the_listing():
     assert tasks_watch.wait(2, 0) == (3, frozenset({"b"}))
     # …and the endpoint says so in the shape the client reloads on.
     with TestClient(create_app(os.getcwd())) as client:
-        assert client.get("/api/tasks/changes?since=1&wait=0").json() == {
-            "generation": 3, "full": True}
+        body = client.get("/api/tasks/changes?since=1&wait=0").json()
+        # `seen` rides the full answer too (PR #2780); its content is not this
+        # test's business.
+        body.pop("seen", None)
+        assert body == {"generation": 3, "full": True}
 
 
 def test_wait_with_a_since_from_a_previous_process_asks_for_a_full_reload():
@@ -327,8 +330,9 @@ def test_changes_endpoint_returns_only_the_moved_rows(claude_home):
         # `routers/tasks._draft_changes` — this list is noisy by construction).
         assert r["drafts"] == {"changed": [], "gone": [SID]}
         # Nothing since: an empty answer, same generation.
+        # (`seen` is the sidebar's seen map, riding every answer: none yet.)
         empty = {"generation": gen + 1, "rows": [], "gone": [],
-                 "drafts": {"changed": [], "gone": []}}
+                 "drafts": {"changed": [], "gone": []}, "seen": {}}
         r = client.get(f"/api/tasks/changes?since={gen + 1}&wait=0").json()
         assert r == empty
         # Handshake: the generation, nothing else, no wait.
@@ -1456,7 +1460,7 @@ def test_changes_waits_for_the_snapshot_and_names_the_client_generation_when_it_
         # generation, so it asks again rather than skipping the change.
         stuck = client.get(f"/api/tasks/changes?since={since}&wait=0").json()
         assert stuck == {"generation": since, "rows": [], "gone": [],
-                         "drafts": {"changed": [], "gone": []}}
+                         "drafts": {"changed": [], "gone": []}, "seen": {}}
         gate.set()
         _wait_for(lambda: tasks_mod._snapshot.generation > since)
         answer = client.get(f"/api/tasks/changes?since={since}&wait=0").json()
@@ -1498,7 +1502,7 @@ def test_changes_answers_the_window_a_lagging_snapshot_can_speak_for(
         # A snapshot no newer than the client is still "nothing yet".
         again = client.get(f"/api/tasks/changes?since={since + 1}&wait=0").json()
         assert again == {"generation": since + 1, "rows": [], "gone": [],
-                         "drafts": {"changed": [], "gone": []}}
+                         "drafts": {"changed": [], "gone": []}, "seen": {}}
         allow.release()                         # the next build reaches since+2
         _wait_for(lambda: tasks_mod._snapshot.generation >= since + 2)
         rest = client.get(f"/api/tasks/changes?since={since + 1}&wait=0").json()

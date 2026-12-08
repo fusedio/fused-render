@@ -13,6 +13,7 @@ import {
   listingFeedLive,
   onGone,
   readListing,
+  readTasksSeenForTests,
   refreshListing,
   resetListingFeedForTests,
   subscribeListing,
@@ -183,6 +184,24 @@ describe("subscribeListing", () => {
     // `last_active` descending, the one ordering promise mergeTaskChanges keeps.
     expect(last.rows.map((t) => t.key)).toEqual(["b", "a"]);
     expect(last.delta?.rows.map((t) => t.key)).toEqual(["b"]);
+  });
+
+  test("THE SEEN MAP RIDES THE FEED: another window's dismissal lands here", async () => {
+    // Two-window sync test, 2026-12-08: window A stamped a completion seen and
+    // window B's green dot stayed lit until a reload, because B's feed was
+    // running and the pulse (the only answer that carried the map) was never
+    // polled again. An answer with no rows is exactly how the news arrives.
+    const e = env(
+      [
+        { generation: 1, seen: { a: 5 } },
+        { generation: 2, rows: [], gone: [], seen: { a: 7, b: 3 } },
+      ],
+      [{ tasks: [row("a")] }],
+    );
+    const off = subscribeListing(() => {}, e);
+    await settle();
+    off();
+    expect(readTasksSeenForTests()).toEqual({ a: 7, b: 3 });
   });
 
   test("a `gone` key leaves the rows and reaches onGone", async () => {
