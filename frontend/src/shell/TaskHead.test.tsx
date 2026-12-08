@@ -782,6 +782,15 @@ test("a rail window's task head is two lines at every width: where it lives and 
   const pane = render(head({ place: props.place, where: props.where }), 100);
   expect(cls(headNode(pane))).not.toContain("is-two-line");
   expect(byClass(pane, "task-head-crumb")).toHaveLength(0);
+  // …unless it asks for two lines and names its place (the panel's Claude
+  // home): row 1's crumb and band, no row 2. Naming nothing, it stays one row.
+  const home = render(head({ twoLine: true, task: null, place: props.place, where: props.where }), 2000);
+  expect(cls(headNode(home))).toContain("is-two-line");
+  expect(byClass(home, "task-head-crumb")).toHaveLength(1);
+  expect(byClass(home, "task-head-crumb-sep")).toHaveLength(1);
+  expect(byClass(home, "task-head-titlerow")).toHaveLength(0);
+  const homeBare = render(head({ twoLine: true, task: null, place: null }), 2000);
+  expect(cls(headNode(homeBare))).not.toContain("is-two-line");
 
   // The crumb gives width (ellipsis) rather than folding to an icon.
   const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
