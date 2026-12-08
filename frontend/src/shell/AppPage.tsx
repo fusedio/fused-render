@@ -24,7 +24,7 @@
 //
 // A VERSION PICKER (AppVersionPicker.tsx), not a sixth Git tab: this page used
 // to frame the folder's `git` template as a Git tab, offered only inside a
-// work tree. That is GONE (docs/app-page-version-dropdown-plan.html) — a
+// work tree. That is GONE — a
 // dropdown beside the tab strip puts THREE tabs above (Overview/Files/API —
 // Tasks is unaffected, it has no notion of a commit, and App Doctor always
 // checks the live folder, see AppDoctorPanel) on a past commit of the app
