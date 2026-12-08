@@ -392,6 +392,10 @@ def test_a_send_past_its_budget_drops_nothing(client, stub, monkeypatch):
     r = _post(client, {"action": "send", "file": "/w/a.html"})
     release.set()
     assert r.status_code == 504
+    deadline = time.monotonic() + 10
+    while not stub["file_owner"] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert stub["file_owner"] == [{"ok": True, "result": {"sent": True}}]
     assert dropped == []
 
 

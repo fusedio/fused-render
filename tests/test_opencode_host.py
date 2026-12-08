@@ -359,6 +359,7 @@ def test_a_spawn_without_a_model_adopts_the_sessions_current_one(start, agent):
     s = start(model="", fake_model="fused/m1")
     assert s.sid
     assert s.out()[0]["model"] == "fused/m1"
+    assert _wait_for(lambda: len(s.tx()) >= 1)
     assert s.tx()[0]["summary"] == "Handled by OpenCode · model fused/m1"
     assert s.model_values() == []
     if _agent_knows_opencode(agent):
