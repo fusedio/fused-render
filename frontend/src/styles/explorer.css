@@ -554,12 +554,6 @@ html.ws-framed #breadcrumb {
   pointer-events: none;
 }
 
-.bar-menu-item-trailing {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-}
-
 /* ---- The mode control ---------------------------------------------------
    One self-describing button in every bar: the active mode's icon, its name,
    a caret. The icon is plain currentColor at the bars' standard 16px — it
@@ -767,38 +761,6 @@ html.ws-framed #breadcrumb {
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px var(--shadow-md);
-}
-
-/* No fixed floor: the popup hugs its content, and the mode menu floors itself
-   to its trigger's width (inline min-width from useMenuAnchor) so the menu
-   never reads wider than the control that opened it. The overflow menu keeps
-   a small floor so a one-item menu stays a comfortable click target. */
-/* Keyed on the popup's OWN modifier, not `.bar-overflow` as an ancestor: the
-   popup is portaled to <body> (BarMenu.tsx), so it has no `.bar-overflow`
-   ancestor any more. */
-.bar-menu-popup.bar-overflow-popup {
-  min-width: 120px;
-}
-
-/* A row with a submenu ("Open in ▸") and its flyout, opened to the LEFT: the
-   kebab sits at the bar's right edge, so the right has no room. */
-.bar-menu-subrow {
-  position: relative;
-}
-.bar-menu-popup.bar-menu-subpopup {
-  position: absolute;
-  top: -5px;
-  right: calc(100% + 6px);
-  min-width: 120px;
-}
-.bar-menu-item.open {
-  background: rgba(var(--tint), 0.08);
-}
-/* The flyout's keyboard model (BarMenu's useFlyout) moves the focus row to
-   row: the focused row wears the hover wash, as a pointer-picked one does. */
-.bar-overflow-popup .bar-menu-item:focus-visible:not(:disabled) {
-  outline: none;
-  background: rgba(var(--tint), 0.08);
 }
 
 .bar-menu-item {

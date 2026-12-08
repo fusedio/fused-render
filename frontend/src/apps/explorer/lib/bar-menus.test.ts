@@ -100,33 +100,65 @@ test("plain folder ignores app-only rows a surface might pass", () => {
   expect(labels(entryMenu("plain", { share: rows("Share…"), settings: rows("App settings") }))).toEqual([]);
 });
 
-test("app folder: Open as App leads, the app's verbs next, App settings LAST", () => {
-  const items = entryMenu("app", { ...full(), open: rows("Open", "Open as App") });
-  expect(labels(items)).toEqual([
-    "Open",
-    "Open as App",
-    "Open in",
-    "Send to bot…",
-    "—",
-    "Share…",
-    "Download app",
-    "Duplicate app",
-    "Rename app…",
-    "—",
-    "New Folder…",
-    "New File…",
-    "Cut",
-    "Copy",
-    "Paste",
-    "—",
-    "Copy path",
-    "Refresh",
-    "Compress",
-    "—",
-    "Delete",
-    "—",
-    "App settings",
-  ]);
+// The app menu's eight rows (owner, 2026-12-08), as the kebab and crumb bar
+// show them: no Open in ▸, Copy path, create, clipboard or Refresh.
+const APP_ROWS = [
+  "Open as App",
+  "—",
+  "Share…",
+  "Download app",
+  "—",
+  "Duplicate app",
+  "Rename app…",
+  "—",
+  "Reveal in Finder",
+  "Send to bot…",
+];
+const appBar = () => ({
+  open: rows("Open as App"),
+  openIn: rows("New Tab", "Finder", "Terminal"),
+  reveal: rows("Reveal in Finder"),
+  bot: rows("Send to bot…"),
+  share: rows("Share…", "Download app"),
+  rename: rows("Rename…"),
+  duplicate: rows("Duplicate"),
+  copyPath: rows("Copy path"),
+  refresh: rows("Refresh"),
+  settings: rows("App settings"),
+});
+
+test("app kebab / crumb: exactly the eight rows, App settings LAST", () => {
+  for (const kind of ["app", "appFile"] as const) {
+    expect(labels(entryMenu(kind, appBar()))).toEqual([...APP_ROWS, "—", "App settings"]);
+  }
+});
+
+test("app background: the eight plus New Folder… · New File… · Paste before App settings", () => {
+  const items = entryMenu("app", { ...appBar(), create: rows("New Folder…", "New File…"), clipboard: rows("Paste") });
+  expect(labels(items)).toEqual([...APP_ROWS, "—", "New Folder…", "New File…", "Paste", "—", "App settings"]);
+});
+
+test("app row: the eight plus Cut · Copy · Paste · Compress | Delete before App settings", () => {
+  for (const kind of ["app", "appFile"] as const) {
+    const items = entryMenu(kind, {
+      ...appBar(),
+      clipboard: rows("Cut", "Copy", "Paste"),
+      compress: rows("Compress"),
+      remove: rows("Delete"),
+    });
+    expect(labels(items)).toEqual([
+      ...APP_ROWS,
+      "—",
+      "Cut",
+      "Copy",
+      "Paste",
+      "Compress",
+      "—",
+      "Delete",
+      "—",
+      "App settings",
+    ]);
+  }
 });
 
 test("app folder relabels keep the row's own action", () => {
@@ -140,31 +172,31 @@ test("app folder relabels keep the row's own action", () => {
   expect(called).toEqual(["rename", "dup"]);
 });
 
-test("canvas folder: Open as Canvas, Download canvas, then the plain folder's groups", () => {
-  const { settings: _t, ...rest } = full();
-  const items = entryMenu("canvas", { ...rest, open: rows("Open as Canvas"), share: rows("Download canvas") });
-  expect(labels(items)).toEqual([
-    "Open as Canvas",
-    "Open in",
-    "Send to bot…",
-    "—",
-    "Download canvas",
-    "—",
-    "Rename…",
-    "Duplicate",
-    "—",
-    "New Folder…",
-    "New File…",
-    "Cut",
-    "Copy",
-    "Paste",
-    "—",
-    "Copy path",
-    "Refresh",
-    "Compress",
-    "—",
-    "Delete",
-  ]);
+test("canvas: Open as Canvas | Download canvas | Reveal · Send to bot, then the surface's groups", () => {
+  const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
+  const head = ["Open as Canvas", "—", "Download canvas", "—", "Reveal in Finder", "Send to bot…"];
+  expect(labels(entryMenu("canvas", bar))).toEqual(head);
+  expect(
+    labels(entryMenu("canvas", { ...bar, create: rows("New Folder…", "New File…"), clipboard: rows("Paste") })),
+  ).toEqual([...head, "—", "New Folder…", "New File…", "Paste"]);
+  expect(
+    labels(
+      entryMenu("canvas", {
+        ...bar,
+        clipboard: rows("Cut", "Copy", "Paste"),
+        compress: rows("Compress"),
+        remove: rows("Delete"),
+      }),
+    ),
+  ).toEqual([...head, "—", "Cut", "Copy", "Paste", "Compress", "—", "Delete"]);
+});
+
+test("no menu shows Open in ▸ next to a flat Reveal in Finder", () => {
+  const both = { ...full(), reveal: rows("Reveal in Finder") };
+  for (const kind of ["plain", "app", "canvas", "file", "appFile"] as const) {
+    const l = labels(entryMenu(kind, both));
+    expect(l.includes("Open in") && l.includes("Reveal in Finder")).toBe(false);
+  }
 });
 
 test("file: open rows, Send to bot, Share…, edit, clipboard + Copy path, Delete", () => {
@@ -187,30 +219,6 @@ test("file: open rows, Send to bot, Share…, edit, clipboard + Copy path, Delet
     "Copy path",
     "—",
     "Delete",
-  ]);
-});
-
-test("an app's entry file: the file's menu with the app's rows and App settings last", () => {
-  const items = entryMenu("appFile", {
-    open: rows("Open as App"),
-    openIn: rows("New Tab", "Finder"),
-    share: rows("Share…", "Download app"),
-    rename: rows("Rename…"),
-    copyPath: rows("Copy path"),
-    settings: rows("App settings"),
-  });
-  expect(labels(items)).toEqual([
-    "Open as App",
-    "Open in",
-    "—",
-    "Share…",
-    "Download app",
-    "—",
-    "Rename…",
-    "—",
-    "Copy path",
-    "—",
-    "App settings",
   ]);
 });
 

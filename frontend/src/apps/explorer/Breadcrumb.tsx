@@ -657,7 +657,7 @@ export function Breadcrumb({
       const t = e.target as HTMLElement | null;
       if (!t) return;
       if (t.classList?.contains("crumb-edit")) return;
-      if (t.closest?.(".bar-overflow, .bar-menu-popup")) return;
+      if (t.closest?.(".bar-overflow, .bar-menu-popup, .context-menu")) return;
       // The bar's dead space IS the edit affordance (barClickEntersEdit) —
       // a press there must not close the field it just opened. Without this,
       // a double-click on the gap opened edit on the first click, this

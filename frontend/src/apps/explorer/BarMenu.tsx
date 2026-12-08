@@ -36,7 +36,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
+import ContextMenu, { type MenuEntry, type MenuItem } from "@platform/ui/ContextMenu";
 import { modeTitle } from "@platform/lib/mode-name";
 import { measurePathRoom, pickModeView, type ModeView } from "@apps/explorer/listing/search-path-room";
 
@@ -57,7 +57,8 @@ interface MenuPos {
 // Escape, and on window blur — a click landing inside any iframe never reaches
 // this document, but it does blur the shell window (the pane bars live above a
 // grid of iframes, so this is the common case, not the exotic one).
-function useMenuAnchor(align: "left" | "right" = "left") {
+// `selfDismiss` false: the popup (a ContextMenu) dismisses itself.
+function useMenuAnchor(align: "left" | "right" = "left", selfDismiss = true) {
   const [pos, setPos] = useState<MenuPos | null>(null); // non-null = open
   const rootRef = useRef<HTMLDivElement | null>(null);
   // The popup is portaled out of `rootRef`'s subtree, so "inside" is either.
@@ -65,7 +66,7 @@ function useMenuAnchor(align: "left" | "right" = "left") {
   const backdropRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!pos) return;
+    if (!pos || !selfDismiss) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
       // A press on the scrim is the scrim's to answer, on the CLICK (below):
@@ -86,7 +87,7 @@ function useMenuAnchor(align: "left" | "right" = "left") {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", onBlur);
     };
-  }, [pos]);
+  }, [pos, selfDismiss]);
 
   const toggle = (e: MouseEvent) => {
     // The pane bar's trigger sits inside click-handling chrome (a tab button,
@@ -144,7 +145,7 @@ function useMenuAnchor(align: "left" | "right" = "left") {
       )
     : null;
 
-  return { pos, rootRef, popupRef, toggle, close, backdrop };
+  return { pos, rootRef, popupRef, toggle, close, backdrop, backdropRef };
 }
 
 function CaretIcon({ open }: { open: boolean }) {
@@ -865,9 +866,8 @@ function ModeTabsGhost({
 // listed but not clickable with the reason as the native tooltip: a row that
 // vanishes while its precondition is unmet reads as a menu that changes shape,
 // a dimmed row as the same menu with one thing unavailable right now.
-// `submenu` opens a flyout to the row's LEFT (the kebab sits at the bar's
-// right edge) on hover or click — the menus' one nested row, "Open in ▸",
-// works in the kebab exactly as in the right-click.
+// The kebab renders the list with ContextMenu itself, so a `submenu` row
+// ("Open in ▸") works there exactly as in the right-click.
 export type OverflowItem = MenuItem;
 export type OverflowEntry = MenuEntry;
 
@@ -888,161 +888,6 @@ export type OverflowEntry = MenuEntry;
 // the file menu (bar-menus' entryMenu: the app-level rows with the file's
 // own), and the folder listing's search row uses it for the folder menu.
 
-// How long the pointer rests on a row before the flyout opens (or, leaving for
-// a sibling, before the open one closes) — ContextMenu's HOVER_INTENT_MS, so a
-// diagonal trip from the trigger into the flyout clips the rows in between
-// without flickering it shut, exactly as in the right-click.
-const FLYOUT_HOVER_MS = 120;
-
-// Where the keyboard goes in the kebab's flyout ("Open in ▸", opened to the
-// LEFT): toward it (←, Enter, Space) opens and enters it; away from it (→,
-// Escape) closes the flyout ALONE and hands the focus back to its trigger.
-// Pure, so the key map is testable without a DOM.
-export function flyoutTriggerKey(key: string): "enter" | "close" | null {
-  if (key === "ArrowLeft" || key === "Enter" || key === " ") return "enter";
-  if (key === "ArrowRight") return "close";
-  return null;
-}
-export function flyoutPopupKey(
-  key: string,
-  at: number,
-  count: number,
-): { focus: number } | "close" | null {
-  if (key === "Escape" || key === "ArrowRight") return "close";
-  if (count === 0) return null;
-  if (key === "ArrowDown") return { focus: (at + 1) % count };
-  if (key === "ArrowUp") return { focus: at <= 0 ? count - 1 : at - 1 };
-  if (key === "Home") return { focus: 0 };
-  if (key === "End") return { focus: count - 1 };
-  return null;
-}
-
-// The kebab's one flyout. KEYED BY THE TRIGGER'S LABEL, not its row index:
-// the caller rebuilds `items` every render and an async answer (the app rows)
-// can land while the flyout is up, shifting every index under it — an
-// index-keyed flyout then vanished or hung under the wrong row.
-function useFlyout(menuOpen: boolean) {
-  const [sub, setSub] = useState<{ label: string; items: MenuEntry[] | null } | null>(null);
-  const seq = useRef(0);
-  const timer = useRef<number | null>(null);
-  // Set when the keyboard opened it: the first enabled row takes the focus as
-  // soon as the loader answers.
-  const focusFirst = useRef(false);
-  const popupRef = useRef<HTMLDivElement | null>(null);
-
-  const cancelHover = () => {
-    if (timer.current === null) return;
-    window.clearTimeout(timer.current);
-    timer.current = null;
-  };
-  const shut = () => {
-    cancelHover();
-    seq.current++;
-    focusFirst.current = false;
-    setSub(null);
-  };
-  const load = (item: MenuItem) => {
-    const n = ++seq.current;
-    setSub({ label: item.label, items: null });
-    item.submenu!().then(
-      (rows) => n === seq.current && setSub({ label: item.label, items: rows }),
-      () => n === seq.current && setSub({ label: item.label, items: [{ label: "Failed to load", disabled: true }] }),
-    );
-  };
-
-  // The kebab closed (or unmounted): no flyout, no late loader answer, no
-  // pending hover open — refs and a setter only, so nothing to depend on.
-  useEffect(() => {
-    if (menuOpen) return;
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-    seq.current++;
-    focusFirst.current = false;
-    setSub(null);
-  }, [menuOpen]);
-  useEffect(
-    () => () => {
-      seq.current++;
-      if (timer.current !== null) window.clearTimeout(timer.current);
-    },
-    [],
-  );
-  const rows = () =>
-    Array.from(popupRef.current?.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled)") ?? []);
-  useEffect(() => {
-    if (!focusFirst.current || !sub || sub.items === null) return;
-    focusFirst.current = false;
-    rows()[0]?.focus({ preventScroll: true });
-  }, [sub]);
-
-  const isOpen = (label: string) => sub?.label === label;
-  return {
-    items: sub?.items ?? null,
-    popupRef,
-    cancelHover,
-    isOpen,
-    hoverTrigger: (item: MenuItem) => {
-      cancelHover();
-      if (isOpen(item.label)) return;
-      timer.current = window.setTimeout(() => {
-        timer.current = null;
-        load(item);
-      }, FLYOUT_HOVER_MS);
-    },
-    // A plain row: the open flyout closes once the pointer rests here.
-    hoverOther: () => {
-      cancelHover();
-      if (!sub) return;
-      timer.current = window.setTimeout(() => {
-        timer.current = null;
-        shut();
-      }, FLYOUT_HOVER_MS);
-    },
-    // A click on the trigger toggles: it opens at once (not waiting out the
-    // hover window) and a second click shuts it.
-    clickTrigger: (item: MenuItem) => {
-      if (isOpen(item.label)) shut();
-      else {
-        cancelHover();
-        load(item);
-      }
-    },
-    triggerKey: (e: ReactKeyboardEvent<HTMLButtonElement>, item: MenuItem) => {
-      const act = flyoutTriggerKey(e.key);
-      if (!act) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (act === "close") {
-        if (isOpen(item.label)) shut();
-        return;
-      }
-      cancelHover();
-      if (isOpen(item.label) && sub?.items !== null) {
-        rows()[0]?.focus({ preventScroll: true });
-        return;
-      }
-      focusFirst.current = true;
-      if (!isOpen(item.label)) load(item);
-    },
-    // Inside the flyout. Escape stops here — the menu's own Escape (document
-    // listener, useMenuAnchor) would close the whole kebab.
-    popupKey: (e: ReactKeyboardEvent<HTMLDivElement>) => {
-      const list = rows();
-      const act = flyoutPopupKey(e.key, list.indexOf(document.activeElement as HTMLButtonElement), list.length);
-      if (!act) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (act === "close") {
-        const trigger = popupRef.current?.previousElementSibling as HTMLElement | null;
-        shut();
-        trigger?.focus({ preventScroll: true });
-        return;
-      }
-      list[act.focus]?.focus({ preventScroll: true });
-    },
-  };
-}
-
 // `⋮` menu for the bars. Renders nothing when it has no items, so a caller can
 // pass a conditional list without guarding the control itself.
 export function OverflowMenu({
@@ -1057,9 +902,10 @@ export function OverflowMenu({
   // row inside a closed menu is a dot nobody sees.
   badge?: ReactNode;
 }) {
-  const { pos, rootRef, popupRef, toggle, close, backdrop } = useMenuAnchor("right");
-  const open = pos !== null;
-  const flyout = useFlyout(open);
+  // The list is the right-click's own <ContextMenu>, hung under the trigger
+  // with the right edges aligned; it owns Escape / blur / outside presses, and
+  // the scrim (a press on it, the trigger included) closes on its click.
+  const { pos, rootRef, toggle, close, backdrop, backdropRef } = useMenuAnchor("right", false);
   if (items.length === 0) return null;
   return (
     <div className="bar-overflow" ref={rootRef}>
@@ -1082,99 +928,15 @@ export function OverflowMenu({
         {badge && <span className="bar-overflow-badge">{badge}</span>}
       </button>
       {backdrop}
-      {pos &&
-        createPortal(
-        <div
-          ref={popupRef}
-          className="bar-menu-popup bar-overflow-popup"
-          role="menu"
-          aria-label={title}
-          style={{ top: pos.top, left: pos.left, right: pos.right }}
-        >
-          {items.map((item, i) =>
-            item === "separator" ? (
-              <div key={"sep" + i} className="bar-menu-sep" role="separator" />
-            ) : (
-              item.submenu ? (
-                <div key={item.label} className="bar-menu-subrow">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    aria-haspopup="menu"
-                    aria-expanded={flyout.isOpen(item.label)}
-                    className={"bar-menu-item" + (flyout.isOpen(item.label) ? " open" : "")}
-                    disabled={item.disabled}
-                    title={item.title}
-                    onMouseEnter={() => flyout.hoverTrigger(item)}
-                    onClick={() => flyout.clickTrigger(item)}
-                    onKeyDown={(e) => flyout.triggerKey(e, item)}
-                  >
-                    {item.icon && <span className="bar-menu-item-icon">{item.icon}</span>}
-                    <span className="bar-menu-item-label">{item.label}</span>
-                    <span className="context-menu-arrow">›</span>
-                  </button>
-                  {flyout.isOpen(item.label) && (
-                    <div
-                      ref={flyout.popupRef}
-                      className="bar-menu-popup bar-menu-subpopup"
-                      role="menu"
-                      aria-label={item.label}
-                      onMouseEnter={flyout.cancelHover}
-                      onKeyDown={flyout.popupKey}
-                    >
-                      {flyout.items === null ? (
-                        <button type="button" className="bar-menu-item" disabled>
-                          Loading…
-                        </button>
-                      ) : (
-                        flyout.items.map((s, j) =>
-                          s === "separator" ? (
-                            <div key={"sep" + j} className="bar-menu-sep" role="separator" />
-                          ) : (
-                            <button
-                              key={s.label}
-                              type="button"
-                              role="menuitem"
-                              className="bar-menu-item"
-                              disabled={s.disabled}
-                              title={s.title}
-                              onClick={() => {
-                                close();
-                                s.onClick?.();
-                              }}
-                            >
-                              {s.icon && <span className="bar-menu-item-icon">{s.icon}</span>}
-                              <span className="bar-menu-item-label">{s.label}</span>
-                            </button>
-                          )
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <button
-                  key={item.label}
-                  type="button"
-                  role="menuitem"
-                  className="bar-menu-item"
-                  disabled={item.disabled}
-                  title={item.title}
-                  onMouseEnter={flyout.hoverOther}
-                  onClick={() => {
-                    close();
-                    item.onClick?.();
-                  }}
-                >
-                  {item.icon && <span className="bar-menu-item-icon">{item.icon}</span>}
-                  <span className="bar-menu-item-label">{item.label}</span>
-                  {item.trailing && <span className="bar-menu-item-trailing">{item.trailing}</span>}
-                </button>
-              )
-            )
-          )}
-        </div>,
-        document.body
+      {pos && (
+        <ContextMenu
+          x={window.innerWidth - (pos.right ?? 0)}
+          y={pos.top}
+          anchor="right"
+          ownerRef={backdropRef}
+          items={items}
+          onClose={close}
+        />
       )}
     </div>
   );

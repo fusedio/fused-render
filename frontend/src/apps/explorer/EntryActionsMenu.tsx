@@ -272,7 +272,7 @@ export function useAppActionRows({
       ? [
           {
             label: "Open as App",
-            icon: MenuIcons.fullscreen,
+            icon: MenuIcons.open,
             title: "Open " + name + " in a new tab, without the sidebar and toolbar",
             onClick: onOpenEmbed,
           },

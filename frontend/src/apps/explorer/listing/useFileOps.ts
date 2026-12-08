@@ -48,6 +48,7 @@ import {
   canRenameBase,
   crumbMenu,
   entryMenu,
+  revealRow,
   type EntryKind,
   type EntryMenuRows,
   type RenameBaseGuard,
@@ -81,12 +82,14 @@ import { pruneDescendantRows, targetDirOf, batchLabel } from "@apps/explorer/lis
 // worked it out (Listing.openRowMenu): an app folder, a canvas clone, an
 // app's entry page — and the rows that come with being one (Open as App /
 // Open as Canvas, Share… / Download, App settings), which this hook does not
-// own. Absent: a plain folder or file.
+// own. Absent: a plain folder or file. An entry page's row also carries its
+// FOLDER's rename / duplicate / reveal / bot rows: the app menu acts on the app.
 export interface RowKind {
   kind: EntryKind;
   open?: MenuEntry[];
   share?: MenuEntry[];
   settings?: MenuEntry[];
+  app?: Pick<EntryMenuRows, "rename" | "duplicate" | "reveal" | "bot">;
 }
 
 export function useFileOps({
@@ -559,8 +562,8 @@ export function useFileOps({
     return buildCompressItems(isRepoRoot, (format, ext) => doCompress(row, format, ext));
   };
 
-  const doReveal = (path: string) => {
-    revealPath(path).catch((e) =>
+  const doReveal = (path: string, select = false) => {
+    revealPath(path, { select }).catch((e) =>
       notify({ title: friendlyFsError(e, { verb: "reveal", name: basename(path) }), tone: "error" })
     );
   };
@@ -879,8 +882,12 @@ export function useFileOps({
       });
     }
     const kind: EntryKind = info?.kind ?? (row.isDir ? "plain" : "file");
+    // An app / canvas row: its own open row only (no Open, Open With).
+    const plainRow = kind === "plain" || kind === "file";
     return entryMenu(kind, {
-      open: [...open, { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith(row.path) }],
+      open: plainRow
+        ? [...open, { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith(row.path) }]
+        : info?.open,
       openIn: openInItems(row.path, row.isDir, row.parentDir),
       // A file to a bot's FILES folder, or a folder to the folders it may
       // read, with a message (lib/share-bot-row, the one definition).
@@ -903,6 +910,8 @@ export function useFileOps({
       compress: row.isDir ? [{ label: "Compress", icon: MenuIcons.compress, submenu: loadCompress(row) }] : [],
       remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: () => doTrash([row]) }],
       settings: info?.settings,
+      reveal: revealRow(() => doReveal(row.path, true)),
+      ...info?.app,
     });
   };
 
@@ -926,6 +935,7 @@ export function useFileOps({
     const movable = canRenameBase(dir, renameGuard);
     return {
       openIn: openInItems(dir, true, dir),
+      reveal: revealRow(() => doReveal(dir, true)),
       bot: shareBotRow({
         botsAvailable: botsOffered,
         isDir: true,

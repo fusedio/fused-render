@@ -59,3 +59,18 @@ def test_linux_and_macos_commands_unchanged(monkeypatch, spy, tmp_path):
         ["xdg-open", str(tmp_path)], ["xdg-open", str(tmp_path)],
         ["open", "-R", str(f)], ["open", str(tmp_path)],
     ]
+
+
+def test_select_reveals_a_directory_in_its_parent(monkeypatch, spy, tmp_path):
+    def reveal(platform):
+        monkeypatch.setattr(sys, "platform", platform)
+        return fs_read.api_fs_reveal(body={"path": str(tmp_path), "select": True}, x_fused="1")
+
+    for platform in ("darwin", "linux", "win32"):
+        assert reveal(platform).status_code == 200
+    assert spy["popen"] == [
+        ["open", "-R", str(tmp_path)],
+        ["xdg-open", os.path.dirname(str(tmp_path))],
+        ["explorer", f"/select,{os.path.normpath(str(tmp_path))}"],
+    ]
+    assert spy["startfile"] == []

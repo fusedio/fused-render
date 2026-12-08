@@ -26,7 +26,7 @@
 // left of its trigger because `.listing-main` is a size container. Under
 // <body> there is no such ancestor. React events still bubble to the host's
 // React tree, so a row's stopPropagation keeps working as before.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 export interface MenuItem {
@@ -77,6 +77,10 @@ interface ContextMenuProps {
    *  row takes the focus, and ↑ / ↓ / Home / End / Enter / Space walk it. A
    *  menu opened by the pointer leaves the focus where it was. */
   autoFocus?: boolean;
+  /** "right": `x` is the menu's RIGHT edge (a kebab's menu hangs under it). */
+  anchor?: "left" | "right";
+  /** A press inside this element is its owner's to answer (the kebab's scrim). */
+  ownerRef?: RefObject<HTMLElement | null>;
 }
 
 // One flat row (used for both the top menu and a submenu). Submenu items never
@@ -153,7 +157,15 @@ function groupHasIcon(entries: MenuEntry[]): boolean {
 // those flickered a submenu open/shut on the way past.
 const HOVER_INTENT_MS = 120;
 
-export default function ContextMenu({ x, y, items, onClose, autoFocus = false }: ContextMenuProps) {
+export default function ContextMenu({
+  x,
+  y,
+  items,
+  onClose,
+  autoFocus = false,
+  anchor = "left",
+  ownerRef,
+}: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   // null until the clamp below has run: the menu is rendered hidden for that
   // first (pre-paint) pass, because its final position isn't known until its own
@@ -173,18 +185,19 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
     const el = rootRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    let left = x;
+    let left = anchor === "right" ? Math.max(4, x - r.width) : x;
     let top = y;
     if (left + r.width > window.innerWidth) left = Math.max(4, window.innerWidth - r.width - 4);
     if (top + r.height > window.innerHeight) top = Math.max(4, window.innerHeight - r.height - 4);
     setPos({ left, top });
-  }, [x, y, items]);
+  }, [x, y, items, anchor]);
 
   // Dismiss on outside pointerdown / Escape / scroll / resize / blur. Scroll is
   // captured (the .listing-scroll scroller doesn't bubble scroll to window).
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) onClose();
+      const t = e.target as Node;
+      if (!rootRef.current?.contains(t) && !ownerRef?.current?.contains(t)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -215,7 +228,7 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
       window.removeEventListener("resize", onClose);
       window.removeEventListener("blur", onClose);
     };
-  }, [onClose]);
+  }, [onClose, ownerRef]);
 
   // THE KEYBOARD (`autoFocus`): the first enabled top-level row takes the
   // focus once the menu is placed; the arrows move it among the enabled rows.
@@ -301,7 +314,8 @@ export default function ContextMenu({ x, y, items, onClose, autoFocus = false }:
 
   // Open the submenu to the left when the menu sits in the right portion of the
   // viewport, so a right-edge right-click doesn't push it off-screen.
-  const left = pos?.left ?? x;
+  // Measured at the viewport's left edge when right-anchored, so no width is squeezed.
+  const left = pos?.left ?? (anchor === "right" ? 0 : x);
   const top = pos?.top ?? y;
   const subLeft = left > window.innerWidth * 0.6;
   // Grow from whichever corner is anchored at the cursor: a menu clamped

@@ -61,15 +61,15 @@ export function canRenameBase(dir: string, guard: RenameBaseGuard): boolean {
 //   canvas  a canvas CLONE, `<fused_dir>/canvas/<env>/user/<name>` (see
 //           `canvasCloneOf`)
 //   file    any file
-//   appFile an app's entry page: the file menu plus its folder's app rows
+//   appFile an app's entry page: its folder's app menu
 export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile";
 
 // The rows a surface hands `entryMenu`, by role. Every one optional: a surface
 // fills what it may offer and the arrangement is the builder's.
 //   open       the open-type rows other than "Open in": Open, Open as App /
 //              Open as Canvas, Open With ▸ — in the order given
-//   openIn     the "Open in ▸" submenu: New Tab, Finder, Terminal (and Embed
-//              on a plain folder/file, today's "Open in embed")
+//   openIn     the "Open in ▸" submenu (plain folder / file only)
+//   reveal     a flat "Reveal in Finder" (app / canvas only, in Open in's place)
 //   bot        Send to bot…
 //   share      Share… (the app sheet or the file's own), Download app /
 //              Download canvas
@@ -82,6 +82,7 @@ export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile";
 export interface EntryMenuRows {
   open?: MenuEntry[];
   openIn?: MenuItem[];
+  reveal?: MenuEntry[];
   bot?: MenuEntry[];
   share?: MenuEntry[];
   rename?: MenuEntry[];
@@ -122,55 +123,57 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
   return rows?.map((r) => (r === "separator" ? r : { ...r, label }));
 }
 
-// THE ARRANGEMENT, per kind (the owner's sketch, 2026-12-08). Open-type rows
-// lead, Send to bot… right after them; the app's own verbs come next; the
-// folder/file housekeeping after that; Delete closes it; App settings is the
-// app menu's last row. Group by group:
+// THE ARRANGEMENT, per kind (owner, 2026-12-08). Group by group:
 //
 //   plain   open · Open in ▸ · Send to bot… | Rename… · Duplicate |
 //           New Folder… · New File… · Cut · Copy · Paste |
 //           Copy path · Refresh · Compress ▸ | Delete
-//   canvas  open (Open as Canvas) · Open in ▸ · Send to bot… | Download canvas |
-//           then the plain folder's groups
-//   app     open (Open as App) · Open in ▸ · Send to bot… |
-//           Share… · Download app · Duplicate app · Rename app… |
-//           New Folder… · New File… · Cut · Copy · Paste |
-//           Copy path · Refresh · Compress ▸ | Delete | App settings
 //   file    open · Open in ▸ · Send to bot… | Share… | Rename… · Duplicate |
 //           Cut · Copy · Paste · Copy path | Delete
-//   appFile the file's, with the app's Share… / Download app in `share` and
-//           App settings last
+//   app /   Open as App | Share… · Download app | Duplicate app · Rename app… |
+//   appFile Reveal in Finder · Send to bot… | (create / clipboard · Compress ▸)
+//           | (Delete) | App settings
+//   canvas  Open as Canvas | Download canvas | Reveal in Finder · Send to bot…
+//           | (create / clipboard · Compress ▸) | (Delete)
+// An app or canvas takes no Open in ▸, Copy path or Refresh; the bracketed
+// groups are only what the surface passes (a row: Cut · Copy · Paste ·
+// Compress ▸ and Delete; the listing background: New Folder… · New File… ·
+// Paste; the kebab and the crumb bar: neither).
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
+  if (kind === "app" || kind === "appFile" || kind === "canvas") {
+    const app = kind !== "canvas";
+    return grouped([
+      [rows.open],
+      [rows.share],
+      app ? [relabel(rows.duplicate, "Duplicate app"), relabel(rows.rename, "Rename app…")] : [],
+      [rows.reveal, rows.bot],
+      [rows.create, rows.clipboard, rows.compress],
+      [rows.remove],
+      app ? [rows.settings] : [],
+    ]);
+  }
   const head = [rows.open, openInRow(rows.openIn), rows.bot];
-  if (kind === "file" || kind === "appFile") {
+  if (kind === "file") {
     return grouped([
       head,
       [rows.share],
       [rows.rename, rows.duplicate],
       [rows.clipboard, rows.copyPath],
       [rows.remove],
-      kind === "appFile" ? [rows.settings] : [],
-    ]);
-  }
-  const housekeeping = [
-    [rows.create, rows.clipboard],
-    [rows.copyPath, rows.refresh, rows.compress],
-    [rows.remove],
-  ];
-  if (kind === "app") {
-    return grouped([
-      head,
-      [rows.share, relabel(rows.duplicate, "Duplicate app"), relabel(rows.rename, "Rename app…")],
-      ...housekeeping,
-      [rows.settings],
     ]);
   }
   return grouped([
     head,
-    kind === "canvas" ? [rows.share] : [],
     [rows.rename, rows.duplicate],
-    ...housekeeping,
+    [rows.create, rows.clipboard],
+    [rows.copyPath, rows.refresh, rows.compress],
+    [rows.remove],
   ]);
+}
+
+// The flat "Reveal in Finder" an app or canvas menu carries.
+export function revealRow(onClick: () => void): MenuEntry[] {
+  return [{ label: "Reveal in Finder", icon: MenuIcons.reveal, onClick }];
 }
 
 // A CANVAS CLONE by its path's shape: `<fusedDir>/canvas/<env>/user/<name>`,

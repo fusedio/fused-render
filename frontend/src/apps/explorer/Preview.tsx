@@ -34,7 +34,7 @@ import {
   buildOpenWithItems,
   friendlyFsError,
 } from "@apps/explorer/lib/fs-actions";
-import { crumbMenu, entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
@@ -294,16 +294,16 @@ function usePreviewFileMenu(
   // In-flight guard (same as Listing's): a rapid double-invoke would race both
   // calls to the same free "… copy" name and 409 the second.
   const duplicateInFlight = useRef(false);
-  const doDuplicate = () => {
+  const doDuplicate = (src = fsPath, name = stat.name, isDir = stat.is_dir) => {
     if (duplicateInFlight.current) return;
     duplicateInFlight.current = true;
     (async () => {
       try {
-        const dst = await freeDuplicatePath(parent, stat.name, stat.is_dir);
-        await copyEntry(fsPath, dst);
+        const dst = await freeDuplicatePath(dirname(src), name, isDir);
+        await copyEntry(src, dst);
         notify({ title: `Duplicated as ${basename(dst)}`, tone: "info" });
       } catch (e) {
-        notify({ title: friendlyFsError(e, { verb: "duplicate", name: stat.name }), tone: "error" });
+        notify({ title: friendlyFsError(e, { verb: "duplicate", name }), tone: "error" });
       } finally {
         duplicateInFlight.current = false;
       }
@@ -355,22 +355,24 @@ function usePreviewFileMenu(
     });
   };
 
-  const startRename = () =>
+  // `src` is the file, or its app folder (the app menu's Rename app…): the
+  // open file moves with it either way.
+  const startRename = (src = fsPath, initial = stat.name) =>
     setDialog({
       kind: "prompt",
       title: "Rename",
-      initial: stat.name,
+      initial,
       confirmLabel: "Rename",
-      selectStem: true,
+      selectStem: src === fsPath,
       onConfirm: (name) => {
-        if (name === stat.name) return;
+        if (name === initial) return;
         const err = nameError(name);
         if (err) {
           notify({ title: err, tone: "error" });
           return;
         }
-        const dst = join(parent, name);
-        renameEntry(fsPath, dst).then(
+        const dst = join(dirname(src), name);
+        renameEntry(src, dst).then(
           () => {
             // Undoable, exactly as the listing's own rename is (lib/fs-undo).
             // The stack is module-level and the chord is served by whichever
@@ -379,16 +381,16 @@ function usePreviewFileMenu(
             // rename that skipped this left the stack's top entry describing some
             // older move, so Cmd+Z said "Undid the move" and yanked an unrelated
             // file out of a folder while this rename stayed unreachable.
-            recordFsOp({ kind: "rename", pairs: [{ from: fsPath, to: dst }] });
+            recordFsOp({ kind: "rename", pairs: [{ from: src, to: dst }] });
             // The clipboard may still be pointing at the old path (or inside
             // it, if this was a renamed folder holding the cut/copied entry)
             // — repoint it so a later Paste doesn't target a gone source.
-            remapClipboardPath(fsPath, dst);
+            remapClipboardPath(src, dst);
             // Navigate to the renamed file, preserving the current query
             // (`_mode`/params) so the same view stays open on the new path.
-            navigateUrl(urlForFsPath(dst, location.search));
+            navigateUrl(urlForFsPath(src === fsPath ? dst : join(dst, stat.name), location.search));
           },
-          (e: Error) => notify({ title: friendlyFsError(e, { verb: "rename", name: stat.name }), tone: "error" })
+          (e: Error) => notify({ title: friendlyFsError(e, { verb: "rename", name: initial }), tone: "error" })
         );
       },
     });
@@ -399,9 +401,9 @@ function usePreviewFileMenu(
     });
   };
 
-  const doReveal = () => {
-    revealPath(fsPath).catch((e) =>
-      notify({ title: friendlyFsError(e, { verb: "reveal", name: stat.name }), tone: "error" })
+  const doReveal = (path = fsPath, select = false) => {
+    revealPath(path, { select }).catch((e) =>
+      notify({ title: friendlyFsError(e, { verb: "reveal", name: basename(path) }), tone: "error" })
     );
   };
 
@@ -414,7 +416,7 @@ function usePreviewFileMenu(
     entryMenu(stat.is_dir ? "plain" : "file", {
       ...barRows(),
       open: [{ label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith }],
-      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: doDuplicate }],
+      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate() }],
       clipboard: [
         { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
         { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
@@ -497,7 +499,7 @@ function usePreviewFileMenu(
   const barRows = (): EntryMenuRows => ({
     openIn: [
       { label: "New Tab", icon: MenuIcons.newTab, onClick: () => openNewTab(urlForFsPath(fsPath)) },
-      { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: doReveal },
+      { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: () => doReveal() },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
       ...(canRun
@@ -523,9 +525,24 @@ function usePreviewFileMenu(
       eligibility: shareEligibility,
       onClick: doShareFile,
     }),
-    rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: startRename }],
+    rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename() }],
     copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: doCopyPath }],
   });
+
+  // An app's entry page: the app menu's own rows act on its FOLDER.
+  const appDirRows = (): EntryMenuRows => {
+    const name = basename(parent);
+    return {
+      reveal: revealRow(() => doReveal(parent, true)),
+      bot: shareBotRow({
+        botsAvailable: botsOffered,
+        isDir: true,
+        onClick: () => openShareBot({ path: parent, name, isDir: true }),
+      }),
+      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate(parent, name, true) }],
+      rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(parent, name) }],
+    };
+  };
 
   // The CRUMB BAR's menu for this file: the view's composed list when it
   // published one, this hook's groups alone otherwise — in the same
@@ -533,7 +550,7 @@ function usePreviewFileMenu(
   const barMenuItems = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
     if (fileMenuRef?.current) return fileMenuRef.current();
-    return entryMenu(isAppEntry ? "appFile" : "file", barRows());
+    return isAppEntry ? entryMenu("appFile", appDirRows()) : entryMenu("file", barRows());
   };
 
   // Publish it for as long as this preview owns the bar. Through a ref for the
@@ -608,7 +625,7 @@ function usePreviewFileMenu(
     </>
   );
 
-  return { onContextMenu, overlays, barRows, isAppEntry };
+  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry };
 }
 
 // `_mode` (shell URL) selects among stat.templates by name (SPEC PT-9): absent
@@ -1507,30 +1524,23 @@ function TemplatePreview({
   });
 
   // THE FILE MENU — one list, two surfaces (the kebab, the crumb bar's
-  // right-click through `fileMenuRef`), in bar-menus' entryMenu arrangement
-  // for a file (an app's entry page: "appFile", App settings last). Built per
-  // open, never memoised: the app rows track their probes. The file's own
-  // rows (Open in ▸, Send to bot…, Share…, Rename…, Copy path) join ONLY
-  // where this preview owns the crumb bar over a FILE — the same `ownsBar`
-  // the bar menu is published on. Elsewhere the kebab is the app rows alone:
-  // over a directory in a non-listing mode (Rename here would rename the
-  // folder through the file's dialog) and over a file in a pane, whose header
-  // right-click carries the file's row menu (usePreviewFileMenu's buildMenu).
+  // right-click through `fileMenuRef`), in bar-menus' entryMenu arrangement.
+  // Built per open, never memoised: the app rows track their probes. An app's
+  // entry page gets the app menu (its rows act on the folder) wherever it
+  // shows; a plain file's own rows only where this preview owns the crumb bar
+  // over a FILE — elsewhere its header right-click carries them (buildMenu).
   const ownsFileBar = !!actionsInTopbar && !stat.is_dir;
   const buildFileMenu = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
-    const kind = appRows.isEntry ? "appFile" : "file";
-    const app = { open: appRows.openAs, share: appRows.share, settings: appRows.settings };
-    if (!ownsFileBar) return entryMenu(kind, app);
-    const own = fileOps.barRows();
-    return entryMenu(kind, {
-      ...own,
-      ...app,
-      openIn: own.openIn,
-      // The app's Share… / Download app on its entry page; a plain file's own
-      // Share… otherwise (shareRow is empty on an entry).
-      share: appRows.isEntry ? appRows.share : own.share,
-    });
+    if (appRows.isEntry) {
+      return entryMenu("appFile", {
+        ...fileOps.appDirRows(),
+        open: appRows.openAs,
+        share: appRows.share,
+        settings: appRows.settings,
+      });
+    }
+    return ownsFileBar ? entryMenu("file", fileOps.barRows()) : [];
   };
   fileMenuRef.current = buildFileMenu;
 

@@ -2538,8 +2538,11 @@ export function putAiIdleUnloadMinutes(minutes: number): Promise<Prefs> {
 }
 
 // Reveal a path in the OS file manager (same POST the breadcrumb button uses).
-export function revealPath(fsPath: string): Promise<void> {
-  return postJson<unknown>("/api/fs/reveal", { path: fsPath }).then(() => undefined);
+// `select`: show a folder selected in its parent rather than open it.
+export function revealPath(fsPath: string, opts?: { select?: boolean }): Promise<void> {
+  return postJson<unknown>("/api/fs/reveal", { path: fsPath, ...(opts?.select ? { select: true } : {}) }).then(
+    () => undefined,
+  );
 }
 
 // -- Filesystem mutations (fused_render/server.py; X-Fused write-guard) -------

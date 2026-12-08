@@ -56,7 +56,7 @@ import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { useClipboard } from "@apps/explorer/lib/fs-clipboard";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { OverflowMenu } from "@apps/explorer/BarMenu";
-import { canvasCloneOf, entryMenu, type EntryKind } from "@apps/explorer/lib/bar-menus";
+import { canvasCloneOf, entryMenu } from "@apps/explorer/lib/bar-menus";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { PromptDialog, ConfirmDialog } from "@apps/explorer/FsDialogs";
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
@@ -786,24 +786,24 @@ export default function Listing({
   // Built per open, never memoised: Paste's enabled state tracks the clipboard
   // and the app rows track their probes. The arrangement is bar-menus'
   // entryMenu for the folder's kind; this only fills the rows.
-  const buildFolderMenu = (): MenuEntry[] => {
+  const buildFolderMenu = (surface: "bar" | "background" = "bar"): MenuEntry[] => {
     const own = folderGroups();
     // An S3 folder: the read-only rows alone — nothing local applies.
     if (remote) return entryMenu("plain", own);
-    if (folderCanvas) {
-      const canvas = canvasRows(normDir(fsPath));
-      return entryMenu("canvas", { ...own, open: canvas.open, share: canvas.share });
-    }
-    const kind: EntryKind = appRows.isEntry ? "app" : "plain";
-    return entryMenu(kind, {
-      ...own,
-      open: appRows.openAs,
-      openIn: own.openIn,
-      share: appRows.share,
-      settings: appRows.settings,
-    });
+    if (!folderCanvas && !appRows.isEntry) return entryMenu("plain", own);
+    // An app or canvas: the background keeps New Folder… · New File… · Paste;
+    // the kebab and the crumb bar do not.
+    const rows = {
+      duplicate: own.duplicate,
+      rename: own.rename,
+      reveal: own.reveal,
+      bot: own.bot,
+      ...(surface === "background" ? { create: own.create, clipboard: own.clipboard } : {}),
+    };
+    if (folderCanvas) return entryMenu("canvas", { ...rows, ...canvasRows(normDir(fsPath)) });
+    return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
-  folderMenuRef.current = buildFolderMenu;
+  folderMenuRef.current = () => buildFolderMenu();
 
   // WHAT A RIGHT-CLICKED ROW IS, for its menu (useFileOps.rowMenu's RowKind):
   // the same kinds as the folder menu, so a folder's row and that folder's own
@@ -830,17 +830,20 @@ export default function Listing({
     if (remote || !appRowsEnabled) return undefined;
     if (!row.isDir) {
       if (!appRows.isEntry || row.path !== entryFsPath) return undefined;
+      const own = folderGroups();
       return {
         kind: "appFile",
         open: [
           {
             label: "Open as App",
-            icon: MenuIcons.fullscreen,
+            icon: MenuIcons.open,
             onClick: () => void window.open(embedUrlForFsPath(row.path), "_blank", "noopener"),
           },
         ],
         share: appRows.share,
         settings: appRows.settings,
+        // The app is this folder: its rename / duplicate / reveal / bot.
+        app: { rename: own.rename, duplicate: own.duplicate, reveal: own.reveal, bot: own.bot },
       };
     }
     if (canvasCloneOf(row.path, fusedDir)) return { kind: "canvas", ...canvasRows(row.path) };
@@ -851,7 +854,7 @@ export default function Listing({
       open: [
         {
           label: "Open as App",
-          icon: MenuIcons.fullscreen,
+          icon: MenuIcons.open,
           onClick: () => void window.open(embedUrlForFsPath(canonFsPath(entry)), "_blank", "noopener"),
         },
       ],
@@ -1246,7 +1249,7 @@ export default function Listing({
   const openBackgroundMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     rowMenuSeq.current++;
-    setMenu({ x: e.clientX, y: e.clientY, items: buildFolderMenu() });
+    setMenu({ x: e.clientX, y: e.clientY, items: buildFolderMenu("background") });
   };
 
   // --- table body -----------------------------------------------------------
@@ -1787,8 +1790,8 @@ export default function Listing({
             >
               {/* THE KEBAB: the folder menu (`buildFolderMenu`, below the hook
                   calls) in a `⋮`. It is the SAME list a right-click on the
-                  listing's background or on the crumb bar opens — one menu,
-                  three ways in. A folder that qualifies for no row gets no `⋮`
+                  crumb bar opens, and the background's (which adds New
+                  Folder… · New File… · Paste on an app or canvas). A folder that qualifies for no row gets no `⋮`
                   at all (OverflowMenu renders nothing on an empty list). Not on
                   a snapshot that does not own the bar (`kebabHere`) — those
                   still get the background right-click,
