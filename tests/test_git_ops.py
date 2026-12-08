@@ -2312,3 +2312,104 @@ def test_worktree_prune_drops_only_missing_folders(ops, repo, tmp_path):
     listed = git(repo, "worktree", "list", "--porcelain")
     assert "wt-gone" not in listed and "wt-live" in listed
     assert os.path.isdir(live)
+
+
+# ------------------------------------------------------- worktree_remove_clean
+
+
+def test_worktree_remove_clean_is_destructive(ops):
+    assert "worktree_remove_clean" in ops.DESTRUCTIVE_OPS
+
+
+def test_worktree_remove_clean_removes_clean_and_keeps_the_rest_with_reasons(
+        ops, repo, tmp_path):
+    import shutil
+    _remote_for(repo, tmp_path)
+    clean1 = _wt(repo, tmp_path, "wt-c1", "c1")
+    clean2 = _wt(repo, tmp_path, "wt-c2", "c2")
+    dirty = _wt(repo, tmp_path, "wt-dirty", "dirty")
+    ahead = _wt(repo, tmp_path, "wt-ahead", "ahead")
+    locked = _wt(repo, tmp_path, "wt-lock", "lock")
+    gone = _wt(repo, tmp_path, "wt-gone", "gone")
+    write(dirty, "a.txt", "1\n")
+    write(dirty, "b.txt", "2\n")
+    write(ahead, "n.txt", "n\n")
+    git(ahead, "add", "-A")
+    git(ahead, "commit", "-q", "-m", "c", when="2026-10-02T10:00:00+00:00")
+    git(repo, "worktree", "lock", locked)
+    shutil.rmtree(gone)
+    main_root = os.path.realpath(repo)
+    paths = [clean1, dirty, ahead, locked, gone, main_root,
+             str(tmp_path / "nope"), clean2]
+    got = ops.main(clean2, op="worktree_remove_clean", paths=paths)
+    # clean2 is the view's own root: kept too
+    assert got["ok"] is True and got["op"] == "worktree_remove_clean", got
+    assert got["removed"] == [clean1]
+    assert not os.path.exists(clean1) and os.path.isdir(clean2)
+    for p in (dirty, ahead, locked):
+        assert os.path.isdir(p)
+    kept = {k["path"]: k["reason"] for k in got["kept"]}
+    assert set(kept) == set(paths) - {clean1}
+    assert "2 uncommitted files" in kept[dirty]
+    assert "not on any remote" in kept[ahead]
+    assert "locked" in kept[locked]
+    assert "main worktree" in kept[main_root]
+    assert "this view is open in" in kept[clean2]
+    assert got["detail"].startswith("Removed 1 worktree.")
+    assert "Kept 7:" in got["detail"] and "wt-dirty has 2 uncommitted files" in got["detail"]
+    assert "c1" in git(repo, "branch", "--list", "c1")
+
+
+def test_worktree_remove_clean_many(ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wts = [_wt(repo, tmp_path, f"wt-{i}", f"b{i}") for i in range(3)]
+    got = ops.main(repo, op="worktree_remove_clean", paths=wts)
+    assert got["ok"] is True and sorted(got["removed"]) == sorted(wts)
+    assert got["kept"] == [] and got["detail"] == "Removed 3 worktrees."
+    assert not any(os.path.exists(w) for w in wts)
+
+
+def test_worktree_remove_clean_treats_unknown_as_not_clean(
+        ops, repo, tmp_path, monkeypatch):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-unk", "unk")
+    monkeypatch.setattr(ops, "_worktree_holds", lambda path: (None, 0))
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
+    assert got["ok"] is False and got["reason"] == "nothing-removable"
+    assert "could not say" in got["message"] and os.path.isdir(wt)
+
+
+def test_worktree_remove_clean_refuses_when_nothing_is_removable(
+        ops, repo, tmp_path):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-d", "d")
+    write(wt, "x.txt", "x\n")
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
+    assert got["ok"] is False and got["reason"] == "nothing-removable"
+    assert "wt-d has 1 uncommitted file" in got["message"] and os.path.isdir(wt)
+
+
+def test_worktree_remove_clean_rejects_bad_paths(ops, repo, tmp_path):
+    wt = _wt(repo, tmp_path, "wt-a", "a")
+    for bad in (None, [], "/abs", ["relative/p"], [""], ["/a\nb"], ["/a\0b"],
+                [5], ["/ok", "rel"], ["/x"] * 101):
+        got = ops.main(repo, op="worktree_remove_clean", paths=bad)
+        assert got["ok"] is False, bad
+        assert got["reason"] in ("missing", "bad-worktree", "too-many-paths"), got
+    assert os.path.isdir(wt)
+
+
+def test_worktree_remove_clean_never_forces(ops, repo, tmp_path, monkeypatch):
+    _remote_for(repo, tmp_path)
+    wt = _wt(repo, tmp_path, "wt-nf", "nf")
+    argvs = []
+    real = ops._git_ok
+
+    def spy(root, *args, **kw):
+        argvs.append(args)
+        return real(root, *args, **kw)
+    monkeypatch.setattr(ops, "_git_ok", spy)
+    assert ops.main(repo, op="worktree_remove_clean", paths=[wt])["ok"] is True
+    removes = [a for a in argvs if a[:2] == ("worktree", "remove")]
+    assert removes == [("worktree", "remove", "--", wt)]
+    assert not any("--force" in a or "-f" in a for a in argvs)

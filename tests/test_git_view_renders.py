@@ -804,3 +804,98 @@ def test_main_worktree_row_only_when_viewing_a_linked_worktree(reader, tmp_path)
     # the current (linked) row is plain text; the count stays the linked number
     assert f'href="/explorer/view/{_enc(wt)}?_mode=git"' not in html
     assert "Worktrees1" in from_linked["viewText"].replace(" ", ""), from_linked["viewText"]
+
+
+# ------------------------------------------------------------ clear clean
+
+
+def _three_worktrees(tmp_path, name):
+    """A repo with 4 linked worktrees plus a hand-made details payload:
+    a (clean), b (clean), c (2 uncommitted), d (clean but locked)."""
+    root = clean_repo(str(tmp_path / name))
+    paths = {}
+    for key in "abcd":
+        wt = str(tmp_path / f"{name}-{key}")
+        git(root, "worktree", "add", "-q", "-b", f"br-{key}", wt)
+        paths[key] = os.path.realpath(wt)
+    return root, paths
+
+
+def _details(reader, root, paths, **overrides):
+    import copy
+    payload = copy.deepcopy(reader.main(file=root, op="worktrees"))
+    state = {"a": (0, 0), "b": (0, 0), "c": (2, 0), "d": (0, 0)}
+    state.update(overrides)
+    by_path = {v: k for k, v in paths.items()}
+    for w in payload["worktrees"]:
+        k = by_path.get(w["path"])
+        if k:
+            w["dirty_files"], w["unpushed"] = state[k]
+            if k == "d":
+                w["locked"] = True
+    return payload
+
+
+def _clear_actions():
+    return [{"titleIncludes": "Expand worktrees"}]
+
+
+def test_clear_clean_button_counts_only_clean_unlocked_linked_rows(reader, tmp_path):
+    root, paths = _three_worktrees(tmp_path, "cc-count")
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": _details(reader, root, paths)})
+    _assert_painted(out, "clear clean count")
+    assert 'aria-label="Clear 2 clean worktrees"' in out["viewHTML"], out["viewHTML"]
+    assert "Clear clean (2)" in out["viewText"]
+
+
+def test_clear_clean_absent_without_details_or_without_clean_rows(reader, tmp_path):
+    root, paths = _three_worktrees(tmp_path, "cc-none")
+    # details never loaded: the rows carry no counts
+    plain = reader.main(file=root, op="worktrees")
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": plain})
+    _assert_painted(out, "no details")
+    assert "Clear clean" not in out["viewText"]
+    # details loaded but nothing clean
+    dirty = _details(reader, root, paths, a=(1, 0), b=(0, 3))
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": dirty})
+    _assert_painted(out, "none clean")
+    assert "Clear clean" not in out["viewText"]
+    # unknown counts are not clean
+    unknown = _details(reader, root, paths, a=(None, 0), b=(0, None))
+    out = render(reader, root, tmp_path, actions=_clear_actions(),
+                 extra_payloads={"worktrees": unknown})
+    assert "Clear clean" not in out["viewText"]
+
+
+def test_clear_clean_asks_first_then_sends_exactly_the_clean_paths(reader, tmp_path):
+    root, paths = _three_worktrees(tmp_path, "cc:colon")  # ':' in every path
+    details = _details(reader, root, paths)
+    armed = render(reader, root, tmp_path,
+                   extra_payloads={"worktrees": details},
+                   actions=_clear_actions() + [
+                       {"ariaLabel": "Clear 2 clean worktrees"}])
+    _assert_painted(armed, "clear clean armed")
+    assert ("Remove 2 clean worktrees? Their folders are deleted, including "
+            "ignored files (node_modules, .venv, .env). Their branches stay."
+            ) in armed["viewHTML"], armed["viewHTML"]
+    assert not any(c.get("op") == "worktree_remove_clean" for c in armed["calls"])
+
+    done = render(
+        reader, root, tmp_path,
+        extra_payloads={"worktrees": details,
+                        "worktree_remove_clean": {
+                            "ok": True, "op": "worktree_remove_clean",
+                            "detail": "Removed 2 worktrees.", "removed": [], "kept": []}},
+        actions=_clear_actions() + [
+            {"ariaLabel": "Clear 2 clean worktrees"},
+            {"buttonText": "Clear clean worktrees"}])
+    _assert_painted(done, "clear clean confirmed")
+    sent = [c for c in done["calls"] if c.get("op") == "worktree_remove_clean"]
+    assert len(sent) == 1, done["calls"]
+    assert sorted(sent[0]["args"]["paths"]) == sorted([paths["a"], paths["b"]])
+    assert sent[0]["args"]["op"] == "worktree_remove_clean"
+    # the op's own detail is what the user is told
+    assert "Removed 2 worktrees." in done["viewText"], done["viewText"]

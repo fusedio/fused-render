@@ -1391,7 +1391,8 @@ const OPS = "./ops.py";
  * confirmation step, and one that is not gets called on the first click. */
 const DESTRUCTIVE = new Set(["discard", "discard_all", "stash_drop", "resolve",
                              "app_restore", "revert", "reset",
-                             "worktree_remove", "worktree_remove_force"]);
+                             "worktree_remove", "worktree_remove_force",
+                             "worktree_remove_clean"]);
 
 const file = fused.params.get("_file") || "";
 const skeleton = document.getElementById("skeleton");
@@ -3938,6 +3939,17 @@ function navigateShell(fsPath, search) {
 /* The row's primary label: a real link where the worktree can be opened (so
    middle- and cmd-click open a new tab natively), plain text where it cannot —
    the worktree this view is already in, and one whose folder is gone. */
+/* The linked worktrees "Clear clean" would remove: details loaded and nothing
+   uncommitted or unpushed, not this view's own, not locked, not missing. Read
+   from the CURRENT snapshot both when the button is drawn and when the question
+   is armed, so a stale `ask` can never remove what is no longer clean. */
+function cleanWorktrees() {
+  if (!snapshot || !snapshot.wtDetails) return [];
+  return (snapshot.worktrees || []).filter((w) =>
+    !w.main && !w.current && !w.locked && !w.prunable
+    && w.dirty_files === 0 && w.unpushed === 0);
+}
+
 function worktreeLabel(wt) {
   if (wt.current || wt.prunable) {
     return el("span", { className: "path", textContent: wtName(wt) });
@@ -4459,6 +4471,18 @@ function pendingConfirm(data, stashes) {
       () => run("stash_drop", { op: "stash_drop", index, sha }),
       "Delete stash");
   }
+  if (op === "worktree_remove_clean") {
+    const clean = cleanWorktrees();
+    if (!clean.length) return null;
+    const n = clean.length;
+    return confirmModal(
+      "Remove " + n + " clean worktree" + (n === 1 ? "" : "s") + "? Their folders "
+      + "are deleted, including ignored files (node_modules, .venv, .env). "
+      + "Their branches stay.",
+      () => run("worktree_remove_clean",
+                { op: "worktree_remove_clean", paths: clean.map((w) => w.path) }),
+      "Clear clean worktrees");
+  }
   if (op === "worktree_remove" || op === "worktree_remove_force") {
     let path;
     try { path = decodeURIComponent(rest); } catch (err) { return null; }
@@ -4642,15 +4666,27 @@ function render(data, stashes, diff) {
   const allWorktrees = (snapshot && snapshot.worktrees) || [];
   if (allWorktrees.length > 1) {
     const linked = allWorktrees.filter((w) => !w.main);
+    const clean = cleanWorktrees();
     sections.push(listSection(
       "Worktrees", String(linked.length),
-      linked.some((w) => w.prunable)
-        ? action("worktree_prune", [icon(CROSS_GLYPH, 14), btnLabel("Prune")], {
-            label: "Prune worktrees whose folder is gone",
-            title: "Forget worktrees whose folder no longer exists (git worktree prune)",
-            onClick: () => run("worktree_prune", { op: "worktree_prune" }),
-          })
-        : null,
+      [
+        linked.some((w) => w.prunable)
+          ? action("worktree_prune", [icon(CROSS_GLYPH, 14), btnLabel("Prune")], {
+              label: "Prune worktrees whose folder is gone",
+              title: "Forget worktrees whose folder no longer exists (git worktree prune)",
+              onClick: () => run("worktree_prune", { op: "worktree_prune" }),
+            })
+          : null,
+        clean.length
+          ? confirmable("worktree_remove_clean",
+              [icon(TRASH_GLYPH, 14), btnLabel("Clear clean (" + clean.length + ")")],
+              "Remove " + clean.length + " clean worktree" + (clean.length === 1 ? "" : "s")
+                + "? Their folders are deleted, including ignored files "
+                + "(node_modules, .venv, .env). Their branches stay.",
+              { label: "Clear " + clean.length + " clean worktree"
+                       + (clean.length === 1 ? "" : "s") })
+          : null,
+      ],
       /* Viewing a LINKED worktree, the main one is a row too (a way back); it
          has no remove action and is not counted. */
       (allWorktrees.some((w) => w.current && !w.main) ? [allWorktrees[0]] : [])

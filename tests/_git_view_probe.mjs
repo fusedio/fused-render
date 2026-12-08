@@ -176,7 +176,7 @@ const fused = {
     onChange: (cb) => { onChange = cb; return () => {}; },
   },
   runPython: (py, p) => {
-    calls.push({ py, op: p && p.op });
+    calls.push({ py, op: p && p.op, args: p });
     const op = (p && p.op) || "overview";
     if (!(op in fixture.payloads)) {
       return Promise.reject(Object.assign(new Error("no fixture for op " + op), { type: "probe" }));
@@ -362,7 +362,9 @@ for (const step of fixture.actions || []) {
   // NOT in `.attrs`, which only holds what an explicit `setAttribute` call
   // put there (that is where `aria-label` lives, e.g. the row's own click
   // target has no `aria-label` at all).
-  const pred = step.ariaLabel !== undefined
+  const pred = step.buttonText !== undefined
+    ? (n) => n.tagName === "BUTTON" && n.textContent === step.buttonText
+    : step.ariaLabel !== undefined
     ? (n) => n.attrs && n.attrs["aria-label"] === step.ariaLabel
     : (n) => typeof n.title === "string" && n.title.includes(step.titleIncludes);
   const target = findWhere(byId.view, pred);

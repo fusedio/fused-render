@@ -142,6 +142,7 @@ TIMEOUT_S = 25.0
 # path list is an unbounded argv, and the failure mode of that is E2BIG from
 # execve rather than anything a user could read.
 MAX_PATHS = 500
+MAX_WORKTREE_PATHS = 100
 
 # Bytes of git's stderr we are willing to quote back into a refusal. git's
 # messages are short; a runaway hook's are not, and the message ends up in the
@@ -230,7 +231,8 @@ _SAFE_OPS = (
 # non-force one too, even though it only runs on a clean, pushed worktree.
 DESTRUCTIVE_OPS = ("discard", "discard_all", "stash_drop", "resolve",
                    "app_restore", "revert", "reset",
-                   "worktree_remove", "worktree_remove_force")
+                   "worktree_remove", "worktree_remove_force",
+                   "worktree_remove_clean")
 _OPS = _SAFE_OPS + DESTRUCTIVE_OPS
 
 # Ops that take an explicit `paths` list, and ops that operate on the whole open
@@ -259,8 +261,11 @@ MAX_CONTENT_BYTES = 2_000_000
 class _Refused(Exception):
     """A situation the view renders in place. Carries its own payload."""
 
-    def __init__(self, reason, message, with_output=False, fix=None):
+    def __init__(self, reason, message, with_output=False, fix=None, short=None):
         super().__init__(message)
+        # A clause that finishes "<name> ..." — what a bulk op reports for a
+        # path it kept; never part of the payload.
+        self.short = short
         self.payload = {"ok": False, "reason": reason, "message": message}
         if fix:
             # The screen that fixes the cause (fused_render/fixes.py); the
@@ -673,6 +678,23 @@ def _check_strings(op, paths, message, name, index, content="", email="",
                 or not os.path.isabs(name) or "\0" in name
                 or "\n" in name or "\r" in name):
             raise _Refused("bad-worktree", "That is not a worktree path.")
+
+    if op == "worktree_remove_clean":
+        # Absolute paths the page showed as clean. NOT `_PATH_OPS`: these are
+        # not repo-relative, and each is matched against `git worktree list`
+        # (and re-checked for cleanliness) at run time.
+        if not isinstance(paths, list) or not paths:
+            raise _Refused("missing", "No worktrees were given to remove.")
+        if len(paths) > MAX_WORKTREE_PATHS:
+            raise _Refused(
+                "too-many-paths",
+                f"{len(paths)} worktrees in one request; this view sends at "
+                f"most {MAX_WORKTREE_PATHS}.")
+        for raw in paths:
+            if (not isinstance(raw, str) or not raw.strip()
+                    or not os.path.isabs(raw) or "\0" in raw
+                    or "\n" in raw or "\r" in raw):
+                raise _Refused("bad-worktree", "That is not a worktree path.")
 
     if op in ("stash_apply", "stash_pop", "stash_drop"):
         if not isinstance(index, int) or isinstance(index, bool) or index < 0:
@@ -1532,19 +1554,23 @@ def _worktree_target(root, path):
                 if os.path.realpath(e["path"]) == want), None)
     if hit is None:
         raise _Refused("no-such-worktree",
-                       f"{path} is not a worktree of this repository.")
+                       f"{path} is not a worktree of this repository.",
+                       short="is not a worktree of this repository")
     label = os.path.basename(want) or want
     if hit is entries[0]:
         raise _Refused("main-worktree",
-                       f"{label} is the main worktree; it cannot be removed here.")
+                       f"{label} is the main worktree; it cannot be removed here.",
+                       short="is the main worktree")
     if want == os.path.realpath(root):
         raise _Refused("current-worktree",
                        f"{label} is the worktree this view is open in; open the "
-                       "main worktree to remove it.")
+                       "main worktree to remove it.",
+                       short="is the worktree this view is open in")
     if hit["locked"]:
         raise _Refused("worktree-locked",
                        f"{label} is locked. Unlock it first "
-                       "(`git worktree unlock`), then remove it.")
+                       "(`git worktree unlock`), then remove it.",
+                       short="is locked")
     return hit, label, want
 
 
@@ -1568,12 +1594,19 @@ def _worktree_holds(path):
     return dirty, unpushed
 
 
-def _worktree_remove(root, path, force):
+def _worktree_gate(root, path, need_clean):
+    """`(hit, label, want)` for a worktree that may be removed, or refuse.
+
+    ONE rule set for `worktree_remove` and `worktree_remove_clean`: a non-main,
+    non-current, unlocked entry whose folder exists and — unless `need_clean`
+    is off (the force op) — holds nothing git cannot recover. Unknown counts as
+    not clean."""
     hit, label, want = _worktree_target(root, path)
     if hit["prunable"]:
         raise _Refused("worktree-missing",
-                       f"{label}'s folder is already gone; use Prune to drop it.")
-    if not force:
+                       f"{label}'s folder is already gone; use Prune to drop it.",
+                       short="folder is already gone")
+    if need_clean:
         dirty, unpushed = _worktree_holds(want)
         problems = []
         if dirty is None or unpushed is None:
@@ -1583,15 +1616,49 @@ def _worktree_remove(root, path, force):
         if unpushed:
             problems.append(f"{_n(unpushed, 'commit')} not on any remote")
         if problems:
+            joined = " and ".join(problems)
             raise _Refused("worktree-not-clean",
-                           f"{label} has {' and '.join(problems)}. "
-                           "Remove it anyway to discard that work.")
+                           f"{label} has {joined}. "
+                           "Remove it anyway to discard that work.",
+                           short=f"has {joined}")
+    return hit, label, want
+
+
+def _worktree_remove(root, path, force):
+    hit, label, want = _worktree_gate(root, path, not force)
+    if not force:
         _git_ok(root, "worktree", "remove", "--", want)
     else:
         _git_ok(root, "worktree", "remove", "--force", "--", want)
     kept = (f" Branch {hit['branch']} is kept." if hit["branch"] else "")
     return _ok("worktree_remove_force" if force else "worktree_remove",
                f"Removed worktree {label}.{kept}", path=want)
+
+
+def _worktree_remove_clean(root, paths):
+    """Remove every path that still passes `worktree_remove`'s checks; keep the
+    rest. Never forced: a worktree that became dirty since the page drew is
+    kept, not discarded."""
+    removed, kept = [], []
+    for path in paths:
+        try:
+            _, label, want = _worktree_gate(root, path, True)
+            _git_ok(root, "worktree", "remove", "--", want)
+            removed.append(want)
+        except _Refused as exc:
+            name = os.path.basename(os.path.realpath(path)) or path
+            kept.append({"path": path, "reason": exc.payload["reason"],
+                         "message": f"{name} {exc.short or exc.payload['message']}"})
+    if not removed:
+        why = "; ".join(k["message"] for k in kept)
+        raise _Refused("nothing-removable",
+                       f"No worktree could be removed. {why}.")
+    detail = f"Removed {_n(len(removed), 'worktree')}."
+    if kept:
+        detail += (f" Kept {len(kept)}: "
+                   + "; ".join(k["message"] for k in kept) + ".")
+    return _ok("worktree_remove_clean", detail, removed=removed,
+               kept=[{"path": k["path"], "reason": k["message"]} for k in kept])
 
 
 def _worktree_prune(root):
@@ -1963,6 +2030,8 @@ def main(
             return _stash_drop(root, index, sha)
         if op in ("worktree_remove", "worktree_remove_force"):
             return _worktree_remove(root, name, op == "worktree_remove_force")
+        if op == "worktree_remove_clean":
+            return _worktree_remove_clean(root, paths)
         if op == "worktree_prune":
             return _worktree_prune(root)
         if op == "fetch":
