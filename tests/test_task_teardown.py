@@ -335,3 +335,79 @@ def test_a_raising_remove_is_kept_and_the_rest_still_processed(repo, monkeypatch
     assert [k["path"] for k in got["kept"]] == [paths[0]]
     assert "remove-failed" in got["kept"][0]["reasons"]
     assert "git said no" in got["kept"][0]["error"]
+
+
+# ------------------------------------------------------- squash-merged branches
+
+
+def _commit_file(path, name, text, msg):
+    with open(os.path.join(path, name), "w") as fh:
+        fh.write(text)
+    _run(path, "add", name)
+    _run(path, "commit", "-m", msg)
+
+
+def _squash_into_main(repo, branch, *, push=True):
+    _run(repo, "merge", "--squash", branch)
+    _run(repo, "commit", "-m", f"squash {branch}")
+    if push:
+        _run(repo, "push", "origin", "main")
+
+
+def test_a_squash_merged_branch_counts_as_merged_and_is_removed(repo):
+    path = _worktree(repo, "sq")
+    _commit_file(path, "b.txt", "b", "feature")
+    _squash_into_main(repo, "worktree-sq")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 0 and got["merged"] is True
+    assert td.holds_open(got) == []
+    out = td.teardown_worktrees([path])
+    assert out["removed"] == [path]
+    assert not os.path.exists(path)
+
+
+def test_a_squash_merged_branch_that_is_dirty_is_still_kept(repo):
+    path = _worktree(repo, "sqdirty")
+    _commit_file(path, "b.txt", "b", "feature")
+    _squash_into_main(repo, "worktree-sqdirty")
+    open(os.path.join(path, "scratch"), "w").write("x")
+    out = td.teardown_worktrees([path])
+    assert out["removed"] == []
+    assert out["kept"][0]["reasons"] == ["dirty"]
+
+
+def test_a_commit_not_in_main_is_still_unpushed(repo):
+    path = _worktree(repo, "new")
+    _commit_file(path, "b.txt", "b", "feature")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 1 and "merged" not in got
+    assert td.teardown_worktrees([path])["removed"] == []
+
+
+def test_a_branch_whose_change_differs_from_main_is_kept(repo):
+    path = _worktree(repo, "diff")
+    _commit_file(path, "a.txt", "from branch", "edit a")
+    _commit_file(repo, "a.txt", "from main", "edit a differently")
+    _run(repo, "push", "origin", "main")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 1 and "merged" not in got
+
+
+def test_a_branch_that_main_only_partly_contains_is_kept(repo):
+    path = _worktree(repo, "part")
+    _commit_file(path, "b.txt", "b", "one")
+    _squash_into_main(repo, "worktree-part")
+    _commit_file(path, "c.txt", "c", "two")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 2 and "merged" not in got
+
+
+def test_without_an_origin_remote_nothing_changes(tmp_path):
+    root = tmp_path / "solo"
+    root.mkdir()
+    _run(root, "init", "-b", "main")
+    _commit_file(str(root), "a.txt", "a", "one")
+    path = _worktree(root, "solo")
+    _commit_file(path, "b.txt", "b", "two")
+    got = td.inspect_worktree(path)
+    assert got["unpushed"] == 2 and "merged" not in got  # no remote: every commit

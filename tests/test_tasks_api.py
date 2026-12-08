@@ -6952,3 +6952,46 @@ def test_thread_reads_the_relocated_transcript_not_the_exit_stub(client, project
 
     messages = client.get("/api/tasks/sess-a/messages").json()["messages"]
     assert [m["body"] for m in messages] == ["is it done?", "fix the CORS error"]
+
+
+# ------------------------------------------- subagent worktrees (task-notification tag)
+
+_SUB_WT = "/repo/.claude/worktrees/agent-a82c1"
+
+
+def _notif(path=_SUB_WT):
+    return ("<task-notification>\n<task-id>abc</task-id>\n<status>completed</status>\n"
+            "</task-notification>\n<worktree><worktreePath>%s</worktreePath>"
+            "<worktreeBranch>worktree-agent-a82c1</worktreeBranch></worktree>" % path)
+
+
+def _wt_of(obj):
+    rec = tasks_mod._new_scan()
+    tasks_mod._absorb(rec, json.dumps(obj))
+    return rec.get("worktrees", [])
+
+
+def test_queue_operation_notification_records_subagent_worktree():
+    assert _wt_of({"type": "queue-operation", "operation": "enqueue",
+                   "content": _notif()}) == [_SUB_WT]
+
+
+def test_queued_command_attachment_records_subagent_worktree():
+    assert _wt_of({"type": "attachment", "attachment": {
+        "type": "queued_command", "prompt": _notif(),
+        "commandMode": "task-notification"}}) == [_SUB_WT]
+
+
+def test_user_line_notification_records_subagent_worktree():
+    assert _wt_of({"type": "user", "message": {"role": "user",
+                   "content": _notif()}}) == [_SUB_WT]
+
+
+def test_hook_context_and_request_blob_quoting_another_session_are_ignored():
+    assert _wt_of({"type": "attachment", "attachment": {
+        "type": "hook_additional_context", "content": [_notif()]}}) == []
+    assert _wt_of({"type": "api-request-blob", "message": {"content": _notif()}}) == []
+
+
+def test_notification_worktree_outside_managed_dir_is_not_recorded():
+    assert _wt_of({"type": "queue-operation", "content": _notif("/repo/other/agent-x")}) == []

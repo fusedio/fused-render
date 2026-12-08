@@ -205,6 +205,36 @@ def _branch(path: str) -> str | None:
     return name if rc == 0 and name and name != "HEAD" else None
 
 
+def _default_ref(path: str) -> str | None:
+    """The local ref of the default remote branch: origin/HEAD, else origin/main,
+    else origin/master. Local refs only (never fetched: a stale ref errs toward
+    keeping the worktree)."""
+    rc, out = _git(path, "rev-parse", "--abbrev-ref", "origin/HEAD")
+    name = out.strip()
+    if rc == 0 and name and name != "origin/HEAD":
+        return name
+    for cand in ("origin/main", "origin/master"):
+        rc, _ = _git(path, "rev-parse", "--verify", "--quiet", cand)
+        if rc == 0:
+            return cand
+    return None
+
+
+def _contained_in_default(path: str) -> bool:
+    """Is everything HEAD changed already in the default remote branch (a squash
+    merge leaves the commits unreachable from it)? Merging HEAD into it must yield
+    exactly its own tree. Any error, an old git, or a conflict is False."""
+    ref = _default_ref(path)
+    if not ref:
+        return False
+    rc, out = _git(path, "merge-tree", "--write-tree", ref, "HEAD")
+    if rc != 0:
+        return False
+    merged = out.strip().splitlines()[0].strip() if out.strip() else ""
+    rc, tree = _git(path, "rev-parse", f"{ref}^{{tree}}")
+    return rc == 0 and bool(merged) and merged == tree.strip()
+
+
 def inspect_worktree(path: str) -> dict:
     """What a worktree would lose if it were removed.
 
@@ -215,7 +245,8 @@ def inspect_worktree(path: str) -> dict:
     `unpushed`: commits on HEAD that the
     upstream does not have — `@{upstream}..HEAD`, and where there is no upstream
     `HEAD --not --remotes` (what no remote branch holds) — None when git errors
-    both ways. `exists` False means the folder is already gone: nothing held."""
+    both ways; 0 with `merged: True` when HEAD's changes are already in the default
+    remote branch (a squash merge). `exists` False means the folder is already gone: nothing held."""
     if not os.path.isdir(path):
         return {"path": path, "exists": False, "dirty_files": 0,
                 "tracked_dirty": 0, "unpushed": 0}
@@ -227,8 +258,12 @@ def inspect_worktree(path: str) -> dict:
     unpushed = _count(path, "@{upstream}..HEAD")
     if unpushed is None:
         unpushed = _count(path, "HEAD", "--not", "--remotes")
-    return {"path": path, "exists": True, "dirty_files": dirty,
+    info = {"path": path, "exists": True, "dirty_files": dirty,
             "tracked_dirty": tracked, "unpushed": unpushed, "branch": _branch(path)}
+    if unpushed and _contained_in_default(path):
+        info["unpushed"] = 0
+        info["merged"] = True
+    return info
 
 
 def holds_open(info: dict) -> list[str]:
