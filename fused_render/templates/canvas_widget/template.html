@@ -308,7 +308,7 @@
       advance(STEP.signedIn);
       const payload = { type: "fused-embed-auth-token", accessToken, caps: [], publicOrigin: wb.publicOrigin };
       if (offer) {
-        payload.caps = ["sql", "udf", "udf-read"];
+        payload.caps = ["sql", "udf", "udf-read", "sql-saved"];
         payload.sqlEngine = { name: wb.sqlEngine.name, version: wb.sqlEngine.version };
       }
       // The saved canvas is data the page could fetch with its token, so it is
@@ -407,6 +407,16 @@
   let sqlSession = null; // promise of the session id, shared by concurrent first messages
   let sqlId = null; // the session id once created
   let sqlTimer = null; // the keepalive
+  // Saved runs (SPEC §55.6) this document is loading: run ids as sent to the
+  // server, namespaced per page load so two frames never share one.
+  const sqlRuns = new Set();
+  const sqlRunPrefix = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  function sqlRunId(run) {
+    sqlArgs(sqlName(run) && run.length <= 100);
+    return sqlRunPrefix + "-" + run;
+  }
 
   class SqlError extends Error {
     constructor(code, message, status) {
@@ -550,6 +560,39 @@
           sqlArgs(typeof m.handle === "string");
           await sqlCall(path + "/link", sqlJson({ handle: m.handle }));
         }
+        // `keep: {run, index}`: the file is also kept aside as file `index`
+        // of the loading run `run` (SPEC §55.6), saved once committed.
+        if (m.keep !== undefined && m.keep !== null) {
+          sqlArgs(typeof m.keep === "object" && Number.isInteger(m.keep.index));
+          const run = sqlRunId(m.keep.run);
+          sqlRuns.add(run);
+          await sqlCall(
+            "/saved/stage",
+            sqlJson({ run, index: m.keep.index, name: m.name }),
+          );
+        }
+        return {};
+      }
+      case "saved": {
+        sqlArgs(sqlName(m.key));
+        const res = await sqlCall("/saved/lookup", sqlJson({ key: m.key }));
+        const data = await res.json();
+        return {
+          handles: Array.isArray(data.handles) ? data.handles : null,
+          savedAt: typeof data.saved_at === "number" ? data.saved_at : null,
+        };
+      }
+      case "commit": {
+        sqlArgs(sqlName(m.key) && Number.isInteger(m.count));
+        const run = sqlRunId(m.run);
+        sqlRuns.delete(run);
+        await sqlCall("/saved/commit", sqlJson({ key: m.key, run, count: m.count }));
+        return {};
+      }
+      case "discard": {
+        const run = sqlRunId(m.run);
+        sqlRuns.delete(run);
+        if (sqlSession) await sqlCall("/saved/discard", sqlJson({ run }));
         return {};
       }
       case "drop":
@@ -785,6 +828,18 @@
   function sqlEnd() {
     const id = sqlId;
     sqlForget();
+    // Runs the document never finished are dropped, not left for the sweep.
+    if (id) {
+      for (const run of sqlRuns) {
+        fetch("/api/sql/session/" + encodeURIComponent(id) + "/saved/discard", {
+          method: "POST",
+          keepalive: true,
+          headers: { ...SQL_GUARD, "Content-Type": "application/json" },
+          body: JSON.stringify({ run }),
+        }).catch(() => {});
+      }
+    }
+    sqlRuns.clear();
     if (id) {
       fetch("/api/sql/session/" + encodeURIComponent(id), {
         method: "DELETE",

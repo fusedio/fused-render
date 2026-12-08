@@ -5,10 +5,11 @@ directory, under a name `NAME_RE` accepts. A file gets there three ways:
 
   - bytes sent to the engine: streamed to a temporary file in `io/` by the
     route, then `os.replace`d onto `files/<name>` (`register_bytes`);
-  - a link to a saved result: a hard link to the result's body, so no bytes
-    are copied and the name keeps the bytes it was given for as long as the
-    engine lives, even after the store replaces or expires its entry
-    (`register_link`);
+  - a link to a saved result: a hard link to the result's body (a saved UDF
+    result, `udf:<token>`, or a file of a saved run, `run:<key>.<i>`,
+    `fused_render.sql.saved`), so no bytes are copied and the name keeps the
+    bytes it was given for as long as the engine lives, even after the store
+    replaces or expires its entry (`register_link`);
   - SQL writing it (`COPY ... TO '<name>'`).
 
 An existing `files/<name>` is never opened for writing here: it may be a
@@ -30,7 +31,7 @@ import stat
 logger = logging.getLogger(__name__)
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
-HANDLE_RE = re.compile(r"^(udf|idx):([0-9a-z]{1,128})$")
+HANDLE_RE = re.compile(r"^(udf|idx|run):([0-9a-z]{1,128}(?:\.[0-9]{1,6})?)$")
 
 
 class BadName(ValueError):
@@ -70,16 +71,21 @@ def register_link(files_dir: str, io_dir: str, name: str, handle: str) -> None:
     target = _target(files_dir, name)
     m = HANDLE_RE.match(handle) if isinstance(handle, str) else None
     if m is None:
-        raise BadName("a handle is udf:<token> or idx:<token>")
+        raise BadName("a handle is udf:<token>, run:<key>.<i> or idx:<token>")
     kind, token = m.group(1), m.group(2)
-    if kind != "udf":
-        raise Unsupported(f"{kind} handles cannot be linked yet")
-    from fused_render.udf import store
+    if kind == "udf" and "." not in token:
+        from fused_render.udf import store
 
-    found = store.open_result(token)
-    if found is None:
+        found = store.open_result(token)
+        body = found[0] if found else None
+    elif kind == "run":
+        from fused_render.sql import saved
+
+        body = saved.open_file(token)
+    else:
+        raise Unsupported(f"{kind} handles cannot be linked yet")
+    if body is None:
         raise NotFound("no such result (it may have expired)")
-    body = found[0]
     tmp = temp_path(io_dir)
     try:
         try:
