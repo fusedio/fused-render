@@ -25,11 +25,11 @@ import logging
 import os
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from fused_render.server.common import _require_fused
-from fused_render.sql import files, runner
+from fused_render.sql import files, runner, saved
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,9 @@ def _from_exc(exc: Exception) -> JSONResponse:
         return _err("engine_error", str(exc), 503)
     if isinstance(exc, (runner.NoSession, files.NotFound)):
         return _err("not_found", str(exc) or "not found")
-    if isinstance(exc, files.BadName):
+    if isinstance(exc, saved.Missing):
+        return _err("not_found", str(exc) or "not found")
+    if isinstance(exc, (files.BadName, saved.BadArgs)):
         return _err("invalid_args", str(exc))
     if isinstance(exc, files.Unsupported):
         return _err("unsupported", str(exc))
@@ -253,6 +255,167 @@ async def api_sql_file_link(session: str, name: str, request: Request,
         files.register_link(files_dir, io_dir, name, handle)
     except OSError as exc:
         return _err("engine_error", f"could not link the file: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    return {}
+
+
+# SAVED RUNS (SPEC §55.6): a page keeps the files it loaded as one run, so
+# the next open links them back instead of loading them again. The key the
+# page gives is hashed with this session's scope and that scope's account
+# (`saved.run_key`): the page never names either.
+
+@router.post("/api/sql/session/{session}/saved/lookup")
+async def api_sql_saved_lookup(session: str, request: Request,
+                               x_fused: str | None = Header(default=None)):
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = await _json_body(request)
+    if body is None:
+        return _err("invalid_args", "the body must be a JSON object")
+    try:
+        key = saved.run_key(runner.session_scope(session), body.get("key"))
+        found = await asyncio.to_thread(saved.lookup, key)
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    if found is None:
+        return {"handles": None}
+    return found
+
+
+@router.post("/api/sql/session/{session}/saved/stage")
+async def api_sql_saved_stage(session: str, request: Request,
+                              x_fused: str | None = Header(default=None)):
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = await _json_body(request)
+    if body is None:
+        return _err("invalid_args", "the body must be a JSON object")
+    try:
+        path = files.read_path(runner.session_files_dir(session), body.get("name"))
+        account = await asyncio.to_thread(saved.account_of, runner.session_scope(session))
+        await asyncio.to_thread(
+            saved.stage, body.get("run"), body.get("index"), path, account
+        )
+    except OSError as exc:
+        return _err("engine_error", f"could not keep the file: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    return {}
+
+
+@router.put("/api/sql/session/{session}/saved/put/{run}/{index}")
+async def api_sql_saved_put(session: str, run: str, index: int, request: Request,
+                            x_fused: str | None = Header(default=None)):
+    """Keep the body as file `index` of the loading run `run`, for a page
+    that holds its bytes itself instead of registering them as a file."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    tmp = None
+    try:
+        tmp = runner.io_path(session)
+        await _spool_body(request, tmp)
+        account = await asyncio.to_thread(saved.account_of, runner.session_scope(session))
+        await asyncio.to_thread(saved.stage, run, index, tmp, account)
+    except _TooLarge:
+        return _too_large_upload()
+    except OSError as exc:
+        return _err("engine_error", f"could not keep the file: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    finally:
+        if tmp:
+            _remove(tmp)
+    return {}
+
+
+@router.post("/api/sql/session/{session}/saved/read")
+async def api_sql_saved_read(session: str, request: Request,
+                             x_fused: str | None = Header(default=None)):
+    """The bytes of file `index` of the saved run of `key`, from the commit
+    `gen` (lookup's): `not_found` once that run expired or was replaced, so
+    a reader never mixes the files of two runs."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = await _json_body(request)
+    if body is None:
+        return _err("invalid_args", "the body must be a JSON object")
+    index, gen = body.get("index"), body.get("gen")
+    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < saved.MAX_FILES:
+        return _err("invalid_args", "an index is a non-negative integer")
+    if not isinstance(gen, str):
+        return _err("invalid_args", "gen is the run's, as lookup answers it")
+    try:
+        key = saved.run_key(runner.session_scope(session), body.get("key"))
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    token = f"{key}.{gen}.{index}"
+
+    def _open():
+        path = saved.open_file(token)
+        if path is None:
+            return None
+        try:
+            fh = open(path, "rb")
+        except OSError:
+            return None
+        # Opened, then checked: the file is that commit's, not a replacement's.
+        if not saved.still_current(token):
+            fh.close()
+            return None
+        return fh
+
+    fh = await asyncio.to_thread(_open)
+    if fh is None:
+        return _err("not_found", "no such saved file")
+    return StreamingResponse(
+        iter(lambda: fh.read(1 << 20), b""),
+        media_type="application/octet-stream",
+        headers=_FILE_HEADERS,
+        background=BackgroundTask(fh.close),
+    )
+
+
+@router.post("/api/sql/session/{session}/saved/commit")
+async def api_sql_saved_commit(session: str, request: Request,
+                               x_fused: str | None = Header(default=None)):
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = await _json_body(request)
+    if body is None:
+        return _err("invalid_args", "the body must be a JSON object")
+    try:
+        scope = runner.session_scope(session)
+        key = saved.run_key(scope, body.get("key"))
+        account = await asyncio.to_thread(saved.account_of, scope)
+        meta = await asyncio.to_thread(
+            saved.commit, body.get("run"), key, body.get("count"), account
+        )
+    except OSError as exc:
+        return _err("engine_error", f"could not save the run: {exc}")
+    except Exception as exc:  # noqa: BLE001
+        return _from_exc(exc)
+    return {"saved_at": meta["saved_at"], "bytes": meta["bytes"]}
+
+
+@router.post("/api/sql/session/{session}/saved/discard")
+async def api_sql_saved_discard(session: str, request: Request,
+                                x_fused: str | None = Header(default=None)):
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    body = await _json_body(request)
+    if body is None:
+        return _err("invalid_args", "the body must be a JSON object")
+    # No live session needed: a page leaving discards its runs alongside
+    # deleting its session, in either order.
+    try:
+        await asyncio.to_thread(saved.discard, body.get("run"))
     except Exception as exc:  # noqa: BLE001
         return _from_exc(exc)
     return {}
