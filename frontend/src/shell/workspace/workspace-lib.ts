@@ -216,9 +216,11 @@ export function samePinnedPage(pinned: string, url: string): boolean {
   // A pin restored on the RETIRED split view (`_panel`, removed 2026-12): its
   // frame redirects itself to the split's first pane (App.tsx), and that is
   // still the pin's page — put back, it would redirect again, forever. The
-  // tab's url then takes the landing, so the pin migrates. Only THAT landing:
-  // matching every page would read each later pin as this one's duplicate.
-  if (PANEL_SENTINEL.test(splitUrl(pinned).path)) return isPanelLanding(pinned, url);
+  // tab's url then takes the landing, so the pin migrates. Only THAT landing
+  // (its readable first pane): matching every page would read each later pin
+  // as this one's duplicate. An unreadable layout's landing (the start folder)
+  // is the pinned-tab net's alone (`panelPinLanding`).
+  if (PANEL_SENTINEL.test(splitUrl(pinned).path)) return panelPinLanding(pinned, url, true);
   if (isSpaUrl(pinned) || isSpaUrl(url)) return false;
   const a = splitUrl(pinned);
   const b = splitUrl(url);
@@ -227,15 +229,19 @@ export function samePinnedPage(pinned: string, url: string): boolean {
 
 const PANEL_SENTINEL = /^\/explorer\/(view|embed)\/_panel$/;
 
-// Where a retired `_panel` url's frame redirects (App.tsx): its first pane, or
-// the start folder when the layout is unreadable — which this lib cannot
-// know, so then any explorer view counts.
-function isPanelLanding(panel: string, url: string): boolean {
+/** Is `url` where a retired `_panel` pin's frame redirects itself (App.tsx)?
+ *  Its first pane, or the start folder when the layout is unreadable — which
+ *  this lib cannot know, so then any explorer view counts, unless `strict`
+ *  (page identity: dedup, "pinned already?") where an unreadable one matches
+ *  nothing. The pinned-tab net (WorkspaceHost `readTab`) asks it loose, so
+ *  the redirect is not undone forever. */
+export function panelPinLanding(panel: string, url: string, strict = false): boolean {
+  if (!PANEL_SENTINEL.test(splitUrl(panel).path)) return false;
   const m = /^\/explorer\/(?:view|embed)\/(.+)$/.exec(splitUrl(url).path);
   if (!m || PANEL_SENTINEL.test(splitUrl(url).path)) return false;
   const query = splitUrl(panel).query;
   const pane = firstPanelPane(query ? "?" + query : "");
-  if (!pane) return true;
+  if (!pane) return !strict;
   const norm = (p: string) => rootedFsPath(decodePath(p).replace(/^\/+/, "")).replace(/(.)\/+$/, "$1");
   return norm(m[1]) === norm(pane.path);
 }

@@ -160,6 +160,7 @@ import {
   rightSession,
   sameRight,
   pageIsKept,
+  panelPinLanding,
   samePinnedPage,
   sameTab,
   settledWithin,
@@ -698,7 +699,7 @@ export default function WorkspaceHost({
     // a tab, put the pinned one back where it stood.
     // Not on a traversal: Back / Forward within the tab is the reader's own
     // history, wherever it was before the pin.
-    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc)) {
+    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc) && !panelPinLanding(t.url, loc)) {
       const back = isHomeUrl(t.url) ? HOME_URL : t.url;
       try {
         iframe.contentWindow?.location.replace(back);

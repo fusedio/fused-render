@@ -1641,4 +1641,11 @@ describe("samePinnedPage: a pin on the retired split view", () => {
     expect(samePinnedPage(panel, "/home")).toBe(false);
     expect(samePinnedPage(panel, "/tasks")).toBe(false);
   });
+  test("an unreadable layout matches no page; only the pinned-tab net lets its redirect stand", async () => {
+    const { samePinnedPage, panelPinLanding } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel";
+    expect(samePinnedPage(panel, "/explorer/view/other")).toBe(false);
+    expect(panelPinLanding(panel, "/explorer/view/home/me")).toBe(true);
+    expect(panelPinLanding(panel, "/home")).toBe(false);
+  });
 });
