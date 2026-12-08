@@ -1295,6 +1295,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
     emit({ permissionMode: mode });
   };
 
+  /** The limit card's instant, kept while the card stays: a refresh past the
+   *  reset drops the limit row (agent.py `_drop_resolved_errors`) but not the
+   *  card, and a LATER refresh that shows the chat resumed must still be able
+   *  to place it (CodeRabbit #2749), for the session it was seen on. Stamped
+   *  by `reportTrouble` the moment a live limit lands (an upper bound on the
+   *  row's own time, so it can only miss a resume, never invent one), and
+   *  replaced by the transcript's own stamp once a refresh carries it. */
+  let limitAnchor: { sid: string; at: number } | null = null;
+
   /** Clearing the slot — the one write that is not a failure. */
   const clearTrouble = () => emit({ trouble: null });
 
@@ -1320,6 +1329,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
       kind: trouble.kind,
       ...(trouble.quota ? { quota: trouble.quota } : {}),
     };
+    // THE LIMIT'S INSTANT, for `refreshHistory`'s "did the chat go on past
+    // it" (the live row carries no transcript stamp).
+    if (isPlanLimit({ text: trouble.message, quota: trouble.quota }) && state.sessionId) {
+      limitAnchor = { sid: state.sessionId, at: wallClock() / 1000 };
+    }
     emit({ trouble, turns: [...state.turns, row] });
   };
 
@@ -1456,7 +1470,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const mine = entries.filter(
         (e) =>
           e.session_id === sid &&
+          // BOTH marks (schedule.py `is_comeback`): a person's own message
+          // under either alone is not the comeback.
           e.message === CONTINUE_PROMPT &&
+          String(e.title || "").trim() === CONTINUE_TITLE &&
           e.state === "pending" &&
           e.retry_of === undefined &&
           e.resent_from === undefined &&
@@ -5091,40 +5108,31 @@ export function createChatController(deps: ControllerDeps): ChatController {
           { file: FILE || "", session_id: sessionId, native: "1", queue: queueEnabled() ? "1" : "0" },
         ) as Promise<HistoryResponse & { error?: string }>);
 
-  /** How many user lines stand before the newest plan-limit row in `turns`,
-   *  null when it holds none — the limit's place, by the one count a
-   *  transcript refresh keeps. */
-  function usersBeforeLimit(turns: readonly Turn[]): number | null {
-    let at = -1;
-    turns.forEach((t, i) => {
-      if (t.role === "error" && isPlanLimit(t)) at = i;
-    });
-    return at < 0 ? null : turns.slice(0, at).filter((t) => t.role === "user").length;
+  /** When the newest plan-limit row in `turns` happened (its transcript
+   *  `at`, epoch seconds), null when it holds none or the row carries no
+   *  stamp (a live row, an older server). */
+  function limitAt(turns: readonly Turn[]): number | null {
+    let at: number | null = null;
+    let seen = false;
+    for (const t of turns) {
+      if (t.role !== "error" || !isPlanLimit(t)) continue;
+      seen = true;
+      at = typeof t.at === "number" ? t.at : null;
+    }
+    return seen ? at : null;
   }
-  /** The limit card's place (`usersBeforeLimit`) as last seen in the rows,
-   *  kept while the card stays: a refresh past the reset drops the limit row
-   *  (agent.py `_drop_resolved_errors`) but not the card, and a LATER refresh
-   *  that shows the chat resumed must still be able to place it (CodeRabbit
-   *  #2749), for the session it was seen on. Null with no limit card. */
-  let limitPlace: { sid: string; users: number } | null = null;
 
-  /** Do the rows `next` show the conversation going on past the plan-limit
-   *  row that stood after `usersBefore` user lines? A LATER user line, an
-   *  assistant row after it, and no limit row after that. False when the
-   *  limit's place is unknown (null). */
-  function resumedPastLimit(usersBefore: number | null, next: readonly Turn[]): boolean {
-    if (usersBefore === null) return false;
-    let seen = 0;
-    let from = -1;
+  /** Do the rows `next` show the conversation going on past the plan limit
+   *  that happened at `at`? An assistant row OPENED after that instant, and no
+   *  limit row after it. Never by the clock passing the reset, and false when
+   *  the limit's instant is unknown (null) or a reply carries no stamp. */
+  function resumedPastLimit(at: number | null, next: readonly Turn[]): boolean {
+    if (at === null) return false;
+    let lastReply = -1;
     next.forEach((t, i) => {
-      if (t.role !== "user") return;
-      seen += 1;
-      if (seen === usersBefore + 1 && from < 0) from = i;
+      if (t.role === "assistant" && typeof t.at === "number" && t.at > at) lastReply = i;
     });
-    if (from < 0) return false;
-    const after = next.slice(from + 1);
-    const lastReply = after.map((t) => t.role).lastIndexOf("assistant");
-    return lastReply >= 0 && !after.slice(lastReply).some((t) => t.role === "error" && isPlanLimit(t));
+    return lastReply >= 0 && !next.slice(lastReply).some((t) => t.role === "error" && isPlanLimit(t));
   }
 
   async function refreshHistory(sessionId: string): Promise<void> {
@@ -5183,15 +5191,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // RESUMED, not merely PAST THE RESET: the server also drops a limit row
       // once its reset is behind us, a minute before the comeback is due — and
       // a limit hit mid-turn leaves the turn's earlier reply at the tail. So
-      // the proof is a reply AFTER the limit's place: past the user line the
-      // limit row followed, a later user line (the continue, a retry, a typed
-      // message) and an assistant row after it.
+      // the proof is a reply OPENED AFTER THE LIMIT'S OWN INSTANT (its
+      // transcript stamp, or this window's stamp of the live card) — never a
+      // count of rows, which a dropped limit row or a re-read shifts.
       const card = state.trouble;
       const limitCard = !!card && isPlanLimit({ text: card.message, quota: card.quota });
-      const kept = limitPlace && limitPlace.sid === sessionId ? limitPlace.users : null;
-      const place = limitCard ? (usersBeforeLimit(state.turns) ?? kept) : null;
-      const limitGone = limitCard && resumedPastLimit(place, turns);
-      limitPlace = limitGone || place === null ? null : { sid: sessionId, users: place };
+      const kept = limitAnchor && limitAnchor.sid === sessionId ? limitAnchor.at : null;
+      const at = limitCard ? (limitAt(turns) ?? limitAt(state.turns) ?? kept) : null;
+      const limitGone = limitCard && resumedPastLimit(at, turns);
+      limitAnchor = limitGone || at === null ? null : { sid: sessionId, at };
       emit({
         turns,
         ...(limitGone ? { trouble: null } : {}),

@@ -315,6 +315,7 @@ def reset_cache() -> None:
     _SCAN.clear()
     _FULL.clear()
     _WINDOW.clear()
+    _RETIRED_MEMO.clear()
     _reset_recaps()
     with _GZ_LOCK:
         _GZ_CACHE.clear()
@@ -1340,7 +1341,26 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
     }
 
 
-def _prompt_fate(prompt: dict | None, held: bool = False) -> bool | None:
+# How long past the reset (and the comeback's minute of grace) a pending
+# comeback keeps a clock-resolved limit paused (`_prompt_fate`'s `held`). A
+# comeback the queue holds, or one a sleeping Mac has not sent, must not leave
+# the row reading Paused for as long as the window has in fact been open.
+_COMEBACK_HELD_SLACK_SEC = 600.0
+
+
+def _comeback_holds(prompt: dict, now: float | None = None) -> bool:
+    """Is this limited prompt still inside the span a pending comeback holds it
+    paused — its reset, plus the comeback's grace, plus `_COMEBACK_HELD_SLACK_SEC`?
+    True when the reset is unknown (the clock resolves nothing then anyway)."""
+    resets_at = float(prompt.get("resets_at") or 0.0)
+    if resets_at <= 0.0:
+        return True
+    now = time.time() if now is None else now
+    return now < resets_at + schedule.COMEBACK_GRACE_S + _COMEBACK_HELD_SLACK_SEC
+
+
+def _prompt_fate(prompt: dict | None, held: bool = False,
+                 now: float | None = None) -> bool | None:
     """What the CHAT shows under this prompt, as the status reads it: True for
     an error row at the bottom of its turn, False for an answer (or a limit row
     the chat has stopped drawing — `_limit_resolved`), None for nothing yet.
@@ -1349,11 +1369,13 @@ def _prompt_fate(prompt: dict | None, held: bool = False) -> bool | None:
     whose reset has passed is not over yet — the comeback is due a minute (or,
     with the Mac asleep, longer) after it, and until it sends the row stays
     paused rather than flipping to done, or to In Progress off the limit row's
-    own liveness window (`_limit_outvotes_live`, QA 2026-12-07)."""
+    own liveness window (`_limit_outvotes_live`, QA 2026-12-07). Bounded
+    (`_comeback_holds`): ten minutes past the comeback's due time the clock
+    resolves the limit whether or not the comeback has sent."""
     if prompt is None:
         return None
     fate = prompt.get("failed")
-    if fate and not held and _limit_resolved(prompt):
+    if fate and _limit_resolved(prompt, now) and not (held and _comeback_holds(prompt, now)):
         return False
     return fate
 
@@ -3029,7 +3051,7 @@ def _title(task: dict, rec: dict | None, first_prompt: str,
         # The usage-limit comeback's title is the chat's fixed label for that
         # one entry, not a name for the task: taken as `user`, it would replace
         # the session's real title and block AI titles from then on.
-        if title == COMEBACK_TITLE:
+        if schedule.is_comeback(entry):
             continue
         t = title.rstrip("…").strip()
         if t:
@@ -4066,16 +4088,17 @@ def _comeback_at(entries: list[dict]) -> float:
     repeat due at 6pm would have told the reader the window reopens at 6pm — a
     sentence about the plan's clock built out of somebody's calendar.
 
-    The title is the whole test, because it is the only mark the comeback
-    carries: `scheduleComeback` posts one entry, on this session, with that
-    title and a fixed prompt. 0.0 when the comeback was cancelled or its POST
+    The test is the comeback's two marks (`schedule.is_comeback`):
+    `scheduleComeback` posts one entry, on this session, with that title and
+    a fixed prompt — a person's own message under the same title is not it.
+    0.0 when the comeback was cancelled or its POST
     failed, which is how every other absent time on the row reads.
     """
     best = 0.0
     for entry in entries:
         if str(entry.get("state") or "") != schedule.PENDING:
             continue
-        if str(entry.get("title") or "").strip() != COMEBACK_TITLE:
+        if not schedule.is_comeback(entry):
             continue
         # One booked for a reset days away is being called off (the listing's
         # sweep, `_stale_comebacks`): it is no promise to print.
@@ -4120,9 +4143,35 @@ def _stale_comebacks(task: dict) -> list[str]:
             continue
         booked = tasks_store.epoch(entry.get("created")) or 0.0
         if (served and booked and served > booked) \
-                or schedule.comeback_retired(entry):
+                or _comeback_retired_memo(task, rec, entry):
             stale.append(str(entry.get("id") or ""))
     return [entry_id for entry_id in stale if entry_id]
+
+
+# session key -> ((transcript path, size), {entry fingerprint: verdict}). See
+# `_comeback_retired_memo`.
+_RETIRED_MEMO: dict[str, tuple[tuple[str, int], dict[tuple, bool]]] = {}
+
+
+def _comeback_retired_memo(task: dict, rec: dict | None, entry: dict) -> bool:
+    """`schedule.comeback_retired(entry)`, remembered per session while its
+    transcript is unchanged.
+
+    That call globs for the transcript and reads its 16 KB tail (and the last
+    turn) — per pending comeback, on every listing build. Its answer is a
+    function of the transcript (append-only, so its size moves on any write,
+    and the scan this listing just did already stat'ed it) and of the entry's
+    own times, so an unchanged transcript and entry cost no IO at all."""
+    key = str(task.get("key") or task.get("session_id") or "")
+    stamp = (str(task.get("path") or ""), int((rec or {}).get("size", -1)))
+    held = _RETIRED_MEMO.get(key)
+    verdicts = held[1] if held is not None and held[0] == stamp else {}
+    fingerprint = (str(entry.get("id") or ""), str(entry.get("created") or ""),
+                   str(entry.get("due") or ""), str(entry.get("message") or ""))
+    if fingerprint not in verdicts:
+        verdicts[fingerprint] = schedule.comeback_retired(entry)
+    _RETIRED_MEMO[key] = (stamp, verdicts)
+    return verdicts[fingerprint]
 
 
 # ---------------------------------------------- stable AI titles (haiku queue)

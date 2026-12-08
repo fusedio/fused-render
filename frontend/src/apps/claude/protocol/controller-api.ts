@@ -118,6 +118,10 @@ export interface AssistantTurn {
    *  line (ui/run-when `turnWorkedWords`) is measured to when the segments
    *  have none; a restored turn reads its segments' clocks instead. */
   endedAt?: number;
+  /** A RESTORED reply's opening instant, epoch seconds (agent.py `_history`).
+   *  Not drawn: it is what places the reply before or after a limit row
+   *  (run-controller `refreshHistory`). Absent on a live turn. */
+  at?: number;
 }
 
 /**
@@ -164,6 +168,8 @@ export interface ErrorTurn {
   kind: TroubleKind;
   /** The plan window the failure carried (kind `limit` only). */
   quota?: import("./types").Quota;
+  /** A RESTORED failure's instant, epoch seconds (agent.py `_history`). */
+  at?: number;
 }
 
 /** A context compaction: drawn as a divider with the summary folded away. Not
@@ -824,6 +830,8 @@ export interface ControllerDeps {
       session_id: string;
       message: string;
       state: string;
+      /** The comeback's other mark, beside its prompt (`CONTINUE_TITLE`). */
+      title?: string;
       created?: string;
       /** A Retry now's continue / an "Ask again" copy: a person's press, never
        *  a booked comeback (`scheduled.schedComebackBookedAt`). */

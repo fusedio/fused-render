@@ -59,6 +59,27 @@ export function retryPressStep(
   return { seen, spent: seen };
 }
 
+/** How long a Retry now press waits, unheld, for a busy turn before it is
+ *  spent anyway: a press whose retry ran somewhere this chat never saw busy
+ *  (or never ran) must not hide the card's "a follow-up is scheduled" line
+ *  until the session changes. */
+export const RETRY_PRESS_TIMEOUT_MS = 20_000;
+
+/** Does the press's answer leave a run to wait for? An answer with no entry
+ *  ("already retrying", a lost claim) started nothing of its own, so the
+ *  press is spent at once. */
+export function retryPressAwaits(res: { entry?: unknown } | null | undefined): boolean {
+  return !!res && res.entry != null;
+}
+
+/** Should the press's timeout be running now (`RETRY_PRESS_TIMEOUT_MS`)? While
+ *  the press is out, no busy turn has been seen for it, nothing is busy now,
+ *  and it is not held (its answer still out, or queued behind another turn —
+ *  `queuedRetryStep` watches that one). */
+export function retryPressTimes(pressed: boolean, seen: boolean, busy: boolean, held: boolean): boolean {
+  return pressed && !seen && !busy && !held;
+}
+
 /** What a Retry now press that QUEUED has seen of its entry in the schedule
  *  poll's pending ids (`queuedRetryStep`). `base` is the last set read (each
  *  successful lap brings a new one); `listed`, whether any lap listed it. */

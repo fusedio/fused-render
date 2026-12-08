@@ -843,7 +843,7 @@ test("flag OFF, the block is main's byte for byte", async () => {
 test("a comeback steps aside while a turn runs, and is back when it stops", async () => {
   // Retry now runs a turn with the comeback still booked: the chat must not
   // say "Paused on your usage limit" over the turn that is answering.
-  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
   const h = await mount([comeback], "s1", [], false);
   expect(h.state().blocked).toBe(true);
   expect(h.state().placeholder).toBe(COMEBACK_PLACEHOLDER);
@@ -859,7 +859,7 @@ test("a comeback steps aside while a turn runs, and is back when it stops", asyn
 });
 
 test("a comeback due FIRST does not open a box a calendar message shuts", async () => {
-  const comeback = pending("cb", "2026-09-09T13:00:00+00:00", { title: CONTINUE_TITLE });
+  const comeback = pending("cb", "2026-09-09T13:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
   const cal = pending("a", "2026-09-09T14:00:00+00:00");
   const h = await mount([comeback, cal], "s1", [], false);
   await h.setRunning(true);
@@ -879,7 +879,7 @@ test("a comeback due FIRST does not open a box a calendar message shuts", async 
 test("after the turn the comeback stays held until the schedule is re-read", async () => {
   // The server retires the comeback on the reply; the chat's copy must not
   // flash "Paused" back for a lap before it hears so.
-  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
   const h = await mount([comeback], "s1", [], false);
   await h.setRunning(true);
   // The re-read is still out: the stale copy holds the comeback, held anyway.
@@ -891,7 +891,7 @@ test("after the turn the comeback stays held until the schedule is re-read", asy
 });
 
 test("…and a turn that hit the limit again shows the pause once it is re-read", async () => {
-  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
   const h = await mount([comeback], "s1", [], false);
   await h.setRunning(true);
   await h.setRunning(false);
@@ -903,7 +903,7 @@ test("…and a turn that hit the limit again shows the pause once it is re-read"
 test("a turn the SCHEDULER runs (the chat never adopted it) holds the comeback too", async () => {
   // Retry now inside the limit turn's liveness window is run by the
   // scheduler, not this chat: only the conversation's own row says so.
-  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
   const h = await mount([comeback], "s1", [], false);
   expect(h.state().blocked).toBe(true);
   await h.feed([{ key: "s1", status: "in_progress" } as SchedTask]);
@@ -921,7 +921,7 @@ test("busy: the server's in-progress row while a comeback is listed, and the sch
   // A comeback the scheduler just fired: the chat has not adopted it yet, but
   // the card must stop saying "a follow-up is scheduled" (QA 2026-12-07), and
   // the schedule is read now so the run is adopted without waiting a lap.
-  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE });
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT });
   const h = await mount([comeback], "s1", [], false);
   expect(h.state().busy).toBe(false);
   const reads = h.reads();
@@ -936,7 +936,7 @@ test("comebackBookedAt: the newest booked comeback pending here, queue on or off
   // calendar message due first cannot hide it — and a Retry now's continue,
   // the same prompt, is not one.
   const created = "2026-09-09T10:00:00+00:00";
-  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, created });
+  const comeback = pending("cb", "2026-09-09T14:00:00+00:00", { title: CONTINUE_TITLE, message: CONTINUE_PROMPT, created });
   const retry = pending("rt", "2026-09-09T13:30:00+00:00", { message: CONTINUE_PROMPT, retry_of: "cb", created: "2026-09-09T10:05:00+00:00" });
   const cal = pending("a", "2026-09-09T13:00:00+00:00");
   const off = await mount([cal, comeback, retry], "s1", [], false);

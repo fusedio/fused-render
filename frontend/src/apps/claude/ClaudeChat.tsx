@@ -220,7 +220,14 @@ import { WaitingCard, WaitingRow } from "./ui/Waiting";
 import { copyToTaskShots } from "./ui/taskShots";
 import type { DraftAttachment } from "@platform/lib/drafts";
 import { troubleFromError } from "./protocol/trouble";
-import { queuedRetryStep, retryPressStep, type QueuedRetryWatch } from "./protocol/quota";
+import {
+  RETRY_PRESS_TIMEOUT_MS,
+  queuedRetryStep,
+  retryPressAwaits,
+  retryPressStep,
+  retryPressTimes,
+  type QueuedRetryWatch,
+} from "./protocol/quota";
 import { schedEntryFinished } from "./sched/scheduled";
 import { useSchedule } from "./sched/useSchedule";
 import type { QueueFacts } from "@platform/lib/queue";
@@ -6130,6 +6137,19 @@ function ChatBody(props: ChatBodyProps) {
       setRetryFiredId("");
     }
   }, [retryPressed, turnBusy, retryHeld]);
+  // A PRESS NO TURN EVER ANSWERS is spent after a short wait: its retry ran
+  // where this chat never saw it busy, or never ran (held with the queue off
+  // behind a turn this chat did not see) — and the card's "a follow-up is
+  // scheduled" line must not stay hidden until the session changes.
+  useEffect(() => {
+    if (!retryPressTimes(retryPressed, retryTurnSeen.current, turnBusy, retryHeld)) return;
+    const timer = setTimeout(() => {
+      if (retryTurnSeen.current) return;
+      setRetryPressed(false);
+      setRetryFiredId("");
+    }, RETRY_PRESS_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [retryPressed, turnBusy, retryHeld]);
   useEffect(() => {
     setRetryPressed(false);
     setRetryQueuedId("");
@@ -6146,6 +6166,9 @@ function ChatBody(props: ChatBodyProps) {
     setLimitRetryNote("");
     try {
       const res = await retryAfterLimit(sid);
+      // An answer that started nothing ("already retrying", a lost claim)
+      // leaves no turn of its own to wait for: the press is spent now.
+      if (!retryPressAwaits(res)) setRetryPressed(false);
       retryWatch.current = { base: pendingIdsNow.current, laps: 0, listed: false };
       setRetryFiredId("");
       setRetryQueuedId(res.queued && res.entry ? String(res.entry.id || "") : "");

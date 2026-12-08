@@ -65,6 +65,7 @@ type Handler = (fields: Record<string, unknown>, call: number) => unknown;
 type Entry = {
   id: string;
   session_id: string;
+  title?: string;
   message: string;
   state: string;
   created?: string;
@@ -238,21 +239,26 @@ describe("after the limit", () => {
     let turn = 0;
     const cancelled: string[] = [];
     const entries: Entry[] = [
-      { id: "old", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
-      { id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
-      { id: "sent", session_id: "s1", message: CONTINUE_PROMPT, state: "sent" },
-      { id: "other", session_id: "s2", message: CONTINUE_PROMPT, state: "pending" },
+      { id: "old", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
+      { id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
+      { id: "sent", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "sent" },
+      { id: "other", session_id: "s2", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
       { id: "mine", session_id: "s1", message: "ship it at 5", state: "pending" },
+      // A person's own message under the comeback's title, and the prompt
+      // with no title: one mark alone is not the comeback.
+      { id: "titled", session_id: "s1", title: CONTINUE_TITLE, message: "carry on", state: "pending" },
+      { id: "untitled", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
       // `created` is the server's clock and says nothing here: an entry the
       // browser's clock would call "newer" is still cancelled (CodeRabbit #1738).
       {
         id: "skewed",
         session_id: "s1",
+        title: CONTINUE_TITLE,
         message: CONTINUE_PROMPT,
         state: "pending",
         created: new Date(Date.now() + 60_000).toISOString(),
       },
-      { id: "older", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", created: new Date(0).toISOString() },
+      { id: "older", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending", created: new Date(0).toISOString() },
     ];
     const c = make(
       {
@@ -314,8 +320,8 @@ describe("after the limit", () => {
     expect(posts).toBe(2);
     resolveList({
       entries: [
-        { id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", created: new Date(0).toISOString() },
-        { id: "newer", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", created: new Date(0).toISOString() },
+        { id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending", created: new Date(0).toISOString() },
+        { id: "newer", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending", created: new Date(0).toISOString() },
       ],
     });
     await flush();
@@ -371,7 +377,7 @@ describe("after the limit", () => {
         cancelled.push(id);
         return Promise.resolve({});
       },
-      () => Promise.resolve({ entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+      () => Promise.resolve({ entries: [{ id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" }] }),
     );
     await c.sendMessage("go");
     await flush();
@@ -469,7 +475,7 @@ describe("a tool-only reply", () => {
         cancelled.push(id);
         return Promise.resolve({});
       },
-      () => Promise.resolve({ entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+      () => Promise.resolve({ entries: [{ id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" }] }),
     );
     await c.sendMessage("go");
     await flush();
@@ -558,7 +564,7 @@ describe("a tool-only reply", () => {
         cancelled.push(id);
         return Promise.resolve({});
       },
-      () => Promise.resolve({ entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+      () => Promise.resolve({ entries: [{ id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" }] }),
     );
     await c.sendMessage("go");
     await flush();
@@ -665,13 +671,13 @@ describe("a reply with a comeback the schedule still lists", () => {
     // "Paused on your usage limit" banner with it.
     const cancelled: string[] = [];
     const entries: Entry[] = [
-      { id: "a", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
-      { id: "b", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
-      { id: "other", session_id: "s2", message: CONTINUE_PROMPT, state: "pending" },
+      { id: "a", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
+      { id: "b", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
+      { id: "other", session_id: "s2", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
       // A queued Retry now and an "Ask again" copy carry the same prompt but
       // are a person's press waiting its turn: never swept.
-      { id: "retry", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", retry_of: "a" },
-      { id: "again", session_id: "s1", message: CONTINUE_PROMPT, state: "pending", resent_from: "b" },
+      { id: "retry", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending", retry_of: "a" },
+      { id: "again", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending", resent_from: "b" },
     ];
     const BOOKED = 5_000_000;
     let booked = BOOKED;
@@ -737,7 +743,7 @@ describe("a reply with a comeback the schedule still lists", () => {
         return Promise.resolve({});
       },
       listSchedule: () =>
-        Promise.resolve({ entries: [{ id: "cb", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+        Promise.resolve({ entries: [{ id: "cb", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" }] }),
     });
     await c.resumeRun("r-old");
     await flush();
@@ -823,6 +829,8 @@ describe("a reload onto a chat paused on a far limit", () => {
   });
 });
 
+const LIMIT_AT = 1_000;
+
 describe("a history refresh after the limit", () => {
   function rig(history: () => unknown) {
     const cancelled: string[] = [];
@@ -839,6 +847,9 @@ describe("a history refresh after the limit", () => {
         )) as unknown as typeof runAgent,
       sleep: () => Promise.resolve(),
       now: () => 1_000,
+      // The live limit card is stamped at 1 000 s: a reply opened after it
+      // resumed the chat, one opened before it did not.
+      wallClock: () => LIMIT_AT * 1000,
       hasPane: () => true,
       schedule: (() => Promise.resolve({ entry: { id: "e1" } })) as never,
       cancelSchedule: (id) => {
@@ -848,8 +859,8 @@ describe("a history refresh after the limit", () => {
       listSchedule: () =>
         Promise.resolve({
           entries: [
-            { id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
-            { id: "dup", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" },
+            { id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
+            { id: "dup", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" },
           ],
         }),
     });
@@ -869,7 +880,7 @@ describe("a history refresh after the limit", () => {
             turns: [
               { role: "user" as const, text: "go", uuid: "u1" },
               { role: "user" as const, text: CONTINUE_PROMPT, uuid: "u2" },
-              { role: "assistant" as const, text: "Picked it up." },
+              { role: "assistant" as const, text: "Picked it up.", at: LIMIT_AT + 60 },
             ],
             transcript: { path: "/p", mtime: ++n, size: 1 },
           }
@@ -905,11 +916,11 @@ describe("a history refresh after the limit", () => {
                 ? {
                     turns: [
                       { role: "user" as const, text: "go", uuid: "u1" },
-                      { role: "assistant" as const, text: "Working on it…" },
+                      { role: "assistant" as const, text: "Working on it…", at: LIMIT_AT - 30 },
                       ...(resumed
                         ? [
                             { role: "user" as const, text: CONTINUE_PROMPT, uuid: "u2" },
-                            { role: "assistant" as const, text: "Picked it up." },
+                            { role: "assistant" as const, text: "Picked it up.", at: LIMIT_AT + 60 },
                           ]
                         : []),
                     ],
@@ -920,6 +931,7 @@ describe("a history refresh after the limit", () => {
         )) as unknown as typeof runAgent,
       sleep: () => Promise.resolve(),
       now: () => 1_000,
+      wallClock: () => LIMIT_AT * 1000,
       hasPane: () => true,
       schedule: (() => Promise.resolve({ entry: { id: "e1" } })) as never,
       cancelSchedule: (id) => {
@@ -927,7 +939,7 @@ describe("a history refresh after the limit", () => {
         return Promise.resolve({});
       },
       listSchedule: () =>
-        Promise.resolve({ entries: [{ id: "e1", session_id: "s1", message: CONTINUE_PROMPT, state: "pending" }] }),
+        Promise.resolve({ entries: [{ id: "e1", session_id: "s1", title: CONTINUE_TITLE, message: CONTINUE_PROMPT, state: "pending" }] }),
     });
     await c.sendMessage("go");
     await flush();
@@ -938,12 +950,75 @@ describe("a history refresh after the limit", () => {
     expect(c.getState().trouble?.kind).toBe("limit");
     expect(cancelled).toEqual([]);
     // A LATER refresh that shows the chat resumed still places the limit by
-    // where its (now dropped) row stood: the card goes, the comeback with it.
+    // its (now dropped) row's instant: the card goes, the comeback with it.
     resumed = true;
     await c.refreshHistory("s1");
     await flush();
     expect(c.getState().trouble).toBeNull();
     expect(cancelled).toEqual(["e1"]);
+  });
+
+  test("past the reset, the transcript holding MORE user lines than the screen, keeps the card and the comeback", async () => {
+    // The regression the row count had: the transcript carries an earlier
+    // exchange the live screen never drew, the server has dropped the limit
+    // row by the clock, and the pre-limit reply is the tail. Counting user
+    // lines placed the limit one exchange early and read that reply as the
+    // chat resuming — clearing the card and cancelling a comeback still due.
+    let n = 0;
+    let resumed = false;
+    const { c, cancelled } = rig(() => ({
+      turns: [
+        { role: "user" as const, text: "earlier", uuid: "u0" },
+        { role: "assistant" as const, text: "Earlier answer.", at: LIMIT_AT - 600 },
+        { role: "user" as const, text: "go", uuid: "u1" },
+        { role: "assistant" as const, text: "Working on it…", at: LIMIT_AT - 30 },
+        ...(resumed ? [{ role: "assistant" as const, text: "Back.", at: LIMIT_AT + 3600 }] : []),
+      ],
+      transcript: { path: "/p", mtime: ++n, size: 1 },
+    }));
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    expect(cancelled).toEqual([]);
+    resumed = true;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
+    expect(cancelled.sort()).toEqual(["dup", "e1"]);
+  });
+
+  test("the limit row's own transcript stamp places it, over this window's stamp", async () => {
+    // The refreshed transcript still shows the limit row WITH its stamp
+    // (later than this window's): a reply opened between the two is before
+    // the limit, not a resume.
+    let n = 0;
+    let stage = 0;
+    const { c, cancelled } = rig(() => ({
+      turns: [
+        { role: "user" as const, text: "go", uuid: "u1" },
+        { role: "assistant" as const, text: "Working on it…", at: LIMIT_AT + 5 },
+        ...(stage === 0 ? [{ role: "error" as const, text: LIMIT_TEXT, quota: rejected(), at: LIMIT_AT + 10 }] : []),
+        ...(stage === 2 ? [{ role: "assistant" as const, text: "Back.", at: LIMIT_AT + 20 }] : []),
+      ],
+      transcript: { path: "/p", mtime: ++n, size: 1 },
+    }));
+    await c.sendMessage("go");
+    await flush();
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    stage = 1; // the reset passed: the row is dropped, the anchor kept
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    expect(cancelled).toEqual([]);
+    stage = 2;
+    await c.refreshHistory("s1");
+    await flush();
+    expect(c.getState().trouble).toBeNull();
   });
 
   test("that still ends on the limit keeps the card and the comeback", async () => {

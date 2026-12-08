@@ -539,7 +539,7 @@ def api_schedule_create(body: dict = Body(...),
     # `due` is a datetime by now for a `delay_seconds` body: the same gate.
     if schedule.is_comeback(body) and isinstance(due, (str, datetime)) \
             and schedule.comeback_too_far({
-                "title": body.get("title"),
+                "title": body.get("title"), "message": body.get("message"),
                 "due": due.isoformat() if isinstance(due, datetime) else due}):
         return {"ok": True, "skipped": True, "entry": None}
 

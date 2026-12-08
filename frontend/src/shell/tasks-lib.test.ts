@@ -6197,11 +6197,25 @@ describe("the time a task row prints", () => {
       msg({ at: T("2026-08-16T09:00:00"), ran_at: T("2026-08-16T09:00:00") }),
     ] });
     expect(taskWhen(upcomingNoNext, NOW)).toMatchObject({ kind: "last" });
-    // ...and a Done task with a repeat still coming and NO clock of its own has
-    // the next run to show.
+  });
+
+  it("a Done recurring row with past activity prints it — Active, not the next run", () => {
+    // The original fixture, unchanged: the session's own clock is in the past
+    // (`task()`'s default `last_active`), so outside Upcoming it outranks the
+    // repeat still coming.
+    const doneWithNext = task({ status: "done", next_run: T("2026-08-21T09:00:00"),
+      messages: [msg({ state: "pending", ran_at: 0, at: T("2026-08-21T09:00:00") })] });
+    const when = taskWhen(doneWithNext, NOW);
+    expect(when).toMatchObject({ kind: "active", at: Math.floor(NOW / 1000) });
+    expect(when.title.startsWith("Active ")).toBe(true);
+  });
+
+  it("a Done row with a repeat coming and NO past clock prints the next run", () => {
     const doneWithNext = task({ status: "done", next_run: T("2026-08-21T09:00:00"), last_active: 0,
       messages: [msg({ state: "pending", ran_at: 0, at: T("2026-08-21T09:00:00") })] });
-    expect(taskWhen(doneWithNext, NOW)).toMatchObject({ kind: "next" });
+    const when = taskWhen(doneWithNext, NOW);
+    expect(when).toMatchObject({ kind: "next", at: T("2026-08-21T09:00:00") });
+    expect(when.title.startsWith("Next run ")).toBe(true);
   });
 
   it("prints the PAST over any scheduled message once the task has happened", () => {

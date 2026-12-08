@@ -36,7 +36,8 @@ export interface SchedEntry {
   due?: string;
   message?: string;
   /** The listing's own name for it. The chat's comeback (`protocol/quota`
-   *  `CONTINUE_TITLE`) is told apart by this and nothing else. */
+   *  `CONTINUE_TITLE`) is told apart by this AND its prompt
+   *  (`schedIsComeback`). */
   title?: string;
   target?: string;
   run_id?: string;
@@ -484,10 +485,12 @@ export function schedStopTarget(entry: SchedEntry | null | undefined): string {
 
 /**
  * THE CHAT'S OWN COMEBACK — the follow-up `scheduleComeback` posts when a turn
- * dies on the plan limit (`protocol/run-controller`), told apart by the two
- * fixed marks it carries: its title (the same test `tasks.py _comeback_at`
- * spends) or, for a listing that spelled no title, its prompt — both are
- * constants the chat wrote, never the reader.
+ * dies on the plan limit (`protocol/run-controller`), told apart by BOTH fixed
+ * marks it carries: its title AND its prompt (the same pair schedule.py
+ * `is_comeback` asks for) — a person's own message filed under that title is
+ * not the comeback. A Retry now's continue (`retry_of`), which the server
+ * stores with the prompt and no title, is the same rescue on its way and
+ * reads as one.
  *
  * READ OFF THE ENTRY ONLY. The `/api/tasks` row is the CONVERSATION's, and a
  * conversation once rescued keeps that title for every later message a person
@@ -496,9 +499,9 @@ export function schedStopTarget(entry: SchedEntry | null | undefined): string {
  */
 export function schedIsComeback(entry: SchedEntry | null | undefined): boolean {
   if (!entry) return false;
-  if (String(entry.title || "").trim() === CONTINUE_TITLE) return true;
   const said = String(entry.message || "").replace(/\s+/g, " ").trim();
-  return said === CONTINUE_PROMPT.replace(/\s+/g, " ").trim();
+  if (said !== CONTINUE_PROMPT.replace(/\s+/g, " ").trim()) return false;
+  return String(entry.title || "").trim() === CONTINUE_TITLE || entry.retry_of !== undefined;
 }
 
 /**

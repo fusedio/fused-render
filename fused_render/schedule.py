@@ -4958,7 +4958,13 @@ def run_now(entry_id: str, now: datetime | None = None, *,
     absorbed = bool(token) and not held
     # The echo rule joins run-now's refusal only under the flag: main's run-now
     # refused on a warm transcript alone, and flag off stays that.
-    echo = after_limit and _limit_echo(session, entries) if session else False
+    # …AND NEVER OVER A RUN THE AGENT KNOWS IS GOING (`_run_live`): a composer
+    # turn spawned a second ago has not written its user row yet, so the
+    # transcript still ends on the limit — honouring the echo then would start
+    # a second `claude --resume` beside it.
+    echo = (after_limit and _limit_echo(session, entries)
+            and not _run_live(session, str(entry.get("target") or ""))
+            ) if session else False
     if session and ((session in busy and not echo)
                     or (_session_live(session, now)
                         and not (_pq().enabled()
@@ -5211,9 +5217,19 @@ COMEBACK_GRACE_S = 60
 COMEBACK_MAX_AHEAD_S = 5 * 3600
 
 
+def _said(text) -> str:
+    return " ".join(str(text or "").split())
+
+
 def is_comeback(entry: dict | None) -> bool:
-    """Is this entry the chat's usage-limit comeback? Its title is the mark."""
-    return bool(entry) and str(entry.get("title") or "").strip() == COMEBACK_TITLE
+    """Is this entry the chat's usage-limit comeback? BOTH of its marks: the
+    title and the fixed continue prompt (`quota.ts` CONTINUE_TITLE /
+    CONTINUE_PROMPT, the same pair the chat's `schedIsComeback` asks for). A
+    person's own message that happens to carry the title says something else,
+    and is never cancelled, superseded or gated as a comeback."""
+    return (bool(entry)
+            and str(entry.get("title") or "").strip() == COMEBACK_TITLE
+            and _said(entry.get("message")) == _said(COMEBACK_PROMPT))
 
 
 def comeback_too_far(entry: dict | None, now: datetime | None = None) -> bool:
@@ -5415,6 +5431,25 @@ def _limit_echo(session_id: str, entries: list[dict] | None = None) -> bool:
         if not tail[2] or fired >= tail[2]:
             return False
     return True
+
+
+def _run_live(session_id: str, target: str) -> bool:
+    """Does the agent's live-run registry hold a run of this session that is
+    GOING — a turn open in it, or spawned and not yet written (no output is an
+    open turn: `agent._live_run`)? The transcript cannot see the second: the
+    CLI writes the prompt's row only once it is up. False when the registry
+    cannot be read — the transcript's own word stands then, as before."""
+    if not (session_id and target):
+        return False
+    try:
+        agent = _pq().agent_module()
+        if agent is None:
+            return False
+        return bool((agent._live_run(target, session_id) or {}).get("run_id"))
+    except Exception:  # noqa: BLE001 — unreadable is no evidence of a run
+        logger.debug("could not read the live run of %s", session_id,
+                     exc_info=True)
+        return False
 
 
 def comeback_retired(entry: dict | None) -> bool:

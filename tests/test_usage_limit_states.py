@@ -31,6 +31,8 @@ from fused_render.server.routers import tasks as tasks_mod
 
 WRITE = {"X-Fused": "1"}
 SID = "sess-limit"
+# The real one, before the autouse fixture stands a "no run" in for it.
+_REAL_RUN_LIVE = schedule._run_live
 
 
 # ------------------------------------------------------------------ fixtures
@@ -72,6 +74,8 @@ def _quiet(monkeypatch):
     # No session reads as mid-turn: every transcript here is minutes old.
     monkeypatch.setattr(schedule, "_session_live",
                         lambda session, now, seen=None: False)
+    # …and the agent's live-run registry holds no run of it.
+    monkeypatch.setattr(schedule, "_run_live", lambda session, target: False)
     yield
     tasks_mod.reset_cache()
     sessions_mod._HEAD_CACHE.clear()
@@ -741,6 +745,56 @@ def test_retry_still_waits_for_a_turn_somebody_opened(client, projects_dir,
     assert "running right now" in r.json()["note"]
 
 
+def test_retry_waits_for_a_run_spawned_before_its_user_row_landed(
+        client, projects_dir, target, spawned, monkeypatch):
+    """A composer turn spawned a second ago has not written its user row: the
+    transcript still ends on the limit (the echo), but the agent's live-run
+    registry has the run — Retry now holds rather than start a second
+    `claude --resume` beside it."""
+    _write(projects_dir, [_user("wire up the chart", -20), _limit(-10)],
+           cwd=str(target))
+    monkeypatch.setattr(schedule, "_session_live",
+                        lambda session, now, seen=None: True)
+    asked = []
+
+    def live(session, where):
+        asked.append((session, where))
+        return True
+
+    monkeypatch.setattr(schedule, "_run_live", live)
+    r = _retry(client)
+    assert r.status_code == 200, r.text
+    assert spawned == []
+    assert "running right now" in r.json()["note"]
+    assert asked and asked[0][0] == SID
+
+
+def test_run_live_reads_the_agents_live_run(monkeypatch):
+    """`_run_live` asks `agent._live_run(target, session)`; no agent module,
+    or one that raises, is no run."""
+    from fused_render import project_queue
+    from types import SimpleNamespace
+
+    run_live = _REAL_RUN_LIVE
+    seen = []
+    fake = SimpleNamespace(_live_run=lambda target, session: (
+        seen.append((target, session)) or {"run_id": "r9" if session == "s-live" else ""}))
+    monkeypatch.setattr(project_queue, "agent_module", lambda: fake)
+    assert run_live("s-live", "/p/app") is True
+    assert run_live("s-idle", "/p/app") is False
+    assert seen == [("/p/app", "s-live"), ("/p/app", "s-idle")]
+    assert run_live("", "/p/app") is False
+    monkeypatch.setattr(project_queue, "agent_module", lambda: None)
+    assert run_live("s-live", "/p/app") is False
+
+    def boom(target, session):
+        raise OSError("gone")
+
+    monkeypatch.setattr(project_queue, "agent_module",
+                        lambda: SimpleNamespace(_live_run=boom))
+    assert run_live("s-live", "/p/app") is False
+
+
 # ----------------------------------------------- fix round (QA 2026-12-07)
 
 
@@ -833,6 +887,95 @@ def test_past_the_reset_with_the_comeback_still_due_the_row_stays_paused(
     _fresh(path)
     row = _row(client)
     assert row["blocked_reason"] != "usage_limit"
+
+
+def test_a_pending_comeback_holds_the_pause_only_ten_minutes_past_its_due():
+    """`held` is bounded: reset + the comeback's grace + ten minutes. A
+    comeback the queue holds, or one a sleeping Mac never sent, does not keep
+    the row Paused for as long as the window has been open."""
+    reset = 1_000_000.0
+    prompt = {"failed": True, "limit": True, "resets_at": reset}
+    grace = schedule.COMEBACK_GRACE_S
+    # Before the reset: limited, comeback or not.
+    assert tasks_mod._prompt_fate(prompt, held=True, now=reset - 5) is True
+    # Past the reset, inside the bound: the pending comeback holds it.
+    assert tasks_mod._prompt_fate(prompt, held=True, now=reset + grace + 599) is True
+    # …past it, the clock resolves the limit as with nothing booked.
+    assert tasks_mod._prompt_fate(prompt, held=True, now=reset + grace + 601) is False
+    assert tasks_mod._prompt_fate(prompt, held=False, now=reset + 1) is False
+
+
+def test_a_comeback_long_overdue_does_not_keep_the_row_paused(
+        client, projects_dir, target):
+    path = _write(projects_dir, [_user("wire up the chart", -1300),
+                                 _limit(-1290, resets_in=-700)])
+    _fresh(path)
+    comeback = _book_comeback(client, target, due_in=3600)
+    # Booked for the reset's minute of grace, and never sent (queue held, the
+    # Mac asleep): due 640 s ago.
+    schedule._update(comeback["id"], due=_iso(-640))
+    _backdate(comeback["id"], 1280)
+    row = _row(client)
+    assert row["blocked_reason"] != "usage_limit"
+
+
+def test_the_listing_sweep_reads_an_unchanged_transcript_once(
+        projects_dir, target, monkeypatch):
+    """`_stale_comebacks` memoises `comeback_retired` per session on the
+    transcript's path and size: an unchanged transcript costs no tail read on
+    the next listing build; a write to it asks again."""
+    path = _write(projects_dir, [_user("wire up the chart", -900),
+                                 _limit(-890)])
+    entry = _book_directly(target, due_in=3600)
+    calls = []
+    real = schedule.comeback_retired
+
+    def counted(e):
+        calls.append(e["id"])
+        return real(e)
+
+    monkeypatch.setattr(schedule, "comeback_retired", counted)
+    rec = tasks_mod._scan(str(path))
+    task = {"key": SID, "session_id": SID, "path": str(path),
+            "entries": [e for e in schedule.list_entries() if e["id"] == entry["id"]]}
+    assert tasks_mod._stale_comebacks(task) == []
+    assert tasks_mod._stale_comebacks(task) == []
+    assert calls == [entry["id"]]
+    # The chat went on: the transcript grew, the scan sees the new size, and
+    # the sweep asks again — and calls the comeback off.
+    with open(path, "a") as f:
+        f.write(json.dumps({**_reply("picked it up", -10), "sessionId": SID,
+                            "uuid": "u-after", "cwd": "/p"}) + "\n")
+    rec = tasks_mod._scan(str(path))
+    assert rec is not None
+    assert tasks_mod._stale_comebacks(task) == [entry["id"]]
+    assert calls == [entry["id"], entry["id"]]
+
+
+def test_a_users_own_entry_titled_like_the_comeback_is_not_one(
+        client, projects_dir, target):
+    """The title alone is not the mark: a person's own message filed under
+    "Continue after usage limit" is never gated, swept or called off as a
+    comeback — only the title AND the fixed continue prompt together are."""
+    own = {"title": schedule.COMEBACK_TITLE, "message": "carry on with the report"}
+    assert schedule.is_comeback(own) is False
+    assert schedule.is_comeback({"title": "", "message": schedule.COMEBACK_PROMPT}) is False
+    assert schedule.is_comeback({"title": schedule.COMEBACK_TITLE,
+                                 "message": "  " + schedule.COMEBACK_PROMPT + "\n"}) is True
+    # Days ahead: stored (no five-hour gate), and the listing leaves it alone
+    # even though the chat already went on.
+    r = client.post("/api/schedule", headers=WRITE, json={
+        "target": str(target), "message": own["message"],
+        "due": _iso(7 * 86400), "session_id": SID, "title": own["title"]})
+    assert r.status_code == 200, r.text
+    assert r.json().get("skipped") is not True
+    entry = r.json()["entry"]
+    _write(projects_dir, [_user("wire up the chart", -900), _limit(-890),
+                          _reply("picked it up", -100)])
+    _row(client)
+    stored = next(e for e in schedule.list_entries() if e["id"] == entry["id"])
+    assert stored["state"] == schedule.PENDING
+    assert schedule.comeback_retired(stored) is False
 
 
 def test_a_half_written_row_after_the_limit_is_not_the_limit_echo(

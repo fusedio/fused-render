@@ -90,26 +90,27 @@ describe("what blocks this chat", () => {
       "Blocked — a repeating message runs in this chat.",
     );
     expect(schedWhyLine([])).toBe("");
-    // The chat's own comeback says the rescue and when. It is known by the
-    // ENTRY's fixed title, or its fixed prompt when the listing spelled no
-    // title — never by the conversation's task row, which keeps the comeback's
-    // name for every later message a person schedules into it (Bugbot, #1292).
+    // The chat's own comeback says the rescue and when. It is known by BOTH
+    // the ENTRY's fixed title and its fixed prompt (schedule.py `is_comeback`)
+    // — never by the conversation's task row, which keeps the comeback's name
+    // for every later message a person schedules into it (Bugbot, #1292).
     const at = new Date(2099, 0, 1, 9, 0);
     const now = new Date(2098, 11, 31, 9, 0);
     const line = "Paused on your usage limit — this chat picks up again by itself 09:00 tomorrow.";
-    expect(schedWhyLine([entry({ title: "Continue after usage limit", due: at.toISOString() })], now)).toBe(line);
+    const prompt =
+      "Your usage limit has reset. Continue the task you were working on where it stopped. Do not repeat steps that were already completed.";
+    const blocked = "Blocked — a scheduled message runs in this chat.";
     expect(
-      schedWhyLine(
-        [
-          entry({
-            due: at.toISOString(),
-            message:
-              "Your usage limit has reset. Continue the task you were working on where it stopped. Do not repeat steps that were already completed.",
-          }),
-        ],
-        now,
-      ),
+      schedWhyLine([entry({ title: "Continue after usage limit", message: prompt, due: at.toISOString() })], now),
     ).toBe(line);
+    // A Retry now's continue: the prompt, no title, `retry_of` — the rescue too.
+    expect(schedWhyLine([entry({ message: prompt, retry_of: "", due: at.toISOString() })], now)).toBe(line);
+    // One mark alone is not the comeback: a person's own message under the
+    // title, or the prompt typed with no title.
+    expect(
+      schedWhyLine([entry({ title: "Continue after usage limit", message: "carry on", due: at.toISOString() })], now),
+    ).toBe(blocked);
+    expect(schedWhyLine([entry({ message: prompt, due: at.toISOString() })], now)).toBe(blocked);
     expect(schedWhyLine([entry({ due: at.toISOString(), message: "Nightly tidy" })], now)).toBe(
       "Blocked — a scheduled message runs in this chat.",
     );

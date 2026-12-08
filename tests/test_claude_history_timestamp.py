@@ -131,6 +131,33 @@ def test_a_restored_user_turn_carries_its_timestamp(agent, transcript):
     assert "ts" not in turns[1]
 
 
+def test_a_reply_and_a_limit_row_carry_their_instant_as_at(agent, transcript):
+    """The page places a usage limit by time (run-controller `refreshHistory`):
+    only a reply OPENED after the limit row shows the chat went on. So the
+    reply carries its opening instant and the limit row its own, as `at` —
+    never `ts`, which is the user rows' hover clock."""
+    first, limit, after = ("2026-09-14T21:59:03Z", "2026-09-14T22:00:00Z",
+                           "2026-09-15T03:01:00Z")
+    limit_row = _assistant("You've hit your session limit · resets 3am",
+                           timestamp=limit, isApiErrorMessage=True,
+                           quotaLimits={"status": "rejected",
+                                        "rateLimitType": "five_hour",
+                                        "resetsAt": 4102444800})
+    turns = transcript([_user("go", timestamp=first),
+                        _assistant("working", timestamp=first),
+                        limit_row,
+                        _user("continue", timestamp=after),
+                        _assistant("back", timestamp=after)])
+    roles = [t["role"] for t in turns]
+    assert roles == ["user", "assistant", "user", "assistant"]  # limit resolved
+    assert turns[1]["at"] == agent._row_ts({"timestamp": first})
+    assert turns[3]["at"] == agent._row_ts({"timestamp": after})
+    assert "ts" not in turns[1] and "ts" not in turns[3]
+    turns = transcript([_user("go", timestamp=first), limit_row])
+    assert turns[-1]["role"] == "error"
+    assert turns[-1]["at"] == agent._row_ts({"timestamp": limit})
+
+
 def test_a_row_without_a_timestamp_carries_no_key_at_all(agent, transcript):
     """Not `0`, not `None` — absent. The page treats the key as optional and
     simply draws no time, which is the honest answer for a row that has none."""

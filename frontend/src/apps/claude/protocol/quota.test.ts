@@ -9,7 +9,9 @@ import {
   limitExplain,
   limitHit,
   queuedRetryStep,
+  retryPressAwaits,
   retryPressStep,
+  retryPressTimes,
   untilText,
 } from "./quota";
 import type { Quota } from "./types";
@@ -122,6 +124,26 @@ describe("continueNote", () => {
     expect(continueNote(q())).toBe(
       "Usage limit reached · continuing automatically at " + clockText(RESET),
     );
+  });
+});
+
+describe("a Retry now press no turn answers", () => {
+  test("an answer with no entry (already retrying, a lost claim) is spent at once", () => {
+    expect(retryPressAwaits({ entry: null })).toBe(false);
+    expect(retryPressAwaits({})).toBe(false);
+    expect(retryPressAwaits(null)).toBe(false);
+    expect(retryPressAwaits({ entry: { id: "e1", state: "pending" } })).toBe(true);
+  });
+
+  test("the timeout runs only while pressed, unheld, idle and no turn seen", () => {
+    // Held with the queue off: the answer is in, nothing busy, nothing seen.
+    expect(retryPressTimes(true, false, false, false)).toBe(true);
+    expect(retryPressTimes(false, false, false, false)).toBe(false);
+    // A busy turn stops it; one already seen leaves the press to its end.
+    expect(retryPressTimes(true, false, true, false)).toBe(false);
+    expect(retryPressTimes(true, true, false, false)).toBe(false);
+    // The answer still out, or the retry queued behind a turn: not yet.
+    expect(retryPressTimes(true, false, false, true)).toBe(false);
   });
 });
 
