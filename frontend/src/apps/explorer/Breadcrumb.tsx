@@ -50,6 +50,7 @@ import {
   notifyBookmarksChanged,
 } from "@platform/lib/hooks";
 import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
+import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
 import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
@@ -257,28 +258,6 @@ function useUpdateButton(urlVersion: number, bookmarksVersion: number): boolean 
   return visible;
 }
 
-// 14px, not the bars' usual 16px: this glyph's neighbour is 12px monospace
-// crumb text, not another control, and at 16px it read as an oversized
-// ornament rather than a sibling of the path. The button keeps its 24px box
-// (padding absorbs the 2px), so the hit area and the hover pill are unchanged.
-// The remaining half-pixel of optical correction — a five-pointed star's mass
-// sits below its box centre — is a CSS nudge on .bookmark-star-btn svg.
-function StarIcon({ filled }: { filled: boolean }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    >
-      <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />
-    </svg>
-  );
-}
-
 // Portal target for the merged field, at the bar's right end — a folder's
 // (Listing.tsx) or a plain file's (FileSearchField.tsx), whichever currently
 // holds the chrome claim.
@@ -373,7 +352,7 @@ export function BookmarkStar({ name, id }: { name: string; id?: string }) {
       title={starred ? "Remove bookmark" : "Bookmark this view"}
       onClick={onBookmark}
     >
-      <StarIcon filled={starred} />
+      <BookmarkStarIcon filled={starred} />
     </button>
   );
 }

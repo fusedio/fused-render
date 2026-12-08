@@ -54,6 +54,7 @@ export function SyncDrawer({
   onEvents,
   hardPull,
   onClose,
+  legDots = null,
 }: {
   env: WorkbenchEnv;
   name: string;
@@ -68,6 +69,10 @@ export function SyncDrawer({
   /** The "Hard pull" door: discard the clone and take the server's copy. */
   hardPull: HardPullControl;
   onClose: () => void;
+  /** The four sync legs' dots (SyncStrip `SyncLegDots`), beside the title:
+   *  the legend line below says what they mean. Null: none (no state yet,
+   *  or another process owns the clone). */
+  legDots?: React.ReactNode;
 }) {
   const nextRef = useRef(0);
   const onEventsRef = useRef(onEvents);
@@ -147,7 +152,10 @@ export function SyncDrawer({
           borderBottom: "1px solid var(--border)",
         }}
       >
-        <strong>Sync log</strong>
+        <span style={{ display: "flex", alignItems: "center", gap: 10, flex: "none" }}>
+          <strong>Sync log</strong>
+          {legDots}
+        </span>
         <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
           {confirmHard ? (
             <>
