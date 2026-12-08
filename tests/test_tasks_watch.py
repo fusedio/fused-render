@@ -266,8 +266,11 @@ def test_notify_all_makes_every_waiter_reload_the_listing():
     assert tasks_watch.wait(2, 0) == (3, frozenset({"b"}))
     # …and the endpoint says so in the shape the client reloads on.
     with TestClient(create_app(os.getcwd())) as client:
-        assert client.get("/api/tasks/changes?since=1&wait=0").json() == {
-            "generation": 3, "full": True}
+        body = client.get("/api/tasks/changes?since=1&wait=0").json()
+        # `seen` rides the full answer too (PR #2780); its content is not this
+        # test's business.
+        body.pop("seen", None)
+        assert body == {"generation": 3, "full": True}
 
 
 def test_wait_with_a_since_from_a_previous_process_asks_for_a_full_reload():

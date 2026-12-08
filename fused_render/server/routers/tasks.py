@@ -6968,8 +6968,11 @@ async def _changes(since: int, wait: float, scope_dir: str) -> dict:
     GET above and the WebSocket feed below both end here."""
     gen, keys = await tasks_watch.wait_async(since, wait)
     if keys is None:
-        return {"generation": gen, "full": True}
-    if not keys:
+        # `full` too (Bugbot/CodeRabbit, PR #2780): a restart, a `notify_all` or a
+        # ring gap is exactly when a dismissal can be folded into the window the
+        # client is told to reload, and the listing it reloads carries no map.
+        answer = {"generation": gen, "full": True}
+    elif not keys:
         answer = {"generation": gen, "rows": [], "gone": [],
                   "drafts": {"changed": [], "gone": []}}
     else:

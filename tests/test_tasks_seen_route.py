@@ -194,3 +194,16 @@ def test_replace_seen_done_reports_whether_the_map_changed():
     assert tasks_store.replace_seen_done({"a": 1}) == ({"a": 1}, True)
     assert tasks_store.replace_seen_done({"a": 1}) == ({"a": 1}, False)
     assert tasks_store.replace_seen_done({"a": 2}) == ({"a": 2}, True)
+
+
+def test_a_full_changes_answer_carries_the_seen_map_too(client):
+    """A `full` answer (restart, notify_all, ring gap) tells the client to
+    reload a listing that carries no map — so it carries the map itself
+    (Bugbot / CodeRabbit on PR #2780)."""
+    from fused_render import tasks_watch
+    tasks_store.set_seen_done({"sess-a": 5})
+    gen = client.get("/api/tasks").json()["generation"]
+    tasks_watch.notify_all()
+    body = client.get(f"/api/tasks/changes?since={gen}&wait=0").json()
+    assert body["full"] is True
+    assert body["seen"] == {"sess-a": 5}
