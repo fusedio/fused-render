@@ -4052,9 +4052,8 @@ function listSection(title, count, controls, rows, emptyText, footer, state, fol
     for (const row of all ? rows : rows.slice(0, LIST_CAP)) body.append(row);
     if (capped) {
       const toggle = el("button", {
-        className: "see-all", type: "button",
-        title: all ? "Show less" : "See all " + rows.length,
-        textContent: all ? "Show less" : "See all (" + rows.length + ")",
+        className: "more", type: "button",
+        textContent: all ? "Show less" : "See all " + rows.length,
       });
       toggle.addEventListener("click", () => {
         if (expandedLists.has(foldKey)) expandedLists.delete(foldKey);

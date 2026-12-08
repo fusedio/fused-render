@@ -926,10 +926,10 @@ def test_stashes_cap_at_five_with_see_all_toggle(reader, tmp_path):
     out = render(reader, root, tmp_path, actions=opened)
     _assert_painted(out, "7 stashes")
     assert _rows(out, "stash") == 5
-    assert "See all (7)" in out["viewText"]
+    assert "See all 7" in out["viewText"]
     assert "7" in out["viewText"]  # the header count stays the full count
 
-    out = render(reader, root, tmp_path, actions=opened + [{"titleIncludes": "See all 7"}])
+    out = render(reader, root, tmp_path, actions=opened + [{"buttonText": "See all 7"}])
     _assert_painted(out, "7 stashes expanded")
     assert _rows(out, "stash") == 7
     assert "Show less" in out["viewText"] and "See all" not in out["viewText"]
@@ -949,9 +949,9 @@ def test_worktrees_cap_at_five_with_see_all_toggle(reader, tmp_path):
     out = render(reader, root, tmp_path, actions=opened)
     _assert_painted(out, "7 worktrees")
     assert _rows(out, "wt") == 5
-    assert "See all (7)" in out["viewText"]
+    assert "See all 7" in out["viewText"]
 
-    out = render(reader, root, tmp_path, actions=opened + [{"titleIncludes": "See all 7"}])
+    out = render(reader, root, tmp_path, actions=opened + [{"buttonText": "See all 7"}])
     _assert_painted(out, "7 worktrees expanded")
     assert _rows(out, "wt") == 7
     assert "Show less" in out["viewText"]
