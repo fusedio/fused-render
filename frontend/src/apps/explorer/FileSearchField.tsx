@@ -110,9 +110,8 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
   // request goes out: `gateOpen` flips the instant the query is a plain
   // filter/glob or Enter has run, with no round trip in between.
   //
-  // `!isPristineQuery(q, ...)` (SPEC-omnibox-search-affordance.md
-  // correction, 2026-09-10) — a hard requirement, not an optimisation: this
-  // box always arrives pre-filled with the FILE's own absolute path
+  // `!isPristineQuery(q, ...)` — a hard requirement, not an optimisation:
+  // this box always arrives pre-filled with the FILE's own absolute path
   // (SearchField.tsx's `onFocus`, seeded from `crumbsFsPath`), and since
   // `escapesFsPath` no longer treats a same-subtree absolute path as
   // escaping, that untouched pre-fill alone now satisfies `searching &&

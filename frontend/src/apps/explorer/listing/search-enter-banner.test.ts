@@ -1,12 +1,11 @@
 // The Enter-to-open-and-search banner (Listing.tsx's old `searching &&
 // !showsSearchHits && (!isPathQuery || pathQueryRefused)` branch, built from
-// `enterPrompt`/`pathNotFoundMessage`) is GONE — SPEC-omnibox-search-
-// affordance.md scope item 5 moves its coverage into SearchField.tsx's own
-// completion dropdown instead of deleting it. This file used to assert the
-// banner's own CSS wash; it now asserts two things instead: that the banner
-// is actually gone (not just re-skinned), and that the dropdown row it
-// became is driven by the same `searchAffordance` predicate
-// (search-action-rows.ts) already covered directly by
+// `enterPrompt`/`pathNotFoundMessage`) is GONE — its coverage moves into
+// SearchField.tsx's own completion dropdown instead of being deleted. This
+// file used to assert the banner's own CSS wash; it now asserts two things
+// instead: that the banner is actually gone (not just re-skinned), and that
+// the dropdown row it became is driven by the same `searchAffordance`
+// predicate (search-action-rows.ts) already covered directly by
 // search-action-rows.test.ts. Same CSS/text-parsing pattern as
 // search-bar-expand.test.ts — no DOM in this suite.
 import { expect, test } from "bun:test";

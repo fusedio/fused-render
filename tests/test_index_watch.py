@@ -1,11 +1,11 @@
 """The live filesystem watcher (fused_render/server/index_watch.py).
 
-There is no timer that can answer "did anything change?" (SPEC-index-live-watch.md
-§1 — three time-based designs shipped green unit tests and failed the real
-test). This module observes the change stream directly instead: a watcher process
-feeds a `WatchLoop` per configured root, which filters at arrival, reduces
-batches to folders, and forwards to the existing `RescanQueue` policy
-(`index_touch.note_index_folders`) no more often than a flush floor.
+There is no timer that can answer "did anything change?" (three time-based designs
+shipped green unit tests and failed the real test). This module observes the
+change stream directly instead: a watcher process feeds a `WatchLoop` per
+configured root, which filters at arrival, reduces batches to folders, and
+forwards to the existing `RescanQueue` policy (`index_touch.note_index_folders`)
+no more often than a flush floor.
 
 What is testable here, and what these tests pin, is the POLICY: filtering,
 batching, the flush floor, the outermost-folder collapse, error/backoff
@@ -262,14 +262,13 @@ def test_max_folders_or_fewer_forward_the_actual_set():
 
 
 def test_a_root_level_change_alongside_a_deep_one_forwards_both_not_just_the_root():
-    """SPEC-scan-cost.md part 2's whole point: `outermost_folders` would
-    collapse a root-level touch and a deep folder's change down to
-    `{root}` alone, and a forced hint of `root` alone would not reach the
-    deep, already-cached folder the way a full/journal scan would. The
-    watcher must forward BOTH observed folders raw and let
-    `RescanQueue.note_folders` (index_touch.py) do its own collapse, which
-    hints every folder a collapse absorbs — not just its own outermost
-    representative."""
+    """`outermost_folders` would collapse a root-level touch and a deep
+    folder's change down to `{root}` alone, and a forced hint of `root`
+    alone would not reach the deep, already-cached folder the way a
+    full/journal scan would. The watcher must forward BOTH observed
+    folders raw and let `RescanQueue.note_folders` (index_touch.py) do its
+    own collapse, which hints every folder a collapse absorbs — not just
+    its own outermost representative."""
     f = Fake()
 
     def source(root):

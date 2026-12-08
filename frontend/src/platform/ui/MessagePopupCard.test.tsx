@@ -63,7 +63,7 @@ test("an error message pops role=alert and the terminal glyph; an info one pops 
   }
 });
 
-// SPEC-update-notifications.md: the restart notification drops its ✕ while
+// The restart notification drops its ✕ while
 // the app is quitting for one — `dismissible: false` is the lever, read
 // straight off the popup rather than derived from tone/tier so a caller can
 // flip it per-notify() call without inventing a new tier for it.

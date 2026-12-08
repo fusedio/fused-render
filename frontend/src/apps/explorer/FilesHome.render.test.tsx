@@ -68,7 +68,7 @@ const statCalls: StatCall[] = [];
 const scanCalls: string[] = [];
 /** Every POST /api/index/scan-folder, by the `path` in its JSON body — the
  * observable trace of the covered-but-empty scan trigger
- * (SPEC-empty-search-scan.md) actually firing, distinct from `scanCalls`
+ * actually firing, distinct from `scanCalls`
  * above (the button's `/api/index/scan`, a different route entirely). */
 const folderScanCalls: string[] = [];
 /** How `/api/index/scan-folder` answers the NEXT call, settable per test —
@@ -1232,14 +1232,14 @@ describe("the empty (buildable) note paints no leading separator", () => {
   });
 });
 
-// The covered-but-empty scan trigger (SPEC-empty-search-scan.md): a settled
+// The covered-but-empty scan trigger: a settled
 // answer that says the root IS covered (reason === "") but found no files is
 // real evidence the index may be behind this exact query, so the box asks
 // for a background scan of the answer's own root via `requestFolderScan`
 // (POST /api/index/scan-folder) — silently, with no button and no error
 // surface either way. Mirrors the sibling coverage in
 // useListingSearch.render.test.ts for the in-folder box.
-describe("a covered folder with a genuinely empty answer: fire a scan (SPEC-empty-search-scan.md)", () => {
+describe("a covered folder with a genuinely empty answer: fire a scan", () => {
   test("asks for a scan of the answer's own root", async () => {
     const box = mount();
     await type(box, "report");

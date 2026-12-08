@@ -1,12 +1,11 @@
 // FINDING 6 (code review, 2026-09-10): the "Press Enter to search" banner
 // this file originally existed for (`enterPrompt`, decisions 9/9-revisited)
-// was removed from Listing.tsx by SPEC-omnibox-search-affordance.md scope
-// item 5 — its coverage moved into the dropdown's own action row
-// (search-action-rows.ts's `searchAffordance`) instead. `enterPrompt` itself
-// went unreferenced outside its own test the moment that landed; deleted
-// here along with that test, per the spec's own instruction to check
-// `tests/` for the symbol first (nothing there references it — confirmed by
-// grep — `test_github_login.py`'s "Press Enter to open github.com..." is an
+// was removed from Listing.tsx — its coverage moved into the dropdown's own
+// action row (search-action-rows.ts's `searchAffordance`) instead.
+// `enterPrompt` itself went unreferenced outside its own test the moment
+// that landed; deleted here along with that test, after checking `tests/`
+// for the symbol first (nothing there references it — confirmed by grep —
+// `test_github_login.py`'s "Press Enter to open github.com..." is an
 // unrelated CLI prompt). `folderToOpen` below survives: `searchAffordance`
 // reuses it directly (finding 2) to name the folder a gated, escaping query
 // would actually search, rather than inventing a second way to compute it.
@@ -27,8 +26,7 @@
 // This does NOT walk the filesystem, so the named folder may not exist —
 // `resolve_query` (fused_render/index/query.py's `_walk_from`) widens the
 // search on a missing folder instead of failing, which this prompt cannot
-// know about synchronously. Recorded as a known limitation in
-// DECISIONS-one-field-search.md rather than solved here.
+// know about synchronously. A known limitation, not solved here.
 import { canonFsPath, isDriveAbs } from "@platform/lib/path-url";
 export function folderToOpen(query: string): string | null {
   // Backslashes separate only a drive-letter query (canonFsPath gates on it).

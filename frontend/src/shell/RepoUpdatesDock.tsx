@@ -761,14 +761,13 @@ function RepoRowView({
   );
 }
 
-/** §3 (SPEC-quiet-notifications.md): the single-row summary a multi-member
- *  `(page, group)` group draws instead of one `JobRow` per member — "a
- *  group title, a `N of M done` sub-line, and an attention stripe if any
- *  member errored". Every group reaching `RepoUpdatesDock` is already fully
- *  terminal (its members arrive via `terminal`, which `jobs.ts` narrows to
- *  `terminalJobs` before this component ever sees them) — there is no
- *  running-member case to render here, only "how many
- *  of these finished cleanly".
+/** The single-row summary a multi-member `(page, group)` group draws
+ *  instead of one `JobRow` per member — "a group title, a `N of M done`
+ *  sub-line, and an attention stripe if any member errored". Every group
+ *  reaching `RepoUpdatesDock` is already fully terminal (its members arrive
+ *  via `terminal`, which `jobs.ts` narrows to `terminalJobs` before this
+ *  component ever sees them) — there is no running-member case to render
+ *  here, only "how many of these finished cleanly".
  *
  *  TITLE: the group's OLDEST member's own title (`group.jobs[0]`, arrival
  *  order — `groupJobs` preserves the snapshot's own order, which `list_jobs`
@@ -980,11 +979,10 @@ export function RepoUpdatesCardView({
   /** Tasks parked on a question — the fourth row kind (2026-09-03). */
   attention?: AttentionRow[];
   /** Client-raised messages retained by `lib/notifications.ts` — the fifth
-   *  row kind (SPEC toasts-become-notifications §3). Already filtered by the
-   *  store itself to "error, or carries something to act on" (`isRetained`
-   *  in notifications.ts) — never `trail` from a client call site any more,
-   *  see DECISIONS-toasts-become-notifications.md's retention-narrowing
-   *  entry; split the same way `terminal` is split below. */
+   *  row kind. Already filtered by the store itself to "error, or carries
+   *  something to act on" (`isRetained` in notifications.ts) — never `trail`
+   *  from a client call site any more (retention was narrowed); split the
+   *  same way `terminal` is split below. */
   messages?: StoredNotification[];
   /** Which waiting-task rows a dismissal still hides — keyed and expired the
    *  way `dismissed` is for repo rows, but on `attentionDismissSignature`. */
@@ -1037,13 +1035,13 @@ export function RepoUpdatesCardView({
   // the SAME override `jobs.ts`'s `jobRows` already reads for the Jobs
   // section — a producer's declared tier is a default, not the last word,
   // once a run has actually failed.
-  // §3 (SPEC-quiet-notifications.md): a multi-member group is classified as
-  // ONE UNIT, never split across sections — the same "group first, then
-  // classify" rule `jobs.ts`'s own `groupJobs`-before-`popupJobs`
-  // composition already applies for popup suppression. `groupEffectiveTier`
-  // is the group-level version of the same promotion `effectiveTier` does
-  // per job: one attention-effective member promotes the WHOLE group.
-  // D1316: finished rows fold by APP, any time (popup path keeps `groupJobs`).
+  // A multi-member group is classified as ONE UNIT, never split across
+  // sections — the same "group first, then classify" rule `jobs.ts`'s own
+  // `groupJobs`-before-`popupJobs` composition already applies for popup
+  // suppression. `groupEffectiveTier` is the group-level version of the same
+  // promotion `effectiveTier` does per job: one attention-effective member
+  // promotes the WHOLE group. D1316: finished rows fold by APP, any time
+  // (popup path keeps `groupJobs`).
   const terminalGroups = groupTerminalByApp(terminal);
   const terminalAttentionGroups = terminalGroups.filter(
     (g) => groupEffectiveTier(g.jobs) === "attention",
@@ -1056,9 +1054,9 @@ export function RepoUpdatesCardView({
   // `messages` belongs here — an error (always "attention"), or a message
   // carrying an action/page (any OTHER resolved tier, most commonly
   // "transient", since `trail` is no longer even a type a client call site
-  // can pass — see DECISIONS-toasts-become-notifications.md). So the split
-  // here is simply "attention" vs. "everything else that made it into this
-  // already-retained list" — not a re-check of a specific tier value.
+  // can pass). So the split here is simply "attention" vs. "everything
+  // else that made it into this already-retained list" — not a re-check of
+  // a specific tier value.
   const messagesAttention = messages.filter((m) => m.tier === "attention");
   const messagesTrail = messages.filter((m) => m.tier !== "attention");
   // THE UPDATE ROW(S) (R3/R6) — marked by `family` via `isUpdateNotification`,
@@ -1332,16 +1330,15 @@ export function RepoUpdatesCardView({
   const newEntries = nonAttentionEntries.filter((e) => unseen(e.key));
   const earlierEntriesAll = nonAttentionEntries.filter((e) => !unseen(e.key));
   // THE VOLUME CAP, WIDENED TO THE WHOLE "Earlier" LIST (deviation from the
-  // pre-R3 code, which only ever folded terminal-trail jobs — see
-  // DECISIONS-status-popovers.md's R3 entry): "Earlier" is now one
-  // newest-first list across every non-attention row kind, so there is no
-  // single kind left to scope the cap to without either re-fragmenting the
-  // list back into per-kind runs or leaving a repo row/pairing that happens
-  // to be old sitting uncounted forever. A repo row or pairing landing in
-  // the fold is rare in practice (a repo stays behind until fixed, a pairing
-  // is dismissed once read), so this is a simplification, not a rule anyone
-  // asked for by name. Nothing is ever deleted by this, only folded — the
-  // full list is still there, one click away.
+  // earlier code, which only ever folded terminal-trail jobs): "Earlier" is
+  // now one newest-first list across every non-attention row kind, so there
+  // is no single kind left to scope the cap to without either re-fragmenting
+  // the list back into per-kind runs or leaving a repo row/pairing that
+  // happens to be old sitting uncounted forever. A repo row or pairing
+  // landing in the fold is rare in practice (a repo stays behind until
+  // fixed, a pairing is dismissed once read), so this is a simplification,
+  // not a rule anyone asked for by name. Nothing is ever deleted by this,
+  // only folded — the full list is still there, one click away.
   const cappedEarlierEntries = olderShown
     ? earlierEntriesAll
     : earlierEntriesAll.slice(0, TERMINAL_VISIBLE_CAP);
@@ -1516,8 +1513,7 @@ export function RepoUpdatesCardView({
                   the same combined count (not pairings/attention, unchanged):
                   a retained message is dismissed the same client-side,
                   in-memory way a repo row's dismissal already is, so it costs
-                  this button nothing extra to fold in — see
-                  DECISIONS-toasts-become-notifications.md for this call. */}
+                  this button nothing extra to fold in. */}
               {visible.length + terminal.length + messages.length > 1 && (
                 <div className="dl-head">
                   <button

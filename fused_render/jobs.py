@@ -229,9 +229,9 @@ PAGE_MAX = 1024
 # same room as `title`/`model` since it renders in the same kind of small
 # caption.
 ORIGIN_MAX = TITLE_MAX
-# §3 (SPEC-quiet-notifications.md): the client-side grouping key's own field
-# cap. A group id is either a job id (same shape/length as `id` itself) or a
-# short `sys:<name>` prefix, so `TITLE_MAX` is generous room for either.
+# The client-side grouping key's own field cap. A group id is either a job
+# id (same shape/length as `id` itself) or a short `sys:<name>` prefix, so
+# `TITLE_MAX` is generous room for either.
 GROUP_MAX = TITLE_MAX
 # The model name is a dimmed SUFFIX on the title row, never the detail line —
 # detail is the one thing a running worker's progress ticks own, and a model
@@ -427,7 +427,7 @@ class Job:
     # as "was the user already looking at the page that asked for this" —
     # comparing an absolute `.png` path against the shell's open routes can
     # never match, so a suppression check reading `page` for a render is
-    # suppressing nothing, ever (SPEC-quiet-notifications.md bug 1). `source`
+    # suppressing nothing, ever. `source`
     # is the fix: it NEVER inherits `page`'s output-path fallback (see
     # `_start_render`, which always reports it as the caller's raw page, or
     # ""), so a suppression check that reads `source` instead of `page` can
@@ -495,21 +495,20 @@ class Job:
     # through the SAME id, so each must restate its own tier explicitly
     # rather than relying on what an earlier report on that id left behind.
     tier: str = TRAIL
-    # §3 (SPEC-quiet-notifications.md): the client-side grouping key —
-    # `frontend/src/shell` groups running/terminal rows by `(page, group)`
-    # into one row once a group has more than one live member (D-C's pop
-    # rule, the attention-stripe/"N of M done" rendering). Defaulted
-    # CENTRALLY, once, at creation (`upsert`'s `_default_group`) from the
-    # id's own `sys:<name>:` prefix when it has one, else the job id itself
-    # — the latter is a group of exactly one member, which is what makes "a
-    # lone-member group renders and behaves exactly as today" true by
-    # construction rather than by a client-side special case: a group query
-    # that never finds a second member is indistinguishable from no
-    # grouping at all. Producers may set it explicitly in a report body (no
-    # `server=True` gate — unlike `tier`/`waiting_for`, a forged `group`
-    # can only misfile a row's own row among other rows, never hide a
-    # failure or fake being finished, so the page-forgery risk those two
-    # guard against does not apply here).
+    # The client-side grouping key — `frontend/src/shell` groups
+    # running/terminal rows by `(page, group)` into one row once a group
+    # has more than one live member (the pop rule, the attention-stripe/"N
+    # of M done" rendering). Defaulted CENTRALLY, once, at creation
+    # (`upsert`'s `_default_group`) from the id's own `sys:<name>:` prefix
+    # when it has one, else the job id itself — the latter is a group of
+    # exactly one member, which is what makes "a lone-member group renders
+    # and behaves exactly as today" true by construction rather than by a
+    # client-side special case: a group query that never finds a second
+    # member is indistinguishable from no grouping at all. Producers may
+    # set it explicitly in a report body (no `server=True` gate — unlike
+    # `tier`/`waiting_for`, a forged `group` can only misfile a row's own
+    # row among other rows, never hide a failure or fake being finished, so
+    # the page-forgery risk those two guard against does not apply here).
     group: str = ""
 
 
@@ -610,11 +609,11 @@ def _default_group(job_id: str) -> str:
 
 # -------------------------------------------------------------------- mutation
 
-# The request-scoped default for `upsert`'s `source=` (SPEC-quiet-
-# notifications.md bug 2). Set for the duration of one request by
-# `server/common.py`'s `no_cache_and_log` middleware, from that request's own
-# `X-Fused-Source` header — never from anything in a request body, the same
-# spoof-proofing rule `X-Fused-Page` already gets (`server/routers/jobs.py`).
+# The request-scoped default for `upsert`'s `source=`. Set for the duration
+# of one request by `server/common.py`'s `no_cache_and_log` middleware, from
+# that request's own `X-Fused-Source` header — never from anything in a
+# request body, the same spoof-proofing rule `X-Fused-Page` already gets
+# (`server/routers/jobs.py`).
 #
 # A `ContextVar` is naturally scoped to the current asyncio Task, i.e. to the
 # request handling it, which is exactly the lifetime this needs — and, just as
@@ -843,7 +842,7 @@ def upsert(body: dict, *, page: str = "", source: str = "", origin: str | None =
             job.page = _page_text(page)
             job.app = app_for_page(job.page)
         if not source:
-            # Ambient fallback (SPEC-quiet-notifications.md bug 2): a producer
+            # Ambient fallback: a producer
             # that has no real `page` of its own (the AI Models Playground,
             # which is shell-level, not a page iframe) and never threads an
             # explicit `source=` either (text generation, transcribe, capture

@@ -1,4 +1,4 @@
-"""SPEC-quiet-notifications.md bug 2: `Job.source` arriving by DEFAULT.
+"""`Job.source` arriving by DEFAULT.
 
 Round 1 (image/video) and Round 2 (text generation, both `_local_relay` and
 `_apple_relay` in `fused_render/server/ai.py`) both shipped with a producer
@@ -11,12 +11,11 @@ arrive without any producer opting in — a producer has to go out of its way
 to lose it now, not remember to gain it.
 
 This file covers the two remaining producers image/video/transcribe/capture
-tests didn't already (see DECISIONS-quiet-notifications.md): text generation,
-both call sites, driven through the REAL `/api/ai` endpoint end-to-end
-(TestClient), through the real ASGI middleware — not a direct call to
-`_local_relay`/`_apple_relay`, which would bypass the very layer under test —
-plus a pair of guard tests against a NEW job-minting producer reintroducing
-this bug a third time.
+tests didn't already: text generation, both call sites, driven through the
+REAL `/api/ai` endpoint end-to-end (TestClient), through the real ASGI
+middleware — not a direct call to `_local_relay`/`_apple_relay`, which would
+bypass the very layer under test — plus a pair of guard tests against a NEW
+job-minting producer reintroducing this bug a third time.
 """
 from __future__ import annotations
 

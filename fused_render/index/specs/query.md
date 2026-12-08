@@ -132,8 +132,7 @@ now includes every whitespace-containing query AND every glob query, whitespace
 or not — else `"substring"`. `?` and `[`/`]` are left as literal characters always
 (people put them in filenames far more often than they mean them as patterns), so
 their presence never flips the mode. There is deliberately **no escape hatch** for
-a literal space in a filename — quoting is out of scope (SPEC-search-space-
-wildcard.md).
+a literal space in a filename — quoting is out of scope.
 
 Base resolution (peeling a leading `~`, an absolute path, or a `..`-containing relative query off into `base`, with whatever is left as
 `pattern`) runs on the ALREADY-expanded string, so a leading folder path is

@@ -1,10 +1,10 @@
 // Regression coverage for the delete-notification reversal (user: "lets not
 // send notifications for file deletion (no need)"). A trashed row used to
 // raise a bare "Deleted" / "Deleted N items" `trail`-tier notification on
-// success — this migration's own named motivating example, per
-// DECISIONS-toasts-become-notifications.md — and the user asked for it back
-// out: a card naming neither the file nor any real context is not worth
-// keeping around. The error path is UNCHANGED and still must notify.
+// success — this migration's own named motivating example — and the user
+// asked for it back out: a card naming neither the file nor any real
+// context is not worth keeping around. The error path is UNCHANGED and
+// still must notify.
 //
 // Drives the REAL `useFileOps` hook (not a copy of its logic) through a real
 // `doTrash` call, exactly as `useFileOps.paste.test.tsx` does for paste.

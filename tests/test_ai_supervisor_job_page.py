@@ -1,4 +1,4 @@
-"""`_job_page` (SPEC-actionable-notifications.md): the one place
+"""`_job_page`: the one place
 `ai/supervisor.py` decides what a job row's `Job.page` should be, now that
 the field means "where clicking this row goes" rather than mere attribution.
 
@@ -68,7 +68,7 @@ def test_report_writes_no_page_for_a_non_model_job(monkeypatch):
 
 
 def test_report_defaults_source_to_whatever_page_it_resolved(monkeypatch):
-    """`_report`'s `source` (SPEC-quiet-notifications.md bug 1) defaults to
+    """`_report`'s `source` defaults to
     `page` for every caller that does not pass its own — the ordinary case
     for every reporter in this module except `_start_render`."""
     from fused_render import jobs

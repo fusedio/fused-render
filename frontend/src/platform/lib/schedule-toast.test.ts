@@ -20,10 +20,10 @@ function ev(over: Partial<ScheduleEvent> = {}): ScheduleEvent {
 
 describe("toastForEvent", () => {
   it("reports a run that finished successfully as a suppressible info toast", () => {
-    // SPEC-quiet-notifications.md §5 reverses the old "done is not news"
-    // rule: it IS news when nobody was looking, so it now produces a toast —
-    // but one that suppresses itself (via `source`) when the run's own
-    // chat/project is already on screen, and is never retained.
+    // The old "done is not news" rule is reversed: it IS news when nobody
+    // was looking, so it now produces a toast — but one that suppresses
+    // itself (via `source`) when the run's own chat/project is already on
+    // screen, and is never retained.
     const t = toastForEvent(ev({ kind: "done", target: "/Users/x/proj" }));
     expect(t.tone).toBe("info");
     expect(t.source).toBe("/Users/x/proj");

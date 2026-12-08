@@ -502,7 +502,7 @@ export default function PlaygroundTab() {
     refreshAiRuntime();
   };
   // Load/Unload here are the AI Models page's own buttons, drawn on the
-  // Playground tab's sidebar card (SPEC-model-slot-conflict.md §1) — the
+  // Playground tab's sidebar card — the
   // user choosing a model by hand, exactly like `ModelsDock.tsx`'s row, not
   // the Playground surface itself asking for one. They carry `USER_REQUESTER`
   // so they never get refused for contention and clear any standing

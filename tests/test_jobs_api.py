@@ -266,7 +266,7 @@ def test_the_page_header_keeps_internal_whitespace_verbatim(client):
 
 
 def test_a_page_attributes_its_own_source_through_the_header(client):
-    """`source` (SPEC-quiet-notifications.md bug 1) is who RAISED the row,
+    """`source` is who RAISED the row,
     for presence suppression — for an ordinary page-owned report with no
     distinct `X-Fused-Source`, it defaults to the same value as `page`."""
     client.post(
@@ -1244,7 +1244,7 @@ def test_the_bridge_exposes_track_job_on_window_fused():
     assert "\n    watchJob,\n" in api
 
 
-# ---- §3 grouping (SPEC-quiet-notifications.md) ------------------------------
+# ---- grouping --------------------------------
 #
 # `Job.group`, defaulted centrally in `upsert()` from the id's own
 # `sys:<name>:` prefix when it has one, else the whole id — the latter case

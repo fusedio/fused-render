@@ -431,7 +431,7 @@ def run_scan(run_dir: str) -> None:
         # two again, and it is the one run where a wasted replay is guaranteed
         # cheap — there is no saved event id for the root, so `hint` answers None
         # before it opens anything.
-        # SPEC-scan-cost.md part 2: a caller (the live watcher) can supply its
+        # A caller (the live watcher) can supply its
         # own observed changed-dir set instead of this run deriving one from
         # the fsevents journal — it already knows exactly what changed, in
         # process, with no replay needed. `supplied_hint` is the raw

@@ -355,7 +355,7 @@ def test_a_slow_query_does_not_block_the_interactive_lane(home, tmp_path, monkey
     # Previously `elapsed < 0.5`: flaked on a loaded CI runner (0.90s, py3.12)
     # while the lane was fine — event-loop/threadpool scheduling, not lane
     # wait. Ordering catches a serialised lane at ANY speed, which is what
-    # SPEC-index-search-wedge.md's tightened bound was reaching for.
+    # the tightened bound was reaching for.
     assert query_was_parked, (
         "/api/index/stats only answered after the slow /api/index/query "
         "finished: the interactive lane is serialised behind the query lane")
@@ -433,8 +433,7 @@ def test_a_breakdown_request_does_not_consume_an_interactive_slot(home, tmp_path
     assert all(r.status_code == 200 for r in plain_resps)
 
 
-# -- SPEC-index-search-wedge.md: a parked read must not permanently halve or
-# zero the interactive lane -------------------------------------------------
+# -- a parked read must not permanently halve or zero the interactive lane ----
 
 def test_a_wedged_rank_request_does_not_permanently_hold_its_lane_slot(
         home, tmp_path, monkeypatch):

@@ -216,7 +216,7 @@ export function actionErrorMessage(err: unknown, connectionText: string): string
   return connectionText;
 }
 
-// `X-Fused-Source` (Job.source, SPEC-quiet-notifications.md bug 2): who
+// `X-Fused-Source` (Job.source): who
 // RAISED a job row, for presence suppression. Attached here — automatically,
 // on every request this module's own two transports send — rather than left
 // for each producer to opt into, because opting in is exactly what has been
@@ -1096,7 +1096,7 @@ export interface IndexRankResult {
   mode: "substring" | "glob";
   // What `resolve_query` (fused_render/index/query.py) actually matched
   // against, after peeling off any leading base and expanding whitespace
-  // into wildcards (SPEC-search-space-wildcard.md §1) — always populated,
+  // into wildcards — always populated,
   // in BOTH modes, but only meaningful for highlighting when `mode ===
   // "glob"`: that is the one case a hit's `rel` is not promised to be a
   // literal substring of `pattern`, so recomputing highlight positions needs
@@ -3662,19 +3662,17 @@ export interface AppCheck {
    *  DIFFERENT quantity from the row's own `state`/`detail`, which fold in
    *  `_pushed_pending`'s path-scoped `@{upstream}..HEAD -- .` unpushed
    *  count against the branch's OWN upstream — on a feature branch the two
-   *  numbers routinely disagree (F1, FIXES-round-1.md). `behind`/`ahead`
-   *  exist so the UI can decide whether to show Pull without re-deriving it
-   *  from prose. */
+   *  numbers routinely disagree. `behind`/`ahead` exist so the UI can
+   *  decide whether to show Pull without re-deriving it from prose. */
   behind?: number | null;
   ahead?: number | null;
   /** `git` row only: whether HEAD is on the repo's resolved default branch,
    *  and whether the working tree is clean enough to fast-forward — the
    *  same two preconditions `git_upstream.update_repo`'s preflight enforces
    *  (refusing with `not-default` / `dirty` otherwise). `null` alongside
-   *  `behind`/`ahead` whenever those are unknown. Used to gate Pull (B1,
-   *  FIXES-round-1.md): a feature branch or a dirty tree would make
-   *  `update_repo` refuse every time, so the row should not dangle a button
-   *  that always dead-ends. */
+   *  `behind`/`ahead` whenever those are unknown. Used to gate Pull: a
+   *  feature branch or a dirty tree would make `update_repo` refuse every
+   *  time, so the row should not dangle a button that always dead-ends. */
   onDefault?: boolean | null;
   clean?: boolean | null;
   /** The repo root this row checked, or `null` when the folder isn't in a
@@ -6089,11 +6087,10 @@ export interface AiDownload {
   startedAt: number;
 }
 
-/** One capability stuck in `ModelSlotConflict` (SPEC-model-slot-conflict.md
- *  §1) — the swap loop caught, or a capability held by an explicit resolve.
- *  What the Models dock's conflict row and the actionable notification both
- *  read to draw "Keep A / Keep B / Stop both" (or, once `held`, "Held for
- *  A — Release"). */
+/** One capability stuck in `ModelSlotConflict` — the swap loop caught, or a
+ *  capability held by an explicit resolve. What the Models dock's conflict
+ *  row and the actionable notification both read to draw "Keep A / Keep B /
+ *  Stop both" (or, once `held`, "Held for A — Release"). */
 export interface AiConflict {
   capability: string;
   /** Ordered distinct models seen contending for the slot — grows as more
@@ -6107,11 +6104,11 @@ export interface AiConflict {
   /** True once the user has resolved it (`resolveModelConflict`) rather than
    *  the supervisor having caught the swap loop on its own. */
   held: boolean;
-  /** Each contending model's own requester label (SPEC-model-slot-conflict.md
-   *  §1) — "Notes app", "shell:playground", a page's own path — keyed by
-   *  model id, same as `supervisor.describe()`'s own `requesters` dict. A
-   *  model this page never names here was asked for by nobody the supervisor
-   *  could identify (an anonymous caller). */
+  /** Each contending model's own requester label — "Notes app",
+   *  "shell:playground", a page's own path — keyed by model id, same as
+   *  `supervisor.describe()`'s own `requesters` dict. A model this page never
+   *  names here was asked for by nobody the supervisor could identify (an
+   *  anonymous caller). */
   requesters?: Record<string, string>;
 }
 
@@ -6504,7 +6501,7 @@ export interface AiLoadStarted {
   state: string;
 }
 
-// Who is asking (SPEC-model-slot-conflict.md §1): `/load` and `/unload` tell
+// Who is asking: `/load` and `/unload` tell
 // the AI Models page's own Load/Unload buttons apart from every other caller
 // by this header — `USER_REQUESTER` is the one reserved identity that makes
 // a load/unload EXPLICIT (never refused for contention, and settles any
@@ -6543,8 +6540,8 @@ export function unloadAiModel(
     requester ? { headers: requesterHeaders(requester) } : undefined);
 }
 
-/** The user's way out of a model-slot conflict (SPEC-model-slot-conflict.md
- *  §2, `POST /api/ai/runtime/conflicts/resolve`). `keep: "<model>"` loads it
+/** The user's way out of a model-slot conflict
+ *  (`POST /api/ai/runtime/conflicts/resolve`). `keep: "<model>"` loads it
  *  and HOLDS the slot — the loser's request-path loads keep getting
  *  `model_slot_conflict` rather than evicting it again. `keep: null` instead
  *  stops both and holds the slot empty.

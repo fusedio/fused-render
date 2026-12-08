@@ -201,10 +201,9 @@ def _cached_src_cols(con, src: str, cache_key: tuple) -> set:
     it is safe to skip the DESCRIBE entirely once ANY caller has already
     paid for it this generation — not merely once per call, which
     `_src_cols`'s own inline `cache` parameter used to do (D707/D708) before
-    being dropped as dead code. This is SPEC-index-search-wedge.md item 5:
-    every keystroke against an unchanged index used to pay one ~8ms DESCRIBE
-    purely to learn a column set that cannot have changed since the last
-    one.
+    being dropped as dead code. Every keystroke against an unchanged index
+    used to pay one ~8ms DESCRIBE purely to learn a column set that cannot
+    have changed since the last one.
 
     `cfg.dir` is the store's stable identity (`IndexConfig.dir`); the
     generation increments on compaction (`store.py`'s `compact`), so a new
@@ -472,23 +471,23 @@ def search_under(cfg: IndexConfig, root: str, q: str = "", limit: int = MAX_CORP
     is what `fused.fileIndex.search` (the public JS bridge, runtime.js) is
     backed by.
 
-    `q` is run through `expand_whitespace_query` (SPEC-search-space-
-    wildcard.md §3) exactly like `resolve_query`'s `raw` — one shared
-    transform, not two copies of the whitespace rule. `q` is a no-op only
-    when it has NEITHER whitespace NOR a `*` anywhere (the common single-
-    word case): the filter stays the plain `ILIKE '%q%'` it always was.
-    Whitespace OR a literal `*` flips the filter to the same glob-to-regex
-    matching `resolve_query`'s glob mode uses (`_glob_to_regex`), confined
-    to any depth under `root` — this function never walks a base off `q`
-    the way `resolve_query` does, so there is no "/"-in-`raw` distinction to
-    make here; the whole expanded pattern always searches any depth, the
-    same as an unadorned glob with no "/" gets `resolve_query`'s own
-    implicit `**/` prefix. This does NOT make `search_under` a general glob
-    engine with base-walking or an implicit-depth distinction — it is still
-    the same `ILIKE`-or-`regexp_matches` binary choice it always was, just
-    keyed on `"*" in expanded` (mirroring `resolve_query`'s own `is_glob`
-    check) rather than "did whitespace fire", now that `expand_whitespace_
-    query` always wraps a whitespace-free `*`-containing `q` too (see
+    `q` is run through `expand_whitespace_query` exactly like
+    `resolve_query`'s `raw` — one shared transform, not two copies of the
+    whitespace rule. `q` is a no-op only when it has NEITHER whitespace NOR
+    a `*` anywhere (the common single-word case): the filter stays the plain
+    `ILIKE '%q%'` it always was. Whitespace OR a literal `*` flips the
+    filter to the same glob-to-regex matching `resolve_query`'s glob mode
+    uses (`_glob_to_regex`), confined to any depth under `root` — this
+    function never walks a base off `q` the way `resolve_query` does, so
+    there is no "/"-in-`raw` distinction to make here; the whole expanded
+    pattern always searches any depth, the same as an unadorned glob with no
+    "/" gets `resolve_query`'s own implicit `**/` prefix. This does NOT make
+    `search_under` a general glob engine with base-walking or an
+    implicit-depth distinction — it is still the same
+    `ILIKE`-or-`regexp_matches` binary choice it always was, just keyed on
+    `"*" in expanded` (mirroring `resolve_query`'s own `is_glob` check)
+    rather than "did whitespace fire", now that `expand_whitespace_query`
+    always wraps a whitespace-free `*`-containing `q` too (see
     `expand_whitespace_query`'s docstring; this is the same accepted
     precision-glob consequence, not a `search_under`-specific choice — see
     DECISIONS.md).
@@ -737,7 +736,7 @@ def _walk_from(start: str, rest: str, guard: "MountGuard | None" = None,
     it did reach.
 
     `guard`, when given, is consulted BEFORE `os.path.isdir` on every
-    candidate (SPEC-index-search-wedge.md item 1): this walk runs directly
+    candidate: this walk runs directly
     against the user's raw typed string, segment by segment, and a candidate
     that lands under a wedged network mount would otherwise park this
     thread on `os.path.isdir` forever.
@@ -762,9 +761,8 @@ def _walk_from(start: str, rest: str, guard: "MountGuard | None" = None,
     also returned (the 4th tuple element, `None` when nothing was blocked)
     so a caller can still answer "this typed path is inside a home tree" from a
     string alone, even though `base` itself lands short of it (see
-    `resolve_query`'s `blocked_out` parameter, SPEC-index-search-wedge.md
-    item C / D-number TBD). `guard=None` (every existing caller) preserves
-    today's behaviour unchanged.
+    `resolve_query`'s `blocked_out` parameter). `guard=None` (every existing
+    caller) preserves today's behaviour unchanged.
 
     `token`, when given, is checked (`token.check()`, the same
     cooperative-cancellation contract `search_ranked`/`stats`/`search_under`
@@ -803,7 +801,7 @@ _WS_RUN = re.compile(r"\s+")
 
 
 def expand_whitespace_query(raw: str) -> str:
-    """SPEC-search-space-wildcard.md §1: the shared transform both
+    """The shared transform both
     `resolve_query` and `search_under` run the raw typed string through
     before anything else — this is what makes a multi-word search find
     `hello-world.txt`/`hello_world.py`/etc for `hello world` without a naive
@@ -1034,14 +1032,14 @@ def resolve_query(root: str, raw: str, guard: "MountGuard | None" = None,
     side channel, for the one caller (`routers/index.py`'s `_rank_body`)
     that needs it. This is what lets a typed path like
     `~/.fused-render/branches/x/mounts/bucket/foo` still answer `reason:
-    "mount"` (SPEC-index-search-wedge.md item C): the walk stops at the last
+    "mount"`: the walk stops at the last
     unblocked ancestor, so `base` itself is never under the blocked tree and
     a check against `base` alone would miss it — but the blocked candidate
     is still a plain string, known without any further syscall, so a caller
     can decide "mount" from it directly.
 
     `raw` is run through `expand_whitespace_query` FIRST, before any of the
-    base-splitting below even sees it (SPEC-search-space-wildcard.md) — a
+    base-splitting below even sees it — a
     query with whitespace in it (`hello world`) comes out the other side
     with wildcards already inserted (`**hello**world*`), so everything
     past this point treats it exactly like a query the user typed with `*`
@@ -2234,12 +2232,12 @@ def _glob_sql(inner: str, regex: str, hidden: str, limit: int,
     `" AND NOT (lrel LIKE '.%' OR lrel LIKE '%/.%')"`, from
     `query_wants_hidden` against the same `qs` both branches share) — code
     review finding: a plain multi-word query (`hello world`) now resolves to
-    glob mode (SPEC-search-space-wildcard.md's whitespace-as-wildcard rule),
-    and without this it surfaced dotfiles a single-word substring query for
-    the same text would have hidden, purely because of which mode the query
-    happened to land in. `query_wants_hidden` already reads intent off `qs`
-    itself (a dot-leading query, `.env`/`*/.git`, still opts back in), so
-    applying it here needs no separate rule — the same one both modes share.
+    glob mode (the whitespace-as-wildcard rule), and without this it
+    surfaced dotfiles a single-word substring query for the same text would
+    have hidden, purely because of which mode the query happened to land in.
+    `query_wants_hidden` already reads intent off `qs` itself (a dot-leading
+    query, `.env`/`*/.git`, still opts back in), so applying it here needs
+    no separate rule — the same one both modes share.
 
     `like_guard` (default `""`) is `_glob_like_guard`'s output — a
     `WHERE`-clause prefix, already carrying its own trailing `AND ` (or
@@ -2595,9 +2593,8 @@ def search_ranked(cfg: IndexConfig, root: str, q: str = "",
         # definitions; this mirrors them. Shared by both branches below
         # (code review finding: `_glob_sql` used to skip this filter
         # entirely, so a plain multi-word query — glob mode, since
-        # SPEC-search-space-wildcard.md's whitespace-as-wildcard rule —
-        # surfaced dotfiles the equivalent single-word substring query
-        # would have hidden).
+        # the whitespace-as-wildcard rule — surfaced dotfiles the
+        # equivalent single-word substring query would have hidden).
         hidden = ("" if _wants_hidden(qs)
                   else " AND NOT (lrel LIKE '.%' OR lrel LIKE '%/.%')")
         if glob:

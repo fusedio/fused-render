@@ -185,7 +185,7 @@ test("BOTH windows reach reconnecting on their own probes, and NEITHER shows the
   // THE WHOLE POINT: the banner in both windows has reduced to "down" by now,
   // and neither is allowed to draw that card while the restart is in flight —
   // `bannerSurface` suppresses it down to "none", not a dialog of its own
-  // (SPEC-update-notifications.md moved the decision to a notification).
+  // (the decision moved to a notification).
   expect(a.surface("down")).toBe("none");
   expect(b.surface("down")).toBe("none");
 });

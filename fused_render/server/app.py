@@ -1590,11 +1590,11 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # ...and watch the filesystem for changes the app did not make itself
     # (a download, `touch ~/a.txt`, a sync client) so the index stays fresh
     # without guessing staleness from a clock — see
-    # fused_render/server/index_watch.py's module docstring and
-    # SPEC-index-live-watch.md §1 for why the previous approach (a
-    # time-based freshness check) failed three times. One background thread
-    # per configured root; `index_watch.start()` is idempotent, same
-    # singleton-start convention as the resource-trail start.
+    # fused_render/server/index_watch.py's module docstring for why the
+    # previous approach (a time-based freshness check) failed three times.
+    # One background thread per configured root; `index_watch.start()` is
+    # idempotent, same singleton-start convention as the resource-trail
+    # start.
     @on_startup
     async def _startup_index_watch():
         from fused_render import extras

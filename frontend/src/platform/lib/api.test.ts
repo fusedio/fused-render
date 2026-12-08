@@ -1,4 +1,4 @@
-// SPEC-quiet-notifications.md bug 2: `getJson`/`postJson` must attach
+// `getJson`/`postJson` must attach
 // `X-Fused-Source` automatically, with no per-call opt-in, because opting in
 // is exactly what two producers (image/video, then text generation) forgot to
 // do in live testing. See `ambientSourceHeaders`'s own comment in api.ts.

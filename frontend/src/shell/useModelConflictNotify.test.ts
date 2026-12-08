@@ -1,4 +1,4 @@
-// useModelConflictNotify's own contract (SPEC-model-slot-conflict.md §4):
+// useModelConflictNotify's own contract:
 // one toast per conflict episode, with the two-action mapping this file's
 // own header explains (`Keep <the other model>` / `Stop both`), driven off
 // `aiRuntime.ts`'s real store via its `publishAiRuntime` escape hatch — the

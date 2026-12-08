@@ -96,8 +96,8 @@ export interface Job {
   // output file (so a click opens it) once no caller page was supplied, which
   // makes `page` useless for "is the user already looking at the page that
   // asked for this" — an absolute `.png` path can never match an open shell
-  // route. `source` is the field a presence check must read instead
-  // (SPEC-quiet-notifications.md bug 1): for an ordinary job it carries the
+  // route. `source` is the field a presence check must read instead:
+  // for an ordinary job it carries the
   // SAME value as `page` (both come off the same `X-Fused-Page`), and only
   // diverges for a render, where it stays the raising route (or "") through
   // every tick, including the terminal one, never inheriting `page`'s
@@ -142,16 +142,15 @@ export interface Job {
   // through `effectiveTier` below, not directly — a terminal row's actual
   // tier can differ from what its producer declared.
   tier: JobTier;
-  // §3 (SPEC-quiet-notifications.md): the client-side grouping key. Mirrors
-  // `fused_render/jobs.py`'s `Job.group` exactly, including its default:
-  // defaulted server-side, ONCE, at creation, from the id's own
-  // `sys:<name>:` prefix when it has one, else the whole id. The
-  // whole-id fallback is what makes an ungrouped job's own id its own
-  // group of exactly one member — by construction, not by a client-side
-  // special case — which is why "a lone job renders and behaves exactly as
-  // today" holds without this file ever having to check "is this job even
-  // grouped at all". See `groupJobs` below for the client-side grouping
-  // this field feeds.
+  // The client-side grouping key. Mirrors `fused_render/jobs.py`'s
+  // `Job.group` exactly, including its default: defaulted server-side,
+  // ONCE, at creation, from the id's own `sys:<name>:` prefix when it has
+  // one, else the whole id. The whole-id fallback is what makes an
+  // ungrouped job's own id its own group of exactly one member — by
+  // construction, not by a client-side special case — which is why "a lone
+  // job renders and behaves exactly as today" holds without this file ever
+  // having to check "is this job even grouped at all". See `groupJobs`
+  // below for the client-side grouping this field feeds.
   group: string;
 }
 
@@ -292,12 +291,11 @@ export function effectiveTier(job: Job): JobTier {
  *  `attention`. */
 // ------------------------------------------------------------------ §3 grouping
 //
-// SPEC-quiet-notifications.md §3. `Job.group` (above) is defaulted server-side
-// to a group of exactly one (the job's own id) for anything with no
-// `sys:<name>:` family prefix, which is what makes "a lone job renders and
-// behaves exactly as today" true by construction — the functions below never
-// special-case group size 1, and a regression test pins that it doesn't need
-// to.
+// `Job.group` (above) is defaulted server-side to a group of exactly one (the
+// job's own id) for anything with no `sys:<name>:` family prefix, which is
+// what makes "a lone job renders and behaves exactly as today" true by
+// construction — the functions below never special-case group size 1, and a
+// regression test pins that it doesn't need to.
 
 /** Finding 3 (code review, quiet-notifications): the server's `group` field
  *  is a FAMILY key (`sys:ai-image:<id>` -> `sys:ai-image`), and terminal rows
@@ -321,7 +319,7 @@ export function effectiveTier(job: Job): JobTier {
  *
  *  DO NOT "simplify" this back to `(page, group)` - that is precisely the
  *  bug this fix exists to close (findings 3/3a/3b/3c, code review
- *  2026-09-16). See DECISIONS-quiet-notifications.md for the full writeup. */
+ *  2026-09-16). */
 export const GROUP_GAP_MS = 2 * 60 * 1000;
 
 /** One group of jobs sharing the same `(page, group)` FAMILY *and* burst
@@ -353,14 +351,14 @@ export interface JobGroup {
 // each one's own `page` is its own unique output file once the render
 // finishes. That means they could never even reach `groupJobs`'s
 // multi-member path at all, regardless of `groupPopupTick`'s own START rule
-// — the live symptom "2 popups for 2 image gens" (SPEC-quiet-notifications.md
-// bug 2) would have SURVIVED a `groupPopupTick`-only fix, silently, because
-// the jobs never became a group to pop once for. `job.source || job.page`
-// fixes this: a render's `source` is the raising route, shared across every
-// render from the same page (unlike `page`), while an ordinary job with no
-// distinct `source` (every existing producer/test fixture, where `source`
-// defaults to `page`) computes the exact same key as before — this is why no
-// existing test needed its `page`/`group` values touched to keep passing.
+// — the live symptom "2 popups for 2 image gens" would have SURVIVED a
+// `groupPopupTick`-only fix, silently, because the jobs never became a group
+// to pop once for. `job.source || job.page` fixes this: a render's `source`
+// is the raising route, shared across every render from the same page (unlike
+// `page`), while an ordinary job with no distinct `source` (every existing
+// producer/test fixture, where `source` defaults to `page`) computes the
+// exact same key as before — this is why no existing test needed its
+// `page`/`group` values touched to keep passing.
 function familyKey(job: Job): string {
   return `${job.source || job.page} ${job.group}`;
 }
@@ -595,12 +593,12 @@ export function terminalNotifications(
  *  exactly as it does in `jobRows` — a scheduled message's run is not a job
  *  anyone asked to watch.
  *
- *  A MULTI-MEMBER GROUP'S OWN MEMBERS ARE EXCLUDED HERE (SPEC-quiet-
- *  notifications.md §3) — their only remaining pop (a member `error`/
- *  `cancelled`) is handled by `groupPopupTick` below instead, on the group's
- *  own rule, not on this function's per-job terminal rule. A group of one is
- *  unaffected — it is excluded from nothing extra, so a lone job's own
- *  failure still pops through this path exactly as before. */
+ *  A MULTI-MEMBER GROUP'S OWN MEMBERS ARE EXCLUDED HERE — their only
+ *  remaining pop (a member `error`/`cancelled`) is handled by
+ *  `groupPopupTick` below instead, on the group's own rule, not on this
+ *  function's per-job terminal rule. A group of one is unaffected — it is
+ *  excluded from nothing extra, so a lone job's own failure still pops
+ *  through this path exactly as before. */
 export function popupJobs(jobs: Job[]): Job[] {
   const groupById = indexGroups(jobs);
   return terminalJobs(mergedRows(jobs))
@@ -714,7 +712,7 @@ export const EMPTY_GROUP_POPUP_STATE: GroupPopupState = {
   failedSeen: new Set(),
 };
 
-/** A MULTI-member group's own pop rule (SPEC-quiet-notifications.md §3) — a
+/** A MULTI-member group's own pop rule — a
  *  group of one is handled entirely by `popupTick` above and never reaches
  *  here (see `groupJobs(jobs).filter(...length > 1)` below).
  *
