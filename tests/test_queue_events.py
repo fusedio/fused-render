@@ -640,10 +640,13 @@ def test_the_exiting_host_waits_for_the_fallback_before_it_returns(
     relaunched(new_origin)
     # Later than the old join (`_EVENT_TIMEOUT + 1.0`) allowed.
     late = _boots_late(new_origin, 1.5)
+    posts, post = [], host._post_event
+    monkeypatch.setattr(host, "_post_event",
+                        lambda *a, **k: posts.append(post(*a, **k)) or posts[-1])
     try:
         _drive_host(monkeypatch, host, host_run, [])
-        assert "exited" in late.result(10).kinds(host_run.name), (
-            "the host returned before the fallback landed")
+        assert not posts[-1].is_alive(), "the host returned before the fallback landed"
+        assert "exited" in late.result(10).kinds(host_run.name)
     finally:
         late.add_done_callback(lambda f: f.result().close())
 
