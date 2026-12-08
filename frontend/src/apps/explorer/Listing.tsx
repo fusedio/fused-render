@@ -1166,8 +1166,17 @@ export default function Listing({
     // scrolling its submenu or pressing one of its rows must not cancel the
     // late upgrade of the menu being used.
     const outside = (e: Event) => !(e.target instanceof Element && e.target.closest(".context-menu"));
+    // Escape, or a shortcut (a modified key) pressed outside the menu — one
+    // that opens a dialog (New Folder…) would otherwise get the late menu
+    // mounted over it.
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") cancel();
+      else if (
+        (e.metaKey || e.ctrlKey || e.altKey) &&
+        !["Meta", "Control", "Alt", "Shift"].includes(e.key) &&
+        outside(e)
+      )
+        cancel();
     };
     // A right-click anywhere (the crumb bar's, the background's, another
     // row's) is a newer menu: captured, so it lands before openRowMenu's own

@@ -12,6 +12,7 @@
 // changed" guard would write on every sync.
 
 import { rootedFsPath } from "@platform/lib/path-url";
+import { firstPanelPane } from "@platform/lib/layout-codec";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath, viewFsPathFromPath } from "@shell/current-apps-lib";
@@ -215,12 +216,28 @@ export function samePinnedPage(pinned: string, url: string): boolean {
   // A pin restored on the RETIRED split view (`_panel`, removed 2026-12): its
   // frame redirects itself to the split's first pane (App.tsx), and that is
   // still the pin's page — put back, it would redirect again, forever. The
-  // tab's url then takes the landing, so the pin migrates.
-  if (/^\/explorer\/(view|embed)\/_panel$/.test(splitUrl(pinned).path)) return true;
+  // tab's url then takes the landing, so the pin migrates. Only THAT landing:
+  // matching every page would read each later pin as this one's duplicate.
+  if (PANEL_SENTINEL.test(splitUrl(pinned).path)) return isPanelLanding(pinned, url);
   if (isSpaUrl(pinned) || isSpaUrl(url)) return false;
   const a = splitUrl(pinned);
   const b = splitUrl(url);
   return a.path === b.path && new URLSearchParams(a.query).get("path") === new URLSearchParams(b.query).get("path");
+}
+
+const PANEL_SENTINEL = /^\/explorer\/(view|embed)\/_panel$/;
+
+// Where a retired `_panel` url's frame redirects (App.tsx): its first pane, or
+// the start folder when the layout is unreadable — which this lib cannot
+// know, so then any explorer view counts.
+function isPanelLanding(panel: string, url: string): boolean {
+  const m = /^\/explorer\/(?:view|embed)\/(.+)$/.exec(splitUrl(url).path);
+  if (!m || PANEL_SENTINEL.test(splitUrl(url).path)) return false;
+  const query = splitUrl(panel).query;
+  const pane = firstPanelPane(query ? "?" + query : "");
+  if (!pane) return true;
+  const norm = (p: string) => rootedFsPath(decodePath(p).replace(/^\/+/, "")).replace(/(.)\/+$/, "$1");
+  return norm(m[1]) === norm(pane.path);
 }
 
 /** Is `url` an explorer view in its Git mode (`_mode=git`, read decoded)? */

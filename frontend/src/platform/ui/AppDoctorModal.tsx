@@ -139,6 +139,7 @@ import {
 import {
   SHOWN_PREVIEW_FRAME,
   captureAndSaveAppPreview,
+  frameLoaded,
   otherSheetOpen,
   shownElement,
   shownFrameFor,
@@ -605,9 +606,24 @@ function useConfirmReplace(): { ask: ConfirmReplace; node: ReactNode } {
   type Q = Parameters<ConfirmReplace>[0] & { resolve: (yes: boolean) => void };
   const [q, setQ] = useState<Q | null>(null);
   const [open, setOpen] = useState(false);
+  // A question asked after (or still open at) unmount has no dialog to show:
+  // answer it "no", or the shot awaiting it never settles.
+  const pending = useRef<((yes: boolean) => void) | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current?.(false);
+      pending.current = null;
+    };
+  }, []);
   const ask = useCallback<ConfirmReplace>(
     (x) =>
       new Promise<boolean>((resolve) => {
+        if (!mounted.current) return resolve(false);
+        pending.current?.(false);
+        pending.current = resolve;
         setQ({ ...x, resolve });
         setOpen(true);
       }),
@@ -615,6 +631,7 @@ function useConfirmReplace(): { ask: ConfirmReplace; node: ReactNode } {
   );
   const answer = (yes: boolean) => {
     q?.resolve(yes);
+    if (pending.current === q?.resolve) pending.current = null;
     setOpen(false);
   };
   const node: ReactNode = q ? (
@@ -892,8 +909,11 @@ export function AppDoctorModal({
               setHidden(true);
               await shownElement(SHOWN_PREVIEW_FRAME, { settleMs: 250 });
               // Null = refused ("Preview not captured") rather than a
-              // picture of the wrong app or of a sheet over it.
-              return otherSheetOpen(APPDOC_SHEET) ? null : shownFrameFor(dir);
+              // picture of the wrong app, of a sheet over it, or of a frame
+              // whose document is still loading.
+              const el = shownFrameFor(dir);
+              if (!el || !(await frameLoaded(el))) return null;
+              return otherSheetOpen(APPDOC_SHEET) || shownFrameFor(dir) !== el ? null : el;
             },
             { confirmReplace },
           );

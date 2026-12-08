@@ -1634,4 +1634,11 @@ describe("samePinnedPage: a pin on the retired split view", () => {
     expect(samePinnedPage("/explorer/view/_panel?_layout=(/a.html,/b)", "/explorer/view/a.html")).toBe(true);
     expect(samePinnedPage("/explorer/view/x", "/explorer/view/y")).toBe(false);
   });
+  test("matches only the page it redirects to, never an unrelated one", async () => {
+    const { samePinnedPage } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel?_layout=(/a.html,/b)";
+    expect(samePinnedPage(panel, "/explorer/view/b")).toBe(false);
+    expect(samePinnedPage(panel, "/home")).toBe(false);
+    expect(samePinnedPage(panel, "/tasks")).toBe(false);
+  });
 });

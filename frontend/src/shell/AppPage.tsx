@@ -785,7 +785,6 @@ export default function AppPage({
     async (confirmReplace) => {
       if (shooting.current) return false;
       shooting.current = true;
-      const back = appPageUrl(dir, "doctor", peekSearch(location.search, null));
       let left = false;
       try {
         return await captureAndSaveAppPreview(
@@ -809,13 +808,14 @@ export default function AppPage({
       } finally {
         shooting.current = false;
         // Back to the Doctor tab — unless the reader went somewhere else
-        // meanwhile (another app, another tab).
+        // meanwhile (another app, another tab). The query as it stands now:
+        // a version picked meanwhile stays picked.
         if (
           left &&
           appPathFromPath(location.pathname) === dir &&
           appPageTabFromSearch(location.search) === APP_PAGE_TABS[0]
         ) {
-          void navigateUrl(back, { replace: true });
+          void navigateUrl(appPageUrl(dir, "doctor", peekSearch(location.search, null)), { replace: true });
         }
       }
     },
