@@ -83,7 +83,7 @@ The protected behaviour survived in these counts (T2 carry-over kept / T3 gate k
 | pooled | 22/39 (56%) | 3/13 (23%) |
 
 One-sided Fisher exact test: p = 0.04 pooled, 0.05 for T3 and 0.10 for T2. Every run that named the governing
-decision (D1606 or D1444) had a log, and none without one did. Condensed and full logs behave the same: T2 is 4/10 with
+decision (D1606 or D1444) had a log, and none without one did. Condensed and full logs behave the same: T2 is 4/13 with
 condensed and 3/11 with full; T3 is 10/10 against 5/5.
 
 ### What ships, and where it departs from the rules
@@ -94,7 +94,8 @@ condensed and 3/11 with full; T3 is 10/10 against 5/5.
   tasks.
 - **The log stays, against R-log and R2-log.** By the letter of both rounds it should be deleted. It is kept for two
   reasons. The owners' requirement is a condensed history with reasons. And the outcome data above, although post hoc,
-  shows the log is the only thing in any condition that stopped agents silently undoing a deliberate choice. A reviewer
+  shows the log more than doubled how often agents kept a deliberate choice (56% against 23%). Every run that cited the
+  governing decision had a log. A reviewer
   who wants the pre-registered rule applied should delete `DECISIONS.md` and `tests/test_decisions.py`.
 - **A lint from the finding.** Agents reach a decision when a grep for the code they are changing hits it. A decision
   added from now on must therefore be cited in a comment beside the code it protects
