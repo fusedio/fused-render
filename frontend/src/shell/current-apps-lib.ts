@@ -137,8 +137,7 @@ export const APP_PAGE_PREFIX = "/apps/";
  *  so adding a tab is one string here plus one entry there — the compiler
  *  refuses the second being forgotten. Every tab here is offered on every
  *  folder — there used to be a sixth, conditional `git` tab (shown only
- *  inside a work tree); it is GONE
- *  (docs/app-page-version-dropdown-plan.html), replaced by a page-wide
+ *  inside a work tree); it is GONE, replaced by a page-wide
  *  version picker (AppVersionPicker.tsx) that is read-only about git and
  *  never hides a tab. A stale `?_tab=git` deep link falls back to the
  *  default tab (appPageTabFromSearch's own silent-fallback rule below), the
