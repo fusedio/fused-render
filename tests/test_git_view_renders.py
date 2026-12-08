@@ -149,7 +149,7 @@ def conflicted_repo(root):
 
 def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
            preview_capable=False, git_app_folder=None, actions=None,
-           commit_sha=None, extra_payloads=None):
+           commit_sha=None, extra_payloads=None, sequences=None):
     """Run the template's script against `repo`'s real reader payloads.
 
     `repo_patch` overrides fields on the `overview` payload's `repo` dict
@@ -199,6 +199,7 @@ def render(reader, repo, tmp_path, params=None, github=None, repo_patch=None,
         "github": github or {},
         "previewCapable": preview_capable,
         "actions": actions or [],
+        "sequences": sequences or {},
     }
     if git_app_folder is not None:
         fixture_obj["gitAppFolder"] = git_app_folder
@@ -699,3 +700,19 @@ def test_prunable_worktree_gets_a_section_prune_action(reader, tmp_path):
     assert "missing folder" in out["viewText"], out["viewText"]
     assert 'aria-label="Prune worktrees whose folder is gone"' in out["viewHTML"]
     assert "Remove worktree wt-gone-linked" not in out["viewHTML"]
+
+
+def test_a_failed_worktrees_read_while_unfolded_is_retried_not_stuck(reader, tmp_path):
+    """The section is unfolded, a full refetch's worktrees read fails once (an
+    empty list), and a later details read works: the rows must come back
+    instead of the section staying hidden until some other redraw."""
+    root, wt = _linked_worktree_repo(tmp_path, "wt-retry")
+    plain = reader.main(file=root, op="worktrees")
+    detailed = reader.main(file=root, op="worktrees", details=True)
+    out = render(reader, root, tmp_path,
+                 sequences={"worktrees": [plain, detailed,
+                                          {"__reject": "boom"}, detailed]},
+                 actions=[{"titleIncludes": "Expand worktrees"},
+                          {"setParam": ["pages", "2"]}])
+    _assert_painted(out, "failed worktrees read while unfolded")
+    assert "side-branch" in out["viewText"], out["viewText"]

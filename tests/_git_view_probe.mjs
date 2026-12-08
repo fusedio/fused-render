@@ -159,6 +159,7 @@ const calls = [];
 const params = new Map(Object.entries(fixture.params || {}));
 let onChange = () => {};
 
+const seqIdx = {};
 const fused = {
   env: "local",
   params: {
@@ -176,6 +177,15 @@ const fused = {
     const op = (p && p.op) || "overview";
     if (!(op in fixture.payloads)) {
       return Promise.reject(Object.assign(new Error("no fixture for op " + op), { type: "probe" }));
+    }
+    // `fixture.sequences[op]`: successive answers for repeated reads of one op
+    // (the last repeats), so a test can make ONE read fail and a later one work.
+    const seq = fixture.sequences && fixture.sequences[op];
+    if (seq) {
+      seqIdx[op] = (seqIdx[op] || 0);
+      const hit = seq[Math.min(seqIdx[op]++, seq.length - 1)];
+      return hit && hit.__reject ? Promise.reject(new Error(hit.__reject))
+                                 : Promise.resolve(hit);
     }
     return Promise.resolve(fixture.payloads[op]);
   },
@@ -325,6 +335,14 @@ function findWhere(node, pred) {
   return null;
 }
 for (const step of fixture.actions || []) {
+  // `{ setParam: [key, value] }` writes a URL param the way the page would,
+  // firing `onChange` (e.g. `pages` forces a full refetch of every list).
+  if (step.setParam) {
+    fused.params.set(step.setParam[0], step.setParam[1]);
+    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 60));
+    continue;
+  }
   // `title` on these nodes is a plain DOM PROPERTY (`el()` sets it via
   // `Object.assign`, never `setAttribute`), so it lives on the node itself —
   // NOT in `.attrs`, which only holds what an explicit `setAttribute` call

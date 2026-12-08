@@ -4992,7 +4992,9 @@ async function loadBranches(mine) {
    without counts, and the server still refuses an unclean plain Remove. */
 async function loadWorktreeDetails(mine) {
   if (!snapshot || snapshot.wtDetails || folded.has("worktrees")) return false;
-  if ((snapshot.worktrees || []).length < 2) return false;
+  /* A failed first read leaves `worktrees` empty: that is "unknown", not "only
+     the main worktree", so it must not gate the retry. */
+  if (snapshot.wtOk && (snapshot.worktrees || []).length < 2) return false;
   const payload = await fused.runPython(READER, { file, op: "worktrees", details: "true" },
                                         chan("worktrees"))
     .catch(() => null);
@@ -5103,8 +5105,9 @@ async function draw(force) {
     data = payload;
     stashes = (stashPayload && stashPayload.ok) ? stashPayload.stashes : [];
     const worktrees = (worktreePayload && worktreePayload.ok) ? worktreePayload.worktrees : [];
-    snapshot = { pages, data, stashes, worktrees,
-                 wtDetails: !folded.has("worktrees") };
+    const wtOk = !!(worktreePayload && worktreePayload.ok);
+    snapshot = { pages, data, stashes, worktrees, wtOk,
+                 wtDetails: wtOk && !folded.has("worktrees") };
     render(data, stashes, pendingPane(data));
     announce(data.changes.length + " uncommitted changes, "
              + (data.commits || []).length + " commits under this path");
