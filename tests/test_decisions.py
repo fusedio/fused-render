@@ -9,7 +9,12 @@ Decision + Why per entry. These checks keep it that way and keep it reachable:
   reverse `Superseded by`/`Amended by` line, so a reader who lands on an old
   entry is sent to the current rule instead of quoting a dead one;
 * every `D<n>` cited in code resolves to an entry;
-* a D-number is claimed by one entry (merges pick the same next number silently).
+* a D-number is claimed by one entry (merges pick the same next number silently);
+* a decision added after the condensation is cited by a comment in the code it
+  protects. In the 2026-12 ablation (scripts/decision_eval) agents found a
+  decision only when a grep for the code they were about to change reached it;
+  a root note telling them to look did not change that. A `D<n>` beside the code
+  is the path that works.
 """
 import re
 import subprocess
@@ -24,7 +29,8 @@ _ITEM = r"D\d+(?: \([^()]*\))?"  # a target, optionally qualified: "D230 (in par
 REL_RE = re.compile(rf"^(Supersedes|Amends|Narrows|Extends|Reverts|Superseded by|Amended by) ({_ITEM}(?:, {_ITEM})*)\.$")
 REVERSE = {"Supersedes": "Superseded by", "Reverts": "Superseded by", "Amends": "Amended by",
            "Narrows": "Amended by", "Extends": "Amended by"}
-MAX_WORDS = 200  # the budget is 110; a handful of condensed legacy entries run longer
+MAX_WORDS = 200
+LAST_CONDENSED = 1606  # entries after this one must be cited in code  # the budget is 110; a handful of condensed legacy entries run longer
 
 # D-numbers claimed by two unrelated decisions before any check existed, heavily
 # cross-cited, so never renumbered. Only ever shrinks.
@@ -43,7 +49,7 @@ KNOWN_UNRESOLVED_CITATIONS = {"D949"}  # RepoUpdatesDock dismiss rule; never log
 _FOREIGN = re.compile(r"[\w/-]+\.md\b|0x[0-9A-Fa-f]*D\d|\\D\d|[0-9A-F]{4,}D\d")
 _CITE = re.compile(r"(?<![\w\\-])(D\d{1,4})\b")
 _CODE_DIRS = ("fused_render", "frontend/src", "scripts", "tests", "ios", ".github")
-_SKIP = re.compile(r"(\.min\.js|/vendor/|/static/vendor|\.(md|png|jpe?g|gif|webm|mp4|lock|svg|ico|woff2?|ttf|parquet|zip)$)")
+_SKIP = re.compile(r"(^scripts/decision_eval/|\.min\.js|/vendor/|/static/vendor|\.(md|png|jpe?g|gif|webm|mp4|lock|svg|ico|woff2?|ttf|parquet|zip)$)")
 
 
 def _entries():
@@ -137,3 +143,11 @@ def test_every_decision_cited_in_code_exists():
                          "citation.")
     resolved = sorted(KNOWN_UNRESOLVED_CITATIONS & ids, key=lambda d: int(d[1:]))
     assert not resolved, f"Now resolved; drop them from KNOWN_UNRESOLVED_CITATIONS: {resolved}"
+
+
+def test_new_decisions_are_cited_where_they_apply():
+    cited = _cited_ids()
+    new = sorted({d for d in (_id(h) for h, _, _ in _entries()) if d and int(d[1:]) > LAST_CONDENSED} - set(cited),
+                 key=lambda d: int(d[1:]))
+    assert not new, (f"{new}: cite each in a comment beside the code it protects, e.g. `# ... (D{LAST_CONDENSED + 1})`. "
+                     "Agents find a decision by grepping the code they are changing, not by reading the log.")

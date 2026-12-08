@@ -4,6 +4,9 @@ Why the code is the way it is: one entry per deliberate choice, each with the **
 cite entries as `D<n>`. An entry overturned or refined later says so in a `Superseded by` / `Amended by` line under its
 heading; follow it to the current rule.
 
+A decision is the reason behind current behaviour, not a veto. When a request conflicts with a live entry, tell the user
+which one and why, then do what they decide; when they overturn it, add an entry that supersedes it.
+
 Adding one: append at the end with the next free number.
 
 ```
@@ -13,10 +16,13 @@ Supersedes D<a>.            (only if it overturns or refines one: Supersedes / A
 - **Why.** <the reason: constraint, incident, owner's words, rejected alternatives>
 ```
 
-Keep it under 110 words and record the reason, not the implementation, which the code and its comments already carry.
-`tests/test_decisions.py` checks the format, the links and every `D<n>` the code cites. This file was condensed on
-2026-12-08 from a 3.9 MB log. The full original, with its implementation notes and review rounds, is
-`git show ebada24088f1e2286fe47454d496b51a7bfc49f8:DECISIONS.md`.
+Keep it under 110 words and record the reason, not the implementation. Cite it in a comment beside the code it protects
+(`# ... (D<n>)`): agents find a decision by grepping the code they are about to change. `tests/test_decisions.py` checks
+the format, the links, that citation, and every `D<n>` the code cites.
+
+Condensed on 2026-12-08 from a 3.9 MB log. The original, with its implementation notes and review rounds, is
+`git show ebada24088f1e2286fe47454d496b51a7bfc49f8:DECISIONS.md`, or in a shallow clone
+https://github.com/fusedio/fused-render/blob/ebada24088f1e2286fe47454d496b51a7bfc49f8/DECISIONS.md.
 
 **What we are building.** A fully local file explorer: a Python server on `127.0.0.1` plus a browser UI to browse the
 whole computer's filesystem and preview files. Any `.html` file previews live with an injected runtime:
