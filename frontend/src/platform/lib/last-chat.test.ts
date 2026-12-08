@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   aPins,
+  addADetached,
   addAPin,
   addBotPin,
   addFavPin,
@@ -12,6 +13,8 @@ import {
   favPinId,
   favPins,
   hasAPin,
+  isADetached,
+  lastTaskPinSize,
   isPinnedId,
   parsePinList,
   pinIdSection,
@@ -288,6 +291,25 @@ describe("the pin marks", () => {
     dropBotPin("b2");
     expect(botPins()).toEqual(["b1"]);
     dropAll();
+    await settle();
+  });
+  it("a pin dragged out of the workspace panel is marked as long as it stands", () => {
+    dropAll();
+    addADetached("task:k1");
+    addAPin("task:k1");
+    expect(isADetached("task:k1")).toBe(true);
+    expect(isADetached("task:k2")).toBe(false);
+    dropAPin("task:k1");
+    expect(isADetached("task:k1")).toBe(false);
+  });
+  it("a task's window keeps its size by task when its pin goes", async () => {
+    dropAll();
+    addAPin("task:k3");
+    setPinPosRaw("task:k3", JSON.stringify({ left: 10, top: 20, width: 500, height: 640 }));
+    expect(lastTaskPinSize("k3")).toBeNull();
+    dropAPin("task:k3");
+    expect(lastTaskPinSize("k3")).toEqual({ width: 500, height: 640 });
+    expect(lastTaskPinSize("k4")).toBeNull();
     await settle();
   });
   it("a pin's id says its section and whether it is pinned now", async () => {

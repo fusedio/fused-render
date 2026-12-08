@@ -46,8 +46,10 @@ MAX_RECENT_PATHS = 8
 # The canvas rail's pinned preview card, as dragged (RailPeek's corner grips).
 RAIL_PEEK_MIN = 120
 RAIL_PEEK_MAX = 10000
-# The rail cards whose dragged size the document keeps.
-RAIL_CARD_KEYS = ("canvasRailPeek", "canvasRailFav")
+# The rail cards whose dragged size the document keeps — and the workspace
+# panel chat's window once dragged out of the panel (frontend
+# shell/workspace/panel-width.ts `getDetachedSize`), in the same shape.
+RAIL_CARD_KEYS = ("canvasRailPeek", "canvasRailFav", "wsDetachedChat")
 # The chat text zoom (⌘+ / ⌘− / ⌘0, platform/lib/chat-zoom.ts): one factor for
 # every chat, snapped to these steps (ui-layout.ts CHAT_TEXT_SCALES).
 CHAT_TEXT_SCALES = (0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2)

@@ -118,11 +118,11 @@ def test_the_capability_is_offered_only_for_an_engine_and_an_unproxied_frame(htm
     send = _body_of(html, "async function sendToken")
     assert "const offer = !!wb.sqlEngine && wb.origin === wb.publicOrigin;" in send
     assert "caps: []" in send
-    assert 'payload.caps = ["sql", "udf", "udf-read"]' in send
+    assert 'payload.caps = ["sql", "udf", "udf-read", "sql-saved"]' in send
     # caps and sqlEngine are only ever set inside the `if (offer)` branch.
     assert send.count('"sql"') == 1 and send.count("payload.sqlEngine") == 1
     branch = _body_of(send, "if (offer)")
-    assert 'payload.caps = ["sql", "udf", "udf-read"]' in branch and "payload.sqlEngine" in branch
+    assert 'payload.caps = ["sql", "udf", "udf-read", "sql-saved"]' in branch and "payload.sqlEngine" in branch
 
 
 def test_sql_messages_are_ignored_unless_the_offer_was_made(html):
@@ -167,9 +167,14 @@ def test_every_sql_fetch_carries_the_guard_header(html):
         )
     ]
     assert 'const SQL_GUARD = { "X-Fused": "1" };' in relay
-    # The one place the relay calls the network for a route, plus pagehide,
-    # plus the UDF read (a plain GET of a result: no guard header there).
-    assert len(re.findall(r"\bfetch\(", relay)) == 3
+    # The one place the relay calls the network for a route, plus pagehide
+    # (the session delete and the discard of unfinished saved runs), plus the
+    # UDF read (a plain GET of a result: no guard header there).
+    assert len(re.findall(r"\bfetch\(", relay)) == 4
+    assert re.search(
+        r"keepalive: true,\s*headers: \{ \.\.\.SQL_GUARD,",
+        _body_of(relay, "function sqlDiscardRuns"),
+    )
     assert "headers: { ...SQL_GUARD, ...(init.headers || {}) }" in _body_of(
         relay, "async function sqlFetch"
     )
@@ -227,7 +232,7 @@ def test_the_template_still_does_not_import_fused_render(html):
 def test_the_udf_relay_is_offered_exactly_with_sql(html):
     send = _body_of(html, "async function sendToken")
     assert send.count('"udf"') == 1 and send.count('"udf-read"') == 1
-    assert 'payload.caps = ["sql", "udf", "udf-read"]' in _body_of(send, "if (offer)")
+    assert 'payload.caps = ["sql", "udf", "udf-read", "sql-saved"]' in _body_of(send, "if (offer)")
     assert "udfOffered = offer;" in send
     assert "udfOffered = false" in _body_of(html, "function loadFrame")
 

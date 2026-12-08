@@ -2498,6 +2498,10 @@ export default function WorkspaceHost({
     onPin: (id: string, on: boolean) => now.current.setPinned(id, on),
     onHide: () => void now.current.openRightView(null),
     onDragClose: () => now.current.openRightView(null),
+    // The chat's head dragged out into a floating window (WorkspacePanel
+    // `onDetachView`): the chat moved, it did not go — no history entry, and
+    // an Escape's reopening none either.
+    onDetachView: (view: RightView | null) => now.current.openRightView(view, "replace"),
     onNavigate: (url: string) => void now.current.openHref(url),
     onShowPage: (p: { key: string; url: string | null }) => now.current.showPage(p),
     onOpenChat: (href: string) => now.current.openHref(href),
@@ -2613,6 +2617,7 @@ export default function WorkspaceHost({
       chatEvents={R.chatEvents}
       onHide={doors.onHide}
       onDragClose={doors.onDragClose}
+      onDetachView={doors.onDetachView}
       onNavigate={doors.onNavigate}
       annotateTarget={annGetters.current.target}
       annotatePage={annGetters.current.page}

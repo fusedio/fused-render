@@ -849,7 +849,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         last &&
         (last.left !== start.box.left || last.top !== start.box.top || last.width !== start.box.width || last.height !== start.box.height)
       )
-        move.commitBox(last);
+        move.commitBox(last, { width: last.width !== start.box.width, height: last.height !== start.box.height });
       return;
     }
     // A press that never moved saves nothing — not the default size, not a
