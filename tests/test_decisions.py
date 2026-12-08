@@ -35,8 +35,8 @@ LAST_CONDENSED = 1606  # entries after this one must be cited in code  # the bud
 # D-numbers claimed by two unrelated decisions before any check existed, heavily
 # cross-cited, so never renumbered. Only ever shrinks.
 KNOWN_DUPLICATE_IDS = {
-    "D72": 2, "D73": 2, "D78": 2, "D97": 2, "D98": 2, "D99": 2, "D100": 2, "D105": 2, "D110": 2, "D114": 2,
-    "D116": 2, "D120": 2, "D133": 2, "D153": 2, "D154": 2, "D155": 2, "D156": 2, "D157": 2, "D158": 2, "D159":
+    "D72": 2, "D73": 2, "D78": 2, "D97": 2, "D98": 2, "D99": 2, "D100": 2, "D110": 2, "D114": 2,
+    "D116": 2, "D120": 2, "D153": 2, "D154": 2, "D155": 2, "D157": 2, "D158": 2, "D159":
     2, "D184": 2, "D185": 3, "D297": 2, "D888": 2, "D889": 2, "D890": 2, "D1413": 2, "D1414": 2, "D1415": 2,
 }
 

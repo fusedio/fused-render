@@ -23,6 +23,9 @@ the format, the links, that citation, and every `D<n>` the code cites.
 Condensed on 2026-12-08 from a 3.9 MB log. The original, with its implementation notes and review rounds, is
 `git show ebada24088f1e2286fe47454d496b51a7bfc49f8:DECISIONS.md`, or in a shallow clone
 https://github.com/fusedio/fused-render/blob/ebada24088f1e2286fe47454d496b51a7bfc49f8/DECISIONS.md.
+The same day, 105 entries whose subject no longer exists in the code (removed features, fully reversed
+rules) were dropped; a `D<n>` mentioned below but missing here is one of them, and is in that original.
+Keep it that way: when you delete the code an entry governs, delete the entry too.
 
 **What we are building.** A fully local file explorer: a Python server on `127.0.0.1` plus a browser UI to browse the
 whole computer's filesystem and preview files. Any `.html` file previews live with an injected runtime:
@@ -33,7 +36,6 @@ storage was only ever presented as a local mount (D102), and that feature was la
 ---
 
 ## D1: Python entry point is a plain function named `main()` (undated)
-Superseded by D56.
 - **Decision.** A Python file's entry point is a function named `main()` by convention; no decorator, no import.
 - **Why.** Rejected a `@render` decorator: the convention is simpler and the file still works standalone.
 
@@ -119,22 +121,9 @@ Superseded by D52.
 - **Decision.** A bookmark stores the exact URL at capture time, including all params; clicking it is a plain redirect. Bookmarks are renamable and deletable.
 - **Why.** No structured bookmark model: the URL is the whole state by design (PR-1/PR-7).
 
-## D21: Bookmarks stored in browser localStorage (2026-07-04)
-Superseded by D75.
-- **Decision.** Bookmarks live in localStorage under `fused.bookmarks`.
-- **Why.** Owner chose the simplest option over a server-side JSON file; an export path is trivial if migrated later.
-
 ## D22: Default bookmark name is the viewed path's basename (2026-07-04)
 - **Decision.** A new bookmark is named after the viewed path's basename; rename covers the rest.
 - **Why.** Rejected params-in-name (noise) and prompting at create (friction).
-
-## D23: Dark theme everywhere with a single CSS-variable palette (2026-07-04)
-- **Decision.** Dark theme everywhere using one palette via CSS vars. The "Raw" header action was removed; the fallback card keeps a Download link.
-- **Why.** Owner-directed.
-
-## D24: Bookmark UX: "+ Bookmark" text button and hover card (2026-07-04)
-- **Decision.** Bookmarking uses a "+ Bookmark" text button, not a star glyph. A hover card shows target path and saved params; the active bookmark and starred button are highlighted.
-- **Why.** Owner-directed (highlighting was the architect's call).
 
 ## D25: Listing sort state lives in URL params; directories group first (2026-07-04)
 - **Decision.** Listing columns are sortable, sort state is kept in URL params, and directories group first.
@@ -161,12 +150,6 @@ Supersedes D14.
 - **Decision.** The packaged app runs user Python only with the bundled interpreter, no override; pyarrow and pandas are preinstalled. Dev installs keep D14.
 - **Why.** Owner chose hermetic simplicity over an override setting.
 
-## D31: Menu bar icon via rumps with Open / Copy URL / Quit (2026-07-04)
-Amended by D34.
-Superseded by D34.
-- **Decision.** Lifecycle is a rumps menu bar icon with Open, Copy URL and Quit (originally LSUIElement, no Dock).
-- **Why.** Rejected a fully headless, invisible process.
-
 ## D32: macOS builds ad-hoc signed; signing hook left in the build script (2026-07-04)
 Amended by D73.
 - **Decision.** Builds are ad-hoc and unsigned for now, with a signing/notarization hook in the build script. D73 later implemented Developer ID signing and notarization in `build_dmg.sh`, credential-gated with an ad-hoc fallback.
@@ -177,7 +160,6 @@ Amended by D73.
 - **Why.** It is the canonical rumps packager; it ships a real in-bundle interpreter so the `sys.executable` subprocess executor works, and its stub executable gives proper LaunchServices/AppKit identity. Bash-shim launches were the likely cause of flaky NSStatusItem/event behaviour under Finder.
 
 ## D34: Regular Dock app plus menu bar item (2026-07-04)
-Supersedes D31.
 - **Decision.** The app is a regular app (no LSUIElement) with both a Dock icon and the menu bar item.
 - **Why.** The owner expects Dock presence; Dock right-click Quit solves lifecycle confusion. Replaces D31's LSUIElement detail only.
 
@@ -214,10 +196,6 @@ Superseded by D73.
 Amended by D74.
 - **Decision.** `GET /api/fs/events?path=...` is an SSE endpoint driven by an async stat loop (no watchdog dep, no X-Fused since read-only). The injected runtime watches its own file, `_file` and every `runPython` file (via `resolved_py` on `/api/run`, also on failures) and reloads the iframe on change. `fused.autoReload(false)` opts out (the editor uses it). Listings watch their dir.
 - **Why.** Full reload over fine-grained re-run: the runtime can't replay what a page did with a result, and URL-is-state makes reload lossless. Runtime-side dep tracking over a server dep map (staleness) or static HTML analysis (misses dynamic paths). SSE over polling (chatty) and WebSocket (two-way machinery for one-way events).
-
-## D43: Bookmark drag-reorder with native HTML5 DnD; array order is display order (2026-07-06)
-- **Decision.** Sidebar rows reorder with native drag-and-drop; the stored array order is the display order (no `order` field). The whole row is draggable, with no drag handle.
-- **Why.** Rejected Sortable.js (~40 KB for one short list) and a pointer-event reimplementation (more code, same result). Whole row is a bigger target with no competing drag affordance. Chrome skips `dragend` when re-render detaches the row, so drag state also resets on `drop`.
 
 ## D44: One-level bookmark folders created by dropping onto a bookmark (2026-07-06)
 Superseded by D121.
@@ -281,22 +259,6 @@ Superseded by D67.
 - **Decision.** openfused `LocalPythonComputeBackend` replaced `executor.py`/`_child.py`, keeping a fresh subprocess per call and the 30 s timeout, with caching disabled; Python floor 3.11; dependency on the public nightly wheel by direct URL.
 - **Why.** One engine shared with the fused platform, with a path to remote execution; rejected keeping the hand-rolled executor alongside (two contracts).
 
-## D56: Script contract became `@fused.udf def main` with raw JSON params and PEP 723 venvs (2026-07-07)
-Supersedes D1.
-Superseded by D67.
-- **Decision.** Scripts used `@fused.udf def main(...)`; params arrived as raw JSON types with no coercion; deps were declared via PEP 723 headers into cached per-requirements venvs, so the server's env was no longer visible to scripts.
-- **Why.** udf registration lets the backend own param delivery and future remote transport; PEP 723 is the standard way for a single .py to carry deps. Typed JSON from JS is one rule instead of a coercion table.
-
-## D57: No backward compatibility for the old run contract (2026-07-07)
-Superseded by D67.
-- **Decision.** Consumers, templates and examples were migrated in place; the old wire shape, string-coerced params and bare `main()` were deleted, not deprecated.
-- **Why.** Owner call: pre-launch product, one contract, no dual-shape parse paths (same posture as D51).
-
-## D58: Packaged app shipped an offline wheelhouse for PEP 723 venvs (2026-07-07)
-Superseded by D67.
-- **Decision.** The .app shipped `Contents/Resources/wheels/` and set `PIP_FIND_LINKS`/`UV_FIND_LINKS` so venv builds resolve locally first, falling back to PyPI (offline-first, not offline-only).
-- **Why.** Without it a fresh offline install could not run any script with a PEP 723 header.
-
 ## D59: Built-in templates become self-contained folders in one namespace with user templates (2026-07-07)
 Amended by D76.
 - **Decision.** Built-ins live as `fused_render/templates/<name>/template.html` with sibling helpers and optional `icon.svg`, same shape as user templates (D50), under public names (`table`, `csv`, `xlsx`, `tree`, `markdown`, `image`, `media`, `pdf`, `code`, `text`). Name = folder = registry ref = `_mode` value = label, a stable public API. Resolution: user folder `~/.fused-render/<name>/` first (deliberate override channel), else built-in.
@@ -332,7 +294,7 @@ Amended by D81.
 - **Why.** Keeps the file case a plain lookup and one stat shape. Dispatching on `templates` keeps per-format logic out of the shell (D12). The user registry was originally excluded because a file-suffix rule had no clean directory meaning.
 
 ## D67: Roll back the openfused engine (2026-07-07)
-Reverts D55, D56, D57, D58.
+Reverts D55.
 Superseded by D69.
 - **Decision.** `executor.py`/`_child.py` return: bare `main()` with annotation-driven string coercion (D1), server-env imports (D14/D30), the old `{ok, result, error}` wire shape, Python >=3.10. D66's run-error logging (for openfused 500s) goes too. Features built on top were retargeted, not reverted: template folders and mode lists keep their paths; readers lose `@fused.udf`/PEP 723; the `api` template inspects bare `main()`.
 - **Why.** Owner call: roll back all engine changes, keep everything else.
@@ -388,7 +350,6 @@ Amends D42.
 - **Why.** Chrome caps HTTP/1.1 at 6 connections per origin; a 6-pane panel's SSE feeds held all of them, so every later fetch queued forever. WebSockets use a separate, larger pool. Rejected multiplexing one SSE stream via postMessage (complex, still breaks across tabs) and HTTP/2 (uvicorn lacks it).
 
 ## D75: Bookmarks persist server-side in `~/.fused-render/bookmarks.json` (2026-07-08)
-Supersedes D21.
 Amended by D77.
 Amended by D104.
 - **Decision.** `GET`/`PUT /api/bookmarks` (whole tree, atomic, last-write-wins, X-Fused guarded) in a new `fused_render/shell/` package that never imports `server`. Frontend reads stay synchronous from a cache hydrated at boot; mutations await the PUT before advancing the cache (no optimistic update). One-time import of legacy localStorage only while the file doesn't `exist`.
@@ -463,27 +424,9 @@ Amended by D268.
 
 ## D100: History comment rows deep-link into annotate via an id-only `comment` param (2026-07-10)
 Amends D96.
-Amended by D101.
-Superseded by D101.
 Superseded by D359 (comments log).
 - **Decision.** A history comment row opens `_mode=annotate&comment=<id>`; the id is the whole contract and is never cleared. Annotate's boot-time resolver focuses the id if in the live URL store, else does a one-shot sidecar lookup and imports it. Logic stays inside the two templates. Replaces D96's read-only comments.
 - **Why.** Owner reversed the read-only call. The earlier rejection was of synthesizing comment URLs; an id-only param seeds nothing but an id (like claude's `session_id`), and the live URL param stays the sole live store. Rejected clearing after use (symmetry with `session_id`) and copying full fields into the URL.
-
-## D101: Permanent `deleted_at` tombstones; deep link hydrates full state; absence never deletes (2026-07-10)
-Supersedes D100.
-Superseded by D359 (comments log).
-- **Decision.** Annotate's delete sends `deleted_ids` on the same `record` call that drops the comment, stamping a permanent `deleted_at` (seconds) atomically. Incoming `deleted_at` is stripped and stored ones never cleared. The deep link imports every non-tombstoned log entry (live wins) then focuses; tombstoned ids are never imported. History shows tombstoned rows struck and inert.
-- **Why.** Each shared URL carries only its own review subset, so absence means "not in this review", not deleted. A separate delete call could interleave and lose the stamp. Clearable tombstones let old URLs silently resurrect deletes (owner rejected undo; hand-edit to revive). Clicking tombstoned rows to resurrect was rejected the same day. Full hydration lands the link in the comment's whole context.
-
-## D102: Mounts: remote storage via rclone mounts exposed as local paths (2026-07-10)
-Amended by D132.
-- **Decision.** A mount is an rclone remote plus a mountpoint under `home_dir()/mounts/<name>`, managed through a detached `rclone rcd` daemon (spawn-or-reuse, survives server restarts, optional automount). Busy unmount asks tile daemons to quit, retries once, then fails loudly; never force-unmounts. Walks under mounts are clamped. Credentials live only in rclone config. VFS: full cache mode, 24h max age, no read-ahead (measured loss). macOS uses `nfsmount`, Linux FUSE, Windows WinFsp (D132). Code: `shell/mounts.py`.
-- **Why.** Owner-directed after a prototype. D2/D3 reframed, not overturned: the app still sees only local paths. rcd fixes orphaned mount children and OS-specific unmount. Dotdir mountpoints avoid root and iCloud/Spotlight crawling. A macOS-only desktop-client tier was dropped for one OS-agnostic mechanism.
-
-## D103: rclone bundled into the macOS app (2026-07-14)
-Amended by D132.
-- **Decision.** `build_dmg.sh` downloads a pinned arm64 rclone release, verifies its sha256, caches it, copies it to `Contents/Resources/bin/rclone` and smoke-tests it before signing. `rclone_bin()` resolves the bundled path when frozen, else `shutil.which`.
-- **Why.** Owner-directed: rclone was the app's last external prerequisite. arm64-only and pinned-version-plus-checksum were explicit owner calls over a universal2 binary and always-fetch-latest, matching the script's single-arch target and immutable caching.
 
 ## D81: Listing becomes the `_listing` sentinel mode; universal `/` dir key; `?listing=1` removed (2026-07-09)
 Amends D65.
@@ -520,11 +463,6 @@ Amended by D107.
 ## D92: Template management is its own route `/view/_templates`, not part of Preferences (2026-07-09)
 - **Decision.** A sentinel route with a sidebar button beside the Preferences gear. Once it shipped, the read-only registry glance was removed from Preferences (owner); the registry GET endpoint stays.
 - **Why.** The surface (bindings table, editor modal, inventory, import wizard) is far larger than any Preferences section. One home for bindings. A modal would lose URL-addressability, inconsistent with other shell surfaces (D8/D20/D40).
-
-## D93: User templates deletable with export-first prompt; core never deletable (2026-07-09)
-Superseded by D109.
-- **Decision.** `POST /api/templates/delete` removes one user folder only; core names 404, unsafe names 400, symlinks rejected. The modal offered export-and-delete, delete, or cancel; bindings were not rewritten. D109 replaced the bindings stance and buttons.
-- **Why.** Owner ask. A template folder is the only copy, so export-first makes deletion recoverable without a trash system. Cascading registry edits was rejected as two mutations in one click; soft-delete had no infra.
 
 ## D94: Templates view tab lives in the URL (`?tab=`), switched via navigateUrl (2026-07-09)
 Amends D60.
@@ -583,17 +521,12 @@ Amends D89.
 - **Why.** The importer's mode order is deliberate (D87). Binding unlanded or renamed names creates dangling refs. A shorter shadow would silently remove modes (D105's rule). `null`/`[]` is an explicit user choice (D95). Validate first so imports never half-apply.
 
 ## D109: Delete modal: two default-on checkboxes (export first, clean bindings) plus Delete/Cancel (2026-07-15)
-Supersedes D93.
 - **Decision.** Checkboxes "Export zip before deleting" and "Remove registry bindings for this template", both checked. `cleanRegistry` sweeps only the user registry with exact name matches; a key emptied by the sweep is removed (revert to core), never left as `[]`. A corrupt user registry is refused before deletion.
 - **Why.** Owner ask. D93 objected to hidden coupling, not cleanup; a visible default-on checkbox lets the user author both mutations. Leaving `[]` would mean "disable previews" (D95), a stronger action than chosen.
 
 ## D110: Archive previews land read-only (0444); mounts carry a persisted `read_only` flag (2026-07-15)
 - **Decision.** Zip/tar preview copies are written 0444 via tmp+`os.replace`; deliberate extracts stay writable. Mounts store `read_only`, re-detected non-mutatingly each attach (write-less backends, credential-less S3; inconclusive probes persist nothing), overridable in the create body. `server._writable` folds it in, flipping `stat.writable` and the write 403.
 - **Why.** Edits to archive previews silently never reached the archive; under a mount `W_OK` always says writable and failures surface only at async upload. The permission bit reuses the existing read-only contract. Write probes would drop junk into buckets and the VFS cache lies. Re-detect so credential changes converge. VFS `ReadOnly` deferred: per-mount options split the VFS instance.
-
-## D105: Windows "Open with" (`winopen.py`) and assets are committed and packaged (2nd D105) (2026-07-15)
-- **Decision.** `fused_render/winopen.py`, its icons and `scripts/windows/` helpers are tracked, and the `fused-render-open` gui-script is back in pyproject. Only the generic file icon ships; missing variants fall back to `fused-render.ico`.
-- **Why.** Hatchling excludes only `.gitignore` matches, so an untracked/info-excluded file got packaged only on machines that had it; clean CI builds lacked it and `--register` failed for customers. A feature real only on one machine is a footgun.
 
 ## D110: `fused-render://open?git=<github URL>` deep links sparse-clone a repo after a confirm page (2026-07-15)
 - **Decision.** The link carries the GitHub tree URL verbatim in `git`. macOS URL types and a Windows HKCU protocol class only ferry the raw URL to `GET /clone?src=`; parsing and cloning live in `deeplink.py`. Nothing touches disk until the confirm page's X-Fused-guarded `POST /api/clone`, which runs the user's own git (`--filter=blob:none --sparse`) into `~/Documents/Fused/<subpath basename>`. Re-click = `pull --ff-only`; foreign dirs refused. Single-segment refs only. The page states that confirming is the trust grant (cloned content runs same-origin and can run Python).
@@ -662,15 +595,6 @@ Amends D44.
 - **Decision.** The four localhost tile daemons (geotiff, netcdf, map vector, zarr_aoi) send `Access-Control-Allow-Origin: *`. Each mints a random token at startup, stored in its state file and returned by `ensure`; every endpoint except `/ping` requires `?t=<token>` or returns 403. The token rides the query string. Daemons exist to avoid `runPython`'s per-call subprocess cost during pan/zoom.
 - **Why.** Opposite of D36: their only client is a cross-port iframe that must read responses, so open CORS is deliberate. Loopback isn't a boundary against a malicious page in the same browser; a random port is obscurity. Token is as private as the filesystem, consistent with D3. Headers rejected because `<img>`/MapLibre can't set them; reflecting the main origin is unnecessary once tokens gate access.
 
-## D123: Bundled `learn/` ships as `learn.zip` and appears as a builtin read-only mount (2026-07-21)
-Amended by D419.
-- **Decision.** `build_dmg.sh` zips `learn/` fresh into `Contents/Resources/learn.zip` before signing and smoke-tests it with the bundled rclone. At startup `ensure_learn_mount()` upserts a `builtin: "learn"` record with an `:archive:` remote, read-only pinned at user level; the remote refreshes each start and the record is removed if the zip is absent. A user mount named "learn" is never clobbered. It never raises.
-- **Why.** The bundled content should present through the same mounts surface as remote data; loose files in Resources have no mount semantics. Smoke-testing with the shipped rclone fails the build if the archive backend disappears. An unmarked persistent record would go stale on upgrade and a user deletion would be permanent.
-
-## D124: Every `.html`/`.htm` file row is styled as a launchable app (2026-07-21)
-- **Decision.** HTML rows get an app-tile icon, a tint leaning toward the accent yellow (the one carve-out from "icons never use the accent"), an "App" chip that never changes row height, and an "Open App" context-menu verb. `isAppEntry()` in `FileIcons.tsx` is the single definition. No manifest, marker or per-folder config; behaviour unchanged.
-- **Why.** Owner goal: teach new users that HTML files are apps you launch. Folders move between users (no explorer-side metadata) and one dir can hold several apps (no `index.html`-only convention), so every HTML file is treated as launchable. Rejected entrypoint manifests (if helper clutter appears, mark helpers instead), content sniffing (false positives) and folder-as-bundle. Accepted: HTML documents look like apps too.
-
 ## D125: Fused account becomes a conditional Preferences tab; sidebar footer back to three tiles (2026-07-21)
 - **Decision.** The footer drops the account tile (Templates, Mounts, Preferences). The signed-in dot rides the Preferences tile, shown only when Deploy is enabled and logged in. Preferences gains `?tab=account`, rendered only when deploy is enabled (falls back otherwise). `/view/_account` redirects to `/view/_prefs?tab=account`.
 - **Why.** Owner ask: the tile read as a separate account concept, but fused-render has none; the only reason for it is opt-in Deploy, so the UI should reflect that dependency. A dot for a feature not enabled would be a mystery. Rejected a popover (every sentinel surface is a bookmarkable route, D80) and deleting `/view/_account` (linked and bookmarked; redirect is free).
@@ -698,18 +622,6 @@ Amended by D419.
 ## D131: Linux/Windows desktop state is the flat `~/.fused-render` dotdir, shared with dev/CLI (2026-07-23)
 - **Decision.** `supervisor/paths.py` sets state = `~/.fused-render` (with `logs/`, `temp/`) on Linux and Windows, exporting `FUSED_RENDER_HOME` so `home_dir()` matches macOS and the CLI. No `desktop/` namespace anywhere. Cache stays OS-native (XDG cache, `%LOCALAPPDATA%`); Linux runtime stays on `$XDG_RUNTIME_DIR` (tmpfs, 0700). Nothing may purge or reset `paths.state`. No migration.
 - **Why.** "All user config in one known place" is the product, and macOS already ships it; the user rejected the earlier `desktop/` subtree version of this decision, since sharing is the intent and only one server runs against the dir. Cache holds disposable GBs that must stay out of backups. Sockets/locks belong on tmpfs. Pre-release, so no migration. Rejected full XDG layout (scatters state, buries mounts).
-
-## D132: Windows remote mounts via the existing rcd path; WinFsp user-installed (2026-07-23)
-Extends D102.
-Extends D103.
-Superseded by D133.
-- **Decision.** On win32, `attach_mount` does not pre-create the mountpoint leaf (WinFsp refuses an existing dir; stale empty leaf removed, non-empty errors), and force-unmount just polls `os.path.ismount` without killing rcd. `_winfsp_available()` gates only new mount creation, after the adopt-existing branch, with a friendly install message. D133 later replaced the user-installs stance; the detector stays as fallback.
-- **Why.** Originally user-installed because WinFsp is GPLv3-with-exception against an unset repo license, mirroring rclone. Directory mounts keep D2/D3's local-paths invariant. Windows has no `umount` and the macOS escalation ladder is an NFS workaround; killing rcd would drop every mount.
-
-## D133: WinFsp bundled in the Windows installer and auto-installed when missing (2026-07-24)
-Supersedes D132.
-- **Decision.** The build pins and SHA256-verifies the WinFsp MSI; `installer.iss` skips if the driver exists, else extracts to temp and runs `msiexec /qn` via `runas`, the setup's single UAC prompt; the app itself stays per-user. A declined prompt or failed MSI is only logged; mounts fall back to the runtime "install WinFsp" message.
-- **Why.** Owner-directed: users shouldn't install WinFsp by hand; the licensing hesitation was resolved. A kernel driver needs an elevated per-machine MSI separate from the per-user install. Silent `runas` keeps setup one-click.
 
 ## D133: Download page adds Windows/Linux; `latest.json` written once by a merge job (2nd D133) (2026-07-24)
 - **Decision.** The download page gains Windows and Linux sections. OS jobs only export version/URL outputs after their own upload succeeds; a `publish-download-page` job (runs unless cancelled) merges them into the live `latest.json` and uploads. A non-404 fetch failure aborts rather than treating the manifest as empty. IAM adds scoped GetObject plus prefix-scoped ListBucket so a missing object returns 404, not 403.
@@ -849,10 +761,6 @@ Amended by D168.
 - **Decision.** No save button, dirty indicator or prompt: 2 s idle autosave plus flushes on blur, tab switch, pagehide and view-initiated navigation (`__fusedFlushEdits`); saves are single-flight. A clean buffer silently reloads on external change; a dirty one with a moved `mtime` gets a reload-or-keep banner and autosave suspends. External changes are detected on focus/visibility and via the `expectedMtime` lock, not polling. Read-only comes from `stat.writable`.
 - **Why.** No save ceremony is the behaviour being copied. Obsidian assumes a single writer; fused-render sits on shared and mount paths, so last-write-wins would eat edits. Polling `stat` caused the mount stat-storm incident, and templates must stay mount-agnostic. `os.access` lies on rclone cache mounts.
 
-## D156: Markdown graph refuses remote mounts entirely, in two independent places (2nd D156) (2026-07-28)
-- **Decision.** The folder mode's `condition.py` returns False for mount-backed paths, and `graph.py` refuses a mount root before walking or creating its index (`mount_unsupported`); both use `shell.mounts.is_mount_backed` and refuse if the import fails. Single-file `.md` on mounts stays supported. The gate never enumerates (tests make listing fatal) and only checks for an `index.md`/`Index.md` vault marker.
-- **Why.** Owner instruction: recursive walks wedge remote mounts (the MUR SST incident), so refusing beats bounding, and a truncated graph would silently mislead. Two halves because the gate is UX and the module is the guarantee against hand-typed URLs. `README.md` was dropped as a marker since every repo has one; `_mode=graph` still works by hand. Tests assert both directions.
-
 ## D157: Graph canvas extracted to `templates/shared/`; unbuilt features listed (2nd D157) (2026-07-28)
 Superseded by D158.
 - **Decision.** `templates/shared/graph-canvas.js` (a hand-rolled spring layout on Canvas 2D, colours read from CSS properties at draw time) is shared by the note panel and folder `graph` mode. Unbuilt items are named in MD-18a (frontmatter table, embeds, image paste, tuning file, gitignore-aware walk, watch subscription). Live Preview was deferred with `view=live` aliased to Source; D158 superseded that clause.
@@ -866,10 +774,6 @@ Supersedes D157.
 ## D159: Markdown follow-ups: StateField, vault-marker scan root, unknown vs missing (2nd D159) (2026-07-28)
 - **Decision.** Decorations are a `StateField` walking the whole document, rebuilt when the syntax tree advances. The scan root climbs up to 8 levels to the nearest `.obsidian/`, `.fused-graph.json` or `.git`, probe-only, never entering a mount. `resolved === null` means unknown: wikilinks inert, sidebar explains. A read-only mode via the `edit` param uses CM facets. Graph layout fits the canvas. Palettes use Obsidian's neutrals with fused's accent; `oneDark` kept only for fenced code.
 - **Why.** CM forbids line-break-spanning replacements from plugins, so tables threw and blanked the page. Using only the note's folder made links ghosts (owner complaint); probes are constant-time, listings aren't. A ghost or empty backlinks would falsely assert absence when nobody looked. D158's mode split stays removed. `oneDark` caused the ugly dark theme; owner rejected Obsidian's violet accent.
-
-## D160: Claude template finds claude.exe in install locations; win32 detach/liveness/cancel paths (2026-07-28)
-- **Decision.** `_claude_bin` resolves `FUSED_RENDER_CLAUDE_BIN` → `shutil.which` → per-platform install locations (on Windows `.exe` ahead of `.cmd`). On Windows, detach uses `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`, liveness uses `shared/procutil.pid_alive`, cancel uses `taskkill /T /F`. `PROJECTS` follows `CLAUDE_CONFIG_DIR`; ids reject `\` and drive prefixes. Win32 branches are simulated in tests on every host.
-- **Why.** GUI-launched processes inherit a login-time PATH that misses a fresh install. On Windows `os.kill(pid, 0)` sends Ctrl+C (signal 0 is `CTRL_C_EVENT`), so the liveness probe killed healthy runs as "claude exited unexpectedly". `start_new_session` is silently accepted and ignored on Windows: a POSIX-only kwarg leaves no trace at the call site. Rejected: reading PATH from the registry, refusing `.cmd` shims, testing only on the path-gated Windows runner.
 
 ## D161: Chat window is the permission prompt via --permission-prompt-tool MCP server; acceptEdits dropped (2026-07-28)
 Superseded by D247 (in part: the disallowed-tools list).
@@ -995,11 +899,6 @@ Superseded by D492.
 - **Decision.** The CodeMirror line-anchor strategy is chosen only when `.cm-lineNumbers` has a non-zero height; gutterless editors (the markdown notes view) use element-path/quote anchors, with quote containers hoisted to `.cm-content`.
 - **Why.** The notes view is CodeMirror with a CSS-hidden gutter, so annotate took the line path, found no lines, and swallowed every gesture after `preventDefault()`. `.cm-line` divs remount on scroll, so paths drift. Rejected: a hidden gutter in the markdown view (annotation-aware code in a view, which D78 removed; `display:none` fails the height filter anyway); `posAtCoords` (annotate deliberately can't reach the `EditorView`), kept as follow-up.
 
-## D186: A note opens read-only; editing is one click away and lives in the URL (2026-07-30)
-Superseded by D620.
-- **Decision.** An absent `edit` param is read-only; only `edit=1` enables editing, persisted in `fused.params` so it survives refresh and shared URLs. The toggle's `aria-pressed` tracks editing. Reverses MD-1a's "editing is the default, as in Obsidian".
-- **Why.** Owner call: fused-render is a file explorer where opening is a read, and with 2 s autosave a stray keystroke silently rewrites a note you opened to look at.
-
 ## D187: Graph band names and their gutter appear only when there is more than one band (2026-07-30)
 - **Decision.** Band names, fills and the reserved gutter share one `> 1` condition; a single band gets the full width.
 - **Why.** Reverses the earlier choice to always label. With one band the vertical axis distinguishes nothing, the breadcrumb already names the folder, and the gutter cost up to 92 px of a 320 px sidebar.
@@ -1012,10 +911,6 @@ Amended by D191.
 ## D189: Markdown toggles only where the grammar has a rule; ⌘K re-checks a Link against source (2026-07-30)
 - **Decision.** `~~` (⌘⇧X) and backtick (⌘⇧E) toggles were added; `==` highlight was refused. ⌘K treats an enclosing `Link` node as a link only if it also matches the plain-inline-link regex. ⌘B with no selection wraps the word under the caret; Tab accepts an open completion. ⌘E stays unbound. Every hand-built command checks `state.readOnly`.
 - **Why.** `==` has no grammar node, so markers would show bare or need a regex pass that disagrees with the grammar. The grammar wraps wikilink brackets in `Link` nodes, so trusting the tree would mangle wikilinks. ⌘E unbound keeps visible the owner call that the read-only toggle has no key. Read-only facets don't filter hand-built dispatches.
-
-## D190: Headings outline is the top section of the right sidebar and reads the live CodeMirror doc (2026-07-30)
-- **Decision.** The outline is a section above backlinks in the one `#side` panel, built from `view.state.doc` on `docChanged` (no timer), masking frontmatter and fenced code like graph.py. Rows scroll by line number; indent is relative nesting depth. No URL param; redraw skipped when unchanged.
-- **Why.** MD-19a allows one sidebar and one toggle. The saved payload lags until autosave, and a stale navigation aid is worse than none. `syntaxTree` is only parsed as far as CM has got, so tail headings would be missing. Scrolling by text hits the first duplicate heading. The outline has no state a shared URL must reproduce; rewriting on every keystroke loses scroll position.
 
 ## D191: Assets ship a resolver-validated wikilink form from the open note, or null if none resolves back (2026-07-30)
 Amends D188.
@@ -1042,14 +937,6 @@ Amends D188.
 - **Decision.** Tests snapshot the whole store across every action. The plan computes `unique_current` and stash viability up front; the sheet escalates "Overwrite permanently" when disk is unique and unstashable. Pre-restore bytes go into the target's sidecar `revertStash` (binary read). Writes are mkstemp + `os.replace` after the read-only-mount check (failing closed). The bridge requires the plan's `id` back plus `confirm_unique`. Symlinks are refused. One authority, `offer_reason`, decides whether revert is offered. The module is `templates/shared/file_history.py`, stdlib-only.
 - **Why.** The overwritten bytes are often the only copy. `os.access` lies under CacheMode=full. A confirm gate only in the page leaves the bridge unguarded; `enrich` once made one button restore or delete depending on a panel. `os.replace` swaps a symlink rather than writing through it. A template child has no PYTHONPATH. Owner removed the tick-to-confirm as friction. User annotate saves are not revertible.
 
-## D196: Cloning a deployed page is a download, not a git clone; publisher consent is mount state (2026-07-30)
-- **Decision.** Clones use a separate module and routes, always landing in a fresh `unique_dir` folder with no update-in-place. The clone-allowed flag lives on the mount, and the deploy dialog states it explicitly both ways. Unpack hardening is shared via `zip_import.py`.
-- **Why.** GitHub clone's update-in-place is safe only because `.git` proves identity; an archive has no verifiable provenance, so a second clone could overwrite an edited copy. A mount flag needs no reproducible bundle to toggle. The CLI's preserve-on-omit would make unticking do nothing. A second extractor is how hardened and unhardened paths end up side by side.
-
-## D197: A clone keeps only the page's files; apps are named after the page, not the export temp dir (2026-07-30)
-- **Decision.** No `.fused-render-bundle.json` is written into clones. `share create`/`repoint` get an explicit `--name` from the page (stem, else folder). The clone folder is named after the link token when publisher-chosen, else the app name (opaque-token shape check copied from fused, never a gate).
-- **Why.** The manifest was never read back and complicated the commit rollback. Names derived from `mkdtemp` leaked as `fused-render-deploy-pabxq903` into lists and clone folders. A chosen token is what the user's link says and survives redeploys; `fused` is optional, so the check is copied, not imported.
-
 ## D199: Pasted/dropped media use a multipart upload endpoint into a shared assets/, named by timestamp (2026-07-30)
 - **Decision.** New `POST /api/fs/upload` (multipart) with the same guard sequence as `_fs_write`; runtime gains `fused.uploadFile` and `fused.mkdir`. The template creates `assets/` itself. Files are timestamp-named; paste and drop share `insertMediaFiles(view, files, pos)`.
 - **Why.** Base64 inflates video by a third. `_fs_write`'s contract is text with mtime locking and create-exclusive semantics; overloading it forks the function. The upload route never creates directories, like `_fs_write`. Timestamps never collide, so no scan or prompt; orphaned media after note deletion matches Obsidian and belongs to a future sweep. Two copies of the flow would drift.
@@ -1070,10 +957,6 @@ Amends D188.
 - **Decision.** The server reads/writes native file-clipboard flavors and feeds the existing module clipboard store; `_fs_copy` does the copy. Change detection is a fingerprint of the path list (last seen), reconciled on focus. Cut is never honoured. On Linux, writes target the desktop from `XDG_CURRENT_DESKTOP`; reads try both. Every failure is `supported: false` with a 200.
 - **Why.** Webviews can't access native file flavors; `clipboardData.files` uploads bytes and drops folders. A second store would make every consumer branch. Linux has no change counter. No platform reliably flags cut on read, so honouring it would delete files on a guess. X11/Wayland have no OS clipboard and GNOME/KDE disagree. No new dependencies.
 
-## D198: macOS mount fragility was rclone's NFS handle cache: run RCLONE_NFS_CACHE_TYPE=disk via env (2026-08-03)
-- **Decision.** rcd runs with `RCLONE_NFS_CACHE_TYPE=disk` in the environment (not argv), cache reset per spawn. Kernel options gain `intr` and `nolocks`; `retrans` is dropped; `timeo=600` (60 s) kept.
-- **Why.** Any recursive walk permanently killed every mount: go-nfs's memory handler scans every cached handle per RPC, with no TTL (measured 29× slower stats at 50k handles; flat under `disk`). `rcd` rejects the cache flags as unknown, so env only. `intr` makes stuck processes killable; `nolocks` avoids hanging on absent NLM. Rejected `soft` (mid-read EIO looks like corruption, implies `deadtimeout`); `retrans` was inert on hard mounts. Rejected FUSE-T: non-commercial licence, same NFS symptom, experimental FSKit.
-
 ## D204: The engine pref's default flips to fused-when-available (2026-08-03)
 Reverts D70, D80.
 - **Decision.** An unset/unknown `engine` pref reads as `fused`; `effective_engine()` still ANDs it with availability, so it falls back to builtin when the package is absent. A stored `builtin` still pins builtin; `FUSED_RENDER_ENGINE` is unchanged. The radio stays two-way; the test suite pins `builtin`.
@@ -1092,14 +975,8 @@ Amended by D207.
 
 ## D207: claude_split annotations gain a PNG crop per note, attached by file path (2026-07-31)
 Amends D206.
-Amended by D208.
 - **Decision.** On send, the pane is rasterised once and each note's crop cut from it, uploaded to a 0700 `SHOTS` dir with `Read(//<shots>/**)` pre-approved; annotations gain `shot`/`shotNote`. Structured anchors stay primary. Blank WebGL canvases yield `shot: null` with an explanatory note. Any capture failure sends without shots.
 - **Why.** Some claims ("misaligned", "drew nothing") need pixels. A path costs zero tokens until the agent reads it; inline images are paid every turn. One pane capture keeps ancestor layout context. A blank image misleads the agent into debugging a nonexistent bug. Rejected: forcing `preserveDrawingBuffer` (no document-start hook), crops in the user's project, per-run dirs, MCP image blocks.
-
-## D208: claude_split gains an opt-in per-message whole-pane screenshot in a <pane-shot> block (2026-07-31)
-Extends D207.
-- **Decision.** A composer pill requests a whole-pane shot for the next send only, encoded from the existing bitmap with its own caps (1600 px, 900 KB), in a tag-delimited `<pane-shot>` block, allowed with zero annotations. Blank WebGL regions are annotated, never suppressed.
-- **Why.** Layout bugs have no single element; a crop hides the relationship that is the bug. Sibling block because a pane picture isn't per-anchor. Rejected: sticky toggle (silent always-on cost), exposing pixels via `app_state` (the user's screen is theirs to offer), inheriting the 640 px crop cap (unreadable).
 
 ## D209: Shots try WebP then PNG; filename comes from blob.type, never the requested format (2026-07-31)
 - **Decision.** `shotEncode` tries WebP at quality 0.8/0.6 then PNG at each size before halving resolution; first that fits wins. `shotExt(blob)` names files from `blob.type`. WebP support is probed once per page.
@@ -1142,43 +1019,6 @@ Superseded by D228 (in part).
 ## D215: The generated wrapper defines __file__ and __name__ ("__fused_module__") in exec globals (2026-08-04)
 - **Decision.** `engine.build_code` sets `__file__` to the script's real absolute path and `__name__` to `"__fused_module__"`, matching the built-in executor; parity tests pin both. Existing template `__file__` guards are left (now dead). `__spec__`/`__loader__`/`__package__` stay undefined.
 - **Why.** Module-level `__file__` raised `NameError` under the fused engine; `compile()`'s filename only labels tracebacks. Twenty templates had hand-patched it while user pages rediscovered it. Not `"__main__"`, so dormant `if __name__ == "__main__"` blocks stay dormant. Faking a spec/loader would lie about loading.
-
-## D219: Drive sign-in in-app via rclone authorize, remote created over rcd; user must bring an OAuth client (2026-08-04)
-- **Decision.** The server spawns `rclone authorize "drive"` (system browser, loopback), polls/cancels like account login, and creates the remote over rcd, never argv. Scope is full `drive`; `--drive-skip-gdocs` set. Drive sign-in requires the user's own `client_id`/`client_secret` (400 otherwise), with a console-setup stepper; credential status covers every OAuth backend.
-- **Why.** Owner call. Embedded webviews are rejected by Google (`disallowed_useragent`, OOB killed). rclone's shared client ID is being retired after Google starts charging. Rejected: bundling our own client (we'd pay, plus annual CASA assessment for a restricted scope), `drive.file` (sees only app-created files), automating Cloud setup (no API), driving rclone's config state machine. Docs/Sheets have no bytes and would fail to round-trip.
-
-## D221: Pending and failed VFS uploads are read from rcd's vfs/queue and shown on the mount (2026-08-04)
-- **Decision.** The per-mount probe in `GET /api/mounts` reads `vfs/queue` and reports queued vs failing items (non-empty `err`, climbing `tries`).
-- **Why.** Owner call: with CacheMode=full a save succeeds locally, so failed uploads are silent data loss from the user's view. Rejected: scraping the rcd log (free-form, rotating, wording-dependent), blocking writes on upload (makes the mount unusable).
-
-## D220: nolocks stays; localocks rejected; database files on macOS mounts stay unsupported (2026-08-04)
-- **Decision.** `NFS_MOUNT_OPT` keeps `nolocks`; `localocks` is deliberately not enabled, so SQLite/DuckDB database opens on macOS mounts fail fast.
-- **Why.** Owner call: reading a database from Drive is very unlikely. Parquet/GeoTIFF reads take no lock and are unaffected. Read-write databases on Drive are bad regardless (whole-file re-uploads, torn async uploads, WAL `-shm` over network). `localocks` would help only reads and couldn't be verified off macOS. Recorded as available, not an oversight.
-
-## D222: A mount probe that times out no longer reads as disconnected (2026-08-04)
-- **Decision.** `probe()` publishes `mounted` from cheap checks (`_is_mounted`, `_mount_wedged`, rcd membership) before `os.listdir`, which can only downgrade on error. A listdir still outstanding past `LISTDIR_STUCK_AFTER` (60 s) reports disconnected, and no second listdir starts into it.
-- **Why.** A timeout is absence of evidence, not failure. Healthy Drive listings took 18–35 s against a 3 s timeout, so mounts flapped to 503 every 30 s. Rejected raising `PROBE_TIMEOUT` (slows the list for everyone) or per-backend timeouts (just moves the cliff). A hanging readdir previously showed green forever and leaked threads; 60 s is ~1.7× the worst healthy listing.
-
-## D223: OAuth client id/secret reach rclone authorize via environment, never argv (2026-08-04)
-- **Decision.** Credentials pass as `RCLONE_<BACKEND>_CLIENT_ID`/`_SECRET` in a `Popen(env=…)` overlay; a test asserts the secret is absent from `_authorize_argv`. The secret is cleared from `_ActiveAuthorize` in a `finally`.
-- **Why.** `rclone authorize` takes them only positionally, and `/proc/<pid>/cmdline` is world-readable while `environ` is owner-only. Same invariant as the S3 key and rcd secret. Rejected: argv ("simplifying" back is the risk), rclone's config state machine. A credential on a long-lived record turns a crash dump into a leak.
-
-## D224: Mounts page has one provider-driven "Add storage" picker over six providers; no OneDrive or iCloud (2026-08-04)
-- **Decision.** A card grid (Drive, Dropbox, Box, AWS S3, S3-compatible, public buckets) states each setup cost and opens its flow in a `Modal`; old links are removed. Dropbox/Box never show client fields. The Add-mount form is unchanged.
-- **Why.** Owner call: three scattered entry points hid what was possible. Dropbox/Box are one registry entry each with no client setup. Rejected OneDrive (post-consent drive picker needs rclone's interactive state machine; deferred, not impossible) and iCloud (experimental backend, requires the real Apple ID password, token expires every 30 days). Two paths to one flow is ambiguity.
-
-## D225: Sign-in Cancel waits for the server's in_flight to drop; a refused start offers its own Cancel (2026-08-04)
-- **Decision.** An accepted cancel returns `standdown`: the modal shows "Canceling…" and polls until `in_flight` clears, treating a settled failure as cancelled but still reporting `ok` if a remote was created. A start refused as already-running queries status and offers "Cancel that sign-in".
-- **Why.** The child holds port 53682 until reaped, so an immediate retry 409'd. Banner-ing the user's own cancel scolds them. The refused start removed the only Cancel, leaving a 300 s timeout. Never match error text. Rejected killing the child on unmount (user may be mid-consent elsewhere).
-
-## D226: `replacing` is derived from whether the remote exists, never from the client's replace flag (2026-08-04)
-- **Decision.** The server computes `replacing` from the remote list it already reads for the collision check.
-- **Why.** `replace` is permission; `replacing` controls rollback. A still-ticked hidden checkbox marked a brand-new remote as the user's, so a failed sign-in left a half-created remote. Fixing it server-side covers every caller.
-
-## D227: Sessions sub-app ships as bundled html+py content on a second builtin zip mount, not native React (2026-08-04)
-Superseded by D627.
-- **Decision.** `BUILTIN_MOUNTS` drives N read-only builtin zips (`learn.zip`, `sessions.zip`); the shell renders `sessions/inbox.html` at `/sessions` chrome-free. Triage state writes to `~/.fused-render/claude-sessions/` (honoring `FUSED_RENDER_HOME`), never beside the scripts.
-- **Why.** Rebuilding a working ~2.2k-line UI in React gains users nothing, and shipping it dogfoods the authoring story. The mount is read-only and state must survive zip upgrades. Accepted: 5 s `runPython` polling; a FastAPI+React rebuild is the v2 path if it hurts.
 
 ## D228: --plugin-dir is passed unconditionally; D216's claude --help probe is deleted (2026-08-04)
 Supersedes D216 (in part).
@@ -1225,10 +1065,6 @@ Superseded by D239.
 - **Decision.** One chat template, named `claude`, serves files and folders. Its gate accepts any existing file or directory but still refuses mount-backed paths. The system prompt is chosen per run from `entry_html` (app folder / ordinary folder / file), the same rule as the pane. Old `?_mode=claude_split` links fall through to the default view, with no alias. The on-disk `.claude-split.json` sidecar name is not renamed. (The ordinary-folder left pane this added was removed by D239.)
 - **Why.** Owner's decision: plain `claude` was the stale side of a fork, missing six improvements (overload reporting, queueing, etc.). An agent on an rclone/NFS mount rewrites the tree through FUSE, so that capability was deliberately removed. A rename that leaves a compatibility shim has not finished. The sidecar exists on users' disks.
 
-## D238: Listing preview pane's self target (nothing selected) shows a neutral hint, not a mode (2026-08-04)
-- **Decision.** With nothing selected, the pane no longer defaults to the folder's first opt-in mode (`claude`). Final state, per owner: the self target has no mode picker at all — the header shows the folder's icon, name and primary action, and the body is always the hint. `paneModeList` no longer takes `self`; `activePaneMode` is plain first-wins with an override. An interim `_none` "No preview" mode entry was overturned.
-- **Why.** Opening the pane showed a chat as the folder's default preview, because the self row drops `_listing` and `claude` became `modes[0]`. "No preview" is not a view to pick; the gesture for "no preview" is closing the pane. A picker on the self row could only offer heavyweight opt-ins like a chat nobody came for. Rejected: re-adding `_listing` for the self row (redundant) and filtering out the chat (the shell doesn't withhold modes for host reasons, D236).
-
 ## D239: An ordinary folder's chat gets no left pane; `app_state` is withheld without a pane (2026-08-04)
 Supersedes D237.
 Amended by D298.
@@ -1267,8 +1103,6 @@ Amended by D626.
 - **Why.** Auto-commits recorded typing, not changes, burying meaningful commits, and committed the working tree out from under the Source Control view. Rejected: a preference (two shapes for every downstream surface), a coarser debounce (an arbitrary window is no more a unit of work), and committing only "significant" mutations (unpredictable; half a safety net is worse than none). Accepted cost: editor mistakes aren't recoverable from an auto-commit; the editor's undo and the `git` view cover that.
 
 ## D246: The claude chat transcript renders a turn's segments: tool chips, thinking, markdown prose (2026-08-04)
-Amended by D267.
-Superseded by D267.
 - **Relation.** Supersedes POC §6.
 - **Decision.** `_segments_from_rows` returns an ordered text/thinking/tool record and one `renderSegments` renders it for live, restored and re-attached turns. Where `segments` is non-empty it is authoritative and the flat `text` is never rendered beside it. Tool input/output is inserted via `textContent`, never `innerHTML`. A thinking block renders only when it has a body. Edit diffs share `formatEditDiff` with the approval card. (Which chips open by default is now D267's rule.)
 - **Why.** A flat string hid allowed tool calls, lost approval cards on reload, and concatenated non-prose into the reply. Rendering both would print the reply twice. Tool output is filesystem/stdout bytes, so markdown-rendering it could inject a `<script>`. Some models (e.g. sonnet) send redacted, empty thinking, which produced an empty "Thought for a moment" disclosure. Known gap: an errored run still drops its whole reply bubble, including real tool calls.
@@ -1298,19 +1132,11 @@ Amended by D256.
 - **Decision.** Purpose comes from an evidence chain (card `pipeline_tag`, diffusers `model_index.json`, sentence-transformers marker, `config.json` architectures, `.gguf`), with the source shown on hover. Parameters are summed from safetensors header shapes, absent for `.bin`/`.gguf`. Release date is refused; the card shows `added` (oldest file). All reads preserve atime; metadata is cached per snapshot keyed by mtime.
 - **Why.** File size ÷ assumed dtype is a guess dressed as a measurement. Release date needs a network call, and the app reads the local disk; a cache inventory that phones home about your models is a different product. Rejected: a YAML library (only two scalar keys needed) and a curated model-type name table (goes stale; suffix convention degrades to silence, not wrong answers).
 
-## D252: A cached model folder gets two read-only gated views: `model_card` and `model_tokenizer` (2026-08-04)
-Amended by D254.
-Amended by D253.
-- **Decision.** Two ordinary templates on the universal `/` key, gated by `condition.py`. Nothing loads weights or imports torch. The tokenizer view declares `tokenizers` in its own `pyproject.toml` and splits so the dependency-free half (vocab facts from `tokenizer.json`) always works. Gates are constant-time with one bounded read to confirm a `config.json` is a model config. Reads restore atime. Not a default mode; the AI Models card asks for it by name.
-- **Why.** The folder already resolves templates, so no new shell surface is needed. Gates run on every folder, including slow mounts, and `config.json` is a common filename. CT-12 forbids a gated default beside an ungated one. A hand-rolled BPE would give plausible wrong counts. Accepted: under the built-in engine the tokenizer can't encode.
-
 ## D253: Model templates resolve the cache repo themselves; tokenizer built for a stateless runtime (2026-08-04)
-Amends D252.
 - **Decision.** Gates and readers resolve both a snapshot folder and the cache repo folder via `refs/main` (one bounded read, no listing; fail closed without a ref), with separate copies of the rule pinned equal by a test. The fake module-level cache in `tokenize_text.py` is deleted: facts are parsed once on load on their own request channel, keystrokes ask for encoding only. Gates restore atime; the mount shim drops `os.utime` on mount paths.
 - **Why.** The tokenizer view was never offered from the AI Models page. Templates can't import siblings (PY-15). Gates may not enumerate over a mount. Every `runPython` is a fresh subprocess, so the cache never existed. A keystroke on the default channel would supersede the facts call. A resident tokenizer is a different design; per-keystroke Rust load is acceptable.
 
 ## D254: One model view, not two: the tokenizer becomes a section of the model card (2026-08-04)
-Amends D252.
 - **Decision.** `model_tokenizer` and its gate are deleted; `model_card` gets a Tokenizer section when the resolved revision has a `tokenizer.json`. `inspect_model.py` resolves the revision and passes `root` to `tokenize_text.py`, which resolves nothing (the duplicate rule and agreement test go). The section is inert until the first keystroke, which fetches facts and encoding together. `tokenizer.json` alone now qualifies a folder; the gate checks `isfile` before `os.stat`. `model_card` now declares `tokenizers`; `inspect_model.py` stays stdlib-only.
 - **Why.** Two modes answering "what is this?" for one model; passing the answer removes drift instead of testing for it. `tokenizer.json` can be tens of MB, so parsing on open is unasked-for work. Over a mount `isfile` can be answered from the listing; `stat` costs a round trip. No folder would remain for a separate tokenizer mode.
 
@@ -1336,10 +1162,6 @@ Amends D244.
 ## D259: "Loaded" is shown loudly, and "downloaded" isn't claimed until a snapshot is materialised (2026-08-04)
 - **Decision.** A loaded model gets a filled badge and whole-card colour change in the app's "running" green. "You have this" requires a materialised snapshot, not just the `models--org--name/` folder. `GET /api/ai/runtime` reports `downloading` beside `loaded`. Download progress is measured from disk on a one-second poll that doubles as the heartbeat. Discover reuses the page's single cache walk. Port-handshake files are per bring-up.
 - **Why.** Loaded costs RAM continuously and a grid is swept before it is read; a tiny dot didn't survive the sweep. huggingface_hub creates the repo folder on the first byte, so the card claimed "downloaded" seconds into a pull. `snapshot_download` exposes only a file counter, giving "10 / 11 B". Two cache walks meant two definitions of "on this machine". Per-capability handshake files let overlapping bring-ups delete each other's port.
-
-## D260: AI Models "Cached" tab becomes "Local", and the tab lives in the URL (2026-08-04)
-- **Decision.** Tabs are Local/Discover; the choice is `?tab=discover` (default omitted). `/ai-models` is the one shell route not keyed on the navigation epoch, subscribing to the URL itself. The cache directory caption links into the explorer and the Hub host links out (host taken from the server-reported endpoint, so mirrors are named). The total reads "43 GB total".
-- **Why.** "Cached" names the mechanism, not what the machine has. The back button should undo a tab switch. Remounting would re-walk the whole cache and discard Discover's search text. The app is a file explorer, so a plain path asks the user to copy it into the thing they're looking at; the host line discloses who the page queries.
 
 ## D261: Images join the AI API; the worker contract moves into `runners/worker_base.py` (2026-08-04)
 - **Decision.** `fused.ai.image({prompt})` → `POST /api/ai/image` returns a `jobId` plus server-chosen path and seed and the clamped request. Unlike text, an image call waits inside its job for the model load; the load reports to `sys:ai-model:<repo>`, each render to its own `sys:ai-image:<uid>`. The worker contract is in stdlib-only `worker_base.py`, tested with stub callables. Quantized component substitutions are an explicit table.
@@ -1373,12 +1195,6 @@ Amended by D297.
 Amended by D1336.
 - **Decision.** Every uv invocation goes through `_uv_env`, stripping `PYTHONHOME`/`PYTHONPATH`/`PYTHONEXECUTABLE`/`PYTHONSTARTUP`/`VIRTUAL_ENV` (restated, paired to the backend's list by a test, since the worker must not import `fused_render`, D152). `diffusers>=0.39` replaces the `git+` pin; a test refuses any ` @ ` dependency in runner declarations. `_start_resident` returns the worker record and the wait reads state/error under the same lock as the failure path. `build_dmg.sh` also prunes `_distutils_hack`.
 - **Why.** In the packaged macOS app py2app's `PYTHONHOME` leaked into uv's build interpreter, breaking source builds (`jaraco.text`); only the git pin needed a build. Stripping is safe since D212's symlink lets the bundled interpreter self-locate. An unpinned `HEAD` can break the runner between installs. The waiter could never see "error", so it reported "unloaded" and users retried five times. "Unloaded" stays for real evictions. Not done: no negative cache for failed syncs.
-
-## D267: Exactly one chat-log card is open, the newest; a user's click is a sticky override (2026-08-04)
-Supersedes D246.
-Superseded by D299 (newest-card-open rule; its per-card override is kept).
-- **Decision.** `registerCard` opens the newest card and folds the one it replaced; nothing else auto-opens. A user's click on a card permanently overrides the policy in both directions, recorded from the summary's `click`, not `toggle`. Overrides are keyed by `tool_use` id (thinking by its index), not held on the element, and `resetCardPolicy()` clears them when the whole transcript is replaced. History replay uses the same renderer.
-- **Why.** The per-tool open list (`Edit`/`Write`/`TodoWrite`) buried the reply under many open diffs, or opened nothing on a turn ending in `Bash`; position is the honest predictor of what's still news. `toggle` fires async and for programmatic opens, so it can't tell the user from the policy. Re-renders rebuild the nodes. Without reset, a fold would leak into an untouched session. Accepted: thinking overrides don't survive a turn rebuild.
 
 ## D268: The once-per-visit history push is spent only on a param write following a user gesture (2026-08-04)
 Amends D8, D99.
@@ -1437,15 +1253,8 @@ Supersedes D263, D240.
 
 ## D280: A selected folder is previewed as a folder, never its page; `claude` leads the `/` key (2026-08-04)
 Supersedes D269 (pane retarget only).
-Amended by D281.
 - **Decision.** The listing pane's retarget of a selected folder to its entry page is deleted, with `lib/app-entry.ts`; cards still open entry pages and the server and claude template keep the entry rule. The universal `/` key becomes `["claude", "_listing", …]`, keeping `_listing` as the one unconditional entry so a full-screen folder still defaults to its listing. The chat's own pane is suppressed via `chat_only=1`, centralised in `paneChatOnly`.
 - **Why.** Owner: "we don't want rendering" — highlighting a row must not run an app. The owner wants folders to default to chat in the pane. Dropping `_listing` made folders unbrowsable (`defaultMode` fell to a gated chat with no way back). Without `chat_only`, the chat's own pane would nest the app render again.
-
-## D281: A selected folder has no `preview` side: the pane pill drops Preview and lands on Claude (2026-08-04)
-Amends D280.
-Amended by D284.
-- **Decision.** `paneSideList` takes the row's kind: a selected directory offers only the companions (`claude`, `git`), and `activePaneSide` falls back to the first offered side; explicit `?_side=git` still wins. The self target keeps its Preview hint. Only when neither companion is offered (e.g. mount-backed) does `preview` (the `_listing` peek) return. While gate probes are pending the list is empty (skeleton, nothing mounted). The pane mounts only the settled lead (`useSettledLead`, 250 ms). A guard fails if any directory key binds a mode labelled "Preview".
-- **Why.** Owner saw "Preview" selected over a rendered chat; a folder has nothing left to preview. Treating pending as denied flashed Preview and double-spawned `agent.py`. A fresh folder chat costs four `/api/run` spawns, so arrow-keying through forty folders made 160 — where a folder row previously cost zero Python. Known gap: gate verdicts are the open folder's, not the child's.
 
 ## D282: One 30 % width for both companion columns and no conditional layout logic in that path (2026-08-04)
 Amended by D283.
@@ -1456,11 +1265,6 @@ Amended by D283.
 Amends D282.
 - **Decision.** `companionFrac(containerW)` replaces the constant and both surfaces call it; threshold 1000 px inclusive (briefly 720, raised at the owner's request). An unmeasured container counts as not small. Measurement (`useSplitWidth`) returns, on the container, never the viewport. The tiers and the 700 px visibility gate stay deleted.
 - **Why.** Owner found 30 % too narrow on a small window. D282's argument that the 280 px floor "already says so" was arithmetically wrong (280 of 720 is 39 %). One shared function keeps the surfaces from drifting. 1000 reuses an already-reasoned boundary. Guessing small and snapping to a third is the one visible failure. Measuring the container means a small embed behaves like a small window.
-
-## D284: Nothing selected is a folder subject too: no Preview side or hint, lands on folder chat (2026-08-04)
-Amends D281.
-- **Decision.** `paneSideList`'s flag becomes `subjectIsDir`: a selected directory or no selection. With nothing selected the pane offers only the companions and lands on the chat about the open folder; the pending-probe empty list still holds the skeleton. Multi-selection keeps its `preview` side and "N items selected". The `self` target and its hint remain only for the case where neither companion is offered.
-- **Why.** Owner: "the 'Select a file to preview.' and the preview template in the dropdown when nothing is selected is wrong." D281's rule — a folder is not a thing this pane previews — applies to the open folder too, and since D278 that is the state every folder opens into. Several rows are not a folder.
 
 ## D285: The whole-pane screenshot returns as a click-to-capture button with a visible chip (2026-08-04)
 Amended by D286.
@@ -1510,16 +1314,9 @@ Amended by D305.
 - **Why.** Both flags force CPython's fork path; the forked child ran PROJ's `pthread_atfork` handler against the server's live `proj.db` and segfaulted, so a healthy venv was deleted and rebuilt, and the rebuild installer died the same way in an endless retry loop (the D277 crash at the two sites D277 left alone). Per D212, state may only be destroyed on definite evidence; treating signals as inconclusive also stops an OOM kill or shutdown SIGTERM from forcing a multi-GB re-download. `ai/supervisor.py`'s worker spawns are deliberately untouched: no evidence yet, and posix_spawn would require dropping their `cwd`.
 
 ## D293: Torch text runner below MLX for Windows/Linux; catalog keyed by runner; device reported (2026-08-04)
-Amended by D294.
 Superseded by D416 (in part).
 - **Decision.** A `transformers_text` runner registers below MLX (first match wins). `SUGGESTIONS` is keyed by RUNNER, and `describe()` resolves the runner the way a load does. Each runner reports the device the model landed on, shown as "on CPU" on the loaded card and as a backend fact in Discover. `registry.unavailable_reason()` separates "no runner on this machine" from "no suggestion". Curated models: unquantized safetensors, ungated, CPU-sized.
 - **Why.** Local chat was unusable off Apple Silicon. llama.cpp was rejected then because it shipped no PyPI wheels (needs a C++ toolchain). onnxruntime-genai was deferred because it loads only ONNX repos. Windows CUDA was deferred (a ~3GB runtime for every user). The PyPI torch wheel is CPU-only on Windows, so a healthy but slow model needs explaining. D416 removed the torch backend after llama.cpp won a measurement on every axis; runner-keyed catalog, device reporting and two-runner capabilities survive (`mlx-text` then `llamacpp-text`).
-
-## D294: Torch text runner scope fixed; each request owns a joined stop signal (2026-08-04)
-Amends D293.
-Superseded by D416.
-- **Decision.** The torch text runner serves Windows and Linux, and Apple Silicon only as a fallback below MLX; Intel macOS is refused. Each request sets a request-local stopping criterion in `finally` and joins its producer thread before ending.
-- **Why.** Intel macOS is not a distribution target. MPS was verified, so Transformers must stay available when MLX is absent. On a client disconnect, `GENERATE_LOCK` was released while the abandoned producer kept generating, letting a retry enter the model concurrently. D416 withdrew the runner; `llama_text` has no producer thread.
 
 ## D295: Curated model sizes may be download estimates summed from Hub file metadata (2026-08-04)
 Amends D255.
@@ -1553,7 +1350,6 @@ Amended by D306.
 - **Why.** "Annotate" names the mechanism; users are commenting. A label that flips to "Commenting" changes width and reads as two features. A mechanical swap would ship "Comment the preview". The ids and params are a wire format on bookmarked and shared URLs and a cross-repo seam, so renaming them silently breaks links. The model's prompt contract is not a place to spend a rename.
 
 ## D299: Every collapsible transcript card ships folded; only the user's click opens one (2026-08-04)
-Supersedes D267 (newest-card-open rule; its per-card override is kept).
 - **Decision.** All tool/thinking cards default closed, including the newest and the still-streaming one. The user override is still recorded from the summary's `click` (not `toggle`), keyed by `tool_use` id or segment index, and cleared by `resetCardPolicy()`. The `newestCard` bookkeeping is deleted.
 - **Why.** "Newest card open" made a live transcript reflow on every tool call. Cards expanded, shoved the page up, then folded under the reader's cursor. A column of one-line summaries keeps the reply where the eye left it. A wrong guess costs the reader a moving page; a right guess saves only one click. `toggle` also fires for programmatic opens, so it cannot tell a user's fold from a repaint. A variable nothing reads is a false lead for the next reader.
 
@@ -1628,23 +1424,11 @@ Amended by D318.
 - **Decision.** Workers append one complete JSON line per segment (shared `runners/partial.py`, `ensure_ascii=False`, speaker labels immediate). The file is removed on success and on cancel, and left on error as salvage. `runtime.js` tails it with HTTP `Range` on the existing poll and calls `onSegment` (no request unless passed). The final `.json` stays the source of truth and drains the rest by count. Failures carry `err.output`/`err.outputPartial`.
 - **Why.** A 90-minute recording showed no words for twenty minutes. The job row was rejected because every poll would ship the whole transcript to every watcher. A held-open NDJSON stream was rejected because transcription must outlive the page. A file keeps both properties. Buffered or partial writes break a tailing reader. Byte offsets require matching encoding. Deleting 80 minutes of salvage for tidiness is the worst trade. Range support was verified against the real route. Pages should not reimplement tailing. Verified against stubs only.
 
-## D312: Delete the Discover tab's Hub search (reverted before it shipped) (2026-08-04)
-Superseded by D313.
-- **Decision.** Remove the Hub search (box, filters, `routers/hub_models.py`, endpoints), leaving the curated catalog laid out in the Local tab's section language with muted runner notes. Reverted by D313 before leaving the branch.
-- **Why.** The search offered tens of thousands of repos that no registered engine could load, under a caption admitting results were read-only. Filtering to loadable formats seemed impossible because the Hub has no format query. D313 kept the diagnosis (results must be actionable) but judged deletion too broad. Muting the notes is still argued here: none reports a problem, and orange that means nothing teaches readers to ignore orange.
-
 ## D313: Hub search kept: top of Discover, replaces curated grid, only loadable tags (2026-08-04)
-Supersedes D312.
-Amended by D314.
 Amended by D316.
 Amended by D317.
 - **Decision.** The search box sits at the top of Discover, and a query replaces the curated sections. `supported_tags()` filters candidate pipeline tags through `registry.capability_for_task`, the same function that gates Load. `_model_row` drops rows with an unrunnable tag, no tag, gated or private. Unfiltered queries over-fetch 4x (cap 200) and truncate after filtering. Filtering is by capability existence, not by what this host can run.
 - **Why.** The complaint was about what search returned, not that it existed, and the shortlist cannot answer "what else is out there". Below three screens of cards the box was unreachable, and showing two grids makes the reader ask which one is talking. Asking the registry means "searchable" and "loadable" cannot drift. Gated repos would 403; "every card here works" is worth more. Rejected: client-side filtering (wastes the rate limit), one request per tag (3x the rate limit), and read-only results with a better caption.
-
-## D314: Discover faces get headings "Suggested models"/"Search results" with provenance (2026-08-04)
-Amends D313.
-- **Decision.** Each face has a section-tier heading, with capabilities as subgroups beneath it, and a muted count plus source (`11 picked for this machine` vs `"whisper" · 24 on huggingface.co`). The query is quoted only if one was typed, and the count is hidden while loading. State prose sits under its heading. The heading is one string on `DiscoverChrome`. One `--am-gap-*` spacing scale serves both tabs.
-- **Why.** Only a paragraph's presence distinguished the faces, which a reader scrolling back up cannot perceive. A heavier rule makes it read as the parent, not a sibling. "0 results" during loading is a wrong answer where silence is merely missing. Rejected: per-card badges (redundant, and would contradict D313's point that Hub cards are as actionable), and a heading on only one face (the asymmetry that caused the complaint).
 
 ## D315: Runner notes move from Discover headings to the Engines tab's serving engine (2026-08-04)
 - **Decision.** A runner's `note` renders on the Engines tab under the effective runner's row (`engineNote`), for all runners, never on Discover. `Runner.note` and `runnerNote` in `catalog.describe()` stay.
@@ -1811,8 +1595,6 @@ Extends D338 (as the source cites it; the phase-1 ranking work is D341).
 
 ## D350: Canvas-clone sessions push with the standard CLI, intercepted into the watcher's _push (undated)
 Amended by D351.
-Amended by D352.
-Amended by D353.
 Superseded by D360 (its plugin-discovery correction).
 Amended by D361.
 - **Decision.** `fused_render/_fused_cli.py` intercepts matching push argv and runs `_push` server-side (probe, merge, guard). Unknown shapes fall through; `--no-validate`/`--no-ignore` are refused. An env marker set in `_cli_env` prevents reentrancy. Concurrency refusals are `code: "busy"` and never set `push_state "error"`. The watcher holds auto-push while a session is live. The workbench lock uses `agent_active` from a live PID via unbounded `_live_run`. Release requires no run, nothing pending, and a grace window longer than the workbench's ~10s poll; a failed push releases. Without a capability ack, a scrim and banner say the workbench cannot be locked. The workbench plugin is passed via `--plugin-dir`.
@@ -1822,24 +1604,6 @@ Amended by D361.
 Amends D350.
 - **Decision.** `_post_push` catches `TimeoutError` before `OSError` and returns `_TIMED_OUT`. `_canvas_push.py` refuses on that and on a `no_watcher` 409, telling the session to open the canvas. Fall-through remains only for no `FUSED_RENDER_ORIGIN` or a target outside the canvases root.
 - **Why.** Review: a timeout after connect means the guarded push may still be running, so falling through ran an unguarded push concurrently; localhost connect failures are immediate. A `.sync/<name>.json` base can exist without a watcher. D350 made this the standard push path, so `no_watcher` is common.
-
-## D352: Workbench lock engages only while a push or pull/merge is moving files (undated)
-Amends D350.
-Amended by D354.
-Amended by D362.
-- **Decision.** `decideLock` ignores `agent_active`, which is still reported. Triggers are `push_state` pending/pushing and a new `pulling` flag on `_SyncManager`; both start a lock unconditionally. The grace window after release applies only after a push, tracked via `prevHold`. A pull releases immediately. Three consecutive failed status polls (`FAILED_POLLS_BEFORE_RELEASE`) count as a dropped watcher, which releases.
-- **Why.** Owner: a plain "hi" locked the workbench, and users must not be blocked for a whole chat. A push moves the remote under the workbench's ~10s poll (the D339 shape); a pull only writes local files. Accepted trade-off, explicitly by the owner: concurrent edits between syncs are absorbed by D338's merge, and same-file conflicts may surface. A failing poll must not strand the lock on.
-
-## D353: The workbench enforces the canvas lock; our scrim is a light unacked fallback (undated)
-Amends D350.
-- **Decision.** Once an engagement gets `fused-embed-lock-ack`, there is no blocking layer, only a `pointer-events: none` banner. Unacked, a light `rgba(20,20,25,0.14)` scrim blocks events. Ack state resets per engagement (`nextAckState`). A late ack upgrades to pass-through, and a stale timeout never downgrades.
-- **Why.** The near-black scrim ate every event, so a locked canvas could not even pan or zoom. Informing and enforcing are separate: the workbench can permit its own navigation. A new lock should assume nothing yet.
-
-## D354: `decideLock`'s publishing hold engages only on `push_state === "pushing"`, not `"pending"` (undated)
-Amends D352.
-Amended by D361.
-- **Decision.** `"pending"` is treated as idle for locking: no hold and no grace window. `"pushing"`, `"pulling"` and the post-publish grace are unchanged.
-- **Why.** Auto-push is held while a session is live (D350), so `"pending"` lasts from Claude's first file write until an explicit push. That locked the workbench for the whole chat, which D352 ruled out. The D339 clobber risk exists only once a push is actually moving the remote. The only coverage given up is the roughly 1.5s auto-push debounce, which D338's merge already covers.
 
 ## D355: /canvases chat annotates the cross-origin workbench as point notes via an overlay (undated)
 - **Decision.** The chat is framed directly via `/render` (`chat_only=1`), with `data-fused-annotate-target` on the workbench iframe (the sidebar's contract). `run` moves to the page URL. When the marked frame is cross-origin, `annXO` lays a click-catching overlay (`display: none` when disarmed) over the iframe's box. Every armed click becomes an overlay-relative `kind: "point"` note through the existing layer shape and `annCommit`. The Element/Point picker and hover ring hide. Screenshots come from a cached `getDisplayMedia` tab share (`shotXOPane`), prompted once at arm time. Declining yields notes without pictures.
@@ -1859,7 +1623,7 @@ Amended by D372.
 - **Why.** Signed in, canvases is a main destination, not setup. A missing CLI is explained by the page. The menu is where people look by name. A cached one-shot probe misses mid-session logins. `logged_in` only checks that a credentials file exists. The barrel would bundle the sub-app.
 
 ## D359: The per-file sidecar and every feature it backed are deleted, with no migration (2026-08-18)
-Supersedes D83, D205 (the sidecar), D100 (comments log), D101 (comments log), D337 (sidecar-subtree half).
+Supersedes D83, D205 (the sidecar), D100 (comments log), D337 (sidecar-subtree half).
 - **Decision.** The path mapping (`sidecar_path`, the `appenv.py` mirror, `runtime.js` helpers, `sidecar_root`) and the `fs_mutate` mkdir carve-out are removed. Claude's session list is the `~/.claude/projects` disk scan alone. Revert loses its pre-revert stash and says it destroys the only copy. Annotate comments live only in the URL. Bookmark history is gone (SB-7 retired). Slides/docs/excel/latex/usd use in-page defaults. Writability probes go. Existing sidecar trees are never read, written or purged. D337's migration now moves only the folder and app state.
 - **Why.** Owner, after a full audit: abandon all of it; the file must not exist. Rejected: migrating any feature to a new store (declined per feature), keeping mapping helpers (a dead contract), purging users' trees (an eager rewrite to no functional end, D329's reasoning), and keeping the sidecar rename (work for nothing, and its mapper is gone).
 
@@ -1871,14 +1635,8 @@ Amended by D363.
 
 ## D361: Remote-poll leg is held while a Claude run is live; `_pulling` marks only writes (2026-08-19)
 Amends D350.
-Amends D354.
 - **Decision.** The poll leg skips while `agent_run_id()` is live, without stamping `_last_pull_poll` or rotating `_remote`, so it fires right after the run ends. The first-look baseline is exempt (`_baseline_pending()`, which also checks the shim). `_pulling` wraps only the writing halves (`_pull_writes()`, `_force_pull`/`_apply_legacy_pull`) and clears in `finally`. The seeded CLAUDE.md is updated.
 - **Why.** This supersedes D350/D354's reasoning that the leg must keep running. Files moving under a session is the hazard the lock exists to prevent, and every pull flickered the workbench read-only. Gating the first look would leave no merge base, so merges degrade to local-wins wholesale. Wrapping probe-and-decide flickered even for unchanged remotes. Accepted: workbench edits arrive at the next pull or push, merged by D338.
-
-## D362: Lock grace window is armed by any hold ending; the ack still resets per engagement (2026-08-19)
-Amends D352.
-- **Decision.** `decideLock` keeps holding through the grace window whenever anything held a moment ago; only `prevHold === null` releases. A dropped watcher and a failed push still release unconditionally. `nextAckState("engage")` still resets to `"waiting"`; a grace-window exemption was written and reverted.
-- **Why.** A publish is pull → push and chats do several back to back, so a push-only window cycled the pane read-only/editable per leg. Accepted cost: a lone pull now holds for the window, purely for steadiness. The ack exemption was unsound: every engagement reaching the reset is genuinely new, and the frame may have reloaded. An inherited "acked" would imply protection nothing provides, which D353 forbids.
 
 ## D363: Skills fetch also fires on canvas open; seeded CLAUDE.md forbids walking outside (2026-08-19)
 Amends D360.
@@ -1983,11 +1741,6 @@ Superseded by D388.
 - **Decision.** `export_app_file` zips `manifest.json` plus `files/` mirroring the whole app folder (bundle-v2 shape). The entry page is resolved by the shared `app_entry` rule. Excluded: dotfiles (which may hold secrets), `node_modules`/`__pycache__`, symlinks, `CLAUDE.md`, and (from 2026-08-27) gitignored paths, with loud failure if the oracle fails. `pyproject.toml`/`uv.lock` ship. Limits are 4000 files / 512 MB, with errors on overrun. Export refuses an existing output path. The original RH-11 block on `fused.ai(` was reversed by D388.
 - **Why.** An app's identity is its folder (D301), and the opener is a full runtime, so export carries everything rather than doing `export.py`'s minimal per-page scan. Rejected: `.zip` extension (a double-click must land in FusedRender, as with `.bookmark` D99) and per-page export (the user asked for the entire app; the deploy bundle covers one page).
 
-## D386: Opening a `.fused` extracts it hardened, content-addressed and read-only into embed view (2026-08-20)
-Amended by D389.
-- **Decision.** Opening a `.fused` unzips it through `zip_import`'s hardened extractor into `~/.fused-render/appfiles/<slug>-<sha256[:16]>`, makes every file 0444, requires the fused-app marker on the entry, and renders it in embed mode. A confirm page originally came first; D389 removed it.
-- **Why.** One hardened extractor for every archive avoids an unhardened second path, and caps count bytes actually written. A content-addressed cache reuses identical files and keeps re-exports separate. 0444 enforces no-edit through existing machinery. Embed mode is chrome-free by construction. Rejected: rendering straight from the archive (every runtime service assumes real files) and extracting into `~/Fused` (that is the user's authored space, not a cache).
-
 ## D387: `.fused` is an owned file type on every platform, with its own UTI not conforming to zip (2026-08-20)
 Amended by D390, D396.
 - **Decision.** On macOS it has Owner rank and exported UTI `io.fused.render.app`, conforming to `public.data`, not `public.zip-archive`. Windows/Linux associations are included too. An opened app reaches the hub through the normal open recording, not a separate registration.
@@ -1998,15 +1751,7 @@ Reverts D385.
 - **Decision.** The export-time block on `fused.ai(` is removed. The recipient's runtime answers. Without a CLI or local model, the API's own `ai_unavailable` state appears.
 - **Why.** The owner clarified that "no edit or claude" meant no editing surface, not no AI. RH-11 exists because hosted pages have no machine behind them, while a `.fused` runs in a full local runtime, and the no-AI case already fails softly. Rejected: an opt-out flag (UI debt for a policy nobody holds) and stripping `fused.ai` calls (silently changing an author's pages is worse).
 
-## D389: The `.fused` open confirm page is removed; a double-click opens the app directly (2026-08-20)
-Amends D386.
-Amended by D390.
-Superseded by D390 (the redirect hop).
-- **Decision.** Opening extracts (or reuses the cache) and goes straight to the embed view with no confirm step. The confirm page and its routes are deleted. Errors are a minimal HTML page.
-- **Why.** Owner call: "double click → the app experience". A gate is friction on every open, paid mostly by authors opening their own files. The risk is judged no worse than other received content the app renders without gating. The hardening lives in the extractor, cache, 0444 and marker. Rejected: a first-open-only confirm (a sometimes-appearing page is harder to explain). Later (2026-10-13, AF-14) a `.fused` shows an install page instead of running in place. The no-confirm stance now applies to the download, and the install page is the one gate.
-
 ## D390: A `.fused` renders at its own explorer URL through a `fusedapp` preview template (2026-08-20)
-Supersedes D389 (the redirect hop).
 Amends D387.
 - **Decision.** `.fused` is a `registry.json` key bound to core template `templates/fusedapp`. The template POSTs internal `/api/appfile/open` and iframes the entry's embed URL. An OS double-click maps to `/explorer/embed/<path>.fused`, and an in-explorer open uses the normal view URL. Amended 2026-09-07 (owner): a top-level embed (`IS_TOP_EMBED`) gets one dismissable strip (name, Open in explorer, Reveal), while framed embeds stay chrome-free. AF-14 (2026-10-13) makes the template an install page.
 - **Why.** The URL is the file, with one grammar, and view vs embed come from existing prefixes. The special cases in the codec and winopen go away. Extraction stays server-side because templates may not import `fused_render` (PY-15). Rejected: extracting in the frontend router (it must stay a pure URL codec) and a reader `.py` extractor (a second extractor). The strip exists because a top-level embed otherwise stranded users with no way back.
@@ -2132,7 +1877,6 @@ Amended by D432.
 
 ## D416: transformers-text runners removed; `llamacpp-text` is the default text engine off Apple (2026-08-21)
 Amends D293, D381, D411.
-Supersedes D294.
 Amends D382.
 - **Decision.** The three `transformers-text*` rows, folders, `torch_text.py` and shortlist are removed. Text generation is `mlx-text` on Apple Silicon, `llamacpp-text` elsewhere (`auto`), and opt-in `llamacpp-text-vulkan` last. Plain safetensors map only to `mlx-text`. A stored removed code degrades to the ordering but is reported as stored and shown as a disabled option. SPEC items get amendment notes, not rewrites.
 - **Why.** Measured like for like: llama.cpp beat transformers on every axis (53.4 vs 12.6 tok/s GPU, 6.4 vs 2.7 CPU, about 1/3 the download and memory) with equal quality and an honest ROCm gate. Owner rule: an engine that doesn't earn its place goes, with no duplicate options. Hub breadth doesn't count, since models are curated. Accepted: the default carries the wheel-corruption risk (loud at install; macOS uses mlx), and Vulkan backoff doesn't engage on radv, so Vulkan isn't the default. Rejected: a CPU fallback row (worst at everything) and dangling pyproject comments (resync is cheap).
@@ -2143,7 +1887,6 @@ Extends D411.
 - **Why.** Dropping whole layers is the wrong strategy for MoE. Measured: the rung beats pure CPU on both VRAM and speed (+22%), but loses to any fitting fraction, hence its position. `llama-cpp-python` ignores `tensor_buft_overrides` through 0.3.35, so a pin bump will not retire the patch. Rejected: bumping the pin, applying it to every MoE model (161.6 drops to 50.5 tok/s when the model fits), and partial `--n-cpu-moe` (a second sizing dimension).
 
 ## D419: Learn content leaves the app for the community catalog; the builtin-mount mechanism stays (2026-08-22)
-Amends D123.
 - **Decision.** `core_apps/learn/` and all its plumbing (mount row, wrappers, `/learn` route, sidebar entry, packaging steps, frontend readiness poll) are removed. It ships as community app `learn-fused-render`. `sessions` still exercises the builtin zip mount mechanism, and its tests are kept. At startup, `_prune_retired_builtin_mounts` drops any `mounts.json` record whose `builtin` name has left `BUILTIN_MOUNTS`, whether or not the old zip is still on disk. D177's library promise is now pinned directly to the authoring SKILL.md and the bundle.
 - **Why.** It is a tutorial about the app, not a feature, and can be revised without a DMG. Without the prune, upgraded machines kept a broken learn mount the user couldn't delete (`delete_mount` refuses builtins). Rejected: keeping a repo copy of the content for the test's sake (copies drift).
 
@@ -2291,21 +2034,7 @@ Amends D428.
 - **Decision.** `/api/ai/catalog` gains computed `acceptsImage` (resolved engine, then `mflux_edit_recipe`). The composer adds Add image + Webcam; `POST /api/fs/pick-file` raises the OS file dialog (filtered to `ATTACH_EXTENSIONS`, all-files still reachable, extension rechecked after). Webcam frames go to `~/.fused-render/cache/image-playground` (`cache_dir`). With an image, size is the picture's shape fitted to 640 longest side, multiple of 16, never upscaled; size controls collapse. Three edit starters bring bundled photos.
 - **Why.** Editing shipped but nothing reached it. Computed, never curated, since a hardcoded list breaks when the engine changes; false by default so text runners don't claim photos. Browsers strip paths, and copying bytes already on disk was rejected. App-invented bytes belong with app state, not beside user renders. Server's 1024 default is minutes per edit; a control must never show a size that won't run. Rejected: an in-page file browser. No camera entitlement: the browser owns that grant.
 
-## D457: Video generation engine is antirez/h3.c, a bundled Metal binary, Apple Silicon only (2026-08-22)
-Superseded by D468.
-- **Decision.** Video generation runs MiniMax H3 via the bundled `antirez/h3.c` binary (staged like rclone, D103), not a Python runner; Apple Silicon only, no fallback. `_h3_available` gates on Apple Silicon plus a resolvable binary, `catalog.describe()` may report `default: null`, and `h3_video/worker.py` shells out to a subprocess.
-- **Why.** H3 has no run-anywhere implementation. Rejected: mlx-video (can't run H3's architecture), ComfyUI's diffusers port on MPS (int8 path CUDA-only, no faster, heavy deps), h3.c-ane (~19GB per-shape compile cache), Phosphene (an app with no stable contract; deps fail `uv sync`). h3.c was the only real-speed implementation with a bundleable footprint.
-
-## D458: Video route clamps are copied from the built h3 binary's own validation (2026-08-22)
-- **Decision.** `/api/ai/video`'s width/height/frames/steps bounds match the built binary: 32-px canvas multiples, ≤768×1344 pixels; frames on the `5 + 17n` grid rounded UP, floor 22 frames; steps floor 2; default 864×480.
-- **Why.** A route that guesses an engine's limits either refuses valid requests or accepts ones that fail deep inside an unwatched render. All four first-draft numbers (nearest-rounding, 5-frame floor, 1-step floor, 768×768 default) were wrong when checked against the real source and `--help`.
-
-## D459: ffmpeg for the h3 subprocess comes from the runner's own venv via imageio-ffmpeg (2026-08-22)
-- **Decision.** `h3_video/worker.py` points `H3_FFMPEG` at `imageio-ffmpeg`'s `get_ffmpeg_exe()` from the runner's own venv; never the app payload, never system PATH.
-- **Why.** h3 needs an ffmpeg executable to mux audio (skipping the mux drops audio, H3's headline feature); PyAV ships only libraries. Rejected: bundling static ffmpeg in the app payload (taxes every install for one runner, needs its own pin/staging ceremony); system PATH (supervisor-spawned workers may lack the shell PATH, and "install it yourself" is what D103 eliminated).
-
 ## D468: Drop the h3-video runner; macOS builds return to macos-14; ltx-video is the only video engine (2026-08-24)
-Reverts D457.
 Amended by D700.
 - **Decision.** The `h3-video` runner is removed, release jobs pin `macos-14` (a test pins it and forbids `macos-15`), and `ltx-video` is the sole video engine; `video_traits_for`'s fallback becomes the ltx-video row. Kept deliberately: `formats.loaders` still claims no runner for a root `FL2VA/` tree (so the cached H3 repo isn't mislabelled diffusers-loadable), and the route's cross-engine refusal stays as generic code.
 - **Why.** h3.c could never run on macOS 14 (implicit `minos 15.0`, macOS-15-only MPSGraph APIs), and moving the build to macos-15 bundled a Homebrew per-OS python bottle whose `pyexpat.so` needs a symbol macOS 14 lacks: v0.4.49–v0.4.51 could not launch on macOS 14. A deployment target governs code we compile, never bottles we bundle. Rejected: bundling libexpat and gating h3 on 15+ (leaves the whole class alive); splitting jobs across runners (two images for one optional engine). The fallback is the shipping engine's row so unnamed callers get a shape a real engine accepts.
@@ -2489,11 +2218,6 @@ Amended by D634.
 - **Decision.** Enabled state lives in `<home_dir()>/background_apps.json`, not in `prefs.json` or `registered_apps.json`. `enabled_paths()` drops unreadable folders without rewriting the file.
 - **Why.** Its read/write discipline is feature-specific and would drift if bolted onto another store's. A dedicated file means inspecting or disabling never touches stores other features own; registered apps are an unrelated concept.
 
-## D502: Reaper eligibility checks an explicit Child.kind == "app" (2026-08-26)
-Superseded by D634.
-- **Decision.** `Child` gains a `kind` field; `reap_idle_app_workers` checks `kind == "app"` explicitly, and `restart()` preserves `kind` across respawn.
-- **Why.** Background children were exempt only by coincidence (`module` empty), which a change to either field could silently break in either direction. A restarted child that lost its kind would become reap-eligible.
-
 ## D503: A background app's interpreter resolves from its own folder only, never an ancestor (2026-08-26)
 - **Decision.** `background_apps.interpreter_for` uses `projectenv.has_project_env(folder)` / `interpreter_for(folder)` on the app folder alone. A manifest-only app runs on `sys.executable`; an app declaring `[project]` deps gets a venv at its own folder.
 - **Why.** The app folder is already the project boundary (`[tool.fused-render.app]`); walking up like a plain script's resolution was a bug: the reference fixture inside the repo resolved to the repo's venv and could never be enabled, and any app inside another repo would inherit that repo's venv.
@@ -2506,10 +2230,6 @@ Amends D514.
 ## D505: Background children get FUSED_RENDER_APP_DIR and a stdlib self-control client (2026-08-26)
 - **Decision.** `engine_host._spawn_env` exports `FUSED_RENDER_APP_DIR` from a new `Child.folder` (passed by `ensure_background` callers, not derived from `daemon`'s dirname); `templates/shared/background_app.py` is a stdlib client (`status`/`stop`/`disable`/`restart`) letting a daemon address itself. `restart()` must carry `folder` over.
 - **Why.** The API resolves by page `html` (D500), so daemons had nothing to call; OpenWhisper's Quit used raw `terminate:`. A raw kill is the weakest quit: `stop()` deregisters the child, but an external kill leaves it registered and `engine_forward.py` heals it back on the next request. Mirrors `fused_ai`'s origin ladder instead of importing it to stay small. A `restart()` dropping `folder` silently lost self-addressing.
-
-## D495: A closed Claude/companion sidebar stays closed for the session, until refresh (2026-08-26)
-- **Decision.** A memory-only store (`side-hidden-store.ts`, sibling of `side-store.ts`) holds a "shut" flag, passed as a `hidden` parameter into `parseSide`/`parsePaneSide` and used only when the URL says nothing about `_side`; an explicit `_side` (incl. `off`) or legacy `_mode` always wins. Any open, by click or by an explicit deep link (reconciled once at mount), clears it; only a close sets it. Never written into the URL. The listing writes it only when `paneEnabled`.
-- **Why.** `navigate()` drops the query on most hops, so a closed sidebar popped back open; owner asked to remember it "for a session... till refresh, similar to width". Same policy as the width store: refresh is the escape hatch. A flag-driven close once leaked into the URL as `_side=off`, breaking that hatch and copied links. A deep-link open that didn't clear the flag re-shut the panel on the next hop.
 
 ## D496: Card thumbnails are sealed by the embedder via sandbox, not policed by the shell (2026-08-26)
 - **Decision.** Every display-only thumbnail iframe spreads `thumbFrame(src)` (`platform/lib/thumb-frame.ts`): `sandbox="allow-scripts allow-same-origin"`, `allow=""`. Under `_nofocus=1` (inherited from a same-origin ancestor) `runtime.js` blocks `focus()` and `select()`, re-implements `scrollIntoView` to stop at its own viewport, and `findTarget` refuses to climb out of a thumbnail so `fused.params.set` can't rewrite the shell URL (D46). The shell's scroll-restoring repair, the autofocus-strip observer, `window.__fusedNoAutofocus` and the iframe pointer-shield span are deleted.
@@ -2724,25 +2444,11 @@ Amends D524, D525.
 - **Decision.** The MCP entry's `command` stays the bare resolved `fused` path on every platform, including `fused.cmd` on Windows; this codebase never adds `cmd.exe /c`.
 - **Why.** The MCP SDK spawns via cross-spawn, which adds its own safe `cmd.exe` hop unless the extension is `.com`/`.exe`; naming `cmd.exe` ourselves disables that and reintroduces quoting bugs (nodejs/node#7367) a JSON args array can't fix. A hand-rolled hop also breaks when both paths need quoting. Inferred from source, unverified on real Windows: if `claude mcp list` shows "added but unreachable", reopen this decision rather than silently adding the hop.
 
-## D550: The showcase clone is cloned once and never auto-synced (2026-08-26)
-- **Decision.** `community._refresh` clones `~/Fused/showcase` only if missing and never fetches/fast-forwards it; the foreign-origin refusal moves into `_cache_ready`, so a repo tracking another remote is still refused.
-- **Why.** Silently syncing a repo the user edits on every start is the surprise the opt-in update rows (D552/D553) replace. Rejected: keeping the startup sync beside the opt-in check (two owners fetching one repo); one mechanism everywhere is smaller.
-
-## D551: No second installed copy of showcase apps; you edit the showcase clone in place (2026-08-26)
-- **Decision.** `install`/`update`/`uninstall` to `~/Fused/local/<slug>` are gone; opening a showcase app opens `~/Fused/showcase/<slug>` for in-place editing; the showcase Clone button is deleted (the `.fused` file Clone stays). Old `installs.json` and local copies are left untouched and unread.
-- **Why.** Two copies meant two places for edits, dirty-detection before update, and a force-update path for when that failed. The clone already is the user's tree, so install/edit/update collapses to editing what you have.
-
 ## D552: Upstream check is a server module mirroring git plumbing, triggered by GET /render (2026-08-26)
 Amended by D555.
 Amended by D554.
 - **Decision.** `fused_render/git_upstream.py` mirrors `templates/git/ops.py`'s plumbing and `deeplink.py`'s `origin/HEAD` resolution instead of importing them; the two change in lockstep on read/detection plumbing. It's triggered from `GET /render`'s D301 open block (inside the `_preview` guard), never `/api/fs/list`. (Amended 2026-08-27: no `rebase` op remains to keep in step.)
 - **Why.** `ops.py` runs standalone and can't import `fused_render` (PY-15); mirroring is the established answer (`git_show.py`). `/render` already defines "app opened"; `/api/fs/list` fires per listing behind the unrelated indexing preference. Rejected: timer or startup checks (walking every repo is the wedge-prone pattern §33 forbids).
-
-## D553: Repo update rows are a RepoUpdatesSlot in the activity card, action chosen by branch shape (2026-08-26)
-Amended by D555.
-Superseded by D555.
-- **Decision.** Rows join the activity card via `useRepoUpdatesSlot` called by `QueueDock` (the one `<DownloadManager>`). Action is chosen by branch shape, never behind count. A non-conflict refusal offers "Fix with Claude" via a cross-navigation store (`pending-claude-ask.ts`), since `window._fusedClaudeAsk` exists only once a Claude surface is mounted. The secondary Rebase was later removed ("the rebase button is scary").
-- **Why.** One commit behind on a feature branch is as off-default as fifty; the count changes the sentence, not the button. A rebase conflict was left for GT-19's reader rather than aborted. Rejected: a second `<DownloadManager>` component, modelling rows on the job registry.
 
 ## D554: Git companion toolbar got a Rebase button for diverged branches, since removed (2026-08-27)
 Amends D552.
@@ -2751,7 +2457,6 @@ Amended by D555.
 - **Why.** `_pull`'s message advertised a Rebase button that was unreachable, breaking D552's lockstep claim. Removal was the user's call: too dangerous to offer, not a bug to keep fixing.
 
 ## D555: Repo updates get their own card; off-default primary action is Switch; Rebase removed (2026-08-27)
-Supersedes D553.
 Amended by D563.
 Amends D552.
 Amends D554.
@@ -2826,14 +2531,9 @@ Amended by D569.
 
 ## D569: Status bar round 3: named idle labels, right-aligned chips, SVG chevron, shrinkable model suffix (2026-08-27)
 Amends D568.
-Amended by D570, D571.
+Amended by D571.
 - **Decision.** Idle labels: "No activity", "No updates". `.status-bar` uses `justify-content: flex-end`, panels anchor `right: 0`. The chevron is one shared inline-SVG component (`platform/ui/DlChevron.tsx`). `.dl-model` becomes shrinkable with ellipsis; `.dl-rows` sets `overflow-x: hidden`. CSS is pinned by stylesheet-level source tests.
 - **Why.** User: "what is idle? what is up to date?", "the items must be right aligned", "the collapsing arrow is very ugly". A long model name pushed Cancel past the panel edge and made rows scroll sideways ("should not be scrollable"). Rejected: a `min-width` floor on `.dl-title` (fixes the wrong element).
-
-## D570: Chevron rests muted and brightens on hover/focus; thinner stroke (2026-08-27)
-Amends D569.
-- **Decision.** `.dl-chevron` rests at `--fg-muted`, brightening to `--fg` on `.dl-toggle:hover`/`:focus-visible`; `DlChevron` stroke 2→1.5. `.is-failure`'s error tint still wins.
-- **Why.** User: "the up arrow is glaring": a full-`--fg` SVG stroke was the loudest mark in the bar for an affordance meant to be found, not shout. Hover brightening adds feedback the chip always lacked.
 
 ## D571: Model suffix collapses before the job title via flex-shrink 999 (2026-08-27)
 Amends D569.
@@ -3075,7 +2775,6 @@ Amends D615.
 - **Why.** Fired task chats showed raw temp paths as if the user typed them. Reuse the chat's existing wire, already restored and stripped everywhere. A minted path can't carry the name or a transcoded file's kind. `images` kept since it is on disk and drives the Read grant. Re-validating at a tick would let one deleted file crash `_materialize` for every task. Rejected: rendering the old tail, a block after the message (read as the user's words). Not done: follow-up turns lack the task-shots Read grant.
 
 ## D620: Markdown template drops read/write mode; outline becomes a left rail; editor features added (2026-08-28)
-Reverts D186.
 - **Decision.** `writable` (MD-15) is the only editability gate. The outline is a permanent left rail (`outline` param, open by default, resizable); the graph section draws only when links or backlinks exist. Adds an image lightbox, code highlighting, a format bubble and a `/` menu; colours use the shell's tokens. Panels carry their own collapse buttons; narrower defaults plus a 35rem document comfort target. Links activate via the delegated JS handler (MD-31). Grips persist stored intent, never the clamped rendered width (MD-19d). Fence copy reads the live document at click time.
 - **Why.** Owner's deliberate trade, risk named: autosave can now rewrite a note on open. A note's structure always exists, so the outline needs no toggle (reverses MD-19a/b placement). Chrome appears only when its subject exists. In `contenteditable` a click on an anchor places the caret. The lightbox must take focus, or typing edits the document underneath. CodeMirror reuses widget DOM, so a captured body goes stale.
 
@@ -3107,11 +2806,6 @@ Amends D245.
 - **Decision.** `app_git.ensure_local_repo` inits it lazily; a new app lands as one scoped commit; every git write is scoped to its app folder (`add -A -- <name>`, `commit … -- <name>`). An app heading its own `.git` keeps legacy behaviour (`_repo_scope`). `local_monorepo.py` migrates once: per-app history discarded (owner's call), apps with a remote skipped, redundant per-app `.gitignore` deleted, retried on failure. Deleting or renaming a whole app dir commits scoped; edits inside still commit nothing (D245).
 - **Why.** 25 unpushed repos of scaffold-and-undo noise made every cross-app question 25 questions; the read side was already multi-app-safe. Bare `add -A` would sweep a sibling session's work into this commit. Rejected: a repo at `~/Fused` (a container of repos; sandbox/showcase stay external clones); grafting histories with filter-repo; a migrated-apps records file (the `.git` is the state, D397); leaving deletions uncommitted (root dirty forever).
 
-## D627: The sessions builtin zip mount is removed; only a startup prune of old `builtin:` records remains (2026-09-01)
-Reverts D227.
-- **Decision.** No builtin mounts remain; `automount.py` only drops leftover `builtin:`-marked records at startup. Triage state in `~/.fused-render/claude-sessions/` is untouched.
-- **Why.** Every consumer was gone (the Sessions inbox was deleted, Claude config is native, `routers/claude_sessions.py` reads `~/.claude/projects` directly), yet every packaged boot still attached `sessions.zip`. The prune survives (D419 precedent) because older installs carry an undeletable `builtin: sessions` record that would otherwise strand as a broken mount.
-
 ## D628: A render waiting on a shared model load shows one merged row, not two (2026-08-31)
 - **Decision.** `_wait_ready` mirrors the load row's progress onto the caller's row each tick and sets `Job.waiting_for` to the load's id; `jobs.ts` `mergedRows` hides that row client-side. The load row is never altered or deleted server-side. The merge is undone on every exit (`try/finally`). `waiting_for` is accepted only from the server. A merged row's ✕ cancels only this wait.
 - **Why.** One wait appeared as two rows. The AI Models page joins on `sys:ai-model:<repo>`, so hiding it server-side breaks that page. A page able to set `waiting_for` could blank a live download's only row. D266: a load that fails after a waiter gives up must not stay invisible. A render must not cancel a load others depend on.
@@ -3140,7 +2834,6 @@ Amended by D700.
 - **Why.** An option, callback or path rule must mean the same on every verb; text silently dropped typos. Rejected: accepting both spellings (not closed); `onChunk` for image/video steps (progress, via `onProgress`). Kept different on purpose: singular `image` vs text's plural `images` (cardinality) and per-modality primary nouns.
 
 ## D634: Engine child kinds collapse to template and background; a manifest declares `daemon =` or `main =` (2026-09-01)
-Reverts D502.
 Amends D500.
 Amended by D641.
 - **Decision.** The warm `/api/engine` worker (`routers/app_engine.py`) is deleted. A folder's `[tool.fused-render.app]` declares exactly one of `daemon = "x.py"` (its own HTTP surface) or `main = "x.py"` (the shipped `engine_worker.py` calls `main(**params)` on `POST /call`); the manifest has no `kind`. `idle_timeout_s` is a per-folder float: `daemon` defaults to 0 (never reaped), `main` to 900s. Background start/restart fall back to `sys.executable` instead of the unbuilt-venv 409; `resurrect_autostart` still skips.
@@ -3187,21 +2880,9 @@ Amended by D648.
 - **Decision.** `routers/engines.py`'s `at_most_once` is `not child.retry_post`, sourced from `Manifest.retry_post` (default false); templates read it via `_retry_post_for(daemon)` after validation, never as part of it. The map template declares `retry_post = true`.
 - **Why.** An identical truth table today. The rule now rests on the daemon's declared HTTP-safety property rather than on its bring-up path, so background apps can opt in and a future non-idempotent template defaults to safe instead of a blanket "templates are exempt" carve-out.
 
-## D644: `Child.kind` had more branches than the brief claimed; all were redundant and removed (2026-09-01)
-- **Decision.** Kind branches in `_spawn_env`, `ensure_background`, `background_running_folders`, `running_engines` and `restart`, plus test kwargs, were stripped; none needed new logic.
-- **Why.** Found by grepping the whole tree instead of trusting the brief's enumeration, so the field was not left partially referenced. Each check duplicated one already present (e.g. `and child.folder`).
-
 ## D645: `ensure_background`'s reuse check drops its kind guard without a folder replacement (2026-09-01)
 - **Decision.** Reuse needs only `_matches(...)` plus liveness, as `ensure()` already does.
 - **Why.** A folder-truthy guard breaks reuse for an empty folder (a tested case). Safe because `_matches` compares the daemon path and engine ids are disjoint (`bg_<sha1-prefix>` vs bare template names like `"map"`).
-
-## D646: The non-background-kinds spawn-env test is deleted, not ported (2026-09-01)
-- **Decision.** `test_spawn_env_omits_app_dir_for_non_background_kinds` is removed.
-- **Why.** `_spawn_env` now checks only `child.folder`, and the empty-folder sibling test covers that for every child. Keeping it would leave a test describing a distinction the code no longer draws.
-
-## D647: Frontend drops `RunningEngine.kind` and the engine kind chip; fixture cast removed (2026-09-01)
-- **Decision.** The interface field and the `EngineRow` chip are deleted outright, not re-derived from `folder`. The `runningEngine()` fixture loses its `as RunningEngine` cast, and a test pins fixture keys to the interface.
-- **Why.** Re-deriving template vs background from `folder` would reintroduce the distinction D643 deleted. The cast silenced TypeScript's excess-property check, which hid the stale `kind`. The title already grows into the freed space.
 
 ## D648: Real background-app call sites pass the manifest's `retry_post` to `ensure_background` (2026-09-01)
 Amends D643.
@@ -3355,14 +3036,6 @@ Amended by D687.
 - **Decision.** `_starts_new_turn` requires every content item to be a `{"type": "text"}` block. Patching `agent.subprocess.Popen` uses `monkeypatch.setattr`.
 - **Why.** Every tool call writes a `tool_result` user row with list content, so tool output was being dropped. `agent.subprocess` is the shared stdlib module, and raw assignment clobbered `Popen` for later tests. Both confirmed by serial repros, since the full suite is noisy.
 
-## D683: Every `getElementById` in the claude template must match an id in its markup, checked in CI (2026-09-01)
-- **Decision.** `tests/test_claude_template_element_ids.py` regex-checks that each `getElementById("...")` argument has a matching `id="..."`.
-- **Why.** A removed `#queue` made a top-level `ResizeObserver.observe(null)` throw, aborting script scope and the composer's `onsubmit`, so Send did a native form submit (422). The failure is lexical, so a regex suffices; a DOM or headless check was rejected as costlier.
-
-## D684: On Windows a `.bat`/`.cmd` claude is launched with an extra-quoted command string (2026-09-01)
-- **Decision.** `session_host._cli_popen_command(argv)` returns argv unchanged on POSIX or for a real `.exe`; for `.bat`/`.cmd` on Windows it returns `subprocess.list2cmdline(argv)` wrapped in one more pair of double quotes.
-- **Why.** CreateProcess runs batch files via `cmd.exe /c`, which treats `<`, `>`, `&`, `|`, `^` as operators even inside quotes; every system prompt names `<live-app-state>` (D239), so an npm-installed CLI never launched. cmd's `/c` rule strips one outer quote pair and runs the interior literally.
-
 ## D685: Mid-turn transcript writes land before the "✻ working…" line (2026-09-01)
 - **Decision.** `addUser` and `sendFollowUp`'s annotation-only branch insert before `log.querySelector(".turn.working")`, as other mid-turn writers already did.
 - **Why.** Once follow-ups could be sent mid-turn (D679), the user's bubble landed below the status line and later replies rendered above it. A lookup can't go stale like a cached handle. The test runs the real code under node with a fake DOM, since a grep can stay green on a regression (D683).
@@ -3405,10 +3078,6 @@ Amends D677.
 - **Decision.** `_read_current_turn` skips rows with `parent_tool_use_id` before acting on `type`.
 - **Why.** A subagent finishing mid-turn writes its own `result`; a follow-up echo right after it then looked like a genuine new turn, the cursor jumped past streamed text and the next poll's segments shrank. Matches `_poll`/`_turn_state`.
 
-## D695: The post-follow-up reply bubble renders only what arrived since the reset (2026-09-01)
-- **Decision.** `pollLoop` slices `data.segments`/`data.text` from `segBase`/`textBase`, frozen at the reset from the previous poll's lengths.
-- **Why.** The cursor deliberately does not advance past a mid-turn echo (D687), so the full arrays still held the pre-follow-up answer, duplicating it above and below the follow-up.
-
 ## D696: Pending-echo polls carry no text; the cancelled marker retires only after a proven later turn (2026-09-01)
 - **Decision.** While `pending_echo` holds, `_poll` blanks `text`/`segments` too. `_cancel` writes `interrupted_offset` rather than removing the `cancelled` marker; `_cancelled_marker_state(run_dir, cursor)`, shared with `_stopped_last`, retires it once a proven later turn boundary passes.
 - **Why.** A page paints any non-done poll's segments, so the previous reply rendered as the new answer. The interrupt response arrives before the CLI's error `result`, so removing the marker immediately showed other tabs a crash. History must not keep reading "Stopped" under a later real turn.
@@ -3420,10 +3089,6 @@ Amends D677.
 ## D698: The stop-marker test asserts retirement after a proven later turn, not immediate removal (2026-09-01)
 - **Decision.** The test drives a hand-built transcript through `_cancel`/`_poll` past a later-turn boundary and asserts the marker retires there.
 - **Why.** D696 stopped synchronous removal, but the invariant remains: no permanent `cancelled: true`, and a real later error must not be swallowed as "Stopped." Retirement takes two polls because `_read_current_turn` returns the scan's starting cursor.
-
-## D699: The segment double-render test is re-anchored after D695's renames (2026-09-01)
-- **Decision.** The test anchors on `const fullSegs = Array.isArray(data.segments)` and pins that both slices share one base frozen together; `template.html` is unchanged.
-- **Why.** A stale anchor, not a bug: the render branch stays mutually exclusive and `segBase`/`textBase` reset together, so the slices cannot desync.
 
 ## D700: Apple's on-device models are a third fused.ai tier, `provider: "apple"`, hosted by a per-request Swift helper (2026-09-01)
 Amends D631, D468.
@@ -3639,19 +3304,6 @@ Superseded by D885.
 - **Decision.** Task 6 (auto-open Notifications on job failure) was not implemented.
 - **Why.** It would reverse a deliberate, shipped redesign: `statusChip.ts` says nothing opens on its own; the chip alone announces arrival and the pointer decides when detail shows. The old auto-expand mechanism was deliberately removed.
 
-## D747: Waiting-task rows initially left without a dismiss ✕ (undated)
-Superseded by D754.
-- **Decision.** `AttentionRowView` got no ✕; the rest of Task 4 shipped (one "Clear all", repo-row dismissals persisted to `localStorage` under `fused-render:repo-updates-dismissed`).
-- **Why.** The component's comment argued a ✕ would misrepresent the click: the task is still parked, not resolved.
-
-## D748: Shared `NotificationCard` refactor deferred behind the small tasks (undated)
-- **Decision.** Task 1 (one shared row for all six status-bar row kinds) was deferred; the small tasks went first.
-- **Why.** It was the one large, high-risk, six-call-site refactor, and the brief said to stop and report partial progress past a turn budget. (Completed in D758.)
-
-## D749: `StatusChip`'s 2px hairline left as an open question (undated)
-- **Decision.** Not resolved in this build; to be settled with the shared `NotificationCard`.
-- **Why.** The spec said to note it rather than resolve it here.
-
 ## D750: Terminal jobs show a tick/cross; toasts persist, capped at 5; terminal rows fold past 5 (undated)
 - **Decision.** Terminal jobs drop the progress bar for a tick/cross glyph. Toasts no longer auto-dismiss and cap at 5. Notifications shows at most 5 terminal-job rows, folding the rest behind an "N older notifications" row that expands in place. The Claude installer names its download/update-check step instead of "Starting…".
 - **Why.** Spec tasks 2, 3, 5, 7, shipped as specified with mockup values copied verbatim.
@@ -3669,7 +3321,6 @@ Superseded by D754.
 - **Why.** Same rule as `liveAction` vs `navAction`/`extraAction`: different action families are never merged.
 
 ## D754: Waiting-task rows get a dismiss ✕, stored separately from repo dismissals (undated)
-Supersedes D747.
 - **Decision.** `AttentionRowView` has a ✕ persisted in `localStorage` under `fused-render:attention-dismissed`, separate from repo dismissals. Expiry keys on the question's title, so a new question re-shows the row.
 - **Why.** Owner call: dismissing a Notifications row is not answering the task; the sidebar Tasks dot remains the waiting signal. The two maps use different id spaces and expiry signatures.
 
@@ -3749,15 +3400,6 @@ Amends D768.
 - **Decision.** `api_hub_search` asks the Hub for the same `sort=downloads` candidates and re-sorts by `fit.verdict`'s score (null last) after the local join and before `limit` truncation.
 - **Why.** The server already computes fit for every row's badge, so reordering costs nothing, and sorting before the cut means `limit` still means "rows you will be shown". Client-side sorting (as `sort=size` must do because the Hub refuses to expand `usedStorage`) was rejected: fit has no such Hub limitation.
 
-## D773: Unfit (`verdict: "no"`) Hub rows hidden by default unless on disk or downloading (2026-09-02)
-- **Decision.** `includeUnfit` is off by default, but rows whose local state isn't `none` always show. `hiddenUnfit` reports the hidden count, counted over the page's shown window only.
-- **Why.** The search lives in the app for the local join ("you already have this"); fit is about this machine's memory, not a reason to hide a repo the user already downloaded. Rejected: hiding on-disk unfit rows (a reviewer-caught defect) and counting over the overfetched set (would claim "71 hidden" when un-hiding adds a handful).
-
-## D774: Hub results grouped into families by `base_model:` tag; primary drawn at its own position (2026-09-02)
-Amended by D785.
-- **Decision.** Rows with a `base_model:<relation>:<id>` (or relation-less) tag are grouped client-side (`groupIntoFamilies`). The best-fitting member (fit, then downloads, then server rank) is drawn at its own index. The row names, links and acts on the primary's id; the base model is only secondary context. Every relation is accepted.
-- **Why.** Local MLX ports mostly declare `finetune`, so keying on `quantized` alone would split the families this exists to join. Placing a family at its first member's index broke visible size/downloads sort order. Naming by base model could point at an unrunnable or ambiguous repo; the primary's id is guaranteed to match the href and download.
-
 ## D775: Hub row `quant` is a measured fact, never inferred from the repo name (2026-09-02)
 Amended by D777.
 - **Decision.** `_quant` uses the safetensors dtype map's dominant dtype by bytes, or a resolved GGUF file's quant token; otherwise a dash.
@@ -3788,8 +3430,6 @@ Amended by D790.
 
 ## D781: Fit and Score merged into one Match column; constant columns hoisted into a summary line (2026-09-02)
 Amended by D783.
-Amended by D791.
-Amended by D800.
 - **Decision.** One cell: bar length and number are `matchScore`, bar colour plus a shape glyph (`●▲■?`) and aria/hover words give the fit verdict. It never drops at any width. Ink reduced to three levels. Task, Mode and Quant (only) hoist above the table when unanimous across family primaries, or at ≥80% (`HOIST_MAJORITY`) the modal value hoists while the minority keep their cells. Row banding every 5th family row, ignoring expanded variants.
 - **Why.** Before D780 both columns showed the same number; after, they are different facts. A ranked list needs one primary column. Colour alone excludes colour-blind readers. Repeating identical values on every row reads as a spreadsheet. Task/Mode/Quant are structurally uniform; Size/Params must stay for row comparison. 80% is right 19 times in 20. Rejected: a Size-header "≈", which can't say which of three measurements a row shows.
 
@@ -3806,24 +3446,6 @@ Amends D781.
 - **Decision.** `"gguf"` is added to `_EXPAND`. For a `file`-resolved row with no safetensors metadata, `gguf.total` (quantization-invariant param count from the GGUF header) becomes `params`, and is paired with the file's quant token as `quantization` for `fit.verdict`/`speed.estimate_tok_s`. `totalFileSize` is never used. The estimated footprint is not written into `estimatedSize`.
 - **Why.** After D778, GGUF-only rows (mainline on Apple Silicon) fell to all three axis defaults at once. `expand[]=gguf` rides the same list request (no per-row request, D313). `totalFileSize` is repo-wide like `usedStorage` (D779). A non-null `estimatedSize` would suppress the lazy real-size lookup. Rejected: reading mixed-format safetensors (D778), guessing params from the name (D775).
 
-## D785: Family primary is chosen by the active sort's comparator (2026-09-02)
-Amends D774.
-Amended by D802.
-- **Decision.** `groupIntoFamilies(…, sort = "fit")` uses `primaryComparator(sort)`: fit-then-downloads for `fit`, match-then-downloads for every other sort. The same key chooses the primary and positions the family.
-- **Why.** Under `sort=best` the fit-best member was drawn, so the Match column stopped descending and the best-matching member was hidden. Rejected: trusting incoming array order (fixtures pass Hub order and still expect fit-best for `fit`); using `matchScore` for `sort=fit`, which promises a memory-only judgement.
-
-## D786: Match cell blanks its score when the client corrected a fit the score was computed without (2026-09-02)
-- **Decision.** `matchCell`/`matchTitle` take `stale`; when the server's `fit` was null and a lazy fit has arrived, the bar and number go blank with a hover saying the score wasn't recomputed, while the dot shows the corrected verdict.
-- **Why.** A corrected "easy" dot sat beside a low score blended from the placeholder fit. Rejected: recomputing the composite in TypeScript (a second copy of the formula that drifts, or fragile subtraction assuming the other axes weren't defaults); suppressing the correction (regresses the GGUF first-paint fix).
-
-## D787: Column presence checks unanimity across primaries and variants (2026-09-02)
-- **Decision.** `columnVisible(hoist, values)` checks that every known value in the full primary+variant list equals the hoist value; `hoistValue`/summary stay primaries-only (later changed by D794).
-- **Why.** Variants are quant/finetune republishes, the rows most likely to differ, so hiding Quant because primaries agree left an expanded variant unlabeled and the summary false. Rejected: revealing the column only on expansion (layout shift under the cursor); a full-set hoist for the summary (reopens D781's closed-sibling issue).
-
-## D788: Majority-muted cells use the `--fg-faint` token, never opacity (2026-09-02)
-- **Decision.** `.am-hubtable-majority` is `color: var(--fg-faint)` (defined per theme in `tokens.css`) with no `opacity`.
-- **Why.** Opacity compounded with the table's `--fg-muted`, giving ~2.3-2.9:1 contrast, under the 3:1 floor, recreating D783's blank-vs-dash ambiguity. A named token has one measured contrast; an opacity multiplier is uninspectable. Restructuring the table's ink tiers was unneeded.
-
 ## D789: Speed axis ignores estimates below 1B params; missing-speed default lowered to 63 (2026-09-02)
 - **Decision.** `_speed_score` returns `_SPEED_DEFAULT` below `_SPEED_ANCHOR_PARAMS` (1B, mirroring the frontend constant). `_SPEED_DEFAULT` drops from 70 to 63 (`_saturating(12, 12)`). Other defaults were checked and unchanged; popularity's 0 stays deliberate.
 - **Why.** The cell already refuses to show tok/s below the anchor, yet the stub's absurd estimate scored the axis ceiling; one source of truth for "not a real estimate". At 70, no evidence outscored a real usable 8 tok/s model, and every non-text row (always null speed) outranked modest text models. A backend constant can't import the frontend one, so it is duplicated with a citing comment.
@@ -3833,30 +3455,12 @@ Amends D780.
 - **Decision.** `_composite_raw_score` is the sort key (held in a side dict keyed by `id(row)`, never in the reply); `_composite_score` clamps to [0, 100] for the wire only.
 - **Why.** Flat penalties/bonuses pushed rows past the clamp, so distinct rows tied at 0 or 100 and fell back to download order (e.g. every row cpu-only on a GPU-less machine). Rejected: turning bonus/penalties into axis weights, since they are deliberately flat binary facts and the bug is only clamp timing.
 
-## D791: Row banding is a top border on the family that starts a band; dead `runModeLabel` deleted (2026-09-02)
-Amends D781.
-Superseded by D803.
-- **Decision.** `banded={i > 0 && i % BAND_EVERY === 0}` puts `border-top` on each band's first family. `runModeLabel` and `.am-hubtable-dash` are deleted.
-- **Why.** A bottom border on the fifth family drew above its own open variant rows, making them look like the next family's. A family's primary always renders, so it is the simplest reliable anchor. The deleted pieces had no call sites after D782/D783.
-
-## D792: GGUF params feed fit/speed only when the file's quant token is recognized (2026-09-02)
-Superseded by D795.
-- **Decision.** `gguf_quantization`/`fit_params` stay unset unless `gguf_quant_token(file)` recognized a token; `params` is still shown. Unrecognized files keep `fit`/`speedEstimate` null and the lazy lookup supplies the verdict.
-- **Why.** Unsuffixed/F16/BF16 files hit `_weight_bytes`'s 4-bit-ish default guess, under-reporting by ~3.4x and turning unfittable models into false "easy"; under-reporting is the more dangerous direction. Rejected: inferring bytes from filename hints, the name-guessing `_quant` refuses.
-
 ## D793: Measured (lazy) fit/speed always outranks a derived one (2026-09-02)
 Amended by D797.
-Amended by D798.
 - **Decision.** Precedence is `fitOverride !== undefined ? fitOverride : model.fit` (a lookup answering `null` still wins). `isMatchScoreStale` blanks only when the override is non-null. `matchFitBasis` says "measured" or "estimated" in the hover. These live as pure functions in `hubTableView.ts` (`resolveFit`/`resolveSpeed`).
 - **Why.** `??` permanently discarded the real measurement once a derived guess existed. A null lookup corrects nothing. Readers shouldn't mistake a guess for fact. Pure functions follow the no-DOM-harness convention. Treating guess-to-measurement corrections as stale is a separate open question.
 
-## D794: Hoist summary and column presence computed from one value set (2026-09-02)
-Amended by D800.
-- **Decision.** `familyHoist` builds capability/quant hoists from every displayable row (primaries and variants); the summary line, majority styling and `columnVisible` all use these same values.
-- **Why.** Reported twice (once live by the user): with D787 the summary said "all BF16" over primaries while the column stayed visible for a variant's Q4_K_M. Computing both from one set means they can't disagree. Rejected: suppressing the summary when the two disagree (more code, and hides it exactly when "mostly" would be informative).
-
 ## D795: Server-derived fit/speed for GGUF rows is deleted outright (2026-09-02)
-Supersedes D792.
 - **Decision.** For a `file`-resolved (GGUF) row, `_model_row` sets `fit` and `speedEstimate` to `None` unconditionally. `params` (`gguf.total`) still feeds the row and `_capability_score`. The client's lazy per-file `hub/size` lookup is the only source of a GGUF memory verdict or tok/s. Accepted side effect: over-budget GGUF rows aren't hidden by D773 until the lookup resolves.
 - **Why.** Three review rounds caught the same under-report in new shapes: `gguf_quant_token` recognizes tokens (`Q8_K_XL`, `FP8`, `IQ4_NL`…) that `QUANT_BYTES_PER_PARAM` lacks, so a 30B Q8_K_XL showed "easy" on 32GB. Only real file bytes are safe. Rejected: extending the token whitelist (can't keep up; the user said stop patching it); narrower heuristic gating (same failure, less often).
 
@@ -3869,43 +3473,22 @@ Amends D793.
 - **Decision.** `resolveFit`/`resolveSpeed` take the row's `file` and honour the lookup override only when `file !== null`.
 - **Why.** `api_hub_size` never judges fit without a `file`, so its `null` meant "never judged" yet wiped a real measured verdict from `footprint_store` for on-disk models. Rejected: changing the server to omit `fit` (the `null` contract is load-bearing in `knownFit`'s pinned test); the client conflation is where to fix it.
 
-## D798: `matchFitBasis` reads the verdict's own `basis`; staleness compares verdicts (2026-09-02)
-Amends D793.
-- **Decision.** `matchFitBasis` uses `AiFitVerdict.basis` (`measured`/`declared`/`download`) directly. `isMatchScoreStale` is `fitOverride != null && (modelFit == null || fitOverride.verdict !== modelFit.verdict)`.
-- **Why.** After D795 there is no in-flight estimate, so the old "estimated" hover was false and re-deriving a basis could disagree with the wire. The verdict comparison is unreachable today but closes D793's left-open gap defensively, since unreachability isn't enforced by any type.
-
 ## D799: `_estimated_bytes` returns no size when packed dtypes dominate the byte sum (2026-09-02)
 - **Decision.** If a strict majority of the naive dtype-map byte sum is in `_PACKED_DTYPES`, `estimatedSize` is `None`. A packed minority still computes a size. No packing-factor division, no name inference.
 - **Why.** User-caught: the 4-bit and 8-bit variants of a 3.8B MLX model showed identical ~15 GiB sizes, larger than the BF16 original, because `U32` is a storage container (as `_quant`/`_params` already knew, D775/D777). Measured in bytes because byte share bounds output error. Rejected: unpacking by config bit width (another incremental guess, D795); refusing on any packed dtype (over-corrects mostly-float repos with small buffers).
-
-## D800: A column is hoisted only when unanimous across every row; majority only mutes cells (2026-09-02)
-Amends D781.
-Amends D794.
-- **Decision.** `hoistValue` returns a value only if every primary and variant agrees (any `null` breaks it); then the column is dropped and the summary states it. Otherwise the column stays and the summary makes no claim; "mostly X" is removed. `majorityValue` (≥ `HOIST_MAJORITY` 0.8, same set) only mutes common cells. `hoistSummary`'s count is `allRows.length`.
-- **Why.** User chose this option after the rule contradicted itself twice: hidden variants could make visible `BF16` primaries sit under "mostly Q4_K_M". A unanimous claim can never be falsified by expanding a row. A count must describe the set the claim was verified on. Rejected: majority over visible rows only (round 1's bug); suppressing only on disagreement (round 2's broken form, more code).
 
 ## D801: Hub repos classified by `pipeline_tag` first, then the repo's own tags (2026-09-03)
 - **Decision.** `tasks.classify_repo(pipeline_tag, tags)` falls back to the repo's `tags` when `pipeline_tag` maps to no capability. The fallback can only land on a tag in `supported_tags()`, never a format guess, new capability, or `UNKNOWN`.
 - **Why.** `pipeline_tag` is one slot; all thirteen FLUX.2-klein repos set `image-to-image` and were dropped, including ones the app has recipes for and recommends, while their community quants survived. Rejected: mapping `image-to-image` to diffusers (promises conditioning no runner accepts, `_DIFFUSERS_NO_EDIT`); special-casing FLUX ids (the next base model needs the same patch).
 
 ## D802: A family's primary is its base repo whenever the base is in the results (2026-09-03)
-Amends D785.
 - **Decision.** `groupIntoFamilies` uses `base ?? sorted[0]` as primary regardless of score and exposes `base`. Variants are still ordered by the active comparator. `familyDisplay` returns `baseModel: null` when the row is the base, so "from `<base>`" appears only when the base is absent.
 - **Why.** A family's first row is its identity; a 4-bit republish that fits better is still a republish, and drawing it as the family name says the opposite. Rejected: keeping the comparator pick with a label (read as the base's own name); hoisting the base without ranking the rest (arbitrary disclosure order).
-
-## D803: Hub table uses shadcn `Table`, one `<tbody>` per family; band border deleted (2026-09-03)
-Supersedes D791.
-- **Decision.** Each family is a `<tbody>`, bordered only when its disclosure is open; per-row borders are off and hover tint tracks rows. Variant rows get a `↳` marker. Columns face two tests: unanimity (`familyHoist`) and occupancy (`occupiedColumns`, drops all-dash columns, reusing each cell's label function). Size is exempt from occupancy because the lazy lookup fills it later.
-- **Why.** The every-fifth-row band meant nothing and drifted when a disclosure opened, reading as a rendering bug; lines a reader can't explain are worse than none. A `<tr>` border can't enclose a group. Rejected: resetting the band phase on expand (still meaningless).
 
 ## D804: Hub search `limit` counts models; truncation pulls in family members of kept rows (2026-09-03)
 Amended by D860.
 - **Decision.** `_pull_in_family_members` reinserts cut candidates that name a kept row as base, share a kept row's untagged mirror triple (trailing name + params + quant), or are the base a kept row names. Capped at 12 per family, 60 overall; pulled rows come from the same `_model_row`. Grouping stays only in `hubFamilies.ts`; inclusion just needs to be a superset of its keys.
 - **Why.** Families straddling the cut let a republish stand in for its parent (D802). Over-inclusion just renders as a standalone family, so errors lean inclusive. Caps stop a republish spree ballooning a page. Rejected: grouping in Python too (two copies that can disagree; the frontend must group anyway after client-side sorts).
-
-## D805: Family grouping canonicalizes mirror identity before bucketing (2026-09-03)
-- **Decision.** Untagged rows sharing trailing id segment, exact `params` and exact `quant` form a mirror set (null fields never qualify); the most-downloaded member is canonical. Every bucket key, including a tagged variant's `baseModel`, and `family.base`, go through `canonical(id)`.
-- **Why.** This puts a base, its untagged mirrors, and tagged variants of either in one bucket. Rejected: keying untagged rows on the raw mirror triple, which splits a base with measured params/quant from variants naming it in `base_model:`.
 
 ## D806: `fitLevel` filter keeps rows with no fit verdict (2026-09-03)
 - **Decision.** `api_hub_search`'s `fitLevel` filter also passes `verdict is None`. The unfit-hide-by-default block (`verdict == "no"` only) is unchanged.
@@ -3930,10 +3513,6 @@ Amended by D860.
 ## D811: Mirror pull-in test pins hardware to 32GB RAM (2026-09-11)
 - **Decision.** `test_the_untagged_mirror_signal_pulls_in_a_republish_too` uses `_pin_hardware(ram_gb=32.0)`.
 - **Why.** On small CI runners the fixtures got a `no` verdict and were dropped before the mirror logic ran, so it failed everywhere but the dev Mac. Rejected: `includeUnfit: true`, which would mask a real fit interaction rather than fix the test's premise.
-
-## D812: Unused `runners` prop removed from `HubSearchScreen` (2026-09-11)
-- **Decision.** The prop, its imports, and `LocalTab`'s `runnersByCapability` call are deleted. `ModelRow.tsx`'s `ReactNode` import is kept.
-- **Why.** Nothing read the prop. The brief claimed `ReactNode` was unused, but it is used.
 
 ## D814: Every capability-pane row shows a fit chip (2026-09-11)
 - **Decision.** `ModelRowModel.fit` drives `● Fits` / `▲ Tight fit` / `■ Needs N GB` chips in success/warning/error colours; no chip when `fit` is null (no "?" on the pane, which is reserved for search hits). A partial download's row has `fit` forced null. `warnChip` no longer duplicates fit text.
@@ -3980,13 +3559,7 @@ Superseded by D849.
 - **Decision.** `HitRow`'s `metaParts` filter also excludes the literal `"—"`.
 - **Why.** Unknown params/quant left a dangling "· —". Rejected: making `paramsLabel`/`quantLabel` return null, since their dash is rendered directly in table columns.
 
-## D824: Task menu's active label uses the app's standard capability name (2026-09-11)
-Superseded by D825.
-- **Decision.** `activeTask()` resolves through `capabilityLabel()` for the five app capabilities and falls back to the Hub glossary label only for other tags.
-- **Why.** The Hub's per-runner label (e.g. lowercase "text generation") disagreed with the name used in nav, heading and back-link. D825 made `capabilityLabel` the sole source everywhere.
-
 ## D825: Standard capability names from `capabilityLabel()` are the one source across the Local tab (2026-09-11)
-Supersedes D824.
 Amended by D835.
 Amended by D834.
 - **Decision.** `capabilityMeta.ts`'s `plain` reads `capabilityLabel(<tag>)` (Text generation, Image generation, Speech to text, Embeddings, Video generation), so nav, pane heading, back link and drawer sentence all agree. Engine-files pane untouched.
@@ -3996,17 +3569,9 @@ Amended by D834.
 - **Decision.** `chromeNote()` and its unused CSS are deleted; the shared `.am-cache-dir` rules stay.
 - **Why.** The line isn't in the approved mockup.
 
-## D827: Quant/publisher text filters already wired (no change) (2026-09-11)
-- **Decision.** Verified `SearchControls` inputs reach `searchHubModels()` (`quant`/`author`); no diff.
-- **Why.** Done in a prior round; logged to close the checklist item.
-
 ## D828: Search controls carry the mockup's own class names for parity (2026-09-11)
 - **Decision.** The result line also carries `.resultline`; `.sorthint` is scoped to `.tp`, and `.tp .sorthint .k` is added even though unused.
 - **Why.** Matches the mockup's selectors. The `.k` rule is a deliberate parity addition, not dead code to remove.
-
-## D829: Drawer capability wording and `.btn-link` underline already correct (no change) (2026-09-11)
-- **Decision.** Verified: the drawer sentence uses the lowercased standard name (D825); `.tp .btn-link` underlines only on hover.
-- **Why.** Verification only.
 
 ## D830: "Fit not measured yet" line removed from hit rows (2026-09-11)
 - **Decision.** Unknown-verdict hit rows no longer render the italic `.row-meta.unknown` line; the "Will not fit" reason stays.
@@ -4172,13 +3737,7 @@ Amended by D865.
 - **Decision.** For downloaded rows with a path, the drawer shows an `<a href={urlForFsPath(path, "?_mode=model_card")}>` that navigates in the same tab via `navigate(..., { mode: "model_card" })`. `onShowInFinder` and `revealPath` wiring are removed.
 - **Why.** User asked to replace Show in Finder with the model-card view; this reuses `ModelInfo.tsx`'s existing pattern.
 
-## D868: Downloaded list ordered by size, largest first (2026-09-11)
-Amended by D869.
-- **Decision.** `orderDisk`: resident first, then `size` desc, then `id` asc; `lastUsed` no longer affects order. The "Last used" chip is unrelated.
-- **Why.** User asked to sort by download size. Recency ordering was for the old carousel; the vertical pane is scanned top to bottom against each row's size.
-
 ## D869: Downloaded list ordered by size, smallest first (2026-09-11)
-Amends D868.
 - **Decision.** `orderDisk`'s size comparator is ascending; resident-first and the `id` tiebreak are unchanged.
 - **Why.** User: "the smallest model should be first, not last." Smallest loads quickest and is what a basic user reaches for; the section header's total already shows where the disk is spent.
 
@@ -4255,10 +3814,6 @@ Amended by D1256.
 ## D1252: Rows expose a GGUF `variants` list (`variantCount` renamed); drawer variant list is read-only (2026-09-11)
 - **Decision.** The int `variants` field becomes `variantCount`; a new `variants` array (`[{file, quant}]`, GGUF rows only) lists the candidate files, and `_local_state` gains `file` naming the single on-disk GGUF (null when ambiguous). `HitDrawer` marks the "(default)" and "(on disk)" entries. Per-variant download is out of scope.
 - **Why.** Nothing in the load path could override which GGUF file gets fetched (`pick_gguf_file` always re-derives it); adding that touches supervisor/llama_text/worker_base, beyond this round. Refused to fake a picker that would silently download the wrong file.
-
-## D1253: Capability-loss phrase says "size unknown, default score" when params are unknown (2026-09-11)
-- **Decision.** `axisLossPhrase`'s capability case only says "this machine could run more" when `params` is known; otherwise "size unknown, default score".
-- **Why.** The row shows a dash for size, so claiming unused capacity next to it invented reasoning.
 
 ## D1255: `fit.verdict` reports the exact pool judged; breakdown prefers the row's own pool (2026-09-11)
 - **Decision.** `fit.verdict()` returns `poolBytes`/`poolName` (VRAM, VRAM+RAM offload, or RAM); `_score_breakdown`'s `poolGb` prefers the row's own `fit["poolBytes"]` and falls back to the request-wide budget only when a row has no verdict.
@@ -4468,18 +4023,10 @@ Amends D1273.
 - **Why.** Sizing at the container width (U32 = 32 bits) made D799 refuse nearly every MLX/GPTQ/AWQ repo, so quantized rows got no size. Live checks put the estimate within ~6-11% of real `usedStorage` (Voxtral 3.80 vs 4.07 GB). Rejected: a new `sizeSource` value (same meaning and rendering as `"estimated"`); always refusing (the bug); fetching `usedStorage` (no new Hub requests, and the bulk list endpoint 400s on it).
 
 ## D871: LAN mDNS advertise/unadvertise never strand a Zeroconf instance (2026-09-13)
-Amended by D872.
 - **Decision.** `lan.py`'s `_advertise` closes a half-built `Zeroconf()` on any failure; `_unadvertise` unregisters each service in its own try and always closes in a `finally`, logging instead of swallowing. A failed advertise still records `_ips` (reverted by D872), and its warning logs once per failure streak.
 - **Why.** After sleep/wake, a raising `register_service` leaked a Zeroconf (thread, asyncio loop, ~3 UDP sockets), and because `_ips` only updated on success, every `status()` poll re-advertised and re-leaked: 1300+ threads and a GIL convoy over 20 hours. `_unadvertise`'s bare try skipped `close()` when unregister raised.
 
-## D872: Failed mDNS advertise keeps `_ips` empty and retries with a 60s backoff (2026-09-13)
-Amends D871.
-Amended by D873.
-- **Decision.** A failed advertise leaves `_ips`/`_ip` empty. `_advertise_due()` (`ADVERTISE_RETRY_INTERVAL_S = 60.0`) gates retries; `status()` and `_watch()` both go through `_reannounce`, where only the advertise is gated, not TLS reissue. Warnings are deduped by message (`_warn_once`), not a bare bool.
-- **Why.** Recording `_ips` on failure meant mDNS never recovered when the laptop woke on the same address. Owner's priority is no high CPU after reopening the laptop, and owner chose bounded retry over that trade. 60s gives same-address recovery within a minute while a dead interface costs at most one construct-and-close a minute. Message keys let a different failure still log.
-
 ## D873: Re-announce branch itself is gated on the backoff; warning dedupe ignores digits (2026-09-13)
-Amends D872.
 - **Decision.** `_watch()` and `status()` add `and self._advertise_due()` to the address-changed branch, gating its log line and `_reannounce` call. `_warn_once` compares messages with digit runs stripped but logs the original. The dead-http-thread self-heal branch stays ungated.
 - **Why.** During a failure streak `_ips == []`, so the branch fired every 5s tick, spamming logs and retaking the lock. The incident's message embeds a fresh fd number each retry, so exact-text dedupe never matched. A type-only key was rejected because different messages of the same type must still log. Gating self-heal risks never restarting a dead listener, and that bypass is already self-limiting.
 
@@ -4992,10 +4539,6 @@ Reverts D596.
 - **Decision.** Fit and remember the size only when the container has a real box (`terminalFit.ts`); drop resizes while it is not laid out; re-fit on socket open and on becoming visible. A multi-tab reattach `%` artifact is deferred as unproven.
 - **Why.** With a 0x0 box, `fit()` is a no-op and xterm keeps 80x24, which was then remembered and used to create the next tab's pty.
 
-## D1321: rclone is optional on macOS: the bundled binary is skipped on a Mac too old for it (2026-10-05)
-- **Decision.** `rclone_bin()` skips the bundled rclone when the macOS version is below the binary's own minimum, read from its Mach-O header (`rcd._macho_min_os`), and falls through to PATH. An unknown OS (major 10 or empty) keeps the bundle. Mount surfaces show a reason ("Cloud mounts need macOS 15 or later..."), and automount stays quiet when there is no rclone.
-- **Why.** The bundled osx-arm64 rclone needs macOS 15. Parsing the header instead of a build-time sidecar also fixes DMGs already shipped, cannot drift, and needs no otool. Old-SDK Pythons report 10.16 on macOS 11+, and gating on that would wrongly drop a working rclone.
-
 ## D1322: An in-app restart restores the native windows and tears down on tighter budgets (2026-10-06)
 - **Decision.** Before closing windows, a relaunch snapshots their path+query to `relaunch-windows.json`. The successor consumes it once (age-bounded) and reopens them through `_open_target`. A relaunch-initiated quit runs the same ordered teardown on shorter budgets (`fast`); a normal Quit is unchanged. At startup, automount force-unmounts a wedged mount that no live rcd serves.
 - **Why.** `fused-render://relaunch` closed every window, the successor opened none, and the restart took 8.7-13.2 s. Mounts left by an unfinished unmount answered ENOTCONN and could only be healed by a manual Reconnect.
@@ -5045,10 +4588,6 @@ Supersedes D1326 (its "Partial" bullet).
 ## D1333: `_spawn_env` reuses the per-chat command-log dir instead of re-creating it (2026-10-06)
 - **Decision.** An existing `CMD_LOGS/<chat_id>` is adopted only after `_require_private` plus a no-`0o077`-bits check. Any other failure still returns the env without the prefix.
 - **Why.** The dir outlives a host (reap, resume, respawn). The exclusive mkdir raised `FileExistsError`, which dropped the prefix, so the Claude tab silently stopped recording.
-
-## D1334: `apps_open_in_home`: apps open inside the Home window (2026-10-07)
-- **Decision.** A global pref (default off; desktop on macOS and Linux) decided server-side at open time: `POST /api/windows/open` answers `in_home: true` and the click navigates in place. The launcher and `open_app` use `open_app_in_home` (Home, else most recent, else new). Once loaded, the window re-keys and stops being Home, by design. Linux adds an `open_in_home` host IPC. The toggle is disabled while native windows are off.
-- **Why.** Deciding on the server at open time means no live-apply hook and no race with frontend prefs.
 
 ## D1335: Colour presets are orthogonal to light/dark Appearance (2026-10-07)
 Superseded by D1342 (its "runtime never learns about presets" rule).
@@ -5272,10 +4811,6 @@ Amends D1367.
 ## D1373: `~/Fused/canvas` joins the workbench-plugin gate (2026-10-16)
 - **Decision.** `_in_workbench_root` admits targets inside the canvas-clones root OR `~/Fused/canvas` (expanded at call time), using one commonpath containment rule. Task creation inside that root, and startup when it exists, kick the best-effort skills-clone fetch. The containment helper is deliberately duplicated in agent.py.
 - **Why.** Fused Web starts tasks against `~/Fused/canvas/<name>`, and they never got their workbench skills. The gate stays scoped (`canvas-evil` stays outside). `claude plugin install` was rejected because it would leak skills into every `claude` on the machine. Without the fetch, Fused Web-only users passed the gate but had no plugin. agent.py must not import `fused_render` (PY-15).
-
-## D1374: fused pin bumped to 2.9.3b11 (2026-10-16)
-- **Decision.** The base and `[fused]` pins move to `fused`/`fused[aws,mcp]==2.9.3b11` and still match each other. The extras, floors and the `cryptography` ceiling are unchanged.
-- **Why.** b11 only adds plugin setup commands for `fused workbench`, so the b10 arrangement carries over. tests/test_bundle_contents.py requires the pins to match.
 
 ## D1375: The code view becomes a full CodeMirror 6 IDE buffer (2026-10-17)
 - **Decision.** Use only what CodeMirror 6 and its official packages ship (SPEC §51). The buffer is LF-only, and saves join lines with the file's detected ending. Linting only for formats with a real validator. JSON Format walks tokens and copies literals verbatim. C++/Java/Rust/Go/PHP use legacy stream modes, not Lezer packages.
@@ -5578,11 +5113,6 @@ Amends D1391.
 - **Decision.** `claude_strict_mcp_enabled` is True only for a stored `true`; the user's MCP servers and connectors load by default. Explicit `strict_mcp=True` callers (scheduled runs, canvas agents, App Doctor) stay lean; enabled plugins' servers are kept either way. `_spawn_env` skips `CLAUDE_CODE_SHELL_PREFIX` and the command log on Windows.
 - **Why.** The POSIX shell prefix wraps every MCP stdio server, so on Windows `permission_server.py` never started and every chat failed; an earlier change had deleted the Windows gate. The source gives no separate reason for flipping the lean default.
 
-## D1445: The Linux window host disables WebKitGTK's DMABUF renderer (2026-10-26)
-Superseded by D1475.
-- **Decision.** `window_host.configure_webkit_env()` does `setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")` before WebKit is imported, inherited by WebKit's processes; a user's own value wins.
-- **Why.** Every navigation flickered on WebKitGTK 2.54.1; side-by-side tests showed DMABUF was the cause (disabling compositing did not help). Cost: slightly more CPU on large repaints.
-
 ## D1446: A new canvas gets its starter UDF on the server at create time (2026-10-27)
 - **Decision.** `/api/canvases/create` follows the CLI create with `_seed_default_udf`: pull to a temp folder, write the workbench's default `udf.py` plus its row, push. Best effort: failure leaves the canvas created and empty; a non-empty canvas is untouched.
 - **Why.** The workbench seeds the starter client-side only, and the host's disk state on hello removed it, so new canvases came up empty. Seeding in the clone was rejected: a fresh watcher adopts seconds-old files as its clean baseline and never pushes them.
@@ -5693,7 +5223,6 @@ Supersedes D1461 (in part: "Ctrl+Enter is unchanged").
 - **Why.** The auto-mode classifier refuses before `--permission-prompt-tool` is called, so there is no card to answer; a hook allow was verified to bypass the classifier. Per chat because every reply is a new run. A server-injected message would not reach the page's turn list. Unretried grants linger until expiry.
 
 ## D1475: The Linux window host keeps WebKitGTK's DMABUF renderer on; the fades it draws wrong are off under `data-gpu-rendering` (2026-11-13)
-Supersedes D1445.
 - **Decision.** The host no longer sets `WEBKIT_DISABLE_DMABUF_RENDERER`. When the GPU renderer is active, a document-start script sets `data-gpu-rendering` on `<html>`, and CSS turns off the `#content` route fade and the rail peek transitions under it. Further flickering fades join that list.
 - **Why.** Disabling DMABUF forced CPU compositing and slow scrolling (~61 vs ~107 fps). The flicker came only from opacity fades vanishing for 2-3 frames as they land; numerous WebKit flags and env vars did not fix it.
 
@@ -5740,11 +5269,6 @@ Amends D1478.
 - **Decision.** `remote_access.sign_read_url` is the authorization point (supported bucket, object only, no network); `POST /api/remote/sign` is X-Fused and Canvases gated; clients are `fused.s3.sign` and `templates/shared/fused_s3.py`. Open to every page. The `s3://` address is the identity (in `_file`, params, cache keys, call log), never the signed URL; readers re-sign on 403 or near expiry. Once URLs carry credentials the call log must redact their query strings.
 - **Why.** Opening an S3 parquet/tif downloaded the whole object although DuckDB, GDAL and geotiff can read byte ranges. The server still decides what may be read; no new trust boundary since pages already run local code. Rejected: a server range proxy with block cache (machinery each engine's reader already has, needs its own guard), templates holding S3 credentials (a presigned URL is one object, read-only, time-boxed).
 
-## D1485: A `stream-s3` marker lets the explorer open a bucket object in a template without downloading (2026-11-16)
-Superseded by D1492 (the marker file is replaced by a pyproject declaration).
-- **Decision.** A template folder with a `stream-s3` marker (optionally listing extensions) reads `_file=s3://…` itself; `RemoteView` opens an uncached object in it under a "Streaming from S3" bar with a Download fallback. A cached copy still opens locally. Only `duckdb` `.parquet` at first.
-- **Why.** Lets streaming templates opt in so the explorer can skip the download (D1484).
-
 ## D1486: The duckdb grid streams `s3://` parquet with DuckDB's httpfs on the signed URL (2026-11-16)
 - **Decision.** The page signs the address and passes the HTTPS URL to `reader.py`, which loads `httpfs` (installed on first use); a bare `s3://` is refused. Streamed grids are read-only and parquet-only; CSV/JSON/`.duckdb` download. Sorts/filters past `STREAM_SCAN_BUDGET` (256 MiB compressed column bytes) refuse with "Too large to stream … Download the file".
 - **Why.** DuckDB reads only the footer and needed row groups/columns with parallel ranges. A first cut with an fsspec filesystem over a stdlib reader (avoiding a runtime-downloaded extension that hangs behind some proxies) was slower and more code.
@@ -5757,25 +5281,7 @@ Superseded by D1492 (the marker file is replaced by a pyproject declaration).
 - **Decision.** `geotiff/` streams `.tif .tiff`; the daemon opens URLs via rasterio `/vsicurl/`, and now uses GDAL for every file, local or URL (the pure-python decoder stays only where there is no GDAL). Datasets are pooled per (file, level) since handles are not thread-safe. Streamed files without overviews over 4096² open zoomed in only (`min_zoom`, `ZoomIn`); local ones read decimated. Palette files render in their own colours. The signed URL never reaches the page beyond the tile URLs.
 - **Why.** GDAL already does range reads, caching, merging, every compression, BigTIFF and COG, with byte-identical tiles at similar local speed. Streamed cost is network, local cost is memory. Rejected: a stdlib range reader for the pure-python decoder (~1,000 lines reimplementing GDAL), browser geotiff.js (a second engine).
 
-## D1489: A node file opens its node, live, from the workbench: one more frame on the same sync engine (2026-11-16)
-Amended by D1490.
-Superseded by D1495.
-- **Decision.** A node file of a `user/` canvas offers a node view: the hosted workbench framed in a node mode, on the canvas's same sync engine, started automatically; the engine keeps a `_FrameState` per frame so several frames are live. A reference copy under `user/` is cloned on open; `team/`/`public/` are out. Owner 2026-11-17: the node view is the file's default content mode (via a `prefer` flag set by stat on path shape), not a side pane; only the gate's explicit yes shows it, otherwise Code. The view always re-runs on a code change.
-- **Why.** Owner calls. Rejected: one live frame per canvas or per node (same engine change, adds takeover), running the node locally or fetching pushed output (not the canvas's own render), putting `udf` first in the registry (would default on every `.py`), reading canvas.toml at stat time. A flag avoids the code editor flashing before the node view.
-
-## D1490: Sentinels may be conditional; the node view is the `_node` sentinel (2026-11-17)
-Amends D1489.
-Superseded by D1495.
-- **Decision.** A shell sentinel may carry a server-side gate keyed by name (`server.templates.SENTINEL_CONDITIONS`), fail-closed like folder gates. The node view is `_node` (shown "Node"), replacing the native `templates/udf/` folder; a user `udf/` folder is an ordinary template again.
-- **Why.** D1489 used a template folder only because sentinels had no gate, which cost special cases in each layer and exec'd the gate per call. Named for the node, not one of its kinds. Rejected: reserved per-sentinel `condition.py` folders, client-side gating (verdicts read prefs.json and canvas.toml and share a server rule).
-
-## D1491: The node view is kept across mode switches (2026-11-17)
-Superseded by D1495 (the node view, `_node` sentinel, conditional sentinels and keep-mounted rule are removed).
-- **Decision.** The content pane keeps the node view mounted and hidden while another mode shows, as long as the file is open. Only the node view; other modes' frames still retire.
-- **Why.** Retiring it meant re-doing sync/start, token, workbench boot and the node's run for an unchanged view; kept, it stays in step with disk. Cost accepted: one live frame/socket per open file. Keeping every mode's frame was rejected (page templates reload cheaply).
-
 ## D1492: A bucket object opens in every mode; each one streams or downloads (2026-11-17)
-Supersedes D1485 (the `stream-s3` marker).
 - **Decision.** An uncached `s3://` object opens in the ordinary viewer with its mode switcher; `/api/remote/stat` returns `templates`, each marked `stream`. Streaming modes frame the address; other modes show the download card, joining a running download, then reopen on the same mode. Templates declare streaming in `pyproject.toml` `[tool.fused-render.template] stream = [".parquet"]`; templates listing nothing never get an `s3://` address. Amended 2026-11-18: a streaming mode keeps streaming while a download runs, unless its own bar's Download was pressed.
 - **Why.** D1485 chose stream vs download once for the whole file, hiding other modes until a download. Rejected: a runtime source handle API in two languages for two templates and one edge case; a server range proxy (D1484).
 
@@ -5788,7 +5294,6 @@ Supersedes D1485 (the `stream-s3` marker).
 - **Why.** pyogrio's GDAL wheels lack a Parquet driver. A `condition.py` gates every extension in the folder, losing the `.geojson` default. Shapefile sidecars work only while signed URLs are plain object URLs (GDAL builds sidecar URLs itself). Rejected DuckDB httpfs: a new dependency plus runtime download, and slower here.
 
 ## D1495: A canvas node is drawn by three light templates, not by the workbench in a frame (2026-11-20)
-Supersedes D1489, D1490, D1491 (the node view, `_node` sentinel, conditional sentinels and keep-mounted rule are removed).
 - **Decision.** Three gated template folders, each the default view (`prefer`) on its node file: `canvas_widget` (the workbench's `/embed/node/<canvas>/<node>` page with the user's bearer), `canvas_note` (rendered locally, no Fused), `canvas_udf` (one run in Fused of the file on disk, shown as a shared UDF link is). A node page keeps the canvas's sync engine running but holds no frame record or deltas; opening a node file no longer clones or adopts.
 - **Why.** The node view hydrated the whole workbench and ran every UDF behind one node after a chain of local calls; a node page mounts one node in one request. Rejected: the share route (needs a share token; sharing silently to preview is not this app's call), one template for all kinds (nothing in common), rendering results with this app's own views (a second rendering to keep in step).
 
@@ -5961,22 +5466,6 @@ Superseded by D1550 (its door; the `/new-tab` route stays for old history, nothi
 - **Decision.** `.exchange-fold + .agent-card-wrap`, `+ .seg-notice` and `+ .live-tail` join the gap rule after the fold.
 - **Why.** Those rows sat flush on the fold's bottom border.
 
-## D1522: A user message gets 24px of air, not 48px (2026-11-30)
-Superseded by D1523.
-- **Decision.** Non-compact user turns get 24px above and below (first-child and after-new-rule keep 0 top).
-- **Why.** T3's 48px read as excessive next to the compact tool rows.
-
-## D1523: A user message gets 40px above and 16px below (2026-11-30)
-Supersedes D1522.
-Amended by D1524.
-- **Decision.** 40px above, 16px below a user message; first-child and after-new-rule keep 0 top.
-- **Why.** The gap above separates it from the previous exchange; the tight gap below groups it with its reply.
-
-## D1524: A user message gets 24px below; the fold gap is 16px (2026-12-01)
-Amends D1523.
-- **Decision.** Below a user message 24px (above stays 40px); fold row to the content under it 16px.
-- **Why.** More air in the chat.
-
 ## D1525: The fold chevron sits beside its label (2026-12-01)
 - **Decision.** On the "Worked for" row the chevron follows the label instead of sitting at the far edge; the row stays full width so its bottom border spans the column.
 - **Why.** Polish; the divider must still span the column.
@@ -6034,17 +5523,11 @@ Amends D1533.
 - **Decision.** A settled fold-less reply draws the mark only if it has assistant text; when a tool row, card or thinking precedes the text, the mark floats beside the first text block (`inlineLead`).
 - **Why.** A lone floated disc above a tool row (e.g. waiting on a background task) read as noise.
 
-## D1537: Anything that can be backgrounded shows a visible "background ⌃B" pill (2026-12-01)
-Superseded by D1539.
-- **Decision.** `BackgroundPill` is always drawn while `canBackground` holds, on the LiveTail row, a running subagent card, or a fallback line above the working line; rows claim it (`RunControls.claim`) so exactly one shows. Ctrl+B unchanged.
-- **Why.** The hover-only button read as if the call could not be backgrounded.
-
 ## D1538: Chat rows get air: 6px between row groups, 12px around cards and above the working line (2026-12-01)
 - **Decision.** Consecutive row groups (tool chips, thinking, streaks, notices, live tail, agent cards) are 6px apart; agent cards have 12px vertical margin; the working line keeps a 12px gap above it.
 - **Why.** Tool summary, subagent card and working line sat nearly touching ("too congested").
 
 ## D1539: "⌃B to background" is an inline text hint on the row that names the call (2026-12-01)
-Supersedes D1537.
 Superseded by D1541 (copy).
 - **Decision.** `BackgroundHint` is borderless muted text, always visible, placed on the row that names the call (the LiveTail running row, a running `AgentCard`, or else the working line, whose verb then names the detail); never on a line of its own. Exactly one hint via the same claim count.
 - **Why.** The bordered pill did not say which command it acted on and looked heavy.
@@ -6087,11 +5570,6 @@ Supersedes D1539 (copy).
 - **Decision.** The "N% until auto-compact" line over the box is gone; the ring shows "N% left" beside it, the full sentence in its tooltip and aria-label.
 - **Why.** Not stated in the source.
 
-## D1549: Workspace Git is a page mode in the tab, not a rail door or a panel view (2026-12-01)
-Superseded by D1551 ("a tab switching its own mode is not a move").
-- **Decision.** In tabs mode the rail has no Git door/card and the panel no Git view; Git is the last mode of a page's mode menu (a file borrows its folder's), and the chat head has a Git button opening the folder's Git view in a tab. `?_side=git` is rewritten to `_mode=git` at the host's sinks (`gitSideAsMode`). `samePage` counts `_mode=git` only, so a path's listing and Git are two pages. One bar on every page; the mode control widens into segments where the path leaves room. Flag off, main's behaviour.
-- **Why.** Owner: "add Git to the same Preview dropdown ... a git icon which opens the Git view ... in a new tab". Git is the one mode that is a place of its own; counting all of `_mode` would spawn a tab per mode. Rejected: natural segment widths (the box jumped on every switch).
-
 ## D1550: The strip's + opens a menu of kinds and pages; the Tasks card gets "+ New task" back (2026-12-01)
 Supersedes D1516 (its door; the `/new-tab` route stays for old history, nothing opens it).
 Superseded by D1575 (Home as the strip's first tab; the + menu's page rows).
@@ -6099,7 +5577,6 @@ Superseded by D1575 (Home as the strip's first tab; the + menu's page rows).
 - **Why.** Owner: "a dropdown menu ... T3 Code has something like this", "consistent with left side", "on click on search we show the native search spotlight", "let's not hide it". Two copies of a list drift. No stand-in search without a launcher. Submenus, since one long menu would be the page again. ContextMenu lacks the keyboard walk ⌘T needs.
 
 ## D1551: A tab's mode switch never doubles a page; Git tabs wear Git; the tab URL is truthful (2026-12-01)
-Reverts D1549 ("a tab switching its own mode is not a move").
 Superseded by D1569 (place git door).
 Amended by D1579.
 - **Decision.** A tab switching mode across its Git view onto a page another tab shows instead shows that tab (one history entry), switching it to the picked mode via its own `setMode` (flushing the editor first); the frame asks the host before moving (`planModeSwitch`). Git tabs use the Git icon. The head's Git button shows a read-only push/pull dot, no new polling. In a tab an unoffered `_mode` is dropped by replace; `view` is kept only while the mode is one of the templates that read it.
@@ -6224,8 +5701,6 @@ Supersedes D1557 ("launcher picks open a tab of the front host window").
 ## D1575: Tabs mode: the left sidebar is a fixed rail; Home leaves the strip; a slimmer + menu (2026-12-03)
 Supersedes D1559 ("the last tab never closes"), D1550 (Home as the strip's first tab; the + menu's page rows), D1553 (the + menu's page rows), D1554 (the + menu's page rows; its `drawsTasksDoor` rule), D1555 (the + menu's page rows).
 Superseded by D1576 ("while the panel is closed" and its Recent/favourite click rule).
-Superseded by D1577 ("no cap").
-Superseded by D1581 ("Recent shrinks first, then favourites").
 Superseded by D1586 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks).
 Superseded by D1588 ("stored false = off" for these flags).
 Superseded by D1589 ("with the flag off ... as on main").
@@ -6237,13 +5712,6 @@ Supersedes D1575 ("while the panel is closed" and its Recent/favourite click rul
 - **Decision.** Every Recent and favourite icon on a host's rail opens its own tab (or switches to the tab already on that page). The right rail's panel button stays in its seat open or closed: "Show the panel" / "Hide the panel" with `aria-pressed`. The + menu's two "+" rows use the menu's normal colour.
 - **Why.** Owner: "don't replace the tab, always a new tab from recents"; "the sidebar icon should be a toggle, it shouldn't go away"; "why are + new app and + canvas different color".
 
-## D1577: Tabs mode: the rail shows at most seven favourites (2026-12-03)
-Supersedes D1575 ("no cap").
-Superseded by D1581 (the same rule).
-Superseded by D1591 (rail favourites cap).
-- **Decision.** A host's left rail draws the first seven favourites (`RAIL_FAVS_MAX`), in sidebar order with missing ones skipped first; the height fit still applies. All favourites remain in the + menu.
-- **Why.** Owner: "For bookmarks let's add a cap of 7".
-
 ## D1580: ⌘N opens a new window in tabs mode too (2026-12-03)
 Supersedes D1557 ("File → New Window reads New Tab and opens the host's + menu").
 - **Decision.** File → New Window (⌘N) and the Dock's "New Window" always open a new Home window and always read "New Window"; ⌘T stays the host's + menu.
@@ -6253,12 +5721,6 @@ Supersedes D1557 ("File → New Window reads New Tab and opens the host's + menu
 Amends D1551.
 - **Decision.** On an app's page (`.html`/`.htm`, `isAppPath`), `view` has two owners, the app and the templates that read one: the settle pass never drops it (`keepsView`), and a mode switch keeps it unless crossing between a mode that reads `view` and one that does not (`viewSurvivesSwitch`). A hop naming its own `view` onto a tab on that page is an ordinary open. Built-in templates' pages follow D1551.
 - **Why.** D1551's settle pass dropped `view` unless the mode was one of four templates, but an HTML app keeps its `fused.params` on the same URL, so a Meeting Notebook app's Calendar tab snapped back to Notebook on every click. Reader's own `view` must not leak into the app.
-
-## D1581: Tabs mode: Recent and favourites shrink equally; own-page favourite opens icon picker (2026-12-03)
-Supersedes D1575 ("Recent shrinks first, then favourites"), D1577 (the same rule).
-Superseded by D1591 (equal shrink,).
-- **Decision.** `fitTabsRail` drops one icon at a time from whichever list shows more (ties from Recent), so each gets half the room. A favourite whose page is on screen opens the icon picker (`IconPicker`, `setBookmarkIcon`) on click instead of navigating; a second click closes it.
-- **Why.** Owner: "both should shrink at same rate"; "when I am on a bookmarked page and I click on the bookmark icon again give me icon selector".
 
 ## D1584: One header line for every column: left rail, tab strip, right pane or panel, right rail (2026-12-04)
 Superseded by D1597 (centring of a tab's label on the header line).
@@ -6305,7 +5767,7 @@ Supersedes D1514 (its flag), D1575 ("with the flag off ... as on main").
 - **Why.** Owner: "it should not be a new tab but rather a modal like older versions ... when the user press escape it should close"; "UI only change, no functionality diff"; "only the right side" scrolls; no "small shift" between sections. `?embed=1` flips `IS_EMBED` and would change page links and decisions.
 
 ## D1591: Tabs mode: no favourites on the left rail; a file opened in the explorer stays in its tab (2026-12-05)
-Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D1577 (rail favourites cap), D1581 (equal shrink,), D1586 (rail "…" menu).
+Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D1586 (rail "…" menu).
 - **Decision.** The left rail draws no favourites (no icons, "…" menu, icon picker or arm); the height fit is Recent's alone. Bookmarks themselves are unchanged and stay in the + menu. In the explorer every hop, files included, stays in the asking tab; pinned tabs still keep only their page and a hop onto another tab's address switches to it. Other cross-page opens (D1585) are unchanged.
 - **Why.** Owner: "Bookmarks need to be removed from bottom left sidebar rail"; "If we open file from file explorer it should open in same tab".
 
@@ -6336,12 +5798,6 @@ Supersedes D1584 (centring of a tab's label on the header line).
 - **Decision.** `_compose_turn` keeps the command first and appends `pane-shot`/`annotations` blocks after it as arguments; app state, `user-screen` and the terminal hint are still dropped for a slash turn. `_slash_turn_text` moves them back in front for history so stored messages keep their usual shape.
 - **Why.** Sending a slash command bare silently discarded pasted screenshots or annotations; the CLI only recognises a command at the very start of the turn.
 
-## D1599: ⌘-click on a right-rail task ring also shows the task's place in a tab (2026-12-07)
-Superseded by D1604.
-Amended by D1603.
-- **Decision.** In a workspace, ⌘-click (`isNewTabModClick`) on a task ring does the plain press and also opens or activates a tab on the task's place (`placeTabHref`: canvas, else project folder, else file); the card rides through via `holdThroughTab` and is never closed by the ⌘-click.
-- **Why.** Owner: "so i know this chat is associated with this tab."
-
 ## D1600: A resize drag ends even when its release is unseen; the head's star fades over the time (2026-12-07)
 - **Relation.** Supersedes the 2026-12-02 rule "instead of '56m ago' we show the star".
 - **Decision.** Every resize seam also ends on a move with no button held, lost pointer capture, window blur, or any new press (`platform/lib/dragEnd.ts` `onDragLost`), keeping the last shown size; a side panel dragged past its close point reverts instead of closing on an unseen release. In two-line heads the time stays and the star fades in over its right end (the title ✎'s mask), same triggers, nothing moves.
@@ -6356,12 +5812,10 @@ Amended by D1603.
 - **Why.** Owner: they "sometimes get stuck ... fix them properly". "Current" came from the last scroll event with a 25px threshold, so the just-jumped turn (at 24px) was skipped: Previous repeated and Next skipped one.
 
 ## D1603: A ring's place tab is as narrow as the row: the file in its folder, the canvas node (2026-12-07)
-Narrows D1599.
 - **Decision.** A folder row whose target file is inside the folder opens that file (an app's `index.html` opens the app); a canvas row on a node opens the canvas with that node selected and zoomed (`focus=node`), a whole-canvas row fit in view (`focus=canvas`). A new canvas tab re-asks the selection (`selectFromTag`) after the first delta ack or a settle timeout.
 - **Why.** Owner: "if after folder we have a file associated it should open the file; for a node it should focus on node". A fresh canvas selected the node before layout and did not zoom.
 
 ## D1604: Beside the open panel a rail click or window Open shows the chat's place in the left tab (2026-12-07)
-Supersedes D1599 (⌘-click).
 - **Decision.** Panel closed: a ring's click opens its window as before; the window's Open shows the chat's place tab (`showPlaceTab`) and opens the chat in the panel. Panel open: a list ring's click does both directly; +N picks too. While the Tasks tab is on screen the left tab never moves. A place already on screen is left as is.
 - **Why.** Owner: "plain and cmd + click no different".
 
