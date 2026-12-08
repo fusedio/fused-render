@@ -73,12 +73,14 @@ def build(condensed: Path):
             (t / "AGENTS.md").write_text(agents_md)
             os.symlink("AGENTS.md", t / "CLAUDE.md")
     # Verify the trees differ only in the text under test.
+    def listing(root):
+        return {str(f.relative_to(root)): (os.readlink(f) if f.is_symlink() else f.read_bytes())
+                for f in root.rglob("*") if f.is_symlink() or f.is_file()}
+    base = listing(trees / "A")
     for c in "BCD":
-        diff = subprocess.run(["diff", "-rq", str(trees / "A"), str(trees / c)], text=True, capture_output=True).stdout
-        names = sorted({re.sub(r".*/(?:trees/[A-D]/)", "", w) for w in re.findall(r"\S+/trees/[A-D]/\S+", diff)})
-        names = {n.split(":")[0] for n in names}
-        allowed = set(TEXT_FILES) | {"tests/test_doc_duplicate_ids.py"}
-        assert names <= allowed, (c, names)
+        other = listing(trees / c)
+        names = {n for n in base.keys() | other.keys() if base.get(n) != other.get(n)}
+        assert names <= set(TEXT_FILES) | {"tests/test_doc_duplicate_ids.py"}, (c, names)
         print(c, "differs from A in", sorted(names))
     for rid in runs():
         c = rid.split("-")[1]

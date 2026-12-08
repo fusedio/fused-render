@@ -739,7 +739,7 @@ Amended by D137.
 Amended by D138.
 Amended by D139.
 Amended by D151.
-- **Decision.** `fused_render/calls.py` writes one record per app call using the serve plane's error-record shape widened to successes. The middleware creates it, handlers enrich it, the middleware writes it (one write point, fail-open). Only requests carrying `runtime.js`'s `X-Fused-Page`/`-Target`/`-Call` headers count. Store: append-only JSONL under `~/.fused-render/calls/` via a bounded background writer, with per-record caps, per-page token bucket, and age+size retention. Superseded calls (D114) are counted but excluded from latency percentiles; `page-error` records cover pages that made no call. Read by a `calls` conditional template and a `fused-render calls` CLI. Capture and params on by default. Spec: SPEC §31.
+- **Decision.** `fused_render/calls.py` writes one record per app call using the serve plane's error-record shape widened to successes. The middleware creates it, handlers enrich it, the middleware writes it (one write point, fail-open). Only requests carrying `runtime.js`'s `X-Fused-Page`/`-Target`/`-Call` headers count. Store: append-only JSONL under `~/.fused-render/calls/` via a bounded background writer, with per-record caps, per-page token bucket, and age+size retention. Superseded calls (D114) are counted but excluded from latency percentiles; `page-error` records cover pages that made no call. Read by a `calls` conditional template and a `fused-render calls` CLI. Capture and params on by default.
 - **Why.** Owner-directed. Serve shape makes local and deployed numbers comparable. JSONL over sidecars (whole-file RMW is O(n²) and racy at call volume), the app log (disposable prose, D68) and SQLite (adds a concurrency story to an atomic-whole-file repo). Capture on because a diagnostic you must enable first is worthless. Including superseded calls would make a slider scrub report 40 slow calls for one request.
 
 ## D137: Call-log fixes: client-reported supersession, entrypoint match, bounded reads, safe trim (2026-07-25)
@@ -871,7 +871,7 @@ Superseded by D158.
 - **Decision.** `templates/shared/graph-canvas.js` (a hand-rolled spring layout on Canvas 2D, colours read from CSS properties at draw time) is shared by the note panel and folder `graph` mode. Unbuilt items are named in MD-18a (frontmatter table, embeds, image paste, tuning file, gitignore-aware walk, watch subscription). Live Preview was deferred with `view=live` aliased to Source; D158 superseded that clause.
 - **Why.** Extracting at the second use prevents yet another inline copy (the duplicated shell-navigation helper is flagged as a follow-up, not extended). Degrading `view=live` keeps saved URLs working without a button that lies. An omission written down is a decision; an unwritten one reads as an oversight.
 
-## D158: Markdown template is a single Live Preview surface; `code` left untouched; decorations tested by execution (2nd use of D158) (2026-07-28)
+## D158: Markdown is one Live Preview surface; `code` untouched; tested by running (2nd D158) (2026-07-28)
 Supersedes D157.
 - **Decision.** `marked`, reading/source modes, the `view` param and the toolbar are removed; one CM6 decoration set reveals raw source on lines the selection touches. A small toggle opens a sidebar with backlinks and graph. `code` stays registered for `.md` with its own save model. `live-preview-probe.mjs` runs the real decoration builder against the real grammar in tests (skipped when vendor modules are absent).
 - **Why.** Obsidian's two modes share one editor instance; here a mode is a template swap, so splitting costs more and buys less, and read-only files get a reading view free as decorations over a locked buffer. Owner asked for `code` untouched; two save models accepted and documented. Running the builder caught grammar surprises (frontmatter as rule+heading, wikilink brackets as `Link`) that source assertions couldn't.
@@ -1269,6 +1269,7 @@ Superseded by D278.
 
 ## D243: `versions` renamed `history`, D96 sidecar inspector deleted; later `history` removed too (2026-08-04)
 Amended by D701.
+Superseded by D742.
 - **Decision.** Originally `versions` (commit spine) took the name `history` and the D96 sidecar-timeline template was deleted. On 2026-08-13 `history` was removed too; the per-file timeline is a section of the folder-only `git` view. `?_mode=versions` and `?_mode=history` fall back to the default view (no alias). The `~/.fused-render/app-versions/` spelling and `mount.py`'s read-only guard over it stay; the `mode-labels.test.ts` collision guard stays; SPEC §24 remains a tombstone. (D701 later deleted `GET /api/git/show` and brought back extraction into `app-versions/`.)
 - **Why.** Two modes read "History" on the same keys; users call the commit spine "history", and the sidecar viewer duplicated surfaces that already show that data. Renaming the cache dir would strand extracted snapshots. A permanent alias keeps the dead token alive in every forked registry.
 
@@ -2324,6 +2325,7 @@ Superseded by D468.
 
 ## D468: Drop the h3-video runner; macOS builds return to macos-14; ltx-video is the only video engine (2026-08-24)
 Reverts D457.
+Amended by D700.
 - **Decision.** The `h3-video` runner is removed, release jobs pin `macos-14` (a test pins it and forbids `macos-15`), and `ltx-video` is the sole video engine; `video_traits_for`'s fallback becomes the ltx-video row. Kept deliberately: `formats.loaders` still claims no runner for a root `FL2VA/` tree (so the cached H3 repo isn't mislabelled diffusers-loadable), and the route's cross-engine refusal stays as generic code.
 - **Why.** h3.c could never run on macOS 14 (implicit `minos 15.0`, macOS-15-only MPSGraph APIs), and moving the build to macos-15 bundled a Homebrew per-OS python bottle whose `pyexpat.so` needs a symbol macOS 14 lacks: v0.4.49–v0.4.51 could not launch on macOS 14. A deployment target governs code we compile, never bottles we bundle. Rejected: bundling libexpat and gating h3 on 15+ (leaves the whole class alive); splitting jobs across runners (two images for one optional engine). The fallback is the shipping engine's row so unnamed callers get a shape a real engine accepts.
 
@@ -3144,6 +3146,7 @@ Amends D376.
 - **Why.** `.venv` is what uv, VS Code and the notebook kernel picker look for. The runner tree is read-only (AppImage, Program Files). A rename no longer orphans the venv. Deleting unmarked in-tree venvs would destroy users' hand-installed packages. Rejected moving existing venvs: a rebuild from the uv cache beats a move's failure modes. Accepted: losing cache hardlinks across mounts.
 
 ## D631: `fused.ai` becomes a namespace of verbs with one options object, `provider`, and shared result fields (2026-09-01)
+Amended by D700.
 - **Decision.** `fused.ai.text({prompt, ...})`; the callable `fused.ai()` is removed with no alias. All five verbs take one options object, `provider` (`local`|`claude`) and `abortSignal`, and return `provider`, `finishReason` (`stop|length|cancelled`) and `warnings[]`. Tier order is fixed in code. Mismatches are refused; an unsupported tunable yields an `unsupported-setting` warning, but semantic flags (`history`, `raw`, `images`) still 400 on Claude; a non-text verb on `claude` is a 409 `unavailable`.
 - **Why.** Text is one capability of five. The slash-shape routing rule breaks once a tier has repo-like ids, so `provider` is a separate field, not a model-string prefix. Fixed order because the local/claude boundary is where the prompt leaves the machine. "400 on any missing tunable" doesn't scale across tiers. Hard break (owner, 2026-09-02): an alias keeps the old reading alive and there are no external consumers. Gateway tier deferred.
 
@@ -3346,10 +3349,12 @@ Reverts D588, D590.
 - **Why.** `run_dir/pid` can briefly name a just-dead pid. A host idle between turns is exactly what send is for. `read_dirs` and `effort` are baked in at spawn. One `_cancel` with a flag, because respawn needs the same full teardown minus the interrupt, which leaves the host alive.
 
 ## D677: Claude CLI control protocol (stop, model, permission mode) verified live before coding (2026-09-01)
+Amended by D691.
 - **Decision.** Controls ride the inbox as `control_request` rows (`_write_control_request`, sharing `_write_inbox_row`). Only `_cancel`'s `interrupt` waits for its reply (for `still_queued`); `set_model`/`set_permission_mode` are fire-and-forget. A missing inner response is `{}`. The `cancelled` marker stays. `_await_control_response` rereads from byte 0.
 - **Why.** The wire shape is undocumented, so it was verified against CLI 2.1.251. An interrupt still writes an error `result` row, so without the marker `_poll` would report a crash for a requested stop. The next init row confirms model/mode changes. Replies land within seconds, so a cursor isn't worth it.
 
 ## D678: `_poll` resumes reading from a persisted byte cursor at the current turn (2026-09-01)
+Amended by D687.
 - **Decision.** `run_dir/cursor` holds the offset; a bad cursor falls back to 0. The cursor only advances past a `result` row that has more bytes after it. Each call still returns every row from cursor to EOF.
 - **Why.** A trailing `result` may reopen (D415). Returned rows aren't trimmed because a result followed by a task-notification wake is one stream to the page, not two turns. Also stops a multi-turn session's text concatenating forever. A bad cursor only costs speed, never skips a row.
 
@@ -3384,6 +3389,74 @@ Reverts D588, D590.
 ## D686: `_poll` waits for a live follow-up's own echo before reporting it done (2026-09-01)
 - **Decision.** `_send` records its byte offset in `run_dir/pending_echo`; `_poll` holds `idle` false until a `_starts_new_turn` row appears at or after it, seeking to that offset rather than using the cursor. A dead process still ends the poll.
 - **Why.** Until the CLI echoes the follow-up, `out.jsonl` ends with the previous turn's `result`, so the page received the previous reply as the answer. The cursor may not yet be past an older turn's echo (D687), which would look like the new one.
+
+## D687: The poll cursor treats a new-turn row as a boundary only after a `result` in the same scan (2026-09-01)
+Amends D678.
+- **Decision.** `_read_current_turn` tracks `seen_result` and advances past a `_starts_new_turn` row only once a `result` row has preceded it in this scan.
+- **Why.** The CLI echoes a mid-turn follow-up in the same shape as a fresh turn's opener, with no `result` between. Advancing on it skipped text the turn had already streamed, so the next poll's segments shrank, breaking `renderSegments`' growth-only assumption in `template.html`.
+
+## D688: A follow-up sent mid-turn starts a fresh reply bubble below it (2026-09-01)
+- **Decision.** `sendFollowUp` bumps `followupSeq` after inserting its bubble; `pollLoop` drops `reply` and its derived state when the counter moves, so a new bubble is created in the right place.
+- **Why.** Growing the same `reply` put the turn's continued answer above the message the reader had just sent. The test proves the suite fails without the reset, guarding against D683's false-positive class.
+
+## D689: A superseded `pollLoop`'s done handling does nothing (2026-09-01)
+- **Decision.** `data.done`'s `fused.params.set("run", "")` and `addNote(end.note)` are guarded by `loopSeq === seat`, like its `finally` block.
+- **Why.** On a respawn the old loop returns one more done payload, which cleared the new run's URL param (breaking re-attach on reload) and printed a stray "Stopped." while the new turn streamed.
+
+## D690: The session host drains its inbox once more before closing CLI stdin, then removes `host.json` (2026-09-01)
+- **Decision.** `_reap_loop` (extracted from `main()`) runs a final `_drain_inbox` in its `finally`, after every exit path, then removes `host.json` as early as it safely can.
+- **Why.** A `_send` landing between the last regular drain and teardown was silently orphaned after reporting `{"sent": True}`. Removing `host.json` promptly makes later sends fail cleanly instead of queuing into a dead inbox. Extracted so the race can be tested deterministically with a fake CLI.
+
+## D691: `_await_control_response` seeks from an offset captured before the request (2026-09-01)
+Amends D677.
+- **Decision.** `_cancel` records `out.jsonl`'s size before queuing the `interrupt` and passes it as `start_offset`; the file is read from there in binary mode.
+- **Why.** The Stop button's synchronous path re-parsed the whole transcript up to 100 times, ruinous for a tens-of-megabytes session. Skipped bytes are never read, and a stale response with the same `request_id` before the offset can't match.
+
+## D692: `_poll` persists the background-task map across calls (2026-09-01)
+- **Decision.** `bg_tasks` seeds from `run_dir/bg_tasks.json`, written at the end of every `_poll`; an empty `background_tasks_changed` row still clears it.
+- **Why.** `background_tasks_changed` is the CLI's full list, sent only on change. Rebuilding from the cursor window meant that once a new turn moved the cursor past the announcing row, a still-running task vanished from `activity.tasks`/`tasks_pending`.
+
+## D693: `_turn_state` ignores subagent rows (`parent_tool_use_id`) (2026-09-01)
+- **Decision.** Rows carrying `parent_tool_use_id` are skipped before deciding `idle`, as `_poll` already does.
+- **Why.** A subagent's own `result` could read as the main turn ending to the host's reap loop. Never observed live, but cheap to close.
+
+## D694: The cursor's `seen_result` rule ignores subagent rows (2026-09-01)
+- **Decision.** `_read_current_turn` skips rows with `parent_tool_use_id` before acting on `type`.
+- **Why.** A subagent finishing mid-turn writes its own `result`; a follow-up echo right after it then looked like a genuine new turn, the cursor jumped past streamed text and the next poll's segments shrank. Matches `_poll`/`_turn_state`.
+
+## D695: The post-follow-up reply bubble renders only what arrived since the reset (2026-09-01)
+- **Decision.** `pollLoop` slices `data.segments`/`data.text` from `segBase`/`textBase`, frozen at the reset from the previous poll's lengths.
+- **Why.** The cursor deliberately does not advance past a mid-turn echo (D687), so the full arrays still held the pre-follow-up answer, duplicating it above and below the follow-up.
+
+## D696: Pending-echo polls carry no text; the cancelled marker retires only after a proven later turn (2026-09-01)
+- **Decision.** While `pending_echo` holds, `_poll` blanks `text`/`segments` too. `_cancel` writes `interrupted_offset` rather than removing the `cancelled` marker; `_cancelled_marker_state(run_dir, cursor)`, shared with `_stopped_last`, retires it once a proven later turn boundary passes.
+- **Why.** A page paints any non-done poll's segments, so the previous reply rendered as the new answer. The interrupt response arrives before the CLI's error `result`, so removing the marker immediately showed other tabs a crash. History must not keep reading "Stopped" under a later real turn.
+
+## D697: The fallback commit sweep's marker is keyed by `out.jsonl`'s size (2026-09-01)
+- **Decision.** The marker is `run_dir/committed.<size>`, still claimed with `O_CREAT | O_EXCL`.
+- **Why.** A run is now a multi-turn session, so a whole-run marker let only the first clean turn ever sweep. `out.jsonl` only grows and a repeat poll of a finished turn sees the same size, giving each turn its own marker without tracking turn identity.
+
+## D698: The stop-marker test asserts retirement after a proven later turn, not immediate removal (2026-09-01)
+- **Decision.** The test drives a hand-built transcript through `_cancel`/`_poll` past a later-turn boundary and asserts the marker retires there.
+- **Why.** D696 stopped synchronous removal, but the invariant remains: no permanent `cancelled: true`, and a real later error must not be swallowed as "Stopped." Retirement takes two polls because `_read_current_turn` returns the scan's starting cursor.
+
+## D699: The segment double-render test is re-anchored after D695's renames (2026-09-01)
+- **Decision.** The test anchors on `const fullSegs = Array.isArray(data.segments)` and pins that both slices share one base frozen together; `template.html` is unchanged.
+- **Why.** A stale anchor, not a bug: the render branch stays mutually exclusive and `segBase`/`textBase` reset together, so the slices cannot desync.
+
+## D700: Apple's on-device models are a third fused.ai tier, `provider: "apple"`, hosted by a per-request Swift helper (2026-09-01)
+Amends D631, D468.
+- **Decision.** Pinned ids `afm-text`, `afm-speech`, `afm-embedding` (the OS picks the model); `{provider: "apple"}` or a pinned id (`common.APPLE_MODELS`, checked before the shape rule) selects it. Text and speech ship; embed answers `unavailable`; no image, no Private Cloud Compute. A Swift helper runs one process per request via `ai/apple/host.py`; cancel is terminate. A guardrail refusal is `finishReason: "content-filter"`. Speech writes the same transcript files Whisper does. The mac build moves to `macos-26` with a python.org-style framework interpreter, and a sweep fails on any bundled Mach-O with minos above 14.0.
+- **Why.** Owner: a tier is an engine family, not "does the prompt leave the machine". FoundationModels and SpeechAnalyzer are Swift-only. The OS holds the weights, so a spawn is cheap and one-shot removes multiplexing machinery. Rejected a `supervisor` Runner: it would evict the MLX model on every apple call. pip picks wheel tags from the host OS, so the minos sweep is the real defence.
+
+## D742: A git-sidebar commit previews the whole app folder extracted at that commit, carried as `_snapshot` (2026-09-01)
+Reverts D243.
+- **Decision.** `GET /api/git/show` and `preview-rev.ts` are deleted. `GET /api/git/snapshot` `git archive`s the enclosing app folder into a cached `~/.fused-render/app-versions/<key>/<sha>/`; `runtime.js` rewrites paths under the app for `readFile`, `rawUrl`, `stat` and `runPython` params. `router.ts::navigate` carries `_snapshot` only while staying inside that app folder. Preview is app-only. Amended 2026-09-07: frames carry the resolved dir so resolution is synchronous; `_render` addresses the extracted entry; writes are refused whenever a sha is set but unresolved, including on failure; only a confirmed 404 drops `_snapshot`; consumers rewrite against their own resolution (`rewritePathAgainst`).
+- **Why.** Component state couldn't reach the explorer listing and every template; the carry rule bounds the URL leak, and a bookmark of an app at a commit is coherent. Real files make Python readers truthful. Rejected `git cat-file` behind a `/rev/<sha>/` prefix (needs a `main()` contract change). The shared singleton stays because navigate needs a shell-wide fact.
+
+## D743: The app page is read-only about git: Git tab deleted, a page-wide version picker added (2026-09-01)
+- **Decision.** `AppVersionPicker.tsx` puts Overview, Files and API on a past commit via `_snapshot` (D742); staging, committing, branching and push/pull stay in the explorer's `git` template. New `GET /api/git/commits` is a bounded app-scoped log. The picker renders nothing where no app folder exists. Resolution is local state (`useAppPageSnapshot.ts`), never the shared singleton. Execute stays enabled. Amended 2026-09-07: all frames use the shared `snapshotFrameSrc`, Overview uses the commit's own `entry`, and nothing renders during the resolve window.
+- **Why.** Owner's calls: git operations aren't this page's job, and a version is a page-wide fact. A dropdown needs less than a git client. One consumer needs no singleton, avoiding cross-view leaks. Refusing Execute would contradict Overview. The amendment fixes a re-implemented frame src that booted the live app before resolving, left the write gate open, and broke on renamed entries.
 
 ## D744: Git sidebar preview pill shown at rest; adds Checkout (`app_restore`) and `revert` ops (2026-09-01)
 - **Decision.** The preview eye is a labelled `◉ Preview` pill on every row `canPreview` allows (D742's gate), not hover-revealed; the latest-commit dot is deleted. New `ops.py` ops: Checkout restores the enclosing app folder via `git checkout <sha> -- <folder>` plus a commit (HEAD never moves, empty restore refuses), offered only in the previewing banner; `revert` runs `git revert --no-edit` repo-wide, aborts and refuses on conflict, shown only on the expanded commit and hidden (not disabled) where `canPreview` is false. Both refuse on any uncommitted change repo-wide (`_require_clean`) and are `DESTRUCTIVE_OPS`. `AppVersionPicker`'s closed face shows only the v-number over a transparent real `<select>`.
