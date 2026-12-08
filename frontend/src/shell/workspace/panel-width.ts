@@ -70,10 +70,16 @@ export function getDetachedSize(): { width: number; height: number } | null {
   return s && Number.isFinite(s.width) && Number.isFinite(s.height) ? { width: s.width, height: s.height } : null;
 }
 
-export function setDetachedSize(size: { width: number; height: number }): void {
-  const width = Math.round(size.width);
-  const height = Math.round(size.height);
-  patchUiLayout((d) =>
-    d.wsDetachedChat?.width === width && d.wsDetachedChat?.height === height ? d : { ...d, wsDetachedChat: { width, height } },
-  );
+/** `changed`: the sides the reader's resize moved. An untouched side keeps
+ *  the document's own (read inside the updater, so a replay onto the
+ *  server's copy keeps that copy's — RailPeek's docked resize does the same);
+ *  the resized box only when nothing is remembered. */
+export function setDetachedSize(size: { width: number; height: number }, changed: { width: boolean; height: boolean } = { width: true, height: true }): void {
+  const got = { width: Math.round(size.width), height: Math.round(size.height) };
+  patchUiLayout((d) => {
+    const prev = d.wsDetachedChat;
+    const width = changed.width || !prev ? got.width : prev.width;
+    const height = changed.height || !prev ? got.height : prev.height;
+    return prev?.width === width && prev?.height === height ? d : { ...d, wsDetachedChat: { width, height } };
+  });
 }

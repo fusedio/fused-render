@@ -79,7 +79,7 @@ import {
 import type { Box } from "./rail-peek-lib";
 import { setSnapGuides } from "./card-snap";
 import { isADetached } from "@platform/lib/last-chat";
-import { getDetachedSize, setDetachedSize } from "@shell/workspace/panel-width";
+import { setDetachedSize } from "@shell/workspace/panel-width";
 
 /** WHERE A FLOATING CARD IS DRAWN THIS RENDER: `box` as its chassis placed
  *  it, moved to the window's position now (`pos`, inside the viewport) — or
@@ -148,8 +148,9 @@ export interface CardMove {
   at(): Pos | null;
   /** …and its frozen size (free pins), the same way. */
   size(): Size | null;
-  /** A FREE PIN'S BOX, WHOLE (a resize's release): its frozen box now. */
-  commitBox(box: Box): void;
+  /** A FREE PIN'S BOX, WHOLE (a resize's release): its frozen box now.
+   *  `changed`: which sides the resize moved, against its drag's start. */
+  commitBox(box: Box, changed?: { width: boolean; height: boolean }): void;
 }
 
 interface Drag {
@@ -447,19 +448,19 @@ export function useCardMove(o: {
     setPos: (p) => commitWindowPos(key, p),
     at,
     size,
-    commitBox: (box) => {
+    commitBox: (box, changed) => {
       const before = windowSize(key);
       commitWindowBox(key, box);
       // A CHAT DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
       // "remember size"; last-chat `isADetached`): the size the reader
       // resized it to is the next drag-out's (panel-width `setDetachedSize`)
-      // — only the side the resize changed: a side drawn squeezed by a small
-      // viewport keeps the remembered one.
+      // — only the side the resize changed (against the drag's start, else
+      // the frozen size): a side drawn squeezed by a small viewport keeps the
+      // remembered one.
       if (!isADetached(key)) return;
-      const kept = getDetachedSize();
-      setDetachedSize({
-        width: kept && before && box.width === before.width ? kept.width : box.width,
-        height: kept && before && box.height === before.height ? kept.height : box.height,
+      setDetachedSize(box, {
+        width: changed?.width ?? !(before && box.width === before.width),
+        height: changed?.height ?? !(before && box.height === before.height),
       });
     },
   };
