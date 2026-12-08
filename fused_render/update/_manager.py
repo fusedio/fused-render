@@ -82,6 +82,11 @@ INSTALL_HEARTBEAT_S = 10.0
 # `status()` says so (`check_only`) so the badge hides its Update button. Never
 # read by a packaged app: a bundle is a bundle whatever the environment says.
 DEV_MANAGER_ENV = "FUSED_RENDER_UPDATE_DEV_MANAGER"
+# Dev only, with DEV_MANAGER_ENV: the Settings "Roll back" row lists three
+# made-up releases below the running one (the oldest across the newest data
+# change) and a rollback runs a fake download, so the whole flow can be
+# clicked through in a dev run. Nothing is downloaded or swapped.
+ROLLBACK_DEMO_ENV = "FUSED_RENDER_ROLLBACK_DEMO"
 # Floor between two checks that actually hit the network. The client checks
 # on its own when the app comes back to the front (update-status.ts), and
 # that trigger is a window event: a user cmd-tabbing in and out, or a
@@ -661,6 +666,10 @@ class UpdateManager:
         running = self._running_version()
         result: dict = {"running": running, "options": [], "error": None,
                         "supported": not self._check_only}
+        if self._check_only and _rollback_demo():
+            result["supported"] = True
+            result["options"] = _demo_options(running)
+            return result
         if self._check_only:
             # A dev run or a pip install: nothing here can swap the app.
             return result
@@ -685,11 +694,25 @@ class UpdateManager:
             if self._state == "installing":
                 return self.status()
             self._rollback_error = None
+        running = self._running_version()
+        if self._check_only and _rollback_demo():
+            if not any(o["version"] == version for o in _demo_options(running)):
+                with self._lock:
+                    self._rollback_error = f"v{version} isn't one of the releases you can roll back to."
+                return self.status()
+            with self._lock:
+                self._state = "installing"
+                self._rollback = version
+                self._phase = "downloading"
+                self._progress = 0.0
+                self._progress_total = 100.0 * 1024 * 1024
+            threading.Thread(target=self._demo_rollback, args=(version, running),
+                             daemon=True, name="fused-render-rollback-demo").start()
+            return self.status()
         if self._check_only:
             with self._lock:
                 self._rollback_error = "Rolling back isn't available on this build."
             return self.status()
-        running = self._running_version()
         try:
             entries = rollback.fetch_index(rollback.releases_url(self._manifest_url))
         except Exception as error:  # noqa: BLE001
@@ -767,6 +790,21 @@ class UpdateManager:
             self._progress_total = None
         logger.info("update: v%s is staged; the next restart rolls back from v%s "
                     "and updates are held through v%s", manifest["version"], running, running)
+
+    def _demo_rollback(self, version: str, running: str) -> None:
+        """ROLLBACK_DEMO_ENV: a 4 s fake download, then "installed" and the
+        hold, exactly as a real rollback leaves them."""
+        for step in range(1, 21):
+            time.sleep(0.2)
+            with self._lock:
+                self._progress = step * 5.0 * 1024 * 1024
+        rollback.set_hold(running)
+        with self._lock:
+            self._phase = None
+            self._progress = None
+            self._progress_total = None
+            self._latest = {"version": version}
+            self._state = "installed"
 
     def resume_updates(self) -> dict:
         """End a hold early ("Resume updates"), then look for a release."""
@@ -956,3 +994,27 @@ def _read_hold_quietly() -> str | None:
         return rollback.read_hold()
     except Exception:  # noqa: BLE001 - a status read must never fail
         return None
+
+
+
+def _rollback_demo() -> bool:
+    return bool(os.environ.get(ROLLBACK_DEMO_ENV))
+
+
+def _demo_options(running: str) -> list[dict]:
+    """Three releases below `running` for ROLLBACK_DEMO_ENV; the oldest
+    predates the newest entry in state_epochs."""
+    from fused_render import state_epochs
+
+    try:
+        parts = [int(p) for p in running.split(".")]
+    except ValueError:
+        parts = [0, 0, 10]
+    out = []
+    for back in (1, 2, 3):
+        patch = max(parts[-1] - back, 0)
+        version = ".".join(str(p) for p in parts[:-1] + [patch])
+        epoch = state_epochs.CURRENT - (1 if back == 3 else 0)
+        out.append({"version": version, "date": f"2026-12-0{9 - back}", "notes": None,
+                    "crossed": state_epochs.crossed(epoch)})
+    return out
