@@ -2621,10 +2621,22 @@ def _serve_request(req_id, method: str, params: dict) -> None:
     except LookupError as exc:
         _send({"jsonrpc": "2.0", "id": req_id,
                "error": {"code": -32601, "message": str(exc)}})
-    except (OSError, TypeError, ValueError) as exc:
-        _send({"jsonrpc": "2.0", "id": req_id,
-               "error": {"code": -32603, "message": "%s: %s"
-                         % (type(exc).__name__, exc)}})
+    except Exception as exc:  # noqa: BLE001
+        # EVERY request gets an answer. A handler runs on its own thread, so
+        # anything uncaught (an ImportError from a lazy import, an
+        # http.client.HTTPException from a cut-off body, an AttributeError)
+        # used to end the thread with no reply, and the CLI then waited out
+        # its whole tool ceiling (~61 min) on a call that had already died.
+        import traceback
+        _log("permission_server.py: %s failed:\n%s" % (
+            (params.get("name") if isinstance(params, dict) else None) or method,
+            traceback.format_exc()))
+        try:
+            _send({"jsonrpc": "2.0", "id": req_id,
+                   "error": {"code": -32603, "message": "%s: %s"
+                             % (type(exc).__name__, exc)}})
+        except Exception:  # noqa: BLE001 — stdout gone: nothing left to tell
+            pass
     finally:
         _RPC.id = None
         _s3_unregister(req_id)
