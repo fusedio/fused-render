@@ -114,6 +114,24 @@ def staged_bundle_path(bundle: str) -> str:
     return os.path.join(parent, "." + stem + _STAGED_SUFFIX)
 
 
+def rollback_marker_path(bundle: str) -> str:
+    """The file that marks the staged copy beside `bundle` as a ROLLBACK: an
+    older version the user chose (update/rollback.py). A sibling of the staged
+    bundle, never a file inside it (that would break its code signature), and
+    not named `.app`, so Launch Services never looks at it."""
+    return staged_bundle_path(bundle) + ".rollback"
+
+
+def rollback_version(bundle: str) -> str | None:
+    """The version the rollback marker beside `bundle` names, or None."""
+    try:
+        with open(rollback_marker_path(bundle), "r", encoding="utf-8") as f:
+            value = f.read().strip()
+    except OSError:
+        return None
+    return value or None
+
+
 def bundle_version(bundle: str) -> str | None:
     """CFBundleShortVersionString of a .app bundle, None when unreadable."""
     try:
@@ -125,12 +143,15 @@ def bundle_version(bundle: str) -> str | None:
 
 def staged_version(bundle: str) -> str | None:
     """The version staged beside `bundle`, ONLY when it is newer than the
-    bundle itself; None otherwise. The "newer" test is the rule every
-    reader shares (this module, the update manager's `_disk_version`, and
-    the quit-time apply): a staged copy that is not newer — the user dragged
-    a newer DMG over the app while an older download sat staged — must never
-    win, or the quit would downgrade the app and the restart dialog would
-    relaunch into it."""
+    bundle itself, or is the exact version a rollback marker names; None
+    otherwise. The "newer" test is the rule every reader shares (this module,
+    the update manager's `_disk_version`, and the quit-time apply): a staged
+    copy that is not newer — the user dragged a newer DMG over the app while
+    an older download sat staged — must never win, or the quit would
+    downgrade the app and the restart dialog would relaunch into it. The one
+    exception is a downgrade the user asked for: the rollback install writes
+    the marker naming the version it staged, and the marker only counts for
+    that version."""
     staged = staged_bundle_path(bundle)
     if not os.path.isdir(staged):
         return None
@@ -150,6 +171,8 @@ def staged_version(bundle: str) -> str | None:
 
     try:
         if not is_newer(version, current):
+            if version != current and rollback_version(bundle) == version:
+                return version
             return None
     except ValueError:
         return None

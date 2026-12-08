@@ -37,7 +37,7 @@ import threading
 import time
 
 from fused_render import __version__, _flavor, jobs
-from fused_render.update import common
+from fused_render.update import common, rollback
 
 logger = logging.getLogger("fused_render.update")
 
@@ -166,6 +166,15 @@ class UpdateManager:
         # a download is a report per megabyte — one warning says everything a
         # thousand identical tracebacks would (see `_job_report`).
         self._job_broken = False
+        # The version a rollback has staged (or is installing), until the
+        # restart runs it; None otherwise. While set, check() leaves the
+        # state alone: a forced check would otherwise compare the latest
+        # release with the still-running newer build, find nothing newer and
+        # drop "installed", taking the restart card with it.
+        self._rollback: str | None = None
+        # Why the last rollback did not finish. Kept apart from `_error`,
+        # whose "Try again" re-installs `_latest`, not the rollback.
+        self._rollback_error: str | None = None
 
     def _const(self, name: str):
         """Read a module-level constant by NAME, preferring the concrete
@@ -223,6 +232,12 @@ class UpdateManager:
                 # The last check's failure, if it failed — what lets a manual
                 # check say "Couldn't check" rather than "Up to date".
                 "check_error": self._check_error,
+                # The older version a rollback staged or is installing, and
+                # the version updates are held through after one (see
+                # update/rollback.py).
+                "rollback": self._rollback,
+                "rollback_error": self._rollback_error,
+                "hold": _read_hold_quietly(),
             }
 
     def method(self) -> str:
@@ -303,7 +318,7 @@ class UpdateManager:
         flips into a run of CDN requests. `force=True` (the auto loop) always
         fetches."""
         with self._lock:
-            if self._state == "installing":
+            if self._state == "installing" or self._rollback is not None:
                 return self.status()
             # A FETCH ALREADY IN FLIGHT OWNS THE ANSWER (bugbot, PR #1097).
             # "checking" is set only here, right before a fetch, and every exit
@@ -346,6 +361,10 @@ class UpdateManager:
         try:
             manifest = self._fetch_latest()
             newer = self._is_newer(manifest["version"])
+            # After a rollback, releases up to the one the user left are not
+            # offered; the first release past it ends the hold.
+            if newer and rollback.held(manifest["version"]):
+                newer = False
         except Exception as error:  # noqa: BLE001 - network/manifest failures are routine
             logger.info("update check failed: %s", error)
             with self._lock:
@@ -558,6 +577,9 @@ class UpdateManager:
         return self.status()
 
     def _install(self, manifest: dict) -> None:
+        if manifest.get("rollback"):
+            self._install_rollback(manifest)
+            return
         try:
             self._install_artifact(manifest)
         except common.UpdateCancelled:
@@ -629,6 +651,127 @@ class UpdateManager:
             self._state = "installed"
             self._progress = None
             self._progress_total = None
+
+    # -- rolling back -----------------------------------------------------------
+
+    def rollback_options(self) -> dict:
+        """What the Settings "Roll back" row lists: the releases directly
+        below the running one, each with the changes it predates. Fetched
+        fresh on every call (the row is opened by hand, rarely)."""
+        running = self._running_version()
+        result: dict = {"running": running, "options": [], "error": None,
+                        "supported": not self._check_only}
+        if self._check_only:
+            # A dev run or a pip install: nothing here can swap the app.
+            return result
+        try:
+            entries = rollback.fetch_index(rollback.releases_url(self._manifest_url))
+        except Exception as error:  # noqa: BLE001 - network/index failures are routine
+            logger.info("update: release index fetch failed: %s", error)
+            result["error"] = "Couldn't load earlier releases. Check your connection and try again."
+            return result
+        result["options"] = [
+            {"version": e["version"], "date": e.get("date"), "notes": e.get("notes"),
+             "crossed": e["crossed"]}
+            for e in rollback.options(entries, running)]
+        return result
+
+    def start_rollback(self, version: str) -> dict:
+        """Download and stage `version`, one of `rollback_options()`, to run
+        on the next restart. Refused (status returned unchanged, with
+        `rollback_error` saying why) while an install is running, on a
+        check-only manager, or for a version that is not on offer."""
+        with self._lock:
+            if self._state == "installing":
+                return self.status()
+            self._rollback_error = None
+        if self._check_only:
+            with self._lock:
+                self._rollback_error = "Rolling back isn't available on this build."
+            return self.status()
+        running = self._running_version()
+        try:
+            entries = rollback.fetch_index(rollback.releases_url(self._manifest_url))
+        except Exception as error:  # noqa: BLE001
+            logger.info("update: release index fetch failed: %s", error)
+            with self._lock:
+                self._rollback_error = "Couldn't load earlier releases. Check your connection and try again."
+            return self.status()
+        entry = next((e for e in rollback.options(entries, running)
+                      if e["version"] == version), None)
+        if entry is None:
+            with self._lock:
+                self._rollback_error = f"v{version} isn't one of the releases you can roll back to."
+            return self.status()
+        manifest = {k: entry[k] for k in ("version", "url", "sha256", "signature")}
+        manifest["rollback"] = True
+        with self._lock:
+            if self._state == "installing":
+                return self.status()
+            self._state = "installing"
+            self._rollback = version
+            self._error = None
+            self._progress = 0.0
+            self._progress_total = None
+            self._phase = "downloading"
+            self._job_id = self._const("JOB_PREFIX") + "rollback:" + version
+            self._cancel = False
+            self._job_broken = False
+            thread = threading.Thread(
+                target=self._install, args=(manifest,), daemon=True,
+                name="fused-render-update-rollback")
+            self._install_thread = thread
+        self._job_report(
+            title=f"Roll back to v{version}",
+            kind="download", unit="bytes", state=jobs.RUNNING,
+            done=0.0, total=None, detail=self._const("PHASE_DOWNLOADING"), message="",
+            cancellable=True)
+        self._job_clear_cancel()
+        thread.start()
+        return self.status()
+
+    def _install_rollback(self, manifest: dict) -> None:
+        """`_install` for a rollback: the same download and stage, but a
+        cancel or a failure puts the manager back to "idle" (there is no
+        update to return to), and success sets the hold."""
+        running = self._running_version()
+        try:
+            self._install_artifact(manifest)
+        except Exception as error:  # noqa: BLE001 - reported through state
+            cancelled = isinstance(error, common.UpdateCancelled)
+            if cancelled:
+                logger.info("update: rollback to v%s cancelled", manifest["version"])
+                message = self._const("CANCELLED_MESSAGE")
+                self._job_report(state="cancelled", detail=message, message=message,
+                                 cancellable=False)
+            else:
+                logger.exception("update: rollback to v%s failed", manifest["version"])
+                self._job_report(state="error", message=str(error), cancellable=False)
+            with self._lock:
+                self._rollback = None
+                self._rollback_error = None if cancelled else (str(error) or "The rollback failed.")
+                self._state = "idle"
+                self._latest = None
+                self._progress = None
+                self._progress_total = None
+            return
+        try:
+            rollback.set_hold(running)
+        except OSError:
+            logger.warning("update: could not write the update hold", exc_info=True)
+        self._job_forget()
+        with self._lock:
+            self._latest = {k: manifest[k] for k in ("version", "url", "sha256", "signature")}
+            self._state = "installed"
+            self._progress = None
+            self._progress_total = None
+        logger.info("update: v%s is staged; the next restart rolls back from v%s "
+                    "and updates are held through v%s", manifest["version"], running, running)
+
+    def resume_updates(self) -> dict:
+        """End a hold early ("Resume updates"), then look for a release."""
+        rollback.clear_hold()
+        return self.check(force=True)
 
     def _install_artifact(self, manifest: dict) -> None:
         """Download + verify + swap. Must raise `common.UpdateCancelled` (not
@@ -806,3 +949,10 @@ class UpdateManager:
         free = shutil.disk_usage(updates).free
         if free < _DISK_SPACE_FACTOR * common.MAX_ARTIFACT_BYTES // 2:
             raise RuntimeError("not enough free disk space to download the update")
+
+
+def _read_hold_quietly() -> str | None:
+    try:
+        return rollback.read_hold()
+    except Exception:  # noqa: BLE001 - a status read must never fail
+        return None

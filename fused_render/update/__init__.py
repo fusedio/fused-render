@@ -85,6 +85,10 @@ def start() -> "UpdateManager | None":
     platform, if any. See mac.start()/linux.start() for the per-platform
     "nothing to swap" no-op rules. When none applies and the CLI opted in
     (enable_cli_check), fall back to the check-only PyPI manager."""
+    # Every boot of a build that can update records how far this machine's
+    # state has been migrated, for the rollback warning (state_epochs).
+    from fused_render import state_epochs
+    state_epochs.record_run()
     started = None
     if sys.platform == "darwin":
         from fused_render.update import mac
