@@ -255,7 +255,7 @@ import { notify } from "@platform/lib/notifications";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
-import { SyncFramePoster, SyncStrip } from "./SyncStrip";
+import { SyncFramePoster, SyncLegDots, SyncStrip } from "./SyncStrip";
 import {
   healWanted,
   mergeLogEvents,
@@ -2760,6 +2760,11 @@ export default function CanvasWorkspace({
           events={logEvents}
           wsLogAtRef={wsLogAtRef}
           onEvents={onLogEvents}
+          legDots={
+            !owned && sync ? (
+              <SyncLegDots name={name} server={sync} queue={relayQueue} failure={relayFailure} />
+            ) : null
+          }
           hardPull={{
             busy: pullBusy,
             error: pullError,
