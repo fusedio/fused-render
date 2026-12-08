@@ -10,6 +10,7 @@
 import type { TaskPulseTask } from "@platform/lib/api";
 import { currentPageUrl, openInNewTab, topWorkspaceHost } from "@platform/lib/workspace-bridge";
 import { isTasksUrl } from "@shell/tasks-tab-lib";
+import { taskHref } from "@shell/tasks-lib";
 import { placeTabHref } from "./claude-rail-lib";
 
 /** The page path of a URL, decoded, without a trailing slash. */
@@ -45,12 +46,13 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
  *  the side panel, one history step (`joinNextRight`). False outside a
  *  workspace, or for a row with no place or no chat: the caller keeps its
  *  own door. */
-export function openPlaceAndChat(t: Pick<TaskPulseTask, "canvas" | "target" | "project">, chatHref: string | null): boolean {
+export function openPlaceAndChat(t: Pick<TaskPulseTask, "canvas" | "target" | "project"> & Parameters<typeof taskHref>[0]): boolean {
   const host = topWorkspaceHost();
-  if (!host || !chatHref) return false;
+  const chat = t.session_id ? taskHref(t) : null;
+  if (!host || !chat) return false;
   const tab = placeTabHref(t);
   if (!tab || !openInNewTab(tab)) return false;
   host.joinNextRight?.();
-  openInNewTab(chatHref);
+  openInNewTab(chat);
   return true;
 }
