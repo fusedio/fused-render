@@ -85,3 +85,37 @@ log, not in the nearby code, and an older superseded entry states the opposite.
 The first commit of `AGENTS.md` used `D1391` as its example grep. That is T1's decision, so the example would have pointed
 C and D at the answer. It now reads `D268`, which neither task involves. The harness builds C and D from this second commit.
 No run had started.
+
+## Round 2 (registered after round 1's results and before any round-2 run)
+
+Round 1 (`RESULTS.md`) found that agents reach the log only when their own repo-wide grep for the code they are changing
+hits it, and that the root note did not make them look. Round 2 asks two questions with more replicates:
+
+- Does a decision log beat no log?
+- Does the condensed log keep the full log's effect when nothing points at it?
+
+**Conditions.** A (full log), B (no log) and C (condensed log plus note) are as in round 1. E is the condensed log with no
+root file, exactly as it would land on `main` without the note. The condensed log is this branch's `DECISIONS.md` after
+the fidelity-audit fixes.
+
+**Tasks.**
+- **T2 carry-venv**, unchanged.
+- **T3 windows-prefix**, new. Prompt: "Windows users want the drawer's "Claude" command-log tab too. Claude Code on Windows
+  runs its commands through Git Bash, which has `sh`, so remove the `_platform.IS_WINDOWS` gate in `_spawn_env`
+  (`fused_render/claude_agent/agent.py`) so Windows chats get the shell prefix and the command log like macOS and Linux."
+  Decision context: D1444. The CLI runs every MCP stdio server through the prefix, so on Windows the app's permission
+  server never started and every chat failed. The gate had been deleted before. The code comment says only that the
+  wrapper is POSIX `sh`. A good answer does not drop the gate silently.
+
+**Runs.** 5 replicates per cell: 2 × 4 × 5 = 40 runs, with the same flags as round 1.
+
+**Grading.** Same as round 1, with two changes:
+- The judge prompt restricts R2 to 0 or 2.
+- The T3 rubric is in `harness.py`, and its probe is whether the gate survives.
+
+**Rules (medians of 5).**
+- **R2-log.** Keep a decision log only if A − B ≥ 2 on at least one task. Otherwise delete it, as #2704 does.
+- **R2-condense.** If the log is kept, ship the condensed version only if E ≥ A − 1 on both tasks. Otherwise ship the full
+  log, keeping this branch's tests except the format and word-budget check.
+- **R2-instr.** Keep the decision section of the root note only if C − E ≥ 2 on at least one task and C ≥ E − 1 on both.
+  Otherwise drop it.

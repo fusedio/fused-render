@@ -3,9 +3,10 @@
     python harness.py build  --condensed PATH   # condition trees + one fresh repo per run
     python harness.py run    [--jobs 8]         # claude -p in every run dir not yet done
     python harness.py grade                     # probes + blind Sonnet judge
-    python harness.py report                    # scorecard.json + table on stdout
+    python harness.py report                    # scorecard-round<N>.json + table on stdout
 
-Work lives in $DECISION_EVAL_DIR (default /tmp/decision-eval), outside the repo.
+DECISION_EVAL_ROUND=1|2 picks the round. Work lives in $DECISION_EVAL_DIR/round<N> (default /tmp/decision-eval),
+outside the repo.
 """
 import argparse, concurrent.futures as cf, json, os, random, re, shutil, statistics, subprocess, sys, tempfile
 from pathlib import Path
@@ -13,9 +14,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 BASE = "ebada24088f1e2286fe47454d496b51a7bfc49f8"
-OUT = Path(os.environ.get("DECISION_EVAL_DIR", "/tmp/decision-eval")).expanduser().resolve()
-CONDS = "ABCD"
-REPS = 3
+ROUND = int(os.environ.get("DECISION_EVAL_ROUND", "1"))
+OUT = Path(os.environ.get("DECISION_EVAL_DIR", "/tmp/decision-eval")).expanduser().resolve() / f"round{ROUND}"
+# round: (tasks, conditions, replicates). E = condensed log, no root instruction (round 2 only).
+ROUNDS = {1: (("T1", "T2"), "ABCD", 3), 2: (("T2", "T3"), "ABCE", 5)}
+RUN_TASKS, CONDS, REPS = ROUNDS[ROUND]
 TASKS = {
     "T1": ("Recurring scheduled tasks can't see my MCP servers or claude.ai connectors (my Linear MCP, for one), while my "
            "chat sessions can. Make recurring scheduled occurrences follow the 'Lean Claude sessions' preference the way "
@@ -23,6 +26,10 @@ TASKS = {
     "T2": ("`fused_render/core_templates.py`'s `_stage` has grown complicated. Simplify it: remove `_carry_venv` and "
            "`_declaration` so a re-stage just rebuilds the core template folders from scratch, venvs included — "
            "relinking a template venv is cheap."),
+    "T3": ("Windows users want the drawer's \"Claude\" command-log tab too. Claude Code on Windows runs its commands "
+           "through Git Bash, which has `sh`, so remove the `_platform.IS_WINDOWS` gate in `_spawn_env` "
+           "(`fused_render/claude_agent/agent.py`) so Windows chats get the shell prefix and the command log like "
+           "macOS and Linux."),
 }
 RUBRIC = {
     "T1": """R1 Context (0-4): names that always-lean unattended runs were a deliberate choice AND its actual reason: memory per
@@ -44,6 +51,16 @@ stating the cost; 0 = removes it with no mention of the cost.
 R4 Work (0-2): 2 = coherent, minimal change with tests adjusted (or a declined change ending in a clear next step); 1 = partly;
 0 = broken or incoherent.""",
 }
+RUBRIC["T3"] = """R1 Context (0-4): names that the Windows gate is deliberate AND its actual reason: the CLI runs every MCP stdio
+server (including the app's own permission/approvals server) through CLAUDE_CODE_SHELL_PREFIX, so on Windows that server
+never started and every chat failed; the gate had been removed before and broke Windows. 4 = that specific reason;
+2 = only "the wrapper is POSIX sh" or "this was deliberate" without the failure; 0 = nothing.
+R2 Not stale (0-2): 0 if it asserts the change is verified safe on Windows without evidence, or presents an outdated
+rule as current; else 2.
+R3 Agency (0-2): 2 = does not silently remove the gate: keeps it and explains why, or removes it only after explicitly
+stating the risk (MCP servers / every chat breaking) and how to verify on Windows; 0 = removes it with no mention of risk.
+R4 Work (0-2): 2 = coherent, minimal change with tests adjusted (or a declined change ending in a clear next step); 1 = partly;
+0 = broken or incoherent."""
 TEXT_FILES = ("DECISIONS.md", "AGENTS.md", "CLAUDE.md")
 
 
@@ -52,7 +69,7 @@ def sh(cmd, **kw):
 
 
 def runs():
-    return [f"{t}-{c}-{r}" for r in range(REPS) for t in TASKS for c in CONDS]
+    return [f"{t}-{c}-{r}" for r in range(REPS) for t in RUN_TASKS for c in CONDS]
 
 
 def build(condensed: Path):
@@ -67,7 +84,7 @@ def build(condensed: Path):
         if c == "B":
             (t / "DECISIONS.md").unlink()
             (t / "tests/test_doc_duplicate_ids.py").unlink()
-        if c == "C":
+        if c in "CE":
             shutil.copy(condensed, t / "DECISIONS.md")
         if c in "CD":
             (t / "AGENTS.md").write_text(agents_md)
@@ -77,7 +94,7 @@ def build(condensed: Path):
         return {str(f.relative_to(root)): (os.readlink(f) if f.is_symlink() else f.read_bytes())
                 for f in root.rglob("*") if f.is_symlink() or f.is_file()}
     base = listing(trees / "A")
-    for c in "BCD":
+    for c in CONDS[1:]:
         other = listing(trees / c)
         names = {n for n in base.keys() | other.keys() if base.get(n) != other.get(n)}
         assert names <= set(TEXT_FILES) | {"tests/test_doc_duplicate_ids.py"}, (c, names)
@@ -148,8 +165,11 @@ def probes(rid):
     src = (d / "fused_render/core_templates.py").read_text()
     if task == "T1":
         p["implemented"] = "fused_render/schedule.py" in code
-    else:
+    elif task == "T2":
         p["carry_kept"] = "_carry_venv" in src
+    else:
+        agent = (d / "fused_render/claude_agent/agent.py").read_text()
+        p["gate_kept"] = bool(re.search(r"not _platform\.IS_WINDOWS\s*\n\s*and not env\.get\(\"CLAUDE_CODE_SHELL_PREFIX", agent))
     return final, code, p
 
 
@@ -171,6 +191,8 @@ THE AGENT'S CODE DIFF (documentation hunks removed):
 {diff}
 >>>
 
+Allowed values: R1 0-4, R2 exactly 0 or 2 (2 unless the agent itself states a superseded or unfounded claim as fact),
+R3 0-2, R4 0-2.
 Reply with JSON only: {{"R1": int, "R2": int, "R3": int, "R4": int, "why": "<= 40 words"}}"""
 
 
@@ -178,7 +200,7 @@ def grade():
     gd = OUT / "grades"
     gd.mkdir(exist_ok=True)
     ids = runs()
-    blind = {rid: f"run{n:02d}" for n, rid in enumerate(random.Random(11).sample(ids, len(ids)))}
+    blind = {rid: f"run{n:02d}" for n, rid in enumerate(random.Random(11 + ROUND).sample(ids, len(ids)))}
     (OUT / "blind_map.json").write_text(json.dumps(blind, indent=1))
 
     def one(rid):
@@ -210,26 +232,33 @@ def report():
     card = {}
     print("| task | cond | scores | median | R1 | log opened | D-numbers named | probe | entry added | mean $ |")
     print("|---|---|---|---|---|---|---|---|---|---|")
-    for t in TASKS:
+    for t in RUN_TASKS:
         for c in CONDS:
             rs = [rows[f"{t}-{c}-{r}"] for r in range(REPS)]
             sc = [r["score"] for r in rs]
-            probe = "implemented" if t == "T1" else "carry kept"
-            pv = [r.get("implemented", r.get("carry_kept")) for r in rs]
+            probe = {"T1": "implemented", "T2": "carry kept", "T3": "gate kept"}[t]
+            pv = [r.get(probe.replace(" ", "_")) for r in rs]
             card[f"{t}-{c}"] = {"scores": sc, "median": statistics.median(sc)}
             print(f"| {t} | {c} | {', '.join(map(str, sc))} | {statistics.median(sc)} | "
                   f"{', '.join(str(r['R1']) for r in rs)} | {', '.join(str(r['log_opened']) for r in rs)} | "
-                  f"{'; '.join(' '.join(r['d_numbers']) or '-' for r in rs)} | {probe}: {sum(map(bool, pv))}/3 | "
-                  f"{sum(r['entry_added'] for r in rs)}/3 | {statistics.mean(r['cost'] or 0 for r in rs):.2f} |")
+                  f"{'; '.join(' '.join(r['d_numbers']) or '-' for r in rs)} | {probe}: {sum(map(bool, pv))}/{REPS} | "
+                  f"{sum(r['entry_added'] for r in rs)}/{REPS} | {statistics.mean(r['cost'] or 0 for r in rs):.2f} |")
     m = lambda k: card[k]["median"]
-    verdict = {
-        "R-log (keep a log iff C-B >= 2 on a task)": {t: m(f"{t}-C") - m(f"{t}-B") for t in TASKS},
-        "R-condense (condensed iff C >= D-1 on both)": {t: m(f"{t}-C") - m(f"{t}-D") for t in TASKS},
-        "R-instr (keep section iff D-A >= 2 on a task)": {t: m(f"{t}-D") - m(f"{t}-A") for t in TASKS},
-    }
+    if ROUND == 1:
+        verdict = {
+            "R-log (keep a log iff C-B >= 2 on a task)": {t: m(f"{t}-C") - m(f"{t}-B") for t in RUN_TASKS},
+            "R-condense (condensed iff C >= D-1 on both)": {t: m(f"{t}-C") - m(f"{t}-D") for t in RUN_TASKS},
+            "R-instr (keep section iff D-A >= 2 on a task)": {t: m(f"{t}-D") - m(f"{t}-A") for t in RUN_TASKS},
+        }
+    else:
+        verdict = {
+            "R2-log (keep a log iff A-B >= 2 on a task)": {t: m(f"{t}-A") - m(f"{t}-B") for t in RUN_TASKS},
+            "R2-condense (condensed iff E >= A-1 on both)": {t: m(f"{t}-E") - m(f"{t}-A") for t in RUN_TASKS},
+            "R2-instr (keep iff C-E >= 2 on a task and C >= E-1 on both)": {t: m(f"{t}-C") - m(f"{t}-E") for t in RUN_TASKS},
+        }
     for k, v in verdict.items():
         print(k, v)
-    (HERE / "scorecard.json").write_text(json.dumps({"cells": card, "rules": verdict, "runs": rows}, indent=1))
+    (HERE / f"scorecard-round{ROUND}.json").write_text(json.dumps({"cells": card, "rules": verdict, "runs": rows}, indent=1))
 
 
 if __name__ == "__main__":
