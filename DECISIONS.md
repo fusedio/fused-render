@@ -365,18 +365,12 @@ Supersedes D46.
 ## D73: Developer ID signing and notarization in `build_dmg.sh` (2026-07-07)
 Supersedes D35.
 Amends D32.
-Amends D62.
-Amends D65.
-Amended by D76.
-Amended by D81.
 - **Decision.** In-place `codesign`/`notarytool` replace the Briefcase plan. Identity comes from `FUSED_RENDER_CODESIGN_IDENTITY` or auto-detects one keychain cert; none means ad-hoc fallback. Signing is inside-out with hardened runtime, timestamps and entitlements (library validation off, JIT, dyld env vars for `PYTHONHOME`); `--deep` dropped. Notarization is opt-in via `FUSED_RENDER_NOTARY_PROFILE`. Info.plist gains folder-usage strings.
 - **Why.** General form of D72's fix: one Team ID signing the app and nested python makes TCC prompt once, covering user scripts. Notarization avoids Gatekeeper friction. Keychain-based secrets stay out of the repo. Apple advises against `--deep` (notarization rejects). Reasonless prompts read as malware. Briefcase breaks `sys.executable`.
 
 ## D73: One registry format for all bindings, with directory and wildcard keys (2nd D73) (2026-07-08)
 Amends D65.
 Amends D62.
-Amends D32.
-Supersedes D35.
 Amended by D76.
 Amended by D81.
 - **Decision.** Built-in bindings ship as `fused_render/templates/registry.json`, same format and loader as the user registry, read per resolution. Keys are dot-anchored suffix patterns: compound, whole-segment `*` wildcards, trailing `/` for directories (replaces `DIR_TEMPLATES`). More segments win; ties break rightmost-first, literal over `*`. Any user match beats built-in. `.html` becomes ordinary and user-rebindable; `_render` is a known sentinel usable in any list.
@@ -407,7 +401,6 @@ Amends D75.
 - **Why.** Owner call. D75's per-tab cache made other tabs' edits invisible until reload and let a stale tab clobber a fresher file. Polling is the cheap fix. Rejected instant WS/broadcast sync (overkill for a tiny rarely-edited resource) and per-mutation read-modify-write (fixes only the write path, not the displayed list).
 
 ## D78: Annotation logic lives entirely in the annotate template; views expose only stable ids (2026-07-08)
-Amended by D79.
 - **Decision.** `templates/annotate/template.html` owns all annotation code, including an `ID_RESOLVERS` table for paged views' stable element ids (`__fr_r<row>_c<col>`, xlsx sheet/row/col, `__fr_page_<n>`); it labels off-page anchors and navigates by writing the ordinary `offset`/`sheet` params. View templates carry no annotation code or hooks. Supersedes the interim `window.__fusedAnnotateAnchorResolver` per-view hook.
 - **Why.** Owner: "all the code for different view types lives in the annotation template itself — we are not injecting any code into other views." The hook scattered annotation code across templates. Accepted: annotate hardcodes stock id shapes and page size, and a comment past the data's end keeps its "row N" chip instead of "detached".
 
@@ -466,7 +459,6 @@ Amended by D268.
 Amends D96.
 Amended by D101.
 Superseded by D101.
-Amends D85.
 Superseded by D359 (comments log).
 - **Decision.** A history comment row opens `_mode=annotate&comment=<id>`; the id is the whole contract and is never cleared. Annotate's boot-time resolver focuses the id if in the live URL store, else does a one-shot sidecar lookup and imports it. Logic stays inside the two templates. Replaces D96's read-only comments.
 - **Why.** Owner reversed the read-only call. The earlier rejection was of synthesizing comment URLs; an id-only param seeds nothing but an id (like claude's `session_id`), and the live URL param stays the sole live store. Rejected clearing after use (symmetry with `session_id`) and copying full fields into the URL.
@@ -544,25 +536,19 @@ Amended by D100.
 - **Why.** Depth-first plus a 20k cap let `~/Desktop` starve Movies/Music/Pictures and one `.app` burn 7.5k entries. Full re-scoring per chunk saturated the main thread. Client-side over server-side search: ranking must scan the full corpus anyway, the server is the same machine, and local-tool precedent is in-memory matching. Rejected walk-more-on-scroll and a second hidden-only walk.
 
 ## D97: Bookmark names globally unique case-insensitively; duplicates auto-suffix (2nd D97) (2026-07-10)
-Amended by D98.
 - **Decision.** All bookmarks share one namespace keyed by the sanitized, lowercased filename stem. `addBookmark`/`renameBookmark` silently suffix collisions (`-1`, `-2`), never reject. Existing duplicates migrate once on `GET /api/bookmarks` (oldest keeps its name), written back only if changed.
 - **Why.** Groundwork for `<name>.bookmark` files; filesystems are one-name-one-file and case-insensitive on macOS. One-click capture has no UI moment for a conflict; Finder's "copy 2" is precedent. Migration on GET because every boot hits it; PUT-side validation would reject or silently rewrite last-write-wins PUTs.
 
 ## D98: "Save to disk" writes portable `<name>.bookmark` in targets' common ancestor (2nd D98) (2026-07-10)
-Amends D97.
 - **Decision.** Format v1: `{version: 1, name, icon?, kind, path?, search}` with target and `_layout` leaf paths relative to the file's dir, never `..`. The frontend (`bookmarkSaveTarget`) computes the file; `POST /api/bookmarks/export` only validates and writes, overwriting. Not savable without absolute leaf paths or a common root.
 - **Why.** Relative paths keep the file portable when moved or synced. The `_layout` parser lives only in the shell codec; a Python copy would drift. Overwrite because unique names make an existing file a stale snapshot of the same bookmark.
 
 ## D99: Double-clicking a `.bookmark` opens it via the `_bookmark` sentinel, macOS (2nd D99) (2026-07-10)
-Amended by D268.
-Amended by D270.
 - **Decision.** The app registers `.bookmark` as an owned document type (`io.fused.render.bookmark`, not branch-suffixed). Finder opens route to `/view/_bookmark?file=`, which calls read-only `GET /api/bookmark-file` (validates `version == 1`), absolutizes paths client-side and `location.replace()`s. Errors render in place, never redirect.
 - **Why.** Same split as D98: only the shell codec parses `_layout`, so no server 302. Doc-type plumbing is py2app/LaunchServices, so macOS only. `replace` so Back never re-enters the redirect.
 
 ## D100: Search walk prunes gitignored paths via a `check-ignore` co-process (2nd D100) (2026-07-10)
 Amends D85.
-Superseded by D101.
-Superseded by D359 (comments log).
 - **Decision.** Inside a git repo (or under a standalone `.gitignore`), `_walk_bfs` drops ignored entries without descending, using one long-lived `git check-ignore --stdin` process per repo (LRU-capped, negations honored, chunked writes to avoid deadlock). Any git failure disables pruning for that repo. `WALK_IGNORE_DIRS` shrinks to a universal floor. Walk entries no longer carry dimming; `/api/fs/list` still dims.
 - **Why.** Owner: honoring `.gitignore` "makes much more sense than hardcoding"; a hardcoded set can't enumerate every ecosystem's junk. Mirrors VS Code (explorer shows, Quick Open hides). Rejected parsing gitignore in Python (git is the authority), a subprocess per directory, one upfront batch, and client-side filtering (the win is not descending).
 
@@ -600,7 +586,6 @@ Supersedes D93.
 - **Why.** Edits to archive previews silently never reached the archive; under a mount `W_OK` always says writable and failures surface only at async upload. The permission bit reuses the existing read-only contract. Write probes would drop junk into buckets and the VFS cache lies. Re-detect so credential changes converge. VFS `ReadOnly` deferred: per-mount options split the VFS instance.
 
 ## D105: Windows "Open with" (`winopen.py`) and assets are committed and packaged (2nd D105) (2026-07-15)
-Amended by D106.
 - **Decision.** `fused_render/winopen.py`, its icons and `scripts/windows/` helpers are tracked, and the `fused-render-open` gui-script is back in pyproject. Only the generic file icon ships; missing variants fall back to `fused-render.ico`.
 - **Why.** Hatchling excludes only `.gitignore` matches, so an untracked/info-excluded file got packaged only on machines that had it; clean CI builds lacked it and `--register` failed for customers. A feature real only on one machine is a footgun.
 
@@ -627,7 +612,6 @@ Supersedes D113.
 - **Why.** Owner ask. "Recompute from current params" dominates, so every slider page gets smooth behaviour free. Never-settle because a default rejection would flash stale errors through pages' existing `try/catch`; stranded frames are GC-collectible. Signal aborts reject because that caller asked and expects to observe it.
 
 ## D114: `canvas` mode for `canvas.toml`, gated by content sniff and listed first (2nd D114) (2026-07-13)
-Supersedes D113.
 - **Decision.** `templates/canvas/condition.py` returns True only for basename `canvas.toml` with top-level `type == "canvas"` (basename check first, size guard, fails closed). `".toml": ["canvas", "code", "annotate"]`; the default stays the first unconditional mode (`code`) and canvas joins the switcher when its verdict allows. The reader is a bare `main()` plus `fused.udf(main)` shim.
 - **Why.** First conditional template, so it sets precedent. `.toml` is a shared config extension; a compound key doesn't exist (Fused writes literally `canvas.toml`) and a bare binding would hijack every config file. Canvas-first because for a real canvas the viewer is the point. A decorated `main` sandboxes filesystem access, so the shim (las/usd/pdf pattern) is used.
 
@@ -722,7 +706,6 @@ Supersedes D132.
 - **Why.** Owner-directed: users shouldn't install WinFsp by hand; the licensing hesitation was resolved. A kernel driver needs an elevated per-machine MSI separate from the per-user install. Silent `runas` keeps setup one-click.
 
 ## D133: Download page adds Windows/Linux; `latest.json` written once by a merge job (2nd D133) (2026-07-24)
-Supersedes D132.
 - **Decision.** The download page gains Windows and Linux sections. OS jobs only export version/URL outputs after their own upload succeeds; a `publish-download-page` job (runs unless cancelled) merges them into the live `latest.json` and uploads. A non-404 fetch failure aborts rather than treating the manifest as empty. IAM adds scoped GetObject plus prefix-scoped ListBucket so a missing object returns 404, not 403.
 - **Why.** The page already promised all three platforms. Three parallel writers would race and drop a platform. Merging protects single-platform reruns from blanking the others. Without ListBucket, first publish would never be allowed.
 
@@ -836,12 +819,10 @@ Amends D137.
 - **Why.** The deferred POST landed ~19 ms after the abort, so fast (in-process) superseded calls were written `ok` and polluted percentiles. The comment claiming the report "reliably lands first" was never measured; across a network boundary, measure. Not a hard guarantee, but server-side buffering would delay every record. A missing submodule reports its full dotted name, so exact match is precisely right.
 
 ## D157: `claude`, `history`, `annotate`, `zip` become tier-1 themed; zip's bar moves to bottom (2026-07-25)
-Superseded by D158.
 - **Decision.** Each opts in with `data-fused-theme="shell"`, a dark palette equal value-for-value to its previous look, and a light twin. `claude` moves off the light-by-design list; its brand orange gets a darker light-mode value for text contrast. `annotate`'s Highlight API tints are read via `getComputedStyle` and refreshed by one page-lifetime `MutationObserver`. `zip`'s breadcrumb/Extract bar becomes a footer so Extract stays fixed.
 - **Why.** `claude` was misclassified as light-by-design while rendering dark; the exhaustiveness test proves every template is classified, not that the classification is true. A token-less view is the most expensive retheme because every literal needs a name and role, and non-CSS colours escape palette tests. These are plain DOM chrome; canvas/map views stay deferred.
 
 ## D158: `csv` template deleted; `.csv`/`.tsv` default to `duckdb`, `excel`/`code` alternates (2026-07-25)
-Supersedes D157.
 - **Decision.** The pandas-backed `csv/` folder, its in-process allowlist entry and registry modes are removed. A user registry still naming `csv` resolves as a dangling ref, not an error. Historical D59/D72 mentions are left alone.
 - **Why.** `duckdb` was already first on both keys, so `csv` was reached only by deliberate switching; a mode never first in any list has stopped earning its maintenance. Accepted loss: without duckdb, `.csv` falls to `excel`, then `code`; duckdb ships in the bundled extra.
 
@@ -877,7 +858,6 @@ Supersedes D157.
 - **Why.** Obsidian's two modes share one editor instance; here a mode is a template swap, so splitting costs more and buys less, and read-only files get a reading view free as decorations over a locked buffer. Owner asked for `code` untouched; two save models accepted and documented. Running the builder caught grammar surprises (frontmatter as rule+heading, wikilink brackets as `Link`) that source assertions couldn't.
 
 ## D159: Markdown follow-ups: StateField, vault-marker scan root, unknown vs missing (2nd D159) (2026-07-28)
-Amended by D168.
 - **Decision.** Decorations are a `StateField` walking the whole document, rebuilt when the syntax tree advances. The scan root climbs up to 8 levels to the nearest `.obsidian/`, `.fused-graph.json` or `.git`, probe-only, never entering a mount. `resolved === null` means unknown: wikilinks inert, sidebar explains. A read-only mode via the `edit` param uses CM facets. Graph layout fits the canvas. Palettes use Obsidian's neutrals with fused's accent; `oneDark` kept only for fenced code.
 - **Why.** CM forbids line-break-spanning replacements from plugins, so tables threw and blanked the page. Using only the note's folder made links ghosts (owner complaint); probes are constant-time, listings aren't. A ghost or empty backlinks would falsely assert absence when nobody looked. D158's mode split stays removed. `oneDark` caused the ugly dark theme; owner rejected Obsidian's violet accent.
 
@@ -886,10 +866,10 @@ Amended by D168.
 - **Why.** GUI-launched processes inherit a login-time PATH that misses a fresh install. On Windows `os.kill(pid, 0)` sends Ctrl+C (signal 0 is `CTRL_C_EVENT`), so the liveness probe killed healthy runs as "claude exited unexpectedly". `start_new_session` is silently accepted and ignored on Windows: a POSIX-only kwarg leaves no trace at the call site. Rejected: reading PATH from the registry, refusing `.cmd` shims, testing only on the path-gated Windows runner.
 
 ## D161: Chat window is the permission prompt via --permission-prompt-tool MCP server; acceptEdits dropped (2026-07-28)
-Superseded by D247.
-Superseded by D248.
+Superseded by D247 (in part: the disallowed-tools list).
+Superseded by D248 (in part).
 - **Decision.** Claude spawns with `--permission-prompt-tool` pointing at a shipped stdlib MCP server (`permission_server.py`) that parks each request as a file until the page's card answers. Ids are ours; verdicts are an `O_EXCL` one-way latch; anything but `allow` fails closed. Cards show the full input untruncated, plus every unrendered key. Whole-tool "allow in this reply" only for file tools, enforced in `agent.py` too. A `permission` URL picker maps to ask / `acceptEdits` / `auto`, never `bypassPermissions`; unknown → strictest. Run tree is 0700/0600 under a per-uid root refusing foreign-owned dirs.
-- **Why.** Headless claude silently refused un-allowed tools. MCP over SDK `canUseTool`, which needs a live stdin pipe for detached fresh-process runs. In a security prompt, truncation is the attack: an injected payload hides behind the cut. A bare-tool Bash grant means "stop asking", too coarse for a button. A view is the wrong sole home for a security rule. Transcripts were world-readable in temp.
+- **Why.** Headless claude silently refused un-allowed tools; `acceptEdits` never fixed that, it only widened the silent yes to file edits anywhere on disk. MCP over SDK `canUseTool`, which needs a live stdin pipe for detached fresh-process runs. In a security prompt, truncation is the attack: an injected payload hides behind the cut. A bare-tool Bash grant means "stop asking", too coarse for a button. A view is the wrong sole home for a security rule. Transcripts were world-readable in temp.
 
 ## D162: Markdown graph drops its per-note size cap; a note is named by its file, not title/H1 (2026-07-28)
 - **Decision.** `MAX_NOTE_BYTES` and `skipped_large` are removed; the walk is bounded by count (`MAX_ENTRIES`), not size. Every node title is the filename without directory or extension, never a frontmatter `title:` or leading `# H1`.
@@ -1006,8 +986,6 @@ Superseded by D492.
 - **Why.** Tray quit beachballed ~13 s, killed rcd under live kernel NFS mounts ("disks not ejected"), and SIGABRTed: `terminate:` runs C `exit()` without the GIL, so the stashed `DuckDBPyConnection` destructor hit `Py_FatalError`. Dock Quit/⌘Q bypassed teardown entirely. A hand-picked 15 s deadline skipped SIGKILL escalation. `applicationWillTerminate:` rejected: synchronous, reinstates the beachball.
 
 ## D185: Annotate uses line-number anchors only when a lineNumbers gutter is actually laid out (2026-07-30)
-Superseded by D216 (in part).
-Superseded by D492.
 - **Decision.** The CodeMirror line-anchor strategy is chosen only when `.cm-lineNumbers` has a non-zero height; gutterless editors (the markdown notes view) use element-path/quote anchors, with quote containers hoisted to `.cm-content`.
 - **Why.** The notes view is CodeMirror with a CSS-hidden gutter, so annotate took the line path, found no lines, and swallowed every gesture after `preventDefault()`. `.cm-line` divs remount on scroll, so paths drift. Rejected: a hidden gutter in the markdown view (annotation-aware code in a view, which D78 removed; `display:none` fails the height filter anyway); `posAtCoords` (annotate deliberately can't reach the `EditorView`), kept as follow-up.
 
@@ -1043,8 +1021,6 @@ Amends D188.
 - **Why.** The appearance flip reconfigures rather than rebuilds the editor, so a theme extension is reinstalled while page CSS must fight oneDark; one token theme covers both palettes. The old full-accent selected row was the loudest thing in the view. The `abc` glyph named nothing; meaningful icons would need source changes for a visual gain. CM gives `displayLabel` rows an empty match, so emphasis needed code.
 
 ## D185: The preview template is deleted; its split pane becomes part of the built-in _listing view (2026-07-30)
-Superseded by D216 (in part).
-Superseded by D492.
 - **Decision.** `templates/preview/` is deleted and `"/"` binds `["_listing", "graph", "zarr_aoi"]`. The pane lives in `Listing.tsx`: shown when the container exceeds 700 px; width is a document-level dragged fraction (module variable, cleared on refresh), stepping 30/50/70 % when undragged; old `pane`/`panew` keys purged; sort stays per folder. A `_side` URL param records the pane's mode (Preview/Claude/Git) or `off`, with close and reopen controls. Stale `"preview"` registry names show as dangling; `?_mode=preview` falls back silently.
 - **Why.** A hand-ported copy of a shell view is a fork, and forks drift: it lacked watch, file ops, multi-select, streaming search, theming. Rejected: keeping it as a peer mode (two answers to "show me this folder"); porting features into it. Per-folder width made the divider jump on navigation; `sessionStorage` would defeat refresh-as-reset.
 
@@ -1561,7 +1537,6 @@ Superseded by D301 (its Open-app button flow).
 
 ## D297: The Schedule list view uses Inbox rows; the path field is a recent-folders combobox (2026-08-15)
 Amends D296.
-Superseded by D301 (its Open-app button flow).
 - **Decision.** The Schedule page's List view uses the Inbox's row anatomy (Board keeps cards). The New task path field is a combobox of recent folders, padded with task folders, with Browse one level below; Escape closes only the dropdown. Every text surface on the page states an overflow policy. This number is shared with the Open-app entry above.
 - **Why.** Review: "this is not a list view, this is a card view". A fresh profile showed only Browse and read as broken. Per-bug overflow fixes were whack-a-mole.
 
@@ -3481,8 +3456,8 @@ Amended by D708.
 - **Why.** Pure-Python scoring held the GIL with no DuckDB call for `con.interrupt()` to reach, so abandoned keystrokes paid in full and starved the disconnect watcher. With scoring inside SQL, `con.interrupt()` reaches it, so the mid-loop check is no longer needed.
 
 ## D704: Index read routes bounded by a concurrency semaphore (2026-09-01)
-Superseded by D706.
-- **Decision.** Index read routes (rank/search/stats/query) acquire a semaphore inside `cancellable(request)` and check `token.cancelled` after acquiring, before dispatch; `api_index_status` is unbounded. Superseded by D706's two per-event-loop lanes.
+Amended by D706.
+- **Decision.** Index read routes (rank/search/stats/query) acquire a semaphore inside `cancellable(request)` and check `token.cancelled` after acquiring, before dispatch; `api_index_status` is unbounded. D706 replaced the single semaphore with two per-event-loop lanes.
 - **Why.** `asyncio.to_thread` has no ceiling, so up to 32 thread-capped DuckDB pools could run at once. Acquiring inside the cancellable block means a request abandoned while queued never hits the database. One shared semaphore let authored SQL block keystrokes, and an import-time semaphore raised 500s on a second contending event loop.
 
 ## D705: Instant search uses a plain trailing debounce of 200ms (2026-09-01)
@@ -3490,7 +3465,7 @@ Superseded by D706.
 - **Why.** The throttle fired the first keystroke instantly, but that is always the broadest, most expensive query, the one most worth delaying. 200 is tuned for a sustained typist, well above a selective query's round trip. Debounce and indicator are sequential, not nested, so debounce exceeding the indicator threshold is not a contradiction.
 
 ## D706: Index reads use interactive and authored-SQL lanes; stale-clear deadline starts at issue (2026-09-01)
-Supersedes D704.
+Amends D704.
 Amended by D709.
 Amended by D713.
 Amended by D718.
@@ -5467,7 +5442,6 @@ Reverts D1408 (the "not bundled, fetched on demand" half).
 - **Why.** Owner: "remove all separate package scaffolding, dead simple, shipped along with the DMG": one build, one version, nothing to publish or pin (an earlier version of this entry fetched a pinned release artifact instead). Only bundles may sit in Frameworks (a plain `.ready` file broke the Developer ID seal), so `engine.json` lives in Resources. Fatal because default-on would silently mean WebKit. Cost: arm64 DMG grows ~120 MB.
 
 ## D1415: /api/run starts its child ahead of time (warm spares) (2026-10-22)
-Supersedes D1408 (in part: the engine ships in the DMG and defaults on; on-demand download removed).
 - **Decision.** `warm_run.py` parks spare interpreters (builtin and fused kinds); a claim takes a ready spare, waits ≤250 ms for a booting one, else runs cold. Pref `warm_run_enabled`, POSIX only, default on. Each spare is consumed by one run and replaced; it closes all inherited fds above stderr first. A fused runner whose `PYTHON*` env differs from the spare's boot env takes the cold path.
 - **Why.** Builtin median drops from ~35 ms to ~8 ms. D5 holds: a spare is the cold child born early with identical argv/env, so no state carries between runs. Rejected: a long-lived multi-script worker (shares state, D5); `fork()` from a template (PROJ atfork SIGSEGV, D277/D292); preloading heavy libraries (would pin versions). Fds are closed because a pipe inherited mid-spawn hung another caller until timeout.
 
