@@ -24,6 +24,12 @@
 // kept seat of its own — the one shown, the rest hidden and inert — drawn in
 // the order they were made, so the shown one changing moves nothing.
 //
+// ITS CHAT'S HEAD DRAGS OUT (owner, 2026-12-07: "drag the sidebar header to
+// get into a pinned floating window, remember size"; panel-detach.ts): a
+// press on an empty part of the shown chat's head that travels past the
+// rail cards' threshold closes the panel, and the chat floats on as a pinned
+// window A card under the pointer.
+//
 // NO OPEN/CLOSE SLIDE: a width animation reflows every tab frame on every
 // frame of it (stage 2's brief: never), and a transform slide would need the
 // tabs to stop at the panel's final edge from the first frame — not cheap.
@@ -36,6 +42,9 @@ import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
 import { onDragLost } from "@platform/lib/dragEnd";
+import { usePanelDetach } from "./panel-detach";
+import { detachTaskKey } from "./panel-detach-lib";
+import { useTasksPulseRows } from "@shell/tasksPulse";
 
 /** How far under the floor a drag shuts the panel. */
 const CLOSE_UNDER = 60;
@@ -62,6 +71,10 @@ export interface WorkspacePanelProps {
   /** A drag past the floor: close — true once it closed (a chat's leave
    *  guard may say no). */
   onDragClose: () => Promise<boolean>;
+  /** The chat's head dragged out (panel-detach.ts): null closes the panel
+   *  (true once it closed — a chat's leave guard may say no), a view opens
+   *  it again (an Escape mid-drag). Neither adds a history entry. */
+  onDetachView: (view: RightView | null) => Promise<boolean>;
   /** A link or door pressed in a view (classify, then left or right). */
   onNavigate: (url: string) => void;
   /** The active tab's page, for the chat's Screenshot / Comment / Annotate
@@ -148,6 +161,34 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     }
   });
   useLayoutEffect(() => () => dragStop.current?.(), []);
+
+  // THE HEAD'S DRAG-OUT (header): the shown chat, read at the press.
+  const live = useRef(p);
+  live.current = p;
+  const onHeadDown = usePanelDetach({
+    box: boxRef,
+    chat: () => {
+      const { view, chats } = live.current;
+      if (view?.kind !== "chat") return null;
+      const seat = chats.seats.find((s) => s.id === chats.shown);
+      if (!seat) return null;
+      const q = new URLSearchParams(seat.query);
+      return { sessionId: q.get("session_id") || null, queued: q.get("queued") || null, file: seat.file, view };
+    },
+    setView: (view) => live.current.onDetachView(view),
+  });
+
+  // …AND ITS GRAB CURSOR (owner, 2026-12-08: "there is no grab icon? make
+  // sure experience is nearly same"): a chat with a session that has run —
+  // the folder's home and a queued chat have nothing to drag out.
+  const shownSeat = v?.kind === "chat" ? p.chats.seats.find((s) => s.id === p.chats.shown) : undefined;
+  const shownQ = shownSeat ? new URLSearchParams(shownSeat.query) : null;
+  // …nor an archived task, nor one the pulse has no row for yet (owner,
+  // 2026-12-08: "for archived tasks let's not show the grab icon"): the drag's
+  // own test (panel-detach-lib `detachTaskKey`).
+  const shownSession = shownQ?.get("session_id") || null;
+  const pulseRows = useTasksPulseRows(shownSession !== null);
+  const detachable = detachTaskKey(shownSession, shownQ?.get("queued") || null, pulseRows) !== null;
 
   const onSeamDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -289,7 +330,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
         title="Drag to resize"
         onPointerDown={onSeamDown}
       />}
-      <div className="ws-panel-col">
+      <div className={"ws-panel-col" + (detachable ? " is-detachable" : "")} onPointerDown={onHeadDown}>
         {drawOrder(p.chats).map((seat) => {
           const shown = v?.kind === "chat" && seat.id === p.chats.shown;
           const q = new URLSearchParams(seat.query);

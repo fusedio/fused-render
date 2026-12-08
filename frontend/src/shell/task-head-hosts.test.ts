@@ -247,13 +247,14 @@ test("a pinned rail window's first row wears the hover row's ground (2026-11-17)
   const tasks = read("../styles/tasks.css");
   const rowRule = tasks.slice(tasks.indexOf(".hint-panel.is-row {"));
   expect(rowRule.slice(0, rowRule.indexOf("}"))).toContain("background: var(--row-bg-hover);");
+  // NOW THE STRIP'S BLACK (owner, 2026-12-07, #2775): the tab strip's ground.
   expect(head).toMatch(
-    /\.task-head:has\(\.rail-pin-btn\.is-pinned\) \.task-head-row \{\s*margin: 0 -10px;\s*padding: 0 10px;\s*background: var\(--row-bg-hover\);\s*\}/,
+    /\.task-head:has\(\.rail-pin-btn\.is-pinned\) \.task-head-row \{\s*margin: 0 -10px;\s*padding: 0 10px;\s*background: var\(--ws-strip-bg\);\s*\}/,
   );
   expect(head).toMatch(/\n\.task-head \{[^}]*padding: 0 10px;/);
   // The legacy heads (a bot's card) have their own first row.
   expect(head).toMatch(
-    /\.claude-rail-peek-head:has\(\.rail-pin-btn\.is-pinned\) > \.claude-rail-peek-row:first-child \{[^}]*background: var\(--row-bg-hover\);/,
+    /\.claude-rail-peek-head:has\(\.rail-pin-btn\.is-pinned\) > \.claude-rail-peek-row:first-child \{[^}]*background: var\(--ws-strip-bg\);/,
   );
   // A one-row head is filled down to its rule (2026-11-17: "header line
   // below black, not full fill?"): the head's 5px foot is the row's.
@@ -263,26 +264,21 @@ test("a pinned rail window's first row wears the hover row's ground (2026-11-17)
   expect(head).not.toMatch(/:has\(\.rail-pin-btn\.is-pinned\)[^{]*\{[^}]*var\(--accent/);
 });
 
-test("every two-line head has one air all round: 10px bands, pinned or not (2026-11-22)", () => {
+test("every two-line head has one air all round: the panel's 76px, pinned or not (2026-11-22, 2026-12-08)", () => {
   // Owner: "make sure in 1st and 2nd row the padding we have between
-  // elements is consistent across top bottom and left and right". Row 1 is
-  // 35px (7px on top, 28px buttons round a 22px tag), row 2 33px (4px, the
-  // 22px archive seat round the 16px ring, 7px foot).
+  // elements is consistent across top bottom and left and right"; then
+  // (2026-12-08) every window's head the side panel's: row 1 is the header
+  // line's 42px with its controls centred, row 2 33px (4px, the 22px archive
+  // seat round the 16px ring, 7px foot).
   const head = read("../styles/task-head.css");
-  expect(head).toMatch(/\n\.task-head\.task-head\.is-two-line \.task-head-row \{[^}]*min-height: 35px;\s*padding-top: 7px;/);
+  expect(head).toMatch(/\n\.task-head\.task-head\.is-two-line \.task-head-row \{[^}]*min-height: calc\(var\(--chrome-head-h\) - 1px\);\s*padding-top: 0;/);
   expect(head).toMatch(/\n\.task-head\.task-head\.is-two-line \.task-head-titlerow \{[^}]*min-height: 33px;[^}]*padding: 4px 4px 7px 0;/);
-  const tagTop = 7 + (28 - 22) / 2;
-  const tagBottom = tagTop + 22;
-  const ringTop = 35 + 4 + (22 - 16) / 2;
-  const ringBottom = ringTop + 16;
-  expect(tagTop).toBe(10);
-  expect(ringTop - tagBottom).toBe(10);
-  expect(35 + 33 - ringBottom).toBe(10);
-  // A pin moves the ground's edge, never the chat: the two rows still sum to
-  // the same height.
-  const pinRow = head.match(/is-two-line:has\(\.rail-pin-btn\.is-pinned\) \.task-head-row \{[^}]*min-height: (\d+)px/);
-  const pinTitle = head.match(/is-two-line:has\(\.rail-pin-btn\.is-pinned\) \.task-head-titlerow \{[^}]*min-height: (\d+)px/);
-  expect(Number(pinRow?.[1]) + Number(pinTitle?.[1])).toBe(35 + 33);
+  // A pin moves nothing: its rows set no height of their own.
+  const pinRow = head.match(/is-two-line:has\(\.rail-pin-btn\.is-pinned\) \.task-head-row \{([^}]*)\}/);
+  expect(pinRow?.[1]).toBeDefined();
+  expect(pinRow?.[1]).not.toContain("min-height");
+  expect(pinRow?.[1]).not.toContain("padding-top");
+  expect(head).not.toMatch(/is-two-line:has\(\.rail-pin-btn\.is-pinned\) \.task-head-titlerow \{[^}]*min-height/);
 });
 
 test("a two-line panel host names its own window, so the pane-wide hover never rides on layout geometry (2026-11-21)", () => {
