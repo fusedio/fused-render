@@ -84,8 +84,10 @@ whatever `sys.path` the host happened to build, and `log` is a name almost
 anything could shadow. So the shared primitives below are DUPLICATED from
 `log.py` on purpose, each carrying a pointer to its twin. Keep the two in step.
 """
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -1574,34 +1576,53 @@ def _worktree_target(root, path):
     return hit, label, want
 
 
-def _already_in_default(path):
-    """True when HEAD's changes are already in the default remote branch
-    (origin/HEAD, else origin/main, else origin/master; local refs only): a
-    squash merge leaves the content in but the commits out. `git merge-tree
-    --write-tree <default> HEAD` exiting 0 with the default's own tree means
-    HEAD adds nothing. Any error / old git = False. Same rule as the server's
-    teardown and the reader (not imported: a template never imports
-    fused_render)."""
-    def out(*args):
-        code, stdout, _ = _run(path, *args)
-        return stdout.decode("utf-8", "replace") if code == 0 else None
-
-    names = []
-    head = out("rev-parse", "--abbrev-ref", "origin/HEAD")
-    if head and head.strip() and head.strip() != "origin/HEAD":
-        names.append(head.strip())
-    names += ["origin/main", "origin/master"]
-    for name in names:
-        tree = out("rev-parse", "--verify", "-q", name + "^{tree}")
-        if not tree or not tree.strip():
-            continue
-        merged = out("merge-tree", "--write-tree", name, "HEAD")
-        lines = merged.splitlines() if merged else []
-        return bool(lines) and lines[0].strip() == tree.strip()
-    return False
+# Where `gh` may live when the view's PATH lacks it (a GUI-launched app on macOS
+# does not inherit the shell's PATH). Tests patch this to ().
+_GH_FALLBACKS = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+_GH_TIMEOUT = 20
 
 
-def _worktree_holds(path):
+def _merged_pr_heads(root):
+    """The `headRefOid`s of the repository's merged pull requests, as a set.
+
+    ONE `gh pr list --state merged --limit 500 --json headRefOid`, run in the
+    repo root. A worktree whose HEAD equals one of them has its work on GitHub.
+    Missing gh, not signed in, a nonzero exit, a timeout or bad JSON all give the
+    empty set (nothing counts as merged). Same rule as the reader and the
+    server's teardown (not imported: a template never imports fused_render)."""
+    exe = shutil.which("gh")
+    if not exe:
+        exe = next((p for p in _GH_FALLBACKS if os.path.isfile(p)), None)
+    if not exe:
+        return set()
+    try:
+        proc = subprocess.run(
+            [exe, "pr", "list", "--state", "merged", "--limit", "500",
+             "--json", "headRefOid"],
+            cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=_GH_TIMEOUT)
+        if proc.returncode != 0:
+            return set()
+        rows = json.loads(proc.stdout.decode("utf-8", "replace"))
+        return {r["headRefOid"] for r in rows
+                if isinstance(r, dict) and isinstance(r.get("headRefOid"), str)}
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        return set()
+
+
+class _MergedHeads:
+    """The merged-PR head set, fetched at most once per op and only if asked."""
+
+    def __init__(self, root):
+        self.root, self._heads = root, None
+
+    def has(self, sha):
+        if self._heads is None:
+            self._heads = _merged_pr_heads(self.root)
+        return bool(sha) and sha in self._heads
+
+
+def _worktree_holds(path, merged):
     """`(dirty_files, unpushed)`; None = git did not say. Same semantics as the
     reader's (and the server's `inspect_worktree`)."""
     code, out, _ = _run(path, "status", "--porcelain")
@@ -1618,12 +1639,14 @@ def _worktree_holds(path):
     unpushed = count("@{upstream}..HEAD")
     if unpushed is None:
         unpushed = count("HEAD", "--not", "--remotes")
-    if unpushed and _already_in_default(path):
-        unpushed = 0
+    if unpushed:
+        code, sha, _ = _run(path, "rev-parse", "HEAD")
+        if code == 0 and merged.has(sha.decode("utf-8", "replace").strip()):
+            unpushed = 0
     return dirty, unpushed
 
 
-def _worktree_gate(root, path, need_clean):
+def _worktree_gate(root, path, need_clean, merged=None):
     """`(hit, label, want)` for a worktree that may be removed, or refuse.
 
     ONE rule set for `worktree_remove` and `worktree_remove_clean`: a non-main,
@@ -1636,7 +1659,7 @@ def _worktree_gate(root, path, need_clean):
                        f"{label}'s folder is already gone; use Prune to drop it.",
                        short="folder is already gone")
     if need_clean:
-        dirty, unpushed = _worktree_holds(want)
+        dirty, unpushed = _worktree_holds(want, merged or _MergedHeads(root))
         problems = []
         if dirty is None or unpushed is None:
             problems.append("git could not say what it holds")
@@ -1669,9 +1692,10 @@ def _worktree_remove_clean(root, paths):
     rest. Never forced: a worktree that became dirty since the page drew is
     kept, not discarded."""
     removed, kept = [], []
+    merged = _MergedHeads(root)
     for path in paths:
         try:
-            _, label, want = _worktree_gate(root, path, True)
+            _, label, want = _worktree_gate(root, path, True, merged)
             _git_ok(root, "worktree", "remove", "--", want)
             removed.append(want)
         except _Refused as exc:

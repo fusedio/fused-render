@@ -25,11 +25,12 @@ What is pinned here, beyond the happy path:
 """
 import importlib.util
 import os
+import shutil
 import subprocess
 
 import pytest
 
-from _git_repo import (build_repo, empty_repo, git, git_available, squash_merge_worktree,
+from _git_repo import (build_repo, empty_repo, git, git_available,
                        with_remote, write)
 
 READER = os.path.join(
@@ -1691,17 +1692,89 @@ def test_worktrees_are_bounded(reader, tmp_path, monkeypatch):
     assert len(got["worktrees"]) == 2 and got["truncated"] is True
 
 
-def test_a_squash_merged_worktree_reports_unpushed_0_and_merged(reader, tmp_path):
-    root = build_repo(str(tmp_path / "sq"))
+def _fake_gh(tmp_path, monkeypatch, mod, body, exit_code=0):
+    """A `gh` on PATH printing `body`; every call is appended to calls.log."""
+    d = tmp_path / "ghbin"
+    d.mkdir(exist_ok=True)
+    log = d / "calls.log"
+    gh = d / "gh"
+    gh.write_text("#!/bin/sh\necho call >> '%s'\ncat <<'EOF'\n%s\nEOF\nexit %d\n"
+                  % (log, body, exit_code))
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(d) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setattr(mod, "_GH_FALLBACKS", ())
+    return lambda: len(log.read_text().splitlines()) if log.exists() else 0
+
+
+def _unpushed_wt(reader, tmp_path, name):
+    root = build_repo(str(tmp_path / name))
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "settle", when="2026-10-01T10:00:00+00:00")
-    with_remote(root, str(tmp_path / "sq-remote.git"))
-    wt = str(tmp_path / "sq-wt")
+    with_remote(root, str(tmp_path / (name + "-remote.git")))
+    wt = str(tmp_path / (name + "-wt"))
     git(root, "worktree", "add", "-q", "-b", "feat", wt)
-    squash_merge_worktree(root, wt)
+    write(wt, "real.txt", "real\n")
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "real", when="2026-10-02T10:00:00+00:00")
+    return root, wt
+
+
+def _entry(reader, root):
     got = reader.main(root, op="worktrees", details=True)
-    entry = [w for w in got["worktrees"] if w["branch"] == "feat"][0]
+    return [w for w in got["worktrees"] if w["branch"] == "feat"][0]
+
+
+def test_a_worktree_at_a_merged_pr_head_reports_unpushed_0_and_merged(reader, tmp_path, monkeypatch):
+    root, wt = _unpushed_wt(reader, tmp_path, "pr")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    calls = _fake_gh(tmp_path, monkeypatch, reader, '[{"headRefOid": "%s"}]' % sha)
+    entry = _entry(reader, root)
     assert entry["unpushed"] == 0 and entry["merged"] is True, entry
+    assert calls() == 1
+
+
+def test_a_commit_after_the_merged_pr_head_keeps_the_worktree_unpushed(reader, tmp_path, monkeypatch):
+    root, wt = _unpushed_wt(reader, tmp_path, "after")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    write(wt, "more.txt", "more\n")
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "more", when="2026-10-03T10:00:00+00:00")
+    _fake_gh(tmp_path, monkeypatch, reader, '[{"headRefOid": "%s"}]' % sha)
+    entry = _entry(reader, root)
+    assert entry["unpushed"] == 2 and entry["merged"] is False, entry
+
+
+def test_a_failing_gh_leaves_the_worktree_unpushed(reader, tmp_path, monkeypatch):
+    root, wt = _unpushed_wt(reader, tmp_path, "fail")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    _fake_gh(tmp_path, monkeypatch, reader, '[{"headRefOid": "%s"}]' % sha, exit_code=1)
+    entry = _entry(reader, root)
+    assert entry["unpushed"] == 1 and entry["merged"] is False, entry
+
+
+def test_no_gh_leaves_the_worktree_unpushed(reader, tmp_path, monkeypatch):
+    root, wt = _unpushed_wt(reader, tmp_path, "nogh")
+    d = tmp_path / "emptybin"
+    d.mkdir()
+    monkeypatch.setenv("PATH", str(d) + os.pathsep + os.path.dirname(shutil.which("git")))
+    monkeypatch.setattr(reader, "_GH_FALLBACKS", ())
+    entry = _entry(reader, root)
+    assert entry["unpushed"] == 1 and entry["merged"] is False, entry
+
+
+def test_gh_is_asked_once_for_a_multi_worktree_listing(reader, tmp_path, monkeypatch):
+    root, wt = _unpushed_wt(reader, tmp_path, "multi")
+    wt2 = str(tmp_path / "multi-wt2")
+    git(root, "worktree", "add", "-q", "-b", "feat2", wt2)
+    write(wt2, "two.txt", "two\n")
+    git(wt2, "add", "-A")
+    git(wt2, "commit", "-q", "-m", "two", when="2026-10-02T10:00:00+00:00")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    calls = _fake_gh(tmp_path, monkeypatch, reader, '[{"headRefOid": "%s"}]' % sha)
+    got = reader.main(root, op="worktrees", details=True)
+    by = {w["branch"]: w for w in got["worktrees"]}
+    assert by["feat"]["merged"] is True and by["feat2"]["merged"] is False
+    assert calls() == 1
 
 
 def test_a_worktree_with_real_unmerged_work_keeps_its_unpushed_count(reader, tmp_path):

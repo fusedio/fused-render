@@ -61,8 +61,10 @@ non-repo path, but a hand-written `?_mode=git` URL bypasses the
 switcher entirely — so the repo check is repeated here,
 where they are a guarantee rather than a nicety.
 """
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -896,22 +898,38 @@ def _default_tree(path):
     return None
 
 
-def _already_in_default(path):
-    """True when HEAD's changes are already in the default branch (a squash merge
-    leaves the commits unreachable from it but the content the same): merging
-    HEAD into it yields exactly the default's tree. Any error / old git = False.
-    Same rule as the server's teardown (not imported: a template never imports
-    fused_render)."""
-    found = _default_tree(path)
-    if found is None:
-        return False
-    name, tree = found
+# Where `gh` may live when the view's PATH lacks it (a GUI-launched app on macOS
+# does not inherit the shell's PATH). Tests patch this to ().
+_GH_FALLBACKS = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+_GH_TIMEOUT = 20
+
+
+def _merged_pr_heads(root):
+    """The `headRefOid`s of the repository's merged pull requests, as a set.
+
+    ONE `gh pr list --state merged --limit 500 --json headRefOid`, run in the
+    repo root. A worktree whose HEAD equals one of them has its work on GitHub.
+    Missing gh, not signed in, a nonzero exit, a timeout or bad JSON all give the
+    empty set (nothing counts as merged). Same rule as the ops module and the
+    server's teardown (not imported: a template never imports fused_render)."""
+    exe = shutil.which("gh")
+    if not exe:
+        exe = next((p for p in _GH_FALLBACKS if os.path.isfile(p)), None)
+    if not exe:
+        return set()
     try:
-        out = _git(path, "merge-tree", "--write-tree", name, "HEAD")
-    except _Refused:
-        return False
-    lines = out.decode("utf-8", "replace").splitlines()
-    return bool(lines) and lines[0].strip() == tree
+        proc = subprocess.run(
+            [exe, "pr", "list", "--state", "merged", "--limit", "500",
+             "--json", "headRefOid"],
+            cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=_GH_TIMEOUT)
+        if proc.returncode != 0:
+            return set()
+        rows = json.loads(proc.stdout.decode("utf-8", "replace"))
+        return {r["headRefOid"] for r in rows
+                if isinstance(r, dict) and isinstance(r.get("headRefOid"), str)}
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        return set()
 
 
 def _worktree_holds(path):
@@ -964,14 +982,18 @@ def _worktrees(root, details=False):
     truncated = len(entries) > MAX_WORKTREES
     entries = entries[:MAX_WORKTREES]
     here = os.path.realpath(root)
+    merged = None
     for index, entry in enumerate(entries):
         entry["main"] = index == 0
         entry["current"] = os.path.realpath(entry["path"]) == here
         if details and not entry["main"] and not entry["prunable"]:
             entry["dirty_files"], entry["unpushed"] = _worktree_holds(entry["path"])
             entry["merged"] = False
-            if entry["unpushed"] and _already_in_default(entry["path"]):
-                entry["unpushed"], entry["merged"] = 0, True
+            if entry["unpushed"]:
+                if merged is None:
+                    merged = _merged_pr_heads(root)
+                if entry["head"] and entry["head"] in merged:
+                    entry["unpushed"], entry["merged"] = 0, True
     return entries, truncated
 
 

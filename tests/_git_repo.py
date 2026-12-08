@@ -171,18 +171,3 @@ def build_repo(root):
     write(root, "pkg/fresh.txt", "brand new\n")
     write(root, "README.md", "# fixture\n\nnow with more prose\n")
     return root
-
-
-def squash_merge_worktree(root, wt, name="squashed.txt"):
-    """Commit `name` in linked worktree `wt`, then land the same change on the
-    main checkout's branch as a SQUASH commit and publish it to origin. The
-    worktree's own commit is then unreachable from every remote ref, yet its
-    content is already in the default branch — the state after a squash-merge
-    PR with the remote branch deleted. Needs `origin` on `root`."""
-    write(wt, name, "squashed\n")
-    git(wt, "add", "-A")
-    branch = git(wt, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    git(wt, "commit", "-q", "-m", "feature", when="2026-10-02T10:00:00+00:00")
-    git(root, "merge", "--squash", "-q", branch)
-    git(root, "commit", "-q", "-m", "feature (#1)", when="2026-10-03T10:00:00+00:00")
-    git(root, "push", "-q", "origin", "HEAD")

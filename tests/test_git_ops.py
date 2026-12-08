@@ -31,11 +31,12 @@ it could go wrong:
 """
 import importlib.util
 import os
+import shutil
 import subprocess
 
 import pytest
 
-from _git_repo import git, git_available, squash_merge_worktree, with_remote, write
+from _git_repo import git, git_available, with_remote, write
 
 OPS = os.path.join(
     os.path.dirname(__file__), "..", "fused_render", "templates", "git", "ops.py")
@@ -2373,7 +2374,7 @@ def test_worktree_remove_clean_treats_unknown_as_not_clean(
         ops, repo, tmp_path, monkeypatch):
     _remote_for(repo, tmp_path)
     wt = _wt(repo, tmp_path, "wt-unk", "unk")
-    monkeypatch.setattr(ops, "_worktree_holds", lambda path: (None, 0))
+    monkeypatch.setattr(ops, "_worktree_holds", lambda path, merged: (None, 0))
     got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
     assert got["ok"] is False and got["reason"] == "nothing-removable"
     assert "could not say" in got["message"] and os.path.isdir(wt)
@@ -2415,13 +2416,79 @@ def test_worktree_remove_clean_never_forces(ops, repo, tmp_path, monkeypatch):
     assert not any("--force" in a or "-f" in a for a in argvs)
 
 
-def test_worktree_remove_clean_removes_a_squash_merged_worktree(ops, repo, tmp_path):
+def _fake_gh(tmp_path, monkeypatch, mod, body, exit_code=0):
+    """A `gh` on PATH printing `body`; every call is appended to calls.log."""
+    d = tmp_path / "ghbin"
+    d.mkdir(exist_ok=True)
+    log = d / "calls.log"
+    gh = d / "gh"
+    gh.write_text("#!/bin/sh\necho call >> '%s'\ncat <<'EOF'\n%s\nEOF\nexit %d\n"
+                  % (log, body, exit_code))
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(d) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setattr(mod, "_GH_FALLBACKS", ())
+    return lambda: len(log.read_text().splitlines()) if log.exists() else 0
+
+
+def _unpushed_wt(repo, tmp_path, name):
     _remote_for(repo, tmp_path)
-    wt = _wt(repo, tmp_path, "wt-squashed", "squashed")
-    squash_merge_worktree(repo, wt)
+    wt = _wt(repo, tmp_path, name, name)
+    write(wt, "real.txt", "real\n")
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "real", when="2026-10-02T10:00:00+00:00")
+    return wt
+
+
+def test_worktree_remove_clean_removes_a_worktree_at_a_merged_pr_head(ops, repo, tmp_path, monkeypatch):
+    wt = _unpushed_wt(repo, tmp_path, "wt-merged")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    calls = _fake_gh(tmp_path, monkeypatch, ops, '[{"headRefOid": "%s"}]' % sha)
     got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
     assert got["ok"] is True, got
     assert not os.path.exists(wt)
+    assert calls() == 1
+
+
+def test_worktree_remove_clean_gh_is_asked_once_for_a_batch(ops, repo, tmp_path, monkeypatch):
+    wt1 = _unpushed_wt(repo, tmp_path, "wt-b1")
+    wt2 = _wt(repo, tmp_path, "wt-b2", "wt-b2")
+    write(wt2, "two.txt", "two\n")
+    git(wt2, "add", "-A")
+    git(wt2, "commit", "-q", "-m", "two", when="2026-10-02T10:00:00+00:00")
+    sha = git(wt1, "rev-parse", "HEAD").strip()
+    calls = _fake_gh(tmp_path, monkeypatch, ops, '[{"headRefOid": "%s"}]' % sha)
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt1, wt2])
+    assert got["ok"] is True and not os.path.exists(wt1) and os.path.isdir(wt2), got
+    assert calls() == 1
+
+
+def test_worktree_remove_refuses_a_commit_made_after_the_merged_head(ops, repo, tmp_path, monkeypatch):
+    wt = _unpushed_wt(repo, tmp_path, "wt-after")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    write(wt, "more.txt", "more\n")
+    git(wt, "add", "-A")
+    git(wt, "commit", "-q", "-m", "more", when="2026-10-03T10:00:00+00:00")
+    _fake_gh(tmp_path, monkeypatch, ops, '[{"headRefOid": "%s"}]' % sha)
+    got = ops.main(repo, op="worktree_remove", name=wt)
+    assert got["ok"] is False and os.path.isdir(wt), got
+
+
+def test_worktree_remove_clean_refuses_when_gh_fails(ops, repo, tmp_path, monkeypatch):
+    wt = _unpushed_wt(repo, tmp_path, "wt-ghfail")
+    sha = git(wt, "rev-parse", "HEAD").strip()
+    _fake_gh(tmp_path, monkeypatch, ops, '[{"headRefOid": "%s"}]' % sha, exit_code=1)
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
+    assert got["ok"] is False and os.path.isdir(wt), got
+
+
+def test_worktree_remove_clean_refuses_when_there_is_no_gh(ops, repo, tmp_path, monkeypatch):
+    wt = _unpushed_wt(repo, tmp_path, "wt-nogh")
+    d = tmp_path / "emptybin"
+    d.mkdir()
+    monkeypatch.setenv("PATH", str(d) + os.pathsep + os.path.dirname(shutil.which("git")))
+    monkeypatch.setattr(ops, "_GH_FALLBACKS", ())
+    got = ops.main(repo, op="worktree_remove_clean", paths=[wt])
+    assert got["ok"] is False and os.path.isdir(wt), got
 
 
 def test_worktree_remove_clean_still_refuses_real_unmerged_commits(ops, repo, tmp_path):
