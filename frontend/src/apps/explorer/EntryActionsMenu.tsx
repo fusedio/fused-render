@@ -74,14 +74,12 @@ export interface EntryActionsMenuProps {
 
 // What the hook hands back, by role (bar-menus' EntryMenuRows names):
 //   openAs    "Open as App" — the entry page in the embed, an app only
-//   embed     "Embed" for the Open in ▸ submenu — anything but an app
 //   share     Share… (flag on) and Download app — an app only
 //   settings  App settings with the Doctor's dot — an app only
 // `isEntry` is the probe's (or the caller's) answer, `badge` rides the kebab
 // trigger while the menu is shut.
 export interface AppActionRows {
   openAs: MenuEntry[];
-  embed: MenuItem[];
   share: MenuEntry[];
   settings: MenuEntry[];
   isEntry: boolean;
@@ -281,21 +279,9 @@ export function useAppActionRows({
           },
         ]
       : [];
-  const embed: MenuItem[] =
-    !isEntry && onOpenEmbed
-      ? [
-          {
-            label: "Embed",
-            icon: MenuIcons.fullscreen,
-            title: "Open this page in a new tab, without the sidebar and toolbar",
-            onClick: onOpenEmbed,
-          },
-        ]
-      : [];
 
   return {
     openAs,
-    embed,
     share,
     settings,
     isEntry,

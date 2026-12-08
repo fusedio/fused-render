@@ -21,8 +21,6 @@ import {
   getConfig,
 } from "@platform/lib/api";
 import type { ArchiveFormat } from "@platform/lib/api";
-import { useAppSharingFeature } from "@platform/lib/share-app-flag";
-import { openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
@@ -129,10 +127,6 @@ export function useFileOps({
    */
   readOnly?: boolean;
 }) {
-  // A file row's own Share… (the file sheet, share-file.ts) — behind the same
-  // flag as the app sheet. Read here, at the hook's top, not inside the menu
-  // closures (which are not renders).
-  const sharingFiles = useAppSharingFeature();
   // "Send to bot…"; absent where the server runs no bots.
   const botsOffered = useBotsAvailable();
   // The Terminal row of Open in ▸; absent where no drawer can open one.
@@ -895,23 +889,10 @@ export function useFileOps({
         isDir: row.isDir,
         onClick: () => openShareBot({ path: row.path, name: row.name, isDir: row.isDir }),
       }),
-      // The app's / canvas's own (from the listing), or a plain file's sheet —
-      // which says itself why a type it has no viewer for can't go. Never on
-      // an app's entry page, whose Share… is the app's (Preview's shareRow).
-      share:
-        info?.share ??
-        (!row.isDir && sharingFiles
-          ? [{ label: "Share…", icon: MenuIcons.share, onClick: () => openShareFile({ path: row.path, name: row.name }) }]
-          : []),
+      // The app's / canvas's own (from the listing); a plain row has none.
+      share: info?.share ?? [],
       rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(row) }],
       duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate([row]) }],
-      // Into THIS folder — the same verbs its own background menu carries.
-      create: row.isDir
-        ? [
-            { label: "New Folder…", icon: MenuIcons.newFolder, onClick: () => startNewFolder(row.path) },
-            { label: "New File…", icon: MenuIcons.newFile, onClick: () => startNewFile(row.path) },
-          ]
-        : [],
       clipboard: [
         { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [row.path], op: "cut" }) },
         { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [row.path], op: "copy" }) },

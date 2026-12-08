@@ -810,7 +810,7 @@ export default function Listing({
     return entryMenu(kind, {
       ...own,
       open: appRows.openAs,
-      openIn: [...(own.openIn ?? []), ...appRows.embed],
+      openIn: own.openIn,
       share: appRows.share,
       settings: appRows.settings,
     });

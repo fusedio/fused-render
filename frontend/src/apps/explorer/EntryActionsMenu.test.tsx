@@ -41,15 +41,6 @@ describe("useAppActionRows — a page that is not an app", () => {
     expect(rows.settings).toEqual([]);
     expect(rows.badge).toBeUndefined();
   });
-
-  test("the embed is the Embed row of Open in ▸, and only with an embed to open", () => {
-    let opened = 0;
-    const rows = renderRows("/repo/notes.txt", () => opened++);
-    expect(labels(rows.embed)).toEqual(["Embed"]);
-    rows.embed[0].onClick?.();
-    expect(opened).toBe(1);
-    expect(renderRows("/repo/notes.txt").embed).toEqual([]);
-  });
 });
 
 describe("appShareRows", () => {

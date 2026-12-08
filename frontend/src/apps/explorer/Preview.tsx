@@ -1522,12 +1522,12 @@ function TemplatePreview({
     if (remoteUrl) return remoteFileMenu(remoteUrl);
     const kind = appRows.isEntry ? "appFile" : "file";
     const app = { open: appRows.openAs, share: appRows.share, settings: appRows.settings };
-    if (!ownsFileBar) return entryMenu(kind, { ...app, openIn: appRows.embed });
+    if (!ownsFileBar) return entryMenu(kind, app);
     const own = fileOps.barRows();
     return entryMenu(kind, {
       ...own,
       ...app,
-      openIn: [...(own.openIn ?? []), ...appRows.embed],
+      openIn: own.openIn,
       // The app's Share… / Download app on its entry page; a plain file's own
       // Share… otherwise (shareRow is empty on an entry).
       share: appRows.isEntry ? appRows.share : own.share,
