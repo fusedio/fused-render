@@ -896,3 +896,83 @@ def test_clear_clean_asks_first_then_sends_exactly_the_clean_paths(reader, tmp_p
     assert sent[0]["args"]["op"] == "worktree_remove_clean"
     # the op's own detail is what the user is told
     assert "Removed 2 worktrees." in done["viewText"], done["viewText"]
+
+
+# ------------------------------------------------------------ list cap (5 rows)
+
+def _rows(out, kind):
+    """Drawn rows, counted by their visible label: stash messages / branch names."""
+    return out["viewText"].count("parked " if kind == "stash" else "br-")
+
+
+def _stash_repo(tmp_path, name, n):
+    root = clean_repo(str(tmp_path / name))
+    for i in range(n):
+        _put(root, "README.md", f"edit {i}\n")
+        git(root, "stash", "push", "-q", "-m", f"parked {i}")
+    return root
+
+
+def _n_worktrees(tmp_path, name, n):
+    root = clean_repo(str(tmp_path / name))
+    for i in range(n):
+        git(root, "worktree", "add", "-q", "-b", f"br-{i}", str(tmp_path / f"{name}-{i}"))
+    return root
+
+
+def test_stashes_cap_at_five_with_see_all_toggle(reader, tmp_path):
+    root = _stash_repo(tmp_path, "cap-st", 7)
+    opened = [{"titleIncludes": "Expand stashes"}]
+    out = render(reader, root, tmp_path, actions=opened)
+    _assert_painted(out, "7 stashes")
+    assert _rows(out, "stash") == 5
+    assert "See all (7)" in out["viewText"]
+    assert "7" in out["viewText"]  # the header count stays the full count
+
+    out = render(reader, root, tmp_path, actions=opened + [{"titleIncludes": "See all 7"}])
+    _assert_painted(out, "7 stashes expanded")
+    assert _rows(out, "stash") == 7
+    assert "Show less" in out["viewText"] and "See all" not in out["viewText"]
+
+
+def test_stashes_at_or_under_five_have_no_toggle(reader, tmp_path):
+    root = _stash_repo(tmp_path, "cap-st5", 5)
+    out = render(reader, root, tmp_path, actions=[{"titleIncludes": "Expand stashes"}])
+    _assert_painted(out, "5 stashes")
+    assert _rows(out, "stash") == 5
+    assert "See all" not in out["viewText"]
+
+
+def test_worktrees_cap_at_five_with_see_all_toggle(reader, tmp_path):
+    root = _n_worktrees(tmp_path, "cap-wt", 7)
+    opened = [{"titleIncludes": "Expand worktrees"}]
+    out = render(reader, root, tmp_path, actions=opened)
+    _assert_painted(out, "7 worktrees")
+    assert _rows(out, "wt") == 5
+    assert "See all (7)" in out["viewText"]
+
+    out = render(reader, root, tmp_path, actions=opened + [{"titleIncludes": "See all 7"}])
+    _assert_painted(out, "7 worktrees expanded")
+    assert _rows(out, "wt") == 7
+    assert "Show less" in out["viewText"]
+
+
+def test_worktrees_at_or_under_five_have_no_toggle(reader, tmp_path):
+    root = _n_worktrees(tmp_path, "cap-wt5", 5)
+    out = render(reader, root, tmp_path, actions=[{"titleIncludes": "Expand worktrees"}])
+    _assert_painted(out, "5 worktrees")
+    assert _rows(out, "wt") == 5
+    assert "See all" not in out["viewText"]
+
+
+def test_clear_clean_counts_hidden_worktree_rows(reader, tmp_path):
+    root = _n_worktrees(tmp_path, "cap-cc", 7)
+    payload = reader.main(file=root, op="worktrees")
+    for w in payload["worktrees"]:
+        if not w.get("main"):
+            w["dirty_files"], w["unpushed"] = 0, 0
+    out = render(reader, root, tmp_path, actions=[{"titleIncludes": "Expand worktrees"}],
+                 extra_payloads={"worktrees": payload})
+    _assert_painted(out, "clear clean over hidden rows")
+    assert _rows(out, "wt") == 5
+    assert "Clear clean (7)" in out["viewText"], out["viewText"]

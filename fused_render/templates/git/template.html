@@ -1838,6 +1838,11 @@ const CHECK_GLYPH = ["M5 12l5 5L20 7"];
    stashes would not be. Stashes starts collapsed: parked work is background
    by definition ("I don't generally want to see my stashes"). */
 const folded = new Set(["stashes", "worktrees"]);
+/* Stashes and Worktrees show their first LIST_CAP rows; a "See all (N)" toggle
+   widens the list in place. Only the DRAWN rows are capped: counts and bulk
+   actions are computed from the full lists. Survives the periodic refresh. */
+const LIST_CAP = 5;
+const expandedLists = new Set();
 
 /* An eye: "look at the file as it was at this commit". Deliberately NOT a
    rewind/clock/circular arrow — this control writes nothing, it only changes
@@ -4042,7 +4047,22 @@ function listSection(title, count, controls, rows, emptyText, footer, state, fol
   const open = !foldKey || !folded.has(foldKey);
   const body = el("div", { className: "rows" });
   if (rows.length) {
-    for (const row of rows) body.append(row);
+    const capped = (foldKey === "stashes" || foldKey === "worktrees") && rows.length > LIST_CAP;
+    const all = !capped || expandedLists.has(foldKey);
+    for (const row of all ? rows : rows.slice(0, LIST_CAP)) body.append(row);
+    if (capped) {
+      const toggle = el("button", {
+        className: "see-all", type: "button",
+        title: all ? "Show less" : "See all " + rows.length,
+        textContent: all ? "Show less" : "See all (" + rows.length + ")",
+      });
+      toggle.addEventListener("click", () => {
+        if (expandedLists.has(foldKey)) expandedLists.delete(foldKey);
+        else expandedLists.add(foldKey);
+        void draw(true);
+      });
+      body.append(toggle);
+    }
   } else {
     body.append(el("div", { className: "none", textContent: emptyText }));
   }
