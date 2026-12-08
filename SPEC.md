@@ -12912,7 +12912,7 @@ is never sent it, and every alternation of their generations resets the view
   Frame to page, `fused-embed-sql {req, op, …}`, `req` matching
   `^[A-Za-z0-9._-]{1,128}$` (a message without one is dropped):
   `query {sql}`; `register {name, bytes | text | handle, keep?}` (`handle`:
-  `udf:<token>` or `run:<key>.<i>`, linked, not copied; `keep: {run,
+  `udf:<token>` or `run:<key>.<gen>.<i>`, linked, not copied; `keep: {run,
   index}` also keeps the file as file `index` of the loading run `run`,
   §55.6); `keep {run, index, bytes}` (bytes the frame holds itself kept as
   file `index` of `run`); `saved {key, read?}` (answers `handles`, the saved
@@ -13407,14 +13407,14 @@ All guarded by `X-Fused` (GETs too); none is on the LAN allowlist.
 | `POST …/{s}/cancel` | `{query_id}` | `{}`; also for an id not started yet |
 | `POST …/{s}/keepalive` | none | `{}`; 404 `not_found` for an unknown session |
 | `PUT …/{s}/file/{name}` | raw bytes | `{}` |
-| `POST …/{s}/file/{name}/link` | `{handle}` (`udf:<token>`, `run:<key>.<i>`; `idx:` → `unsupported`) | `{}` |
+| `POST …/{s}/file/{name}/link` | `{handle}` (`udf:<token>`, `run:<key>.<gen>.<i>`; `idx:` → `unsupported`) | `{}` |
 | `GET` / `DELETE …/{s}/file/{name}` | | the bytes (`application/octet-stream`, nosniff + sandbox CSP) / `{}` |
 | `POST …/{s}/arrow/{table}?create=0\|1` | Arrow IPC stream | `{}`; 1 = create or replace, 0 = append |
 | `DELETE /api/sql/session/{s}` | | `{}` |
-| `POST …/{s}/saved/lookup` | `{key}` | `{handles, saved_at, bytes}` or `{handles: null}` (§55.6) |
+| `POST …/{s}/saved/lookup` | `{key}` | `{handles, saved_at, bytes, gen}` or `{handles: null}` (§55.6) |
 | `POST …/{s}/saved/stage` | `{run, index, name}` | `{}`; `files/<name>` kept as file `index` of `run` |
 | `PUT …/{s}/saved/put/{run}/{index}` | raw bytes | `{}`; the body kept as file `index` of `run` |
-| `POST …/{s}/saved/read` | `{key, index}` | the bytes of file `index` of the key's run; `not_found` when absent |
+| `POST …/{s}/saved/read` | `{key, gen, index}` | the bytes of file `index` of the key's run committed as `gen`; `not_found` once it expired or was replaced |
 | `POST …/{s}/saved/commit` | `{key, run, count}` | `{saved_at, bytes}`; `not_found` when a file 0..count-1 was not staged |
 | `POST …/{s}/saved/discard` | `{run}` | `{}`; no live session needed |
 
@@ -13519,11 +13519,16 @@ fetch in the frame (NW-7), the counterpart of the UDF relay's saved results
   0..count-1 the key's run, replacing the previous one (engines that linked
   the old files keep them), and fails `not_found` when one is missing;
   `count` 0 (an empty answer) removes the key's run instead. A file the
-  relay could not stage still registers; its run then fails to commit. An
+  relay could not stage still registers; its run then fails to commit. A
+  run is bound to the account its first file was staged under; a commit
+  under another account is refused (`invalid_args`). An
   unfinished run is discarded by the page or swept after an hour.
-- **SQ-3 Reading.** `lookup` answers the run's files as `run:<key>.<i>`
+- **SQ-3 Reading.** `lookup` answers the run's files as `run:<key>.<gen>.<i>`
   handles, which `register_link` hard-links into `files/` (§55.3). A saved
   run is always the page's to label saved; it is not checked for freshness.
+  `gen` names one commit: a handle or read of a run since replaced (or
+  expired) is `not_found`, checked after the file is linked or opened, so
+  a reader never mixes two runs' files.
   A page that draws bytes instead of querying them (map tiles, one run per
   tile) stages each with `saved/put` and reads them back with `saved/read`.
 - **SQ-4 Bounds.** `<home>/cache/sql-saved/runs/<key>/` (files `0..n-1` and

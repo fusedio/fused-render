@@ -543,6 +543,7 @@
       }
       case "register": {
         sqlArgs(sqlName(m.name));
+        const gen = frameGen;
         const path = "/file/" + encodeURIComponent(m.name);
         if (m.bytes instanceof ArrayBuffer) {
           await sqlCall(path, {
@@ -564,7 +565,9 @@
         // of the loading run `run` (SPEC §55.6), saved once committed. Best
         // effort: the file is registered either way, and a file that was not
         // kept makes the run's `commit` fail instead of this load.
-        if (m.keep !== undefined && m.keep !== null) {
+        // Not for a document replaced while the file uploaded: its runs were
+        // discarded with its session.
+        if (m.keep !== undefined && m.keep !== null && gen === frameGen) {
           try {
             sqlArgs(typeof m.keep === "object" && Number.isInteger(m.keep.index));
             const run = sqlRunId(m.keep.run);
@@ -583,6 +586,7 @@
         // A file of the loading run `run` from bytes the frame holds itself
         // (it never registered them as a file).
         sqlArgs(Number.isInteger(m.index) && m.bytes instanceof ArrayBuffer);
+        const gen = frameGen;
         const run = sqlRunId(m.run);
         sqlRuns.add(run);
         await sqlCall("/saved/put/" + encodeURIComponent(run) + "/" + m.index, {
@@ -590,6 +594,11 @@
           headers: { "Content-Type": "application/octet-stream" },
           body: m.bytes,
         });
+        // The document was replaced while this uploaded (its runs were
+        // discarded then): drop what the upload staged after.
+        if (gen !== frameGen) {
+          sqlFetch("/api/sql/session/-/saved/discard", sqlJson({ run })).catch(() => {});
+        }
         return {};
       }
       case "saved": {
@@ -600,10 +609,15 @@
         const savedAt = typeof data.saved_at === "number" ? data.saved_at : null;
         // `read`: the run's bytes themselves, file by file, for a frame that
         // draws them instead of linking them into the engine.
+        // Each file of the commit lookup named (`gen`): a run replaced
+        // meanwhile answers not_found instead of mixing two runs' files.
         if (m.read !== true || !handles) return { handles, savedAt };
         const files = await Promise.all(
           handles.map(async (_, index) => {
-            const file = await sqlCall("/saved/read", sqlJson({ key: m.key, index }));
+            const file = await sqlCall(
+              "/saved/read",
+              sqlJson({ key: m.key, gen: data.gen, index }),
+            );
             return file.arrayBuffer();
           }),
         );
@@ -662,6 +676,7 @@
       case "reset": {
         const id = sqlId;
         sqlForget();
+        if (id) sqlDiscardRuns(id);
         if (id) {
           try {
             await sqlFetch("/api/sql/session/" + encodeURIComponent(id), {
@@ -852,20 +867,23 @@
   // page leaves, and when the frame loads a new document (which starts with
   // none of the last one's temporary tables). Registered files stay for the
   // engine's life.
+  function sqlDiscardRuns(id) {
+    for (const run of sqlRuns) {
+      fetch("/api/sql/session/" + encodeURIComponent(id) + "/saved/discard", {
+        method: "POST",
+        keepalive: true,
+        headers: { ...SQL_GUARD, "Content-Type": "application/json" },
+        body: JSON.stringify({ run }),
+      }).catch(() => {});
+    }
+    sqlRuns.clear();
+  }
+
   function sqlEnd() {
     const id = sqlId;
     sqlForget();
     // Runs the document never finished are dropped, not left for the sweep.
-    if (id) {
-      for (const run of sqlRuns) {
-        fetch("/api/sql/session/" + encodeURIComponent(id) + "/saved/discard", {
-          method: "POST",
-          keepalive: true,
-          headers: { ...SQL_GUARD, "Content-Type": "application/json" },
-          body: JSON.stringify({ run }),
-        }).catch(() => {});
-      }
-    }
+    if (id) sqlDiscardRuns(id);
     sqlRuns.clear();
     if (id) {
       fetch("/api/sql/session/" + encodeURIComponent(id), {

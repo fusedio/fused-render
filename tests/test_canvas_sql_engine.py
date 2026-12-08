@@ -173,7 +173,7 @@ def test_every_sql_fetch_carries_the_guard_header(html):
     assert len(re.findall(r"\bfetch\(", relay)) == 4
     assert re.search(
         r"keepalive: true,\s*headers: \{ \.\.\.SQL_GUARD,",
-        _body_of(relay, "function sqlEnd"),
+        _body_of(relay, "function sqlDiscardRuns"),
     )
     assert "headers: { ...SQL_GUARD, ...(init.headers || {}) }" in _body_of(
         relay, "async function sqlFetch"

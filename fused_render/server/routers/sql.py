@@ -25,7 +25,7 @@ import logging
 import os
 
 from fastapi import APIRouter, Header, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from fused_render.server.common import _require_fused
@@ -295,7 +295,10 @@ async def api_sql_saved_stage(session: str, request: Request,
         return _err("invalid_args", "the body must be a JSON object")
     try:
         path = files.read_path(runner.session_files_dir(session), body.get("name"))
-        await asyncio.to_thread(saved.stage, body.get("run"), body.get("index"), path)
+        account = await asyncio.to_thread(saved.account_of, runner.session_scope(session))
+        await asyncio.to_thread(
+            saved.stage, body.get("run"), body.get("index"), path, account
+        )
     except OSError as exc:
         return _err("engine_error", f"could not keep the file: {exc}")
     except Exception as exc:  # noqa: BLE001
@@ -315,7 +318,8 @@ async def api_sql_saved_put(session: str, run: str, index: int, request: Request
     try:
         tmp = runner.io_path(session)
         await _spool_body(request, tmp)
-        await asyncio.to_thread(saved.stage, run, index, tmp)
+        account = await asyncio.to_thread(saved.account_of, runner.session_scope(session))
+        await asyncio.to_thread(saved.stage, run, index, tmp, account)
     except _TooLarge:
         return _too_large_upload()
     except OSError as exc:
@@ -331,24 +335,49 @@ async def api_sql_saved_put(session: str, run: str, index: int, request: Request
 @router.post("/api/sql/session/{session}/saved/read")
 async def api_sql_saved_read(session: str, request: Request,
                              x_fused: str | None = Header(default=None)):
-    """The bytes of file `index` of the saved run of `key`."""
+    """The bytes of file `index` of the saved run of `key`, from the commit
+    `gen` (lookup's): `not_found` once that run expired or was replaced, so
+    a reader never mixes the files of two runs."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
     body = await _json_body(request)
     if body is None:
         return _err("invalid_args", "the body must be a JSON object")
-    index = body.get("index")
+    index, gen = body.get("index"), body.get("gen")
     if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < saved.MAX_FILES:
         return _err("invalid_args", "an index is a non-negative integer")
+    if not isinstance(gen, str):
+        return _err("invalid_args", "gen is the run's, as lookup answers it")
     try:
         key = saved.run_key(runner.session_scope(session), body.get("key"))
     except Exception as exc:  # noqa: BLE001
         return _from_exc(exc)
-    path = saved.open_file(f"{key}.{index}")
-    if path is None:
+    token = f"{key}.{gen}.{index}"
+
+    def _open():
+        path = saved.open_file(token)
+        if path is None:
+            return None
+        try:
+            fh = open(path, "rb")
+        except OSError:
+            return None
+        # Opened, then checked: the file is that commit's, not a replacement's.
+        if not saved.still_current(token):
+            fh.close()
+            return None
+        return fh
+
+    fh = await asyncio.to_thread(_open)
+    if fh is None:
         return _err("not_found", "no such saved file")
-    return FileResponse(path, media_type="application/octet-stream", headers=_FILE_HEADERS)
+    return StreamingResponse(
+        iter(lambda: fh.read(1 << 20), b""),
+        media_type="application/octet-stream",
+        headers=_FILE_HEADERS,
+        background=BackgroundTask(fh.close),
+    )
 
 
 @router.post("/api/sql/session/{session}/saved/commit")
@@ -361,8 +390,12 @@ async def api_sql_saved_commit(session: str, request: Request,
     if body is None:
         return _err("invalid_args", "the body must be a JSON object")
     try:
-        key = saved.run_key(runner.session_scope(session), body.get("key"))
-        meta = await asyncio.to_thread(saved.commit, body.get("run"), key, body.get("count"))
+        scope = runner.session_scope(session)
+        key = saved.run_key(scope, body.get("key"))
+        account = await asyncio.to_thread(saved.account_of, scope)
+        meta = await asyncio.to_thread(
+            saved.commit, body.get("run"), key, body.get("count"), account
+        )
     except OSError as exc:
         return _err("engine_error", f"could not save the run: {exc}")
     except Exception as exc:  # noqa: BLE001

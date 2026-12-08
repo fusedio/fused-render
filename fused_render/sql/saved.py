@@ -14,8 +14,15 @@ knows what they hold: a run is opaque bytes under a key.
     `count` files, the staged files become the saved run of `key`, replacing
     the previous one. A run that never finishes is never saved: `discard`
     drops it, and anything left staged is swept after STAGING_MAX_AGE_S.
-  - `lookup(key)`: the saved run's files as link handles `run:<key>.<i>`,
-    which `files.register_link` resolves through `open_file`.
+  - `lookup(key)`: the saved run's files as link handles
+    `run:<key>.<gen>.<i>`, which `files.register_link` resolves through
+    `open_file`. `gen` names one commit: a handle of a run since replaced
+    resolves to nothing (`still_current`), so a reader never mixes the
+    files of two runs.
+
+A run is bound to the account its first file was staged under: a commit
+under another account (the credentials changed while it loaded) is refused,
+so one account's data is never saved under another's key.
 
 Keys: `run_key(scope, page_key)` hashes the engine's scope (a canvas node
 page's environment), the account the scope's credentials sign in as, and the
@@ -47,8 +54,9 @@ KEY_VERSION = 1
 PAGE_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 RUN_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _KEY_RE = re.compile(r"^[0-9a-f]{64}$")
-_TOKEN_RE = re.compile(r"^([0-9a-f]{64})\.([0-9]{1,6})$")
+_TOKEN_RE = re.compile(r"^([0-9a-f]{64})\.([0-9a-f]{16})\.([0-9]{1,6})$")
 _META = "run.json"
+_ACCOUNT = ".account"
 _LOCK = threading.Lock()
 
 
@@ -82,6 +90,11 @@ def _account(scope: str) -> str:
         return canvases._listing_account(scope) or ""
     except Exception:  # noqa: BLE001 - no account is still a key, just an unshared one
         return ""
+
+
+def account_of(scope: str) -> str:
+    """The account an engine of `scope` signs in as ("" when unknown)."""
+    return _account(scope or "")
 
 
 def run_key(scope: str, page_key: str) -> str:
@@ -126,13 +139,30 @@ def _link_or_copy(src: str, dst: str) -> None:
         shutil.copyfile(src, dst)
 
 
-def stage(run: str, index, src: str) -> None:
+def _bind_account(folder: str, account: str) -> None:
+    """The run in `folder` is `account`'s: its first file says so, every
+    later one must agree."""
+    path = os.path.join(folder, _ACCOUNT)
+    try:
+        with open(path, "x", encoding="utf-8") as fh:
+            fh.write(account)
+        return
+    except FileExistsError:
+        pass
+    with open(path, encoding="utf-8") as fh:
+        if fh.read() != account:
+            raise BadArgs("the run was started under another account")
+
+
+def stage(run: str, index, src: str, account: str = "") -> None:
     """Keep the file at `src` (an engine's `files/<name>`) as file `index`
-    of the loading run `run`. Replaces a file staged at the same index."""
+    of the loading run `run`, a run of `account`. Replaces a file staged at
+    the same index."""
     run = _check_run(run)
     index = _check_index(index)
     folder = os.path.join(_staging_dir(), run)
     os.makedirs(folder, exist_ok=True)
+    _bind_account(folder, account)
     dst = os.path.join(folder, str(index))
     tmp = os.path.join(folder, f".{index}.{secrets.token_hex(6)}.part")
     _link_or_copy(src, tmp)
@@ -151,7 +181,7 @@ def discard(run: str) -> None:
     _rmtree(os.path.join(_staging_dir(), _check_run(run)))
 
 
-def commit(run: str, key: str, count) -> dict:
+def commit(run: str, key: str, count, account: str = "") -> dict:
     """Make the `count` files staged by `run` (indexes 0..count-1) the saved
     run of `key`, replacing the previous one. Missing when any is absent;
     the staged run is dropped either way. A count of 0 (the run finished
@@ -169,6 +199,13 @@ def commit(run: str, key: str, count) -> dict:
         _rmtree(folder)
         return {"count": 0, "bytes": 0, "saved_at": None}
     try:
+        try:
+            with open(os.path.join(folder, _ACCOUNT), encoding="utf-8") as fh:
+                bound = fh.read()
+        except OSError:
+            raise Missing("file 0 of the run was not staged") from None
+        if bound != account:
+            raise BadArgs("the run was kept under another account")
         total = 0
         for i in range(count):
             try:
@@ -181,7 +218,12 @@ def commit(run: str, key: str, count) -> dict:
                     os.remove(os.path.join(folder, name))
                 except OSError:
                     pass
-        meta = {"count": count, "bytes": total, "saved_at": time.time()}
+        meta = {
+            "count": count,
+            "bytes": total,
+            "saved_at": time.time(),
+            "gen": secrets.token_hex(8),
+        }
         with open(os.path.join(folder, _META), "w", encoding="utf-8") as fh:
             json.dump(meta, fh)
         os.makedirs(_runs_dir(), exist_ok=True)
@@ -202,35 +244,84 @@ def commit(run: str, key: str, count) -> dict:
 
 
 def lookup(key: str) -> dict | None:
-    """The saved run of `key`: `{handles, saved_at, bytes}`, or None. An
+    """The saved run of `key`: `{handles, saved_at, bytes, gen}`, or None. An
     entry past MAX_AGE_S is removed and is a miss."""
     if not isinstance(key, str) or not _KEY_RE.match(key):
         return None
     folder = os.path.join(_runs_dir(), key)
-    meta = _read_meta(folder)
-    if meta is None or not isinstance(meta.get("count"), int):
-        return None
-    saved_at = meta.get("saved_at")
-    if not isinstance(saved_at, (int, float)) or saved_at < time.time() - MAX_AGE_S:
-        with _LOCK:
-            _rmtree(folder)
+    meta = _live_meta(folder)
+    if meta is None:
         return None
     count = meta["count"]
     if not all(os.path.isfile(os.path.join(folder, str(i))) for i in range(count)):
         return None
+    gen = meta["gen"]
     return {
-        "handles": [f"run:{key}.{i}" for i in range(count)],
-        "saved_at": saved_at,
+        "handles": [f"run:{key}.{gen}.{i}" for i in range(count)],
+        "saved_at": meta["saved_at"],
         "bytes": meta.get("bytes"),
+        "gen": gen,
     }
 
 
-def open_file(token: str) -> str | None:
-    """The path of a saved run's file named by a handle token `<key>.<i>`."""
+def _expired(meta: dict | None, cutoff: float) -> bool:
+    saved_at = meta.get("saved_at") if meta else None
+    return not isinstance(saved_at, (int, float)) or saved_at < cutoff
+
+
+def _expire(folder: str, cutoff: float) -> bool:
+    """Remove the run in `folder` if it is (still) older than `cutoff`,
+    deciding under the lock a commit replaces runs under, so a run that
+    replaced an expired one in between is kept. True when it went."""
+    with _LOCK:
+        meta = _read_meta(folder)
+        if meta is not None and not _expired(meta, cutoff):
+            return False
+        _rmtree(folder)
+        return True
+
+
+def _live_meta(folder: str) -> dict | None:
+    """The meta of the run in `folder` when it is whole and fresh; an
+    expired one is removed."""
+    meta = _read_meta(folder)
+    if meta is None:
+        return None
+    if _expired(meta, time.time() - MAX_AGE_S):
+        _expire(folder, time.time() - MAX_AGE_S)
+        return None
+    if not isinstance(meta.get("count"), int) or not isinstance(meta.get("gen"), str):
+        return None
+    return meta
+
+
+def _parse_token(token: str):
     m = _TOKEN_RE.match(token) if isinstance(token, str) else None
     if m is None:
         return None
-    path = os.path.join(_runs_dir(), m.group(1), str(int(m.group(2))))
+    return m.group(1), m.group(2), int(m.group(3))
+
+
+def still_current(token: str) -> bool:
+    """Whether the run a handle token `<key>.<gen>.<i>` names is still the
+    key's saved run, fresh, and holds file `i`."""
+    parsed = _parse_token(token)
+    if parsed is None:
+        return False
+    key, gen, index = parsed
+    meta = _live_meta(os.path.join(_runs_dir(), key))
+    return meta is not None and meta["gen"] == gen and index < meta["count"]
+
+
+def open_file(token: str) -> str | None:
+    """The path of a saved run's file named by a handle token
+    `<key>.<gen>.<i>`, or None when that run is gone, expired or replaced.
+    A caller that opens or links the path checks `still_current` after, to
+    know it got that run's file and not a replacement's."""
+    if not still_current(token):
+        return None
+    key, _gen, index = _parse_token(token)
+    path = os.path.join(_runs_dir(), key, str(index))
     return path if os.path.isfile(path) else None
 
 
@@ -286,19 +377,18 @@ def prune(max_age_s: float = MAX_AGE_S) -> dict:
     freed = 0
     for folder in _run_folders():
         meta = _read_meta(folder)
-        saved_at = meta.get("saved_at") if meta else None
-        if not isinstance(saved_at, (int, float)):
+        if meta is None:
             try:
-                saved_at = os.stat(folder).st_mtime
+                if os.stat(folder).st_mtime >= cutoff:
+                    continue
             except OSError:
                 continue
-        if saved_at >= cutoff:
+        elif not _expired(meta, cutoff):
             continue
         size = _folder_bytes(folder)
-        with _LOCK:
-            _rmtree(folder)
-        entries += 1
-        freed += size
+        if _expire(folder, cutoff):
+            entries += 1
+            freed += size
     for parent, max_age in ((_staging_dir(), STAGING_MAX_AGE_S), (_runs_dir(), 60.0)):
         try:
             names = os.listdir(parent)
