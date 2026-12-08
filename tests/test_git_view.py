@@ -353,3 +353,11 @@ def test_chan_derives_the_key_from_the_module_and_the_op():
     assert "op" in body, f"chan() ignores its op argument: {body}"
     assert "READER" in body, (
         f"chan() does not namespace by module, so a key could collide: {body}")
+
+
+def test_worktrees_read_has_its_own_channel_and_starts_folded():
+    """The third concurrent read needs a channel of its own (see `chan`), and the
+    section starts folded like Stashes."""
+    source = _source()
+    assert source.count('chan("worktrees")') >= 2
+    assert re.search(r'const folded = new Set\(\[[^\]]*"worktrees"', source)

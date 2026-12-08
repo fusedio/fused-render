@@ -1133,6 +1133,16 @@
      message for width — the overlap that once forced a stacked card is gone
      at the source. The message is prose, so it keeps the body face. */
   .row.stash .path { font-family: inherit; font-size: inherit; }
+  /* A worktree row is a stash row with the folder as quiet second text. */
+  .row.stash .wt-dir {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-3);
+    font-size: 11px;
+  }
 
   /* ================= inline diff ================= */
   /* The diff card, INSIDE the list, directly under the row it belongs to. It
@@ -1370,7 +1380,8 @@ const OPS = "./ops.py";
  * the mirroring is the safety property: an op named here gets the inline
  * confirmation step, and one that is not gets called on the first click. */
 const DESTRUCTIVE = new Set(["discard", "discard_all", "stash_drop", "resolve",
-                             "app_restore", "revert", "reset"]);
+                             "app_restore", "revert", "reset",
+                             "worktree_remove", "worktree_remove_force"]);
 
 const file = fused.params.get("_file") || "";
 const skeleton = document.getElementById("skeleton");
@@ -1815,7 +1826,7 @@ const CHECK_GLYPH = ["M5 12l5 5L20 7"];
    from the defaults is fine, and a bookmark carrying someone's collapsed
    stashes would not be. Stashes starts collapsed: parked work is background
    by definition ("I don't generally want to see my stashes"). */
-const folded = new Set(["stashes"]);
+const folded = new Set(["stashes", "worktrees"]);
 
 /* An eye: "look at the file as it was at this commit". Deliberately NOT a
    rewind/clock/circular arrow — this control writes nothing, it only changes
@@ -3851,6 +3862,71 @@ function stashLine(stash) {
   return line;
 }
 
+/* ------------------------------------------------------------- worktrees
+ *
+ * Linked worktrees (the main one is not a row: it is where you are, or where
+ * you came from, and cannot be removed here). The list is read cheaply on every
+ * load; what each one holds (`dirty_files`, `unpushed`) is read only once the
+ * section is unfolded, because that is a `git status` per worktree. */
+
+function wtBase(path) {
+  const parts = String(path).replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || String(path);
+}
+
+/* The folder relative to the main worktree where that is shorter than the
+   absolute path: inside it, or beside it. Otherwise just the folder's name. */
+function wtRelative(path, main) {
+  const base = String(main).replace(/[\\/]+$/, "");
+  if (path.startsWith(base + "/")) return path.slice(base.length + 1);
+  const parent = base.slice(0, base.lastIndexOf("/"));
+  if (parent && path.startsWith(parent + "/")) return "../" + path.slice(parent.length + 1);
+  return wtBase(path);
+}
+
+function wtName(wt) {
+  return wt.branch || (wt.head ? "detached at " + wt.head.slice(0, 7) : "detached");
+}
+
+function wtNotClean(wt) {
+  return wt.dirty_files === null || wt.unpushed === null
+    || wt.dirty_files > 0 || wt.unpushed > 0;
+}
+
+function worktreeLine(wt, main) {
+  const line = el("div", { className: "line" });
+  line.append(el("div", {
+    className: "row stash",
+    title: wt.path + (wt.lock_reason ? " — locked: " + wt.lock_reason : ""),
+  },
+    el("span", { className: "path", textContent: wtName(wt) }),
+    el("span", { className: "wt-dir", textContent: wtRelative(wt.path, main) })));
+  const notes = [];
+  if (wt.current) notes.push("current");
+  if (wt.locked) notes.push("locked");
+  if (wt.prunable) notes.push("missing folder");
+  if (wt.dirty_files > 0) notes.push(wt.dirty_files + " uncommitted");
+  if (wt.unpushed > 0) notes.push(wt.unpushed + " unpushed");
+  const name = wtBase(wt.path);
+  /* Nothing to offer on the worktree this view is open in, a locked one (git
+     and ops.py both refuse it), or one whose folder is already gone (Prune). */
+  if (!wt.current && !wt.locked && !wt.prunable) {
+    const key = encodeURIComponent(wt.path);
+    line.append(el("div", { className: "acts" },
+      wtNotClean(wt) && "dirty_files" in wt
+        ? confirmable("worktree_remove_force:" + key,
+            [icon(TRASH_GLYPH, 14), btnLabel("Remove anyway")],
+            "Remove worktree " + name + " anyway? Its uncommitted and unpushed work is lost.",
+            { label: "Remove worktree " + name + " anyway" })
+        : confirmable("worktree_remove:" + key,
+            [icon(TRASH_GLYPH, 14), btnLabel("Remove")],
+            "Remove worktree " + name + "? Its folder is deleted, including ignored files.",
+            { label: "Remove worktree " + name })));
+  }
+  line.append(el("span", { className: "when", textContent: notes.join(" · ") }));
+  return line;
+}
+
 /* A section with a header, an action cluster on the right of the header, and
    rows. `footer`, when given, is a trailing element appended INSIDE the rows
    box, after the last row — the truncation note (Changes) or the
@@ -4192,6 +4268,8 @@ function readFailure(message) {
  *   discard:staged:<path>      the row in STAGED CHANGES
  *   discard:worktree:<path>    the row in CHANGES or UNTRACKED
  *   stash_drop:<index>:<sha>
+ *   worktree_remove:<encodeURIComponent(path)>
+ *   worktree_remove_force:<encodeURIComponent(path)>
  *   resolve:<path>
  *   app_restore:<sha>
  *   revert:<sha>
@@ -4315,6 +4393,36 @@ function pendingConfirm(data, stashes) {
       + "stashed changes are gone for good.",
       () => run("stash_drop", { op: "stash_drop", index, sha }),
       "Delete stash");
+  }
+  if (op === "worktree_remove" || op === "worktree_remove_force") {
+    let path;
+    try { path = decodeURIComponent(rest); } catch (err) { return null; }
+    /* Only armed for a worktree the list on screen still holds: the key can
+       outlive a refresh, and a path the list no longer shows is not something
+       the user is looking at. */
+    const wt = ((snapshot && snapshot.worktrees) || [])
+      .find((w) => !w.main && w.path === path);
+    if (!wt) return null;
+    const name = wtBase(path);
+    const branch = wt.branch ? " Branch " + wt.branch + " stays." : "";
+    if (op === "worktree_remove") {
+      return confirmModal(
+        "Remove worktree " + name + "? Its folder is deleted, including ignored "
+        + "files (node_modules, .venv, .env)." + branch,
+        () => run("worktree_remove", { op: "worktree_remove", name: path }),
+        "Remove worktree");
+    }
+    const lost = [];
+    if (wt.dirty_files > 0) lost.push(wt.dirty_files + " uncommitted file" + (wt.dirty_files === 1 ? "" : "s"));
+    if (wt.unpushed > 0) lost.push(wt.unpushed + " unpushed commit" + (wt.unpushed === 1 ? "" : "s"));
+    return confirmModal(
+      "Remove worktree " + name + " anyway? "
+      + (lost.length ? lost.join(" and ") + " will be lost, and its"
+                     : "Git could not check what it holds, so any uncommitted or unpushed work will be lost, and its")
+      + " folder is deleted, including ignored files (node_modules, .venv, .env)."
+      + branch + " This cannot be undone.",
+      () => run("worktree_remove_force", { op: "worktree_remove_force", name: path }),
+      "Remove anyway");
   }
   const split = rest.indexOf(":");
   if (split === -1) return null;
@@ -4463,6 +4571,27 @@ function render(data, stashes, diff) {
     null,
     null,
     "stashes"));
+
+  /* Worktrees: hidden unless there is a linked one — a repository that only has
+     its main worktree has nothing to list. Folded by default, like Stashes. */
+  const allWorktrees = (snapshot && snapshot.worktrees) || [];
+  if (allWorktrees.length > 1) {
+    const linked = allWorktrees.filter((w) => !w.main);
+    sections.push(listSection(
+      "Worktrees", String(linked.length),
+      linked.some((w) => w.prunable)
+        ? action("worktree_prune", [icon(CROSS_GLYPH, 14), btnLabel("Prune")], {
+            label: "Prune worktrees whose folder is gone",
+            title: "Forget worktrees whose folder no longer exists (git worktree prune)",
+            onClick: () => run("worktree_prune", { op: "worktree_prune" }),
+          })
+        : null,
+      linked.map((w) => worktreeLine(w, allWorktrees[0].path)),
+      "No other worktrees.",
+      null,
+      null,
+      "worktrees"));
+  }
 
   /* The COMMITS section: the same scope the lists above use, on the other side
      of `git commit` — the history OF THIS PATH, recent-first. */
@@ -4642,7 +4771,8 @@ function render(data, stashes, diff) {
  *
  * One channel per OP is what this view actually wants: a newer overview still
  * supersedes an older overview (the staleness guard, kept), while overview and
- * stashes no longer collide (the deadlock, gone). */
+ * stashes no longer collide (the deadlock, gone). The worktree list is a third
+ * concurrent read and gets its own channel for the same reason. */
 const chan = (op) => ({ key: READER + "#" + op });
 
 /* One path for every write. A mutation is: disable the control, call ops.py,
@@ -4856,6 +4986,22 @@ async function loadBranches(mine) {
   return true;
 }
 
+/* What each worktree holds (dirty files, unpushed commits) is a second, costlier
+   read, made only once the Worktrees section is unfolded and there is a linked
+   worktree to ask about. Never fails the view: a bad read just leaves the rows
+   without counts, and the server still refuses an unclean plain Remove. */
+async function loadWorktreeDetails(mine) {
+  if (!snapshot || snapshot.wtDetails || folded.has("worktrees")) return false;
+  if ((snapshot.worktrees || []).length < 2) return false;
+  const payload = await fused.runPython(READER, { file, op: "worktrees", details: "true" },
+                                        chan("worktrees"))
+    .catch(() => null);
+  if (mine !== seq || !snapshot) return false;
+  if (payload && payload.ok) snapshot.worktrees = payload.worktrees;
+  snapshot.wtDetails = true;
+  return !!(payload && payload.ok);
+}
+
 /* Everything the DOM's shape depends on THAT LIVES IN THE URL. A `msg` keystroke
    is deliberately NOT in here: it changes the URL and must not repaint the view.
    Neither is the pane's selection, and for a different reason — it is not a param
@@ -4898,6 +5044,7 @@ async function draw(force) {
   if (!data) {
     let payload;
     let stashPayload;
+    let worktreePayload;
     /* A thrown read is the reader's PROCESS dying, not git refusing (that is a
        payload): re-read a couple of times before saying so — see `readFailed`. */
     readInFlight = mine;
@@ -4910,7 +5057,7 @@ async function draw(force) {
              on the default channel this deadlocks: the second call supersedes the
              first, the first then hangs forever by design, and `Promise.all` waits
              on it for the life of the page. */
-          [payload, stashPayload] = await Promise.all([
+          [payload, stashPayload, worktreePayload] = await Promise.all([
             /* The overview carries the log as well as the status, so the Commits
                section costs no extra round trip. The window GROWS (`limit`) rather
                than pages — `page: 0` always — which is what keeps the rows already
@@ -4919,6 +5066,11 @@ async function draw(force) {
                                       limit: String(PAGE_SIZE * pages), page: "0" },
                             chan("overview")),
             fused.runPython(READER, { file, op: "stashes" }, chan("stashes")),
+            /* Lazy details: only when the section is already unfolded. A failed
+               read here is an empty list, never a failed view. */
+            fused.runPython(READER, { file, op: "worktrees",
+                                      details: folded.has("worktrees") ? "false" : "true" },
+                            chan("worktrees")).catch(() => null),
           ]);
           break;
         } catch (err) {
@@ -4950,10 +5102,17 @@ async function draw(force) {
     }
     data = payload;
     stashes = (stashPayload && stashPayload.ok) ? stashPayload.stashes : [];
-    snapshot = { pages, data, stashes };
+    const worktrees = (worktreePayload && worktreePayload.ok) ? worktreePayload.worktrees : [];
+    snapshot = { pages, data, stashes, worktrees,
+                 wtDetails: !folded.has("worktrees") };
     render(data, stashes, pendingPane(data));
     announce(data.changes.length + " uncommitted changes, "
              + (data.commits || []).length + " commits under this path");
+  }
+
+  if (await loadWorktreeDetails(mine)) {
+    if (mine !== seq) return;
+    render(data, stashes, pendingPane(data));
   }
 
   if (await loadBranches(mine)) {

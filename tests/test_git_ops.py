@@ -1993,9 +1993,16 @@ def test_no_op_can_reach_a_history_rewriting_verb(ops):
     with open(OPS, encoding="utf-8") as handle:
         lines = [line.split("#", 1)[0] for line in handle]
     body = "\n".join(lines)
-    for forbidden in ('"--amend"', '"rebase"', '"-D"', '"--force"',
+    # `"--force"` is the second exception: `git worktree remove --force` (the
+    # confirmed "Remove anyway") is the one place it may appear, and it rewrites
+    # no history. It is pinned to `_worktree_remove` below, like `"--hard"`.
+    for forbidden in ('"--amend"', '"rebase"', '"-D"',
                       '"--force-with-lease"', '"filter-branch"'):
         assert forbidden not in body, forbidden
+    wstart = body.index("\ndef _worktree_remove(root, path, force):")
+    wend = body.index("\ndef ", wstart + 1)
+    assert '"--force"' in body[wstart:wend], "the op meant to hold it does not"
+    assert '"--force"' not in body[:wstart] + body[wend:], "found outside _worktree_remove"
 
     start = body.index("\ndef _reset(root, sha):")
     end = body.index("\ndef ", start + 1)
