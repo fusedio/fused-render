@@ -285,15 +285,30 @@ const window = {
   postMessage: () => {},
   scrollTo: () => {},
 };
-// `fixture.topFrame` ({pathname}) gives the page a `window.top` that records
-// pushState + dispatched events into `navigations`, like the shell does.
+// `fixture.topFrame` ({pathname}) models the real workspace chain: a host `top`
+// marked `_fusedParamBoundary` (the tab strip), a MIDDLE frame at `pathname` (the
+// tab's explorer iframe, the page's router), and this window inside it. The
+// middle frame records pushState + dispatched events into `navigations`; the
+// host records into `topNavigations` (which a correct page never touches).
 const navigations = [];
+const topNavigations = [];
 if (fixture.topFrame) {
-  window.top = {
+  const host = {
+    _fusedParamBoundary: true,
+    location: { pathname: "/workspace", href: "" },
+    history: { pushState: (_s, _t, url) => topNavigations.push({ pushState: url }) },
+    dispatchEvent: (ev) => { topNavigations.push({ event: ev.type }); return true; },
+  };
+  host.parent = host;
+  host.top = host;
+  const middle = {
     location: { pathname: fixture.topFrame.pathname, href: "" },
     history: { pushState: (_s, _t, url) => navigations.push({ pushState: url }) },
     dispatchEvent: (ev) => { navigations.push({ event: ev.type }); return true; },
+    parent: host, top: host,
   };
+  window.parent = middle;
+  window.top = host;
 }
 window.self = window;
 window.window = window;
@@ -430,6 +445,7 @@ process.stdout.write(JSON.stringify({
   unhandled,
   calls,
   navigations,
+  topNavigations,
   clickResults,
   finalParams: Object.fromEntries(params),
 }, null, 1));

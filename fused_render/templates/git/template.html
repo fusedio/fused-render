@@ -3907,13 +3907,28 @@ function wtNotClean(wt) {
 /* Navigation into another worktree's git view. Mirrors the markdown view's
    `shellPrefix` / `urlForFsPath` / `navigateShell` (and frontend/src/lib/
    router.ts): the prefix this session is already in, every path segment
-   encoded, then pushState + "fused:navigate" on the top window so the shell
-   re-routes without a reload. No edits to flush here, unlike a note. */
+   encoded, then pushState + "fused:navigate" so the router re-routes without a
+   reload. WHICH window: the one runtime.js writes URL params to (`findTarget`,
+   D46/D72) — in a workspace tab that is the tab's own explorer iframe, not
+   window.top (the tab-strip host, whose URL is not the tab's route). That
+   function is private to runtime.js, so the climb is replicated here. */
+function shellTarget() {
+  let t = window;
+  try {
+    while (t.parent && t.parent !== t) {
+      void t.parent.location.href; // throws when cross-origin
+      if (t.parent._fusedParamBoundary) break;
+      t = t.parent;
+    }
+  } catch (e) { /* cross-origin ancestor: t is the topmost same-origin one */ }
+  return t;
+}
+
 function shellPrefix() {
   try {
-    const p = window.top.location.pathname;
+    const p = shellTarget().location.pathname;
     if (p.startsWith("/explorer/embed/") || p === "/explorer/embed") return "/explorer/embed/";
-  } catch (e) { /* cross-origin — assume the normal shell */ }
+  } catch (e) { /* unreadable — assume the normal shell */ }
   return "/explorer/view/";
 }
 
@@ -3926,14 +3941,16 @@ function urlForFsPath(fsPath, search) {
 
 function navigateShell(fsPath, search) {
   const url = urlForFsPath(fsPath, search);
+  let target = window;
   try {
-    const top = window.top;
-    void top.location.href; // throws when cross-origin
-    top.history.pushState(null, "", url);
-    top.dispatchEvent(new Event("fused:navigate"));
-    return;
+    target = shellTarget();
+    if (target !== window) {
+      target.history.pushState(null, "", url);
+      target.dispatchEvent(new Event("fused:navigate"));
+      return;
+    }
   } catch (e) { /* fall through */ }
-  try { window.top.location.href = url; } catch (e) { location.href = url; }
+  try { target.location.href = url; } catch (e) { location.href = url; }
 }
 
 /* The row's primary label: a real link where the worktree can be opened (so
@@ -4662,9 +4679,11 @@ function render(data, stashes, diff) {
     "stashes"));
 
   /* Worktrees: hidden unless there is a linked one — a repository that only has
-     its main worktree has nothing to list. Folded by default, like Stashes. */
+     its main worktree has nothing to list. Shown only from the MAIN worktree:
+     a view opened inside a linked one has no Worktrees section at all.
+     Folded by default, like Stashes. */
   const allWorktrees = (snapshot && snapshot.worktrees) || [];
-  if (allWorktrees.length > 1) {
+  if (allWorktrees.length > 1 && viewingMainWorktree()) {
     const linked = allWorktrees.filter((w) => !w.main);
     const clean = cleanWorktrees();
     sections.push(listSection(
@@ -4687,10 +4706,7 @@ function render(data, stashes, diff) {
                        + (clean.length === 1 ? "" : "s") })
           : null,
       ],
-      /* Viewing a LINKED worktree, the main one is a row too (a way back); it
-         has no remove action and is not counted. */
-      (allWorktrees.some((w) => w.current && !w.main) ? [allWorktrees[0]] : [])
-        .concat(linked).map((w) => worktreeLine(w, allWorktrees[0].path)),
+      linked.map((w) => worktreeLine(w, allWorktrees[0].path)),
       "No other worktrees.",
       null,
       null,
@@ -5094,8 +5110,13 @@ async function loadBranches(mine) {
    read, made only once the Worktrees section is unfolded and there is a linked
    worktree to ask about. Never fails the view: a bad read just leaves the rows
    without counts, and the server still refuses an unclean plain Remove. */
+function viewingMainWorktree() {
+  return ((snapshot && snapshot.worktrees) || []).some((w) => w.main && w.current);
+}
+
 async function loadWorktreeDetails(mine) {
   if (!snapshot || snapshot.wtDetails || folded.has("worktrees")) return false;
+  if (snapshot.wtOk && !viewingMainWorktree()) return false;
   /* A failed first read leaves `worktrees` empty: that is "unknown", not "only
      the main worktree", so it must not gate the retry. */
   if (snapshot.wtOk && (snapshot.worktrees || []).length < 2) return false;
