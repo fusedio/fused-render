@@ -34,6 +34,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -161,8 +162,16 @@ class FrameStore:
 
 class Host:
     """Command dispatch plus the window book. Everything that touches a window
-    runs through ``backend.run_on_main`` so GTK only ever sees its own thread;
-    the book itself is only touched from there."""
+    runs through ``backend.run_on_main`` / ``backend.post_to_main`` so GTK only
+    ever sees its own thread; the book itself is only touched from there.
+
+    An ``open`` is answered once it is queued, not once the window is up. The
+    caller treats a refusal as "use a browser tab", and a GTK thread that is
+    merely slow (the first WebKitGTK view on a cold start, a stalled GVFS
+    D-Bus call) still opens the window when it gets there — so waiting on it
+    and refusing past a deadline put the same page in a browser tab AND a
+    window. Only what can be decided without GTK (a bad URL, the preference
+    off, a loop that has stopped beating) is refused."""
 
     def __init__(self, port: int, backend, *, enabled: bool = True) -> None:
         self.port = port
@@ -182,7 +191,13 @@ class Host:
             token = command.get("activation_token")
             if token is not None and not isinstance(token, str):
                 return {"ok": False, "reason": "'activation_token' must be a string"}
-            return self.backend.run_on_main(lambda: self.open_url(url, token))
+            refusal, _kind = self._open_refusal(url)
+            if refusal is not None:
+                return {"ok": False, "reason": refusal}
+            if self.backend.main_loop_stalled():
+                return {"ok": False, "reason": window_host_ipc.MAIN_LOOP_STALLED}
+            self.backend.post_to_main(lambda: self._open_queued(url, token))
+            return {"ok": True}
         if cmd == "set_enabled":
             on = command.get("on")
             if not isinstance(on, bool):
@@ -195,12 +210,28 @@ class Host:
         return {"ok": False, "reason": f"unknown command {cmd!r}"}
 
     # -- main thread --
-    def open_url(self, url: str, activation_token: str | None = None) -> dict:
+    def _open_queued(self, url: str, activation_token: str | None) -> None:
+        """The queued half of an ``open``: the caller already has its ok, so a
+        refusal here (native windows turned off while it waited) is raised for
+        `post_to_main` to log."""
+        result = self.open_url(url, activation_token)
+        if not result["ok"]:
+            raise RuntimeError(f"open refused: {result['reason']}")
+
+    def _open_refusal(self, url: str) -> tuple[str | None, str]:
+        """``(reason, kind)``: why ``url`` cannot open, or None, plus its
+        `window_policy.classify` kind so callers classify once."""
         kind = window_policy.classify(url, self.port)
         if kind == "other":
-            return {"ok": False, "reason": "unsupported url"}
+            return "unsupported url", kind
         if not self.enabled:
-            return {"ok": False, "reason": "disabled"}
+            return "disabled", kind
+        return None, kind
+
+    def open_url(self, url: str, activation_token: str | None = None) -> dict:
+        refusal, kind = self._open_refusal(url)
+        if refusal is not None:
+            return {"ok": False, "reason": refusal}
         if kind == "external":
             self.backend.open_external(url)
             return {"ok": True}
@@ -354,9 +385,17 @@ class _Win:
         self.window, self.view, self.frame_name = window, view, frame_name
 
 
-# Strictly below window_host_ipc.CALLER_TIMEOUT_S, so when the host gives up
-# the caller is still waiting and hears the refusal before it falls back.
+# How long `run_on_main` (set_enabled, quit) waits for the GTK thread. Strictly
+# below window_host_ipc.CALLER_TIMEOUT_S, so when the host gives up the caller
+# is still waiting and hears the failure.
 _MAIN_DEADLINE_S = 3.0
+
+# The GTK thread beats every _HEARTBEAT_MS; an `open` is refused once the last
+# beat is older than _MAIN_STALL_S. Well above a GVFS D-Bus stall (its default
+# timeout is 25 s), which delays an open but still runs it, so only a loop that
+# is really hung makes the caller fall back to a browser tab.
+_HEARTBEAT_MS = 500
+_MAIN_STALL_S = 30.0
 
 
 class GtkBackend:
@@ -373,8 +412,25 @@ class GtkBackend:
         self._context.connect("download-started", self._on_download_started)
         self._version = __version__
         self._gpu_rendering = gpu_rendering_active()
+        self._beat: float | None = None
 
     # -- threading --
+    def start_heartbeat(self) -> None:
+        """Beat from the GLib main loop, so `main_loop_stalled` can tell a
+        loop that is only busy from one that is hung. Call before running it."""
+        def beat():
+            self._beat = time.monotonic()
+            return True  # GLib.SOURCE_CONTINUE
+
+        beat()
+        self.tk.GLib.timeout_add(_HEARTBEAT_MS, beat)
+
+    def main_loop_stalled(self) -> bool:
+        """True when the GTK loop has not beaten for `_MAIN_STALL_S`. Read from
+        the IPC thread; False until the heartbeat starts."""
+        beat = self._beat
+        return beat is not None and time.monotonic() - beat > _MAIN_STALL_S
+
     def run_on_main(self, fn):
         if threading.current_thread() is threading.main_thread():
             return fn()
@@ -406,6 +462,20 @@ class GtkBackend:
         if "error" in box:
             raise box["error"]
         return box.get("value")
+
+    def post_to_main(self, fn) -> None:
+        """Queue ``fn`` on the GTK thread and return at once. Nobody is
+        waiting on it, so a failure is logged here rather than raised. Always
+        deferred, even from the main thread: no caller depends on it having
+        run."""
+        def run():
+            try:
+                fn()
+            except Exception as error:  # noqa: BLE001 - no caller to re-raise to
+                self._log(f"queued window call failed: {error!r}")
+            return False  # GLib.SOURCE_REMOVE
+
+        self.tk.GLib.idle_add(run)
 
     def quit(self) -> None:
         self.tk.Gtk.main_quit()
@@ -680,6 +750,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         log("no unix_signal_add available on this GLib; SIGTERM will not save open windows first")
     try:
+        backend.start_heartbeat()
         tk.Gtk.main()
     finally:
         stop.set()

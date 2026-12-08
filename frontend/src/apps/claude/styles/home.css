@@ -615,3 +615,13 @@
   justify-content: center;
   margin: -20px 0 20px;
 }
+/* The panel home's place tags (HomeCard `place`): under the path, as the
+   worktree menu is — the menu after them closes up to their row. */
+.c-home-place {
+  display: flex;
+  justify-content: center;
+  margin: -20px 0 20px;
+}
+.c-home-place + .c-home-worktree {
+  margin-top: -12px;
+}

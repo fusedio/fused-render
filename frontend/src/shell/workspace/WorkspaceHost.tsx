@@ -30,6 +30,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, use
 import {
   confirmLeave,
   installNavSink,
+  leaveWouldAsk,
   NAV_EVENT,
   NAV_SETTLED_EVENT,
   NAVIGATE_URL_EVENT,
@@ -110,6 +111,7 @@ import {
   navReplay,
   gitSideAsMode,
   encodeRight,
+  homeFollowsTab,
   HOME_URL,
   isHomeUrl,
   isNewTabUrl,
@@ -511,6 +513,9 @@ export default function WorkspaceHost({
     // Bumped on EVERY panel change (setRight, a traversal): a deferred open
     // (`adoptSession`) made before one gives up.
     rightGen: 0,
+    // Until when the panel's next push rides on the tab open just made
+    // (`joinNextRight`): a replace of that step, not a step of its own.
+    joinRightUntil: 0,
     chatEvents: new EventTarget(),
     places: new Map<string, Published>(),
     // A staged ask for ONE chat mount: the one made for it (WS-36).
@@ -1498,7 +1503,13 @@ export default function WorkspaceHost({
     const cur = parseRight(st.right);
     if (view && cur && sameRight(cur, view, (run) => runSessions.current.get(run))) return Promise.resolve(true);
     if (!view && !cur) return Promise.resolve(true);
-    const go = () => setRight(view ? encodeRight(view) : null, how);
+    const go = () => {
+      // A rail chat's place tab opened a moment ago (`joinNextRight`): this
+      // change is that step's, so Back takes the tab and the chat together.
+      const joined = how === "push" && performance.now() < R.joinRightUntil;
+      R.joinRightUntil = 0;
+      setRight(view ? encodeRight(view) : null, joined ? "replace" : how);
+    };
     if (cur?.kind !== "chat") {
       go();
       return Promise.resolve(true);
@@ -2186,6 +2197,9 @@ export default function WorkspaceHost({
       openPage: (url, opts) => live.current.open(String(url), { newTab: opts?.newTab }),
       openHref: (url, opts) => live.current.openHref(String(url), { newTab: opts?.newTab, from: opts?.from }),
       openInNewTab: (url) => live.current.openInNewTab(String(url)),
+      joinNextRight: () => {
+        R.joinRightUntil = performance.now() + 1500;
+      },
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
       takeHop: (url, role, win, hint) => live.current.takeHop(String(url), role, win, hint),
       takeModeSwitch: (win, url, defaultMode, how) =>
@@ -2440,6 +2454,29 @@ export default function WorkspaceHost({
     const file = railNewTask.target || config.fused_dir;
     if (file) void openRightView({ kind: "chat", file, query: "" });
   };
+  // THE OPEN PANEL'S EMPTY HOME FOLLOWS THE ACTIVE TAB'S (owner, 2026-12-07:
+  // "like canvas a and canvas b, if i switch, if right side is in new chat
+  // switch it here as well"): keyed on the home only, so a chat's Back that
+  // leaves another folder's home stays until the tab changes. A replace (Back
+  // takes the tab, not each re-point); unsent words keep under their file's
+  // draft key, and a chat holding notes or a round (a leave guard) stays put
+  // rather than ask on every switch. Not at load: the URL's panel is kept.
+  // …ONLY ONCE THE HOME IS KNOWN: a canvas says no target until its clone
+  // exists, and its `config.fused_dir` stand-in meanwhile is no home of its
+  // own — following it re-pointed the chat twice (default folder, then the
+  // clone) and lost the URL's panel at load (Bugbot on #2765). The first
+  // known home is where the panel stands, not a change.
+  const homeOf = railNewTask.target || config.fused_dir;
+  const homeKnown = !!railNewTask.target || railPlace.kind !== "canvas";
+  const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
+  useEffect(() => {
+    if (!homeKnown || homeSeen.current === homeOf) return;
+    const first = homeSeen.current === null;
+    homeSeen.current = homeOf;
+    if (first) return;
+    const next = homeFollowsTab(st.right, homeOf);
+    if (next && !leaveWouldAsk()) setRight(next, "replace");
+  }, [homeOf, homeKnown]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close
   // over nothing stale that way); handed down as they are, they made every
@@ -2473,16 +2510,20 @@ export default function WorkspaceHost({
     },
     onSelectNode: (udfName: string | null) => now.current.selectInTab(udfName, null, false),
     onTagSelect: (udfName: string | null, sessionId?: string | null) => now.current.selectInTab(udfName, sessionId, true),
-    openChat: (t: Parameters<RailPanel["openChat"]>[0], row: Parameters<RailPanel["openChat"]>[1]) => {
+    openChat: (t: Parameters<RailPanel["openChat"]>[0], row: Parameters<RailPanel["openChat"]>[1], first?: () => void) => {
       const merged = row ? { ...row, status: t.status } : t;
       const file = taskChatTarget(merged);
       if (!file) return false;
+      // `first`: what goes before the chat once the panel will take it — the
+      // rail's place tab (claude-rail place-tab), the left side first.
       if (t.session_id) {
+        first?.();
         void now.current.openRightView({ kind: "chat", file, query: "session_id=" + encodeURIComponent(t.session_id) });
         return true;
       }
       const queued = pendingEntryId(t.key);
       if (queued && t.status === "queued") {
+        first?.();
         void now.current.openRightView({ kind: "chat", file, query: "queued=" + encodeURIComponent(queued) });
         return true;
       }
@@ -2508,7 +2549,6 @@ export default function WorkspaceHost({
   const showsJson = JSON.stringify(
     ((): RailPanelShows => {
       const shows = showsOf(view);
-      const homeOf = railNewTask.target || config.fused_dir;
       return shows.kind === "home" && view?.kind === "chat" && view.file !== homeOf
         ? { kind: "chat", sessionId: null, queued: null }
         : shows;

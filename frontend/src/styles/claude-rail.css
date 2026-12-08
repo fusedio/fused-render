@@ -26,14 +26,15 @@
   background: var(--bg);
   --rail-sep: color-mix(in srgb, var(--fg) 22%, transparent);
 }
-/* THE HEADER RULE UNDER THE TOGGLE (owner, 2026-12-04: "a line below the logo
-   on the left, on the right no line"): a host's panel toggle (ClaudeRail
-   `show-panel`) is this rail's head, as the Fused mark is the left rail's, and
+/* THE HEADER RULE UNDER THE TOP DOOR (owner, 2026-12-04: "a line below the logo
+   on the left, on the right no line"; 2026-12-07: "a line below the new chat
+   icon … consistent with the header tabbar, full width"): the rail's New chat
+   door (ClaudeRail `plus`) is this rail's head, as the Fused mark is the left rail's, and
    the same rule falls under it — the rail's full inner width, the left rail's
    divider's colour and thickness (base.css `--chrome-rule`, sidebar.css
    `.sidebar-rail-items`), on the header line's y (D1584). The doors below
    start as far under it as the left rail's do (8px under the rule). */
-.claude-rail:has(> .claude-rail-nav > [data-rail-door="show-panel"])::before {
+.claude-rail:has(> .claude-rail-nav > [data-rail-door="plus"])::before {
   content: "";
   position: absolute;
   top: calc(var(--chrome-head-h) - 1px);
@@ -43,7 +44,7 @@
   background: var(--chrome-rule);
   pointer-events: none;
 }
-.claude-rail-nav > [data-rail-door="show-panel"] {
+.claude-rail-nav > [data-rail-door="plus"] {
   /* 8px under the rule less the nav's 4px gap. */
   margin-bottom: calc(var(--chrome-head-pad) + 8px - 4px);
 }
@@ -212,20 +213,27 @@
    have this kind of hover effect on expand sidebar right rail … no need for
    that"): the expand button and a host's panel toggle show only the cursor and
    the keyboard ring — and no fill while the panel is open either ("same for
-   expanded sidebar highlight like we did for fused logo"). */
+   expanded sidebar highlight like we did for fused logo"). The New task door
+   is the rail's head too, the Fused mark's twin (2026-12-07: "bad hover
+   effect, check how we do on fused … logo"). */
 .claude-rail > .sidebar-rail-btn:hover::after,
 .claude-rail > .sidebar-rail-btn.is-open::after,
 .claude-rail > .sidebar-rail-btn.active::after,
 .claude-rail-nav > [data-rail-door="show-panel"]:hover::after,
 .claude-rail-nav > [data-rail-door="show-panel"].is-open::after,
-.claude-rail-nav > [data-rail-door="show-panel"].active::after {
+.claude-rail-nav > [data-rail-door="show-panel"].active::after,
+.claude-rail-nav > [data-rail-door="plus"]:hover::after,
+.claude-rail-nav > [data-rail-door="plus"].is-open::after,
+.claude-rail-nav > [data-rail-door="plus"].active::after {
   background: none;
   box-shadow: none;
 }
 .claude-rail > .sidebar-rail-btn.is-open,
 .claude-rail > .sidebar-rail-btn.active,
 .claude-rail-nav > [data-rail-door="show-panel"].is-open,
-.claude-rail-nav > [data-rail-door="show-panel"].active {
+.claude-rail-nav > [data-rail-door="show-panel"].active,
+.claude-rail-nav > [data-rail-door="plus"].is-open,
+.claude-rail-nav > [data-rail-door="plus"].active {
   background: none;
   box-shadow: none;
 }
@@ -323,11 +331,21 @@
   background: var(--rail-sep);
 }
 .claude-rail-seat.is-off {
-  opacity: 0.5;
+  opacity: 0.25;
   transition: opacity 120ms ease;
 }
 .claude-rail-seat.is-off:hover,
 .claude-rail-seat.is-off:focus-within {
+  opacity: 1;
+}
+/* …and the same task's row in the count item's list (RailMoreList): an
+   inactive tab's task faded there too, plain under the pointer. */
+.claude-rail-more-row.is-off {
+  opacity: 0.25;
+  transition: opacity 120ms ease;
+}
+.claude-rail-more-row.is-off:hover,
+.claude-rail-more-row.is-off:focus-visible {
   opacity: 1;
 }
 /* A SECTION'S COUNT ITEM (ClaudeRail `moreOf`, claude-rail-lib `capSections`;
@@ -376,8 +394,9 @@
    and its halo, the shadow), holding Tasks-list rows (tasks.css
    `.tasks-row`: 13px on a 16px line, 9px above and below, the hover fill,
    hairlines between rows). One line a row: the place pill, the title — the
-   slack, ending in an ellipsis — the message count and the time, in columns
-   that line up down the list (a subgrid: every row draws all four cells).
+   slack, ending in an ellipsis, right after its own pill — then the message
+   count and the time, in columns that line up down the list (a subgrid:
+   every row draws all three cells).
    More rows than the window holds scroll inside it, on the shell's
    hover-only bar (scrollbars.css: no `scrollbar-width` here, which would opt
    out of it). Window A's stacking (`.claude-rail-peek`, 45). */
@@ -386,7 +405,7 @@
   z-index: 45;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-content: start;
   overflow-x: hidden;
   overflow-y: auto;
@@ -432,9 +451,14 @@
   background: var(--row-bg-hover);
   outline: none;
 }
-.claude-rail-more-place {
+/* The pill keeps its whole name and the title gives way first; a list too
+   narrow for even the pill clips it here rather than over the count. */
+.claude-rail-more-name {
   display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+  overflow: hidden;
 }
 /* The Tasks list's title (tasks.css `.tasks-title`): regular, 600 unread. */
 .claude-rail-more-title {
@@ -1902,3 +1926,27 @@ a.claude-rail-peek-scope:focus-visible {
   margin-top: 2px;
 }
 
+
+/* THE PANEL'S CHAT RING AS ITS TAB (RailPanelTab.tsx; owner, 2026-12-07:
+   "just bg change is not prominent enough … it looks like from rail the chat
+   opens"; #2560's attached side panel, always on). In the rail, under the
+   ring (first in tree order), from the rail's outer edge — over its left
+   border — to the ring's wash's right edge; filled with what stands beside
+   it at that row (the panel chat's background, set inline; the rail's own
+   until read), edged over, round and under in the rail's border, open on
+   the left. Under no pointer. */
+.claude-rail-attach-tab {
+  position: absolute;
+  left: -1px;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+}
+/* The tab's ring: its own wash steps aside, the tab is its look. */
+.claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
+  background: none;
+  box-shadow: none;
+}

@@ -183,13 +183,7 @@ def test_an_in_package_runner_folder_still_uses_the_home_store(tmp_path):
 def test_a_staged_core_template_resolves_to_an_in_tree_venv(tmp_path, monkeypatch):
     """A core template staged under `~/.fused-render/.core-templates/<name>`
     is a writable folder like any other project (D630): it takes the ordinary
-    in-tree path, `<staged>/<name>/.venv`, rather than the home store. A
-    release-time re-stage wiping that `.venv` is an accepted cost — the uv
-    cache lives outside the staged tree, on the same filesystem, so the
-    rebuild is a hardlink relink rather than a re-download (D630) — and is
-    not a reason to route a staged template through the home store the way an
-    in-PACKAGE runner folder has to be
-    (`test_an_in_package_runner_folder_still_uses_the_home_store`).
+    in-tree path, `<staged>/<name>/.venv`, rather than the home store.
     """
     core_dir = str(tmp_path / "home" / ".core-templates")
     proj = os.path.join(core_dir, "geotiff")
@@ -3004,6 +2998,8 @@ def test_the_worker_syncs_the_project_into_the_named_venv(tmp_path, monkeypatch)
         interpreter = worker._venv_python(venv_dir)
         os.makedirs(os.path.dirname(interpreter), exist_ok=True)
         open(interpreter, "w").close()
+        with open(os.path.join(proj, "pyproject.toml"), "a", encoding="utf-8") as f:
+            f.write("\n")
 
         class _P:
             returncode = 0
@@ -3020,8 +3016,12 @@ def test_the_worker_syncs_the_project_into_the_named_venv(tmp_path, monkeypatch)
     # on the exact, already-verified path it always exercised.
     monkeypatch.setattr(worker, "pty", None)
     monkeypatch.setattr(worker.shutil, "which", lambda name: "/usr/bin/uv")
+    synced_digest = worker._state_digest(proj)
 
     worker._build(proj, venv_dir, cache, "3.12")
+
+    with open(os.path.join(venv_dir, worker._SIDECAR_NAME), encoding="utf-8") as f:
+        assert json.load(f)["digest"] == synced_digest != worker._state_digest(proj)
 
     assert seen["cmd"] == [
         "/usr/bin/uv", "sync", "--no-default-groups", "--python", "3.12",

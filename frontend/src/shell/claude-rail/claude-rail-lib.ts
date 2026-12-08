@@ -46,6 +46,9 @@ import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
+// The Tasks page test, for an app (the panel chat) that may reach this lib
+// but not the Tasks tab's own (check-boundaries).
+export { isTasksUrl } from "@shell/tasks-tab-lib";
 
 /** One rail seat: the pulse row (live status) and, once the listing holds it,
  *  the full row the caption is built from. */
@@ -162,9 +165,28 @@ export function ownPlace(t: Pick<TaskPulseTask, "canvas" | "target" | "project">
   return { kind: "file", file: t.target || "" };
 }
 
-/** THE PAGE A RING'S ⌘-CLICK SHOWS IN A TAB (owner, 2026-12-07: "cmd + click
- *  opens the location in active tab or opens new tab and makes it active so
- *  i know this chat is associated with this tab"): the row's own place
+/** A NEW CHAT'S TASK FACTS (the panel's Claude home, no task yet; owner,
+ *  2026-12-07: "these pills have them in expanded sidebar as well, in new
+ *  task chat page"): what its task will say once it runs, for `ownPlace` /
+ *  `railScope` — the canvas clone the target is or sits in (the server's
+ *  `canvases.clone_dir_for` shape, `…/canvas/<env>/user/<name>`), else the
+ *  folder it works in (`workdir`, agent.py's `_workdir`). */
+/** …ON A CANVAS only as the server stamps one (tasks.py `_task_canvas`;
+ *  Bugbot on #2768): the clone itself, or a node's source at its top level
+ *  (`.py` / `.json` / `.md` / `.html`, no dotfile). Anything deeper, or any
+ *  other top-level file, is a folder task like any other. */
+export function homeTask(target: string, workdir: string): Pick<TaskPulseTask, "canvas" | "target" | "project"> {
+  const clone = /^(.*\/canvas\/(unstable|staging|prod|custom)\/user\/([A-Za-z0-9_]+))(?:\/([^/]*))?\/?$/.exec(target);
+  const file = clone?.[4] || "";
+  if (clone && (!file || (!file.startsWith(".") && /\.(py|json|md|html)$/.test(file)))) {
+    return { canvas: { env: clone[2] as WorkbenchEnv, name: clone[3], file }, target, project: clone[1] };
+  }
+  return { canvas: null, target, project: workdir };
+}
+
+/** THE PAGE A RAIL CHAT'S PLACE SHOWS IN THE LEFT TAB (`showPlaceTab`, D1604;
+ *  owner, 2026-12-07: "opens the location in active tab or opens new tab and
+ *  makes it active so i know this chat is associated with this tab"): the row's own place
  *  (`ownPlace`), as narrow as the row names it (owner, 2026-12-07: "if after
  *  folder we have a file associated it should open the file; for a node it
  *  should focus on node"). A canvas row on a node: the canvas with that node
@@ -699,6 +721,43 @@ export function capSections(
       out.push({ kind: "more", section, hidden: rest.length, seats: rest });
     }
   }
+  return out;
+}
+
+/**
+ * A WORKSPACE RAIL'S LIST IS ONE LIST (owner, 2026-12-07: "remove the faded
+ * out thing and line between sessions, rather they should be sorted by status
+ * and recency, so we are removing active tab link behaviour between right
+ * rail task order and active tab"): every tab's seats (`railRows`) in the
+ * List's order (`sortForList`), the inactive tabs' rows faded (`at`, the tab
+ * a row came from) — no section, no hairline.
+ */
+export function flatRail(seats: readonly RailRow[], now: number = Date.now()): RailRow[] {
+  const byKey = new Map(seats.map((s) => [s.pulse.key, s]));
+  // Recency first, so the List's ties fall by it and not by the place's own
+  // order (a node's or a file's chats came first: `railRows`).
+  const seen = (s: RailRow) => s.pulse.last_active ?? s.pulse.happened_at ?? 0;
+  const byRecency = [...seats].sort((a, b) => seen(b) - seen(a));
+  const ranked = byRecency.map((s) => (s.row ? { ...s.row, status: s.pulse.status } : (s.pulse as Task)));
+  // FADED: an inactive tab's row (it carries `at`, the tab it came from;
+  // owner, 2026-12-07: "bring back the fading … we fade out tasks that are of
+  // inactive tabs, no sorting change"); the active tab's rows are plain.
+  return sortForList(ranked, now).map((t) => {
+    const s = byKey.get(t.key)!;
+    const off = !!s.at;
+    return s.off === off ? s : { ...s, off };
+  });
+}
+
+/** THE ONE LIST, CAPPED (`flatRail`): up to `slots` seats drawn whole; a
+ *  longer list keeps its first `slots - 1` and ends in one count item for the
+ *  rest — `capSections`' rule, for a single section. */
+export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
+  const n = Math.max(slots, SECTION_SLOTS);
+  if (seats.length <= n) return seats.map((seat) => ({ kind: "seat", seat }));
+  const out: RailItem[] = seats.slice(0, n - 1).map((seat) => ({ kind: "seat", seat }));
+  const rest = seats.slice(n - 1);
+  out.push({ kind: "more", section: "active", hidden: rest.length, seats: rest });
   return out;
 }
 

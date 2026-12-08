@@ -7,6 +7,7 @@
 // no temp card; the hop rows 13–17. Real modules throughout, as ClaudeRail.render.test.tsx;
 // the document's and the window's listeners are recorded so a press, a key
 // and a frame's blur can be played to them.
+import { openPlusDoor } from "./plus-card-store";
 import { installDomShim, installPortalContainer, removePortalContainer } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -679,10 +680,12 @@ describe("the + and a draft's ring (window A's popover)", () => {
   const signal = () => (drawn()?.popover as { closeSignal: number } | undefined)?.closeSignal ?? 0;
   /** The pin icon in the popover's head (NewJobModal's `pinNode`). */
   const popPinIcon = () => act(async () => (drawn()!.pinNode as ReactElement<{ onToggle: () => void }>).props.onToggle());
-  const pressPlus = async (r: ReactTestRenderer, detail: number) => {
-    const plus = r.root.find((n) => n.type === "button" && n.props["data-rail-door"] === "plus");
+  // The New task popover's door is off the rail since the rail's top door
+  // opens the panel's home (owner, 2026-12-07): the Tasks card's "+ New
+  // task" (plus-card-store `openPlusDoor`), the + door's own press.
+  const pressPlus = async (_r: ReactTestRenderer, _detail: number) => {
     await act(async () => {
-      plus.props.onClick(click(detail));
+      openPlusDoor();
       await tick(20);
     });
   };
@@ -708,7 +711,7 @@ describe("the + and a draft's ring (window A's popover)", () => {
     off();
   });
 
-  test("the +: a lone detail-2 click opens it temp (no double-click pin)", async () => {
+  test("the +: a second open of the door keeps it temp (no double-click pin)", async () => {
     answer();
     const off = registerPlusHost();
     const r = await mount({});
