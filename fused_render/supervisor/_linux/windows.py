@@ -27,9 +27,8 @@ _START_TIMEOUT_S = 10.0
 _OPEN_TIMEOUT_S = ipc.CALLER_TIMEOUT_S
 _HOST_MODULE = "fused_render.supervisor._linux.window_host"
 
-#: A timed-out `open` is not by itself proof the host is dead (the first
-#: WebKitGTK view on a cold cache can outrun the caller's budget) — only this
-#: many IN A ROW, with the process still alive and the socket still
+#: A timed-out (or main-loop-stalled) `open` is not by itself proof the host
+#: is dead — only this many IN A ROW, with the process still alive and the socket still
 #: connecting, means something.
 _MAX_CONSECUTIVE_TIMEOUTS = 3
 
@@ -172,7 +171,8 @@ class WindowHost:
                 pass
 
     def open(self, url: str, activation_token: str | None = None) -> bool:
-        """True if the host showed ``url``; False means "open it in a browser".
+        """True if the host accepted ``url`` (it shows it on its GTK thread);
+        False means "open it in a browser".
         ``activation_token`` (an `XDG_ACTIVATION_TOKEN`/`DESKTOP_STARTUP_ID`
         from the launch that triggered this open, when there was one) rides
         along so the host can hand focus-stealing prevention over to the
@@ -188,6 +188,9 @@ class WindowHost:
         except ipc.HostUnavailable as error:
             self._open_failed(error)
             return False
+        if reply.get("reason") == ipc.MAIN_LOOP_STALLED:
+            self._count_failure("the window host's main loop is not responding")
+            return False
         self._consecutive_timeouts = 0
         return bool(reply.get("ok"))
 
@@ -196,24 +199,28 @@ class WindowHost:
         there is real evidence it is gone: the process exited, or the socket
         itself refused the connection (ECONNREFUSED/ENOENT — `request`'s
         `from error` keeps that original OSError as `__cause__`). A bare
-        timeout with the process still running (the first WebKitGTK view on a
-        cold cache can outrun the caller's budget) just falls back to a
-        browser tab for this one open — unless it keeps happening."""
+        timeout with the process still running just falls back to a browser tab
+        for this one open — unless it keeps happening."""
         if self._process is not None and self._process.wait(0):
             self._give_up(f"the window host process exited: {error}")
             return
         if isinstance(error.__cause__, (ConnectionRefusedError, FileNotFoundError)):
             self._give_up(f"the window host socket is gone: {error}")
             return
+        self._count_failure(f"timed out answering open ({error})")
+
+    def _count_failure(self, what: str) -> None:
+        """One more `open` in a row the host could not take (a timeout, or a
+        refusal for a hung main loop); at `_MAX_CONSECUTIVE_TIMEOUTS` the host
+        is given up on, otherwise this one open falls back to a browser tab."""
         self._consecutive_timeouts += 1
         if self._consecutive_timeouts >= _MAX_CONSECUTIVE_TIMEOUTS:
             self._give_up(
-                f"the window host timed out {self._consecutive_timeouts} times in a row "
-                f"({error})"
+                f"the window host failed {self._consecutive_timeouts} opens in a row "
+                f"({what})"
             )
             return
-        self._log_once(f"the window host timed out answering open ({error}); "
-                        "opening a browser tab for this one")
+        self._log_once(f"the window host: {what}; opening a browser tab for this one")
 
     def stop(self) -> None:
         if self._job is None:

@@ -190,6 +190,7 @@ import {
   type StarMark,
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
+import { showPlaceTab } from "./place-tab";
 import { RailPinButton } from "./RailPin";
 import {
   FLOAT_GRIPS,
@@ -1688,7 +1689,15 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
                       arrow: openArrow,
                       // No caption over the window's head (TaskHead `quiet`).
                       quiet: true,
+                      // ⌘-click is the plain Open (TaskHead `modSame`).
+                      modSame: true,
                       onOpen: (href) => {
+                        // The chat's place in the left tab FIRST, then the
+                        // chat (owner, 2026-12-07: "left panel should change
+                        // first"; `showPlaceTab`, one history step with the
+                        // chat) — not a draft's, whose Open is its New task
+                        // card.
+                        if (!head.draft) showPlaceTab(head.t);
                         onOpenChat(href);
                         onHeld(false);
                         onDismiss("door");

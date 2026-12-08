@@ -572,6 +572,13 @@ export function registerLeaveGuard(guard: LeaveGuard): () => void {
   };
 }
 
+/** Would the next `confirmLeave` ask? A guard is registered only while its
+ *  chat holds something (`ClaudeChat`), so a door that must not put a
+ *  question up (the panel's home following the active tab) skips instead. */
+export function leaveWouldAsk(): boolean {
+  return leaveGuards.size > 0;
+}
+
 /**
  * MAY THIS PAGE BE LEFT — for a call site that is not a `navigate`.
  *

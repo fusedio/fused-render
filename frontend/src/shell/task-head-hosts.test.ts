@@ -196,7 +196,7 @@ test("the folder seat: hosts with no place of their own take the head's chip; th
   // …and none where it knows its place (`placeTag`): a pane IS its place, so
   // the name is not drawn; where in it rides the head's `where` seat
   // (2026-11-16).
-  expect(chat).toContain("? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)\n          : null");
+  expect(chat).toContain("? (placeTag || props.mergedHead ? null : <TaskPeekProject task={head.task} />)\n          : homePlace");
   expect(chat).toContain("{...(inChat && whereTag ? { where: whereTag } : {})}");
 });
 

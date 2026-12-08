@@ -41,6 +41,9 @@ export interface MoreListItem {
   unread: boolean;
   /** The chat the right panel shows: the open look its ring wears. */
   current: boolean;
+  /** An inactive tab's task: faded, as its ring is (claude-rail-lib
+   *  `flatRail`; owner, 2026-12-07). */
+  off?: boolean;
 }
 
 /** The message glyph the count wears (hints.ts `ROW_COUNT_ICON`, the Tasks
@@ -70,8 +73,9 @@ export default function RailMoreList({
   id: string;
   label: string;
   items: readonly MoreListItem[];
-  /** Window A's box now, or null with no room for it. */
-  placeOf: () => Box | null;
+  /** Window A's box now, or null with no room for it — no taller than
+   *  `natural` (the rows' own height) when given. */
+  placeOf: (natural?: number) => Box | null;
   onPick: (key: string) => void;
   onPointerEnter: () => void;
   onPointerLeave: () => void;
@@ -94,14 +98,28 @@ export default function RailMoreList({
   // re-renders as its rings move) and on a resize or a scroll of the rail's
   // list (the window follows its top, as RailPeek's does). Drawn hidden until
   // placed, so it never shows where it does not stand.
+  // AS TALL AS ITS ROWS, window A's size at most (owner, 2026-12-07: "it
+  // should be max window a size, but if there is less items it should be
+  // reduced height, let's not have empty space, and open it next to +9"):
+  // the rows' own height, read off the drawn rows (box padding and border
+  // included), handed to the placement.
+  const natural = (): number | undefined => {
+    const el = ref.current;
+    if (!el || el.children.length === 0) return undefined;
+    const cs = getComputedStyle(el);
+    const px = (v: string) => parseFloat(v) || 0;
+    let h = px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+    for (const c of Array.from(el.children)) h += (c as HTMLElement).offsetHeight;
+    return Math.ceil(h);
+  };
   useLayoutEffect(() => {
-    const next = placeRef.current();
+    const next = placeRef.current(natural());
     setBox((was) => (sameBox(was, next) ? was : next));
   });
   useEffect(() => {
     const re = (e: Event) => {
       if (e.type === "scroll" && ref.current && e.target instanceof Node && ref.current.contains(e.target)) return;
-      const next = placeRef.current();
+      const next = placeRef.current(natural());
       setBox((was) => (sameBox(was, next) ? was : next));
     };
     window.addEventListener("resize", re);
@@ -165,15 +183,20 @@ export default function RailMoreList({
           type="button"
           role="menuitem"
           tabIndex={-1}
-          className={"claude-rail-more-row" + (it.current ? " is-current" : "")}
+          className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
           {...(it.current ? { "aria-current": "true" as const } : {})}
           data-task-key={it.key}
           onClick={() => onPick(it.key)}
         >
-          {/* Every row draws all four cells, empty or not: the columns line
-              up down the list (claude-rail.css, a subgrid). */}
-          <span className="claude-rail-more-place">{it.place ? <span className="place-tag">{it.place}</span> : null}</span>
-          <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+          {/* Every row draws all three cells, empty or not: the count and the
+              time line up down the list (claude-rail.css, a subgrid). The pill
+              and the title are ONE cell — the title right after its own pill,
+              never after the widest pill in the list (owner, 2026-12-07: "it
+              should be tag and name, why is there unnecessary padding"). */}
+          <span className="claude-rail-more-name">
+            {it.place ? <span className="place-tag">{it.place}</span> : null}
+            <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+          </span>
           <span className="tasks-row-msgs">
             {it.count ? (
               <>

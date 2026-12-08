@@ -1215,8 +1215,7 @@ def _state_digest(project_dir):
 
     The manifest only, never `uv.lock`: the lock is an OUTPUT of the sync, so
     folding it in would make the environment's own side effect a reason to
-    rebuild it. That also means this no longer has to be read at any particular
-    moment relative to `uv sync` — the sync does not touch the manifest.
+    rebuild it.
 
     Byte-identical to `projectenv._compute_state_digest`, which READS what this
     writes. A divergence is not a subtle bug: every request would read its own
@@ -1492,12 +1491,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
                               `.venv` at all, so its build has to land in the home
                               store instead (D376). A staged core template's
                               folder is writable and takes the in-tree path like
-                              any other project; a release-time re-stage wipes its
-                              `.venv` along with the rest of the staged tree, and
-                              the rebuild is a hardlink relink from the uv cache
-                              (which lives outside the staged tree) rather than a
-                              re-download — an accepted cost, not a reason to
-                              route it through the home store (D630).
+                              any other project (D630).
       UV_CACHE_DIR            set ONLY when `uv_cache_dir` is not None — which is
                               only when the caller asked for isolation
                               (`FUSED_RENDER_HOME`; see `projectenv.uv_cache_dir()`).
@@ -1567,6 +1561,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
     to either declare it as an ordinary dependency (so uv builds *a* wheel for
     it, not skip the build) or run `uv sync` by hand outside this app.
     """
+    digest = _state_digest(project_dir)
     uv = shutil.which("uv")
     if uv is None:
         # Plainly, because this is a supported configuration losing a capability
@@ -1707,8 +1702,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
     # writer of this same record.
     tmp = os.path.join(venv_dir, _SIDECAR_NAME + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"path": _source_identity(project_dir),
-                   "digest": _state_digest(project_dir)}, f)
+        json.dump({"path": _source_identity(project_dir), "digest": digest}, f)
     os.replace(tmp, os.path.join(venv_dir, _SIDECAR_NAME))
     with open(os.path.join(venv_dir, _READY_MARKER), "w", encoding="utf-8") as f:
         f.write("")

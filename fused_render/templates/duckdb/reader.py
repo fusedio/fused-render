@@ -56,8 +56,10 @@ _COMPRESSION_SUFFIXES = (".gz", ".zst")
 
 def _logical_ext(file: str) -> str:
     """Format extension, seeing past a trailing compression suffix:
-    'a.csv.gz' -> '.csv', 'a.parquet' -> '.parquet'."""
-    base = file
+    'a.csv.gz' -> '.csv', 'a.parquet' -> '.parquet'. A streamed file's
+    extension is its URL path's: a signed URL's query (dots in the security
+    token) must not decide the reader, or parquet reads as JSON."""
+    base = urllib.parse.urlsplit(file).path if _is_streamed(file) else file
     low = base.lower()
     for comp in _COMPRESSION_SUFFIXES:
         if low.endswith(comp):
@@ -484,8 +486,7 @@ def main(file: str, table: str = "", offset: int = 0, limit: int = 100,
         raise ValueError("reader.py reads an S3 object from its signed URL: "
                          "sign the s3:// address with fused.s3.sign first.")
     streamed = _is_streamed(file)
-    # A URL's extension is its path's (a signed URL may carry a query).
-    ext = _logical_ext(urllib.parse.urlsplit(file).path if streamed else file)
+    ext = _logical_ext(file)
     if streamed:
         # Streamed from the bucket (D1486): the page signed the s3:// address
         # (fused.s3.sign) and DuckDB reads that HTTPS URL with httpfs, so only

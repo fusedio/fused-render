@@ -1376,6 +1376,27 @@ export default function CanvasWorkspace({
     [askSelect, sendFit],
   );
   selectFromTagRef.current = selectFromTag;
+  // The hello's view ask, asked again once the frame can act on it (the
+  // hello handler's `armViewReask`): boxed, so a kept fit (`null`) reads
+  // apart from nothing armed.
+  const viewReaskRef = useRef<{ udfName: string | null; timer: number } | null>(null);
+  const spendViewReask = useCallback(() => {
+    const armed = viewReaskRef.current;
+    if (!armed) return;
+    viewReaskRef.current = null;
+    window.clearTimeout(armed.timer);
+    selectFromTagRef.current?.(armed.udfName);
+  }, []);
+  const armViewReask = useCallback(
+    (udfName: string | null) => {
+      if (viewReaskRef.current) window.clearTimeout(viewReaskRef.current.timer);
+      viewReaskRef.current = { udfName, timer: window.setTimeout(spendViewReask, HELLO_SETTLE_MS) };
+    },
+    [spendViewReask],
+  );
+  useEffect(() => () => {
+    if (viewReaskRef.current) window.clearTimeout(viewReaskRef.current.timer);
+  }, []);
 
   // This page has no right pane (see the header): an older workbench is told
   // so — shut, no Code tab, no width over the frame — on every frame load.
@@ -2209,6 +2230,14 @@ export default function CanvasWorkspace({
         sendSelect(ask);
         if (ask === null && (focus === "canvas" || pendingFitRef.current)) sendFit();
         pendingFitRef.current = false;
+        // A NEW TAB'S VIEW ASK (owner, 2026-12-07: "if the canvas is opening
+        // for the first time in a new tab it doesn't zoom in"): a frame just
+        // hydrated selects the node but cannot zoom to it yet, its nodes not
+        // laid out. Asked again, the press way (`selectFromTag`, the node
+        // tag on a canvas already up, which zooms), once the frame has taken
+        // the full state sent above — its first delta ack — or after
+        // HELLO_SETTLE_MS, whichever comes first.
+        if (!kept && (focus === "node" || focus === "canvas")) armViewReask(ask);
       }
       if (type === "fused-embed-delta-applied" || type === "fused-embed-delta-rejected") {
         // The ack moves the server's picture of THIS frame: only it may send one.
@@ -2222,6 +2251,7 @@ export default function CanvasWorkspace({
         // pause holds the clone; the ack route waits for it) would make the server
         // read a node the delta added as one the snapshot deleted.
         const ok = type === "fused-embed-delta-applied";
+        if (ok) spendViewReask();
         const said = event.data?.reason;
         const reason = ok ? undefined : typeof said === "string" ? said : "refused";
         // A frame still booting refuses every delta ("not hydrated yet"):
