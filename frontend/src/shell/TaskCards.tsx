@@ -966,8 +966,7 @@ function TaskCard({
             // The card is about to leave the wall, so the receipt goes to the
             // page's toast rather than onto the card's own note line. A
             // clean delete now only pops (tone: "info" default) rather than
-            // staying in the panel — see DECISIONS-toasts-become-
-            // notifications.md's retention-narrowing reversal.
+            // staying in the panel.
             notify({ title: `Deleted ${shortTaskId(task.task_id)}`, tone: "info" });
             onReload?.();
           }}
@@ -1334,8 +1333,7 @@ function TaskPeek({
           onDone={() => {
             setErasing(false);
             // A clean delete now only pops (tone: "info" default) rather
-            // than staying in the panel — see DECISIONS-toasts-become-
-            // notifications.md's retention-narrowing reversal.
+            // than staying in the panel.
             notify({ title: `Deleted ${shortTaskId(task.task_id)}`, tone: "info" });
             onReload?.();
             onClose();

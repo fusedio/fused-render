@@ -5,13 +5,12 @@
 // keyboard-nav effect, useFavicon, and the Tasks page's whole subtree — the
 // same "no render-test precedent, extensive unrelated mocking" reasoning the
 // explorer's own Listing.tsx (2100 lines) and Preview.tsx (2570 lines) were
-// given for the identical mechanism on this branch (see
-// DECISIONS-app-snapshot-preview.md, Task 5 and the Review pass). What DOES
-// get a genuine test, through the REAL code path rather than hand-assigned
-// state (per this branch's own review history — two rounds each caught a
-// test that assigned "resolved" state directly instead of driving the actual
-// resolve): `useAppPageSnapshot`, extracted out of AppPage.tsx's own body for
-// exactly this reason, driven through a small local hook harness
+// given for the identical mechanism on this branch. What DOES get a genuine
+// test, through the REAL code path rather than hand-assigned state (per this
+// branch's own review history — two rounds each caught a test that assigned
+// "resolved" state directly instead of driving the actual resolve):
+// `useAppPageSnapshot`, extracted out of AppPage.tsx's own body for exactly
+// this reason, driven through a small local hook harness
 // (react-test-renderer, no DOM — mirrors the explorer's own
 // listing/hook-harness.ts, inlined here rather than imported across the
 // shell/apps boundary for one small helper).

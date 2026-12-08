@@ -5020,7 +5020,7 @@ describe("the delete affordance", () => {
     // The receipt is the PAGE's, because the row it is about has just gone.
     // No tier override any more — a clean delete only pops (tone: "info"
     // default is transient) rather than staying in the panel, per the
-    // retention-narrowing reversal (DECISIONS-toasts-become-notifications.md).
+    // retention-narrowing reversal.
     for (const src of [VIEWS, readFileSync(join(SHELL, "TaskCards.tsx"), "utf8")]) {
       expect(src).toContain('notify({ title: `Deleted ${shortTaskId(task.task_id)}`, tone: "info" });');
       expect(src).not.toContain('tier: "trail"');

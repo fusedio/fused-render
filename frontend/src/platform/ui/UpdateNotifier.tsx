@@ -1,4 +1,4 @@
-// SPEC-update-notifications.md — the self-update's whole UI, consolidated
+// The self-update's whole UI, consolidated
 // from five simultaneous surfaces (UpdateBadge, its Preferences rail dot,
 // UpdateProgressCard, the restart-mode UpdateDialog, and a same-shaped
 // Activity job row) down to the one rule the spec states up front:
@@ -147,8 +147,7 @@ export default function UpdateNotifier(): null {
             // ONE NARRATOR AT A TIME (spec): dismiss the decision the instant
             // it's made — Activity's own `sys:update:` job row takes over the
             // story from here. Replacing this card with a "Downloading…" one
-            // would be exactly the duplication SPEC-update-notifications.md
-            // removes.
+            // would be exactly the duplication this rule exists to remove.
             if (downloadIdRef.current !== undefined) dismissNotification(downloadIdRef.current);
             void installUpdate(status);
           },

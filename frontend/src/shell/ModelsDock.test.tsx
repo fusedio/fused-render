@@ -582,7 +582,6 @@ test("the failure tint cannot reach the Models chip", () => {
 });
 
 // ------------------------------------------------ model-slot conflicts
-// (SPEC-model-slot-conflict.md §4)
 
 // RESIDENT-DOT SEMANTICS UNCHANGED: a conflict never flips the chip's own
 // idle/on tone — that still answers "is anything resident" alone, a
@@ -651,7 +650,7 @@ test("the unresolved row's tooltip names the resident as staying loaded", () => 
   expect(tooltip).not.toContain("neither can finish loading");
 });
 
-// Requester labels (SPEC-model-slot-conflict.md §1): the tooltip names WHO is
+// Requester labels: the tooltip names WHO is
 // fighting ("Notes app and Chat"), not the model ids, when the supervisor
 // could identify the callers. A model with no entry in `requesters` still
 // falls back to its own repo name rather than leaving a blank.

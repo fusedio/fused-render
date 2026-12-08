@@ -12,7 +12,7 @@
 //
 // `update-restart` USED TO be a blocking dialog (`UpdateDialog`'s "restart"
 // mode, D1) and before that a card in the notification stack. Both are gone
-// now (SPEC-update-notifications.md): the decision moment is a status-bar
+// now: the decision moment is a status-bar
 // notification (`platform/ui/UpdateNotifier.tsx`), driven off the shared
 // update store and `restart-flow.ts` directly, not off this banner. This
 // table is unchanged by any of that churn — what a probe MEANS is the same
@@ -250,7 +250,7 @@ export const UPDATE_DIALOG_KEY = "fused_update_modal";
 /** The one thing the preview flag can ask for — the refresh dialog. It used to
  *  also carry `"restart"` (`?update_modal=restart&stage=...`) for
  *  `UpdateDialog`'s now-deleted restart mode; that value is gone along with
- *  the mode it previewed (SPEC-update-notifications.md) rather than kept
+ *  the mode it previewed rather than kept
  *  alive for a component that no longer exists. `"1"` keeps its spelling so a
  *  bookmarked dev URL still works. */
 const PREVIEW_VALUES = ["1"] as const;
@@ -312,9 +312,9 @@ export function updateDialogMode(
  * used to also answer for `UpdateDialog`'s "restart" mode
  * (`?update_modal=restart&stage=...`), freezing it at one of its six faces
  * with no real restart behind it. That mode is deleted
- * (SPEC-update-notifications.md: the restart decision is a notification, not
- * a dialog), so there is nothing left for a `stage`/`slow` flag to preview —
- * dropped rather than kept pointed at a component that no longer exists.
+ * (the restart decision is a notification, not a dialog), so there is
+ * nothing left for a `stage`/`slow` flag to preview — dropped rather than
+ * kept pointed at a component that no longer exists.
  */
 export function updateDialogPreview(
   search: string,

@@ -41,7 +41,7 @@ describe("searchAffordance", () => {
     });
   });
 
-  // SPEC-omnibox-search-affordance.md correction (2026-09-10, defect 1): a
+  // A
   // non-path query not awaiting a commit is already answering live below —
   // the row would read as "nothing has happened yet" over a box that has
   // already acted.

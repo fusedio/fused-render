@@ -1,4 +1,4 @@
-// `onExplain` (SPEC-doctor-git-ai-errors.md Part A): opt-in per call site,
+// `onExplain`: opt-in per call site,
 // since ErrorBanner itself has no idea whether its children describe a
 // system/runtime error (gets the action) or a plain input-validation
 // message (never gets it). This file only tests ErrorBanner's own

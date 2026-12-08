@@ -802,7 +802,7 @@ def _switch_repo_locked(root):
 #
 # The app's own commits (a Claude-turn sweep, an app create/delete/move) are
 # pushed, and a behind repo is fast-forwarded when an app opens. Both go through
-# `_sync_locked`. Rules, all from SPEC-git-auto-sync.md:
+# `_sync_locked`. Rules:
 #   * the DEFAULT branch only: no remote, or HEAD on another branch, is a
 #     silent skip;
 #   * `pull --ff-only` and a plain `push`, never a merge, rebase, stash or

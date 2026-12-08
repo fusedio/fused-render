@@ -5,8 +5,8 @@
 // Driven through the REAL component (react-test-renderer, no DOM) rather than
 // asserted on source text — this branch's earlier snapshot work was twice
 // caught shipping a defect that a test hand-assigning "resolved" state let
-// through (see DECISIONS-app-snapshot-preview.md, round 2): the actual
-// resolve/gate code path has to run for a test to mean anything.
+// through: the actual resolve/gate code path has to run for a test to mean
+// anything.
 //
 // `window`/`location`/`history` are the minimal globals this component's own
 // hooks touch (`useUrlVersion`'s `window.addEventListener`, `replaceSearch`'s

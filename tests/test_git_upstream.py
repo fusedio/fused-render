@@ -34,7 +34,7 @@ def _clean_state(monkeypatch):
     # This file pins the pre-auto-sync behaviour (the Update card, silent
     # failures); tests/test_git_auto_sync.py covers the setting-on side.
     monkeypatch.setattr(git_upstream, "auto_sync_enabled", lambda: False)
-    # Drain, don't release (C2, FIXES-round-1.md): this file's own tests
+    # Drain, don't release: this file's own tests
     # exercise `note_app_opened(..., _runner=_sync)` and require the
     # process-wide `_check_slot` to be free the moment they call it — a
     # still-held slot makes `note_app_opened` a silent no-op (`_sync` never
@@ -171,7 +171,7 @@ def test_a_second_app_in_the_same_repo_does_not_refetch_inside_the_window(tmp_pa
 
 # --------------------------------------------------------------- force_check
 #
-# `force_check` is the Doctor-modal-open path (SPEC-doctor-git-ai-errors.md):
+# `force_check` is the Doctor-modal-open path:
 # an explicit ask for a fresh fetch, bypassing `_due`'s throttle but bounded
 # so it can never hang the caller.
 

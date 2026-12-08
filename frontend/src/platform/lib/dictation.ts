@@ -135,7 +135,7 @@ async function transcribeStart(
     method: "POST",
     headers: {
       "X-Fused": "1",
-      // Who is asking (SPEC-model-slot-conflict.md §1): the composer's own mic
+      // Who is asking: the composer's own mic
       // is a shell surface with a fixed identity, not the user settling a
       // conflict with their own hands.
       "X-Fused-Requester": requester,

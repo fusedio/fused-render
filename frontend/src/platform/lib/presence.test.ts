@@ -1,5 +1,5 @@
 // The presence registry — source matching, staleness, and the
-// throws-degrade-to-notify rule. See SPEC-quiet-notifications.md §1.
+// throws-degrade-to-notify rule.
 import { expect, test } from "bun:test";
 import { installDomShim } from "@platform/lib/testDomShim";
 

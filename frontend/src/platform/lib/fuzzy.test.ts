@@ -167,7 +167,7 @@ describe("the substring fast path is untouched", () => {
   });
 });
 
-describe("glob highlighting (SPEC-search-space-wildcard.md §4)", () => {
+describe("glob highlighting", () => {
   test("marks each literal piece separately, wildcard gaps unmarked", () => {
     const positions = globMatch("**/*hello*world*", "my_hello_big_world.py")!.positions;
     const segs = highlightSegments("my_hello_big_world.py", positions)

@@ -50,8 +50,8 @@
    dismissing one makes the ones below it glide up instead of snapping.
    `lib/notifications.ts` keeps a dismissed popup around for TOAST_EXIT_MS —
    the same --dur-med these transitions run for. (The old `Toast`/`.toast`
-   card this slot used to wrap is gone — SPEC-toasts-become-notifications.md
-   — but the slot itself, and this collapse mechanics, are still what
+   card this slot used to wrap is gone, but the slot itself, and this
+   collapse mechanics, are still what
    `JobPopupCard.tsx`/`MessagePopupCard.tsx` both ride below.) */
 /* Sync-failure rows in a native app window (shell/NativeAppSyncNotices.tsx):
    a top-right column, clear of the bottom-right popup column, with the same
@@ -868,7 +868,7 @@
      `.dl-panel` is the only scroll region either popover has now, and "Clear
      all" has to stay reachable without scrolling all the way down — sticky,
      on the panel's own background, rather than a wrapper outside the
-     scroller (see DECISIONS-status-popovers.md for why). */
+     scroller. */
   position: sticky;
   bottom: 0;
   background: var(--bg-alt);
@@ -1154,10 +1154,10 @@
   opacity: 0.62;
 }
 
-/* §3 (SPEC-quiet-notifications.md): a multi-member group row with at least
-   one failing/cancelled member — the group-level twin of the per-job
-   TerminalGlyph's error coloring, but on the row itself (a group row's own
-   "N of M done" subline has no per-row glyph slot to carry it otherwise, and
+/* A multi-member group row with at least one failing/cancelled member — the
+   group-level twin of the per-job TerminalGlyph's error coloring, but on the
+   row itself (a group row's own "N of M done" subline has no per-row glyph
+   slot to carry it otherwise, and
    a failing member elsewhere in the group must never be findable only by
    reading every member's own status). Left border only, `--error` token
    (never a literal hex — see `tests/test_theme.py`), so it composes with
@@ -1167,7 +1167,7 @@
   padding-left: 7px;
 }
 
-/* MODEL-SLOT CONFLICT (SPEC-model-slot-conflict.md §4): the dock's own
+/* MODEL-SLOT CONFLICT: the dock's own
    conflict row gets the same left-border device, `--warning` rather than
    `--error` — a standoff waiting on a choice, not a failure. */
 .dl-row.dl-row-conflict {
@@ -1863,7 +1863,7 @@
 
    The restart mode this section used to style — the three-step strip, its
    word-ghost sizing, the `is-back`/`is-stalled` tints — is DELETED along with
-   the mode itself (SPEC-update-notifications.md): the restart decision is now
+   the mode itself: the restart decision is now
    a status-bar notification (`UpdateNotifier.tsx`), not a dialog with a
    footer to draw. See git history on this file (pre-SPEC-update-notifications)
    if that strip is ever needed again. */

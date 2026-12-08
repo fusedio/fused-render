@@ -567,7 +567,7 @@ export default function AppPage({
       notify({
         title: "Could not change the icon: " + (e as Error).message,
         tone: "error",
-        // Opt-in only (SPEC-quiet-notifications.md §2a) — this app's own
+        // Opt-in only — this app's own
         // page already shows the icon that didn't change, so a suppression
         // check is meaningful here. A no-op today (this is always
         // tone:"error", which `isSuppressed` never suppresses), but it keeps

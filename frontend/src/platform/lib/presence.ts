@@ -1,4 +1,4 @@
-// THE PRESENCE REGISTRY (SPEC-quiet-notifications.md §1) — "is the thing this
+// THE PRESENCE REGISTRY — "is the thing this
 // notification is about already on screen somewhere?" Nothing in this
 // codebase tracked that before this file: every notification is fire-and-
 // forget regardless of whether the user is already looking at the result.

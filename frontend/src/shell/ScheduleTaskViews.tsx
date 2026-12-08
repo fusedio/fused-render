@@ -1417,9 +1417,8 @@ const PROJECT_SEARCH_MIN = 8;
  * rule behind it is the toolbar's too (`tasks-lib.projectMatches`: case-folded
  * substring over the name the row prints — the name only, not the path behind
  * it, since the menu shows names). Nothing here touches the file index: that
- * is a search of the DISK, in a language of its own (globs, `~` escapes —
- * DECISIONS-one-search-language.md), and these rows
- * are a list this page is already holding.
+ * is a search of the DISK, in a language of its own (globs, `~` escapes), and
+ * these rows are a list this page is already holding.
  */
 function ProjectFacet({
   projects,
@@ -5648,9 +5647,7 @@ function TaskNode({
             // The page, not the row: the row this was pressed on is the thing
             // that just went, so the receipt cannot live on it (the same reason
             // Unarchive's sentence goes to the page). A clean delete now only
-            // pops (tone: "info" default) rather than staying in the panel —
-            // see DECISIONS-toasts-become-notifications.md's retention-
-            // narrowing reversal.
+            // pops (tone: "info" default) rather than staying in the panel.
             notify({ title: `Deleted ${shortTaskId(task.task_id)}`, tone: "info" });
             onReload?.();
           }}
@@ -6979,8 +6976,7 @@ function TaskCard({
           onDone={() => {
             setErasing(false);
             // A clean delete now only pops (tone: "info" default) rather
-            // than staying in the panel — see DECISIONS-toasts-become-
-            // notifications.md's retention-narrowing reversal.
+            // than staying in the panel.
             notify({ title: `Deleted ${shortTaskId(task.task_id)}`, tone: "info" });
             onErased();
           }}

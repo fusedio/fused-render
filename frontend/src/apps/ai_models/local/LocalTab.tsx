@@ -373,7 +373,7 @@ export function LocalTab({ scan }: { scan: CacheScan }) {
   const runLoad = async (repo: AiModelRepo) => {
     setRuntimeError(null);
     try {
-      // This page's own Load button (SPEC-model-slot-conflict.md §1) — an
+      // This page's own Load button — an
       // explicit user choice, never refused for contention.
       await loadAiModel(repo.id, repo.capability ?? undefined, USER_REQUESTER);
       refreshAiRuntime();
@@ -398,11 +398,11 @@ export function LocalTab({ scan }: { scan: CacheScan }) {
       // "Freed 1.4 GB — deleted…" was this migration's own named motivating
       // example for destructive-but-successful trail-tier retention — now
       // reversed (user: "don't keep this in the list ... anything non
-      // actionable or error doesn't belong in the list", see
-      // DECISIONS-toasts-become-notifications.md): a clean run only pops,
-      // via the plain tone: "info" default (transient). A failed run stays
-      // attention — tone: "error" already promotes it there regardless of
-      // tier, so no explicit override is needed on that branch.
+      // actionable or error doesn't belong in the list"): a clean run only
+      // pops, via the plain tone: "info" default (transient). A failed run
+      // stays attention — tone: "error" already promotes it there
+      // regardless of tier, so no explicit override is needed on that
+      // branch.
       notify({
         title: result.freed
           ? `Freed ${formatSize(result.freed)} — ${label}`

@@ -15,7 +15,7 @@
 import { postJson, rawUrl, sourceHeader } from "@platform/lib/api";
 import { fetchJobs, type Job } from "@platform/lib/jobs";
 
-// Who is asking (SPEC-model-slot-conflict.md §1): the Playground is a shell
+// Who is asking: the Playground is a shell
 // surface with its own fixed identity, never the user settling a conflict
 // with their own hands — that is `ModelsDock.tsx`'s row and the AI Models
 // page's own Load/Unload buttons, none of which run through this module.
@@ -28,7 +28,7 @@ function requesterHeaders(): Record<string, string> {
   return { "X-Fused-Requester": PLAYGROUND_REQUESTER, "X-Fused-Requester-Label": PLAYGROUND_REQUESTER };
 }
 
-// SPEC-quiet-notifications.md bug 1/bug 2: `X-Fused-Source` is who RAISED the
+// `X-Fused-Source` is who RAISED the
 // job, deliberately separate from `X-Fused-Page` (never sent by this module
 // for image/video — see `startImage`/`startVideo` below). A render's own
 // `page` is left to fall back to its output path server-side (`_start_render`'s
@@ -99,7 +99,7 @@ export class ModelLoading extends Error {
 }
 
 /** The 409 any request-path call answers when two different models are
- *  fighting over one capability's resident slot (SPEC-model-slot-conflict.md).
+ *  fighting over one capability's resident slot.
  *  UNLIKE `ModelLoading`, this is TERMINAL: no load it started is there to
  *  watch, so `withModelReady` never retries it — it is not a `ModelLoading`,
  *  so the `instanceof` check there already lets it straight through. Thrown

@@ -3715,7 +3715,7 @@ def _retry_generate_text(model, timeout=10.0, *, requester_id="", requester_labe
     """`runtime.js`'s own retry contract, reproduced in Python: call, and on
     `ModelNotReady` try again — forever, as far as the client is concerned.
     Returns `"ready"`, or re-raises `ModelSlotConflict` the way a client that
-    has learned the conflict is terminal (SPEC-model-slot-conflict.md §3)
+    has learned the conflict is terminal
     would stop and surface it instead of retrying. `requester_id`/
     `requester_label` are this simulated caller's own identity — every
     retry of the same logical request carries the same one, the way one
@@ -3734,8 +3734,8 @@ def _retry_generate_text(model, timeout=10.0, *, requester_id="", requester_labe
 
 
 def _force_conflict(first, second, *, r1="r1", r2="r2"):
-    """Two distinct requesters fighting over one capability
-    (SPEC-model-slot-conflict.md §1): `second` (`r2`) claims the empty slot,
+    """Two distinct requesters fighting over one capability:
+    `second` (`r2`) claims the empty slot,
     `first` (`r1`) evicts it — an ordinary cross-requester switch, recorded
     but not yet a conflict — and `second`'s own retry, which would evict
     `first` a second time, is the second cross-requester eviction that opens
@@ -3773,7 +3773,7 @@ def test_an_unheld_conflict_names_every_contender_and_the_resident_served():
 
 
 def test_two_requesters_conflict_on_the_second_cross_requester_eviction(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: two requesters each
+    """Required test: two requesters each
     wanting their own model conflict on the SECOND cross-requester
     eviction — r2's org/b evicting r1's org/a is the first (an ordinary
     switch, indistinguishable from someone changing their mind), and r1's
@@ -3857,7 +3857,7 @@ def test_a_one_way_sequence_of_three_models_is_not_a_ping_pong(fake_runner):
 
 
 def test_one_requester_alternating_is_never_a_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: a router and a
+    """Required test: a router and a
     generator (one requester) alternating org/a -> org/b -> org/a -> org/b
     is never a conflict, however fast or however many times — the identity
     check in `_request_path_conflict` returns `None` before anything is
@@ -3883,7 +3883,7 @@ def test_two_requesters_retrying_forever_end_in_a_conflict_not_forever(fake_runn
 
 
 def test_three_requesters_rotating_end_in_a_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: three requesters
+    """Required test: three requesters
     rotating org/a -> org/b -> org/c -> org/a. The conflict is caught as
     soon as a requester's model comes back to evict another requester's
     within the window — r3's eviction of r2's org/b is itself the SECOND
@@ -3901,7 +3901,7 @@ def test_three_requesters_rotating_end_in_a_conflict(fake_runner):
 
 
 def test_a_one_off_switch_by_another_requester_is_ordinary(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: r2 replaces r1's model
+    """Required test: r2 replaces r1's model
     once and never comes back — an ordinary switch, not a conflict, however
     many times r2 itself keeps retrying afterward."""
     with pytest.raises(supervisor.ModelNotReady):
@@ -3913,7 +3913,7 @@ def test_a_one_off_switch_by_another_requester_is_ordinary(fake_runner):
 
 
 def test_taking_over_the_users_own_model_never_taints_a_brand_new_requester(fake_runner):
-    """SPEC-model-slot-conflict.md §1: the user explicitly loads org/a (not
+    """The user explicitly loads org/a (not
     through the request path); X then takes the slot for org/b, a one-off
     takeover of something nobody was fighting over; Y, a first-time
     requester, then takes the slot back for org/c. X was never "fighting"
@@ -3952,7 +3952,7 @@ def test_a_single_switch_outside_the_conflict_window_still_evicts(fake_runner):
 
 
 def test_manual_load_and_unload_clear_a_live_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1: explicit user actions are never
+    """Explicit user actions are never
     blocked and always settle a conflict standing on that capability."""
     _force_conflict("org/a", "org/b")
     assert supervisor.describe()["conflicts"]
@@ -4060,14 +4060,14 @@ def test_resolve_keep_none_stops_both_and_refuses_until_release(fake_runner):
 
 def test_a_conflict_reaches_api_ai_as_a_409_with_the_models_and_no_retry_bait(
         client, fake_runner):
-    """SPEC-model-slot-conflict.md §2: the 409 body names the code the client
+    """The 409 body names the code the client
     is meant to branch on (`model_slot_conflict`, never `model_loading` — a
     client that only retries `model_loading` must not retry this one), plus
     the capability and the competing models. `_force_conflict` drives the
     two requesters directly (identity is the server's own thing to attribute,
-    not something an inline anonymous retry sequence can trigger any more —
-    SPEC-model-slot-conflict.md §1), then the actual HTTP relay is exercised
-    for the conflict's own contender, carrying its own `X-Fused-Requester`."""
+    not something an inline anonymous retry sequence can trigger any more),
+    then the actual HTTP relay is exercised for the conflict's own contender,
+    carrying its own `X-Fused-Requester`."""
     _force_conflict("org/a", "org/b")
 
     response = client.post("/api/ai", json={"model": "org/b", "prompt": "hi"},
@@ -6543,8 +6543,8 @@ def test_an_image_rows_source_diverges_from_page_when_the_playground_sends_one(
     falls back to the output file once the render is done — see
     `test_an_image_row_with_no_X_Fused_Page_opens_its_own_output_file_once_done`)
     but DOES send its own `X-Fused-Source`, so a suppression check can tell
-    the render was raised from the page the user is looking at
-    (SPEC-quiet-notifications.md bug 1). `source` must stay the Playground's
+    the render was raised from the page the user is looking at.
+    `source` must stay the Playground's
     route through every tick — the done report's output-path fallback is
     `page`-only and must never leak onto `source`."""
     started = client.post(
@@ -8540,8 +8540,7 @@ def test_a_failing_video_render_reports_the_reason_on_the_row(client, fake_video
 def test_a_video_rows_source_diverges_from_page_when_the_playground_sends_one(
         client, fake_video_runner):
     """`/api/ai/video`'s twin of the image route's own version of this test
-    — see that one for the full reasoning (SPEC-quiet-notifications.md
-    bug 1)."""
+    — see that one for the full reasoning."""
     started = client.post(
         "/api/ai/video", json={"prompt": "x"},
         headers={"X-Fused": "1", "X-Fused-Source": "/ai-models/playground"}).json()
@@ -8816,7 +8815,7 @@ def test_a_transcript_rows_origin_names_the_calling_page(
 
 def test_a_transcript_rows_source_comes_from_the_ambient_X_Fused_Source(
         client, fake_transcribe_runner, recording):
-    """SPEC-quiet-notifications.md bug 2: transcribe mints its row through
+    """Transcribe mints its row through
     `supervisor._report`/`jobs.upsert` with no `source=` of its own — the
     same shape text generation had, before the ambient default. Sending
     `X-Fused-Source` with NO `X-Fused-Page` (the Playground's own shape) must
@@ -11855,15 +11854,15 @@ def test_requester_identity_prefers_the_explicit_requester_header():
 
 
 def test_two_anonymous_callers_ping_ponging_end_in_a_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1's required test, for the one caller
-    shape that previously defeated it entirely: two truly header-less
-    callers — `ai_runtime.api_ai`'s own `_requester_identity(None, None,
-    None)` fallback, exercised directly rather than through a full HTTP
-    job-polling round trip — each wanting their own model. Before that
-    fallback existed, both shared `requester_id=""` and so were never
-    distinguishable: `current.requester_id == requester_id` read true on
-    every eviction, so this pair could loop forever exactly like the bug
-    report describes. Each now gets its own one-off identity (never equal
+    """The one caller shape that previously defeated the conflict check
+    entirely: two truly header-less callers — `ai_runtime.api_ai`'s own
+    `_requester_identity(None, None, None)` fallback, exercised directly
+    rather than through a full HTTP job-polling round trip — each wanting
+    their own model. Before that fallback existed, both shared
+    `requester_id=""` and so were never distinguishable:
+    `current.requester_id == requester_id` read true on every eviction,
+    so this pair could loop forever exactly like the bug report
+    describes. Each now gets its own one-off identity (never equal
     to the other's, by the dedicated identity test above), so the second
     cross-eviction still opens a conflict, the same bound every NAMED
     pair already gets."""
@@ -11878,7 +11877,7 @@ def test_two_anonymous_callers_ping_ponging_end_in_a_conflict(fake_runner):
 
 
 def test_a_non_owner_requester_cannot_unload_someone_elses_model(client, fake_runner):
-    """SPEC-model-slot-conflict.md §1: a page cannot stop a model it never
+    """A page cannot stop a model it never
     asked for just by naming it. `requester_id="page:/chat"` loads
     `org/mine` through the router (`fused.ai.models.load`'s own shape);
     `requester_id="page:/notes"` — a DIFFERENT requester, unrelated to the

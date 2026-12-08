@@ -1,4 +1,4 @@
-// SPEC-update-notifications.md — the two decision notifications, driven by
+// The two decision notifications, driven by
 // `UpdateNotifier` (headless: it renders `null`, so what these tests check is
 // the notification STORE's own state after mounting it, not any DOM it
 // produces).

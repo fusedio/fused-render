@@ -57,7 +57,7 @@ export default function JobPopupCard({
 
   // The mount-once timer, the exit timer, outside-press dismissal and the
   // iframe-blur edge case — all four extracted to `usePopupCardLifecycle`
-  // (SPEC-toasts-become-notifications.md §2) so `MessagePopupCard.tsx`
+  // so `MessagePopupCard.tsx`
   // shares this exact lifecycle rather than re-implementing it. `visibleMs`
   // is never `null` here: only a message popup (not a job's) can outlive its
   // own timer, under `IS_TOP_EMBED` — see that hook's own doc comment.

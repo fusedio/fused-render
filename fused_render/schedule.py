@@ -227,7 +227,7 @@ _JOB_PREFIX = "sys:schedule:"
 _EVENTS_MAX = 100
 
 # What the shell narrates. `started`/`done` are suppressible info notifications
-# (SPEC-quiet-notifications.md §5) — seen once already if the run's own target
+# — seen once already if the run's own target
 # was open when it happened, never lost if it wasn't. `failed`/`missed` are
 # errors that always notify and always stay in the panel.
 #

@@ -189,10 +189,10 @@ folder being viewed. This makes the index fresher; it does not make it correct, 
 > `stop`); feeds `server/index_touch.py`'s `note_index_folders` / `RescanQueue`.
 
 §5 answers "is this folder stale?" only when something asks — a folder someone has open.
-Nothing above notices a change to a folder nobody happens to visit, and SPEC-index-live-
-watch.md §1 documents three earlier attempts to answer that with a better time constant,
-each shipping green unit tests and failing the same real test: no clock-based guess can
-tell a genuinely quiet folder from one that changed five seconds after the last check.
+Nothing above notices a change to a folder nobody happens to visit, and three earlier
+attempts to answer that with a better time constant each shipped green unit tests and
+failed the same real test: no clock-based guess can tell a genuinely quiet folder from
+one that changed five seconds after the last check.
 
 The watcher instead observes the real change stream — `watchfiles` (the `notify` Rust
 crate: FSEvents on macOS, inotify on Linux) — one

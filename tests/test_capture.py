@@ -370,7 +370,7 @@ def test_a_recording_is_a_server_owned_job_row_the_manager_can_stop(backend,
 
 
 def test_the_row_opens_the_page_that_started_the_capture(backend, client, home):
-    """SPEC-actionable-notifications.md: the capture job's destination is
+    """The capture job's destination is
     threaded from `X-Fused-Page`, the same header/unquote channel
     `routers/jobs.py` already uses for a page-owned row's own `page`."""
     started = client.post(
@@ -391,7 +391,7 @@ def test_no_page_header_leaves_the_row_with_no_destination(backend, client, home
 
 
 def test_the_rows_source_comes_from_the_ambient_X_Fused_Source(backend, client, home):
-    """SPEC-quiet-notifications.md bug 2: `capture/__init__.py`'s `_report`
+    """`capture/__init__.py`'s `_report`
     calls `jobs.upsert(..., page=session.page, server=True)` with no
     `source=` of its own — the ambient default in `jobs.upsert` is the only
     thing that can put anything in `row["source"]` here. Sent with no

@@ -6,13 +6,12 @@ import {
 } from "@apps/explorer/listing/enter-prompt";
 
 // FINDING 6 (code review, 2026-09-10): `enterPrompt` itself and its own
-// describe block here are deleted — SPEC-omnibox-search-affordance.md scope
-// item 5 removed its one call site (Listing.tsx's banner), and once
-// search-action-rows.ts's `searchAffordance` started calling `folderToOpen`
-// directly (finding 2), `enterPrompt` had no callers left anywhere but this
-// file. `folderToOpen`'s own behaviour — the folder-naming logic
-// `enterPrompt` used to wrap — is covered directly below instead of only
-// through the wrapper's old assertions.
+// describe block here are deleted — its one call site (Listing.tsx's
+// banner) was removed, and once search-action-rows.ts's `searchAffordance`
+// started calling `folderToOpen` directly (finding 2), `enterPrompt` had no
+// callers left anywhere but this file. `folderToOpen`'s own behaviour — the
+// folder-naming logic `enterPrompt` used to wrap — is covered directly
+// below instead of only through the wrapper's old assertions.
 describe("folderToOpen", () => {
   test("names the folder before the first glob segment", () => {
     expect(folderToOpen("~/Work/*/*.json")).toBe("~/Work");

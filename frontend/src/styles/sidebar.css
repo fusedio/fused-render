@@ -337,9 +337,9 @@ a.sidebar-rail-btn {
 }
 
 /* -- Copyable command plate --------------------------------------------------
-   Formerly shared with the sidebar's self-update badge (deleted,
-   SPEC-update-notifications.md); still rendered by TroubleCard and
-   ClaudeHealthStrip for their own copyable command plates. */
+   Formerly shared with the sidebar's self-update badge (deleted);
+   still rendered by TroubleCard and ClaudeHealthStrip for their
+   own copyable command plates. */
 .update-badge-command {
   display: flex;
   align-items: center;

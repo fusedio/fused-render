@@ -129,7 +129,7 @@ def test_ok_false_error_with_job_id_is_carried_through():
 
 
 def test_a_model_slot_conflict_carries_the_standoff_through():
-    """SPEC-model-slot-conflict.md §3: unlike `model_loading`, this error is
+    """Unlike `model_loading`, this error is
     terminal — no load it started is there to watch — so a caller needs the
     competing models and the held state, not just a message, to decide what
     to do instead of retrying."""
@@ -248,7 +248,7 @@ def test_text_falls_back_to_the_running_scripts_own_path_without_FUSED_RENDER_PA
 
 
 def test_text_carries_no_requester_header_with_no_page_and_no_script_path(monkeypatch):
-    """SPEC-model-slot-conflict.md §1: a caller with no resolvable identity at
+    """A caller with no resolvable identity at
     all — no `FUSED_RENDER_PAGE`, and `sys.argv[0]` itself empty (an
     interactive interpreter, `python -c`) — is anonymous, not the user: no
     header at all, never a default that could be mistaken for one."""

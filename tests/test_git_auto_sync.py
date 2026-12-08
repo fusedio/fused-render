@@ -1,5 +1,5 @@
 """git_upstream auto-sync: fast-forward on app open, push of app-made commits,
-persistent failures, silent cases (SPEC-git-auto-sync.md). Real repos, no
+persistent failures, silent cases. Real repos, no
 mocked git."""
 import os
 import sys

@@ -432,10 +432,10 @@ test("showsPullAction is true only for the git row with a confirmed nonzero behi
   expect(
     showsPullAction(check("pushed", "fail", { behind: 2, gitRoot: "/r", onDefault: true, clean: true })),
   ).toBe(false);
-  // B1 (FIXES-round-1.md): a confirmed behind count off the default branch,
-  // or over a dirty tree, is a guaranteed `update_repo` refusal
-  // (`not-default` / `dirty`) — Pull must not be offered either way, even
-  // though the OLD behind-only gate would have shown it.
+  // A confirmed behind count off the default branch, or over a dirty
+  // tree, is a guaranteed `update_repo` refusal (`not-default` / `dirty`)
+  // — Pull must not be offered either way, even though the OLD
+  // behind-only gate would have shown it.
   expect(
     showsPullAction(check("git", "fail", { behind: 2, ahead: 0, gitRoot: "/r", onDefault: false, clean: true })),
   ).toBe(false);

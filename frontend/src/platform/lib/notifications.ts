@@ -4,9 +4,7 @@
 // card in `.notif-host` for `JOB_POPUP_VISIBLE_MS`, then either leaves for
 // good, or is retained in the Notifications panel until the user dismisses
 // it — retained only if it is an error, or carries something to act on
-// (`isRetained` below) — see SPEC-toasts-become-notifications.md for the
-// full reasoning and DECISIONS-toasts-become-notifications.md for the
-// call-by-call tier table and the later retention-narrowing reversal.
+// (`isRetained` below).
 //
 // SAME module-store + useSyncExternalStore SHAPE `toast.ts` used — that part
 // was never the problem, so it is kept verbatim: mutations update a module
@@ -25,8 +23,8 @@
 // here — capped, like the old stack, at MAX_RETAINED — until
 // `dismissNotification` (or the panel's "Clear all") removes it. Retention
 // narrowed from "attention or trail" to "attention, or carries an action/page"
-// (see `isRetained` below and DECISIONS-toasts-become-notifications.md) —
-// everything else is never added to it; its popup is its only trace.
+// (see `isRetained` below) — everything else is never added to it; its popup
+// is its only trace.
 import { useSyncExternalStore } from "react";
 import { JOB_POPUP_VISIBLE_MS } from "@platform/lib/jobs";
 import type { JobTier } from "@platform/lib/jobs";
@@ -42,18 +40,17 @@ import type { NotificationCardAction } from "@platform/ui/NotificationCard";
 // `notify()` callers/tests that reach it via this module keep working.
 export { labelForSource } from "@platform/lib/format";
 
-// "trail" is deliberately UNREPRESENTABLE on client input — see
-// DECISIONS-toasts-become-notifications.md's "Retention narrows to error-or-
-// actionable" entry): a bare "kept in the panel" tier meant something for a
-// client-raised message when `trail` alone was enough to retain it, but that
-// reading no longer exists — retention is now `resolveTier(...) ===
-// "attention"` OR the message carries a destination (`action`/`page`). A
-// caller that types `tier: "trail"` today is trying to say "keep this
-// around" the OLD way; excluding it from the type turns that mistake into a
-// compile error instead of a silently-wrong runtime no-op. `jobs.ts`'s own
-// `JobTier` (the server/job vocabulary `effectiveTier` reads) is untouched —
-// a server-side job row still uses `trail` exactly as before; only the
-// client `notify()` input narrows.
+// "trail" is deliberately UNREPRESENTABLE on client input (retention narrows
+// to error-or-actionable): a bare "kept in the panel" tier meant something
+// for a client-raised message when `trail` alone was enough to retain it,
+// but that reading no longer exists — retention is now
+// `resolveTier(...) === "attention"` OR the message carries a destination
+// (`action`/`page`). A caller that types `tier: "trail"` today is trying to
+// say "keep this around" the OLD way; excluding it from the type turns that
+// mistake into a compile error instead of a silently-wrong runtime no-op.
+// `jobs.ts`'s own `JobTier` (the server/job vocabulary `effectiveTier`
+// reads) is untouched — a server-side job row still uses `trail` exactly as
+// before; only the client `notify()` input narrows.
 export type ClientNotificationTier = Exclude<JobTier, "trail">;
 
 export interface NotificationInput {
@@ -78,7 +75,7 @@ export interface NotificationInput {
    *  actionable-notifications' "every row goes somewhere"). Unused by the
    *  popup card. */
   page?: string;
-  /** OPT-IN ONLY (SPEC-quiet-notifications.md §2a) — the page/route this
+  /** OPT-IN ONLY — the page/route this
    *  message is ABOUT, for the "you're already looking at this" suppression
    *  check ONLY (`isSuppressed` below). Deliberately never defaulted to the
    *  raising document's own current page: that would suppress "Path copied"
@@ -163,15 +160,15 @@ export interface NotificationInput {
    *  — documented precisely here so the next caller doesn't assume the
    *  stronger, incorrect guarantee. */
   quiet?: boolean;
-  /** DROP THE ✕ (SPEC-update-notifications.md, the restart notification "in
-   *  flight"). Default true — every existing caller keeps its ✕. Set to
-   *  `false` only for a message narrating something already irreversible:
-   *  once the app is quitting for a restart, "close this and forget it
-   *  happened" is not an offer anything can honor, and a ✕ that looks
-   *  pressable but does nothing about the actual event is worse than none.
-   *  `MessagePopupCard` reads this straight off the popup; the retained row
-   *  (should this ever be retained) is unaffected — a row already sitting in
-   *  the panel is not "in flight" the way the live popup is. */
+  /** DROP THE ✕ (the restart notification "in flight"). Default true — every
+   *  existing caller keeps its ✕. Set to `false` only for a message
+   *  narrating something already irreversible: once the app is quitting for
+   *  a restart, "close this and forget it happened" is not an offer anything
+   *  can honor, and a ✕ that looks pressable but does nothing about the
+   *  actual event is worse than none. `MessagePopupCard` reads this straight
+   *  off the popup; the retained row (should this ever be retained) is
+   *  unaffected — a row already sitting in the panel is not "in flight" the
+   *  way the live popup is. */
   dismissible?: boolean;
 }
 
@@ -287,9 +284,7 @@ export function _setIsTopEmbedForTest(value: boolean | null): void {
 
 // Same override, same reason, for `IS_EMBED` — needed to exercise the
 // pane→shell forwarding path (§4) without a second real module instance
-// (see this module's own dead-end note in DECISIONS-toasts-become-
-// notifications.md on why that approach doesn't work under bun's shared
-// module registry).
+// (that approach doesn't work under bun's shared module registry).
 let isEmbedOverride: boolean | null = null;
 function effectiveIsEmbed(): boolean {
   // A workspace frame forwards to its host like a pane does (D1514).
@@ -351,10 +346,9 @@ function resolveTier(input: NotificationInput): JobTier {
 // show popup. anything non actionable or error doesn't belong in the list").
 // Was `tier === "attention" || tier === "trail"`; a bare "destructive but
 // successful" record (a completed move, a batch delete, "Freed X — deleted
-// <model>") no longer earns a place by itself — see
-// DECISIONS-toasts-become-notifications.md for the reversal writeup. ONE
-// helper, used by every site that used to spell out the old two-tier check,
-// so the three call sites below cannot drift apart:
+// <model>") no longer earns a place by itself. ONE helper, used by every
+// site that used to spell out the old two-tier check, so the three call
+// sites below cannot drift apart:
 //   - "attention" (every `tone: "error"` message, via resolveTier's
 //     promotion) is always retained, action/page or not — a failure is
 //     always worth finding again.
@@ -369,13 +363,13 @@ function isRetained(input: NotificationInput, tier: JobTier): boolean {
   return Boolean(input.action || input.page);
 }
 
-// SUPPRESSION (SPEC-quiet-notifications.md §2a, D-A's "as far as each store
-// honestly can" for a client-raised message: it lives only in the document
-// that raised it, so it is suppressed only when THAT document is focused and
-// its source is on screen). Deliberately mirrors `isRetained`'s own
-// "attention, or carries a destination" shape rather than inventing a second,
-// subtly different actionability test — an error or an actionable message is
-// never suppressed, exactly as it is never left un-retained.
+// SUPPRESSION ("as far as each store honestly can" for a client-raised
+// message: it lives only in the document that raised it, so it is suppressed
+// only when THAT document is focused and its source is on screen).
+// Deliberately mirrors `isRetained`'s own "attention, or carries a
+// destination" shape rather than inventing a second, subtly different
+// actionability test — an error or an actionable message is never suppressed,
+// exactly as it is never left un-retained.
 function isSuppressed(input: NotificationInput, tier: JobTier): boolean {
   if (!input.source) return false;
   if (tier === "attention") return false;

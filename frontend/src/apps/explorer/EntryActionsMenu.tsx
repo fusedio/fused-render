@@ -107,7 +107,7 @@ export interface EntryActionsMenuProps {
   // MCP rather than "not an app" over a folder that may well be one.
   mcp?: { available: boolean; pending: boolean; reason?: string };
   onOpenMcp: () => void;
-  // G1 (FIXES-round-3.md): App Doctor's "Open in git" row, handed straight
+  // G1: App Doctor's "Open in git" row, handed straight
   // through to `AppDoctorModal` — see that component's own doc comment. Each
   // caller (Listing.tsx, Preview.tsx) knows its OWN page's Git view; this hook
   // has none to show, so it neither builds this nor defaults it. `undefined`

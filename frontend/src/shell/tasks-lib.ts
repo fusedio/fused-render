@@ -3584,9 +3584,9 @@ export function projectOptions(tasks: Task[]): string[] {
  * ("desktop" lighting up every folder under ~/Desktop) read as the filter
  * being wrong rather than as a wider search (Akshil, 2026-09-18: "in project
  * filter instead of name + path let's only do name"). No fuzzy matching and no
- * glob — that is the INDEX's language (`fused_render/index/query.py`,
- * DECISIONS-one-search-language.md), for searching a disk this page is not
- * touching.
+ * glob — that is the INDEX's language
+ * (`fused_render/index/query.py`), for searching a disk this page is
+ * not touching.
  *
  * An empty query is not a filter: every folder answers it.
  */

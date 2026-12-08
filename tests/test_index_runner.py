@@ -250,8 +250,8 @@ def test_start_joins_a_full_run_when_only_an_incremental_is_asked_for(tmp_path, 
     assert len(spawned) == 1
 
 
-# -- hint (SPEC-scan-cost.md part 2: the watcher supplies its own changed-dir
-# set instead of a scan re-deriving one from the fsevents journal) ------------
+# -- hint (the watcher supplies its own changed-dir set instead of a scan
+# re-deriving one from the fsevents journal) ----------------------------------
 
 def test_start_writes_a_supplied_hint_into_spec_json(tmp_path, spawned):
     """The hint travels with the run exactly like `root`/`full`/`config` do —

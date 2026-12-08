@@ -1,11 +1,11 @@
-// ONE DIALOG, ONE MODE NOW (D1, Akshil 2026-09-18; SPEC-update-notifications.md).
-// The app used to have two ways to be out of date sharing one chassis:
+// ONE DIALOG, ONE MODE NOW (Akshil 2026-09-18). The app used to have
+// two ways to be out of date sharing one chassis:
 //
 //   "refresh" — the server serves a newer version than this bundle was built
 //               from. A page refresh picks up the new shell. (This was the
 //               only dialog originally; its behaviour here is unchanged.)
 //   "restart" — the version installed on disk is newer than the running app.
-//               DELETED (SPEC-update-notifications.md): the decision moment
+//               DELETED: the decision moment
 //               for a restart is now a status-bar notification
 //               (`platform/ui/UpdateNotifier.tsx`), not a blocking dialog.
 //               Everything that only the restart mode needed — the stage

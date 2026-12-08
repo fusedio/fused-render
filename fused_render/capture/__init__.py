@@ -188,11 +188,11 @@ class _Session:
         self.started_at = time.time()
         self.max_seconds = spec["maxSeconds"]
         self.state = "recording"
-        # Where clicking this row goes in Notifications (SPEC-actionable-
-        # notifications.md): the page that started the capture, from the
-        # `X-Fused-Page` header on the `start` POST — the same channel and
-        # the same spoof-proofing `routers/jobs.py` already uses for a
-        # page-owned job's own `page` field.
+        # Where clicking this row goes in Notifications: the page that
+        # started the capture, from the `X-Fused-Page` header on the
+        # `start` POST — the same channel and the same spoof-proofing
+        # `routers/jobs.py` already uses for a page-owned job's own `page`
+        # field.
         self.page = page
         # Pause/resume (audio recordings, where the backend has the hooks): the
         # clock excludes paused time from `seconds` and from the cap.
