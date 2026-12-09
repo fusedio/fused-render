@@ -729,13 +729,25 @@ export default function WorkspaceHost({
     // hands such a hop up before it is made (`takeHop`); this is the net
     // under what bypassed it (Back / Forward inside the tab, a plain anchor,
     // a location.assign). Two frames on one canvas would both write its clone.
-    // Not a retired `_panel` pin's redirect: going back would restore the
-    // sentinel, which redirects again — it lands (an explorer folder view,
-    // no clone) and its pin migrates below.
-    if (loc && !(t.pinned && panelPinLanding(t.url, loc))) {
+    if (loc) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.indexOf(id);
       const hit = tabAlreadyOn(urls, self, loc);
+      // A retired `_panel` pin that redirected onto a page another tab shows:
+      // going back would restore the sentinel, which redirects again. The pin
+      // migrates to the landing, this tab goes (a host close, no unpin), and
+      // the tab already there takes the pin (`applyPins`; once the list is
+      // read, if it is not yet).
+      if (hit !== -1 && t.pinned && panelPinLanding(t.url, loc)) {
+        const keep = st.order[hit];
+        const wasActive = id === st.active;
+        migratePanelPin(t.url, loc);
+        close(id);
+        if (wasActive) activate(keep, "none");
+        const list = sharedPins();
+        if (list) onShared(list, "remote");
+        return;
+      }
       if (hit !== -1) {
         if (traversed) popYielded.current = id;
         // The tab on the page is shown when the reader was looking at this
@@ -1381,7 +1393,19 @@ export default function WorkspaceHost({
       panelMoves.set(from, to);
       return;
     }
-    for (const op of panelPinMigration(list, pinSpellingsOf(from), from, to)) void changeSharedPins(op);
+    const ops = panelPinMigration(list, pinSpellingsOf(from), from, to);
+    const sentinel = ops.flatMap((op) => (op.op === "remove" ? op.urls.slice(0, 1) : []))[0];
+    for (const op of ops) {
+      const sent = changeSharedPins(op);
+      // An add the server never took must not leave the page unpinned: the
+      // sentinel goes back at its seat (a no-op where its remove failed too).
+      if (op.op === "add" && sentinel !== undefined) {
+        const seat = op.index;
+        void sent.then((ok) => {
+          if (!ok) void changeSharedPins({ op: "add", url: sentinel, index: seat });
+        });
+      }
+    }
   };
   // THE BOOT'S OWN PINS join the list (add-only: every restored window brings
   // its own, none drops another's); until the server has answered, a list

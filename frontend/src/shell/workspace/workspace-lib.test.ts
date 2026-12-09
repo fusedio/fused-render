@@ -1680,6 +1680,25 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
       { op: "add", url: "/explorer/view/home/me", index: MAX_SHARED_PINS - 1 },
     ]);
   });
+  test("a restored panel pin beside unrelated pins: they stay stored, and a tab already on the landing takes the pin", async () => {
+    const { panelPinMigration, applyPinOp, cleanPins, reconcilePins } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel?_layout=" + encodeURIComponent("(/a.html,/b)");
+    const stored = cleanPins([panel, "/tasks", "/explorer/view/c"]);
+    expect(stored).toEqual([panel, "/tasks", "/explorer/view/c"]);
+    const after = panelPinMigration(stored, [], panel, "/explorer/view/a.html").reduce(applyPinOp, stored);
+    expect(cleanPins(after)).toEqual(["/explorer/view/a.html", "/tasks", "/explorer/view/c"]);
+    // The redirected tab went (a collision); the unpinned one on the file takes the pin.
+    const r = reconcilePins(
+      [
+        { id: "t", url: "/tasks", pinned: true },
+        { id: "c", url: "/explorer/view/c", pinned: true },
+        { id: "f", url: "/explorer/view/a.html", pinned: false },
+      ],
+      cleanPins(after),
+    );
+    expect(r.pins).toEqual([{ id: "f" }, { id: "t" }, { id: "c" }]);
+    expect(r.orphans).toEqual([]);
+  });
   test("just out when the landing is pinned already; nothing when the list lacks it or it is no sentinel", async () => {
     const { panelPinMigration } = await import("./workspace-lib");
     const panel = "/explorer/view/_panel";
