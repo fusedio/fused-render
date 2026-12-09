@@ -1409,8 +1409,18 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // retired plan-limit card goes with its row even when an older failure of
       // another kind is still on the log above it; any other card stays with
       // the (newer) row it reports.
+      // …AND NEVER WHEN ITS OWN ROW JUST WENT: a run-ending failure Claude went
+      // on past can go while an older mid-run refusal ("Could not send")
+      // stays, and the card must not keep describing the failure that is over
+      // (Bugbot #2818). The older row stays on the log as a plain red row.
+      let newest = -1;
+      state.turns.forEach((t, i) => {
+        if (t.role === "error") newest = i;
+      });
+      const newestGone = newest >= 0 && goes(state.turns[newest], newest);
       const cardStays =
         !!card &&
+        !newestGone &&
         turns.some((t) => t.role === "error") &&
         !(opts.limitOnly && isPlanLimit({ text: card.message, quota: card.quota }));
       emit({ turns, ...(cardStays ? {} : { trouble: null }) });
@@ -4852,7 +4862,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const probeQuota = poll.quota;
         const reportProbeError = (message: string) => {
           if (limitHit(probeQuota) && scheduleComeback(runId, message, probeQuota)) return;
-          addError(message);
+          // The run ENDED on it, like `pollLoop`'s own end (`ErrorTurn.runEnd`).
+          addRunError(message);
         };
         // A STOP IS NOT A FAILURE, HOWEVER THIS FRAME CAUGHT UP WITH IT (Akshil,
         // 2026-10-12: a reload moments after Stop on a fresh chat drew the

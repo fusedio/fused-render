@@ -1137,3 +1137,61 @@ describe("a reply with no new user line after the limit", () => {
     expect(c.getState().turns.map((t) => t.role)).toContain("error");
   });
 });
+
+describe("a caught-up failure Claude went on past", () => {
+  test("goes with its card; an older mid-run refusal stays as a plain row", async () => {
+    // The page catches up with run r1, which ENDED on a failure (the probe
+    // road, not `pollLoop`'s own end), above an older "Could not send" the
+    // run never answered. A later run then replies with no new user line (a
+    // background task's wake). The run-ending failure is over: its row goes
+    // and so does its card; the card must not stay on as the tail's report of
+    // a failure that has ended (Bugbot #2818). The refusal stays.
+    let live = "";
+    let polls = 0;
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string, fields: Record<string, unknown>) =>
+        Promise.resolve(
+          action === "history"
+            ? {
+                turns: [
+                  { role: "user" as const, text: "go", uuid: "u1" },
+                  { role: "error" as const, text: "Could not send: the network dropped" },
+                ],
+                transcript: { path: "/p", mtime: 1, size: 1 },
+                live_run: "",
+              }
+            : action === "live_run"
+              ? { run_id: live }
+              : action === "poll"
+                ? fields.run_id === "r1"
+                  ? poll({ done: true, error: "API Error: 500 boom", message: "go" })
+                  : poll({ text: "Back on it.", message: "", done: ++polls > 2 })
+                : {},
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+    });
+    await c.openSession("s1");
+    await flush();
+    live = "r1";
+    await c.adoptLiveRun("s1");
+    await flush();
+    expect(c.getState().turns.filter((t) => t.role === "error").map((t) => t.text)).toEqual([
+      "Could not send: the network dropped",
+      "API Error: 500 boom",
+    ]);
+    expect(c.getState().trouble?.message).toContain("500");
+    live = "r2";
+    await c.adoptLiveRun("s1");
+    await flush();
+    const state = c.getState();
+    expect(state.turns.map((t) => t.role)).toContain("assistant");
+    expect(state.turns.filter((t) => t.role === "error").map((t) => t.text)).toEqual([
+      "Could not send: the network dropped",
+    ]);
+    expect(state.trouble).toBeNull();
+  });
+});
