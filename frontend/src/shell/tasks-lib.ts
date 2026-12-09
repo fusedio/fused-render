@@ -41,6 +41,7 @@ import type { Task, TaskBackgroundJobs, TaskMessage, TaskPulseTask } from "@plat
 import type { PrState } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
 import { labelForSource } from "@platform/lib/format";
+import { agentLabel, agentNamed } from "@platform/lib/agent-backends";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -56,6 +57,7 @@ import {
   addDays,
   BOARD_COLUMNS,
   BOARD_LANES,
+  columnLabel,
   explorerUrl,
   folderHref,
   laneOf,
@@ -3597,9 +3599,22 @@ export function projectMatches(path: string, query: string): boolean {
 }
 
 
+/** The keys the transcript search found (a Set, or its key → snippet Map). */
+export type TranscriptHits = { has(key: string): boolean };
+
 // TODO: follow the Explorer's search ORDERING here too — a title match and a
 // path-only match rank the same today, and the Explorer ranks the name first.
-export function taskMatches(task: Task, filters: TaskFilters): boolean {
+//
+// `transcriptHits` is the server's answer for the same search (`GET
+// /api/tasks/search`, Scheduled's `useTranscriptSearch`): the keys of tasks
+// whose CONVERSATION holds the words, deeper than the three newest messages
+// this row carries. It joins the text half only — a hit still has to pass the
+// Status, Project and Draft facets like any other row.
+export function taskMatches(
+  task: Task,
+  filters: TaskFilters,
+  transcriptHits?: TranscriptHits | null,
+): boolean {
   // By LANE (schedule-lib.laneOf): the Status menu offers the Board's lanes,
   // and a Blocked tick means everything the Blocked lane holds — the run that
   // broke and the run parked on a card (`needs_attention`). Lanes on BOTH
@@ -3618,27 +3633,92 @@ export function taskMatches(task: Task, filters: TaskFilters): boolean {
   if (filters.draft && !hasDraft(task)) return false;
   const q = filters.search.trim().toLowerCase();
   if (!q) return true;
-  return (
-    task.title.toLowerCase().includes(q) ||
+  return taskTextMatches(task, q) || !!transcriptHits?.has(task.key);
+}
+
+/** `#1234`, alone: a PR number asked for EXACTLY (see `taskTextMatches`). */
+const PR_NUMBER_QUERY = /^#(\d+)$/;
+
+/** Is this search a bare `#<number>`? Such a query names one pull request, so
+ *  the transcript half (a substring search, where `#12` is inside `#123`) is
+ *  not asked it. */
+export function isPrNumberQuery(query: string): boolean {
+  return PR_NUMBER_QUERY.test(query.trim());
+}
+
+/** Tags are short words every row shares a letter with ("Done", "Draft"): a
+ *  one-character query would light up the whole list through them, so they
+ *  answer from two characters on. The row's own fields answer from one. */
+const TAG_QUERY_MIN = 2;
+
+/**
+ * THE TEXT HALF OF THE SEARCH: does anything this row SHOWS, or names, hold
+ * `query` (case-folded substring, like the folder filter)?
+ *
+ * The fields it always searched, plus the tags the row or card prints (owner,
+ * 2026-12-09: "transcript and tag search"): its pull requests (the chips
+ * `prRefsOf` draws — `#1818`, the number, `owner/repo`), the status words its
+ * ring and section say (`columnLabel`, `Background` on a live-job row), the
+ * Draft chip, the canvas, and the agent when the row names one (`agentNamed`).
+ * Not the model or the folder's repo slug: no row prints them. `#1818` alone
+ * matches the PR chip 1818 exactly, never 18180 — though a title or message
+ * that contains "#18180" still matches it as text, like any other word.
+ */
+export function taskTextMatches(task: Task, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const has = (s: string | null | undefined) => !!s && s.toLowerCase().includes(q);
+  if (
+    has(task.title) ||
     // TASK-002 is a designed, printed identifier — searching it is how a
     // person uses it.
-    task.task_id.toLowerCase().includes(q) ||
-    task.project.toLowerCase().includes(q) ||
-    task.target.toLowerCase().includes(q) ||
+    has(task.task_id) ||
+    has(task.project) ||
+    has(task.target) ||
     // The bodies we hold. A thread the user has not expanded is only searched
-    // as far as its three newest, which is the same window the row shows.
-    (task.messages ?? []).some((m) => m.body.toLowerCase().includes(q)) ||
+    // as far as its three newest, which is the same window the row shows;
+    // everything deeper is the transcript half's (`transcriptHits`).
+    (task.messages ?? []).some((m) => has(m.body)) ||
     // A session uuid is never PRINTED (it reads as a second, competing ID
     // scheme beside TASK-n) but stays findable: someone holding one from a log
     // or a URL can paste it in and land on the row.
-    task.session_id.toLowerCase().includes(q)
+    has(task.session_id)
+  ) {
+    return true;
+  }
+  if (q.length < TAG_QUERY_MIN) return false;
+  const prNumber = PR_NUMBER_QUERY.exec(q);
+  for (const ref of prRefsOf(task)) {
+    if (prNumber) {
+      if (ref.number === Number(prNumber[1])) return true;
+      continue;
+    }
+    if (has(String(ref.number)) || has(`#${ref.number}`) || has(ref.repo)
+        || (ref.repo && has(`${ref.repo}#${ref.number}`))) {
+      return true;
+    }
+  }
+  if (prNumber) return false;
+  // The ring's word (its status: `Queued`) and the lane's (`In Progress`, the
+  // section the List files it under) — both are on screen.
+  return (
+    has(columnLabel(taskColumn(task))) ||
+    has(columnLabel(boardLane(task))) ||
+    (liveJobRow(task) && has(BACKGROUND_LABEL)) ||
+    (draftTag(task) !== null && has(DRAFT_CHIP)) ||
+    has(task.canvas?.name) ||
+    (agentNamed(task.backend) && has(agentLabel(task.backend)))
   );
 }
 
 /** Filter without reordering. The server sorted this list, newest task first,
  * and re-sorting it here is how two views start disagreeing about "newest". */
-export function filterTasks(tasks: Task[], filters: TaskFilters): Task[] {
-  return tasks.filter((t) => taskMatches(t, filters));
+export function filterTasks(
+  tasks: Task[],
+  filters: TaskFilters,
+  transcriptHits?: TranscriptHits | null,
+): Task[] {
+  return tasks.filter((t) => taskMatches(t, filters, transcriptHits));
 }
 
 // ---- per-lane order (the Board's one exception) -------------------------------

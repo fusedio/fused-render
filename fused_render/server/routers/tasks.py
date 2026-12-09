@@ -158,6 +158,7 @@ from fused_render import (
     session_liveness,
     skill_plugin,
     tasks_index,
+    tasks_search,
     tasks_store,
     tasks_watch,
 )
@@ -320,6 +321,7 @@ def reset_cache() -> None:
     with _GZ_LOCK:
         _GZ_CACHE.clear()
     tasks_index.forget()
+    tasks_search.reset()
     # The builder loop ends on the flag, but it is parked in `tasks_watch.wait`
     # — so bump the watcher to wake it, and JOIN it before the snapshot is
     # nulled and the watcher reset: a build still in flight would otherwise
@@ -7451,7 +7453,8 @@ _HOLDS_COLLECT_LOCK = threading.Lock()
 
 
 def _collect_for_holds() -> dict[str, dict]:
-    """`_collect()` shared across the consecutive chunk calls of one holds poll."""
+    """`_collect()` shared across the consecutive chunk calls of one holds poll,
+    and across the keystrokes (and building re-polls) of one transcript search."""
     global _HOLDS_COLLECT
     now = time.monotonic()
     gen = tasks_watch.generation()
@@ -7463,6 +7466,47 @@ def _collect_for_holds() -> dict[str, dict]:
     with _HOLDS_COLLECT_LOCK:
         _HOLDS_COLLECT = (now, gen, tasks)
     return tasks
+
+
+@router.get("/api/tasks/search")
+async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000)):
+    """`{"hits": [{key, snippet}], "building", "error", "indexed", "total"}` — the tasks
+    whose CONVERSATION (typed prose and Claude's text, `tasks_search`) contains
+    `q`, case-insensitive substring. The Tasks page unions the keys with its own
+    filter of the fields a row shows, so this answers only what the listing
+    cannot: words deeper in a thread than the three newest messages.
+
+    Keys are the listing's: a transcript counts only as the file `_collect`
+    filed its task on (a session's stub twin answers nothing), and archived
+    tasks are included — the page's Status facet decides. Below three
+    characters there is no trigram to look up, so no hits. The first call
+    starts the index's background build; `building` stays true until this
+    process's first pass ends and the page re-asks meanwhile. `error` is a
+    failed pass or query; `building` is then false, so nobody polls forever."""
+    def work() -> dict:
+        tasks_search.ensure_fresh()
+        status = tasks_search.status()
+        query = q.strip()
+        if len(query) < tasks_search.MIN_QUERY:
+            return {"hits": [], **status}
+        # SINGLE-FLIGHT on a cache miss: a burst of searches (keystrokes, and
+        # building re-polls) would otherwise each pay a full `_collect()`; the
+        # first one fills the shared cache and the rest read it.
+        with _SEARCH_COLLECT_LOCK:
+            tasks = _collect_for_holds()
+        keys_by_path = {task["path"]: key for key, task in tasks.items() if task.get("path")}
+        hits, ready, failed = tasks_search.query(query, keys_by_path, limit)
+        if not ready and not status["error"]:
+            status["building"] = True  # the file or its schema is not there yet
+        if failed:
+            status["error"] = True
+            status["building"] = False
+        return {"hits": hits, **status}
+
+    return await run_in_threadpool(work)
+
+
+_SEARCH_COLLECT_LOCK = threading.Lock()
 
 
 @router.post("/api/tasks/holds")

@@ -2296,6 +2296,24 @@ button.tasks-caret,
   padding: 0 var(--tasks-row-pad) 6px var(--tasks-rail-x);
 }
 
+/* WHY A ROW MATCHED THE SEARCH (task-transcript-search.tsx): the words were
+   found deeper in its conversation and nothing on the row says them. One
+   muted line under the row, starting where a thread's rings do, clamped to
+   one line like the reply beside the title. Drawn only while a search is on,
+   so a resting row keeps its height. Tucked into the row's bottom padding,
+   which already separates rows, so a hit row grows by a line and no more. */
+.tasks-row-why {
+  display: block;
+  margin-top: calc(var(--tasks-row-pad-y) * -1 + 2px);
+  padding: 0 var(--tasks-row-pad) var(--tasks-row-pad-y) var(--tasks-msg-ring-x);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Mid-cancel. The row is by definition being pointed at, so the button is
    already at full opacity — dropping it is what says "asked, not answered yet"
    without swapping the glyph for a spinner the width of the row. */
@@ -2768,6 +2786,24 @@ button.tasks-caret,
   line-height: 1.4;
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The card's why line: the List row's (`.tasks-row-why`), on a line of its
+   own like the waiting card's ask, but capped at two lines — it is a quote, and
+   a card that grew a paragraph per search would reshuffle the lane. */
+.tasks-card-why {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+  /* Two lines: a Board card is ~220 px wide, and a phrase match of two or
+     three words ran off a single line even with the lead trimmed. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 

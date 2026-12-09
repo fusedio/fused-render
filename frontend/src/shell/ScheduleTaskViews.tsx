@@ -26,6 +26,7 @@
 import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "@shell/TaskBulk";
 import { taskFaceShown, taskIconHref } from "./task-icons";
 import { useArchiveConfirm } from "@shell/archive-confirm";
+import { SearchWhyLine, useSearchWhy } from "./task-transcript-search";
 import { selectableTask } from "@shell/task-selection";
 import {
   Fragment,
@@ -3760,6 +3761,10 @@ function TaskNode({
   // Hidden while the side peek holds this row's draft (tasks-lib.draftHeldByPeek).
   const heldInPeek = draftHeldByPeek(task, peeked);
   const draft = heldInPeek ? null : draftTag(task);
+  // WHY THIS ROW MATCHED THE SEARCH, when nothing on it says so: the words were
+  // found deeper in its conversation (task-transcript-search.tsx). Null on
+  // every row while the box is empty, so a resting row keeps its one line.
+  const why = useSearchWhy(task.key);
   // Run now / Re-run. tasks-lib decides all of it — whether it is offered,
   // which message it acts on, and WHICH CALL that is. The run-now half comes
   // from the same function the drag asks (runNowIntent), so the button and the
@@ -5302,6 +5307,8 @@ function TaskNode({
         )}
       </div>
 
+      {why && <SearchWhyLine query={why.query} snippet={why.snippet} className="tasks-row-why" />}
+
       {/* Why the refusal is quiet: see runNow. The class is the board's own
           drag-error line, because these are the board's own calls. */}
       {note && <p className="schedule-tv-note tasks-row-note">{note}</p>}
@@ -6652,6 +6659,7 @@ function TaskCard({
   const jobs = limit ? null : jobBadge(task);
   /** …and what a waiting card is waiting on — the List row's sentence. */
   const asking = attentionCaption(task);
+  const why = useSearchWhy(task.key);
   const [busy, setBusy] = useState(false);
   /** Retry now is the press in flight — its button says so. */
   const [retrying, setRetrying] = useState(false);
@@ -6933,6 +6941,9 @@ function TaskCard({
         )}
         {/* …and the waiting card's ask, the List row's words (`attentionCaption`). */}
         {asking && <span className="tasks-card-queue">{asking}</span>}
+        {/* Why the card matched the search, when nothing on it says so — the
+            List row's line (task-transcript-search.tsx). */}
+        {why && <SearchWhyLine query={why.query} snippet={why.snippet} className="tasks-card-why" />}
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
             project repeats it — and a card with no run coming) the whole line

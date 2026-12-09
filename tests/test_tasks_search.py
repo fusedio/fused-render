@@ -1,0 +1,249 @@
+"""tasks_search: the transcript index behind `GET /api/tasks/search`.
+
+Every transcript is under tmp_path; nothing reads the real ~/.claude. Passes
+are run synchronously (`tasks_search.sync()`), never by waiting on the
+background thread a search starts.
+"""
+import json
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fused_render import tasks_search, tasks_store
+from fused_render.server import create_app
+from fused_render.server.routers import claude_sessions as sessions_mod
+from fused_render.server.routers import tasks as tasks_mod
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture(autouse=True)
+def projects_dir(tmp_path, monkeypatch):
+    d = tmp_path / "claude-projects"
+    d.mkdir()
+    monkeypatch.setattr(tasks_store, "PROJECTS_DIR", str(d))
+    monkeypatch.setattr(sessions_mod, "PROJECTS_DIR", str(d))
+    return d
+
+
+@pytest.fixture(autouse=True)
+def state_dir(tmp_path, monkeypatch):
+    d = tmp_path / "state" / "claude-sessions"
+    d.mkdir(parents=True)
+    monkeypatch.setattr(tasks_store, "STATE_DIR", str(d))
+    monkeypatch.setattr(sessions_mod, "STATE_DIR", str(d))
+    return d
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch):
+    # A pass is never started behind a test's back: the endpoint tests run
+    # `sync()` themselves and the next search must not race another one.
+    monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 1e9)
+    tasks_mod.reset_cache()
+    sessions_mod._HEAD_CACHE.clear()
+    yield
+    tasks_mod.reset_cache()
+    sessions_mod._HEAD_CACHE.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_real_wake(monkeypatch):
+    from fused_render import schedule_wake
+    monkeypatch.setattr(schedule_wake, "sync", lambda due: None)
+
+
+def _user(text, i=0):
+    return {"type": "user", "uuid": f"u{i}", "timestamp": "2026-12-09T10:00:00Z",
+            "cwd": "/tmp/proj",
+            "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
+
+
+def _assistant(*blocks, i=0):
+    return {"type": "assistant", "uuid": f"a{i}", "timestamp": "2026-12-09T10:00:01Z",
+            "message": {"role": "assistant", "content": list(blocks)}}
+
+
+def _tool_result(text, i=0):
+    return {"type": "user", "uuid": f"t{i}", "timestamp": "2026-12-09T10:00:02Z",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "x",
+                 "content": [{"type": "text", "text": text}]}]}}
+
+
+def _line(record):
+    # Compact, like Claude Code writes it: the byte screens look for that.
+    return json.dumps(record, separators=(",", ":")) + "\n"
+
+
+def _write(projects_dir, sid, records, bucket="-tmp-proj"):
+    d = projects_dir / bucket
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{sid}.jsonl"
+    p.write_text("".join(_line(r) for r in records))
+    return p
+
+
+def _keys(*paths):
+    return {str(p): os.path.splitext(os.path.basename(p))[0] for p in paths}
+
+
+def _rows():
+    con = tasks_search._connect()
+    try:
+        return con.execute("SELECT COUNT(*) FROM msgs").fetchone()[0]
+    finally:
+        con.close()
+
+
+def test_only_conversation_text_is_extracted():
+    assert tasks_search.line_text(_line(_user("hello there")).encode()) == "hello there"
+    # Machinery prefixes come off, as the listing strips them.
+    wrapped = "<live-app-state>{}</live-app-state>\nthe words"
+    assert tasks_search.line_text(_line(_user(wrapped)).encode()) == "the words"
+    assert tasks_search.line_text(
+        _line(_assistant({"type": "text", "text": "an answer"})).encode()) == "an answer"
+    # Tool calls, thinking and tool results carry no conversation.
+    assert tasks_search.line_text(_line(_assistant(
+        {"type": "tool_use", "id": "x", "name": "Bash", "input": {"command": "ls"}})).encode()) == ""
+    assert tasks_search.line_text(_line(_assistant(
+        {"type": "thinking", "thinking": "secret"})).encode()) == ""
+    assert tasks_search.line_text(_line(_tool_result("tool output")).encode()) == ""
+    sidechain = dict(_user("a subagent brief"), isSidechain=True)
+    assert tasks_search.line_text(_line(sidechain).encode()) == ""
+    # Control characters never reach the index (\x02/\x03 are the snippet's
+    # highlight markers); tabs and newlines are prose and stay.
+    assert tasks_search.line_text(
+        _line(_user("a\x02b\x03c\x00d\tz")).encode()) == "abcd\tz"
+
+
+def test_tool_result_lines_are_skipped_before_parsing(monkeypatch):
+    calls = []
+    real = json.loads
+    monkeypatch.setattr(tasks_search.json, "loads", lambda b: calls.append(b) or real(b))
+    assert tasks_search.line_text(_line(_tool_result("needle")).encode()) == ""
+    assert calls == []
+
+
+def test_append_reads_only_the_new_bytes(projects_dir):
+    p = _write(projects_dir, "s1", [_user("first alpha message"),
+                                    _assistant({"type": "text", "text": "reply bravo"}, i=1)])
+    assert tasks_search.sync() == 1
+    assert _rows() == 2
+    with open(p, "a") as fh:
+        fh.write(_line(_user("later charlie words", i=2)))
+    assert tasks_search.sync() == 1
+    assert _rows() == 3  # appended, not re-indexed from the top
+    keys = _keys(p)
+    assert [h["key"] for h in tasks_search.search("charlie", keys)] == ["s1"]
+    assert [h["key"] for h in tasks_search.search("ALPHA", keys)] == ["s1"]
+    assert tasks_search.sync() == 0  # nothing moved, nothing read
+
+
+def test_a_half_written_line_waits_for_its_newline(projects_dir):
+    p = _write(projects_dir, "s1", [_user("whole line")])
+    with open(p, "a") as fh:
+        fh.write(_line(_user("partial delta", i=1))[:-10])
+    tasks_search.sync()
+    assert tasks_search.search("delta", _keys(p)) == []
+    with open(p, "a") as fh:
+        fh.write(_line(_user("partial delta", i=1))[-10:])
+    tasks_search.sync()
+    assert [h["key"] for h in tasks_search.search("delta", _keys(p))] == ["s1"]
+
+
+def test_a_rewrite_reindexes_the_file(projects_dir):
+    p = _write(projects_dir, "s1", [_user("old echo text"), _user("more old text", i=1)])
+    tasks_search.sync()
+    # Shrunk: the old rows go.
+    p.write_text(_line(_user("new foxtrot")))
+    tasks_search.sync()
+    assert tasks_search.search("echo", _keys(p)) == []
+    assert tasks_search.search("foxtrot", _keys(p))
+    assert _rows() == 1
+    # Rewritten LONGER with a different head: the guard bytes no longer match,
+    # so it is not mistaken for an append.
+    p.write_text(_line(_user("golf replaces it all")) + _line(_user("and hotel", i=1)))
+    tasks_search.sync()
+    assert tasks_search.search("foxtrot", _keys(p)) == []
+    assert tasks_search.search("hotel", _keys(p))
+    assert _rows() == 2
+
+
+def test_a_deleted_transcript_takes_its_rows(projects_dir):
+    p = _write(projects_dir, "s1", [_user("india words")])
+    tasks_search.sync()
+    p.unlink()
+    tasks_search.sync()
+    assert _rows() == 0
+
+
+def test_short_queries_and_unknown_files_answer_nothing(projects_dir):
+    p = _write(projects_dir, "s1", [_user("ab juliet")])
+    tasks_search.sync()
+    assert tasks_search.search("ab", _keys(p)) == []
+    assert tasks_search.search("  j ", _keys(p)) == []
+    # A file that is no task's (not in the map) answers nothing.
+    assert tasks_search.search("juliet", {}) == []
+    assert tasks_search.search("juliet", {"/elsewhere.jsonl": "x"}) == []
+
+
+def test_queries_never_create_or_wait_for_the_file(projects_dir):
+    p = _write(projects_dir, "s1", [_user("oscar words")])
+    # No pass has run: not ready, no hits, and the search did not create it.
+    assert tasks_search.query("oscar", _keys(p)) == ([], False, False)
+    assert not os.path.exists(tasks_search.path())
+    tasks_search.sync()
+    hits, ready, failed = tasks_search.query("oscar", _keys(p))
+    assert [h["key"] for h in hits] == ["s1"] and ready and not failed
+
+
+def test_a_failed_pass_ends_building_with_an_error(monkeypatch):
+    def boom():
+        raise RuntimeError("disk on fire")
+    monkeypatch.setattr(tasks_search, "sync", boom)
+    tasks_search._run()  # what the background thread runs, called inline
+    assert tasks_search.status()["building"] is False
+    assert tasks_search.status()["error"] is True
+
+
+def test_snippet_is_one_line_around_the_match():
+    body = "line one\n\n" + "x " * 80 + "\x02Needle\x03 tail\nend"
+    out = tasks_search.snippet(body)
+    assert "\n" not in out and "  " not in out
+    assert "Needle" in out and "\x02" not in out
+    assert out.startswith("…") and len(out) <= tasks_search.SNIPPET_CHARS + 2
+
+
+def test_endpoint_maps_hits_to_listing_keys(projects_dir, tmp_path):
+    a = _write(projects_dir, "sess-a", [
+        _user("first prompt"), _tool_result("kilo in a tool result", i=1),
+        _assistant({"type": "text", "text": "Claude said lima here"}, i=2)])
+    # ONE SESSION, TWO FILES (routers/tasks._collect): the conversation in the
+    # worktree bucket, and the stub the CLI re-creates under the original cwd,
+    # which holds no conversation rows. Only the file the listing picked counts.
+    b = _write(projects_dir, "sess-b", [_user("mike in the worktree")],
+               bucket="-tmp-proj--claude-worktrees-x")
+    stub = projects_dir / "-tmp-proj" / "sess-b.jsonl"
+    record = _user("november only in the stub")
+    del record["uuid"]
+    stub.write_text(_line(record))
+    tasks_search.sync()
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+
+    body = client.get("/api/tasks/search", params={"q": "lima"}).json()
+    assert body["building"] is False and body["error"] is False
+    assert body["total"] == body["indexed"] == 3
+    assert [h["key"] for h in body["hits"]] == ["sess-a"]
+    assert "lima" in body["hits"][0]["snippet"]
+
+    assert client.get("/api/tasks/search", params={"q": "kilo"}).json()["hits"] == []
+    assert [h["key"] for h in client.get(
+        "/api/tasks/search", params={"q": "mike"}).json()["hits"]] == ["sess-b"]
+    assert client.get("/api/tasks/search", params={"q": "november"}).json()["hits"] == []
+    assert client.get("/api/tasks/search", params={"q": "li"}).json()["hits"] == []
+    assert {str(a), str(b)} <= set(tasks_store.transcripts())

@@ -4599,6 +4599,34 @@ export function getTasks(): Promise<{ tasks: Task[]; generation?: number }> {
   return getJson<{ tasks: Task[]; generation?: number }>("/api/tasks");
 }
 
+/** What `/api/tasks/search` answers: the tasks whose CONVERSATION holds the
+ *  words (the server's transcript index, `fused_render/tasks_search.py`), one
+ *  `snippet` each — a single line around the newest match. `building` is true
+ *  until the index's first pass in this server ends (either way); `indexed` / `total` are
+ *  that pass's progress in transcripts. */
+export interface TaskSearchResult {
+  hits: { key: string; snippet: string }[];
+  building: boolean;
+  /** A failed index pass or query: `building` is then false, and the page
+   *  stops asking. Absent from a server that predates it. */
+  error?: boolean;
+  indexed: number;
+  total: number;
+}
+
+/** Search every task's transcript. Under three characters the server answers
+ *  no hits (its index is trigram). */
+export function searchTaskTranscripts(
+  q: string,
+  signal?: AbortSignal,
+  limit = 2000,
+): Promise<TaskSearchResult> {
+  return getJson<TaskSearchResult>(
+    `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`,
+    { signal },
+  );
+}
+
 /** What `/api/tasks/changes` answers: the rows that moved since a generation,
  *  the keys that moved and are no longer listed, or `full` when the server no
  *  longer remembers that far back and the page should reload the listing. */

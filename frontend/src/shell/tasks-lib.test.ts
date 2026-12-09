@@ -188,7 +188,9 @@ import {
   cardTitleLine,
   BACKGROUND_LABEL,
   inFlight,
+  isPrNumberQuery,
   taskMatches,
+  taskTextMatches,
   boardLane,
   jobBadge,
   jobCountLabel,
@@ -6758,6 +6760,59 @@ describe("filters", () => {
     expect(hit("nothing here")).toEqual([]);
   });
 
+  // "Add search in tasks — transcript and tag search" (owner, 2026-12-09).
+  it("searches the tags a row shows", () => {
+    const tagged = [
+      task({ key: "pr", title: "One", status: "done",
+             prs: [{ repo: "fusedio/fused-render", number: 123, url: "" }] }),
+      task({ key: "pr-long", title: "Two", status: "done",
+             prs: [{ repo: "acme/widgets", number: 1234, url: "" }] }),
+      task({ key: "q", title: "Three", status: "queued", model: "claude-opus-4-7",
+             canvas: { env: "prod", name: "Weather map", file: "" } }),
+      task({ key: "dr", title: "Four", status: "blocked",
+             draft: { preview: "half a thought", updated_at: 1 } }),
+    ];
+    const hit = (q: string) =>
+      filterTasks(tagged, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
+    // A PR number asked as `#n` is that PR, exactly — never a longer number.
+    expect(hit("#123")).toEqual(["pr"]);
+    expect(hit("#1234")).toEqual(["pr-long"]);
+    expect(isPrNumberQuery(" #123 ")).toBe(true);
+    expect(isPrNumberQuery("#12a")).toBe(false);
+    // Bare digits and repos are substrings like every other field.
+    expect(hit("123")).toEqual(["pr", "pr-long"]);
+    expect(hit("ACME/wid")).toEqual(["pr-long"]);
+    expect(hit("fused-render#123")).toEqual(["pr"]);
+    // The status words the ring and the section print: Queued, and its lane.
+    expect(hit("queued")).toEqual(["q"]);
+    expect(hit("in progress")).toEqual(["q"]);
+    expect(hit("done")).toEqual(["pr", "pr-long"]);
+    expect(hit("blocked")).toEqual(["dr"]);
+    // The Draft chip and the canvas — not the model, which no row prints.
+    expect(hit("draft")).toEqual(["dr"]);
+    expect(hit("weather")).toEqual(["q"]);
+    expect(hit("opus")).toEqual([]);
+    // One character never reaches the tags: "q" and "b" are only in Queued
+    // and Blocked here, and a one-letter tag match would light up every row.
+    expect(hit("q")).toEqual([]);
+    expect(hit("b")).toEqual([]);
+    expect(hit("bl")).toEqual(["dr"]);
+  });
+
+  it("a transcript hit joins the search, never the facets", () => {
+    const hits = new Set(["a", "b"]);
+    const only = (filters: typeof EMPTY_FILTERS) =>
+      filterTasks(tasks, filters, hits).map((t) => t.key);
+    expect(only({ ...EMPTY_FILTERS, search: "words deep in a thread" })).toEqual(["a", "b"]);
+    // The Status facet still decides: b is done, a is upcoming.
+    expect(only({ ...EMPTY_FILTERS, search: "words deep", statuses: ["done"] })).toEqual(["b"]);
+    // And with no search at all, hits mean nothing.
+    expect(only({ ...EMPTY_FILTERS, projects: ["/Users/me/news"] })).toEqual(["a", "c"]);
+    // The visible-fields half on its own, for the why-it-matched line.
+    expect(taskTextMatches(tasks[1]!, "review")).toBe(true);
+    expect(taskTextMatches(tasks[1]!, "words deep")).toBe(false);
+  });
+
   it("keeps the server's order — filtering never re-sorts", () => {
     const out = filterTasks(tasks, EMPTY_FILTERS);
     expect(out.map((t) => t.task_id)).toEqual(["TASK-003", "TASK-001", "TASK-002"]);
@@ -8798,7 +8853,9 @@ describe("the tasks toolbar", () => {
     // `inScope` since D488: the app page mounts this page narrowed to one folder,
     // and the scope is applied BEFORE these filters (`tasks` unscoped = what
     // publishTasks hands the sidebar).
-    expect(PAGE).toContain("filterTasks(inScope, filtersForView(filters, view))");
+    // The transcript search's keys ride along as the third argument
+    // (2026-12-09), joining the text half and nothing else.
+    expect(PAGE).toContain("filterTasks(inScope, filtersForView(filters, view), transcript.hits)");
     // Multi-line since the Board took the page's `emptyLabel` (2026-09-09).
     const board = PAGE.slice(PAGE.indexOf("<TaskBoard"));
     expect(board.slice(0, board.indexOf("/>"))).toContain("tasks={shown}");
@@ -9881,7 +9938,7 @@ describe("the Cards view's frame", () => {
     expect(SCHEDULED).toContain("const missing = useMemo(() => missingFolders(shown), [shown]);");
     const board = SCHEDULED.slice(SCHEDULED.indexOf("<TaskBoard"));
     expect(board.slice(0, board.indexOf("/>"))).toContain("missing={missing}");
-    expect(SCHEDULED).toContain("home={home}\n              missing={missing}");
+    expect(SCHEDULED).toContain("home={home}\n                missing={missing}");
     expect(VIEWS).toContain("folderMissing={missing?.has(taskFolder(task)) ?? false}");
     // A TOAST, not a line under the row (Akshil, 2026-09-06, screenshot).
     expect(VIEWS).not.toContain("missingFolderNote");
