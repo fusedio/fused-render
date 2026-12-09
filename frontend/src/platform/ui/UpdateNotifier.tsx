@@ -259,8 +259,10 @@ export default function UpdateNotifier(): null {
 
     restartIdRef.current = notify(
       {
-        title: "Update ready",
-        detail: version ? `v${version} installed — restart to start using it.` : undefined,
+        title: status.rollback ? "Rollback ready" : "Update ready",
+        detail: status.rollback
+          ? `Restart to roll back to v${status.rollback}.`
+          : version ? `v${version} installed — restart to start using it.` : undefined,
         tier: "attention",
         familyKey: UPDATE_RESTART_FAMILY_KEY,
         action: { label: "Restart now", onClick: () => requestRestart() },

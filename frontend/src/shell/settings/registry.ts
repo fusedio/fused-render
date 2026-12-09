@@ -223,6 +223,15 @@ const ENTRIES = [
     description: "In the background. You still choose when to restart.",
     keywords: "update upgrade version download install auto release check now",
   },
+  {
+    id: "rollback",
+    needs: "update",
+    group: "general",
+    section: "Windows & updates",
+    label: "Roll back",
+    description: "Go back to one of the last three releases. Updates pause until a newer release ships.",
+    keywords: "rollback roll back downgrade previous older version revert undo release",
+  },
 
   // ── Coding agents ────────────────────────────────────────────────────────
   {

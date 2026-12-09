@@ -906,6 +906,42 @@ export interface UpdateStatus {
   // verify), or null. Distinct from `error`, which belongs to an install. The
   // manual check reads it to say "Couldn't check" instead of "Up to date".
   check_error?: string | null;
+  // The older version a rollback staged or is installing (Settings › General
+  // › Roll back), until the restart runs it. Absent on an older server.
+  rollback?: string | null;
+  // Why the last rollback did not finish, or null.
+  rollback_error?: string | null;
+  // After a rollback: updates are held through this version, until a newer
+  // release ships or the user resumes them.
+  hold?: string | null;
+}
+
+export interface RollbackOption {
+  version: string;
+  date: string | null;
+  notes: string | null;
+  // The data changes this release predates, in the user's words. Non-empty
+  // means rolling back is not recommended.
+  crossed: string[];
+}
+
+export interface RollbackOptions {
+  running: string;
+  options: RollbackOption[];
+  error: string | null;
+  supported: boolean;
+}
+
+export function getRollbackOptions(): Promise<RollbackOptions> {
+  return getJson<RollbackOptions>("/api/update/rollback");
+}
+
+export function startRollback(version: string): Promise<UpdateStatus> {
+  return postJson<UpdateStatus>("/api/update/rollback", { version });
+}
+
+export function resumeUpdates(): Promise<UpdateStatus> {
+  return postJson<UpdateStatus>("/api/update/resume", {});
 }
 
 export function updateCheck(): Promise<UpdateStatus> {
