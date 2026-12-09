@@ -703,9 +703,9 @@ describe("capSections: three slots a section on a workspace rail (owner, 2026-11
     expect(shape(capSections(seats, { active: 6, others: 6 }))).toEqual(["a0", "a1", "a2", "a3", "a4", "active+3", "b0", "b1", "b2", "b3", "b4", "b5"]);
     expect(shape(capSections(seats, { active: 6, others: 4 }))).toEqual(["a0", "a1", "a2", "a3", "a4", "active+3", "b0", "b1", "b2", "others+3"]);
   });
-  it("slotsThatFit: 48px a slot, the hairline's 9px when the other tabs' section stands", () => {
-    expect([0, 47, 48, 150, 576].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
-    expect([0, 56, 57, 584, 585].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
+  it("slotsThatFit: 32px a slot, the hairline's 9px when the other tabs' section stands", () => {
+    expect([0, 31, 32, 100, 384].map((px) => slotsThatFit(px, false))).toEqual([0, 0, 1, 3, 12]);
+    expect([0, 40, 41, 392, 393].map((px) => slotsThatFit(px, true))).toEqual([0, 0, 1, 11, 12]);
   });
   it("the count's words: the number then a plus, one digit at most", () => {
     expect([2, 3, 9, 10, 250].map(moreLabel)).toEqual(["2+", "3+", "9+", "9+", "9+"]);
