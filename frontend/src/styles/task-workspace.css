@@ -21,8 +21,6 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sb-thumb) transparent;
   /* overflow-y: auto clips the x axis too, so the per-card checkbox gutter left of
      the cards (.ws-check) lives inside the scroll box: 24px of padding, pulled back
      by margin so the cards do not move. */
@@ -37,7 +35,24 @@
   margin-left: calc(-1 * max(var(--tasks-list-bleed, 0px), 24px));
   padding-left: max(var(--tasks-list-bleed, 0px), 24px);
   margin-right: calc(-1 * var(--tasks-list-bleed, 0px));
-  padding-right: var(--tasks-list-bleed, 0px);
+  /* The classic bar (12px, below) takes its column out of the content box, so the
+     padding gives that much back and the cards stay at the column. */
+  padding-right: max(0px, var(--tasks-list-bleed, 0px) - 12px);
+  /* The bar sits in the page's edge padding, not over cards, so this scroller
+     uses the classic `::-webkit-scrollbar` bar (a wider thumb under the pointer)
+     instead of the overlay one: a standard scrollbar property would make Chromium
+     ignore the webkit rules. */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.schedule-page .schedule-main > .ws-root > .ws-list::-webkit-scrollbar {
+  width: 12px;
+}
+.schedule-page .schedule-main > .ws-root > .ws-list::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
 }
 .ws-list {
   list-style: none;

@@ -3522,7 +3522,25 @@ button.tasks-draft-pill.is-on:focus-visible {
   flex-direction: column;
   gap: 16px;
   margin-inline: calc(-1 * var(--tasks-list-bleed, 0px));
-  padding-inline: var(--tasks-list-bleed, 0px);
+  padding-left: var(--tasks-list-bleed, 0px);
+  /* The bar sits in the page's edge padding, not over cards, so these grouped
+     scrollers use the classic `::-webkit-scrollbar` bar (a wider thumb under the
+     pointer); the flat List and the cards wall, whose bar floats over rows, keep
+     the overlay one. A standard scrollbar property would make Chromium ignore the
+     webkit rules, so it is reset to `auto`. The 12px column comes out of the
+     content box, so the right padding gives it back and the cards stay put. */
+  padding-right: max(0px, var(--tasks-list-bleed, 0px) - 12px);
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+.schedule-page .schedule-main > .tasks-list.is-grouped::-webkit-scrollbar {
+  width: 12px;
+}
+.schedule-page .schedule-main > .tasks-list.is-grouped::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
 }
 .tasks-group {
   display: flex;
