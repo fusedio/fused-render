@@ -21,6 +21,7 @@ import {
 import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { notify } from "@platform/lib/notifications";
+import { fsPathFromLocation, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openShareBot } from "@platform/lib/share-bot";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { Modal } from "@platform/ui/modal/Modal";
@@ -252,8 +253,18 @@ export function RailRowMenu({
           onConfirm={(name) => {
             closeDialog();
             if (name === app.name) return;
-            renameFolder(dir, name).then(renamed, (e: unknown) =>
-              notify({ title: friendlyFsError(e, { verb: "rename", name: app.name }), tone: "error" }),
+            renameFolder(dir, name).then(
+              (dst) => {
+                // An open view of the renamed folder (or inside it) would be
+                // left on a path that is gone — follow it.
+                const cur = fsPathFromLocation();
+                if (cur === dir || cur?.startsWith(`${dir}/`)) {
+                  void navigateUrl(urlForFsPath(dst + cur.slice(dir.length), location.search));
+                }
+                renamed();
+              },
+              (e: unknown) =>
+                notify({ title: friendlyFsError(e, { verb: "rename", name: app.name }), tone: "error" }),
             );
           }}
         />
