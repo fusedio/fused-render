@@ -33,6 +33,8 @@ jobs:
       # What the test jobs run: `ALL`, nothing (empty), or one path per line.
       py_tests: ${{ steps.select.outputs.py_tests }}
       bun_tests: ${{ steps.select.outputs.bun_tests }}
+      # JSON list of FUSED_RENDER_TEST_SHARD values for the two pytest jobs.
+      py_shards: ${{ steps.select.outputs.py_shards }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -61,6 +63,16 @@ jobs:
           fi
           { echo "py_tests<<EOF"; echo "$py"; echo "EOF"; echo "bun_tests<<EOF"; echo "$bun"; echo "EOF"; } >> "$GITHUB_OUTPUT"
           count() { if [ "$1" = ALL ]; then echo all; else printf '%s' "$1" | grep -c . || true; fi; }
+          # A PR's CI stays under 10 min: the whole suite is ~14 min of pytest
+          # on one runner, so a big selection is split four ways (~4 min each).
+          # Small ones stay one job (a shard costs ~1 min of setup). A tag runs
+          # one job, because coverage is measured there and must be whole.
+          n=$(count "$py")
+          if [[ "$REF" != refs/tags/* ]] && { [ "$n" = all ] || [ "$n" -gt 120 ]; }; then
+            echo 'py_shards=["1/4","2/4","3/4","4/4"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'py_shards=["1/1"]' >> "$GITHUB_OUTPUT"
+          fi
           {
             echo "### Tests selected for this change"
             echo "- Python test files: $(count "$py")"
@@ -217,8 +229,13 @@ jobs:
           fi
 
   test-python:
+    name: test-python (${{ matrix.shard }})
     needs: [detect-changes, frontend]
     if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect-changes.outputs.py_shards) }}
     # One version: 3.12 is the interpreter every shipped build bundles (DMG,
     # Intel DMG, AppImage). 3.11 and 3.13 legs were dropped 2026-12-09: in
     # the prior week no failure was deterministic on only one version, and the
@@ -252,13 +269,13 @@ jobs:
       # `tests/x.py: N warnings` attribution for the 19 `@app.on_event`
       # deprecations in server/app.py — fixed by migrating those to a lifespan
       # handler, not by a pytest flag.
-      # Coverage only on release tags: it roughly doubles the run (the same
-      # suite took ~17 min with it, ~10 min without), and on a PR it measured
-      # only the selected tests anyway.
+      # Coverage only on release tags: the whole suite took 999 s with it and
+      # 861 s without, and on a PR it would measure only the selected tests.
       - name: Run tests
         env:
           SELECTED: ${{ needs.detect-changes.outputs.py_tests }}
           IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+          FUSED_RENDER_TEST_SHARD: ${{ matrix.shard }}
         run: |
           if [ "$SELECTED" = ALL ]; then
             targets=(tests/)
@@ -322,8 +339,13 @@ jobs:
   # matrix entry — and that entry is gone. The first reason is on its own
   # sufficient, so the job stays separate.
   fused-engine:
+    name: fused-engine (${{ matrix.shard }})
     needs: [detect-changes, frontend]
     if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect-changes.outputs.py_shards) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -369,6 +391,8 @@ jobs:
         run: pip install -e ".[dev,fused]"
 
       - name: Prove the engine tests run rather than skip
+        # Once per run, not once per shard: these three files are unsharded.
+        if: startsWith(matrix.shard, '1/')
         # The failure mode this job exists to avoid is looking like coverage
         # while providing none, so it is asserted twice over:
         #   * FUSED_RENDER_REQUIRE_FUSED_ENGINE turns engine.available() from a
@@ -407,6 +431,7 @@ jobs:
         env:
           FUSED_RENDER_REQUIRE_FUSED_ENGINE: "1"
           SELECTED: ${{ needs.detect-changes.outputs.py_tests }}
+          FUSED_RENDER_TEST_SHARD: ${{ matrix.shard }}
         run: |
           if [ "$SELECTED" = ALL ]; then
             targets=(tests/)
