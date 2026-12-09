@@ -3,6 +3,9 @@ name: test
 on:
   push:
     branches: [main]
+    # A release tag runs everything, with coverage: PRs and main pushes run
+    # only the tests their change can affect (scripts/ci_affected_tests.py).
+    tags: ["v*"]
   pull_request: {}
 
 concurrency:
@@ -21,14 +24,52 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      app: ${{ steps.filter.outputs.app }}
-      linux_desktop: ${{ steps.filter.outputs.linux_desktop }}
-      macos_desktop: ${{ steps.filter.outputs.macos_desktop }}
+      # On a release tag every test job runs (path filters skipped). The DMG
+      # smoke builds stay off: release.yml builds the real ones.
+      app: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.app }}
+      linux_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.linux_desktop }}
+      macos_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.macos_desktop }}
       macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
+      # What the test jobs run: `ALL`, nothing (empty), or one path per line.
+      py_tests: ${{ steps.select.outputs.py_tests }}
+      bun_tests: ${{ steps.select.outputs.bun_tests }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The selection diffs against the PR base / the previous main commit.
+          fetch-depth: 0
+
+      # Best effort, errs toward MORE: a test runs when it imports a changed
+      # module (module-level imports, followed transitively), names a changed
+      # file in its text, or changed itself; shared setup or an unknown base
+      # runs everything. See the script's docstring.
+      - name: Select the affected tests
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$REF" == refs/tags/* ]]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            py=ALL; bun=ALL
+          else
+            base=$([ "$EVENT" = pull_request ] && echo "$PR_BASE" || echo "$PUSH_BEFORE")
+            py=$(python3 scripts/ci_affected_tests.py --base "$base" --kind python)
+            bun=$(python3 scripts/ci_affected_tests.py --base "$base" --kind bun)
+          fi
+          { echo "py_tests<<EOF"; echo "$py"; echo "EOF"; echo "bun_tests<<EOF"; echo "$bun"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          count() { if [ "$1" = ALL ]; then echo all; else printf '%s' "$1" | grep -c . || true; fi; }
+          {
+            echo "### Tests selected for this change"
+            echo "- Python test files: $(count "$py")"
+            echo "- bun test files: $(count "$bun")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: dorny/paths-filter@v3
         id: filter
+        if: steps.select.outputs.full != 'true'
         with:
           filters: |
             # Each platform's packaging paths live in a YAML anchor (must precede
@@ -162,17 +203,22 @@ jobs:
 
       - name: Run shell unit tests (bun test, isolated + parallel)
         working-directory: frontend
-        run: bun test --parallel
+        env:
+          SELECTED: ${{ needs.detect-changes.outputs.bun_tests }}
+        run: |
+          if [ "$SELECTED" = ALL ]; then
+            bun test --parallel
+          elif [ -z "$SELECTED" ]; then
+            echo "No bun test is affected by this change."
+          else
+            # `./` makes each argument a path, not a substring filter.
+            mapfile -t files < <(printf '%s\n' "$SELECTED" | sed 's|^|./|')
+            bun test --parallel "${files[@]}"
+          fi
 
   test-python:
     needs: [detect-changes, frontend]
     if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
-    # Job-level permissions override (not merge with) the workflow-level
-    # block above — restated here because the coverage-comment step below
-    # needs pull-requests: write, which the other jobs must not have.
-    permissions:
-      contents: read
-      pull-requests: write
     # One version: 3.12 is the interpreter every shipped build bundles (DMG,
     # Intel DMG, AppImage). 3.11 and 3.13 legs were dropped 2026-12-09: in
     # the prior week no failure was deterministic on only one version, and the
@@ -206,10 +252,27 @@ jobs:
       # `tests/x.py: N warnings` attribution for the 19 `@app.on_event`
       # deprecations in server/app.py — fixed by migrating those to a lifespan
       # handler, not by a pytest flag.
+      # Coverage only on release tags: it roughly doubles the run (the same
+      # suite took ~17 min with it, ~10 min without), and on a PR it measured
+      # only the selected tests anyway.
       - name: Run tests
-        run: >
-          python -m pytest tests/ -q
-          --cov=fused_render --cov-report=term-missing --cov-report=xml --cov-report=html
+        env:
+          SELECTED: ${{ needs.detect-changes.outputs.py_tests }}
+          IS_TAG: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          if [ "$SELECTED" = ALL ]; then
+            targets=(tests/)
+          elif [ -z "$SELECTED" ]; then
+            echo "No Python test is affected by this change."
+            exit 0
+          else
+            mapfile -t targets < <(printf '%s\n' "$SELECTED")
+          fi
+          cov=()
+          if [ "$IS_TAG" = true ]; then
+            cov=(--cov=fused_render --cov-report=term-missing --cov-report=xml --cov-report=html)
+          fi
+          python -m pytest "${targets[@]}" -q "${cov[@]}"
 
       # An xdist worker that dies with no Python traceback (`[gwN] node down:
       # Not properly terminated`) was killed from outside Python. The kernel log
@@ -221,6 +284,7 @@ jobs:
         run: sudo dmesg -T | grep -iE 'oom|killed process|segfault|python' | tail -n 40 || true
 
       - name: Coverage summary
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
           echo "## Coverage Report (Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -231,6 +295,7 @@ jobs:
           echo "**Total coverage: ${TOTAL}%**" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/upload-artifact@v4
         with:
           name: coverage-html-${{ github.sha }}
@@ -242,16 +307,6 @@ jobs:
           # never wrote htmlcov/coverage.xml — fail loudly instead of quietly
           # shipping an empty coverage artifact.
           if-no-files-found: error
-
-      # Same action + pin as the `fused` and `application/fused-py` CI (org
-      # convention). Reads the .coverage data file pytest-cov just wrote in
-      # this same job/workspace; PR-only (no badge-storage branch on push to
-      # main, unlike some setups — this repo doesn't maintain one).
-      - name: Post coverage comment
-        if: github.event_name == 'pull_request'
-        uses: py-cov-action/python-coverage-comment-action@53ff7553078bad69030786e486677315346c2dd2
-        with:
-          GITHUB_TOKEN: ${{ github.token }}
 
   # The optional fused execution engine (D69) — the engine the migration plan
   # promotes to default, after which the built-in executor goes away. Until this
@@ -347,11 +402,21 @@ jobs:
       - name: Run the full suite with the fused engine installed
         # Not just the engine files: `fused` being importable changes what
         # server.py resolves (engine selection, /api/config) and what the
-        # deploy/pinned-wheel tests can see, so the whole suite is the honest
-        # check that installing the extra doesn't break anything else.
+        # deploy/pinned-wheel tests can see. Same selection as test-python:
+        # the affected tests on a PR or main push, the whole suite on a tag.
         env:
           FUSED_RENDER_REQUIRE_FUSED_ENGINE: "1"
-        run: python -m pytest tests/ -q
+          SELECTED: ${{ needs.detect-changes.outputs.py_tests }}
+        run: |
+          if [ "$SELECTED" = ALL ]; then
+            targets=(tests/)
+          elif [ -z "$SELECTED" ]; then
+            echo "No Python test is affected by this change."
+            exit 0
+          else
+            mapfile -t targets < <(printf '%s\n' "$SELECTED")
+          fi
+          python -m pytest "${targets[@]}" -q
 
   # Does the base install (`pip install fused-render`, no extras) actually
   # WORK for what it is for, `fused-render open`? (LEAN_WHEEL_SPEC.md item 4,
