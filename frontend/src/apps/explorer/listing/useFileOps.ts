@@ -988,7 +988,7 @@ export function useFileOps({
       y,
       items: crumb
         ? readOnly
-          ? [{ label: "Open in New Tab", icon: MenuIcons.newTab, onClick: () => doOpenInNewTab(crumb) }]
+          ? [{ label: "Open in New Tab", icon: MenuIcons.open, onClick: () => doOpenInNewTab(crumb) }]
           : crumbMenu({
             onReveal: () => doReveal(crumb),
             onOpenInNewTab: () => doOpenInNewTab(crumb),

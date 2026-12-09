@@ -102,8 +102,10 @@ export interface EntryMenuRows {
 // "Open in <it>" (an S3 row, which has nothing but a new tab).
 export function openInRow(items: MenuItem[] | undefined): MenuEntry[] {
   if (!items || items.length === 0) return [];
-  if (items.length === 1) return [{ ...items[0], label: "Open in " + items[0].label }];
-  return [{ label: "Open in", icon: MenuIcons.newTab, submenu: () => Promise.resolve(items) }];
+  // The arrow out of a box on every "Open in" (owner, 2026-12-09), as on
+  // Open as App / Open as Canvas.
+  if (items.length === 1) return [{ ...items[0], label: "Open in " + items[0].label, icon: MenuIcons.open }];
+  return [{ label: "Open in", icon: MenuIcons.open, submenu: () => Promise.resolve(items) }];
 }
 
 // Groups → one flat list, a separator between consecutive NON-EMPTY groups and

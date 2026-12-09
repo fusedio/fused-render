@@ -163,7 +163,7 @@ function canvasRowMenuItems(
     },
     {
       label: "Open in new tab",
-      icon: MenuIcons.newTab,
+      icon: MenuIcons.open,
       disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
       onClick: () => {
         if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
