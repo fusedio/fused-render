@@ -609,6 +609,31 @@ def _clean_jobs():
     jobs.reset()
 
 
+_SUPERVISOR_THREADS = ("ai-load-", "ai-fetch-")
+
+
+@pytest.fixture(autouse=True)
+def _supervisor_threads_end_with_their_test():
+    """Join every load/fetch thread this test started before the next one runs.
+
+    Defined after `_clean_jobs`, so it tears down before that fixture's
+    `jobs.reset()` and after `fake_runner`'s `unload()`. A thread that outlives
+    its test reports into `job_id_for(model)`, the SAME row id the next test's
+    load of that model uses, after the reset: a late `_bring_up` failure
+    (`tier=TRAIL`) landed on a fresh load's row and failed
+    `test_a_weights_only_downloads_opening_report_does_not_inherit_a_loads_silent_tier`
+    in the v0.8.84 release gate."""
+    before = set(threading.enumerate())
+    yield
+    deadline = time.monotonic() + 30.0
+    leaked = [t for t in threading.enumerate()
+              if t not in before and t.name.startswith(_SUPERVISOR_THREADS)]
+    for t in leaked:
+        t.join(max(0.0, deadline - time.monotonic()))
+    alive = [t.name for t in leaked if t.is_alive()]
+    assert not alive, f"supervisor threads outlived the test: {alive}"
+
+
 @pytest.fixture(autouse=True)
 def _no_hardware_cache_wait(monkeypatch):
     """`_child_env`'s budget computation waits up to `hw_detect.
