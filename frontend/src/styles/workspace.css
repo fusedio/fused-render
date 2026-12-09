@@ -835,8 +835,7 @@
   left: 0;
   right: 0;
   height: 1px;
-  /* The task head's own line colour (2026-12-09, above). */
-  background: var(--border);
+  background: var(--chrome-rule);
   pointer-events: none;
 }
 /* …NOT ON A HEAD WITH NO ROW 2 (the Claude home; Akshil, 2026-12-08: "border

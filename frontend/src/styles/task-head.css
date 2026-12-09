@@ -1452,7 +1452,7 @@
   background: var(--bg-alt);
 }
 .task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) .task-head-row {
-  box-shadow: inset 0 -1px 0 var(--border);
+  box-shadow: inset 0 -1px 0 var(--chrome-rule);
 }
 /* …AND ITS RULE IS THE PANEL HEAD'S (owner, 2026-12-08: "pin header and
    expanded chat header the border css seems diff … make sure css
@@ -1608,7 +1608,7 @@
    pixel, as the panel's `::before` does (workspace.css). */
 .task-head.task-head.is-two-line:has(.rail-pin-btn.is-pinned) .task-head-row {
   padding-bottom: 0;
-  box-shadow: 0 1px 0 var(--border);
+  box-shadow: 0 1px 0 var(--chrome-rule);
 }
 
 /* -- A RAIL WINDOW'S FIRST ROW: THE PLACE STANDS BY THE PIN, THE DOOR HAS
