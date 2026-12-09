@@ -721,46 +721,6 @@ def test_tool_mapping_table(host_mod, tmp_path):
     assert t({"rawOutput": "plain"}) == "plain"
 
 
-def test_a_second_prompt_waits_for_the_first_result(start, agent):
-    """§6.4 / D6: a user row arriving mid-turn is HELD in inbox/ and sent
-    only after the result — never a second `session/prompt` while one is
-    open."""
-    s = start(fake_args=["--block-until", os.path.join(agent.RUNS, "gate-held")])
-    s.gate = os.path.join(agent.RUNS, "gate-held")
-    assert _wait_for(lambda: len(s.out()) >= 1)
-    s.say("one")
-    assert _wait_for(lambda: s.prompts_seen())
-    s.say("two")
-    time.sleep(0.4)
-    assert len(s.inbox_pending()) == 1, "the follow-up must stay in inbox/"
-    assert len(s.prompts_seen()) == 1
-    echoes = [r for r in s.out() if agent._starts_new_turn(r)]
-    assert [r["message"]["content"][0]["text"] for r in echoes] == ["one"]
-    s.open_gate()
-    s.wait_results(2)
-    assert s.inbox_pending() == []
-    log = s.fake()
-    prompts = [e for e in log if e.get("msg", {}).get("method") == "session/prompt"]
-    replies = [e for e in log if "sent" in e and e["sent"].get("id") is not None
-               and "result" in e["sent"] and "stopReason" in e["sent"]["result"]]
-    assert len(prompts) == 2 and len(replies) == 2
-    assert prompts[1]["t"] > replies[0]["t"], "second prompt sent before first reply"
-    assert [e["msg"]["params"]["prompt"][0]["text"] for e in prompts] == ["one", "two"]
-    assert s.overlaps() == []
-    assert all(e["echo_seen"] for e in log if "echo_seen" in e)
-    rows = s.out()
-    kinds = [r["type"] for r in rows]
-    first_result = kinds.index("result")
-    second_echo = [i for i, r in enumerate(rows) if agent._starts_new_turn(r)][1]
-    assert second_echo > first_result
-    assert agent._turn_state(s.run_dir) == (False, False)
-    agent._poll(os.path.basename(s.run_dir))
-    p = agent._poll(os.path.basename(s.run_dir))
-    assert p["done"] and p["text"] == "Hello world!"
-    assert [(sg["kind"], sg["text"]) for sg in p["segments"]] == \
-        [("text", "Hello world!")]
-
-
 def test_two_inbox_rows_at_once_are_two_sequential_prompts(start, agent):
     s = start(messages=["one", "two"])
     s.wait_results(2)

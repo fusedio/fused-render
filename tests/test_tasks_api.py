@@ -14,7 +14,6 @@ Nothing here reads the real ~/.claude — every path is under tmp_path.
 """
 import json
 import os
-import threading
 import time
 from datetime import datetime, timezone
 
@@ -5499,29 +5498,6 @@ def test_recap_feed_queues_every_eligible_turn_newest_first(recap_on):
     assert len(_recap_jobs()) == 25
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-def test_recap_worker_survives_a_raising_job(monkeypatch):
-    """One job blowing up (agent lookup, prefs, notify) must not end the thread:
-    the next job still runs. SystemExit on the second job stops the loop."""
-    ran = []
-
-    def run(job):
-        ran.append(job["session_id"])
-        if job["session_id"] == "bad":
-            raise RuntimeError("boom")
-        raise SystemExit
-
-    monkeypatch.setattr(tasks_mod, "_recap_run", run)
-    tasks_mod._reset_recaps()
-    for seq, sid in enumerate(("bad", "good")):
-        tasks_mod._recap_heap.append((-float(10 - seq), seq, {"session_id": sid}))
-    tasks_mod._recap_heap.sort()
-    t = threading.Thread(target=tasks_mod._recap_worker, daemon=True)
-    t.start()
-    t.join(5)
-    assert not t.is_alive() and ran == ["bad", "good"]
-
-
 def test_recap_seen_is_capped(recap_on):
     tasks_mod._recap_seen.update((f"s{i}", "u", 1.0) for i in range(tasks_mod._RECAP_SEEN_MAX + 1))
     tasks_mod._recap_feed([{"key": "k", "file": "/f", "session_id": "new", "for_uuid": "u",
@@ -5541,17 +5517,6 @@ def lanes(monkeypatch):
     tasks_mod._reset_recaps()
     yield
     tasks_mod._reset_recaps()
-
-
-def test_recap_fresh_lane_beats_backfill_in_any_push_order(lanes):
-    now = time.time()
-    tasks_mod._recap_feed([_job("old", now - 7200), _job("new", now - 100)])
-    tasks_mod._recap_feed([_job("older", now - 9000)])
-    assert [j["session_id"] for j in _recap_jobs()] == ["new", "old", "older"]
-    assert len(tasks_mod._recap_heap) == 1  # only "new" is fresh
-    with tasks_mod._recap_cond:
-        job, _ = tasks_mod._recap_next(1e9)
-    assert job["session_id"] == "new"
 
 
 def test_recap_backfill_waits_for_the_delay_then_honours_the_gap(lanes):

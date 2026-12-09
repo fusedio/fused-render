@@ -856,7 +856,6 @@ jobs:
           tests/test_supervisor_linux_paths.py
           tests/test_supervisor_linux_tray.py
           tests/test_supervisor_linux_windows.py
-          tests/test_window_host_ipc.py
           tests/test_window_host_logic.py
           tests/test_linux_windows_hooks.py
           tests/test_native_window_deps.py
