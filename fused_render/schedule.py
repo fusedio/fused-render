@@ -5297,7 +5297,7 @@ def supersede_comebacks(entry: dict) -> list[str]:
     return gone
 
 
-_LIMIT_WORDS = ("usage limit", "session limit")
+_LIMIT_WORDS = ("usage limit", "session limit", "hour limit", "weekly limit")
 
 
 def _limit_row(obj: dict) -> bool:

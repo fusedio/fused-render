@@ -1015,3 +1015,19 @@ def test_a_far_comeback_by_delay_seconds_is_not_stored(client, target):
     assert r.status_code == 200, r.text
     assert r.json() == {"ok": True, "skipped": True, "entry": None}
     assert _comebacks() == []
+
+
+def test_the_clis_5_hour_sentence_is_the_usage_limit(client, projects_dir, agent):
+    """Newer CLIs say "You've hit your 5-hour limit": with no `quotaLimits` on
+    the row, its words alone must still file it as the usage limit, never as
+    a failure ("Something went wrong")."""
+    row_ = _limit(-890)
+    del row_["quotaLimits"]
+    row_["message"]["content"][0]["text"] = (
+        "You've hit your 5-hour limit · resets 9pm (America/New_York)")
+    records = [_user("wire up the chart", -900), row_]
+    _write(projects_dir, records)
+    row = _row(client)
+    assert row["status"] == "blocked" and row["blocked_reason"] == "usage_limit"
+    assert agent._is_limit_error(row_["message"]["content"][0]["text"])
+    assert schedule._limit_row(row_)

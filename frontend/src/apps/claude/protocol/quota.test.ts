@@ -14,6 +14,7 @@ import {
   retryPressStep,
   retryPressTimes,
   untilText,
+  isPlanLimitText,
 } from "./quota";
 import type { Quota } from "./types";
 
@@ -207,5 +208,14 @@ describe("queuedRetryStep", () => {
   test("already in the press's snapshot (a waiting retry run again): the first lap without it is gone", () => {
     const snapshot = new Set(["r"]);
     expect(queuedRetryStep(start(snapshot), "r", new Set()).gone).toBe(true);
+  });
+});
+
+describe("isPlanLimitText", () => {
+  test("knows the CLI's newer 5-hour and weekly sentences", () => {
+    expect(isPlanLimitText("You've hit your 5-hour limit · resets 9pm (America/New_York)")).toBe(true);
+    expect(isPlanLimitText("You've hit your weekly limit · resets Mon 9am")).toBe(true);
+    expect(isPlanLimitText("You've hit your session limit · resets 4:50pm")).toBe(true);
+    expect(isPlanLimitText("API Error: 529 Overloaded")).toBe(false);
   });
 });

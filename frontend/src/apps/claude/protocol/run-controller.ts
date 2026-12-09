@@ -1322,13 +1322,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *
    * `emit` once, not twice: two patches would paint an intermediate transcript.
    */
-  const reportTrouble = (trouble: Trouble) => {
+  const reportTrouble = (trouble: Trouble, runEnd = false) => {
     const row: ErrorTurn = {
       role: "error",
       key: nextKey("e"),
       text: trouble.message,
       kind: trouble.kind,
       ...(trouble.quota ? { quota: trouble.quota } : {}),
+      ...(runEnd ? { runEnd: true } : {}),
     };
     // THE LIMIT'S INSTANT, for `refreshHistory`'s "did the chat go on past
     // it" (the live row carries no transcript stamp).
@@ -1341,6 +1342,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
   /** T:13698 `addError(message)` — classify, then report. */
   const addError = (message: string, fromAgent = false) =>
     reportTrouble(troubleFromMessage(message, fromAgent, undefined, curBackend()));
+  /** The error a run ENDED on (`ErrorTurn.runEnd`). */
+  const addRunError = (message: string) =>
+    reportTrouble(troubleFromMessage(message, false, undefined, curBackend()), true);
 
   /**
    * A REPLY LANDED, SO WHATEVER THE RED ROWS REPORTED IS OVER. A failure card
@@ -1380,11 +1384,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  still sat above it the whole turn. Mirrors agent.py `_drop_resolved_errors`. */
   const retireErrors = (opts: { limitOnly?: boolean; at?: number } = {}) => {
     let lastUser = -1;
+    let lastReply = -1;
     state.turns.forEach((t, i) => {
       if (t.role === "user") lastUser = i;
+      if (t.role === "assistant") lastReply = i;
     });
+    // …OR A FAILURE CLAUDE HAS ALREADY GONE ON PAST. A background task's wake,
+    // or the CLI carrying on by itself, answers with no new user line, so the
+    // error row sits after the last user bubble and the rule above never took
+    // it: the limit card stayed over a resumed turn for as long as that turn
+    // ran. A run-ending failure (live `runEnd`, or a restored transcript row,
+    // which is only ever one) with a reply after it is over; a refusal
+    // reported mid-run ("Could not send") is about another line and stays.
+    const passed = (t: ErrorTurn, i: number): boolean =>
+      i < lastReply && (isPlanLimit(t) || !!t.runEnd || typeof t.at === "number");
     const goes = (t: Turn, i: number): boolean =>
-      t.role === "error" && i < lastUser && (!opts.limitOnly || isPlanLimit(t));
+      t.role === "error" && (i < lastUser || passed(t, i)) && (!opts.limitOnly || isPlanLimit(t));
     const gone = state.turns.filter((t, i): t is ErrorTurn => goes(t, i));
     let hadLimit = false;
     if (gone.length) {
@@ -1525,8 +1540,12 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const sessionId = state.sessionId;
     if (!FILE || !sessionId) return false;
     scheduledRuns.add(runId);
-    const trouble: Trouble = { ...troubleFromMessage(error, false, undefined, curBackend()), quota };
-    reportTrouble(trouble);
+    // THE PLAN LIMIT BY THE CLI'S OWN WORD (`quota.status === "rejected"`), not
+    // by its sentence: "You've hit your 5-hour limit" matched none of the
+    // classifier's phrases and drew "Something went wrong" with no reset time
+    // and no Retry now.
+    const trouble: Trouble = { ...troubleFromMessage(error, false, undefined, curBackend()), kind: "limit", quota };
+    reportTrouble(trouble, true);
     // ONLY THE FIVE-HOUR WINDOW BOOKS ONE (`comebackWanted`, Akshil
     // 2026-12-07). A weekly or monthly limit days away keeps the card — its
     // reset time and Retry now — and schedules nothing. The failure is still
@@ -2671,8 +2690,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // The comeback is gated on ownership like the stop note below: a
           // superseded loop's end must not print or schedule anything.
           if (end.error && limitHit(poll.quota) && loopSeq === seat) {
-            if (!scheduleComeback(runId, end.error, poll.quota)) addError(end.error);
-          } else if (end.error) addError(end.error);
+            if (!scheduleComeback(runId, end.error, poll.quota)) addRunError(end.error);
+          } else if (end.error) addRunError(end.error);
           // A REPLY LANDED (text kept, a bubble on screen): whatever the red
           // rows reported is over. `keepText` and not "no note": a reply that
           // finished before a stop landed is still a reply, and an empty end
