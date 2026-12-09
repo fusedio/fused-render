@@ -449,6 +449,8 @@ function visibleWidth(
  *  BECAUSE of this answer, and counting it would undo it. */
 export function measureHiddenMarks(root: HTMLElement, q: SearchQuery): Map<string, string[]> {
   const out = new Map<string, string[]>();
+  // A test renderer's host stubs have no DOM queries: nothing to measure.
+  if (typeof root.querySelectorAll !== "function") return out;
   const styles = new Map<Element, CSSStyleDeclaration>();
   const boxes = new Map<Element, DOMRect>();
   for (const row of root.querySelectorAll<HTMLElement>("[data-search-key]")) {

@@ -3736,7 +3736,9 @@ export function fieldMatches(f: FieldText, token: SearchToken): boolean {
   if (f.field === "session") return HEXISH.test(token.text) && f.folded.includes(token.text);
   if (token.id) {
     const n = token.id.n;
-    if (token.id.kind === "task" && f.field === "id" && idNumber(f.text) === n) return true;
+    // The printed id answers an id-shaped token by NUMBER only: "t1" names
+    // T001, never T1001 by the prefix of its text.
+    if (token.id.kind === "task" && f.field === "id") return idNumber(f.text) === n;
     if (token.id.kind === "message" && f.field === "message" && idNumber(f.text.split(" ")[0]) === n) return true;
     if (token.id.kind === "pr") return f.field === "pr" && idNumber(f.text) === n;
   }

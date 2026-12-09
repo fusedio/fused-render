@@ -1693,7 +1693,8 @@ export function TaskFilterControls({
     const box = searchBox.current;
     const seat = trail.current;
     if (!box || !seat) return;
-    const pad = () => box.style.setProperty("--search-status-w", `${Math.ceil(seat.getBoundingClientRect().width) + 10}px`);
+    // Guarded: a test renderer hands back host stubs with no `style` API.
+    const pad = () => box.style?.setProperty?.("--search-status-w", `${Math.ceil(seat.getBoundingClientRect?.().width ?? 0) + 10}px`);
     pad();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(pad);
