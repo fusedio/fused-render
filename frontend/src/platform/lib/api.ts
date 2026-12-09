@@ -379,6 +379,20 @@ export function buildDiagnostics(opts: DiagnosticsOptions = {}): Promise<Diagnos
   return postJson<DiagnosticsResult>("/api/diagnostics", opts);
 }
 
+/** The Preferences build in flight, or the last one's outcome — held by the
+ *  server so a page reopened mid-build re-attaches instead of offering a
+ *  second (a POST while one runs is a 409). */
+export interface DiagnosticsStatus {
+  running: boolean;
+  system_log: boolean;
+  result: DiagnosticsResult | null;
+  error: string | null;
+}
+
+export function fetchDiagnosticsStatus(): Promise<DiagnosticsStatus> {
+  return getJson<DiagnosticsStatus>("/api/diagnostics/status");
+}
+
 /** `GET /api/health` (SPEC §50): the running server's identity. `started_at`
  *  is what the Diagnostics "since app started" window preset reads. */
 export interface ServerHealth {
