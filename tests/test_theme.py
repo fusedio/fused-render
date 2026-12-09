@@ -393,6 +393,28 @@ def test_bootstrap_preset_ids_match_theme_ts_in_index_and_lan():
             assert f'html[data-theme-name="{pid}"][data-theme="light"]' in head, (path, pid)
 
 
+def test_unsaved_appearance_starts_dark_everywhere():
+    """First launch (nothing saved, or storage blocked) paints Dark; only an
+    explicit System choice follows the OS. lib/theme.ts, both pre-paint
+    bootstraps and the view runtime must agree, or a view would paint a
+    different base than its shell."""
+    ts = read_repo_file("frontend/src/platform/lib/theme.ts")
+    assert 'export const DEFAULT_THEME_PREF: ThemePref = "dark";' in ts
+    for path in ("frontend/index.html", "frontend/lan.html"):
+        head = read_repo_file(path)
+        head = head[: head.index("</head>")]
+        assert re.search(
+            r'\} else if \(pref !== "system"\) \{[^}]*theme = "dark"',
+            head,
+        ), f"{path}: unsaved pref must resolve to dark before the OS query"
+    runtime = read_repo_file("fused_render/static/runtime.js")
+    assert 'if (pref !== "system" && window.parent === window) return "dark";' in runtime
+    index = read_repo_file("frontend/index.html")
+    assert 'pref === "light" || pref === "system" ? pref : "dark"' in index, (
+        "native titlebar must be told dark when nothing is saved"
+    )
+
+
 # --- Default view scrollbars (runtime.js) -----------------------------------
 
 

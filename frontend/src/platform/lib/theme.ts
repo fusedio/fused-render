@@ -43,6 +43,11 @@ export const THEME_PREF_LABELS: Record<ThemePref, string> = {
   dark: "Dark",
 };
 
+// What a first launch gets when nothing is saved: Dark. Only an explicit
+// System choice follows the OS. Duplicated in index.html, lan.html and
+// static/runtime.js (tests/test_theme.py pins them together).
+export const DEFAULT_THEME_PREF: ThemePref = "dark";
+
 function isPref(value: unknown): value is ThemePref {
   return value === "system" || value === "light" || value === "dark";
 }
@@ -50,9 +55,9 @@ function isPref(value: unknown): value is ThemePref {
 export function loadThemePref(): ThemePref {
   try {
     const raw = localStorage.getItem(THEME_KEY);
-    return isPref(raw) ? raw : "system";
+    return isPref(raw) ? raw : DEFAULT_THEME_PREF;
   } catch {
-    return "system"; // private-mode / quota — behave as the default
+    return DEFAULT_THEME_PREF; // private-mode / quota — behave as the default
   }
 }
 
@@ -61,7 +66,7 @@ function saveThemePref(pref: ThemePref): void {
     localStorage.setItem(THEME_KEY, pref);
   } catch {
     // storage unavailable — the choice is best-effort, so a failed write is
-    // fine: this session still honors it, the next one starts from System.
+    // fine: this session still honors it, the next one starts from the default.
   }
 }
 
