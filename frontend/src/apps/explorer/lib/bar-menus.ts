@@ -142,22 +142,23 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
   if (kind === "app" || kind === "appFile" || kind === "canvas") {
     const app = kind !== "canvas";
-    // One run, no rules (owner, 2026-12-09): the kebab and the crumb bar are
-    // the eight rows alone. A row or the background adds its file group
-    // between two rules, and App settings closes the list beside Delete.
-    const head = [
-      rows.open,
-      rows.share,
+    // Owner, 2026-12-09: Open as App · Share… | Download … Reveal in Finder |
+    // Send to bot… · App settings on the kebab and the crumb bar. A row or the
+    // background keeps the first rule, then its file group between two rules,
+    // and App settings closes the list beside Delete.
+    const isShare = (r: MenuEntry) => r !== "separator" && r.label === "Share…";
+    const lead = [rows.open, rows.share?.filter(isShare)];
+    const body = [
+      rows.share?.filter((r) => !isShare(r)),
       ...(app ? [relabel(rows.duplicate, "Duplicate app"), relabel(rows.rename, "Rename app…")] : []),
       rows.reveal,
-      rows.bot,
     ];
-    const tail = [rows.remove, app ? rows.settings : undefined];
     const middle = [rows.create, rows.clipboard, rows.compress];
-    if (middle.every((g) => !g || g.length === 0)) {
-      return grouped([[...head, ...(rows.remove?.length ? [] : tail)], rows.remove?.length ? tail : []]);
+    const settings = app ? rows.settings : undefined;
+    if (middle.every((g) => !g || g.length === 0) && !rows.remove?.length) {
+      return grouped([lead, body, [rows.bot, settings]]);
     }
-    return grouped([head, middle, tail]);
+    return grouped([lead, [...body, rows.bot], middle, [rows.remove, settings]]);
   }
   const head = [rows.open, openInRow(rows.openIn), rows.bot];
   if (kind === "file") {

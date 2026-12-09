@@ -105,6 +105,7 @@ test("plain folder ignores app-only rows a surface might pass", () => {
 const APP_ROWS = [
   "Open as App",
   "Share…",
+  "—",
   "Download app",
   "Duplicate app",
   "Rename app…",
@@ -124,9 +125,20 @@ const appBar = () => ({
   settings: rows("App settings"),
 });
 
-test("app kebab / crumb: exactly the eight rows, no rules, App settings LAST", () => {
+test("app kebab / crumb: Open as App · Share… | Download … Reveal | Send to bot… · App settings", () => {
   for (const kind of ["app", "appFile"] as const) {
-    expect(labels(entryMenu(kind, appBar()))).toEqual([...APP_ROWS, "App settings"]);
+    expect(labels(entryMenu(kind, appBar()))).toEqual([
+      "Open as App",
+      "Share…",
+      "—",
+      "Download app",
+      "Duplicate app",
+      "Rename app…",
+      "Reveal in Finder",
+      "—",
+      "Send to bot…",
+      "App settings",
+    ]);
   }
 });
 
@@ -170,8 +182,15 @@ test("app folder relabels keep the row's own action", () => {
 
 test("canvas: Open as Canvas | Download canvas | Reveal · Send to bot, then the surface's groups", () => {
   const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
-  const head = ["Open as Canvas", "Download canvas", "Reveal in Finder", "Send to bot…"];
-  expect(labels(entryMenu("canvas", bar))).toEqual(head);
+  const head = ["Open as Canvas", "—", "Download canvas", "Reveal in Finder", "Send to bot…"];
+  expect(labels(entryMenu("canvas", bar))).toEqual([
+    "Open as Canvas",
+    "—",
+    "Download canvas",
+    "Reveal in Finder",
+    "—",
+    "Send to bot…",
+  ]);
   expect(
     labels(entryMenu("canvas", { ...bar, create: rows("New Folder…", "New File…"), clipboard: rows("Paste") })),
   ).toEqual([...head, "—", "New Folder…", "New File…", "Paste"]);
