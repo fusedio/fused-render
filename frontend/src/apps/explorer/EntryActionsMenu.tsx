@@ -124,9 +124,13 @@ function openAppSettingsFor(dir: string, known: AppCheck[] | null | undefined): 
   ]).then((c) => openAppSettings(dir, c));
 }
 
-// A listing row's dot: what the cache already knows, never a fetch — a
-// right-click must not start a Doctor scan of every app folder pointed at.
+// A listing row's dot: the cache, and the passive read (no git fetch) asked
+// the moment the menu shows it — so the dot says where App settings will land
+// before the click, not only after the app was opened once.
 function CachedDoctorDot({ dir }: { dir: string }) {
+  useEffect(() => {
+    void appDoctorChecks(dir);
+  }, [dir]);
   return <AppDoctorStatusDot checks={useCachedAppDoctorChecks(dir)} />;
 }
 

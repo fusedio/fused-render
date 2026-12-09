@@ -142,15 +142,22 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
   if (kind === "app" || kind === "appFile" || kind === "canvas") {
     const app = kind !== "canvas";
-    return grouped([
-      [rows.open],
-      [rows.share],
-      app ? [relabel(rows.duplicate, "Duplicate app"), relabel(rows.rename, "Rename app…")] : [],
-      [rows.reveal, rows.bot],
-      [rows.create, rows.clipboard, rows.compress],
-      [rows.remove],
-      app ? [rows.settings] : [],
-    ]);
+    // One run, no rules (owner, 2026-12-09): the kebab and the crumb bar are
+    // the eight rows alone. A row or the background adds its file group
+    // between two rules, and App settings closes the list beside Delete.
+    const head = [
+      rows.open,
+      rows.share,
+      ...(app ? [relabel(rows.duplicate, "Duplicate app"), relabel(rows.rename, "Rename app…")] : []),
+      rows.reveal,
+      rows.bot,
+    ];
+    const tail = [rows.remove, app ? rows.settings : undefined];
+    const middle = [rows.create, rows.clipboard, rows.compress];
+    if (middle.every((g) => !g || g.length === 0)) {
+      return grouped([[...head, ...(rows.remove?.length ? [] : tail)], rows.remove?.length ? tail : []]);
+    }
+    return grouped([head, middle, tail]);
   }
   const head = [rows.open, openInRow(rows.openIn), rows.bot];
   if (kind === "file") {

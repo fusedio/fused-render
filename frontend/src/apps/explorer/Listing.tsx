@@ -787,7 +787,7 @@ export default function Listing({
   // and the app rows track their probes. The arrangement is bar-menus'
   // entryMenu for the folder's kind; this only fills the rows.
   const buildFolderMenu = (surface: "bar" | "background" = "bar"): MenuEntry[] => {
-    const own = folderGroups();
+    const own = folderGroups({ app: appRows.isEntry && !folderCanvas });
     // An S3 folder: the read-only rows alone — nothing local applies.
     if (remote) return entryMenu("plain", own);
     if (!folderCanvas && !appRows.isEntry) return entryMenu("plain", own);
@@ -830,7 +830,7 @@ export default function Listing({
     if (remote || !appRowsEnabled) return undefined;
     if (!row.isDir) {
       if (!appRows.isEntry || row.path !== entryFsPath) return undefined;
-      const own = folderGroups();
+      const own = folderGroups({ app: true });
       return {
         kind: "appFile",
         open: [

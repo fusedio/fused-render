@@ -6,7 +6,7 @@
 // survive this component's per-folder remount, which a move can cause mid-flight
 // by spring-loading a crumb.
 import { useEffect, useRef, useState } from "react";
-import { navigate, navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { embedUrlForFsPath, navigate, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import {
   writeFile,
@@ -19,6 +19,7 @@ import {
   statPath,
   revealPath,
   getConfig,
+  getAppEntry,
 } from "@platform/lib/api";
 import type { ArchiveFormat } from "@platform/lib/api";
 import { canonFsPath } from "@platform/lib/path-url";
@@ -501,7 +502,9 @@ export function useFileOps({
   const duplicateInFlight = useRef(false);
   // `announce`: say where the copy went — the kebab's Duplicate copies the
   // folder ON SCREEN, whose copy lands in its parent, out of view.
-  const doDuplicate = (rows: RowCtx[], opts?: { announce?: boolean }) => {
+  // `openAsApp`: Duplicate app — the copy opens as an app in a new tab, the
+  // same door as Open as App (its entry page in the embed).
+  const doDuplicate = (rows: RowCtx[], opts?: { announce?: boolean; openAsApp?: boolean }) => {
     if (!rows.length || duplicateInFlight.current) return;
     duplicateInFlight.current = true;
     run(async () => {
@@ -526,6 +529,19 @@ export function useFileOps({
       // where it went instead; a row's copy is a row here and gets selected.
       if (opts?.announce) notify({ title: `Duplicated as ${basename(last)}`, tone: "info" });
       else pendingSelectRef.current = last;
+      if (opts?.openAsApp) {
+        const copy = last;
+        void getAppEntry(copy).then(
+          (r) => {
+            if (!r.entry) return;
+            const url = embedUrlForFsPath(canonFsPath(r.entry));
+            if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+          },
+          () => {
+            /* the copy is made and shown; opening it is a convenience */
+          },
+        );
+      }
     }, { verb: "duplicate", name: batchLabel(rows) }).finally(() => {
       duplicateInFlight.current = false;
     });
@@ -899,7 +915,9 @@ export function useFileOps({
       // The app's / canvas's own (from the listing); a plain row has none.
       share: info?.share ?? [],
       rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(row) }],
-      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate([row]) }],
+      duplicate: [
+        { label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate([row], { openAsApp: kind === "app" }) },
+      ],
       clipboard: [
         { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [row.path], op: "cut" }) },
         { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [row.path], op: "copy" }) },
@@ -926,7 +944,8 @@ export function useFileOps({
   // canRenameBase allows touching THIS folder — root and home never get
   // them. Rebuilt per call, which is how Paste's enabled state tracks the
   // clipboard.
-  const folderGroups = (): EntryMenuRows => {
+  // `app`: this folder is an app — its Duplicate (app) opens the copy.
+  const folderGroups = (opts?: { app?: boolean }): EntryMenuRows => {
     const dir = normDir(base);
     const copyPath = [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: () => doCopyPath(dir) }];
     const refresh = [{ label: "Refresh", icon: MenuIcons.refresh, onClick: refetch }];
@@ -948,7 +967,10 @@ export function useFileOps({
               label: "Duplicate",
               icon: MenuIcons.duplicate,
               onClick: () =>
-                doDuplicate([{ path: dir, name: basename(dir), isDir: true, parentDir: dirname(dir) }], { announce: true }),
+                doDuplicate([{ path: dir, name: basename(dir), isDir: true, parentDir: dirname(dir) }], {
+                  announce: true,
+                  openAsApp: opts?.app,
+                }),
             },
           ]
         : [],
