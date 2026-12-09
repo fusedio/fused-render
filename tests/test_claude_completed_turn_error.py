@@ -67,3 +67,28 @@ def test_limit_hit_still_reports_its_result(agent, run_dir):
          "result": text, "errors": [], "session_id": "s"},
     ])
     assert text in data["error"]
+
+
+UNCHECKED_ROW = {"type": "result", "subtype": "success", "is_error": True,
+                 "terminal_reason": "completed", "result": "Done: the whole reply.",
+                 "errors": [UNCHECKED]}
+
+
+def test_bot_engine_error_text_is_errors_for_completed_turn():
+    from fused_render.bots import agent_engine
+    said = agent_engine._result_error(UNCHECKED_ROW)
+    assert "Auto mode could not check" in said
+    assert "[auto_mode_unchecked]" not in said
+    assert "whole reply" not in said
+    limit = {"type": "result", "subtype": "success", "is_error": True,
+             "terminal_reason": "api_error", "result": "You've hit your session limit",
+             "errors": []}
+    assert agent_engine._result_error(limit) == "You've hit your session limit"
+
+
+def test_oneshot_error_text_is_errors_for_completed_turn():
+    from fused_render.server import ai
+    payload, err = ai._ai_result_payload(dict(UNCHECKED_ROW), "sonnet")
+    assert payload is None
+    assert "Auto mode could not check" in err
+    assert "whole reply" not in err

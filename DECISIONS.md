@@ -8984,3 +8984,10 @@ The "N% until auto-compact" line over the box is gone. The ring shows "N% left" 
 
 - Supersedes D630's "a re-stage wipes the template `.venv`, a cheap relink": on macOS a fresh venv costs a 7 to 28 s first-load scan of its native libraries. `_stage` now carries each ready venv over, and drops its sidecar when the template's `pyproject.toml`/`uv.lock` changed so the next use re-syncs in place.
 - `_env_install_worker._build` reads the manifest digest before `uv sync`, so a manifest changed mid-sync is not recorded as current.
+
+## D1607: A completed turn flagged `is_error` reports its `errors`, not its reply (2026-12-09, completed-turn-not-error)
+
+- Claude Code writes `{subtype: "success", is_error: true, terminal_reason: "completed"}` when the model finished but auto mode left tool calls unchecked; `result` is then the whole reply and the failure is in `errors` (`... [auto_mode_unchecked]`). Real failures (limit hits, "Not logged in") are `terminal_reason: "api_error"` with the text in `result`. The discriminator is `terminal_reason == "completed"`.
+- Applied in `claude_agent/agent.py` (`_result_error`, used by `_poll`), `bots/agent_engine.py` (`_result_error`) and `server/ai.py` (`_ai_result_payload`). The tag suffix is stripped. Each site carries its own copy: agent.py is loaded by path and cannot be imported from the others.
+- Ruled out: `claude_agent/headsup.py` and `server/routers/claude_sessions.py` recap readers only gate on `is_error` and return "" (no recap) for such a row; skipping is the safe outcome and no error text is shown. `agent_oneshot.py` is the Cursor CLI's JSON shape, not Claude Code's. The frontend has no result-row `is_error` reader; it shows the server's `error` field.
+- Not changed: the bot engine still treats a completed-but-flagged turn as a failed call (retry loop); only its message text changed.

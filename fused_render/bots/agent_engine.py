@@ -718,8 +718,18 @@ def _login_fix(err: str) -> dict:
 
 
 def _result_error(ev: dict) -> str:
-    """A failed `result` event's own words: the result text, else its errors list, else the subtype."""
-    return str(ev.get("result") or "").strip() or ", ".join(map(str, ev.get("errors") or [])) or str(ev.get("subtype") or "error")
+    """A failed `result` event's own words: the result text, else its errors list, else the subtype.
+
+    A turn the model finished (`terminal_reason: "completed"`) can still be
+    flagged `is_error` (auto mode left some tool calls unchecked). Its `result`
+    is the model's reply, not the failure, so the `errors` list leads, each
+    entry's trailing `[tag]` dropped."""
+    errors = [str(e) for e in ev.get("errors") or []]
+    if ev.get("terminal_reason") == "completed":
+        notes = [n for n in (re.sub(r"\s*\[[a-z_]+\]\s*$", "", e).strip() for e in errors) if n]
+        if notes:
+            return "\n".join(notes)
+    return str(ev.get("result") or "").strip() or ", ".join(errors) or str(ev.get("subtype") or "error")
 
 
 def _usage(bot, sess: Turn, ev: dict, ok: bool) -> None:

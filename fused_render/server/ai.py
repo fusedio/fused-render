@@ -901,6 +901,11 @@ def _ai_result_payload(data: dict, requested_model: str):
     except (LookupError, TypeError):
         return None, "claude CLI returned an unexpected response shape"
     if data.get("is_error") or data.get("subtype") not in (None, "success"):
+        if data.get("terminal_reason") == "completed" and data.get("errors"):
+            # A finished turn flagged is_error: `result` is the reply, the
+            # failure is in `errors` (each entry ends in the CLI's own `[tag]`).
+            text = "; ".join(re.sub(r"\s*\[[a-z_]+\]\s*$", "", str(e)).strip()
+                             for e in data["errors"])
         return None, f"claude CLI reported an error: {str(text)[:500]}"
     # The requested model may be an alias (haiku/sonnet/opus); modelUsage is
     # keyed by the full id the CLI actually ran, so prefer that for the echo.
