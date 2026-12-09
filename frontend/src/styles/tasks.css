@@ -3502,8 +3502,8 @@ button.tasks-draft-pill.is-on:focus-visible {
   max-width: none;
   --tasks-column-max: 1050px;
 }
-.schedule-page .schedule-main:has(> .tasks-list.is-grouped) > :not(.tasks-list),
-.schedule-page .schedule-main:has(> .ws-root) > :not(.ws-root),
+.schedule-page .schedule-main:has(> .tasks-list.is-grouped) > :not(.tasks-list, .ws-undo, .modal-overlay),
+.schedule-page .schedule-main:has(> .ws-root) > :not(.ws-root, .ws-undo, .modal-overlay),
 .schedule-page .schedule-main > .tasks-list.is-grouped > *,
 .schedule-page .schedule-main > .ws-root > :is(.tasks-bulk-bar, .schedule-tv-empty),
 .schedule-page .schedule-main > .ws-root > .ws-list > * {
@@ -3528,8 +3528,11 @@ button.tasks-draft-pill.is-on:focus-visible {
      pointer); the flat List and the cards wall, whose bar floats over rows, keep
      the overlay one. A standard scrollbar property would make Chromium ignore the
      webkit rules, so it is reset to `auto`. The 12px column comes out of the
-     content box, so the right padding gives it back and the cards stay put. */
+     content box, so the right padding gives it back and the cards stay put;
+     `scrollbar-gutter: stable` reserves the column even when the list is too
+     short to scroll, so that arithmetic holds either way. */
   padding-right: max(0px, var(--tasks-list-bleed, 0px) - 12px);
+  scrollbar-gutter: stable;
   scrollbar-width: auto;
   scrollbar-color: auto;
 }

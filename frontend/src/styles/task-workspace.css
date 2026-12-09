@@ -36,8 +36,11 @@
   padding-left: max(var(--tasks-list-bleed, 0px), 24px);
   margin-right: calc(-1 * var(--tasks-list-bleed, 0px));
   /* The classic bar (12px, below) takes its column out of the content box, so the
-     padding gives that much back and the cards stay at the column. */
+     padding gives that much back and the cards stay at the column;
+     `scrollbar-gutter: stable` reserves the column even when the list is too
+     short to scroll. */
   padding-right: max(0px, var(--tasks-list-bleed, 0px) - 12px);
+  scrollbar-gutter: stable;
   /* The bar sits in the page's edge padding, not over cards, so this scroller
      uses the classic `::-webkit-scrollbar` bar (a wider thumb under the pointer)
      instead of the overlay one: a standard scrollbar property would make Chromium
