@@ -187,7 +187,43 @@ def test_a_taken_back_line_stops_holding_the_echo_gate(agent):
         fh.write("10\n20\n")
 
     agent._unqueue(run_id, "line-uuid-2")
-    with open(gate, encoding="utf-8") as fh:
-        assert fh.read().split() == ["10"]
+    # A send landing meanwhile appends; the take-back never rewrites the file.
+    with open(gate, "a", encoding="utf-8") as fh:
+        fh.write("30\n")
     agent._unqueue(run_id, "line-uuid-1")
-    assert not os.path.exists(gate)
+    with open(gate, encoding="utf-8") as fh:
+        assert fh.read().split() == ["10", "20", "x", "30", "x"]
+
+
+@pytest.mark.parametrize("backend", ["codex", "copilot", "gemini", "cursor",
+                                     "opencode"])
+def test_other_hosts_claim_an_entry_before_sending_it(agent, backend):
+    """Every host renames an entry into `done/` before sending it, so an
+    unqueue that removes it from `inbox/` first means it is never sent, and
+    one that lands mid-send finds it drained (not cancelled)."""
+    import threading
+    path = os.path.join(AGENT_DIR, f"{backend}_host.py")
+    spec = importlib.util.spec_from_file_location(f"unq_{backend}_host", path)
+    host_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(host_mod)
+    run_id, run_dir = _run(agent)
+    agent._write_inbox_entry(run_dir, "gone", "line-uuid-1")
+    agent._write_inbox_entry(run_dir, "kept", "line-uuid-2")
+    assert agent._unqueue(run_id, "line-uuid-1")["cancelled"] is True
+
+    sent, seen = [], []
+
+    class Fake:
+        lock = threading.Lock()
+        turn_open = False
+        _user_text = staticmethod(host_mod._Host._user_text)
+
+        def send_prompt(self, text, uuid):
+            seen.append(agent._unqueue(run_id, uuid))
+            sent.append(text)
+
+    fake = Fake()
+    fake.run_dir = run_dir
+    host_mod._Host.drain_inbox(fake)
+    assert sent == ["kept"]
+    assert seen == [{"cancelled": False}]

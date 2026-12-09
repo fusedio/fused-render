@@ -9454,25 +9454,21 @@ def _unqueue(run_id: str, message_uuid: str) -> dict:
     return {"cancelled": True, "text": words(drained[1])}
 
 
+#: A `pending_echo` line that cancels one send (`_drop_pending_echo`).
+_ECHO_CANCELLED = "x"
+
+
 def _drop_pending_echo(run_dir: str) -> None:
     """A taken-back line will never echo, so `pending_echo` stops waiting for
-    it: one offset line goes (the newest; `_poll` counts lines and scans from
-    the oldest), and the file with it once none are left."""
+    it. The file is APPENDED to, never rewritten: `_send` appends its offsets
+    from another request, and a read-modify-write here could drop one. A
+    cancel token tells `_poll` to wait for one echo fewer."""
     path = os.path.join(run_dir, "pending_echo")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            lines = fh.read().split()
-    except OSError:
+    if not os.path.exists(path):
         return
-    lines = lines[:-1]
     try:
-        if lines:
-            tmp = f"{path}.tmp"
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write("".join(f"{t}\n" for t in lines))
-            os.replace(tmp, path)
-        else:
-            os.remove(path)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{_ECHO_CANCELLED}\n")
     except OSError:
         pass
 
@@ -13831,19 +13827,23 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
     if os.path.exists(pending_echo_path):
         try:
             with open(pending_echo_path, encoding="utf-8") as fh:
-                offsets = [int(t) for t in fh.read().split()]
+                tokens = fh.read().split()
+            cancelled = tokens.count(_ECHO_CANCELLED)
+            offsets = [int(t) for t in tokens if t != _ECHO_CANCELLED]
         except (OSError, ValueError):
-            offsets = []
+            cancelled, offsets = 0, []
         pending_offset = min(offsets) if offsets else 0
-        sends_outstanding = max(1, len(offsets))
-        saw_echo_since_send = False
+        # Sends taken back by ↑ will never echo (`_drop_pending_echo`); when
+        # every send was taken back there is nothing left to wait for.
+        sends_outstanding = len(offsets) - cancelled if cancelled else max(1, len(offsets))
+        saw_echo_since_send = sends_outstanding <= 0
         # Where the echo's line ENDS in `out.jsonl` — the same absolute
         # offsets `ends` records for the window's rows, so the two compare.
         echo_end = 0
         try:
             with open(os.path.join(run_dir, "out.jsonl"), "rb") as fh:
                 fh.seek(pending_offset)
-                tail = fh.read()
+                tail = b"" if saw_echo_since_send else fh.read()
         except OSError:
             tail = b""
         line_off = pending_offset

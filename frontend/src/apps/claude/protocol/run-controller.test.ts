@@ -6374,6 +6374,7 @@ describe("queued lines follow the server's inbox", () => {
   test("a line the run already read stays queued", async () => {
     let controller!: ChatController;
     let back = "unset" as string | null;
+    let kept = null as string[] | null;
     const made = makeController({
       start: () => ({ run_id: "r1" }),
       send: () => ({ sent: true as const }),
@@ -6383,7 +6384,9 @@ describe("queued lines follow the server's inbox", () => {
           await controller.sendFollowUp("later", { clientId: "u1" });
           await settle();
           back = await controller.unqueueNewest();
-          expect(controller.getState().queued).toEqual(["later"]);
+          // Captured here, asserted below: a throw inside the poll handler
+          // becomes controller error state, not a failed test.
+          kept = [...controller.getState().queued];
         }
         return poll({ done: n > 0 });
       },
@@ -6391,6 +6394,7 @@ describe("queued lines follow the server's inbox", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(back).toBeNull();
+    expect(kept).toEqual(["later"]);
     controller.dispose();
   });
 });

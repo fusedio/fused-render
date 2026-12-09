@@ -3585,6 +3585,10 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const row = [...state.inbox].reverse().find((m) => m.uuid);
     const target = mine?.opts.clientId || row?.uuid;
     if (!target) return null;
+    // Held before asking: a poll landing while the server cancels drops the
+    // queue entry (`reconcileQueued`) but not its bubble.
+    const bubble = mine?.bubble;
+    const typed = mine?.typed;
     let res: { cancelled: boolean; text?: string } | { error: string };
     try {
       res = await run("unqueue", { run_id: runId, client_uuid: target });
@@ -3593,14 +3597,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
     if (disposed || !("cancelled" in res) || !res.cancelled) return null;
     const entry = queued.find((q) => q.opts.clientId === target);
+    if (bubble) dropTurn(bubble);
     if (entry) {
-      dropTurn(entry.bubble);
       queued.splice(queued.indexOf(entry), 1);
       publishQueued();
     }
     const inboxRow = state.inbox.find((m) => m.uuid === target);
     publishInbox(state.inbox.filter((m) => m.uuid !== target));
-    return entry?.typed || res.text || inboxRow?.text || entry?.wire || null;
+    return typed || res.text || inboxRow?.text || entry?.wire || null;
   }
 
   async function stopRun(): Promise<void> {
