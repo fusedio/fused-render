@@ -760,7 +760,7 @@ export default function Listing({
       open: [
         {
           label: "Open as Canvas",
-          icon: MenuIcons.fullscreen,
+          icon: MenuIcons.open,
           title: "Open " + name + " in a new tab, without the sidebar and toolbar",
           onClick: () =>
             void window.open(embedUrlForFsPath(join(dir, "canvas.toml"), "?_mode=canvas"), "_blank", "noopener"),
@@ -791,14 +791,15 @@ export default function Listing({
     // An S3 folder: the read-only rows alone — nothing local applies.
     if (remote) return entryMenu("plain", own);
     if (!folderCanvas && !appRows.isEntry) return entryMenu("plain", own);
-    // An app or canvas: the background keeps New Folder… · New File… · Paste;
-    // the kebab and the crumb bar do not.
+    // An app or canvas: the kebab, the crumb bar and the background are one
+    // list (owner, 2026-12-09), New Folder… · New File… · Paste included.
     const rows = {
       duplicate: own.duplicate,
       rename: own.rename,
       reveal: own.reveal,
       bot: own.bot,
-      ...(surface === "background" ? { create: own.create, clipboard: own.clipboard } : {}),
+      create: own.create,
+      clipboard: own.clipboard,
     };
     if (folderCanvas) return entryMenu("canvas", { ...rows, ...canvasRows(normDir(fsPath)) });
     return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });

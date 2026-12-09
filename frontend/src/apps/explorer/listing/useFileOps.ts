@@ -6,7 +6,7 @@
 // survive this component's per-folder remount, which a move can cause mid-flight
 // by spring-loading a crumb.
 import { useEffect, useRef, useState } from "react";
-import { embedUrlForFsPath, navigate, navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { embedUrlForFsPath, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import {
   writeFile,
@@ -38,8 +38,6 @@ import {
   remapClipboardPath,
   pruneDescendantPaths,
   trashEntry,
-  resolveOpenWithModes,
-  buildOpenWithItems,
   buildCompressItems,
   friendlyFsError,
 } from "@apps/explorer/lib/fs-actions";
@@ -823,18 +821,6 @@ export function useFileOps({
     })();
   };
 
-  // Lazy loader for the Open With submenu: resolves the entry's template modes
-  // (resolveOpenWithModes mirrors Preview's filter + condition-gate handling).
-  // Selecting a mode navigates to the entry with `_mode` set; the default mode
-  // deletes the param.
-  const loadOpenWith = (path: string) => async (): Promise<MenuItem[]> => {
-    const modes = await resolveOpenWithModes(path);
-    return buildOpenWithItems(modes, (mode, isDefault) => {
-      const search = isDefault ? "" : "?_mode=" + encodeURIComponent(mode);
-      navigateUrl(urlForFsPath(path, search));
-    });
-  };
-
   // The "Open in ▸" elsewheres of one path: a new tab, Finder (the OS's own
   // file manager), and the terminal drawer — in the folder itself, or a file's
   // parent. Remote: the new tab alone.
@@ -863,10 +849,9 @@ export function useFileOps({
   const rowMenu = (row: RowCtx, rows: RowCtx[], info?: RowKind): MenuEntry[] => {
     const dir = targetDirOf(row);
     const n = rows.length;
-    const open: MenuEntry[] = [
-      { label: "Open", icon: MenuIcons.open, onClick: () => navigate(row.path, { isDir: row.isDir }) },
-      ...(info?.open ?? []),
-    ];
+    // No "Open" and no "Open With" (owner, 2026-12-09): a click opens a row;
+    // an app or canvas row keeps its own Open as App / Open as Canvas.
+    const open: MenuEntry[] = info?.open ?? [];
     if (readOnly) {
       if (n > 1) {
         return [{ label: `Copy ${n} paths`, icon: MenuIcons.copyPath, onClick: () => doCopyPaths(rows.map((r) => r.path)) }];
@@ -898,12 +883,8 @@ export function useFileOps({
       });
     }
     const kind: EntryKind = info?.kind ?? (row.isDir ? "plain" : "file");
-    // An app / canvas row: its own open row only (no Open, Open With).
-    const plainRow = kind === "plain" || kind === "file";
     return entryMenu(kind, {
-      open: plainRow
-        ? [...open, { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith(row.path) }]
-        : info?.open,
+      open,
       openIn: openInItems(row.path, row.isDir, row.parentDir),
       // A file to a bot's FILES folder, or a folder to the folders it may
       // read, with a message (lib/share-bot-row, the one definition).

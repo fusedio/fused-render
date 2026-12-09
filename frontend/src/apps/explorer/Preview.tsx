@@ -31,7 +31,6 @@ import {
   notePathDeleted,
   remapClipboardPath,
   trashEntry,
-  buildOpenWithItems,
   friendlyFsError,
 } from "@apps/explorer/lib/fs-actions";
 import { crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
@@ -48,7 +47,7 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInNewTab, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import { flushedBeforeSwitch, isAppPath, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
 import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import {
@@ -88,7 +87,7 @@ const CHAT_MODE = "claude";
 const SAVE_ON_FLAG =
   new URLSearchParams(location.search).get("_saveon") === "blur" ? "&_saveon=blur" : "";
 import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
-import ContextMenu, { type MenuEntry, type MenuItem } from "@platform/ui/ContextMenu";
+import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
@@ -247,14 +246,10 @@ type PreviewDialog =
 // selection), reacts to mutations by NAVIGATING: a rename moves to the renamed
 // path (preserving the current query, i.e. `_mode`/params), a trash/delete
 // moves to the parent folder listing — so neither leaves a dead URL. Action
-// bodies come from lib/fs-actions, shared with Listing. `loadOpenWith` is
-// supplied by the caller since the two preview variants resolve modes
-// differently (TemplatePreview already knows its templates; FallbackPreview
-// re-stats).
+// bodies come from lib/fs-actions, shared with Listing.
 function usePreviewFileMenu(
   fsPath: string,
   stat: StatResult,
-  loadOpenWith: () => Promise<MenuItem[]>,
   // "This preview owns the window's crumb bar" — the same flag that portals its
   // mode control into it. While it holds, a right-click anywhere on that bar
   // opens THIS file's menu (topbar-menu.ts + lib/bar-menus).
@@ -415,7 +410,6 @@ function usePreviewFileMenu(
   const buildMenu = (): MenuEntry[] =>
     entryMenu(stat.is_dir ? "plain" : "file", {
       ...barRows(),
-      open: [{ label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith }],
       duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate() }],
       clipboard: [
         { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
@@ -1469,25 +1463,8 @@ function TemplatePreview({
       ? () => setMode(isListing ? (counterpart as string) : "_listing")
       : null;
 
-  // Preview already knows its resolved templates, so Open With switches mode
-  // IN PLACE (setMode does the editor-flush + `_mode` replaceState) rather than
-  // re-navigating to the same path — no re-stat, no iframe teardown/rebuild
-  // beyond the mode change the switcher would make anyway.
-  //
-  // It lists EVERY mode, companions included — "Open With → Claude" is a
-  // request for the chat, and where the chat lives is this view's business, not
-  // the menu's.
-  //
-  // IN A WORKSPACE FRAME (§56 WS-25) Claude lives in the window's right
-  // panel: its row opens it there (a `_mode` here would do nothing). Git is
-  // a content mode there (`frameGit`).
-  const openMode = (m: string) => {
-    if (IS_WS_FRAME && m === CHAT_MODE) void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=claude"));
-    else void setMode(m);
-  };
-  const loadOpenWith = () => Promise.resolve(buildOpenWithItems(offered, openMode));
   const fileMenuRef = useRef<(() => MenuEntry[]) | null>(null);
-  const fileOps = usePreviewFileMenu(fsPath, stat, loadOpenWith, actionsInTopbar, fileMenuRef, remoteUrl);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, fileMenuRef, remoteUrl);
 
   // THE APP ROWS (EntryActionsMenu's hook): Open as App, Share… / Download
   // app and App settings, gated on this file being its folder's entry page
@@ -2089,10 +2066,7 @@ function FallbackPreview({
   onReload?: () => void;
   remoteUrl?: string;
 }) {
-  // No renderable views back this file (that's why it's the fallback), so Open
-  // With resolves to the empty "No views available" list without a re-stat.
-  const loadOpenWith = () => Promise.resolve(buildOpenWithItems([], () => {}));
-  const fileOps = usePreviewFileMenu(fsPath, stat, loadOpenWith, actionsInTopbar, undefined, remoteUrl);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, undefined, remoteUrl);
   return (
     <>
       {!actionsInTopbar && <Header fsPath={fsPath} stat={stat} onContextMenu={fileOps.onContextMenu} />}
