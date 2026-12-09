@@ -106,6 +106,8 @@ import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { AppDoctorPanel, type RunPreviewShot } from "@platform/ui/AppDoctorModal";
 import { captureAndSaveAppPreview, frameLoaded, otherSheetOpen, shownElement } from "@platform/lib/app-preview-shot";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
+import { useGitModeDot } from "@apps/explorer/lib/git-mode-dot";
+import { ModeDot } from "@apps/explorer/BarMenu";
 import { McpFrame, folderModeSrc } from "@apps/explorer/McpDialog";
 import { AppExpertsControl } from "./AppExpertsControl";
 import { AppDoctorStatusDot } from "@platform/ui/AppDoctorStatusDot";
@@ -505,6 +507,8 @@ export default function AppPage({
     !m.pending && m.entry && m.entry.path !== null ? folderModeSrc(m.entry.path, dir) : null;
   const mcpSrc = modeSrc(folderMcp);
   const gitSrc = modeSrc(folderGit);
+  // The Git tab wears the explorer's Git-mode dot (red > yellow > green).
+  const gitDot = useGitModeDot(gitSrc ? dir : null);
   const modeOffered = (m: typeof folderMcp, id: AppPageTab) =>
     (!m.pending && !!m.entry && m.entry.path !== null) || (m.pending && urlTab === id);
   const offered = (id: AppPageTab) =>
@@ -1104,6 +1108,13 @@ export default function AppPage({
                           <span className="app-page-doctor-mark">
                             <Icon data-icon="inline-start" />
                             <AppDoctorStatusDot checks={doctorChecks} />
+                          </span>
+                        ) : id === "git" && gitDot ? (
+                          // The explorer's Git-mode dot, in the Doctor dot's
+                          // corner seat.
+                          <span className="app-page-doctor-mark">
+                            <Icon data-icon="inline-start" />
+                            <ModeDot entry={{ dot: gitDot.dot, dotLabel: gitDot.label }} />
                           </span>
                         ) : id === "community" ? (
                           // Same corner-badge seat as the Doctor dot, so the

@@ -1574,3 +1574,17 @@ def test_the_secrets_commit_step_cannot_be_read_as_commit_the_secret_fix(workspa
                                      row["findings"], row["detail"])
     assert "commit the fix" not in prompt.lower()
     assert "live" in prompt.lower() or "relocat" in prompt.lower()
+
+
+def test_fix_all_prompt_leaves_the_preview_row_to_set_preview():
+    from fused_render import app_doctor
+
+    checks = [
+        {"id": "preview", "state": app_doctor.FAIL, "label": "Has a preview.png thumbnail",
+         "kind": "fact", "detail": "no preview.png", "findings": []},
+        {"id": "readme", "state": app_doctor.FAIL, "label": "Has a README",
+         "kind": "fact", "detail": "missing", "findings": []},
+    ]
+    prompt = app_doctor.doctor_prompt_all("/x/app/index.html", checks)
+    assert "readme" in prompt
+    assert "preview.png thumbnail" not in prompt

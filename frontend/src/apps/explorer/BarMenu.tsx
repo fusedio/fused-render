@@ -217,7 +217,7 @@ export interface ModeMenuEntry {
 // rail's Git door wears.
 const DOT_HUE = { red: "is-attention", yellow: "is-running", green: "is-unread" } as const;
 
-function ModeDot({ entry }: { entry: Pick<ModeMenuEntry, "dot" | "dotLabel"> | undefined }) {
+export function ModeDot({ entry }: { entry: Pick<ModeMenuEntry, "dot" | "dotLabel"> | undefined }) {
   if (!entry?.dot) return null;
   return (
     <span
@@ -229,15 +229,8 @@ function ModeDot({ entry }: { entry: Pick<ModeMenuEntry, "dot" | "dotLabel"> | u
   );
 }
 
-// The worst dot among `entries` (red > yellow > green): what a control that
-// folds them away (the trigger, More) shows so the state is seen unopened.
-function worstDot(entries: ModeMenuEntry[]): ModeMenuEntry | undefined {
-  for (const hue of ["red", "yellow", "green"] as const) {
-    const hit = entries.find((e) => e.dot === hue);
-    if (hit) return hit;
-  }
-  return undefined;
-}
+// The dot rides on its own entry only (owner, 2026-12-09) — the Git row or
+// segment — never on the trigger or More, which name another mode.
 
 // An accessible name that overrides the button's content also hides the
 // dot's own label inside it, so the dot's words ride on the end of it.
@@ -340,14 +333,13 @@ function ModeMenuTrigger({
       className="bar-ctl bar-ctl-bordered mode-menu-btn"
       aria-haspopup="menu"
       aria-expanded={open}
-      aria-label={withDot(activeEntry || switching ? "View mode: " + label : label, worstDot(entries))}
+      aria-label={activeEntry || switching ? "View mode: " + label : label}
       title={switching ? label + " — switching…" : "Change view mode"}
       onClick={onClick}
     >
       {/* The spinner takes the icon's place for the length of the switch. */}
       <span className="mode-menu-icon">
         {switching ? <span className="mode-icon-spinner" /> : activeEntry?.icon}
-        <ModeDot entry={worstDot(entries)} />
       </span>
       {/* The label slot is sized by EVERY mode name at once (hidden ghost
           rows stacked on one grid cell), so the trigger holds the widest
@@ -768,7 +760,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
               className={"bar-ctl mode-tab mode-tab-more" + (view === "compact" ? " bar-ctl-icon" : "")}
               aria-haspopup="menu"
               aria-expanded={moreMenu.pos !== null}
-              aria-label={withDot(moreViews, worstDot(more))}
+              aria-label={moreViews}
               title={view === "compact" ? moreViews : undefined}
               onClick={moreMenu.toggle}
             >
@@ -784,7 +776,6 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                 ) : (
                   <CaretIcon open={moreMenu.pos !== null} />
                 )}
-                <ModeDot entry={worstDot(more)} />
               </span>
             </button>
           )}

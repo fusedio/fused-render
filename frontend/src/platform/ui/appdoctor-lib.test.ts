@@ -474,3 +474,10 @@ test("the fix button counts issues without info rows, and calls an info-only rep
   expect(fixButtonLabel([info, info])).toBe("Fix 2 suggestions");
   expect(fixButtonLabel([check("p", "pass")])).toBe("Nothing to fix");
 });
+
+test("the preview row is Set preview's, never a Claude fix", () => {
+  const preview = check("preview", "fail", { severity: "warning" });
+  const warn = check("w", "fail", { severity: "warning" });
+  expect(fixButtonLabel([warn, preview])).toBe("Fix 1 issue");
+  expect(fixButtonLabel([preview])).toBe("Nothing to fix");
+});

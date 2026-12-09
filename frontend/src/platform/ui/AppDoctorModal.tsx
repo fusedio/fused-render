@@ -101,6 +101,7 @@ import {
   appOverviewUrl,
   gitRowFetchPending,
   groupBySection,
+  isClaudeFixable,
   isContribRow,
   rowActionLabel,
   fixButtonLabel,
@@ -381,8 +382,11 @@ function CheckRow({
               Open app page
             </Button>
           )}
+          {/* The preview row's own action is Set / Edit preview — a
+              screenshot, no Claude session — so it takes no Fix beside it. */}
           {failing &&
             !contribRow &&
+            !previewAction &&
             (check.task ? (
               <Button
                 variant="secondary"
@@ -789,8 +793,9 @@ function AppDoctorFixAllButton({ report, busy, liveTask, fixAll, followLive }: R
         busy ||
         report === null ||
         !report.entry ||
-        // A contrib row's failure is the app page's to settle, never Fix all's.
-        !report.checks.some((c) => c.state === "fail" && !isContribRow(c))
+        // A contrib row's failure is the app page's to settle, and the
+        // preview row is Set preview's — never Fix all's.
+        !report.checks.some((c) => c.state === "fail" && isClaudeFixable(c))
       }
       title={
         report && !report.entry

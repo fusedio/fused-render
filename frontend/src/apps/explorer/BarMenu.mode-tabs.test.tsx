@@ -16,6 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import {
   beginPromotion,
+  ModeDot,
   ModeMenu,
   modeSeatWords,
   NO_PROMOTION,
@@ -577,21 +578,20 @@ describe("the git entry's status dot", () => {
     { mode: "_listing", icon: icon("listing") },
     { mode: "git", icon: icon("git"), dot, dotLabel },
   ];
-  test("the trigger wears it and says it, whichever mode is active", () => {
+  test("the trigger names another mode, so it wears no dot", () => {
     const html = renderToStaticMarkup(
       createElement(ModeMenu, { entries: withDot("green", "Git: 2 to push"), active: "_listing", onSelect: () => {} }),
     );
-    expect(html).toContain('aria-label="View mode: Listing (Git: 2 to push)"');
-    expect(html).toContain(
-      '<span class="sidebar-rail-dot mode-dot is-unread" role="img" aria-label="Git: 2 to push" title="Git: 2 to push"></span>',
-    );
+    expect(html).toContain('aria-label="View mode: Listing"');
+    expect(html).not.toContain("mode-dot");
   });
-  test("red, yellow and green map to the rail's hues", () => {
+  test("the Git entry's own dot: red, yellow and green map to the rail's hues", () => {
     const hue = (dot: "red" | "yellow" | "green") =>
-      renderToStaticMarkup(createElement(ModeMenu, { entries: withDot(dot, "x"), active: "_listing", onSelect: () => {} }));
+      renderToStaticMarkup(createElement(ModeDot, { entry: { dot, dotLabel: "Git: x" } }));
     expect(hue("red")).toContain("mode-dot is-attention");
     expect(hue("yellow")).toContain("mode-dot is-running");
     expect(hue("green")).toContain("mode-dot is-unread");
+    expect(hue("green")).toContain('aria-label="Git: x"');
   });
   test("no dot, no mark", () => {
     const html = renderToStaticMarkup(createElement(ModeMenu, { entries: FOUR, active: "code", onSelect: () => {} }));
