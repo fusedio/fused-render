@@ -924,3 +924,187 @@ jobs:
           git add Casks/fused-render.rb
           git commit -m "fused-render ${VERSION}"
           git push origin main
+
+  # ── Slack (#fused-render-releases) ─────────────────────────────────────
+  # One failure notifier per branch of the job graph, each needing only that
+  # branch, so a failure is posted when it happens instead of after the
+  # slowest build (a notifier needing every job would wait for notarization).
+  # Each one names the failed job, its failed step and the error from its
+  # log, linked to the job. `!cancelled() && needs.X.result == 'failure'`:
+  # without a status function GitHub skips the job once its parent failed.
+  # `cancelled` too: a job that hits its timeout ends cancelled while the run
+  # goes on (a manual cancel of the run is excluded by !cancelled()).
+  # continue-on-error so a Slack outage never marks a release failed; with
+  # no SLACK_RELEASES_WEBHOOK_URL secret the script only warns.
+  notify-failed-gate:
+    needs: [verify, prepare-release]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read # checkout
+      actions: read # read the run's jobs and their logs
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  notify-failed-tests-nonblocking:
+    needs: verify-nonblocking
+    if: ${{ !cancelled() && (needs.verify-nonblocking.result == 'failure' || needs.verify-nonblocking.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  notify-failed-pypi:
+    needs: [build-pypi, publish-pypi]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  notify-failed-macos:
+    needs: build-sign-notarize-release
+    if: ${{ !cancelled() && (needs.build-sign-notarize-release.result == 'failure' || needs.build-sign-notarize-release.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  notify-failed-macos-intel:
+    needs: build-sign-notarize-release-intel
+    if: ${{ !cancelled() && (needs.build-sign-notarize-release-intel.result == 'failure' || needs.build-sign-notarize-release-intel.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  notify-failed-linux:
+    needs: build-linux-release
+    if: ${{ !cancelled() && (needs.build-linux-release.result == 'failure' || needs.build-linux-release.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  notify-failed-publish:
+    needs: [publish-download-page, bump-homebrew]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py failure
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Posted once every release job succeeded. `skipped` is allowed (a
+  # platforms=linux dispatch skips the macOS jobs) but prepare-release must
+  # have run: when verify fails everything below it is skipped, and "no
+  # failure among needs" alone would announce a release that never happened.
+  # verify-nonblocking is left out: an override release has shipped whatever
+  # its tests say, and notify-failed-tests-nonblocking reports those.
+  notify-released:
+    needs:
+      - prepare-release
+      - build-pypi
+      - publish-pypi
+      - build-sign-notarize-release
+      - build-sign-notarize-release-intel
+      - build-linux-release
+      - publish-download-page
+      - bump-homebrew
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/release_slack.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/release_slack.py released
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          IGNORE_TEST_FAILURES: ${{ inputs.ignore_test_failures }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}

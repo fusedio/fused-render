@@ -90,6 +90,16 @@ A release is: bump `__version__`, land that bump on `main` **through a PR**, the
    If `publish-pypi` failed, rerun just that job (`gh run rerun <run-id> --failed`);
    `build-pypi` refusing a tag/version mismatch means the tag is wrong, not the job.
 
+## Slack
+
+The release workflow posts to `#fused-render-releases` through the
+`SLACK_RELEASES_WEBHOOK_URL` secret (an incoming webhook). A failed job is
+posted as soon as it ends, with its failed step, the error from its log and a
+link to the job; a release where every job succeeded or was skipped gets one
+"released" message. The `notify-*` jobs run `scripts/release_slack.py`; to try
+a change against a past run without posting:
+`GITHUB_TOKEN=$(gh auth token) RELEASE_TAG=vX.Y.Z python3 scripts/release_slack.py failure --dry-run --run-id <id> --jobs verify`.
+
 ## When the test gate fails
 
 The first job in `release.yml`, `verify`, runs the full test workflow on the
