@@ -1,6 +1,6 @@
 // Per-filetype icons for the file explorer (Listing rows + search results) and
 // the sidebar's Fused folder link. Small monochrome inline SVGs in the same
-// house style as FinderIcon/SplitIcons: 16x16, viewBox 0 0 24 24, fill none,
+// house style as FinderIcon: 16x16, viewBox 0 0 24 24, fill none,
 // stroke currentColor, round caps/joins — hand-written Lucide-geometry paths,
 // no npm dependency. Per-category tint comes from CSS (.file-icon--<variant>
 // in shell.css); the SVG itself is colourless and inherits via currentColor.

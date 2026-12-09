@@ -15,7 +15,7 @@ import { describe, expect, test } from "bun:test";
   href: "http://localhost/",
 };
 
-const { attachEmbedUrlChange, detachEmbedUrlChange } = await import("./layout-codec");
+const { attachEmbedUrlChange, detachEmbedUrlChange, firstPanelPane } = await import("./layout-codec");
 
 /** The minimum of an iframe: a contentWindow you can dispatch events on. */
 function fakeIframe() {
@@ -55,5 +55,32 @@ describe("attachEmbedUrlChange", () => {
 
     win.dispatchEvent(new Event("popstate"));
     expect(calls).toBe(1);
+  });
+});
+
+describe("firstPanelPane (retired split-view URLs)", () => {
+  test("an old split URL opens its first pane, query kept", () => {
+    expect(firstPanelPane("?_layout=(/a/b.csv?_mode=table,/c)")).toMatchObject({
+      path: "/a/b.csv",
+      query: "?_mode=table",
+    });
+    expect(firstPanelPane("?_layout=((/x;/y),/z)")).toMatchObject({ path: "/x", query: "" });
+  });
+
+  test("no readable layout → null (the caller falls back to its folder)", () => {
+    expect(firstPanelPane("")).toBeNull();
+    expect(firstPanelPane("?_layout=()")).toBeNull();
+    expect(firstPanelPane("?_layout=/unwrapped")).toBeNull();
+    expect(firstPanelPane("?_layout=(/a")).toBeNull();
+    expect(firstPanelPane("?_layout=((),/b)")).toBeNull();
+  });
+
+  test("the split's global params join the pane's query; the pane's own win", () => {
+    expect(firstPanelPane("?city=sf&x=2&_theme=dark&_layout=(/a.html?x=1,/b)")).toMatchObject({
+      path: "/a.html",
+      query: "?x=1&city=sf",
+    });
+    expect(firstPanelPane("?city=sf&_layout=(/a.html,/b)")).toMatchObject({ query: "?city=sf" });
+    expect(firstPanelPane("?_layout=(/,/b)")).toMatchObject({ path: "/", query: "" });
   });
 });

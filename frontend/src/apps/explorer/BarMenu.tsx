@@ -19,7 +19,7 @@
 // into the crumb strip as bare glyphs.
 //
 // Both popups are position:fixed off the trigger's rect rather than absolutely
-// positioned: .panel-pane and the tab bar clip their overflow, and a menu that
+// positioned: the tab bar clips its overflow, and a menu that
 // works in three of four bars is a menu that will be reported as broken in the
 // fourth. And they are PORTALED TO <body> (see ContextMenu.tsx for the why): a
 // fixed box left under the bar is pinned to whichever ancestor is a containing
@@ -36,7 +36,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
+import ContextMenu, { type MenuEntry, type MenuItem } from "@platform/ui/ContextMenu";
 import { modeTitle } from "@platform/lib/mode-name";
 import { measurePathRoom, pickModeView, type ModeView } from "@apps/explorer/listing/search-path-room";
 
@@ -57,7 +57,8 @@ interface MenuPos {
 // Escape, and on window blur — a click landing inside any iframe never reaches
 // this document, but it does blur the shell window (the pane bars live above a
 // grid of iframes, so this is the common case, not the exotic one).
-function useMenuAnchor(align: "left" | "right" = "left") {
+// `selfDismiss` false: the popup (a ContextMenu) dismisses itself.
+function useMenuAnchor(align: "left" | "right" = "left", selfDismiss = true) {
   const [pos, setPos] = useState<MenuPos | null>(null); // non-null = open
   const rootRef = useRef<HTMLDivElement | null>(null);
   // The popup is portaled out of `rootRef`'s subtree, so "inside" is either.
@@ -65,7 +66,7 @@ function useMenuAnchor(align: "left" | "right" = "left") {
   const backdropRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!pos) return;
+    if (!pos || !selfDismiss) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
       // A press on the scrim is the scrim's to answer, on the CLICK (below):
@@ -86,7 +87,7 @@ function useMenuAnchor(align: "left" | "right" = "left") {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", onBlur);
     };
-  }, [pos]);
+  }, [pos, selfDismiss]);
 
   const toggle = (e: MouseEvent) => {
     // The pane bar's trigger sits inside click-handling chrome (a tab button,
@@ -144,7 +145,7 @@ function useMenuAnchor(align: "left" | "right" = "left") {
       )
     : null;
 
-  return { pos, rootRef, popupRef, toggle, close, backdrop };
+  return { pos, rootRef, popupRef, toggle, close, backdrop, backdropRef };
 }
 
 function CaretIcon({ open }: { open: boolean }) {
@@ -204,6 +205,37 @@ export interface ModeMenuEntry {
   // Not a second spelling of `pending`: pending says "we don't know yet" and
   // spins, this says "we know, and here is the answer".
   disabledReason?: string;
+  // A status dot on the entry's icon (the `git` entry's repository state:
+  // red > yellow > green, apps/explorer/lib/git-mode-dot), with its words —
+  // the dot's title and aria-label ("Git: 2 to push").
+  dot?: "red" | "yellow" | "green";
+  dotLabel?: string;
+}
+
+// The dot's hue in the rail's own vocabulary (sidebar.css `.sidebar-rail-dot`):
+// red = attention, yellow = running, green = unread — the same three hues the
+// rail's Git door wears.
+const DOT_HUE = { red: "is-attention", yellow: "is-running", green: "is-unread" } as const;
+
+export function ModeDot({ entry }: { entry: Pick<ModeMenuEntry, "dot" | "dotLabel"> | undefined }) {
+  if (!entry?.dot) return null;
+  return (
+    <span
+      className={"sidebar-rail-dot mode-dot " + DOT_HUE[entry.dot]}
+      role="img"
+      aria-label={entry.dotLabel}
+      title={entry.dotLabel}
+    />
+  );
+}
+
+// The dot rides on its own entry only (owner, 2026-12-09) — the Git row or
+// segment — never on the trigger or More, which name another mode.
+
+// An accessible name that overrides the button's content also hides the
+// dot's own label inside it, so the dot's words ride on the end of it.
+function withDot(name: string, entry: ModeMenuEntry | undefined): string {
+  return entry?.dot && entry.dotLabel ? `${name} (${entry.dotLabel})` : name;
 }
 
 interface ModeMenuProps {
@@ -370,6 +402,7 @@ function ModeMenuPopup({
         >
           <span className="bar-menu-item-icon">
             {e.pending ? <span className="mode-icon-spinner" /> : e.icon}
+            <ModeDot entry={e} />
           </span>
           <span className="bar-menu-item-label">{modeTitle(e.mode)}</span>
         </button>
@@ -701,7 +734,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                   type="button"
                   role="radio"
                   aria-checked={isActive}
-                  aria-label={word ? undefined : name}
+                  aria-label={word ? undefined : withDot(name, e)}
                   className={"bar-ctl mode-tab" + (word ? "" : " bar-ctl-icon") + (isActive ? " active" : "")}
                   tabIndex={e.mode === tabStop ? 0 : -1}
                   onKeyDown={onSegmentKey}
@@ -711,6 +744,7 @@ function ModeTabs({ entries, active, busy, onSelect, page }: ModeMenuProps) {
                 >
                   <span className="mode-menu-icon">
                     {e.pending || e.mode === busyMode ? <span className="mode-icon-spinner" /> : e.icon}
+                    <ModeDot entry={e} />
                   </span>
                   {/* The segment hugs its own icon and word (owner, 2026-12-01:
                       "make it fit the word and icon"); only the ghosts below
@@ -816,37 +850,34 @@ function ModeTabsGhost({
 
 // One vocabulary for every menu in the explorer: the bars' `⋮` rows are
 // ContextMenu's MenuItem, so a list built once (the folder menu, bar-menus'
-// folderMenu) renders in this dropdown and in a right-click <ContextMenu>
+// entryMenu) renders in this dropdown and in a right-click <ContextMenu>
 // without conversion. `icon` is the same 16px slot the mode rows use
 // (.bar-menu-item-icon) — a menu is all-or-nothing about icons in practice, so
 // a caller either gives every item one or none. `disabled` + `title` is a row
 // listed but not clickable with the reason as the native tooltip: a row that
 // vanishes while its precondition is unmet reads as a menu that changes shape,
 // a dimmed row as the same menu with one thing unavailable right now.
-// `submenu` has no home in this flat dropdown and is rendered as a plain,
-// disabled row — the folder menu carries none.
+// The kebab renders the list with ContextMenu itself, so a `submenu` row
+// ("Open in ▸") works there exactly as in the right-click.
 export type OverflowItem = MenuItem;
 export type OverflowEntry = MenuEntry;
 
 // THE PATH `···`/`⋮` IS GONE from this module. It held the two low-frequency
-// one-shots every view OF A PATH offers (reveal, copy path) plus — over a file —
-// the two splits, and it had two homes: the crumb bar for a file/preview and the
+// one-shots every view OF A PATH offers (reveal, copy path), and it had two
+// homes: the crumb bar for a file/preview and the
 // listing's own search row for a folder.
 //
 // Both callers took the items somewhere better. The folder's are in THE FOLDER
-// MENU (lib/bar-menus' folderMenu) — one list that the listing's kebab, its
+// MENU (lib/bar-menus' entryMenu) — one list that the listing's kebab, its
 // background right-click and the crumb bar's right-click all open. The file's
 // are in the CRUMB BAR'S RIGHT-CLICK MENU (Breadcrumb's onBarContextMenu, items
 // from lib/bar-menus), which is where the hand goes first on a bar and where
-// they cost no chrome at all — and which is also how Rename and "Open in Claude
-// Code", both missing from the four-item dropdown, joined them.
+// they cost no chrome at all — and which is also how Rename, missing from the
+// four-item dropdown, joined them.
 //
-// `OverflowMenu` below stays: the panel pane bars use it for their own one-shot
-// ("Open in a new tab"), the file preview's crumb bar uses it as THE kebab for
-// the file menu (bar-menus' fileMenu: the app-level actions that used to stand
-// in that bar as bordered buttons — App Doctor, Share, Open as project, MCP
-// config — with the file's own rows), and the folder listing's search row uses
-// it for the folder menu.
+// `OverflowMenu` below stays: the file preview's crumb bar uses it as THE kebab for
+// the file menu (bar-menus' entryMenu: the app-level rows with the file's
+// own), and the folder listing's search row uses it for the folder menu.
 
 // `⋮` menu for the bars. Renders nothing when it has no items, so a caller can
 // pass a conditional list without guarding the control itself.
@@ -862,7 +893,14 @@ export function OverflowMenu({
   // row inside a closed menu is a dot nobody sees.
   badge?: ReactNode;
 }) {
-  const { pos, rootRef, popupRef, toggle, close, backdrop } = useMenuAnchor("right");
+  // The list is the right-click's own <ContextMenu>, hung under the trigger
+  // with the right edges aligned; it owns Escape / blur / outside presses, and
+  // the scrim (a press on it, the trigger included) closes on its click.
+  const { pos, rootRef, toggle, close, backdrop, backdropRef } = useMenuAnchor("right", false);
+  // Opened from the keyboard (a click with no pointer, `detail` 0): the first
+  // row takes the focus and the trigger gets it back when the menu goes.
+  const [kbd, setKbd] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   if (items.length === 0) return null;
   return (
     <div className="bar-overflow" ref={rootRef}>
@@ -879,45 +917,29 @@ export function OverflowMenu({
         // somewhere else — the button would be unclickable for as long as the
         // field is open. Keyboard focus is unaffected.
         onMouseDown={(e) => e.preventDefault()}
-        onClick={toggle}
+        ref={triggerRef}
+        onClick={(e) => {
+          setKbd(e.detail === 0);
+          toggle(e);
+        }}
       >
         <EllipsisIcon />
         {badge && <span className="bar-overflow-badge">{badge}</span>}
       </button>
       {backdrop}
-      {pos &&
-        createPortal(
-        <div
-          ref={popupRef}
-          className="bar-menu-popup bar-overflow-popup"
-          role="menu"
-          aria-label={title}
-          style={{ top: pos.top, left: pos.left, right: pos.right }}
-        >
-          {items.map((item, i) =>
-            item === "separator" ? (
-              <div key={"sep" + i} className="bar-menu-sep" role="separator" />
-            ) : (
-              <button
-                key={item.label}
-                type="button"
-                role="menuitem"
-                className="bar-menu-item"
-                disabled={item.disabled || item.submenu !== undefined}
-                title={item.title}
-                onClick={() => {
-                  close();
-                  item.onClick?.();
-                }}
-              >
-                {item.icon && <span className="bar-menu-item-icon">{item.icon}</span>}
-                <span className="bar-menu-item-label">{item.label}</span>
-                {item.trailing && <span className="bar-menu-item-trailing">{item.trailing}</span>}
-              </button>
-            )
-          )}
-        </div>,
-        document.body
+      {pos && (
+        <ContextMenu
+          x={window.innerWidth - (pos.right ?? 0)}
+          y={pos.top}
+          anchor="right"
+          ownerRef={backdropRef}
+          items={items}
+          autoFocus={kbd}
+          onClose={() => {
+            close();
+            if (kbd) triggerRef.current?.focus({ preventScroll: true });
+          }}
+        />
       )}
     </div>
   );

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 import { createElement } from "react";
 import type { TemplateEntry } from "@platform/lib/api";
-import { installDomShim } from "@platform/lib/testDomShim";
+import { installDomShim, installPortalContainer, removePortalContainer } from "@platform/lib/testDomShim";
 import PaneModeMenu, { paneModeChoice } from "./PaneModeMenu";
-import { ModeMenu } from "./BarMenu";
+import { modeTitle } from "@platform/lib/mode-name";
 
 const code: TemplateEntry = { mode: "code", path: "/tpl/code/template.html", icon: null, conditional: false };
 // A node file's preferred node template, as stat ships it (SPEC PT-8).
@@ -40,19 +40,19 @@ describe("paneModeChoice", () => {
 });
 
 // The component itself, with the conditions call held open (udf pending):
-// picking Code from the pane bar's menu writes `?_mode=code`.
+// picking Code from the tab's menu writes `?_mode=code`.
 
 // The stat and conditions answers each test sets (each test its own path:
 // resolveConditions shares an in-flight call per path).
 let statTemplates: TemplateEntry[] = [udf, code];
 let verdicts: Record<string, boolean> | null = null; // null: never answers
 
-async function mountBar(path: string, query: string, nav: string[]) {
-  let r!: ReturnType<typeof create>;
+type Renderer = ReturnType<typeof create>;
+
+async function mountMenu(path: string, query: string, nav: string[]) {
+  let r!: Renderer;
   await act(async () => {
-    r = create(
-      createElement(PaneModeMenu, { path, query, onNavigate: (q: string) => nav.push(q), variant: "bar" }),
-    );
+    r = create(createElement(PaneModeMenu, { path, query, onNavigate: (q: string) => nav.push(q) }));
   });
   for (let i = 0; i < 4; i += 1) {
     await act(async () => {
@@ -62,10 +62,41 @@ async function mountBar(path: string, query: string, nav: string[]) {
   return r;
 }
 
-describe("PaneModeMenu (bar)", () => {
+const byClass = (r: Renderer, cls: string) =>
+  r.root.findAll((n) => typeof n.type === "string" && String(n.props.className ?? "").split(" ").includes(cls));
+
+/** The trigger's title names the active mode ("Mode: Code"). */
+const activeTitle = (r: Renderer) => byClass(r, "pane-mode-btn")[0].props.title as string;
+
+async function open(r: Renderer) {
+  const ev = { stopPropagation() {}, currentTarget: { getBoundingClientRect: () => ({ bottom: 0, left: 0 }) } };
+  await act(async () => {
+    byClass(r, "pane-mode-btn")[0].props.onClick(ev);
+  });
+}
+
+/** The open dropdown's rows, as their mode titles. */
+const items = (r: Renderer) =>
+  byClass(r, "pane-mode-item").map((n) => {
+    // The row's own label is its last text span (the icon may carry a letter).
+    const texts = n.findAll((c) => c.type === "span" && typeof c.props.children === "string");
+    return texts[texts.length - 1].props.children as string;
+  });
+
+async function pick(r: Renderer, title: string) {
+  const row = byClass(r, "pane-mode-item").find((n) =>
+    n.findAll((c) => c.type === "span" && c.props.children === title).length > 0,
+  )!;
+  await act(async () => {
+    row.props.onClick({ stopPropagation() {} });
+  });
+}
+
+describe("PaneModeMenu", () => {
   const realFetch = globalThis.fetch;
   beforeEach(() => {
     installDomShim();
+    installPortalContainer();
     statTemplates = [udf, code];
     verdicts = null;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -80,16 +111,15 @@ describe("PaneModeMenu (bar)", () => {
   });
   afterEach(() => {
     globalThis.fetch = realFetch;
+    removePortalContainer();
   });
 
   test("Code picked before the verdict pins ?_mode=code", async () => {
     const nav: string[] = [];
-    const r = await mountBar("/x/canvas/prod/user/demo/udf_1.py", "", nav);
-    const menu = r.root.findByType(ModeMenu);
-    expect(menu.props.active).toBe("canvas_udf");
-    await act(async () => {
-      menu.props.onSelect("code");
-    });
+    const r = await mountMenu("/x/canvas/prod/user/demo/udf_1.py", "", nav);
+    expect(activeTitle(r)).toBe("Mode: " + modeTitle("canvas_udf"));
+    await open(r);
+    await pick(r, modeTitle("code"));
     expect(nav).toEqual(["?_mode=code"]);
     r.unmount();
   });
@@ -101,12 +131,10 @@ describe("PaneModeMenu (bar)", () => {
     const reader: TemplateEntry = { mode: "reader", path: "/tpl/reader/template.html", icon: null, conditional: true };
     statTemplates = [code, reader];
     const nav: string[] = [];
-    const r = await mountBar("/x/pending/notes.py", "?_mode=reader", nav);
-    const menu = r.root.findByType(ModeMenu);
-    expect(menu.props.active).toBe("code");
-    await act(async () => {
-      menu.props.onSelect("code");
-    });
+    const r = await mountMenu("/x/pending/notes.py", "?_mode=reader", nav);
+    expect(activeTitle(r)).toBe("Mode: " + modeTitle("code"));
+    await open(r);
+    await pick(r, modeTitle("code"));
     expect(nav).toEqual([""]);
     r.unmount();
   });
@@ -115,17 +143,14 @@ describe("PaneModeMenu (bar)", () => {
     const raw: TemplateEntry = { mode: "raw", path: "/tpl/raw/template.html", icon: null, conditional: false };
     statTemplates = [udf, code, raw];
     verdicts = { canvas_udf: true };
-    const live = await mountBar("/x/canvas/prod/user/demo/udf_2.py", "", []);
-    expect(live.root.findByType(ModeMenu).props.entries.map((e: { mode: string }) => e.mode)).toEqual([
-      "canvas_udf",
-      "code",
-      "raw",
-    ]);
+    const live = await mountMenu("/x/canvas/prod/user/demo/udf_2.py", "", []);
+    await open(live);
+    expect(items(live)).toEqual(["canvas_udf", "code", "raw"].map(modeTitle));
     live.unmount();
-    const r = await mountBar("/x/canvas/prod/user/demo/udf_3.py", "?_snapshot=abc1234", []);
-    const menu = r.root.findByType(ModeMenu);
-    expect(menu.props.entries.map((e: { mode: string }) => e.mode)).toEqual(["code", "raw"]);
-    expect(menu.props.active).toBe("code");
+    const r = await mountMenu("/x/canvas/prod/user/demo/udf_3.py", "?_snapshot=abc1234", []);
+    await open(r);
+    expect(items(r)).toEqual(["code", "raw"].map(modeTitle));
+    expect(activeTitle(r)).toBe("Mode: " + modeTitle("code"));
     r.unmount();
   });
 });
