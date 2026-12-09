@@ -1342,6 +1342,7 @@ def test_the_commit_subject_names_the_agent(agent, tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -2321,6 +2322,7 @@ def test_the_codex_commit_subject(agent, tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -2790,6 +2792,7 @@ def test_the_gemini_terminal_command_and_commit_subject(agent, target, tmp_path,
 
     class Done:
         returncode = 0
+        stdout = ""
 
     def run(argv, **kw):
         seen.append(argv)
@@ -3251,6 +3254,7 @@ def test_the_opencode_terminal_command_and_commit_subject(agent, target, tmp_pat
 
     class Done:
         returncode = 0
+        stdout = ""
         stdout = ""
 
     def run(argv, **kw):
