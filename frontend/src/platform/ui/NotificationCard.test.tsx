@@ -1,7 +1,7 @@
 // The shared row's own contract, independent of any of its six callers:
 // every optional part renders (or doesn't) exactly off its own prop, and the
 // two action families stay on their own classes.
-import { describe, expect, it, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { create } from "react-test-renderer";
 import type { ReactTestRendererJSON } from "react-test-renderer";
 
@@ -204,30 +204,6 @@ test("rowClick's Enter/Space handler ignores a keydown that bubbled up from a ne
   });
   expect(rowClickSpy.calls).toBe(1);
   expect(preventDefault.called).toBe(true);
-});
-
-describe("notifications.css: with-glyph keeps the line-clamp alive on its text span", () => {
-  const { readFileSync } = require("node:fs") as typeof import("node:fs");
-  const { join } = require("node:path") as typeof import("node:path");
-  const CSS = readFileSync(join(import.meta.dir, "../../styles/notifications.css"), "utf8");
-
-  function block(css: string, selector: string): string {
-    const at = css.indexOf(selector + " {");
-    expect(at).toBeGreaterThan(-1);
-    return css.slice(at, css.indexOf("}", at));
-  }
-
-  it("with-glyph itself is the flex row and carries no clamp declaration", () => {
-    const withGlyph = block(CSS, ".dl-status.with-glyph");
-    expect(withGlyph).toContain("display: flex;");
-    expect(withGlyph).not.toContain("-webkit-line-clamp");
-  });
-
-  it("the inner text span is the -webkit-box clamp target", () => {
-    const textSpan = block(CSS, ".dl-status.with-glyph .dl-status-text");
-    expect(textSpan).toContain("display: -webkit-box;");
-    expect(textSpan).toContain("-webkit-line-clamp: 3;");
-  });
 });
 
 test("onDismiss's disabled prop reaches the ✕ button, so a request in flight can lock it", () => {

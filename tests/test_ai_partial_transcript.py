@@ -434,14 +434,11 @@ def test_BOTH_engines_write_the_SAME_bytes_because_there_is_one_writer(partial,
 
 
 def test_both_workers_import_the_ONE_writer_rather_than_a_copy(partial):
-    """The structural half: a second `partial.py` under either runner folder is
-    the drift AI-10c forbids, and no behavioural test would catch it — both
-    copies would pass their own."""
+    """A second `partial.py` under either runner folder is the drift AI-10c
+    forbids, and no behavioural test would catch it — both copies would pass
+    their own."""
     for folder in ("mlx_whisper", "faster_whisper"):
         assert not os.path.exists(os.path.join(_RUNNERS, folder, "partial.py")), folder
-        with open(os.path.join(_RUNNERS, folder, "worker.py"), encoding="utf-8") as fh:
-            source = fh.read()
-        assert "import partial" in source, folder
 
 
 def test_the_SERVER_reaches_the_same_module_through_the_package(partial):

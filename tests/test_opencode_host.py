@@ -1792,20 +1792,3 @@ def test_the_hosts_mode_table_is_agent_pys(host_mod, agent):
     if table is None:
         pytest.skip("agent.py has no _OPENCODE_MODES yet (WS-C)")
     assert set(table) == set(host_mod._OPENCODE_MODES)
-
-
-def test_the_host_names_no_opencode_home_or_config(host_mod):
-    """Invariant 16's OpenCode twin, for this file: the host never names
-    OpenCode's own store or config (`~/.opencode`, `.opencode`,
-    `OPENCODE_CONFIG_DIR`) — those are `opencode_health`'s; it reaches its
-    own root through `opencode_dir()` only (D3, D15, D19)."""
-    with open(HOST, encoding="utf-8") as fh:
-        src = fh.read()
-    assert "~/.opencode" not in src and "'.opencode'" not in src \
-        and '".opencode"' not in src
-    assert "OPENCODE_CONFIG_DIR" not in src
-    assert "opencode_dir" in src
-    assert "session/set_config_option" not in src.replace(
-        "`session/set_config_option` is never", "").replace(
-        "`session/set_config_option`", "")
-    assert '"session/set_mode"' not in src

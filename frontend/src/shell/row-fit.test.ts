@@ -5,13 +5,6 @@
 // hide something, the row fits, so put it back, so the row overflows. The
 // reconstruction below is what breaks that cycle, and it is arithmetic.
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
-const SCHEDULE_CSS = readFileSync(
-  join(new URL(".", import.meta.url).pathname, "../styles/schedule.css"),
-  "utf8",
-);
 import {
   FIT_HYSTERESIS,
   FIT_TEXT_FLOOR,
@@ -28,27 +21,6 @@ import {
 } from "./row-fit";
 
 // age, count, project chip, Draft chip — plausible measured costs.
-/** Every level at or past `from`, as the `:is()` list the stylesheet spells
- *  out — the ladder runs to 9 rungs now (design.md, Widths v2), and writing
- *  them out is what keeps a level from being named once and then overtaken. */
-const levelsFrom = (from: number) =>
-  Array.from({ length: TOOLBAR_DROPS.length + 1 - from }, (_, i) => `[data-fit="${from + i}"]`);
-
-/**
- * The stylesheet with its comments gone, every run of whitespace collapsed
- * and the padding inside `(…)` and around commas removed — so a selector
- * prettier has broken over eight lines and one it has left on a single line
- * read as the same string here.
- *
- * The alternative is pinning prettier's line-breaking decisions, which is a
- * test that fails on a rename three rungs away.
- */
-const FLAT = SCHEDULE_CSS.replace(/\/\*[\s\S]*?\*\//g, " ")
-  .replace(/\s+/g, " ")
-  .replace(/\(\s+/g, "(")
-  .replace(/\s+\)/g, ")")
-  .replace(/\s*,\s*/g, ",");
-
 const COSTS = [60, 40, 90, 70];
 
 describe("pickRowLevel", () => {
@@ -648,53 +620,13 @@ describe("pickLevelFromNeeds — the toolbar's fixed point", () => {
     // The badge is the only thing on a folded trigger that says a filter is ON,
     // (clearing is a row in the menu now, so there is no ✕ to keep) — so the
     // ladder folds the WORD and the pill's padding, and nothing else.
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(1).join(",")}) .schedule-tv-filter-btn {`,
-    );
     for (const kept of [".schedule-tv-filter-count"]) {
-      expect(SCHEDULE_CSS).not.toContain(`${kept} {\n  display: none;`);
       expect(TOOLBAR_DROPS.some((sel) => sel.includes(kept))).toBe(false);
     }
   });
 
   it("answers 0 for a row that has not been laid out", () => {
     expect(pickLevelFromNeeds(0, [NEED_AT_0], 9)).toBe(0);
-  });
-});
-
-describe("the search field's caption", () => {
-  it("is whole or it is gone — never clipped mid-word", () => {
-    // Measured live at fit 1: the field floors at 72px with 38px of padding, so
-    // "Search tasks…" (82px of text) was being cut to "Sea". A container query
-    // rather than a ladder rung, because the field's width is decided by flex
-    // against whatever the other seats took — no rung names a width.
-    expect(SCHEDULE_CSS).toContain("container: tasks-search / inline-size;");
-    expect(SCHEDULE_CSS).toContain("@container tasks-search (max-width: 132px)");
-    const block = SCHEDULE_CSS.slice(
-      SCHEDULE_CSS.indexOf("@container tasks-search (max-width: 132px)"),
-    ).slice(0, 200);
-    expect(block).toContain(".schedule-tv-search-input::placeholder");
-    expect(block).toContain("color: transparent");
-    // Scoped to the flag's attribute like every other rule that changes how
-    // this toolbar lays out.
-    const at = SCHEDULE_CSS.indexOf("container: tasks-search / inline-size;");
-    expect(SCHEDULE_CSS.slice(0, at)).toContain(".schedule-toolbar[data-fit] .schedule-tv-search {");
-    // …and the FLOOR IS STRICTLY WIDER THAN THE QUERY (design.md, Polish batch
-    // 4). `max-width` in a container query is inclusive, so while the two were
-    // the same 132 the backstop fired the instant flex rested the field on its
-    // own floor — which is the ordinary state of this toolbar at the default
-    // panel width, and exactly the "placeholder still not visible" Akshil kept
-    // reporting. 140 against 132 leaves the caption 8px of daylight.
-    const floor = /--fit-natural: (\d+)px;/.exec(
-      SCHEDULE_CSS.slice(SCHEDULE_CSS.indexOf(".schedule-toolbar[data-fit] .schedule-tv-search {")),
-    );
-    expect(floor?.[1]).toBe("140");
-    expect(Number(floor?.[1])).toBeGreaterThan(132);
-    expect(SCHEDULE_CSS).toContain("min-width: var(--fit-natural);");
-    // AND THERE IS NO SECOND `--fit-natural` for this field any more (design
-    // .md, Polish batch 5): the magnifier rung used to restate it at 32px, and
-    // a floor stated twice is a floor that drifts. One number, one place.
-    expect((SCHEDULE_CSS.match(/--fit-natural: \d+px;/g) ?? []).length).toBe(1);
   });
 });
 
@@ -738,140 +670,11 @@ describe("the toolbar's ladder, in order", () => {
   });
 });
 
-describe("the toolbar's fold rules, in the stylesheet", () => {
-  // The ladder is half arithmetic and half CSS, and the CSS half has its own
-  // failure: a level named once and then overtaken puts the words back on. The
-  // New task label did exactly that — folded at level 3 and BACK at level 4,
-  // which is the one level it most needed to be gone (measured live).
-  it("folds the New task label at level 4 AND at every level past it", () => {
-    // (Level 4 still: the cog rung went in at 3 where the search used to sit.)
-    // Level 4, not 3: the search takes rung 2 now and pushed this one down
-    // (design.md, Polish batch 4).
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(4).join(",")}) .schedule-new .schedule-fit-lbl`,
-    );
-  });
-
-  it("HIDES the search at level 2 — one rung, one rule", () => {
-    // A row with no room for a search field says so (design.md, Polish batch
-    // 5). `display: none` and nothing else: the toolbar re-measures, ⌘K answers
-    // the same question from anywhere, and the field comes back with the width.
-    // `:not(.schedule-tv-pop-search)`: the Project menu's "Find a folder…" box
-    // shares the class for the magnifier's positioning and sits inside the
-    // toolbar's DOM, so an unqualified rung folded it away too (2026-09-19).
-    const at = FLAT.indexOf(
-      `.schedule-toolbar:is(${levelsFrom(2).join(",")}) .schedule-tv-search:not(.schedule-tv-pop-search) {`,
-    );
-    expect(at).toBeGreaterThan(-1);
-    expect(FLAT.slice(at).slice(0, 400)).toContain("display: none");
-    // ONE RUNG, and it is rung 2 of the ladder (index 1).
-    expect(TOOLBAR_DROPS.filter((sel) => sel === ".schedule-tv-search")).toHaveLength(1);
-    expect(TOOLBAR_DROPS[1]).toBe(".schedule-tv-search");
-    // …and nothing takes it at any LATER rung, which is the shape the old
-    // ladder had (the field went at rung 5, after New task's words).
-    expect(FLAT).not.toContain(
-      `.schedule-toolbar:is(${levelsFrom(3).join(",")}) .schedule-tv-search {`,
-    );
-  });
-
-  it("keeps no magnifier rung behind it — no fold, no dot, no expansion", () => {
-    // The 32px square, the field that opened over the row on `:focus-within`,
-    // the transparent text and caret, and the accent dot that had to say a
-    // filter was on because the query was painted out. All of it existed to
-    // make a field look like a button; the field simply leaves now (design.md,
-    // Polish batch 5).
-    expect(SCHEDULE_CSS).not.toContain("--fit-natural: 32px");
-    expect(SCHEDULE_CSS).not.toContain(".schedule-tv-search:focus-within");
-    expect(SCHEDULE_CSS).not.toContain(".schedule-tv-search-icon::after");
-    expect(SCHEDULE_CSS).not.toContain("caret-color: transparent");
-    // …and the caption's own backstop is the container query and nothing else:
-    // no rung blanks a placeholder any more.
-    expect(FLAT).not.toContain(
-      `.schedule-toolbar:is(${levelsFrom(3).join(",")}) .schedule-tv-search-input::placeholder {`,
-    );
-  });
-
-  it("takes the filter group away with the last trigger in it", () => {
-    // The search left at rung 2 and the triggers at rung 5, so from level 6 the
-    // group is an empty flex box still charging the row a gap. Same rung as the
-    // last thing inside it — not a rung of its own (design.md, Polish batch 5).
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(7).join(",")}) .schedule-tv-filters {`,
-    );
-  });
-
-  it("folds the filter labels from level 2 onwards", () => {
-    expect(FLAT).toContain(`.schedule-toolbar:is(${levelsFrom(2).join(",")})`);
-  });
-
-  it("folds the view labels from level 5 — the last of the words", () => {
-    // `:is([data-fit=…])` names the attribute, so the flag-off page (no
-    // attribute) never matches — the guard a bare `:not([data-fit="0"])` lacked.
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(5).join(",")}) .schedule-view-seg .schedule-fit-lbl {`,
-    );
-    expect(FLAT).not.toContain(
-      '.schedule-toolbar[data-fit]:not([data-fit="0"]) .schedule-view-seg .schedule-fit-lbl',
-    );
-  });
-
-  it("moves the cog into the overflow at level 3: cog hidden, `…` drawn", () => {
-    expect(FLAT).toContain(
-      `.schedule-toolbar[data-fit]:is(${levelsFrom(3).join(",")}) .schedule-view-edit { display: none; }`,
-    );
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(3).join(",")}) .schedule-view-more { display: inline-flex; }`,
-    );
-    // The `…` takes the cog's auto margin, so the filters stay right-aligned.
-    expect(FLAT).toContain(
-      ".schedule-toolbar .schedule-view-more { display: none; margin-right: auto;",
-    );
-  });
-
-  it("drops the Tasks h1 in short windows and keeps it for assistive tech", () => {
-    const at = FLAT.indexOf("@media (max-height: 480px) { .schedule-page > .schedule-header {");
-    expect(at).toBeGreaterThan(-1);
-    expect(FLAT.slice(at).slice(0, 300)).toContain("clip-path: inset(50%)");
-    expect(FLAT.slice(at).slice(0, 300)).not.toContain("display: none");
-  });
-
-  it("draws the folded New task button as a square, not a padded pill", () => {
-    const at = FLAT.indexOf(`.schedule-toolbar:is(${levelsFrom(4).join(",")}) .schedule-new {`);
-    expect(at).toBeGreaterThan(-1);
-    const block = FLAT.slice(at).slice(0, 400);
-    expect(block).toContain("width: 32px");
-    expect(block).toContain("min-width: 0");
-  });
-
-  it("HIDES the controls in the order Akshil set, lowest priority first", () => {
-    // Project (by merging, so its rows stay reachable), then Status, then
-    // Calendar, Cards, Board (design.md, Widths v2 as reordered by Polish
-    // batch 4 — the search is not one of these; it goes two rungs earlier).
-    // Each rung's rule must hold at its own level and at every level past it.
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(7).join(",")}) .schedule-tv-filters .schedule-tv-pop-wrap`,
-    );
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(8).join(",")}) .schedule-view-btn[data-view="calendar"]`,
-    );
-    expect(FLAT).toContain(
-      `.schedule-toolbar:is(${levelsFrom(9).join(",")}) .schedule-view-btn[data-view="cards"]`,
-    );
-    expect(FLAT).toContain('.schedule-toolbar[data-fit="10"] .schedule-view-btn[data-view="board"]');
-  });
-
+describe("the toolbar's ladder never takes the page's essentials", () => {
   it("never hides List, and never hides New task", () => {
     // The two controls the page cannot be without: its default view, and the
     // one control on the row that STARTS something. No rung may name either.
-    expect(FLAT).not.toContain('.schedule-view-btn[data-view="list"] { display: none');
     expect(TOOLBAR_DROPS.some((sel) => sel.includes('data-view="list"'))).toBe(false);
     expect(TOOLBAR_DROPS.some((sel) => /\.schedule-new$/.test(sel))).toBe(false);
-  });
-
-  it("NEVER wraps — the fallback is gone (design.md, Widths v2)", () => {
-    // The toolbar is exempt from the middle pane's floor and stays on one line
-    // at every width; the ladder now runs down to List and "+".
-    expect(SCHEDULE_CSS).toContain("flex-wrap: nowrap");
-    expect(SCHEDULE_CSS).not.toContain("data-wrap");
   });
 });

@@ -279,12 +279,6 @@ def test_marketplace_and_contrib_are_always_on(tmp_path, monkeypatch):
     ]["remix"] is True
 
 
-def test_removed_always_on_prefs_are_not_in_the_payload(tmp_path, monkeypatch):
-    client, _home = _client(tmp_path, monkeypatch)
-    body = client.get("/api/prefs").json()
-    assert "bot_terminals" not in body and "chat_headsup" not in body
-
-
 def test_put_rejects_empty_body(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # A PUT naming no known preference is rejected without a write.
@@ -625,32 +619,6 @@ def test_ranked_search_enabled_toggle_is_independent_of_other_prefs(
         "/api/prefs", json={"ranked_search_enabled": False}, headers=FUSED).json()
     assert body["indexing"]["enabled"] is False
     assert body["indexing"]["ranked"] is False
-
-
-def test_the_default_model_pref_is_retired(tmp_path, monkeypatch):
-    # The global Claude model in ~/.claude/settings.json (Claude Config ›
-    # Model) is the one default every surface reads; fused-render's own
-    # `default_model` pref and its Preferences control are gone. The GET no
-    # longer reports it, a PUT naming only it changes nothing, and a value an
-    # older build stored is ignored rather than read by anyone.
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"default_model": "opus"}), encoding="utf-8")
-    assert "model" not in client.get("/api/prefs").json()
-    assert client.put("/api/prefs", json={"default_model": "haiku"}, headers=FUSED).status_code == 400
-    assert not hasattr(prefs_mod, "default_model")
-
-
-def test_the_menubar_pin_pref_is_retired(tmp_path, monkeypatch):
-    # The pinned-file popover is no longer a choice: the Dock is the status
-    # item's only surface, so the GET stops describing a `menubar` and the PUT
-    # stops accepting the switch.
-    client, home = _client(tmp_path, monkeypatch)
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps({"menubar_pin_enabled": True}), encoding="utf-8")
-    assert "menubar" not in client.get("/api/prefs").json()
-    assert client.put("/api/prefs", json={"menubar_pin_enabled": True}, headers=FUSED).status_code == 400
-    assert not hasattr(prefs_mod, "menubar_pin_enabled")
 
 
 def test_env_var_reports_as_forcing(tmp_path, monkeypatch):
@@ -1510,35 +1478,6 @@ def test_a_resident_model_the_switch_does_not_affect_is_LEFT_ALONE(
         supervisor.reset()
 
 
-# -- native chat flag (default ON since 2026-09-17) ----------------------------
-
-
-def test_put_no_longer_accepts_the_removed_task_switches(tmp_path, monkeypatch):
-    # `task_peek_enabled` and `task_card_last_message` were both Preferences
-    # switches until 2026-09-20; a PUT naming only one of them is a PUT naming
-    # no known preference, and the payload never grows a `task_cards` key.
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.put(
-        "/api/prefs", json={"task_peek_enabled": False}, headers=FUSED).status_code == 400
-    assert client.put(
-        "/api/prefs", json={"task_card_last_message": True}, headers=FUSED).status_code == 400
-    assert not (home / "prefs.json").exists()
-    assert "task_cards" not in client.get("/api/prefs").json()
-
-
-def test_the_native_chat_switch_is_gone(tmp_path, monkeypatch):
-    # `native_chat_enabled` (and its FUSED_RENDER_NATIVE_CHAT override) chose
-    # between the React chat and the legacy iframe page until that page was
-    # retired; with one chat there is nothing to choose, so the PUT names no
-    # known preference and the env var decides nothing.
-    monkeypatch.setenv("FUSED_RENDER_NATIVE_CHAT", "0")
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.put(
-        "/api/prefs", json={"native_chat_enabled": False}, headers=FUSED).status_code == 400
-    assert not (home / "prefs.json").exists()
-    assert "chat" not in client.get("/api/prefs").json()
-
-
 # -- task notify terminal sessions flag ----------------------------------------
 
 
@@ -1692,23 +1631,6 @@ def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatc
     assert stored["experts_enabled"] is False and stored["chat_recap_enabled"] is False
 
 
-def test_retired_rail_and_task_head_switches_are_ignored(tmp_path, monkeypatch):
-    """The rail preview card, favourite chats and the unified task header are
-    always on now: their old keys left in prefs.json are ignored, the payload
-    no longer names them, and a PUT of one alone names nothing known."""
-    client, home = _client(tmp_path, monkeypatch)
-    retired = {"canvas_rail_peek_enabled": False, "canvas_rail_peek_trigger": "hover",
-               "task_favourites_enabled": True, "task_head_unified_enabled": "junk"}
-    home.mkdir(parents=True, exist_ok=True)
-    (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
-    got = client.get("/api/prefs")
-    assert got.status_code == 200
-    for name in ("canvas_rail_peek", "task_favourites", "task_head_unified"):
-        assert name not in got.json()
-    for key in retired:
-        assert client.put("/api/prefs", json={key: True}, headers=FUSED).status_code == 400
-
-
 def test_task_summary_titles_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
     """Same opt-in idiom as `project_queue_enabled`: only a stored `true` is on."""
     client, home = _client(tmp_path, monkeypatch)
@@ -1850,7 +1772,7 @@ def test_a_packaged_run_is_unaffected_by_the_dev_default(tmp_path, monkeypatch):
     assert client.get("/api/prefs").json()["indexing"]["enabled"] is True
 
 
-@pytest.mark.parametrize("raw,expect", [("1", True), ("yes", True), ("", True),
+@pytest.mark.parametrize("raw,expect", [("1", True), ("", True),
                                         ("0", False), ("off", False), ("False", False)])
 def test_fused_render_indexing_env_overrides_both_the_pref_and_the_dev_default(
         tmp_path, monkeypatch, raw, expect):

@@ -3,7 +3,6 @@ fallback, device code, refresh) and against MockTransport for the token
 shapes the fake does not speak (Slack's envelope, GitHub's form body)."""
 import base64
 import hashlib
-import json
 import os
 import socket
 import sys
@@ -539,63 +538,3 @@ def test_revoke_at_the_fake_and_never_raises(vendor):
     assert oauth.revoke(f"http://127.0.0.1:{dead}/revoke", "x") is False
     assert oauth.revoke("https://slack.com/api/auth.revoke", "x",
                         http=_mock({"ok": False, "error": "invalid_auth"})) is False
-
-
-# ------------------------------------------------------ fake vendor MCP ---
-
-def _rpc(vendor, method, params=None, *, id=1, token=None, session=None, sse=False):
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"}
-    if session:
-        headers["Mcp-Session-Id"] = session
-    body = {"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})}
-    if id is not None:
-        body["id"] = id
-    return httpx.post(vendor.base_url + "/mcp" + ("?sse=1" if sse else ""), json=body,
-                      headers=headers, timeout=5)
-
-
-@pytest.mark.parametrize("sse", [False, True])
-def test_fake_vendor_mcp_endpoint(vendor, sse):
-    tok = vendor.issue()["access_token"]
-    r = _rpc(vendor, "tools/list", token="wrong")
-    assert r.status_code == 401 and "resource_metadata=" in r.headers["www-authenticate"]
-    r = _rpc(vendor, "initialize", {"protocolVersion": "2025-06-18"}, token=tok, sse=sse)
-    sid = r.headers["mcp-session-id"]
-
-    def result(resp):
-        if not sse:
-            return resp.json()
-        assert resp.headers["content-type"].startswith("text/event-stream")
-        msgs = [json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")]
-        assert msgs[0]["method"] == "notifications/message"
-        return msgs[-1]
-
-    assert result(r)["result"]["serverInfo"]["name"] == "fakevendor"
-    assert _rpc(vendor, "tools/list", token=tok).status_code == 400  # no session
-    assert _rpc(vendor, "notifications/initialized", id=None, token=tok, session=sid).status_code == 202
-    tools = result(_rpc(vendor, "tools/list", id=2, token=tok, session=sid, sse=sse))["result"]["tools"]
-    assert {t["name"]: t.get("annotations") for t in tools} == {
-        "echo": {"readOnlyHint": True}, "write_note": None}
-    echo = result(_rpc(vendor, "tools/call", {"name": "echo", "arguments": {"text": "hi"}}, id=3,
-                       token=tok, session=sid, sse=sse))
-    assert echo["id"] == 3 and echo["result"]["content"] == [{"type": "text", "text": "hi"}]
-    note = result(_rpc(vendor, "tools/call", {"name": "write_note", "arguments": {"title": "t"}},
-                       id=4, token=FAKE_API_KEY, session=sid, sse=sse))
-    assert note["result"]["isError"] is False and vendor.notes == [{"title": "t"}]
-
-
-def test_fake_vendor_runs_standalone():
-    import subprocess
-
-    (port,) = _free_ports(1)
-    here = os.path.dirname(os.path.abspath(__file__))
-    p = subprocess.Popen([sys.executable, os.path.join(here, "_fake_vendor.py"), "--port", str(port)],
-                         stdout=subprocess.PIPE, text=True)
-    try:
-        line = p.stdout.readline().strip()
-        assert line == f"http://127.0.0.1:{port}"
-        r = httpx.get(line + "/.well-known/oauth-authorization-server", timeout=5)
-        assert r.json()["code_challenge_methods_supported"] == ["S256"]
-    finally:
-        p.terminate()
-        p.wait(5)

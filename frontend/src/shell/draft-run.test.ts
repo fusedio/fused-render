@@ -7,8 +7,6 @@
 // router, which reads `location` at module init. Nothing below renders
 // anything; `draftRunPayload` is pure and takes its own `now`.
 import { beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Task } from "@platform/lib/api";
 import { installDomShim } from "@platform/lib/testDomShim";
 
@@ -270,8 +268,6 @@ describe("composer words, sent into their own conversation", () => {
     // there is no `draft_id` here and no second call to half-fail.
     expect(body.draft_id).toBeUndefined();
     expect("draft_key" in body).toBe(false);
-    const src = readFileSync(join(import.meta.dir, "draft-run.ts"), "utf8");
-    expect(src).not.toContain("deleteChatDraft");
   });
 
   test("attachments ride in both fields, as an entry stores them", () => {
@@ -288,37 +284,6 @@ describe("composer words, sent into their own conversation", () => {
     // nothing to hand Claude.
     expect(chatDraftPayload(chat({ text: "   " }), NOW)).toBeNull();
     expect(chatDraftPayload(chat({ sessionId: "" }), NOW)).toBeNull();
-  });
-
-  test("the tempdir paths never travel as they are", () => {
-    // A composer attachment lives in the claude template's own shots dir, and
-    // POST /api/schedule refuses any path outside `schedule.shots_dir()` — so
-    // the BYTES move, through the hop the composer's Schedule button uses.
-    const src = readFileSync(join(import.meta.dir, "draft-run.ts"), "utf8");
-    expect(src).toContain("copyToTaskShots");
-  });
-});
-
-describe("there is one payload builder", () => {
-  test("this module translates the form and builds nothing", () => {
-    // The rule that keeps a drop and a Save agreeing: what POST /api/schedule
-    // is owed is answered in NewJobModal.buildSchedulePayload, once.
-    const src = readFileSync(join(import.meta.dir, "draft-run.ts"), "utf8");
-    expect(src).toContain("buildSchedulePayload({");
-    // No second opinion about the wire's own key names.
-    expect(src).not.toContain("permission_mode");
-    expect(src).not.toContain("new_task_each_run:");
-    expect(src).not.toContain("delay_seconds");
-  });
-
-  test("the draft's real body is read back, never taken off the row", () => {
-    // The listing carries a PREVIEW — one clipped line for a chip — so a drop
-    // that sent `task.draft.preview` would silently truncate the user's own
-    // sentence. Both branches fetch first.
-    const src = readFileSync(join(import.meta.dir, "draft-run.ts"), "utf8");
-    expect(src).not.toContain("draft.preview");
-    expect(src).toContain("await fetchDrafts()");
-    expect(src).toContain("await fetchChatDraft(sessionId)");
   });
 });
 

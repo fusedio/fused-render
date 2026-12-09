@@ -766,15 +766,6 @@ def test_cursor_is_off_until_stored_on_and_takes_part_in_the_rule(client):
     assert r.json()["agents"]["default"] == "opencode"
 
 
-def test_fused_ai_never_reads_the_default_agent(monkeypatch):
-    # The relay is Claude-only and takes no default from any preference, so
-    # which agent new chats open on cannot reach it either way.
-    from fused_render.server import ai as ai_mod
-    src = open(ai_mod.__file__, encoding="utf-8").read()
-    assert "default_id()" not in src
-    assert "default_backend()" not in src
-
-
 # ------------------------------------------------------------------ catalog
 
 

@@ -18,7 +18,6 @@ page; the native chat under frontend/src/apps/claude owns it now. What
 stays is the backend half.
 """
 import importlib.util
-import inspect
 import json
 import os
 
@@ -284,103 +283,6 @@ def test_the_action_is_dispatched(agent, target):
     found.pop("turn_at")
     assert found == _found("20260817-120000-fff")
     assert "error" in agent.main(action="live_run", file="", session_id="sess-A")
-
-
-def test_the_first_poll_records_the_session_the_cli_minted(agent):
-    """Written next to the sidecar update, under the same one-shot marker, so
-    the two ids a chat can be known by are both on disk."""
-    block = inspect.getsource(agent._poll)
-    block = block[block.index('marker = os.path.join(run_dir, "recorded")'):]
-    block = block[:block.index("# The streamed deltas")]
-    assert '_private_open(os.path.join(run_dir, "session"))' in block
-    assert "fh.write(new_session)" in block
-
-
-# adoptLiveRun touches no DOM — it is a lookup, a param write and a handoff — so
-# it runs under node against stubs that record the order of all three. Since
-# the one-shot became a WATCH (Akshil, 2026-08-19: a reopened mid-turn chat has
-# to show its streaming row even when the gate is briefly held or the run is
-# still spawning), the stubs also carry the watch's world: `logGen` (leaving
-# bumps it), a `sleep` collapsed to a real 0ms timer so a test can change the
-# world "one lap later", and a param STORE — the watch reads `run` back to tell
-# a completed resumeRun from one that bailed, and the resumeRun stub clears it
-# the way the real one's done-branch does.
-_ADOPT_STUBS = """
-const calls = [];
-let sending = false, activeRun = null, logGen = 0,
-    answer = { run_id: "run-1" }, boom = false;
-const AGENT = "agent.py", FILE = "/proj/index.html";
-const sleep = () => new Promise((r) => setTimeout(r, 0));
-const store = {};
-const fused = {
-  runPython: async (agent, args) => {
-    calls.push(["ask", args.action, args.file, args.session_id]);
-    if (boom) throw new Error("python is down");
-    return answer;
-  },
-  params: {
-    set: (k, v, o) => { store[k] = v; calls.push(["param", k, v, (o || {}).history]); },
-    get: (k) => store[k] || "",
-  },
-};
-const resumeRun = async (id) => { calls.push(["resume", id]); store.run = ""; };
-// The transcript-follower (D415) is the lap's SECOND, coarser reader. These
-// tests are about the shape of the lap, so it records here; the real one runs
-// under its own harness further down.
-const followTranscript = async (sid) => { calls.push(["follow", sid]); };
-"""
-
-
-# ── the standing watch: a turn nobody on this page started (D415) ────────────
-#
-# The window version of the watch only ran around opening a chat, so a session
-# that became busy while the chat sat open lit nothing at all — the reported
-# case being the harness waking the run when a background shell finished. The
-# watch is now also a timer, and `liveWatchTick` is the lap it runs: the same
-# lookup, once, and only when this frame is showing a session and holding
-# nothing.
-
-
-# --- what WAKES the watch ----------------------------------------------------
-#
-# The interval alone was half a fix (Akshil, 2026-08-21, two tabs on one chat):
-# the second tab showed the reply ten seconds late and never showed the running
-# chrome, because the lap that finally looked found a run that had already
-# finished. Adoption was never the defect — the LATENCY was. So the triggers are
-# what these pin: the cross-tab stamp (milliseconds, and free), coming back to a
-# backgrounded tab, and a halved interval that a hidden tab does not spend.
-
-
-# --- `quiet` is dedupe, not silence ------------------------------------------
-#
-# The first version of `quiet` suppressed the run's user line unconditionally,
-# and the second tab then showed an ANSWER HANGING UNDER NO QUESTION: the words
-# were typed in the other tab, so this transcript had never shown them. `quiet`
-# now means "do not print a message this transcript is already showing", which
-# splits the watch's two cases the way they actually differ.
-
-
-# ── following a session this app is not driving (D415) ───────────────────────
-#
-# The gap the run-dir watch above cannot close, by construction: an interactive
-# `claude` in a terminal, or a `claude --resume`, on the very session the chat is
-# open on. There is no run dir, so `live_run` answers nothing forever, and the
-# chat showed the conversation as it stood at page load until the reader hit
-# reload by hand — at which point the missing turns appeared correctly, because
-# the RELOAD was never the broken part.
-#
-# So the reload is what got automated, and deliberately nothing more: the server
-# stats the one transcript (`/api/claude-sessions/liveness`), and a `(mtime,
-# size)` that moved past the watermark the last render came with re-runs the
-# same `loadHistory` a manual reload ran. These pin the rule that decides that —
-# extracted from the page, so a decision the page does not actually make cannot
-# pass.
-
-
-_MARK = '{ path: "/p/s.jsonl", mtime: 100, size: 500 }'
-
-
-# --- and what the follower does with that verdict ----------------------------
 
 
 # ---------------- the folder/entry-file spelling (feedback R2-11/R2-13)

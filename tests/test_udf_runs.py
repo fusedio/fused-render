@@ -380,13 +380,6 @@ def test_a_tile_reaches_the_worker_and_each_tile_is_saved_apart(clone, signed_in
     assert [f["type"] for f in moved] == ["started", "done"]
 
 
-def test_the_worker_passes_a_tile_to_the_sdk_as_x_y_z():
-    # The worker takes over stdout and imports the SDK, so it is read, not imported.
-    src = open(os.path.join(os.path.dirname(service.__file__), "_worker.py"), encoding="utf-8").read()
-    assert 'tile_kw = {k: tile[k] for k in ("x", "y", "z")}' in src
-    assert src.count("**tile_kw") == 3
-
-
 # ------------------------------------------------------------------ runs
 
 
@@ -761,4 +754,3 @@ def test_store_keeps_any_size_for_seven_days(base, monkeypatch):
     monkeypatch.setattr(store.time, "time", lambda: now + store.MAX_AGE_S + 60)
     assert store.get("e" * 64) is None
     assert store.open_result("e" * 64) is None
-

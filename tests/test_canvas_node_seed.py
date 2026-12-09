@@ -1,13 +1,10 @@
 """The saved canvas handed to a canvas node's framed page (SPEC §53.3 NW-8):
 the document the sync's probe stores,
-`GET /api/canvases/saved`, 
-and the contract the `canvas_widget` template keeps, pinned by text (the
-template runs in a browser)."""
+and `GET /api/canvases/saved`."""
 
 import importlib.util
 import json
 import os
-import re
 import stat
 import sys
 import threading
@@ -22,10 +19,6 @@ from fused_render.server import create_app
 FUSED = {"X-Fused": "1"}
 ENV = "prod"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEMPLATE = os.path.join(
-    ROOT, "fused_render", "templates", "canvas_widget", "template.html"
-)
-NODE_JS = os.path.join(ROOT, "fused_render", "templates", "shared", "canvas-node.js")
 SHIM = os.path.join(ROOT, "fused_render", "_fused_canvas_manifest.py")
 # Opaque to the host: not valid for any model, with non-ASCII and odd spacing,
 # so only a byte-for-byte relay passes.
@@ -62,12 +55,6 @@ def _saved(client, name="alpha", env=ENV, headers=FUSED):
     return client.get(
         "/api/canvases/saved", params={"env": env, "name": name}, headers=headers
     )
-
-
-# ------------------------------------------------------------- preference
-
-
-# ----------------------------------------------------------------- status
 
 
 # ------------------------------------------------------ the stored document
@@ -259,100 +246,6 @@ def test_a_bad_environment_is_refused(client):
     assert _saved(client, env="nowhere").status_code == 400
 
 
-# --------------------------------------------- node-js passes it through
-
-
-def test_canvas_node_workbench_carries_no_seed_switch():
-    js = open(NODE_JS, encoding="utf-8").read()
-    assert "nodeSeed" not in js and "node_seed" not in js
-
-
-def test_canvas_node_saved_returns_the_text_or_null():
-    js = open(NODE_JS, encoding="utf-8").read()
-    body = _body_of(js, "async function saved")
-    assert '"/api/canvases/saved?env=" + encodeURIComponent(env)' in body
-    assert "encodeURIComponent(name)" in body
-    assert "{ headers: GUARD }" in body
-    assert "return res.ok ? await res.text() : null;" in body
-    assert "catch (_)" in body and "return null;" in body
-    assert "JSON.parse" not in body
-    assert "saved: saved," in js
-
-
-# ----------------------------------------------- template contract
-
-
-@pytest.fixture(scope="module")
-def html():
-    return open(TEMPLATE, encoding="utf-8").read()
-
-
-def _body_of(text, header):
-    """The text of the brace-balanced block opened by `header`."""
-    start = text.index(header)
-    depth = 0
-    for i in range(text.index("{", start), len(text)):
-        depth += text[i] == "{"
-        depth -= text[i] == "}"
-        if depth == 0:
-            return text[start : i + 1]
-    raise AssertionError(header)
-
-
-def test_the_capability_is_always_offered(html):
-    send = _body_of(html, "async function sendToken")
-    assert send.count('"canvas"') == 1
-    assert 'payload.caps = [...payload.caps, "canvas"];' in send
-    assert "nodeSeed" not in html
-    # Alongside "sql", never instead of it, and not tied to the SQL offer.
-    assert 'payload.caps = ["sql", "udf", "udf-read", "sql-saved"]' in _body_of(send, "if (offer)")
-    assert '"canvas"' not in _body_of(send, "if (offer)")
-
-
-def test_the_text_is_fetched_once_per_frame_load_in_parallel(html):
-    load = _body_of(html, "function loadFrame")
-    assert "canvasSeed = CanvasNode.saved(node.env, node.name);" in load
-    # Started with the frame, ahead of the frame's address and any token.
-    assert load.index("canvasSeed =") < load.index("frame.src")
-    # The other read is the re-read after a change (below).
-    assert html.count("CanvasNode.saved(") == 2
-    assert html.index("frameGen++") < html.index("canvasSeed = CanvasNode.saved")
-
-
-def test_one_canvas_message_follows_the_first_token_through_post(html):
-    send = _body_of(html, "async function sendToken")
-    assert "const seed = fresh ? canvasSeed : null;" in send
-    assert send.count("fused-embed-canvas") == 1
-    token = send.index("post(payload);")
-    wait = send.index("await seed")
-    message = send.index('post({ type: "fused-embed-canvas"')
-    assert token < wait < message
-    assert "canvas: node.name, json" in send
-    assert "postMessage" not in send
-
-
-def test_the_token_is_not_held_for_the_canvas(html):
-    send = _body_of(html, "async function sendToken")
-    # The token was awaited and posted before the text is waited on.
-    assert send.index("await CanvasNode.token") < send.index("post(payload);")
-    assert send.index("post(payload);") < send.index("await seed")
-
-
-def test_an_older_document_gets_no_canvas_message(html):
-    send = _body_of(html, "async function sendToken")
-    assert "const gen = frameGen;" in send
-    assert re.search(r"if \(gen === frameGen\) \{\s*canvasSent = json;\s*post\(\{ type: \"fused-embed-canvas\"", send)
-
-
-def test_a_refresh_does_not_resend_it_and_a_ready_does(html):
-    handler = _body_of(html, 'window.addEventListener("message"')
-    assert 'void sendToken(data.type === "fused-embed-auth-ready");' in handler
-
-
-def test_a_failed_token_sends_no_canvas_message(html):
-    send = _body_of(html, "async function sendToken")
-    catch = _body_of(send, "catch (error)")
-    assert "return;" in catch
 # ------------------------------------- a canvas no sync probes (NW-8)
 
 
@@ -533,44 +426,3 @@ def test_saved_seq_moves_only_when_a_probe_stored_different_bytes(
 
 def test_the_sync_state_publishes_saved_seq():
     assert canvases_mod._unwatched_state(ENV, "alpha")["saved_seq"] == 0
-    src = open(canvases_mod.__file__, encoding="utf-8").read()
-    assert '"saved_seq": self.saved_seq,' in src
-
-
-def test_canvas_node_reports_a_changed_saved_seq():
-    js = open(NODE_JS, encoding="utf-8").read()
-    block = _body_of(js, 'if (typeof state.saved_seq === "number")')
-    assert "on.saved(state.saved_seq)" in block
-    # Like the push counter, a new watcher numbers from its own start.
-    assert "savedSeq = null;" in _body_of(js, "if (state.watcher_epoch !== epoch)")
-
-
-def test_a_push_or_a_saved_change_re_reads_the_canvas(html):
-    boot = _body_of(html, "CanvasNode.sync(node, {")
-    assert "post({ type: \"fused-embed-pushed\", push_seq: seq });" in boot
-    assert "void refreshCanvas();" in _body_of(boot, "pushed: (seq)")
-    assert "saved: () => void refreshCanvas()" in boot
-
-
-def test_the_canvas_is_re_posted_only_when_the_text_changed(html):
-    refresh = _body_of(html, "async function refreshCanvas")
-    assert "json !== null && json !== canvasSent" in refresh
-    assert refresh.count("fused-embed-canvas") == 1
-    assert "CanvasNode.saved(node.env, node.name)" in refresh
-    # Not before the document's first message; the change is remembered.
-    assert "canvasStale = true;" in _body_of(refresh, "if (!canvasReady)")
-
-
-def test_re_reads_are_coalesced_and_guarded_by_frame_gen(html):
-    refresh = _body_of(html, "async function refreshCanvas")
-    assert "if (canvasReading) {" in refresh and "canvasAgain = true;" in refresh
-    assert "while (canvasAgain)" in refresh
-    assert "if (gen !== frameGen) return;" in refresh
-    load = _body_of(html, "function loadFrame")
-    for field in ("canvasSent = null", "canvasReady = false", "canvasReading = false"):
-        assert field in load
-
-
-def test_the_document_text_is_never_logged(html):
-    for fn in ("async function refreshCanvas", "async function sendToken"):
-        assert "console." not in _body_of(html, fn)

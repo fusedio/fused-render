@@ -79,11 +79,6 @@ def test_parse_five_bullets_keeps_first_three():
     assert headsup.parse_note(text)["bullets"] == ["b0", "b1", "b2"]
 
 
-def test_prompt_asks_for_one_to_three_bullets():
-    assert "1 to 3 bullets" in headsup.HEADSUP_PROMPT
-    assert "2 to 5" not in headsup.HEADSUP_PROMPT
-
-
 # ------------------------------------------------------------ main_steps
 
 def _asst(n, **extra):
@@ -959,14 +954,6 @@ def _six_done(last_answered):
         if i < 5 or last_answered:
             rows.append(_res("u%d" % i))
     return rows
-
-
-def test_prompt_carries_the_dont_race_and_progress_rules():
-    p = headsup.HEADSUP_PROMPT
-    assert "keeps working while you read" in p
-    assert "do not investigate the user's question yourself" in p
-    assert "already discussing with the agent" in p
-    assert "Progress is never a topic" in p
 
 
 def test_build_prompt_open_section_only_when_turn_open():

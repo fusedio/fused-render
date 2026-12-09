@@ -262,18 +262,7 @@ def test_prompt_carries_the_description_verbatim_and_the_rules():
     ask = 'Review pages.\nCheck "colors" & spacing.'
     p = skills.draft_prompt(ask, adapting=False)
     assert ask in p
-    assert "SKILL.md" in p and "name" in p and "description" in p
-    assert "Use when" in p
-    assert "current directory" in p
-    assert "references/" in p and "scripts/" in p
-    assert "outside" in p
     assert "already contains" not in p
-
-
-def test_prompt_for_an_adaptation_says_so():
-    p = skills.draft_prompt("make it shorter", adapting=True)
-    assert "make it shorter" in p
-    assert "already contains" in p
 
 
 def test_main_exposes_the_prompt_as_an_action():

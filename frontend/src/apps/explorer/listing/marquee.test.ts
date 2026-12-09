@@ -11,7 +11,6 @@
 // it makes is one of these functions.
 import { describe, expect, test } from "bun:test";
 import {
-  MARQUEE_DRAG_SLOP,
   autoScrollStep,
   bandRect,
   marqueeBox,
@@ -61,7 +60,6 @@ describe("passedDragSlop", () => {
   test("past the slop in either axis is a drag", () => {
     expect(passedDragSlop({ x: 100, y: 100 }, { x: 100, y: 106 })).toBe(true);
     expect(passedDragSlop({ x: 100, y: 100 }, { x: 94, y: 100 })).toBe(true);
-    expect(MARQUEE_DRAG_SLOP).toBe(4);
   });
 });
 

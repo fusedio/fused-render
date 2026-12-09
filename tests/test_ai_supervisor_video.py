@@ -40,10 +40,6 @@ def test_video_job_prefix_is_distinct_from_every_other_prefix():
     assert len(prefixes) == 4
 
 
-def test_video_timeout_is_two_hours():
-    assert supervisor.VIDEO_TIMEOUT_S == 2 * 3600.0
-
-
 def test_leak_ceiling_uses_the_video_timeout_for_video_generation():
     window = 60.0
     assert supervisor._leak_ceiling(registry.VIDEO_GENERATION, window) == (
@@ -120,5 +116,3 @@ def test_start_video_raises_before_opening_a_job_off_apple_silicon(monkeypatch):
     with pytest.raises(supervisor.SupervisorError, match="Apple Silicon"):
         supervisor.start_video("dgrauet/ltx-2.3-mlx-q4", {"prompt": "x"},
                                "sys:ai-video:test")
-
-

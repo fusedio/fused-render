@@ -5,7 +5,6 @@
 import { describe, expect, it } from "bun:test";
 import type { AiCatalogCapability, AiCatalogModel, AiModelRepo } from "@platform/lib/api";
 import {
-  PARTIAL_TAG,
   UNRECOGNISED,
   type DiskCard,
   curatedRepoIds,
@@ -995,7 +994,6 @@ describe("a download that never finished", () => {
     expect(note).toContain("did not finish");
     expect(note).toContain("bytes already here");
     expect(note).toContain("trash");
-    expect(PARTIAL_TAG).toBe("partly downloaded");
   });
 
   it("is the card's state for a model, and never for a component", () => {

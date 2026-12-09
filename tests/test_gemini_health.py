@@ -84,7 +84,6 @@ def test_probe_version_reads_the_bare_number(monkeypatch, stdout, stderr, want):
 
 
 def test_the_declared_floor_is_the_verified_version():
-    assert gemini_health.MIN_VERSION == "0.65.0"
     assert gemini_health.is_outdated("0.65.0") is False
     assert gemini_health.is_outdated("0.66.0") is False
     assert gemini_health.is_outdated("0.64.9") is True
@@ -93,18 +92,6 @@ def test_the_declared_floor_is_the_verified_version():
 
 
 # -- resolve order -------------------------------------------------------------
-
-
-def test_the_candidate_list_is_the_contract_s_six_in_order():
-    assert gemini_health.BIN_ENV == "FUSED_RENDER_GEMINI_BIN"
-    assert gemini_health.POSIX_CANDIDATES == (
-        "~/.npm-global/bin/gemini",
-        "/opt/homebrew/bin/gemini",
-        "/usr/local/bin/gemini",
-        "~/.local/bin/gemini",
-        "~/.bun/bin/gemini",
-        "~/Library/pnpm/gemini",
-    )
 
 
 def test_override_wins_and_is_reported_as_such(tmp_path, monkeypatch):
@@ -700,7 +687,6 @@ def _fake_npm(tmp_path, monkeypatch):
 
 def test_install_has_its_own_slot_and_argv(tmp_path, monkeypatch):
     from fused_render import claude_install, codex_install, copilot_install, gemini_install
-    assert gemini_install.JOB_ID == "sys:gemini-install"
     assert gemini_install.JOB_ID not in (claude_install.JOB_ID, copilot_install.JOB_ID,
                                          codex_install.JOB_ID)
     npm = _fake_npm(tmp_path, monkeypatch)

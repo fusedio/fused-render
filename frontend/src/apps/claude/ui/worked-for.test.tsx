@@ -192,12 +192,6 @@ describe("the fold header does not move", () => {
     expect(open.findIndex((c) => c.includes("agent-card"))).toBeGreaterThan(open.findIndex((c) => c.includes("toolchip") || c.includes("toolrow")));
     expect(byClass(r, "dot").length).toBe(1);
   });
-  test("the header label has one colour class in both states (no is-open-only tint)", () => {
-    const { readFileSync } = require("node:fs") as typeof import("node:fs");
-    const { join } = require("node:path") as typeof import("node:path");
-    const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-    expect(css).toContain(".chat-root .exchange-fold.is-open .exchange-fold-btn {");
-  });
 });
 
 describe("the mark rides the fold row", () => {

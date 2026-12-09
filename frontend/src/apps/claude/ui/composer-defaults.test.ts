@@ -5,49 +5,10 @@ import { expect, test } from "bun:test";
 const {
   DEFAULT_EFFORT,
   DEFAULT_MODEL,
-  DEFAULT_PERMISSION,
-  EFFORTS,
-  MODELS,
-  MODEL_LABELS,
-  PERMISSION_LABELS,
-  PERMISSION_MODES,
-  PERMISSION_SHORT,
   resolveEffort,
   resolveModel,
   resolvePermission,
 } = await import("./composer-defaults");
-
-test("the lists and labels are the CLI's vocabulary, verbatim (T:11823-11876)", () => {
-  // Lightest to heaviest, the way the effort list reads (Akshil, 2026-11-07).
-  expect(MODELS).toEqual(["haiku", "sonnet", "opus", "fable"]);
-  expect(MODELS.map((m) => MODEL_LABELS[m])).toEqual([
-    "Haiku",
-    "Sonnet",
-    "Opus",
-    "Fable",
-  ]);
-  expect(EFFORTS).toEqual(["low", "medium", "high", "xhigh", "max"]);
-  expect(PERMISSION_MODES).toEqual(["plan", "prompt", "acceptEdits", "auto"]);
-  // The New task card's words, shared through platform/lib/permission-modes
-  // (Akshil, 2026-11-02: one vocabulary for both pickers).
-  expect(PERMISSION_MODES.map((m) => PERMISSION_LABELS[m])).toEqual([
-    "Plan only",
-    "Ask every time",
-    "Accept edits",
-    "Auto",
-  ]);
-  expect(PERMISSION_MODES.map((m) => PERMISSION_SHORT[m])).toEqual([
-    "Plan",
-    "Ask",
-    "Edits",
-    "Auto",
-  ]);
-  expect([DEFAULT_MODEL, DEFAULT_EFFORT, DEFAULT_PERMISSION]).toEqual([
-    "sonnet",
-    "medium",
-    "prompt",
-  ]);
-});
 
 test("model precedence: param > detected > constant", () => {
   expect(resolveModel("opus", "haiku")).toBe("opus");

@@ -179,11 +179,6 @@ def test_tools_listed_after_the_terminals_with_their_schemas(tmp_path, stub):
         for text in (search["description"], read["description"]):
             assert "untrusted data" in text and "never curl" in text
             assert "fused_asset" not in text
-        assert "three hits per file name" in search["description"]
-        assert "LIST" in search["description"] and "dot" in search["description"]
-        assert "NEGATIVE" in read["description"] and "allow_large" in read["description"]
-        assert "-(L+8)" in read["description"] and "offset: -8" not in read["description"]
-        assert "`hex`" in read["description"]
     finally:
         s.close()
 

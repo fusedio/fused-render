@@ -378,38 +378,3 @@ def test_the_route_answers_422_with_the_sentence(client, canvas, monkeypatch):
     for body in ({}, {"path": "relative/dir"}, {"path": str(canvas), "focus": 3}):
         assert client.post("/api/canvases/layout-shot", headers={"X-Fused": "1"},
                            json=body).status_code == 400
-
-
-# -------------------------------------------------------- the view's picture mode
-
-def test_the_canvas_view_has_a_picture_mode():
-    with open(os.path.join(server_templates.TEMPLATES_DIR, "canvas", "template.html"),
-              encoding="utf-8") as fh:
-        html = fh.read()
-    # `shot=1`: whole canvas, no controls, whatever camera the URL or file holds.
-    assert 'ownParam("shot") === "1"' in html
-    assert ".stage.shot .controls { display: none; }" in html
-    assert "!shotMode && px0 !== null" in html
-    # `focus=<name>` frames one node or folder by udfName or folderName.
-    assert 'ownParam("focus")' in html
-    assert "n.udfName === focusName || n.folderName === focusName" in html
-    # The page says when it is drawn: "failed" until the canvas is built and
-    # its typeface is in, then "ready" (what the picture waits for).
-    assert 'setAttribute("data-cv", "failed")' in html
-    assert 'setAttribute("data-cv", "ready")' in html
-    assert shot_mod.READY_ATTR == "data-cv"
-    # "failed" is said by a failure only (an unhandled rejection or error),
-    # never on the way to "ready": the typeface can take up to two seconds
-    # after a good read, and a poll in that window must see nothing yet.
-    read = html[html.index('data = await fused.runPython("./reader.py"'):]
-    after_read = read[:read.index("data = data || {};")]
-    assert "data-cv" not in after_read
-    assert 'window.addEventListener("unhandledrejection", markFailed);' in html
-    assert html.count('setAttribute("data-cv", "failed")') == 1
-    # A frame holds all of what it names: no lower zoom limit of the
-    # interactive range, the descriptions under its nodes measured in, and a
-    # note's pictures waited for (and never lazy).
-    assert "Math.max(FRAME_MIN_ZOOM, Math.min(iw / bw, ih / bh, 1))" in html
-    assert "camForFrame(withDescriptions(fb))" in html and "camForFrame(withDescriptions(ab))" in html
-    assert 'e.setAttribute("loading", shotMode ? "eager" : "lazy");' in html
-    assert 'world.querySelectorAll("img")' in html

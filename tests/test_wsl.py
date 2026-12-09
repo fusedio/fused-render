@@ -110,13 +110,6 @@ def test_explorer_as_browser_still_takes_the_windows_route(monkeypatch, registry
     assert webbrowser._tryorder[0] == _wsl.BROWSER_NAME
 
 
-def test_the_fused_cli_shim_registers_the_windows_browser():
-    import pathlib
-
-    shim = pathlib.Path(_wsl.__file__).with_name("_fused_cli.py").read_text()
-    assert shim.index("use_windows_browser()") < shim.rindex("main()")
-
-
 def test_nothing_changes_off_wsl(monkeypatch, registry):
     monkeypatch.setattr(_wsl, "is_wsl", lambda: False)
     assert _wsl.use_windows_browser() is False

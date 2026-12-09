@@ -96,18 +96,3 @@ def test_window_has_transparent_titlebar_and_follows_pref():
         assert win.ns.appearance() is None
     finally:
         win.ns.close()
-
-
-def test_configuration_registers_the_theme_handler():
-    mw = _mw()
-    src = read_repo_file("fused_render/mac_window.py")
-    assert re.search(r"addScriptMessageHandler_name_\(\s*self\._theme_bridge, THEME_HANDLER_NAME",
-                     src)
-    assert mw.THEME_HANDLER_NAME == "fusedTheme"
-
-
-def test_frontend_posts_the_pref_from_the_top_level_only():
-    for path in ("frontend/src/platform/lib/theme.ts", "frontend/index.html"):
-        src = read_repo_file(path)
-        assert "messageHandlers" in src and "fusedTheme" in src, path
-        assert "window.parent === window" in src or "window.parent !== window" in src, path

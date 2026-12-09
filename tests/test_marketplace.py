@@ -23,10 +23,9 @@ the install job (a real clone pinned to the approved commit, the author's
 newer tip NOT installed), update → bring_in, the switch question and switch,
 the refusals (legacy, no source, an unrecorded clone), adopt, check, the
 block list (TTL, offline, fail-closed parsing), the open gate on /render and
-/api/apps/entry, the bots' `_market_target`, the deep link, the Showcase
-retirement, and that the package path is gone.
+/api/apps/entry, the bots' `_market_target`, the deep link, and the Showcase
+retirement.
 """
-import inspect
 import json
 import os
 import shutil
@@ -1535,20 +1534,6 @@ def test_crashing_build_backs_off_and_refresh_is_rate_limited(env, monkeypatch):
     mp._write_cache(cache)
     mp.catalog(refresh=True)
     assert built == [1, 1]
-
-
-def test_old_backends_and_the_package_path_are_gone():
-    # The GitHub-backed catalog before the API…
-    for name in ("SOURCE_GIT", "SOURCE_API", "DEFAULT_FEATURED", "CATEGORY_ORDER", "repo_config",
-                 "forced_source", "mirror_dir", "_ls_tree", "_raw_url", "_download_api",
-                 "_copy_from_mirror", "_write_blobs", "_git", "_git_out", "_mirror_lock",
-                 # …and the release-package installer (§18.0 M2: no app code from Fused storage).
-                 "_stage", "_download_package", "_extract_package", "_fetch_release",
-                 "_prune_dropped", "_write_stamp", "MAX_PACKAGE_BYTES", "KEEP", "_sweep_staging",
-                 "STAGING_TTL_S"):
-        assert not hasattr(mp, name), name
-    src = inspect.getsource(mp)
-    assert "marketplace_release" not in src.replace("`marketplace_release`", "")
 
 
 def test_snapshot_fields_survive_odd_types(env):

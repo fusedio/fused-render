@@ -148,8 +148,6 @@ test("the placeholder names who is being replied to, per variant (T:4156/4227)",
   expect(mount({ variant: "home" }).box().props.placeholder).toBe(
     HOME_PLACEHOLDER,
   );
-  expect(CHAT_PLACEHOLDER).toBe("Reply to Claude…");
-  expect(HOME_PLACEHOLDER).toBe("Ask Claude…");
 });
 
 test("Enter sends and clears; Shift+Enter is a newline (T:17916)", () => {
