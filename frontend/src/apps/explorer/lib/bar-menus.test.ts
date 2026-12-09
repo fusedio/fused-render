@@ -206,6 +206,12 @@ test("canvas: Open as Canvas | Download canvas | Reveal · Send to bot, then the
   ).toEqual([...head, "—", "Cut", "Copy", "Paste", "Compress", "—", "Delete"]);
 });
 
+test("canvas.toml wears its canvas's menu, as index.html wears the app's", () => {
+  const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
+  expect(labels(entryMenu("canvasFile", bar))).toEqual(labels(entryMenu("canvas", bar)));
+  expect(labels(entryMenu("canvasFile", bar))).not.toContain("App settings");
+});
+
 test("no menu shows Open in ▸ next to a flat Reveal in Finder", () => {
   const both = { ...full(), reveal: rows("Reveal in Finder") };
   for (const kind of ["plain", "app", "canvas", "file", "appFile"] as const) {

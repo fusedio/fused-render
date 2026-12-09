@@ -49,7 +49,7 @@ import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { isMod } from "@platform/lib/platform";
-import { basename, formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
+import { formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
@@ -92,7 +92,7 @@ import { appSettingsRow, appShareRows, useAppActionRows } from "@apps/explorer/E
 import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { downloadFolderZip } from "@apps/explorer/lib/download-folder-zip";
+import { CANVAS_ENTRY, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
@@ -750,34 +750,8 @@ export default function Listing({
   // click.
   const appSharing = useAppShareOffered();
 
-  // A CANVAS CLONE (bar-menus' canvasCloneOf): "Open as Canvas" — the clone's
-  // canvas.toml in the chrome-free embed, in its canvas view — and "Download
-  // canvas", the folder as a .zip in ~/Downloads (lib/download-folder-zip;
-  // the .fused export wants an app entry page a canvas does not have).
-  const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => {
-    const name = basename(dir);
-    return {
-      open: [
-        {
-          label: "Open as Canvas",
-          icon: MenuIcons.open,
-          title: "Open " + name + " in a new tab, without the sidebar and toolbar",
-          onClick: () =>
-            void window.open(embedUrlForFsPath(join(dir, "canvas.toml"), "?_mode=canvas"), "_blank", "noopener"),
-        },
-      ],
-      share: home
-        ? [
-            {
-              label: "Download canvas",
-              icon: MenuIcons.download,
-              title: "Save " + name + " to Downloads as a .zip",
-              onClick: () => void downloadFolderZip(dir, name, home),
-            },
-          ]
-        : [],
-    };
-  };
+  // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
+  const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
   const folderCanvas = !remote && appRowsEnabled ? canvasCloneOf(fsPath, fusedDir) : null;
 
   // THE FOLDER MENU — one list, three surfaces (the kebab, the background
@@ -830,6 +804,12 @@ export default function Listing({
   const rowKindFor = (row: RowCtx, entry: string | null): RowKind | undefined => {
     if (remote || !appRowsEnabled) return undefined;
     if (!row.isDir) {
+      // A canvas clone's canvas.toml: the canvas's menu, acting on the folder
+      // (as an app's index.html wears the app's).
+      if (folderCanvas && row.path === join(normDir(fsPath), CANVAS_ENTRY)) {
+        const own = folderGroups();
+        return { kind: "canvasFile", ...canvasRows(normDir(fsPath)), app: { reveal: own.reveal, bot: own.bot } };
+      }
       if (!appRows.isEntry || row.path !== entryFsPath) return undefined;
       const own = folderGroups({ app: true });
       return {

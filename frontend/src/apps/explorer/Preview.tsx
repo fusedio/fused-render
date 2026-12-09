@@ -33,7 +33,9 @@ import {
   trashEntry,
   friendlyFsError,
 } from "@apps/explorer/lib/fs-actions";
-import { crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { canvasCloneOf, crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
+import { useHome } from "@platform/lib/home-path";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
@@ -1507,8 +1509,20 @@ function TemplatePreview({
   // shows; a plain file's own rows only where this preview owns the crumb bar
   // over a FILE — elsewhere its header right-click carries them (buildMenu).
   const ownsFileBar = !!actionsInTopbar && !stat.is_dir;
+  // A canvas clone's canvas.toml wears its canvas's menu, as an app's entry
+  // page wears the app's (lib/canvas-rows; the rows act on the folder).
+  const fusedDir = useFusedDir();
+  const home = useHome();
+  const canvasDir =
+    !remoteUrl && !stat.is_dir && basename(fsPath) === CANVAS_ENTRY && canvasCloneOf(parentDir, fusedDir)
+      ? parentDir
+      : null;
   const buildFileMenu = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
+    if (canvasDir) {
+      const { reveal, bot } = fileOps.appDirRows();
+      return entryMenu("canvasFile", { ...canvasMenuRows(canvasDir, home), reveal, bot });
+    }
     if (appRows.isEntry) {
       return entryMenu("appFile", {
         ...fileOps.appDirRows(),

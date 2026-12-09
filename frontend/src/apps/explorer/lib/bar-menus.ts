@@ -62,7 +62,8 @@ export function canRenameBase(dir: string, guard: RenameBaseGuard): boolean {
 //           `canvasCloneOf`)
 //   file    any file
 //   appFile an app's entry page: its folder's app menu
-export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile";
+//   canvasFile a canvas clone's canvas.toml: its folder's canvas menu
+export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile" | "canvasFile";
 
 // The rows a surface hands `entryMenu`, by role. Every one optional: a surface
 // fills what it may offer and the arrangement is the builder's.
@@ -140,8 +141,8 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 // Compress ▸ and Delete; the listing background: New Folder… · New File… ·
 // Paste; the kebab and the crumb bar: neither).
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
-  if (kind === "app" || kind === "appFile" || kind === "canvas") {
-    const app = kind !== "canvas";
+  if (kind === "app" || kind === "appFile" || kind === "canvas" || kind === "canvasFile") {
+    const app = kind === "app" || kind === "appFile";
     // Owner, 2026-12-09: Open as App · Share… | Download … Reveal in Finder |
     // Send to bot… · App settings on the kebab and the crumb bar. A row or the
     // background keeps the first rule, then its file group between two rules,
