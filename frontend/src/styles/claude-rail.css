@@ -1971,6 +1971,30 @@ a.claude-rail-peek-scope:focus-visible {
   border-left: 0;
   border-radius: 0 8px 8px 0;
 }
+/* EVERY LIST SLOT IS ROW 2'S HEIGHT (owner, 2026-12-09: the panel's ring tab
+   "should be bigger so there is no odd spacing", then "too much, it is
+   shifting things", then every tab the same — "all 48px, icons 48 apart"):
+   each ring and count item of the list stands in a 48px slot — the panel
+   head's row 2 (task-head.css "ROW 2 IS THE PATH BAR'S HEIGHT") — with no gap
+   between slots, so the panel's tab (the slot, RailPanelTab) is the same
+   48px on every ring and nothing moves when the panel changes chat. The
+   ring's wash fills its slot too: hover, open and tab are one shape. The
+   list starts on the header rule's foot, so its first slot is row 2's own
+   line (claude-rail-lib `SLOT_PX`). */
+.claude-rail-chats {
+  gap: 0;
+  padding: 0;
+  margin: -9px 0 0;
+}
+.claude-rail-chats > .claude-rail-seat {
+  padding-block: 10px;
+}
+.claude-rail-chats .claude-rail-chat::after {
+  inset: -10px -9px;
+}
+.claude-rail.is-scroll .claude-rail-chats {
+  max-height: calc(var(--list-rows, 10) * 48px);
+}
 /* The tab's ring: its own wash steps aside, the tab is its look. */
 .claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
   background: none;

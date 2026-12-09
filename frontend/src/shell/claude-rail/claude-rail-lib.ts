@@ -654,9 +654,10 @@ export const SECTION_SLOTS_MAX = 6;
 /** How many slots each section of a workspace rail draws. */
 export type SectionSlots = Record<RailSection, number>;
 
-/** The px one slot takes in the list (claude-rail.css: a 28px seat and the
- *  4px gap), and what the tabs' hairline adds (1px, 2px margins, its gap). */
-const SLOT_PX = 32;
+/** The px one slot takes in the list (claude-rail.css "EVERY LIST SLOT IS
+ *  ROW 2'S HEIGHT": a 28px ring in 10px over and under, no gap), and what
+ *  the tabs' hairline adds (1px, 2px margins, its gap). */
+const SLOT_PX = 48;
 const SECTION_SEP_PX = 9;
 
 /** HOW MANY SLOTS FIT A LIST `px` TALL (its box, wash padding included — the
