@@ -3564,6 +3564,33 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   }
 
+  async function unqueueNewest(): Promise<string | null> {
+    const runId = activeRun;
+    if (disposed || !runId) return null;
+    // The newest line this page sent and the inbox confirmed; else, after a
+    // reload or from another tab, the newest line the run reports holding.
+    const mine = [...queued].reverse().find((q) => q.landed && q.opts.clientId && !q.handedBack);
+    const row = [...state.inbox].reverse().find((m) => m.uuid);
+    const target = mine?.opts.clientId || row?.uuid;
+    if (!target) return null;
+    let res: { cancelled: boolean; text?: string } | { error: string };
+    try {
+      res = await run("unqueue", { run_id: runId, client_uuid: target });
+    } catch {
+      return null;
+    }
+    if (disposed || !("cancelled" in res) || !res.cancelled) return null;
+    const entry = queued.find((q) => q.opts.clientId === target);
+    if (entry) {
+      dropTurn(entry.bubble);
+      queued.splice(queued.indexOf(entry), 1);
+      publishQueued();
+    }
+    const inboxRow = state.inbox.find((m) => m.uuid === target);
+    publishInbox(state.inbox.filter((m) => m.uuid !== target));
+    return entry?.typed || res.text || inboxRow?.text || entry?.wire || null;
+  }
+
   async function stopRun(): Promise<void> {
     if (disposed) return;
     const runId = activeRun;
@@ -5316,6 +5343,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     cancelFork,
     stopRun,
     sendQueuedNow,
+    unqueueNewest,
     applyPermission,
     allowDenied,
     decidePermission,

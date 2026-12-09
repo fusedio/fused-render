@@ -4808,6 +4808,8 @@ function ChatBody(props: ChatBodyProps) {
   );
   /** The composer's ↑: newest line back into the box. */
   const onPullQueued = useCallback((): string | null => pullOutbox(), [pullOutbox]);
+  /** …and past the outbox, the newest line the run itself holds. */
+  const onUnqueue = useCallback(() => controller.unqueueNewest(), [controller]);
   /** A click on a queued / not-sent bubble (Transcript `onPullPending`): the
    *  line goes back through the restore seat — into an empty box, or appended
    *  under live typing on this one deliberate press. */
@@ -6782,6 +6784,7 @@ function ChatBody(props: ChatBodyProps) {
       queuedCount: outboxCount,
       notSentCount,
       onPullQueued,
+      onUnqueue,
       history: promptHistory,
       onSendNow,
       onSendHeld,
@@ -6877,6 +6880,7 @@ function ChatBody(props: ChatBodyProps) {
       outboxCount,
       notSentCount,
       onPullQueued,
+      onUnqueue,
       promptHistory,
       onSendNow,
       onSendHeld,

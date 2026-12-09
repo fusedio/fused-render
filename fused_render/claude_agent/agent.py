@@ -9385,6 +9385,71 @@ def _send_now_queued(run_id: str, message_uuid: str) -> dict:
     return {"sent": True}
 
 
+def _unqueue(run_id: str, message_uuid: str) -> dict:
+    """↑ on a queued line: take ONE follow-up back before the run reads it.
+
+    Still in `inbox/` (the host has not drained it): the file is removed and the
+    CLI never sees it — any backend. Already drained to a live Claude CLI: a
+    `cancel_async_message` control request names it, and the CLI drops it from
+    its command queue without touching the turn in flight. On success its
+    `inbox/done/` entry goes too, so `_drained_unechoed` stops listing a line
+    that will never echo.
+
+    `{"cancelled": True, "text": <the words as typed>}` when the line is gone;
+    `{"cancelled": False}` when the run already took it (or cannot be asked)."""
+    run_dir = os.path.join(RUNS, run_id)
+    if _bad_id(run_id) or not os.path.isdir(run_dir):
+        return {"error": "no such run"}
+    if not _CLIENT_UUID_RE.match(message_uuid or ""):
+        return {"error": "missing message uuid"}
+
+    def find(folder: str):
+        try:
+            names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+        except OSError:
+            return None
+        for name in reversed(names[-_DRAINED_WALK_MAX:]):
+            entry = _inbox_entry(os.path.join(folder, name), name)
+            if entry and entry["uuid"] == message_uuid:
+                return os.path.join(folder, name), entry
+        return None
+
+    def words(entry: dict) -> str:
+        return _inbox_typed_read(run_dir, message_uuid) or entry["text"]
+
+    inbox = _inbox_dir(run_dir)
+    pending = find(inbox)
+    if pending:
+        try:
+            os.remove(pending[0])
+            return {"cancelled": True, "text": words(pending[1])}
+        except OSError:
+            pass  # drained out from under us: the CLI has it now
+    drained = find(os.path.join(inbox, "done"))
+    if not drained:
+        return {"cancelled": False}
+    if _non_claude(_run_backend(run_dir)) or not _host_alive(run_dir):
+        return {"cancelled": False}
+    try:
+        start_offset = os.path.getsize(os.path.join(run_dir, "out.jsonl"))
+    except OSError:
+        start_offset = 0
+    try:
+        request_id = _write_control_request(run_dir, "cancel_async_message",
+                                            message_uuid=message_uuid)
+    except OSError:
+        return {"cancelled": False}
+    resp = _await_control_response(run_dir, request_id, timeout=5.0,
+                                   start_offset=start_offset)
+    if not resp or resp.get("cancelled") is not True:
+        return {"cancelled": False}
+    try:
+        os.remove(drained[0])
+    except OSError:
+        pass
+    return {"cancelled": True, "text": words(drained[1])}
+
+
 def _send_now_abort_end(run_dir: str) -> int:
     """Where the abort `result` of the last send-now ends in `out.jsonl`, or 0
     when there is none (no send-now, the interrupt has not been answered yet, or
@@ -16949,6 +17014,8 @@ def main(action: str = "start", file: str = "", message: str = "",
                     permission_mode, terminal_hint, client_uuid, typed)
     if action == "send_now":
         return _send_now_queued(run_id, client_uuid)
+    if action == "unqueue":
+        return _unqueue(run_id, client_uuid)
     if action == "set_mode":
         # The Approvals pill changed on a live chat: apply it now, with no
         # message and no turn (`_send` only applies it piggybacked on a send).

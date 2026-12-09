@@ -6345,6 +6345,61 @@ describe("queued lines follow the server's inbox", () => {
     await controller.sendMessage("go");
     expect(said).toBe(true);
   });
+
+  test("↑ takes the newest held line back: its bubble and queue entry go", async () => {
+    let controller!: ChatController;
+    let back = null as string | null;
+    let after = null as { queued: number; bubble: boolean; inbox: number } | null;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      send: () => ({ sent: true as const }),
+      unqueue: () => ({ cancelled: true, text: "later typed" }),
+      poll: async (_f, n) => {
+        if (n === 0) {
+          await controller.sendFollowUp("first", { clientId: "u1" });
+          await controller.sendFollowUp("later", { clientId: "u2" });
+          await settle();
+          back = await controller.unqueueNewest();
+          const s = controller.getState();
+          after = {
+            queued: s.queued.length,
+            bubble: s.turns.some((t) => t.role === "user" && t.text === "later"),
+            inbox: s.inbox.length,
+          };
+        }
+        return poll({ done: n > 0 });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    expect(made.agent.of("unqueue")[0]?.fields).toMatchObject({ run_id: "r1", client_uuid: "u2" });
+    expect(back).toBe("later");
+    expect(after).toEqual({ queued: 1, bubble: false, inbox: 0 });
+    controller.dispose();
+  });
+
+  test("a line the run already read stays queued", async () => {
+    let controller!: ChatController;
+    let back = "unset" as string | null;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      send: () => ({ sent: true as const }),
+      unqueue: () => ({ cancelled: false }),
+      poll: async (_f, n) => {
+        if (n === 0) {
+          await controller.sendFollowUp("later", { clientId: "u1" });
+          await settle();
+          back = await controller.unqueueNewest();
+          expect(controller.getState().queued).toEqual(["later"]);
+        }
+        return poll({ done: n > 0 });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    expect(back).toBeNull();
+    controller.dispose();
+  });
 });
 
 describe("pollDelay", () => {

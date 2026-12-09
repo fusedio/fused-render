@@ -490,6 +490,10 @@ export interface ComposerCardProps {
    *  Code's "Press up to edit queued messages". Answers the words, or null when
    *  nothing is parked. */
   onPullQueued?(): string | null;
+  /** ↑ in an EMPTY box with nothing parked here but a line the RUN holds
+   *  (`hasQueued`): take the newest back out of the run's queue. Answers its
+   *  words, or null when the run already read it. */
+  onUnqueue?(): Promise<string | null>;
   /** THIS SESSION'S OWN PROMPTS, oldest first — Claude Code's prompt history.
    *  ↑ on the first line of the box recalls the newest, ↑ again the one
    *  before; ↓ walks forward and, past the newest, hands the draft back. */
@@ -845,6 +849,7 @@ export function ComposerCard({
   queuedCount,
   notSentCount,
   onPullQueued,
+  onUnqueue,
   history,
   hasAttachments,
   hasAttachmentsNow,
@@ -2785,6 +2790,19 @@ export function ComposerCard({
             return;
           }
         }
+        // …AND A LINE THE RUN ALREADY HOLDS comes back the same way, once the
+        // run confirms it had not read it yet. The words land only in a box
+        // still empty when the answer arrives; a refusal leaves the line queued.
+        if (onUnqueue && hasQueued && !text.trim()) {
+          ev.preventDefault();
+          void onUnqueue().then((back) => {
+            if (back === null || boxRef.current?.value.trim()) return;
+            spent.current = null;
+            setText(back);
+            grow();
+          });
+          return;
+        }
         // ↑ WALKS BACK THROUGH THIS SESSION'S OWN PROMPTS — Claude Code's
         // prompt history. From an EMPTY box at once; from a box with words only
         // with the caret at the very start, so inside a draft ↑ is the caret's
@@ -2869,7 +2887,7 @@ export function ComposerCard({
       ev.preventDefault();
       submit(undefined, ev.ctrlKey && !ev.metaKey ? "hold" : undefined);
     },
-    [submit, running, hasQueued, onSendQueuedNow, onPullQueued, queuedCount, notSentCount, text, grow, history, recall, menuOpen, menuActive, menuRows, menuQ, pickCommand],
+    [submit, running, hasQueued, onSendQueuedNow, onPullQueued, onUnqueue, queuedCount, notSentCount, text, grow, history, recall, menuOpen, menuActive, menuRows, menuQ, pickCommand],
   );
 
   // THE BUTTON IS STOP WHILE A RUN IS LIVE — except on the phone with words in
