@@ -751,9 +751,7 @@ export default function WorkspaceHost({
       if (!replayed) stampOpen(t.url, loc);
       // A retired `_panel` pin that redirected: the shared list takes the
       // landing in its place, so every window keeps that tab as the pin.
-      if (t.pinned && panelPinLanding(t.url, loc)) {
-        for (const op of panelPinMigration(sharedPins(), pinSpellingsOf(t.url), t.url, loc)) void changeSharedPins(op);
-      }
+      if (t.pinned && panelPinLanding(t.url, loc)) migratePanelPin(t.url, loc);
       t.url = loc;
     }
     // A location: the arms that rode a whole-document load here are spent,
@@ -1361,6 +1359,18 @@ export default function WorkspaceHost({
     const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(st.tabs.get(x)?.url ?? "")] : []));
     void changeSharedPins({ op: "order", urls: local.filter(isPinnableUrl) });
   };
+  // A RETIRED `_panel` PIN'S REDIRECT LET STAND (`readTab`): the list takes
+  // the landing in its place (`panelPinMigration`), so every window keeps
+  // that tab as the pin. Before the list is read, held until it is.
+  const panelMoves = useRef(new Map<string, string>()).current;
+  const migratePanelPin = (from: string, to: string) => {
+    const list = sharedPins();
+    if (list === null) {
+      panelMoves.set(from, to);
+      return;
+    }
+    for (const op of panelPinMigration(list, pinSpellingsOf(from), from, to)) void changeSharedPins(op);
+  };
   // THE BOOT'S OWN PINS join the list (add-only: every restored window brings
   // its own, none drops another's); until the server has answered, a list
   // without them is no word that they went (`pinBoot.protect`).
@@ -1380,7 +1390,13 @@ export default function WorkspaceHost({
   // Except a pin this window made that the server never took ("reverted": an
   // op of ours failed; `kept`, its pins) and its boot's own pins while their
   // merge is out: those stay, as the window's own tabs.
-  const onShared = (list: string[], how: PinsHow, kept: readonly string[] = []) => {
+  const onShared = (heard: string[], how: PinsHow, kept: readonly string[] = []) => {
+    // `_panel` pins that redirected before the list was read move now, so
+    // the list applied names their landings (`migratePanelPin`).
+    const moves = [...panelMoves];
+    panelMoves.clear();
+    for (const [from, to] of moves) migratePanelPin(from, to);
+    const list = moves.length ? (sharedPins() ?? heard) : heard;
     const protect = how === "reverted" ? [...pinBoot.protect, ...kept] : pinBoot.protect;
     const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close");
     const before = st.order.slice();

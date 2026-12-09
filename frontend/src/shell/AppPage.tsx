@@ -781,18 +781,32 @@ export default function AppPage({
   // once its document has loaded: another app opened meanwhile, or a frame
   // still loading, is refused (null) rather than saved over preview.png.
   const shooting = useRef(false);
+  // Bumped when the page unmounts: a shot begun on it is abandoned, even if
+  // the reader is back on this app's Doctor tab before its stat answers.
+  const shotGen = useRef(0);
+  useEffect(
+    () => () => {
+      shotGen.current += 1;
+    },
+    [],
+  );
   const setPreview = useCallback<RunPreviewShot>(
     async (confirmReplace) => {
       if (shooting.current) return false;
       shooting.current = true;
+      const gen = shotGen.current;
       let left = false;
       try {
         return await captureAndSaveAppPreview(
           dir,
           async () => {
-            // Still on this app's Doctor tab: a first save's stat that lands
-            // after the reader went elsewhere must not pull them back.
-            if (appPathFromPath(location.pathname) !== dir || appPageTabFromSearch(location.search) !== "doctor") {
+            // Still this page, on this app's Doctor tab: a first save's stat
+            // that lands after the reader went elsewhere must not pull them back.
+            if (
+              gen !== shotGen.current ||
+              appPathFromPath(location.pathname) !== dir ||
+              appPageTabFromSearch(location.search) !== "doctor"
+            ) {
               return null;
             }
             left = true;
