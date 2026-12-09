@@ -400,7 +400,11 @@ export function TaskHead({
   // A PANEL OR A PANE THAT ASKS (`twoLine`, 2026-11-17) wears the same two
   // lines — and keeps them for a chat with no task row yet (the fallback
   // title, the skeleton), so the head does not grow a row when the task lands.
-  const twoLine = isWindow ? !!task : twoLineAsked && !!(task || title || pending);
+  // A HEAD WITH NO TASK THAT NAMES ITS PLACE (the panel's Claude home; Akshil,
+  // 2026-12-08: "why is the path pill … not the same as we have in normal
+  // task page") wears row 1 too: the same `folder › file` crumb, folding
+  // on the same ladder, on the same black band — and no row 2, since it has no task to show.
+  const twoLine = isWindow ? !!task : twoLineAsked && !!(task || title || pending || place || where);
   // …and folds in its own order (row-fit `TASK_HEAD_PANEL_DROPS`): the tools'
   // words, then the tags, then the time, then the tools.
   const panelLadder = twoLine && !isWindow;

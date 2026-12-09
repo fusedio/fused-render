@@ -84,17 +84,17 @@ describe("broadenGlobOffer", () => {
     expect(broadenGlobOffer("")).toBeNull();
   });
 
-  // -- SPEC-search-space-wildcard.md: whitespace is an implied wildcard, so
-  // a query with no literal "*" at all can still be running in glob mode
-  // server-side. But expand_whitespace_query already wraps the final
-  // segment in a leading "**" AND a trailing "*" whenever it has no
-  // user-typed "*" of its own — appending a trailing "*" to the raw query
-  // text (rung 1) gives that segment a user-typed "*" at the END, which
-  // SUPPRESSES the wrap's OWN trailing "*" there, but the two are the same
-  // token, so nothing about the resolved pattern actually changes: the
-  // "widened" query would resolve identically to the original, still-zero-
-  // hit search. So a pure-whitespace query (no literal "*") gets no offer
-  // at all — it is already at its broadest expressible form.
+  // -- Whitespace is an implied wildcard, so a query with no literal "*" at
+  // all can still be running in glob mode server-side. But
+  // expand_whitespace_query already wraps the final segment in a leading
+  // "**" AND a trailing "*" whenever it has no user-typed "*" of its own —
+  // appending a trailing "*" to the raw query text (rung 1) gives that
+  // segment a user-typed "*" at the END, which SUPPRESSES the wrap's OWN
+  // trailing "*" there, but the two are the same token, so nothing about
+  // the resolved pattern actually changes: the "widened" query would
+  // resolve identically to the original, still-zero-hit search. So a
+  // pure-whitespace query (no literal "*") gets no offer at all — it is
+  // already at its broadest expressible form.
   test("a whitespace query with no literal * has nothing left to offer", () => {
     expect(broadenGlobOffer("hello world")).toBeNull();
   });

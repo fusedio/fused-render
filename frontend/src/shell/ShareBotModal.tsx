@@ -1,4 +1,4 @@
-// SHARE WITH BOT — the explorer's "Share with bot…" row as a share sheet: the
+// SEND TO BOT — the explorer's "Send to bot…" row as a share sheet: the
 // file as the heading, a strip of bot faces to pick the recipient from (the
 // macOS / iOS share sheet's row of people), an optional message, Send.
 //
@@ -256,7 +256,7 @@ export default function ShareBotModal({ file, onClose }: { file: BotShareFile; o
             </span>
             <div className="flex min-w-0 flex-1 flex-col">
               <DialogTitle className="m-0 min-w-0 truncate text-[15px] leading-6 font-semibold">
-                <span className="sr-only">Share with bot: </span>
+                <span className="sr-only">Send to bot: </span>
                 {file.name}
               </DialogTitle>
               <DialogDescription

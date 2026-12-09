@@ -1,83 +1,56 @@
-// THE APP-LEVEL ROWS — every app-level action that used to stand in the crumb
-// bar as its own bordered button — App Doctor, Export App, Open in project —
-// plus the fullscreen glyph and the MCP companion. Four labelled buttons and
-// two glyphs in a 28px strip was a toolbar competing with the mode control for
-// the bar; the mode control is what the bar is FOR, and these are things you
-// do to the app once in a while.
+// THE APP-LEVEL ROWS of the explorer's menus — what a folder (or its entry
+// page) offers because it is an APP: Open as App, Share…, Download app and App
+// settings — plus the Embed row of "Open in ▸" on anything that is not an app.
 //
 // One export that matters: `useAppActionRows`, the hook. It owns the entry
-// probe, the App Doctor's checks and modal, the Share sheet's version logic,
-// and returns the rows as ContextMenu MenuEntry[] in two groups (`app`,
-// `embed`) plus the trigger badge and the modal node. It renders no menu of its
-// own: the FOLDER LISTING composes the groups with its folder ops into the one
-// folder menu (bar-menus' folderMenu) that its kebab, its background
-// right-click and the crumb bar all show, and the FILE PREVIEW composes them
-// with its file ops into the one file menu (bar-menus' fileMenu) that its kebab
-// and the crumb bar's right-click both show — so the same row is never spelled
-// twice. (A thin `EntryActionsMenu` component wrapped the hook for the file
-// kebab until that kebab and the bar's right-click were merged; the file is
-// named after it still, since every comment in the tree points here by name.)
+// probe, the App Doctor's checks (for the dot) and the Share sheet's version
+// logic, and returns the rows by role. It renders no menu of its own: the
+// FOLDER LISTING and the FILE PREVIEW hand them to bar-menus' `entryMenu`
+// with their own ops, so the same row is never spelled twice. A listing ROW
+// that is an app folder (not the folder on screen) gets the same rows from
+// the plain builders below (`appShareRows`, `appSettingsRow`). (The file is
+// named after a thin `EntryActionsMenu` component that wrapped the hook once;
+// every comment in the tree points here by name.)
 //
-// ONE ENTRY PROBE. The three buttons each asked /api/apps/entry whether the
-// previewed page is its folder's app entry (the server's own entry rule, never
-// the filename) and each hid itself when it was not. That is one question asked
-// three times per file; it is asked once here, and the answer gates the three
-// entry-only rows together. The two rows that are not about "the app" — Open in
-// embed, MCP config — are gated on their own facts (always, and whether the parent
-// folder offers an MCP companion), so a plain html file still gets a kebab.
+// ONE ENTRY PROBE: /api/apps/entry says whether the page is its folder's app
+// entry (the server's rule, never the filename); the app rows show together
+// on its answer.
 //
-// The App Doctor's STATUS DOT rides the kebab trigger's corner while the menu is
-// shut (OverflowMenu's `badge`): its whole job is to be seen without a click, and a
-// dot on a row inside a closed menu is a dot nobody sees. It repeats on the row
-// so the two agree.
-//
-// The bodies are the deleted buttons' bodies, verbatim where it matters:
-//   * Share (which absorbed the Download row — the sheet behind it holds both
-//     the public link and the .fused file) keeps Export's
-//     `snapshotPending || snapshotError` guard and its `.preview-frame.is-shown`
-//     capture source (see `doShare`);
-//   * Open as project puts the folder on the sidebar's desk first, then
-//     navigates in THIS tab, spelled by hand since an app may not import
-//     shell/current-apps-lib;
-//   * Open in embed is a NEW TAB now (`window.open`) — the old fullscreen button
-//     replaced this document (`location.assign`), and a way out only through
-//     EmbedStrip's "Open in explorer" is a poor trade for a menu row that says
-//     "open"; the explorer stays where it was. Its URL is still the caller's
-//     (Preview.tsx owns the `_mode` stamp rule).
-//   * MCP config opens the parent folder's `mcp` template in a dialog
-//     (McpDialog). The dialog's open state lives in Preview.tsx because Open
-//     With → MCP has to reach it too.
+// The App Doctor's STATUS DOT rides the kebab trigger's corner while the menu
+// is shut (OverflowMenu's `badge`) and repeats on App settings, the row that
+// leads to the Doctor (owner, 2026-12-08: App Doctor, Community, MCP config,
+// Set Current View as Preview and Open as project moved off the menu onto the
+// app's page; App settings opens it).
 import { canonFsPath } from "@platform/lib/path-url";
 import { useEffect, useState, type ReactNode } from "react";
-import { Plug, Stethoscope, Users } from "lucide-react";
-import { addCurrentApp, getAppEntry } from "@platform/lib/api";
+import { Settings } from "lucide-react";
+import { addCurrentApp, getAppEntry, type AppCheck } from "@platform/lib/api";
+import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
-import { AppDoctorModal } from "@platform/ui/AppDoctorModal";
-import { ContribModal } from "@shell/contrib/ContribModal";
 import { AppDoctorStatusDot } from "@platform/ui/AppDoctorStatusDot";
-import { useAppDoctorChecks } from "@platform/ui/useAppDoctorChecks";
-import { announceCurrentAppsChanged } from "@platform/lib/tasksChanged";
-import { navigateUrl, encodeFsPathSegments } from "@platform/lib/router";
+import {
+  appDoctorChecks,
+  peekAppDoctorChecks,
+  useAppDoctorChecks,
+  useCachedAppDoctorChecks,
+} from "@platform/ui/useAppDoctorChecks";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
+import { embedUrlForFsPath } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
-import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 import { useAppVersionLabel } from "@platform/lib/appVersionLabel";
 import type { ResolvedSnapshot } from "@platform/lib/snapshot-param";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import type { MenuEntry } from "@platform/ui/ContextMenu";
+import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
+import { appSettingsUrl } from "@apps/explorer/lib/bar-menus";
 
-// lucide at MenuIcons' own weight (1.5 on a 24 grid, 16px) so the two rows that
-// have no MenuIcons glyph sit in the list at the same stroke as the rest.
+// lucide at MenuIcons' own weight (1.5 on a 24 grid, 16px), for the one row
+// MenuIcons has no glyph for.
 const LUCIDE = { size: 16, strokeWidth: 1.5, "aria-hidden": true } as const;
-
-// The server answers os.path.abspath (backslashes on Windows) while fsPath is
-// the shell's canonical forward-slash form — same drive-letter-only
-// normalization rule as the URL codec (a backslash in a POSIX filename must not
-// be rewritten).
 
 export interface EntryActionsMenuProps {
   // The app's ENTRY PAGE, or the page that might be one. Over a file preview
-  // this is the previewed file and the component asks the server whether it is
+  // this is the previewed file and the hook asks the server whether it is
   // the entry; over a folder listing the caller has already asked (Listing's
   // `appEntryPath`) and passes the answer as `isEntry`, with `fsPath` the entry
   // page it found — or `<folder>/index.html` as a stand-in when there is none,
@@ -86,58 +59,168 @@ export interface EntryActionsMenuProps {
   // Skip the probe: the caller knows. Undefined means "ask /api/apps/entry".
   isEntry?: boolean;
   // The pane's own `_snapshot` resolution (`usePreviewSnapshot`, hoisted in the
-  // parent so the picker and Export agree on what "the previewed version" means)
-  // — mirrors AppPage.tsx's `snapshot` and its Export control's use of it: export
-  // the snapshot's OWN extracted tree, never the live folder, while one is
-  // previewed. Absent on a surface with no snapshot machinery (the folder
-  // listing), where the export is the live folder.
+  // parent so the picker and Download agree on what "the previewed version"
+  // means) — export the snapshot's OWN extracted tree, never the live folder,
+  // while one is previewed. Absent on a surface with no snapshot machinery.
   snapshotSha?: string | null;
   snapshotResolved?: ResolvedSnapshot | null;
   snapshotPending?: boolean;
   snapshotError?: boolean;
   // Opens this page under the chrome-free embed prefix in a new tab. The URL
-  // (and its `_mode` stamp) is Preview.tsx's rule, so it builds it. Omitted by
-  // a surface with no embed of its own (the folder listing), and the row with it.
+  // (and its `_mode` stamp) is the caller's rule, so it builds it: "Open as
+  // App", on an app only. Omitted, no row.
   onOpenEmbed?: () => void;
-  // The MCP row. `available: false` when the parent folder offers no MCP
-  // companion (not an app, a mount) — the row is then listed disabled with the
-  // reason, since a menu that changes shape per file reads as broken; `pending`
-  // while the parent's probe is out. OMITTED (undefined) by a surface that never
-  // probes the parent at all (a file's Preview) — so the menu says nothing about
-  // MCP rather than "not an app" over a folder that may well be one.
-  mcp?: { available: boolean; pending: boolean; reason?: string };
-  onOpenMcp: () => void;
-  // G1 (FIXES-round-3.md): App Doctor's "Open in git" row, handed straight
-  // through to `AppDoctorModal` — see that component's own doc comment. Each
-  // caller (Listing.tsx, Preview.tsx) knows its OWN page's Git view; this hook
-  // has none to show, so it neither builds this nor defaults it. `undefined`
-  // on a surface with none, where the row falls back to navigating instead.
-  onOpenGit?: () => void;
 }
 
-// What the hook hands back. `app` is what this folder IS when it is an app
-// (Share…, Open as project, MCP config); `doctor` is the App Doctor row on its
-// own, so the file preview can slot Set Current View as Preview ahead of it
-// (owner, 2026-09-21: "app doctor to move down set as preview"); `embed` is
-// Open in embed on its own — the folder listing and the file preview file each
-// into the matching group of their menus (bar-menus' `app` and `embed`).
-// `isEntry` is the probe's (or the caller's) answer,
-// `badge` rides the kebab trigger while the menu is shut, `modal` is the App
-// Doctor dialog to render wherever the rows are shown.
+// What the hook hands back, by role (bar-menus' EntryMenuRows names):
+//   openAs    "Open as App" — the entry page in the embed, an app only
+//   share     Share… (flag on) and Download app — an app only
+//   settings  App settings with the Doctor's dot — an app only
+// `isEntry` is the probe's (or the caller's) answer, `badge` rides the kebab
+// trigger while the menu is shut.
 export interface AppActionRows {
-  app: MenuEntry[];
-  doctor: MenuEntry[];
-  embed: MenuEntry[];
-  // Open in Terminal — its own group, like `embed`, since it belongs in the
-  // "same folder/file elsewhere" `open` group each caller already builds
-  // (Reveal in Finder, Open in New Tab, the splits), not folded into `app`:
-  // it acts on this folder/file, not on whether it happens to be an app, so
-  // it shows on a plain folder too. Empty under `IS_EMBED` — an embedded pane
-  // mounts no TerminalDrawer (App.tsx), so a row here would open nothing.
-  terminal: MenuEntry[];
+  openAs: MenuEntry[];
+  share: MenuEntry[];
+  settings: MenuEntry[];
   isEntry: boolean;
   badge: ReactNode;
-  modal: ReactNode;
+}
+
+// "Open in New Tab"'s own door: a tab of the host in a workspace (§56 WS-51),
+// else a browser tab (a native window in the desktop app).
+function openTab(url: string): void {
+  if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+}
+
+// App settings: open the folder's app page in a NEW TAB — on the Doctor tab
+// when the Doctor has a warning or worse, else on Overview (bar-menus'
+// appSettingsUrl). It also puts the folder on the sidebar's desk, as the
+// "Open as project" row it replaces did (POST /api/current-apps/add, a no-op
+// when the row is there already) — fire-and-forget, so the tab opens within
+// the click's user gesture.
+export function openAppSettings(dir: string, checks: AppCheck[] | null): void {
+  openTab(appSettingsUrl(dir, checks));
+  addCurrentApp(dir).then(announceCurrentAppsChanged, () => {
+    /* the page still opened; the desk row shows up on the next task under it */
+  });
+}
+
+// How long a click waits for a folder's checks nobody has read yet before it
+// opens Overview anyway — short, so the tab still opens within the click's
+// user activation (a window.open long after it is a popup a browser refuses).
+const CHECKS_WAIT_MS = 800;
+
+// The click: the checks the dot showed (the hook's, or the cache's for a
+// listing row), else the passive read — joined if one is already in flight —
+// for at most CHECKS_WAIT_MS.
+function openAppSettingsFor(dir: string, known: AppCheck[] | null | undefined): void {
+  const checks = known ?? peekAppDoctorChecks(dir);
+  if (checks) {
+    openAppSettings(dir, checks);
+    return;
+  }
+  void Promise.race([
+    appDoctorChecks(dir),
+    new Promise<null>((r) => setTimeout(() => r(null), CHECKS_WAIT_MS)),
+  ]).then((c) => openAppSettings(dir, c));
+}
+
+// A listing row's dot: the cache, and the passive read (no git fetch) asked
+// the moment the menu shows it — so the dot says where App settings will land
+// before the click, not only after the app was opened once.
+function CachedDoctorDot({ dir }: { dir: string }) {
+  useEffect(() => {
+    void appDoctorChecks(dir);
+  }, [dir]);
+  return <AppDoctorStatusDot checks={useCachedAppDoctorChecks(dir)} />;
+}
+
+// The cache's dot with no read of its own: the hook's row, whose folder the
+// hook already reads. A menu stores its rows, so a dot drawn from the hook's
+// state would stay as it was when the menu opened.
+function KnownDoctorDot({ dir }: { dir: string }) {
+  return <AppDoctorStatusDot checks={useCachedAppDoctorChecks(dir)} />;
+}
+
+// THE APP SETTINGS ROW, the app menu's last. `trailing` is the Doctor's dot;
+// a listing row's menu (no hook for that folder) omits it and gets the
+// cache's dot (`CachedDoctorDot`).
+export function appSettingsRow(args: {
+  dir: string;
+  name: string;
+  checks?: AppCheck[] | null;
+  trailing?: ReactNode;
+}): MenuItem {
+  return {
+    label: "App settings",
+    icon: <Settings {...LUCIDE} />,
+    title: "Open " + args.name + "'s page — its Doctor, tasks, files and API",
+    trailing: args.trailing ?? <CachedDoctorDot dir={args.dir} />,
+    onClick: () => openAppSettingsFor(args.dir, args.checks),
+  };
+}
+
+// Share… (the sheet: public link and `.fused` file, behind
+// `app_sharing_enabled`) and Download app (the `.fused` straight to
+// Downloads, always). Flag off, Download app alone.
+export function appShareRows(args: {
+  sharing: boolean;
+  onShare: () => void;
+  onDownload: () => void;
+  disabled?: boolean;
+  exporting?: boolean;
+  shareTitle?: string;
+  downloadTitle?: string;
+}): MenuEntry[] {
+  const rows: MenuEntry[] = [];
+  if (args.sharing) {
+    rows.push({
+      label: "Share…",
+      icon: MenuIcons.share,
+      title: args.shareTitle,
+      disabled: args.disabled,
+      onClick: args.onShare,
+    });
+  }
+  rows.push({
+    label: args.exporting ? "Exporting…" : "Download app",
+    icon: args.exporting ? <span className="mode-icon-spinner" /> : MenuIcons.download,
+    title: args.downloadTitle,
+    disabled: args.disabled || args.exporting,
+    onClick: args.onDownload,
+  });
+  return rows;
+}
+
+// AN APP FOLDER'S OWN ROWS where no hook reads it — a listing row that is an
+// app, and the sidebar rail's app icon: Open as App (its entry page in the
+// embed; none without one), Share… / Download app of the live folder, and
+// App settings with the cache's dot.
+export function appMenuRows(args: {
+  dir: string;
+  name: string;
+  entry: string | null;
+  sharing: boolean;
+}): { open: MenuEntry[]; share: MenuEntry[]; settings: MenuEntry[] } {
+  const { dir, name, entry } = args;
+  const app = { path: dir, name };
+  return {
+    open: entry
+      ? [
+          {
+            label: "Open as App",
+            icon: MenuIcons.open,
+            onClick: () => void window.open(embedUrlForFsPath(canonFsPath(entry)), "_blank", "noopener"),
+          },
+        ]
+      : [],
+    share: appShareRows({
+      sharing: args.sharing,
+      onShare: () => openShareApp(app),
+      onDownload: () => void exportAppFileOnly(app),
+    }),
+    settings: [appSettingsRow({ dir, name })],
+  };
 }
 
 export function useAppActionRows({
@@ -148,27 +231,14 @@ export function useAppActionRows({
   snapshotPending = false,
   snapshotError = false,
   onOpenEmbed,
-  mcp,
-  onOpenMcp,
-  onOpenGit,
 }: EntryActionsMenuProps): AppActionRows {
   const dir = fsPath.slice(0, fsPath.lastIndexOf("/")) || "/";
   const name = basename(dir);
   const [isEntryProbed, setIsEntry] = useState(false);
   const isEntry = isEntryKnown ?? isEntryProbed;
-  const [doctorOpen, setDoctorOpen] = useState(false);
-  // The Community sheet (shell/contrib/ContribModal, CONTRIB_LOOP.md §19.5):
-  // the app page's Community tab as a dialog — where this app stands, its
-  // changes and proposals, every button — so a person working in the
-  // explorer never has to leave for the app page. Offered on every app,
-  // whatever the Community switches say (§19.2): the sheet reads the ladder,
-  // which answers for any app of the user's own.
-  const [contribOpen, setContribOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     setIsEntry(false);
-    setDoctorOpen(false);
-    setContribOpen(false);
     if (isEntryKnown !== undefined) return; // the caller answered; nothing to ask
     getAppEntry(dir)
       .then((r) => {
@@ -182,203 +252,81 @@ export function useAppActionRows({
     };
   }, [fsPath, dir, isEntryKnown]);
   // Fetched after first paint, never blocking it — see useAppDoctorChecks.
-  // Opening the modal re-fetches its own copy; this one is only for the dot and
-  // is never reused to seed the dialog.
   const doctorChecks = useAppDoctorChecks(isEntry ? dir : null);
-  // Gated on `isEntry` like the doctor checks: the label is read by the Share
-  // row alone, which exists only on an entry — and this hook is mounted over
-  // every file view now (not just where a kebab rendered), so an ungated sha
-  // would fetch the parent's commit list for a snapshot-previewed folder that
-  // gets no Share row.
+  // Gated on `isEntry` like the doctor checks: only the app rows read it.
   const versionLabel = useAppVersionLabel(dir, isEntry ? snapshotSha : null);
 
   // Mirrors AppPage.tsx's `shareDisabled`: a click landing mid-resolve, before
   // `snapshotResolved.dir` exists, must not fall through to exporting the LIVE
   // folder while the pane still shows the version being resolved.
-  // BEHIND THE FLAG (share-app-flag.ts, default off): ON, the row is Share and
-  // opens the sheet; OFF, it is the "Download app" row this menu carried
-  // before the sheet — the same `.fused` straight to Downloads, a toast saying
-  // where — with its own spinner, since there is no sheet to narrate the save.
   const sharing = useAppShareOffered();
   const [exporting, setExporting] = useState(false);
-  const shareDisabled = snapshotPending || snapshotError || exporting;
-  // One Share entry opens the unified sheet (ShareAppModal): the public link
-  // and the `.fused` download as two cards. This is the one place that turns
-  // "which version is previewed" into "which folder the FILE card exports".
-  const doShare = async () => {
-    if (shareDisabled) return;
-    const isLive = snapshotSha === null;
-    // The snapshot's OWN extracted tree (`snap.dir`), never `snap.app_dir`
-    // (the LIVE folder the sha resolved from) — exporting that would silently
-    // ship the live app labelled as the picked commit.
-    const exportPath = snapshotResolved ? snapshotResolved.dir : dir;
-    // The filename carries the version so a v7 export sitting beside a live
-    // export in Downloads is never ambiguous about which is which.
-    const exportName = isLive ? name : `${name}-${versionLabel}`;
-    const live = { path: dir, name };
-    const file = isLive ? live : { path: exportPath, name: exportName };
-    if (!sharing) {
-      setExporting(true);
-      try {
-        await exportAppFileOnly(file);
-      } finally {
-        setExporting(false);
-      }
-      return;
+  const shareDisabled = snapshotPending || snapshotError;
+  const isLive = snapshotSha === null;
+  // The snapshot's OWN extracted tree (`snap.dir`), never `snap.app_dir` (the
+  // LIVE folder the sha resolved from) — exporting that would silently ship
+  // the live app labelled as the picked commit. The filename carries the
+  // version so a v7 export beside a live one in Downloads is never ambiguous.
+  const live = { path: dir, name };
+  const file = isLive ? live : { path: snapshotResolved ? snapshotResolved.dir : dir, name: `${name}-${versionLabel}` };
+  const doDownload = async () => {
+    if (shareDisabled || exporting) return;
+    setExporting(true);
+    try {
+      await exportAppFileOnly(file);
+    } finally {
+      setExporting(false);
     }
+  };
+  const doShare = () => {
+    if (shareDisabled) return;
     openShareApp(live, {
       file,
-      // Live only — the shared canvas is named after the app's id and
-      // always carries "the app", so a snapshot published under it would
-      // downgrade every link out there. The sheet says so instead.
+      // Live only — the shared canvas is named after the app's id and always
+      // carries "the app", so a snapshot published under it would downgrade
+      // every link out there. The sheet says so instead.
       link: isLive,
       versionLabel,
     });
   };
 
-  // Put the folder on the sidebar's desk (POST /api/current-apps/add, a no-op
-  // when the row is there already, which then reads as the active row) and open
-  // the folder's app page, `/apps/<folder>`, in THIS tab.
-  const openProject = async () => {
-    try {
-      await addCurrentApp(dir);
-      announceCurrentAppsChanged();
-    } catch {
-      /* the page still opens; the row shows up on the next task under it */
-    }
-    navigateUrl("/apps/" + encodeFsPathSegments(dir));
-  };
-
-  // Row order (owner, 2026-09-21: "move doctor of folder/file context menu
-  // below mcp config, share to the top"): Share…, Open as project, MCP
-  // config, App Doctor. Share leads because it is what the menu is opened
-  // for; the Doctor closes the app rows because it is the check you run
-  // before sharing, not the thing you came to do — its status dot rides the
-  // trigger, so the row need not be first to be seen.
-  const app: MenuEntry[] = isEntry
-    ? [
-        // The one Share entry: the sheet behind it offers the public link
-        // (share_app.py) and the `.fused` download together (see `doShare`).
-        // Flag off: the plain "Download app" row instead.
-        sharing
-          ? {
-              label: "Share…",
-              icon: MenuIcons.share,
-              title:
-                snapshotSha === null
-                  ? "Share " + name + " — public link or .fused file"
-                  : "Share " + name + " as of " + versionLabel + " as a .fused file",
-              disabled: shareDisabled,
-              onClick: () => void doShare(),
-            }
-          : {
-              label: exporting ? "Exporting…" : "Download app",
-              icon: exporting ? <span className="mode-icon-spinner" /> : MenuIcons.download,
-              title:
-                snapshotSha === null
-                  ? "Export " + name + " as a single .fused app file"
-                  : "Export " + name + " as of " + versionLabel + " as a .fused file",
-              disabled: shareDisabled,
-              onClick: () => void doShare(),
-            },
-        {
-          label: "Open as project",
-          icon: MenuIcons.open,
-          title: "Open " + name + " as a project",
-          onClick: () => void openProject(),
-        },
-      ]
+  const share: MenuEntry[] = isEntry
+    ? appShareRows({
+        sharing,
+        onShare: doShare,
+        onDownload: () => void doDownload(),
+        disabled: shareDisabled,
+        exporting,
+        shareTitle: isLive
+          ? "Share " + name + " — public link or .fused file"
+          : "Share " + name + " as of " + versionLabel + " as a .fused file",
+        downloadTitle: isLive
+          ? "Save " + name + " to Downloads as a single .fused app file"
+          : "Save " + name + " as of " + versionLabel + " to Downloads as a .fused file",
+      })
     : [];
 
-  // The MCP row is worth listing DISABLED only where its absence is news: on
-  // an app (an entry page exists, so "this app publishes no tools" says
-  // something) or while the probe is still out. A plain folder that is not an
-  // app would otherwise get a kebab that opens on one dead row.
-  if (mcp && (mcp.available || mcp.pending || isEntry)) {
-    app.push({
-      label: "MCP config",
-      icon: mcp.pending ? <span className="mode-icon-spinner" /> : <Plug {...LUCIDE} />,
-      title: mcp.pending
-        ? "Checking if this folder publishes MCP tools…"
-        : mcp.available
-          ? "The MCP tools " + name + " publishes"
-          : mcp.reason ?? "This folder publishes no MCP tools",
-      disabled: mcp.pending || !mcp.available,
-      onClick: onOpenMcp,
-    });
-  }
-
-  // Handed back on its own so callers close the app group with it — after
-  // Set Current View as Preview where the file menu has one.
-  const doctor: MenuEntry[] = [];
-  if (isEntry) {
-    doctor.push({
-      label: "Community",
-      icon: <Users {...LUCIDE} />,
-      title:
-        "Where " + name + " stands: put it on GitHub, list it in the Community, " +
-        "bring in the latest, propose changes, review what others sent",
-      onClick: () => setContribOpen(true),
-    });
-  }
-  if (isEntry) {
-    doctor.push({
-      label: "App Doctor",
-      icon: <Stethoscope {...LUCIDE} />,
-      title:
-        "Check " + name +
-        " before you share it: leaked credentials, paths tied to this machine, " +
-        "stray generated files, uncommitted work, a stale fused API version",
-      trailing: <AppDoctorStatusDot checks={doctorChecks} />,
-      onClick: () => setDoctorOpen(true),
-    });
-  }
-
-  // `dir` is already the right cwd for both callers: the folder listing hands
-  // this hook its entry page (or `<folder>/index.html` standing in for one),
-  // whose parent IS the folder; the file preview hands it the previewed
-  // file, whose parent is the file's own directory — exactly "a folder →
-  // that folder, a file → its parent" the row is meant to open.
-  // Also hidden on Windows: the server routes 501 there regardless (see
-  // fused_render/server/routers/terminal.py). `useCanRunInTerminal()` is the
-  // one place both conditions live (platform/lib/terminalDockStore.ts).
-  const canRun = useCanRunInTerminal();
-  const terminal: MenuEntry[] = !canRun
-    ? []
-    : [
-        {
-          label: "Open in Terminal",
-          icon: MenuIcons.terminal,
-          title: "Open a terminal in " + name,
-          onClick: () => openTerminal({ cwd: dir }),
-        },
-      ];
-
-  const embed: MenuEntry[] = onOpenEmbed
-    ? [
-        // The fullscreen glyph the row replaced, not `newTab`: the row once
-        // sat directly under "Open in New Tab", and two consecutive rows with
-        // one icon read as a duplicate; the glyph still says what it does.
-        {
-          label: "Open in embed",
-          icon: MenuIcons.fullscreen,
-          title: "Open this page in a new tab, without the sidebar and toolbar",
-          onClick: onOpenEmbed,
-        },
-      ]
+  const settings: MenuEntry[] = isEntry
+    ? [appSettingsRow({ dir, name, trailing: <KnownDoctorDot dir={dir} /> })]
     : [];
+
+  const openAs: MenuEntry[] =
+    isEntry && onOpenEmbed
+      ? [
+          {
+            label: "Open as App",
+            icon: MenuIcons.open,
+            title: "Open " + name + " in a new tab, without the sidebar and toolbar",
+            onClick: onOpenEmbed,
+          },
+        ]
+      : [];
 
   return {
-    app,
-    doctor,
-    embed,
-    terminal,
+    openAs,
+    share,
+    settings,
     isEntry,
     badge: isEntry ? <AppDoctorStatusDot checks={doctorChecks} /> : undefined,
-    modal: contribOpen ? (
-      <ContribModal dir={dir} slug={name} onClose={() => setContribOpen(false)} />
-    ) : doctorOpen ? (
-      <AppDoctorModal dir={dir} onClose={() => setDoctorOpen(false)} onOpenGit={onOpenGit} />
-    ) : null,
   };
 }

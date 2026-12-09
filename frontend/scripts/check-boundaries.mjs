@@ -132,8 +132,6 @@ const SHARED_APPS = new Set(["apps/claude"]);
  * as "anything" it's allowed to import — no hole needed for it here.
  */
 const SHELL_OPEN_TO_APPS = new Set([
-  // The contribution loop's one dialog, opened from the explorer's menu.
-  "shell/contrib/ContribModal",
   "shell/ScheduleTaskViews",
   "shell/tasks-lib",
   "shell/tasksPulse",
@@ -181,6 +179,11 @@ const SHELL_OPEN_TO_APPS = new Set([
   // neither reaches back into apps, so no cycle.
   "shell/WhenMenu",
   "shell/schedule-payload",
+  // THE GIT WORDS AND DOTS (shell/git-dock-lib), for the explorer's view-mode
+  // control's Git dot (apps/explorer/lib/git-mode-dot; owner, 2026-12-08):
+  // the same counts the rail's Git door says, said once. Pure — it imports
+  // one platform type, so no cycle.
+  "shell/git-dock-lib",
 ]);
 
 const violations = [];

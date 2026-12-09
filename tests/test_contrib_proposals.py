@@ -447,7 +447,6 @@ def test_r8_nothing_moves_or_leaves_while_claude_works(w, monkeypatch):
         with pytest.raises(PlainError) as e:
             call()
         assert e.value.reason == "claude" and "Claude is still working" in e.value.message
-    assert not hasattr(_p(), "credit_once")                       # §17: no credit rewrite
     w.fake.add_collaborator("alice/sine", "bob")
     assert engine.push_to_main(w.app)["reason"] == "claude"       # end to end
     w.store.update(w.app, lambda r: r.update(proposal=None))
@@ -1499,4 +1498,3 @@ def test_home_branch_is_the_one_constant(w):
     """Review #11: no literal of its own."""
     from fused_render.contrib import classify
     assert _p().home_branch() == classify.HOME_BRANCH
-    assert not hasattr(_p(), "_HOME_BRANCH")

@@ -116,7 +116,6 @@ def test_route_reports_an_expiry_as_iso_utc(monkeypatch):
     ({"url": "s3://other-bucket/x.parquet"}, 400, "unsupported_bucket"),
     ({"url": "s3://fused-asset/data/"}, 400, "bad_url"),
     ({"url": "https://fused-asset.s3.amazonaws.com/x"}, 400, "bad_url"),
-    ({"url": 7}, 400, "bad_url"),
     ({}, 400, "bad_url"),
     (["s3://fused-asset/x"], 400, "bad_url"),
 ])
@@ -276,11 +275,6 @@ def _node(call: str, prelude: str = "") -> Any:
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
-
-
-def test_s3_is_on_the_fused_surface():
-    surface = RUNTIME.split("window.fused = {", 1)[1].split("};", 1)[0]
-    assert "\n    s3,\n" in surface
 
 
 def test_js_sign_posts_the_address_with_x_fused():

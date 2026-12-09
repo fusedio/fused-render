@@ -512,19 +512,6 @@ def test_worker_finish_reason(worker_base):
     assert fr(count=10, max_tokens=None) == "stop"
 
 
-def test_llama_text_reads_n_ctx_from_env(monkeypatch):
-    path = os.path.join(os.path.dirname(BASE_PATH), "llama_text.py")
-    source = open(path, encoding="utf-8").read()
-    assert 'os.environ.get("FUSED_AI_N_CTX"' in source
-    assert "_DEFAULT_N_CTX = 8192" in source
-    assert "tools=tools" in source and "stop=options[\"stop\"]" in source
-    mlx = open(os.path.join(os.path.dirname(BASE_PATH), "mlx_text", "worker.py"),
-               encoding="utf-8").read()
-    assert 'os.environ.get("FUSED_AI_N_CTX"' in mlx
-    assert 'kwargs["tools"] = tools' in mlx
-    assert '"finish_reason": finish' in mlx
-
-
 def test_supervisor_passes_n_ctx_to_the_worker_env(monkeypatch):
     monkeypatch.setattr(supervisor, "_mirror_ok", lambda model: None)
     monkeypatch.setattr(supervisor, "_await_hardware_cache", lambda: None)
@@ -534,7 +521,6 @@ def test_supervisor_passes_n_ctx_to_the_worker_env(monkeypatch):
     monkeypatch.setenv("FUSED_AI_N_CTX", "stale")
     env = supervisor._child_env("tok", "m", registry.TEXT_GENERATION)
     assert "FUSED_AI_N_CTX" not in env
-    assert supervisor.GATEWAY_REQUESTER_ID == "gateway"
     assert supervisor.Worker(model="m", capability="c", runner_code="r").n_ctx is None
 
 

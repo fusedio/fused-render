@@ -76,7 +76,7 @@ export function updatesChip(
   }
   if (status.state === "installed") {
     if (restartInFlight(stage)) return { label: "Restarting…", tone: "on", progress: null };
-    if (stage === "ready") return { label: "Restart to update", tone: "on" };
+    if (stage === "ready") return { label: status.rollback ? "Restart to roll back" : "Restart to update", tone: "on" };
     return { label: rest, tone: "idle" };
   }
   if (status.state === "error") return { label: "Update failed", tone: "failure" };
@@ -90,7 +90,8 @@ export function updatesDetail(
   stage: RestartStage,
 ): { title: string; detail: string; command?: string; action: { label: string; run: () => void } | null; error?: boolean; busy?: boolean } | null {
   if (!status) return null;
-  const v = status.latest_version ? `v${status.latest_version}` : "The update";
+  const shown = status.rollback ?? status.latest_version;
+  const v = shown ? `v${shown}` : "The update";
   if (status.state === "available") {
     return status.check_only
       ? status.manual_command
@@ -100,12 +101,16 @@ export function updatesDetail(
   }
   if (status.state === "installing") {
     const phase = status.phase === "installing" ? `Installing ${v}…` : `Downloading ${v}…`;
-    return { title: status.phase === "installing" ? "Installing update" : "Downloading update", detail: phase, action: null, busy: true };
+    const what = status.rollback ? "rollback" : "update";
+    return { title: status.phase === "installing" ? `Installing ${what}` : `Downloading ${what}`, detail: phase, action: null, busy: true };
   }
   if (status.state === "installed" && restartInFlight(stage)) {
     return { title: "Restarting…", detail: restartStageLabel(stage), action: null, busy: true };
   }
   if (status.state === "installed" && stage === "ready") {
+    if (status.rollback) {
+      return { title: "Rollback ready", detail: `Restart to roll back to v${status.rollback}.`, action: { label: "Restart now", run: () => requestRestart() } };
+    }
     return { title: "Update ready", detail: `${v} is installed. Restart to start using it.`, action: { label: "Restart now", run: () => requestRestart() } };
   }
   if (status.state === "error") {

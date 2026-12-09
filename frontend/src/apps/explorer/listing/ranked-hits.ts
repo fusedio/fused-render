@@ -26,7 +26,7 @@
 // piece of the RESOLVED pattern (`IndexRankResult.pattern`, not the raw
 // typed query — see that field's own doc comment) within `rel` directly,
 // via the same capture-group trick `_glob_to_regex` (query.py) uses
-// server-side (SPEC-search-space-wildcard.md §4).
+// server-side.
 import { globMatch, substringMatch } from "@platform/lib/fuzzy";
 import type { IndexRankHit } from "@platform/lib/api";
 import type { SearchHit } from "@apps/explorer/listing/types";

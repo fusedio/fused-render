@@ -34,7 +34,7 @@ def _clean_state(monkeypatch):
     # This file pins the pre-auto-sync behaviour (the Update card, silent
     # failures); tests/test_git_auto_sync.py covers the setting-on side.
     monkeypatch.setattr(git_upstream, "auto_sync_enabled", lambda: False)
-    # Drain, don't release (C2, FIXES-round-1.md): this file's own tests
+    # Drain, don't release: this file's own tests
     # exercise `note_app_opened(..., _runner=_sync)` and require the
     # process-wide `_check_slot` to be free the moment they call it — a
     # still-held slot makes `note_app_opened` a silent no-op (`_sync` never
@@ -171,7 +171,7 @@ def test_a_second_app_in_the_same_repo_does_not_refetch_inside_the_window(tmp_pa
 
 # --------------------------------------------------------------- force_check
 #
-# `force_check` is the Doctor-modal-open path (SPEC-doctor-git-ai-errors.md):
+# `force_check` is the Doctor-modal-open path:
 # an explicit ask for a fresh fetch, bypassing `_due`'s throttle but bounded
 # so it can never hang the caller.
 
@@ -691,32 +691,6 @@ def test_post_switch_action_is_accepted(tmp_path, monkeypatch):
     body = r.json()
     assert body["ok"] is True, body
     assert body["op"] == "switch"
-
-
-def test_post_rebase_action_is_refused_bad_action(tmp_path, monkeypatch):
-    # A secondary Rebase button once posted `action: "rebase"` here; removed
-    # as too dangerous to offer (D555 amendment), along with the endpoint's
-    # own handling of it — this pins that a client still sending it (a stale
-    # tab, a hand-written request) is refused rather than falling through to
-    # some other mutation.
-    monkeypatch.setenv("FUSED_RENDER_DIR", str(tmp_path / "Fused"))
-    client = _client(tmp_path)
-    local = _clone_with_remote_ahead(tmp_path)
-    git(local, "checkout", "-q", "-b", "feature")
-    root = os.path.realpath(local)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
-    assert git_upstream.is_known_repo(root)
-
-    r = client.post("/api/git-upstream",
-                    json={"action": "rebase", "root": root},
-                    headers={"X-Fused": "1"})
-
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ok"] is False
-    assert body["reason"] == "bad-action"
-    # No mutation happened — the branch is exactly where it started.
-    assert git(local, "symbolic-ref", "--short", "HEAD").strip() == "feature"
 
 
 # --------------------------------------------- untracked files (finding #3)

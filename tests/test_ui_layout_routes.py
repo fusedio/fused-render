@@ -25,6 +25,7 @@ def _doc():
         "rememberLastFolder": True,
         "canvasRailPeek": {"width": 520, "height": 720},
         "canvasRailFav": {"width": 400, "height": 480},
+        "wsDetachedChat": {"width": 480, "height": 700},
         "chatTextScale": 1.25,
         "chatSeen": {"sess-1": "uuid-1"},
     }
@@ -52,6 +53,7 @@ def test_put_roundtrips_and_drops_unknown_keys(tmp_path, monkeypatch):
         "v": 1,
         "canvasRailPeek": doc["canvasRailPeek"],
         "canvasRailFav": doc["canvasRailFav"],
+        "wsDetachedChat": doc["wsDetachedChat"],
         "chatTextScale": doc["chatTextScale"],
         "chatSeen": doc["chatSeen"],
     }

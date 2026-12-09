@@ -63,7 +63,16 @@ import type {
   Working,
 } from "./controller-api";
 import { historyToTurns } from "./history";
-import { CONTINUE_PROMPT, CONTINUE_TITLE, continueDue, continueNote, limitHit, isPlanLimitText } from "./quota";
+import {
+  CONTINUE_PROMPT,
+  CONTINUE_TITLE,
+  comebackWanted,
+  continueDue,
+  continueNote,
+  limitHit,
+  isPlanLimitText,
+  replyEventMs,
+} from "./quota";
 import { pollBody, type SegmentView } from "./segments";
 import { advanceTurnClock } from "./turn-clock";
 import { inboxKey } from "./inbox";
@@ -1287,6 +1296,15 @@ export function createChatController(deps: ControllerDeps): ChatController {
     emit({ permissionMode: mode });
   };
 
+  /** The limit card's instant, kept while the card stays: a refresh past the
+   *  reset drops the limit row (agent.py `_drop_resolved_errors`) but not the
+   *  card, and a LATER refresh that shows the chat resumed must still be able
+   *  to place it (CodeRabbit #2749), for the session it was seen on. Stamped
+   *  by `reportTrouble` the moment a live limit lands (an upper bound on the
+   *  row's own time, so it can only miss a resume, never invent one), and
+   *  replaced by the transcript's own stamp once a refresh carries it. */
+  let limitAnchor: { sid: string; at: number } | null = null;
+
   /** Clearing the slot — the one write that is not a failure. */
   const clearTrouble = () => emit({ trouble: null });
 
@@ -1304,20 +1322,29 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *
    * `emit` once, not twice: two patches would paint an intermediate transcript.
    */
-  const reportTrouble = (trouble: Trouble) => {
+  const reportTrouble = (trouble: Trouble, runEnd = false) => {
     const row: ErrorTurn = {
       role: "error",
       key: nextKey("e"),
       text: trouble.message,
       kind: trouble.kind,
       ...(trouble.quota ? { quota: trouble.quota } : {}),
+      ...(runEnd ? { runEnd: true } : {}),
     };
+    // THE LIMIT'S INSTANT, for `refreshHistory`'s "did the chat go on past
+    // it" (the live row carries no transcript stamp).
+    if (isPlanLimit({ text: trouble.message, quota: trouble.quota }) && state.sessionId) {
+      limitAnchor = { sid: state.sessionId, at: wallClock() / 1000 };
+    }
     emit({ trouble, turns: [...state.turns, row] });
   };
 
   /** T:13698 `addError(message)` — classify, then report. */
   const addError = (message: string, fromAgent = false) =>
     reportTrouble(troubleFromMessage(message, fromAgent, undefined, curBackend()));
+  /** The error a run ENDED on (`ErrorTurn.runEnd`). */
+  const addRunError = (message: string) =>
+    reportTrouble(troubleFromMessage(message, false, undefined, curBackend()), true);
 
   /**
    * A REPLY LANDED, SO WHATEVER THE RED ROWS REPORTED IS OVER. A failure card
@@ -1355,33 +1382,82 @@ export function createChatController(deps: ControllerDeps): ChatController {
    *  the retry's request, so the window is open. Akshil, 2026-10-18: the
    *  limit reset, the retry was already running a Bash call, and the red card
    *  still sat above it the whole turn. Mirrors agent.py `_drop_resolved_errors`. */
-  const retireErrors = (opts: { limitOnly?: boolean } = {}) => {
+  const retireErrors = (opts: { limitOnly?: boolean; at?: number } = {}) => {
     let lastUser = -1;
+    let lastReply = -1;
     state.turns.forEach((t, i) => {
       if (t.role === "user") lastUser = i;
+      if (t.role === "assistant") lastReply = i;
     });
+    // …OR A FAILURE CLAUDE HAS ALREADY GONE ON PAST. A background task's wake,
+    // or the CLI carrying on by itself, answers with no new user line, so the
+    // error row sits after the last user bubble and the rule above never took
+    // it: the limit card stayed over a resumed turn for as long as that turn
+    // ran. A run-ending failure (`runEnd`: the live end, or a restored
+    // transcript row, which is only ever one) with a reply after it is over; a refusal
+    // reported mid-run ("Could not send") is about another line and stays.
+    const passed = (t: ErrorTurn, i: number): boolean =>
+      i < lastReply && (isPlanLimit(t) || !!t.runEnd);
     const goes = (t: Turn, i: number): boolean =>
-      t.role === "error" && i < lastUser && (!opts.limitOnly || isPlanLimit(t));
+      t.role === "error" && (i < lastUser || passed(t, i)) && (!opts.limitOnly || isPlanLimit(t));
     const gone = state.turns.filter((t, i): t is ErrorTurn => goes(t, i));
-    if (!gone.length) return;
-    const turns = state.turns.filter((t, i) => !goes(t, i));
-    const card = state.trouble;
-    // The card is the NEWEST error row's (`ui/Transcript.lastErrorKey`). A
-    // retired plan-limit card goes with its row even when an older failure of
-    // another kind is still on the log above it; any other card stays with
-    // the (newer) row it reports.
-    const cardStays =
-      !!card &&
-      turns.some((t) => t.role === "error") &&
-      !(opts.limitOnly && isPlanLimit({ text: card.message, quota: card.quota }));
-    emit({ turns, ...(cardStays ? {} : { trouble: null }) });
-    // `isPlanLimit` alone, not `kind === "limit"`: a bare "API Error: 429"
-    // with `quota.status === "rejected"` is the plan's limit too (agent.py
-    // `_is_limit_turn`) but classifies as `generic` by its text (Bugbot #1738).
-    const hadLimit =
-      gone.some((t) => isPlanLimit(t)) ||
-      (!cardStays && !!card && isPlanLimit({ text: card.message, quota: card.quota }));
-    if (!hadLimit) return;
+    let hadLimit = false;
+    if (gone.length) {
+      const turns = state.turns.filter((t, i) => !goes(t, i));
+      const card = state.trouble;
+      // The card is the NEWEST error row's (`ui/Transcript.lastErrorKey`). A
+      // retired plan-limit card goes with its row even when an older failure of
+      // another kind is still on the log above it; any other card stays with
+      // the (newer) row it reports.
+      // …AND NEVER WHEN ITS OWN ROW JUST WENT: a run-ending failure Claude went
+      // on past can go while an older mid-run refusal ("Could not send")
+      // stays, and the card must not keep describing the failure that is over
+      // (Bugbot #2818). The older row stays on the log as a plain red row.
+      let newest = -1;
+      state.turns.forEach((t, i) => {
+        if (t.role === "error") newest = i;
+      });
+      const newestGone = newest >= 0 && goes(state.turns[newest], newest);
+      const cardStays =
+        !!card &&
+        !newestGone &&
+        turns.some((t) => t.role === "error") &&
+        !(opts.limitOnly && isPlanLimit({ text: card.message, quota: card.quota }));
+      emit({ turns, ...(cardStays ? {} : { trouble: null }) });
+      // `isPlanLimit` alone, not `kind === "limit"`: a bare "API Error: 429"
+      // with `quota.status === "rejected"` is the plan's limit too (agent.py
+      // `_is_limit_turn`) but classifies as `generic` by its text (Bugbot #1738).
+      hadLimit =
+        gone.some((t) => isPlanLimit(t)) ||
+        (!cardStays && !!card && isPlanLimit({ text: card.message, quota: card.quota }));
+    }
+    // A RETIRED LIMIT FREES ITS RUN'S MARK: the run went on past it, so a limit
+    // the same run hits AGAIN (a wake that ran into the window once more) is a
+    // new one and gets its own row, card and comeback, not the old dedupe's
+    // silent `true`.
+    if (hadLimit) scheduledRuns.clear();
+    // …OR A COMEBACK THE SCHEDULE STILL LISTS, with no limit row of this
+    // frame's to retire (Akshil, 2026-12-07: the "Paused on your usage limit"
+    // banner stayed over a chat that was answering again). A reload has
+    // already dropped resolved limit rows (agent.py `_drop_resolved_errors`),
+    // another window drew them, or a duplicate outlived the first cancel —
+    // and the old early return on "no rows went" left every such comeback
+    // booked, the banner with it.
+    sweepComebacks(hadLimit, opts.at);
+  };
+
+  /** Cancel the session's pending comebacks after a reply: always when a limit
+   *  row or card just went (`hadLimit`), else only for a reply that landed
+   *  (`at`, epoch ms) AFTER the newest comeback the schedule poll lists was
+   *  booked (`deps.comebackBookedAt`). A reply with no time of its own — a
+   *  reload's probe re-attaching to the run BEFORE the limit — cancels
+   *  nothing, and neither bumps the retire generation that would cancel this
+   *  window's own booking still in flight. */
+  const sweepComebacks = (hadLimit: boolean, at?: number) => {
+    if (!hadLimit) {
+      const booked = deps.comebackBookedAt?.() ?? 0;
+      if (!booked || !at || at <= booked) return;
+    }
     // AND EVERY COMEBACK BOOKED ON THIS SESSION. The scheduled "Your usage
     // limit has reset. Continue…" is for a chat that is still stuck; fired
     // into one that has already gone on it is a stray prompt that redoes
@@ -1389,14 +1465,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // posted (Bugbot/CodeRabbit #1699): a reload empties any such memory,
     // and a second limit hit books a second row. A POST still in flight is
     // caught by `retiredAt` in `scheduleComeback`. Only when a limit row or
-    // card actually went: an ordinary reply end must not fetch the schedule.
+    // card actually went, or the schedule lists a comeback: an ordinary reply
+    // end must not fetch the schedule.
     const sid = state.sessionId;
-    if (sid) {
+    // One sweep at a time on the poll's word alone: every new bubble of a
+    // resumed turn lands here while the listing still shows the comeback.
+    if (sid && (hadLimit || !cancelling.has(sid))) {
       const generation = (retiredAt.get(sid) ?? 0) + 1;
       retiredAt.set(sid, generation);
-      void cancelComebacks(sid, generation);
+      cancelling.add(sid);
+      void cancelComebacks(sid, generation).finally(() => cancelling.delete(sid));
     }
   };
+  /** Sessions with a `cancelComebacks` sweep in flight. */
+  const cancelling = new Set<string>();
 
   /** Cancel every pending comeback the server held for `sid` AT THE RETIRE,
    *  fire-and-forget. A comeback booked AFTER it (a retry that hit the limit
@@ -1413,9 +1495,20 @@ export function createChatController(deps: ControllerDeps): ChatController {
       const { entries } = await list();
       const booked = await Promise.all([...bookings]);
       const keep = new Set(booked.filter((b) => b.sid === sid && b.mark >= generation).map((b) => b.id));
+      // A Retry now's continue (`retry_of`) and an "Ask again" copy
+      // (`resent_from`) carry the same prompt but are a person's press, still
+      // waiting its turn: never swept (Bugbot #2749; schedule.py `_asked_again`).
       const mine = entries.filter(
         (e) =>
-          e.session_id === sid && e.message === CONTINUE_PROMPT && e.state === "pending" && !keep.has(e.id),
+          e.session_id === sid &&
+          // BOTH marks (schedule.py `is_comeback`): a person's own message
+          // under either alone is not the comeback.
+          e.message === CONTINUE_PROMPT &&
+          String(e.title || "").trim() === CONTINUE_TITLE &&
+          e.state === "pending" &&
+          e.retry_of === undefined &&
+          e.resent_from === undefined &&
+          !keep.has(e.id),
       );
       await Promise.all(mine.map((e) => cancel(e.id)));
       if (mine.length) announceTasksChanged();
@@ -1462,8 +1555,17 @@ export function createChatController(deps: ControllerDeps): ChatController {
     const sessionId = state.sessionId;
     if (!FILE || !sessionId) return false;
     scheduledRuns.add(runId);
-    const trouble: Trouble = { ...troubleFromMessage(error, false, undefined, curBackend()), quota };
-    reportTrouble(trouble);
+    // THE PLAN LIMIT BY THE CLI'S OWN WORD (`quota.status === "rejected"`), not
+    // by its sentence: "You've hit your 5-hour limit" matched none of the
+    // classifier's phrases and drew "Something went wrong" with no reset time
+    // and no Retry now.
+    const trouble: Trouble = { ...troubleFromMessage(error, false, undefined, curBackend()), kind: "limit", quota };
+    reportTrouble(trouble, true);
+    // ONLY THE FIVE-HOUR WINDOW BOOKS ONE (`comebackWanted`, Akshil
+    // 2026-12-07). A weekly or monthly limit days away keeps the card — its
+    // reset time and Retry now — and schedules nothing. The failure is still
+    // taken: the card above is its report.
+    if (!comebackWanted(quota, wallClock())) return true;
     const post = deps.schedule ?? scheduleMessage;
     const retiredMark = retiredAt.get(sessionId) ?? 0;
     const posted = post({
@@ -1478,6 +1580,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
     });
     void posted
       .then((res: unknown) => {
+        // NOT STORED: the server holds comebacks to the five-hour window too
+        // (`routers/schedule.py`). The card already says when; nothing more.
+        if ((res as { skipped?: unknown } | null)?.skipped) return;
         // A reply landed while this POST was in flight: the row it just made
         // is already stale. Cancel it now rather than note it.
         if ((retiredAt.get(sessionId) ?? 0) !== retiredMark) {
@@ -2457,7 +2562,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
             // THE PLAN LIMIT IS OVER THE MOMENT THE RETRY'S REPLY OPENS — a
             // tool call is already the API answering — not at the end of a
             // turn that may run for minutes with the red card still above it.
-            if (loopSeq === seat) retireErrors({ limitOnly: true });
+            // Dated by the reply's OWN clock, never by receipt (`replyEventMs`).
+            if (loopSeq === seat)
+              retireErrors({ limitOnly: true, at: replyEventMs(mySegs, poll.turn_started_at) });
           }
           // A REPLY THE PAYLOAD HAS CLOSED OFF WITH A SEAM IS FINISHED, and
           // saying so here rather than only at `poll.done` is what keeps the
@@ -2598,14 +2705,14 @@ export function createChatController(deps: ControllerDeps): ChatController {
           // The comeback is gated on ownership like the stop note below: a
           // superseded loop's end must not print or schedule anything.
           if (end.error && limitHit(poll.quota) && loopSeq === seat) {
-            if (!scheduleComeback(runId, end.error, poll.quota)) addError(end.error);
-          } else if (end.error) addError(end.error);
+            if (!scheduleComeback(runId, end.error, poll.quota)) addRunError(end.error);
+          } else if (end.error) addRunError(end.error);
           // A REPLY LANDED (text kept, a bubble on screen): whatever the red
           // rows reported is over. `keepText` and not "no note": a reply that
           // finished before a stop landed is still a reply, and an empty end
           // is not one.
           else if (loopSeq === seat && end.keepText && live.length)
-            retireErrors({ limitOnly: !hasWords(fullText, segs) });
+            retireErrors({ limitOnly: !hasWords(fullText, segs), at: replyEventMs(segs, poll.turn_started_at) });
           // Same guard: a superseded loop's own "Stopped." must not land in the
           // log while the newer loop's turn is the one actually streaming.
           if (loopSeq === seat && end.note) addNote(end.note, "⏹");
@@ -3491,6 +3598,49 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   }
 
+  /** One take-back at a time: a second ↑ while the first is still asking would
+   *  target the same newest line, and after it is gone, the next one down. */
+  let unqueueing = false;
+  async function unqueueNewest(): Promise<string | null> {
+    const runId = activeRun;
+    if (disposed || !runId || unqueueing) return null;
+    unqueueing = true;
+    try {
+      return await unqueueTarget(runId);
+    } finally {
+      unqueueing = false;
+    }
+  }
+
+  async function unqueueTarget(runId: string): Promise<string | null> {
+    // The newest line this page sent and the inbox confirmed; else, after a
+    // reload or from another tab, the newest line the run reports holding.
+    const mine = [...queued].reverse().find((q) => q.landed && q.opts.clientId && !q.handedBack);
+    const row = [...state.inbox].reverse().find((m) => m.uuid);
+    const target = mine?.opts.clientId || row?.uuid;
+    if (!target) return null;
+    // Held before asking: a poll landing while the server cancels drops the
+    // queue entry (`reconcileQueued`) but not its bubble.
+    const bubble = mine?.bubble;
+    const typed = mine?.typed;
+    let res: { cancelled: boolean; text?: string } | { error: string };
+    try {
+      res = await run("unqueue", { run_id: runId, client_uuid: target });
+    } catch {
+      return null;
+    }
+    if (disposed || !("cancelled" in res) || !res.cancelled) return null;
+    const entry = queued.find((q) => q.opts.clientId === target);
+    if (bubble) dropTurn(bubble);
+    if (entry) {
+      queued.splice(queued.indexOf(entry), 1);
+      publishQueued();
+    }
+    const inboxRow = state.inbox.find((m) => m.uuid === target);
+    publishInbox(state.inbox.filter((m) => m.uuid !== target));
+    return typed || res.text || inboxRow?.text || entry?.wire || null;
+  }
+
   async function stopRun(): Promise<void> {
     if (disposed) return;
     const runId = activeRun;
@@ -3940,6 +4090,23 @@ export function createChatController(deps: ControllerDeps): ChatController {
     return true;
   }
 
+  /** THE LIMIT CARD A RELOAD BRINGS BACK (QA 2026-12-07). A conversation that
+   *  ends on the plan-limit row with its window still ahead gets the card the
+   *  live chat drew — the reset time and Retry now — not only the red row: a
+   *  weekly or monthly limit books no comeback, so the card is the only place
+   *  Retry now lives in the chat. `scheduled` is the card's own claim, and
+   *  `comebackPending` (the schedule poll) still decides whether it is said.
+   *  Null for every other tail. */
+  function limitCardOf(turns: readonly Turn[]): Trouble | null {
+    const last = turns[turns.length - 1];
+    if (!last || last.role !== "error" || !limitHit(last.quota) || !isPlanLimit(last)) return null;
+    return {
+      ...troubleFromMessage(last.text, false, undefined, curBackend()),
+      quota: last.quota,
+      scheduled: comebackWanted(last.quota, wallClock()),
+    };
+  }
+
   function landHistory(res: HistoryResponse, fromCache: boolean): void {
     const live = typeof res.live_run === "string";
     if (live) {
@@ -3996,6 +4163,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
       ...(fromCache ? {} : { historyLoading: false }),
       ...(live ? { permissions: permissionRows(), adopting: false } : {}),
     });
+    // A live run owns the tail; it reports its own trouble.
+    if (!res.live_run) emit({ trouble: limitCardOf(state.turns) });
   }
 
   async function openSession(sessionId: string, opts: { backend?: string } = {}): Promise<void> {
@@ -4698,7 +4867,8 @@ export function createChatController(deps: ControllerDeps): ChatController {
         const probeQuota = poll.quota;
         const reportProbeError = (message: string) => {
           if (limitHit(probeQuota) && scheduleComeback(runId, message, probeQuota)) return;
-          addError(message);
+          // The run ENDED on it, like `pollLoop`'s own end (`ErrorTurn.runEnd`).
+          addRunError(message);
         };
         // A STOP IS NOT A FAILURE, HOWEVER THIS FRAME CAUGHT UP WITH IT (Akshil,
         // 2026-10-12: a reload moments after Stop on a fresh chat drew the
@@ -5019,6 +5189,33 @@ export function createChatController(deps: ControllerDeps): ChatController {
           { file: FILE || "", session_id: sessionId, native: "1", queue: queueEnabled() ? "1" : "0" },
         ) as Promise<HistoryResponse & { error?: string }>);
 
+  /** When the newest plan-limit row in `turns` happened (its transcript
+   *  `at`, epoch seconds), null when it holds none or the row carries no
+   *  stamp (a live row, an older server). */
+  function limitAt(turns: readonly Turn[]): number | null {
+    let at: number | null = null;
+    let seen = false;
+    for (const t of turns) {
+      if (t.role !== "error" || !isPlanLimit(t)) continue;
+      seen = true;
+      at = typeof t.at === "number" ? t.at : null;
+    }
+    return seen ? at : null;
+  }
+
+  /** Do the rows `next` show the conversation going on past the plan limit
+   *  that happened at `at`? An assistant row OPENED after that instant, and no
+   *  limit row after it. Never by the clock passing the reset, and false when
+   *  the limit's instant is unknown (null) or a reply carries no stamp. */
+  function resumedPastLimit(at: number | null, next: readonly Turn[]): boolean {
+    if (at === null) return false;
+    let lastReply = -1;
+    next.forEach((t, i) => {
+      if (t.role === "assistant" && typeof t.at === "number" && t.at > at) lastReply = i;
+    });
+    return lastReply >= 0 && !next.slice(lastReply).some((t) => t.role === "error" && isPlanLimit(t));
+  }
+
   async function refreshHistory(sessionId: string): Promise<void> {
     if (disposed || !sessionId) return;
     if (activeRun || sending) return;
@@ -5063,8 +5260,30 @@ export function createChatController(deps: ControllerDeps): ChatController {
       // `followTranscript` bails at "no render to compare against" for the rest
       // of the session — the standing watch goes deaf on the very refresh it
       // just performed.
+      // A LIMIT CARD OVER A CONVERSATION THAT WENT ON (Akshil, 2026-12-07).
+      // The card is `state.trouble`, drawn at the tail whatever the rows say;
+      // this refresh replaces the rows with the transcript's — where the
+      // server has already dropped the limit row a later reply resolved
+      // (agent.py `_drop_resolved_errors`) — and left the card, Retry now and
+      // all, under the reply that resumed the chat in another window, the
+      // terminal, or a comeback this frame did not adopt. A reply at the tail
+      // and no limit row left: the card goes, and the comebacks with it.
+      //
+      // RESUMED, not merely PAST THE RESET: the server also drops a limit row
+      // once its reset is behind us, a minute before the comeback is due — and
+      // a limit hit mid-turn leaves the turn's earlier reply at the tail. So
+      // the proof is a reply OPENED AFTER THE LIMIT'S OWN INSTANT (its
+      // transcript stamp, or this window's stamp of the live card) — never a
+      // count of rows, which a dropped limit row or a re-read shifts.
+      const card = state.trouble;
+      const limitCard = !!card && isPlanLimit({ text: card.message, quota: card.quota });
+      const kept = limitAnchor && limitAnchor.sid === sessionId ? limitAnchor.at : null;
+      const at = limitCard ? (limitAt(turns) ?? limitAt(state.turns) ?? kept) : null;
+      const limitGone = limitCard && resumedPastLimit(at, turns);
+      limitAnchor = limitGone || at === null ? null : { sid: sessionId, at };
       emit({
         turns,
+        ...(limitGone ? { trouble: null } : {}),
         ...(res.transcript && res.transcript.path ? { transcript: res.transcript } : {}),
         // The rows this refresh just brought in are exactly what moved the
         // window, so the meter moves with them — this is the whole refresh
@@ -5078,6 +5297,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
       if (typeof res.live_run === "string") landInbox(Array.isArray(res.inbox) ? res.inbox : []);
       noteTaken(res.inbox_taken);
       landHistoryTasks(res);
+      if (limitGone) sweepComebacks(true);
     } catch (err) {
       // The transcript stays exactly as it rendered. The watermark is NOT
       // advanced, so the next lap tries again.
@@ -5174,6 +5394,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     cancelFork,
     stopRun,
     sendQueuedNow,
+    unqueueNewest,
     applyPermission,
     allowDenied,
     decidePermission,

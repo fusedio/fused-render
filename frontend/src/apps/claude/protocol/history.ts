@@ -88,7 +88,11 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         key: "h:" + i,
         text: t.text || "",
         kind: troubleFromMessage(t.text || "", true, undefined, resp.backend).kind,
+        // A transcript's error row is only ever the CLI's own end of a run
+        // (`ErrorTurn.runEnd`), with or without a stamp of its own.
+        runEnd: true,
         ...(t.quota ? { quota: t.quota } : {}),
+        ...(typeof t.at === "number" ? { at: t.at } : {}),
       };
     }
     // A compaction summary, for the same reason as `error` above: unknown
@@ -129,6 +133,8 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
       // it fires: silently dropping the flag would make a payload change look
       // like a rendering bug rather than a contract that moved.
       ...(t.stopped && i === last ? { stopped: true as const } : {}),
+      // When the reply opened: what places it before or after a limit row.
+      ...(typeof t.at === "number" ? { at: t.at } : {}),
     };
   });
 }

@@ -216,7 +216,7 @@ export function actionErrorMessage(err: unknown, connectionText: string): string
   return connectionText;
 }
 
-// `X-Fused-Source` (Job.source, SPEC-quiet-notifications.md bug 2): who
+// `X-Fused-Source` (Job.source): who
 // RAISED a job row, for presence suppression. Attached here — automatically,
 // on every request this module's own two transports send — rather than left
 // for each producer to opt into, because opting in is exactly what has been
@@ -377,6 +377,20 @@ export interface DiagnosticsOptions {
  *  postJson carries the `X-Fused: 1` write guard the endpoint requires. */
 export function buildDiagnostics(opts: DiagnosticsOptions = {}): Promise<DiagnosticsResult> {
   return postJson<DiagnosticsResult>("/api/diagnostics", opts);
+}
+
+/** The Preferences build in flight, or the last one's outcome — held by the
+ *  server so a page reopened mid-build re-attaches instead of offering a
+ *  second (a POST while one runs is a 409). */
+export interface DiagnosticsStatus {
+  running: boolean;
+  system_log: boolean;
+  result: DiagnosticsResult | null;
+  error: string | null;
+}
+
+export function fetchDiagnosticsStatus(): Promise<DiagnosticsStatus> {
+  return getJson<DiagnosticsStatus>("/api/diagnostics/status");
 }
 
 /** `GET /api/health` (SPEC §50): the running server's identity. `started_at`
@@ -906,6 +920,42 @@ export interface UpdateStatus {
   // verify), or null. Distinct from `error`, which belongs to an install. The
   // manual check reads it to say "Couldn't check" instead of "Up to date".
   check_error?: string | null;
+  // The older version a rollback staged or is installing (Settings › General
+  // › Roll back), until the restart runs it. Absent on an older server.
+  rollback?: string | null;
+  // Why the last rollback did not finish, or null.
+  rollback_error?: string | null;
+  // After a rollback: updates are held through this version, until a newer
+  // release ships or the user resumes them.
+  hold?: string | null;
+}
+
+export interface RollbackOption {
+  version: string;
+  date: string | null;
+  notes: string | null;
+  // The data changes this release predates, in the user's words. Non-empty
+  // means rolling back is not recommended.
+  crossed: string[];
+}
+
+export interface RollbackOptions {
+  running: string;
+  options: RollbackOption[];
+  error: string | null;
+  supported: boolean;
+}
+
+export function getRollbackOptions(): Promise<RollbackOptions> {
+  return getJson<RollbackOptions>("/api/update/rollback");
+}
+
+export function startRollback(version: string): Promise<UpdateStatus> {
+  return postJson<UpdateStatus>("/api/update/rollback", { version });
+}
+
+export function resumeUpdates(): Promise<UpdateStatus> {
+  return postJson<UpdateStatus>("/api/update/resume", {});
 }
 
 export function updateCheck(): Promise<UpdateStatus> {
@@ -1096,7 +1146,7 @@ export interface IndexRankResult {
   mode: "substring" | "glob";
   // What `resolve_query` (fused_render/index/query.py) actually matched
   // against, after peeling off any leading base and expanding whitespace
-  // into wildcards (SPEC-search-space-wildcard.md §1) — always populated,
+  // into wildcards — always populated,
   // in BOTH modes, but only meaningful for highlighting when `mode ===
   // "glob"`: that is the one case a hit's `rel` is not promised to be a
   // literal substring of `pattern`, so recomputing highlight positions needs
@@ -2337,6 +2387,9 @@ export interface UiLayoutDoc {
   /** …and the favourite's card (FavouritePeek), dragged from its top and
    *  left edges; unset = its default 380×520. */
   canvasRailFav?: { width: number; height: number };
+  /** …and the workspace panel chat's window once dragged out of the panel
+   *  (shell/workspace panel-width `getDetachedSize`): the last one's size. */
+  wsDetachedChat?: { width: number; height: number };
   /** The chat text zoom, 1 = 100 % (platform/lib/chat-zoom.ts): one factor for
    *  every chat, always one of `CHAT_TEXT_SCALES` (ui-layout.ts). */
   chatTextScale?: number;
@@ -2535,8 +2588,11 @@ export function putAiIdleUnloadMinutes(minutes: number): Promise<Prefs> {
 }
 
 // Reveal a path in the OS file manager (same POST the breadcrumb button uses).
-export function revealPath(fsPath: string): Promise<void> {
-  return postJson<unknown>("/api/fs/reveal", { path: fsPath }).then(() => undefined);
+// `select`: show a folder selected in its parent rather than open it.
+export function revealPath(fsPath: string, opts?: { select?: boolean }): Promise<void> {
+  return postJson<unknown>("/api/fs/reveal", { path: fsPath, ...(opts?.select ? { select: true } : {}) }).then(
+    () => undefined,
+  );
 }
 
 // -- Filesystem mutations (fused_render/server.py; X-Fused write-guard) -------
@@ -3662,19 +3718,17 @@ export interface AppCheck {
    *  DIFFERENT quantity from the row's own `state`/`detail`, which fold in
    *  `_pushed_pending`'s path-scoped `@{upstream}..HEAD -- .` unpushed
    *  count against the branch's OWN upstream — on a feature branch the two
-   *  numbers routinely disagree (F1, FIXES-round-1.md). `behind`/`ahead`
-   *  exist so the UI can decide whether to show Pull without re-deriving it
-   *  from prose. */
+   *  numbers routinely disagree. `behind`/`ahead` exist so the UI can
+   *  decide whether to show Pull without re-deriving it from prose. */
   behind?: number | null;
   ahead?: number | null;
   /** `git` row only: whether HEAD is on the repo's resolved default branch,
    *  and whether the working tree is clean enough to fast-forward — the
    *  same two preconditions `git_upstream.update_repo`'s preflight enforces
    *  (refusing with `not-default` / `dirty` otherwise). `null` alongside
-   *  `behind`/`ahead` whenever those are unknown. Used to gate Pull (B1,
-   *  FIXES-round-1.md): a feature branch or a dirty tree would make
-   *  `update_repo` refuse every time, so the row should not dangle a button
-   *  that always dead-ends. */
+   *  `behind`/`ahead` whenever those are unknown. Used to gate Pull: a
+   *  feature branch or a dirty tree would make `update_repo` refuse every
+   *  time, so the row should not dangle a button that always dead-ends. */
   onDefault?: boolean | null;
   clean?: boolean | null;
   /** The repo root this row checked, or `null` when the folder isn't in a
@@ -6089,11 +6143,10 @@ export interface AiDownload {
   startedAt: number;
 }
 
-/** One capability stuck in `ModelSlotConflict` (SPEC-model-slot-conflict.md
- *  §1) — the swap loop caught, or a capability held by an explicit resolve.
- *  What the Models dock's conflict row and the actionable notification both
- *  read to draw "Keep A / Keep B / Stop both" (or, once `held`, "Held for
- *  A — Release"). */
+/** One capability stuck in `ModelSlotConflict` — the swap loop caught, or a
+ *  capability held by an explicit resolve. What the Models dock's conflict
+ *  row and the actionable notification both read to draw "Keep A / Keep B /
+ *  Stop both" (or, once `held`, "Held for A — Release"). */
 export interface AiConflict {
   capability: string;
   /** Ordered distinct models seen contending for the slot — grows as more
@@ -6107,11 +6160,11 @@ export interface AiConflict {
   /** True once the user has resolved it (`resolveModelConflict`) rather than
    *  the supervisor having caught the swap loop on its own. */
   held: boolean;
-  /** Each contending model's own requester label (SPEC-model-slot-conflict.md
-   *  §1) — "Notes app", "shell:playground", a page's own path — keyed by
-   *  model id, same as `supervisor.describe()`'s own `requesters` dict. A
-   *  model this page never names here was asked for by nobody the supervisor
-   *  could identify (an anonymous caller). */
+  /** Each contending model's own requester label — "Notes app",
+   *  "shell:playground", a page's own path — keyed by model id, same as
+   *  `supervisor.describe()`'s own `requesters` dict. A model this page never
+   *  names here was asked for by nobody the supervisor could identify (an
+   *  anonymous caller). */
   requesters?: Record<string, string>;
 }
 
@@ -6504,7 +6557,7 @@ export interface AiLoadStarted {
   state: string;
 }
 
-// Who is asking (SPEC-model-slot-conflict.md §1): `/load` and `/unload` tell
+// Who is asking: `/load` and `/unload` tell
 // the AI Models page's own Load/Unload buttons apart from every other caller
 // by this header — `USER_REQUESTER` is the one reserved identity that makes
 // a load/unload EXPLICIT (never refused for contention, and settles any
@@ -6543,8 +6596,8 @@ export function unloadAiModel(
     requester ? { headers: requesterHeaders(requester) } : undefined);
 }
 
-/** The user's way out of a model-slot conflict (SPEC-model-slot-conflict.md
- *  §2, `POST /api/ai/runtime/conflicts/resolve`). `keep: "<model>"` loads it
+/** The user's way out of a model-slot conflict
+ *  (`POST /api/ai/runtime/conflicts/resolve`). `keep: "<model>"` loads it
  *  and HOLDS the slot — the loser's request-path loads keep getting
  *  `model_slot_conflict` rather than evicting it again. `keep: null` instead
  *  stops both and holds the slot empty.
@@ -6944,6 +6997,11 @@ export interface RailGitRepo {
    *  move (the rail Git door's dots). Null with no upstream or a detached
    *  HEAD; absent from an older server. */
   upstream?: { ahead: number; behind: number } | null;
+  /** Files staged and unmerged paths (`git status`): the explorer Git mode's
+   *  dot. `{ unknown: true }` when the read timed out (a huge or busy repo:
+   *  no dot); null when git could not read the status; absent from an older
+   *  server. */
+  index?: { staged: number; conflicts: number } | { unknown: true } | null;
   /** A copy of someone else's app (contrib §17.8): the Git pane routes its
    *  push / pull, so the rail card offers neither. Absent from an older server. */
   guarded?: boolean;
@@ -6962,10 +7020,65 @@ export function getRailGit(path: string, limit?: number): Promise<RailGit> {
   return getJson<RailGit>(`/api/git/rail?path=${encodeURIComponent(path)}${n}`);
 }
 
+// SHARED READS: the window's rail (shell/claude-rail/rail-git) and the
+// explorer's Git mode dot (apps/explorer/lib/git-mode-dot) read the same path
+// on the same beats (mount, tab back in view). A read of a path joins one
+// already in flight, or one answered within RAIL_GIT_SHARE_MS, that asked for
+// at least as many commits — two identical reads cost one git run. A rail
+// check / push / pull drops the path's entry, so the read after it is fresh.
+const RAIL_GIT_SHARE_MS = 2000;
+const railGitReads = new Map<string, { limit: number; at: number | null; p: Promise<RailGit> }>();
+const railGitKey = (path: string) => path.replace(/\/+$/, "") || "/";
+
+/** Tests: forget every shared read. */
+export function resetRailGitReadsForTests(): void {
+  railGitReads.clear();
+}
+
+/** `getRailGit`, shared as above. `fresh` skips any earlier read (a caller
+ *  that knows the repository just moved) and leaves its own for the next.
+ *  `live` joins a read still in flight but never reuses an answered one (a
+ *  tab back in view: the repository may have moved while it was away). */
+export function readRailGit(
+  path: string,
+  limit: number,
+  opts: { fresh?: boolean; live?: boolean } = {},
+): Promise<RailGit> {
+  const key = railGitKey(path);
+  const hit = railGitReads.get(key);
+  if (
+    !opts.fresh &&
+    hit &&
+    hit.limit >= limit &&
+    (hit.at === null || (!opts.live && performance.now() - hit.at < RAIL_GIT_SHARE_MS))
+  ) {
+    return hit.p;
+  }
+  const entry: { limit: number; at: number | null; p: Promise<RailGit> } = {
+    limit,
+    at: null,
+    p: getRailGit(path, limit),
+  };
+  railGitReads.set(key, entry);
+  entry.p.then(
+    () => {
+      entry.at = performance.now();
+      setTimeout(() => {
+        if (railGitReads.get(key) === entry) railGitReads.delete(key);
+      }, RAIL_GIT_SHARE_MS);
+    },
+    () => {
+      if (railGitReads.get(key) === entry) railGitReads.delete(key);
+    },
+  );
+  return entry.p;
+}
+
 /** The rail's "Check for updates": git_upstream's own bounded check, then the
  *  fresh counts. `checked` is false when no fetch landed inside its wait
  *  (no remote, unreachable, another check holding the slot, still running). */
 export function postRailGitCheck(path: string, limit?: number): Promise<RailGit & { checked: boolean }> {
+  railGitReads.delete(railGitKey(path));
   return mutateJson<RailGit & { checked: boolean }>("POST", "/api/git/rail/check", limit === undefined ? { path } : { path, limit });
 }
 
@@ -6987,6 +7100,7 @@ export function postRailGitSync(
   op: RailGitSyncOp,
   limit?: number,
 ): Promise<RailGit & { result: RailGitSyncResult }> {
+  railGitReads.delete(railGitKey(path));
   return mutateJson<RailGit & { result: RailGitSyncResult }>(
     "POST",
     "/api/git/rail/sync",
@@ -7076,6 +7190,11 @@ export interface ScheduledMessage {
   target: string;
   message: string;
   due: string;
+  // A Retry now's continue (`schedule.retry_after_limit`): the comeback it ran
+  // ahead of. Present = a person's press, never a booked comeback.
+  retry_of?: string;
+  // An "Ask again" copy of the entry named (`schedule.resend`).
+  resent_from?: string;
   // Task-shot paths attached in the New task form (server: schedule.shots_dir()).
   // Read back so an edit — which is cancel + re-create — can re-state them.
   images?: string[];
@@ -7290,8 +7409,10 @@ export function scheduleMessage(body: {
   // NOT covered by `session_id`: a brand-new chat has no session id at all, and
   // its record is keyed `new:<file>` precisely because of it.
   draft_key?: string;
-}): Promise<{ entry: ScheduledMessage }> {
-  return postJson<{ entry: ScheduledMessage }>("/api/schedule", body);
+}): Promise<{ entry: ScheduledMessage; skipped?: boolean }> {
+  // `skipped: true` (with `entry: null`) is a usage-limit comeback asked for
+  // five hours or more out: nothing was stored (`editNotBooked`).
+  return postJson<{ entry: ScheduledMessage; skipped?: boolean }>("/api/schedule", body);
 }
 
 // Un-skip a skipped recurring run: cancelled occurrence -> pending again.

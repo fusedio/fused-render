@@ -10,7 +10,8 @@ Three routes over `fused_render.health` / `fused_render.diagnostics`:
   the tab recovers or unloads, so it can carry NO custom headers.
 * `POST /api/diagnostics` + `GET /api/diagnostics/plan` — the Preferences
   "Save diagnostics" button: preview what would be collected, then write the
-  zip.
+  zip. `GET /api/diagnostics/status` says whether a build is in flight, so a
+  Preferences page opened mid-build shows it instead of offering a second.
 
 `diagnostics` is imported inside the handlers, not at module top: it is the
 heaviest of the three (a log/crash-report walk plus zip writing) and only the
@@ -50,6 +51,13 @@ DIAGNOSTICS_PAGE = "/preferences?s=diagnostics"
 # How often a running diagnostics build re-reports; well under
 # `jobs.STALE_AFTER_S` so the dock never calls it stalled.
 HEARTBEAT_S = 10.0
+
+# The Preferences build in flight (or the last one), held by the server
+# because the page that started it may be closed and reopened mid-build: a
+# fresh page reads it from `/api/diagnostics/status` and re-attaches instead
+# of offering a second build. One at a time; a POST while one runs is a 409.
+_run_lock = threading.Lock()
+_run: dict = {"running": False, "system_log": False, "result": None, "error": None}
 
 
 @router.get("/api/health")
@@ -168,10 +176,35 @@ def api_diagnostics(
     # `system_log` (macOS `log show`) is the one slow step, 15-45 s; the
     # Preferences button sends false unless its checkbox is on.
     system_log = bool(body.get("system_log")) if isinstance(body, dict) else False
+    with _run_lock:
+        if _run["running"]:
+            return _error("diagnostics are already being saved", status=409)
+        _run.update(running=True, system_log=system_log, result=None, error=None)
+    result, error = None, "diagnostics build stopped"
+    try:
+        result, error = _build(since_s, system_log)
+    finally:
+        with _run_lock:
+            _run.update(running=False, result=result, error=error)
+    if error is not None:
+        return _error(error, status=500)
+    return result
+
+
+@router.get("/api/diagnostics/status")
+def api_diagnostics_status():
+    """The Preferences build in flight, or the last one's outcome:
+    `{running, system_log, result: {path, bytes} | null, error | null}`."""
+    with _run_lock:
+        return JSONResponse(dict(_run), headers=_NO_STORE)
+
+
+def _build(since_s: float | None, system_log: bool) -> tuple[dict | None, str | None]:
+    """Build the bundle; `({path, bytes}, None)` or `(None, error message)`."""
     # Mirrored into the job registry so the build shows in the bottom
     # Activity dock: the user can leave Preferences while it runs (the
     # system log alone is 15-45 s) and still see it finish. The row links
-    # back to the Diagnostics row, which keeps the result in a module store.
+    # back to the Diagnostics row, which re-attaches through `_run`.
     job_id = f"{jobs.SERVER_ID_PREFIX}diagnostics:{secrets.token_hex(4)}"
 
     def report(**fields) -> None:
@@ -207,7 +240,7 @@ def api_diagnostics(
         finished.set()
         logger.exception("diagnostics bundle failed")
         report(title="Diagnostics failed", state="error", detail="", message=str(exc))
-        return _error(f"could not write diagnostics bundle: {exc}", status=500)
+        return None, f"could not write diagnostics bundle: {exc}"
     finished.set()
     report(title="Diagnostics saved", state="done", detail=os.path.basename(path))
     out = {"path": path}
@@ -215,4 +248,4 @@ def api_diagnostics(
         out["bytes"] = os.path.getsize(path)
     except OSError:
         pass
-    return out
+    return out, None

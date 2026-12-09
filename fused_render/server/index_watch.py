@@ -4,9 +4,8 @@
 it for a file that lands from outside the app — a download, `touch
 ~/a.txt`, a sync client — because every existing trigger (the startup scan,
 the folder-open freshness check) is a *pull* that guesses staleness from a
-clock, and no time constant can answer "did anything change?" (see
-SPEC-index-live-watch.md §1 for the three designs that failed on exactly
-that question).
+clock, and no time constant can answer "did anything change?" (three
+designs failed on exactly that question).
 
 This module OBSERVES instead: `watchfiles` (the `notify` Rust crate —
 FSEvents on macOS, inotify on Linux),
@@ -179,9 +178,8 @@ class WatchLoop:
             # `hinted=False`: this carries no observed dirs at all — the
             # watch itself broke, so a real scan (or a journal-derived hint)
             # is what recovers whatever it missed, not a forced,
-            # non-recursive visit of just the root (SPEC-scan-cost.md part
-            # 2's "correctness trap", the same reasoning as the periodic
-            # backstop below).
+            # non-recursive visit of just the root (the same reasoning as
+            # the periodic backstop below).
             self.forward({self.root}, hinted=False)
             i = min(self._backoff_i, len(self.backoff_schedule) - 1)
             self.sleep(self.backoff_schedule[i])
@@ -215,13 +213,13 @@ class WatchLoop:
             # The RAW pending set, not `outermost` — `note_folders()`
             # (index_touch.py's `RescanQueue`) does its OWN outermost
             # collapse, and needs every originally-observed folder to hint
-            # each one a collapse absorbs (SPEC-scan-cost.md part 2: "stops
-            # collapsing a root-level file change into a recursive scan of
-            # the root"). Collapsing here first would throw away exactly the
-            # folders that collapse needs to hint correctly — e.g. a root
-            # touch alongside a deep change would forward only `{root}`,
-            # and a forced hint of `root` alone does not reach a deep,
-            # already-cached folder the way a full/journal scan would.
+            # each one a collapse absorbs (so a root-level file change stops
+            # collapsing into a recursive scan of the root). Collapsing here
+            # first would throw away exactly the folders that collapse needs
+            # to hint correctly — e.g. a root touch alongside a deep change
+            # would forward only `{root}`, and a forced hint of `root` alone
+            # does not reach a deep, already-cached folder the way a
+            # full/journal scan would.
             self.forward(set(pending))
 
     def _maybe_periodic_rescan(self, now: float) -> None:
@@ -413,7 +411,7 @@ def _make_loop(root: str, stop_event: threading.Event) -> WatchLoop:
         # (see tests/test_index_watch.py::
         # test_a_real_flush_actually_reaches_the_rescan_queue). Unpack here,
         # at the one seam where the real callable's shape has to match, and
-        # pass `hinted` straight through (SPEC-scan-cost.md part 2).
+        # pass `hinted` straight through.
         forward=lambda folders, hinted=True: note_index_folders(
             *folders, hinted=hinted),
         now=time.time,

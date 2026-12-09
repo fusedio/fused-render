@@ -322,7 +322,7 @@ export function updateWaiting(status: UpdateStatus | null, stage: RestartStage):
 // Shared label text — the badge row, the popover row, and the rail dot's
 // tooltip all say the same sentence about the same state.
 export function updateLabel(status: UpdateStatus): string {
-  if (status.state === "installing") return "Updating…";
+  if (status.state === "installing") return status.rollback ? "Rolling back…" : "Updating…";
   if (status.state === "installed") return "Ready to restart";
   // No version in the label (it was always ellipsised in the status chip); the
   // chip's tooltip and the notification's detail carry it instead.

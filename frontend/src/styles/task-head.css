@@ -1450,9 +1450,19 @@
    two-line head. Only a head of two rows: a one-row head's row is all of it. */
 .task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
   background: var(--bg-alt);
+  --pinned-rule: color-mix(in srgb, var(--fg) 22%, var(--ws-strip-bg));
 }
 .task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) .task-head-row {
-  box-shadow: inset 0 -1px 0 var(--chrome-rule);
+  box-shadow: inset 0 -1px 0 var(--pinned-rule);
+}
+/* …AND ITS RULE IS THE PANEL HEAD'S (owner, 2026-12-08: "pin header and
+   expanded chat header the border css seems diff … make sure css
+   inconsistencies are not there"): the header line's colour (workspace.css
+   "The panel's heads' rule"). Its rows' measure is every two-line head's
+   ("EVERY TWO-LINE HEAD", below). */
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
+  /* The explorer bar's line, every task head's (workspace.css, 2026-12-09). */
+  border-bottom-color: var(--border);
 }
 /* A head of ONE row (the Bots and Git cards, a bot's card): the row is the
    whole head, so the ground runs down to the head's rule — the head's 5px
@@ -1472,18 +1482,42 @@
    are 28px boxes round a 14px glyph and the tags 20–22px, so row 1 is 35px
    with 7px on top (the tag sits 3px inside the button box); row 2 is 33px,
    its 22px archive seat between 4px and 7px (the 16px ring 3px inside the
-   seat). The head is 69px — the rail's windows, the side panel's chat and
-   the Tasks page's panel alike, pinned or not: a pin must not move the chat
-   under it (the pinned ground's own bands give way, below). */
+   seat). Since 2026-12-08 row 1 is the header line's 42px (below), so the
+   tags stand 11px down and the head is 76px — the rail's windows, the side
+   panel's chat and the Tasks page's panel alike, pinned or not: a pin must
+   not move the chat under it. */
 .task-head.task-head.is-two-line .task-head-row {
   box-sizing: border-box;
-  min-height: 35px;
-  padding-top: 7px;
+  /* ROW 1 IS THE HEADER LINE'S HEIGHT, ITS CONTROLS CENTRED (owner,
+     2026-12-08: every window's head the side panel's, so a pin moves
+     nothing and a pinned window reads as the panel): 42px, the band's rule
+     under it — the panel's own (workspace.css "THE PANEL'S TWO-LINE TASK
+     HEAD"). The head is 91px (row 2, below). */
+  min-height: calc(var(--chrome-head-h) - 1px);
+  padding-top: 0;
 }
 .task-head.task-head.is-two-line .task-head-titlerow {
   box-sizing: border-box;
-  min-height: 33px;
+  /* ROW 2 IS THE PATH BAR'S HEIGHT (owner, 2026-12-09: "2nd row in universal
+     header should be bigger so it matches the path height"): a tab page's
+     own 48px bar (`--topbar-h`). Row 1's rule is drawn over this row's top
+     pixel and the head's own rule falls under it, so the head ends at the
+     strip's 43px plus 48 — the line under the explorer's path bar beside it.
+     The head is 91px. Its marks centre in the row. */
+  min-height: var(--topbar-h, 48px);
+  /* The chat's line height, the side panel's (2026-12-08): a window's head
+     reads as the panel's, and its title does not shift when it is pinned. */
+  line-height: 1.65;
   /* No left inset: the ring centres under row 1's × (user, 2026-12-07). */
+  padding: 0 4px 0 0;
+}
+/* …BUT A PREVIEW WINDOW KEEPS ITS OWN (owner, 2026-12-09: "for click and
+   hover preview we revert it back to original size … for pin we keep same
+   size when we drag or pin"): a rail window not pinned keeps row 2's 33px,
+   its marks on the drawn ink (4px over, 7px under); pinned or dragged out it
+   takes the panel's 48px above. */
+.task-head.task-head.is-two-line.is-window:not(:has(.rail-pin-btn.is-pinned)) .task-head-titlerow {
+  min-height: 33px;
   padding: 4px 4px 7px 0;
 }
 /* ONE GAP BETWEEN EVERY MARK, ONE WASH ROUND EACH (Akshil, 2026-11-22/23:
@@ -1568,16 +1602,19 @@
   margin-left: -28px;
   margin-right: 0;
 }
-/* A pinned window's row 1 ground ends halfway between the tags and the
-   title, so the ground moves nothing: 10px over the tags, 5px under. */
+/* A PINNED WINDOW'S BAND IS THE PANEL'S (owner, 2026-12-08: "make sure css
+   inconsistencies are not there" between a pinned window's head and the side
+   panel's): the rows keep the measure every window's head has (above), so a
+   pin moves nothing; the band's rule stands under row 1, over row 2's first
+   pixel, as the panel's `::before` does (workspace.css). */
 .task-head.task-head.is-two-line:has(.rail-pin-btn.is-pinned) .task-head-row {
-  min-height: 37px;
-  padding-top: 7px;
-  padding-bottom: 2px;
-}
-.task-head.task-head.is-two-line:has(.rail-pin-btn.is-pinned) .task-head-titlerow {
-  min-height: 31px;
-  padding-top: 2px;
+  padding-bottom: 0;
+  /* THE PANEL'S LINE, NOT A BRIGHTER ONE (owner, 2026-12-09: "are we sure
+     1st row of expanded sidebar and popup window border color is same?"):
+     `--chrome-rule` is see-through; the panel's (workspace.css `::before`)
+     lies on the black band, this one fell on row 2's grey and read
+     brighter. Mixed onto the band's black here, it is the panel's pixel. */
+  box-shadow: 0 1px 0 var(--pinned-rule);
 }
 
 /* -- A RAIL WINDOW'S FIRST ROW: THE PLACE STANDS BY THE PIN, THE DOOR HAS

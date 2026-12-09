@@ -3584,9 +3584,9 @@ export function projectOptions(tasks: Task[]): string[] {
  * ("desktop" lighting up every folder under ~/Desktop) read as the filter
  * being wrong rather than as a wider search (Akshil, 2026-09-18: "in project
  * filter instead of name + path let's only do name"). No fuzzy matching and no
- * glob — that is the INDEX's language (`fused_render/index/query.py`,
- * DECISIONS-one-search-language.md), for searching a disk this page is not
- * touching.
+ * glob — that is the INDEX's language
+ * (`fused_render/index/query.py`), for searching a disk this page is
+ * not touching.
  *
  * An empty query is not a filter: every folder answers it.
  */
@@ -4013,15 +4013,21 @@ export function taskWhen(task: Task, now: number = Date.now()): TaskWhen {
   const nextFirst = LANE_SORTS[taskColumn(task)].key === "next-run";
   const next = nextRunAt(task);
   const last = lastRunAt(task);
-  const runs: [TaskWhenKind, number | null][] = nextFirst
-    ? [["next", next], ["last", last]]
-    : [["last", last], ["next", next]];
-  // `|| null` on the third: `last_active` is a float that is 0.0 for "never", and
-  // 0 must fall through to `none` rather than be formatted as 1970.
-  const order: [TaskWhenKind, number | null][] = [
-    ...runs,
-    ["active", task.last_active || null],
-  ];
+  // `|| null`: `last_active` is a float that is 0.0 for "never", and 0 must fall
+  // through to `none` rather than be formatted as 1970. And only when it is
+  // PAST: the server dates a purely future task by its due time, which is the
+  // run ahead, not activity.
+  const activeAt = task.last_active || null;
+  const active = activeAt !== null && activeAt <= now / 1000 + ACTIVITY_SLACK_SEC ? activeAt : null;
+  // THE PAST OUTRANKS THE FUTURE outside Upcoming (Akshil, 2026-12-07). A Done
+  // session whose three-message window held only a pending and a cancelled
+  // "Continue after usage limit" has no last run there, and fell through to
+  // the comeback's due time: "in 24d", filed among the future work. Anything
+  // that happened — a run in the window, else the session's own clock — is
+  // printed before a scheduled message ever is.
+  const order: [TaskWhenKind, number | null][] = nextFirst
+    ? [["next", next], ["last", last], ["active", activeAt]]
+    : [["last", last], ["active", active], ["next", next], ["active", activeAt]];
   const WORD: Record<TaskWhenKind, string> = {
     next: "Next run",
     last: "Last run",
@@ -4038,7 +4044,11 @@ export function taskWhen(task: Task, now: number = Date.now()): TaskWhen {
     return {
       at,
       kind,
-      text: relativeWhen(at, now),
+      // A PAST EVENT NEVER READS AS FUTURE (QA 2026-12-07: a reply seconds
+      // old printed "in <1m" until the next minute tick — the server's stamp
+      // a little ahead of the page's `now`). Clamped for the phrasing only,
+      // as the draft arm does; `at` itself is what the row sorts on.
+      text: relativeWhen(kind === "next" ? at : Math.min(at, now / 1000), now),
       title: `${WORD[kind]} ${messageStamp(at)}`,
     };
   }
@@ -4084,6 +4094,17 @@ export function taskWhenFor(task: Task, now: number = Date.now(), sortBy: TaskSo
  *    slot that means something. Among themselves those cards keep the server's
  *    order, by rule 1.
  *
+ *    …IN A SETTLED LANE (Done, Blocked), "NO USABLE TIME" MEANS NO CLOCK AT ALL
+ *    (Akshil, 2026-11-29 and 2026-12-07). The last run is read off a three-
+ *    message window, and a window can hold no run without the task being old:
+ *    pending and called-off usage-limit comebacks fill it, a session whose only
+ *    prompt is a slash command leaves it empty. Each of those rows PRINTS a
+ *    time (`taskWhen`: the session's clock first), so it is ordered by the time
+ *    it prints (`printedTime`) among the rows around it — never sent to the
+ *    bottom of the List. Only the em-dash row still goes last. NOT the lanes in
+ *    flight: `last_active` climbs on every write of a running session, and a
+ *    card ordered by it would trade places between polls.
+ *
  * And one rule that is about WHAT the lane is for rather than about the poll:
  *
  * 3. PAST DUE COMES FIRST, on the lane that asks for it (LaneSort.overdueFirst).
@@ -4100,6 +4121,14 @@ export function taskWhenFor(task: Task, now: number = Date.now(), sortBy: TaskSo
  * now sends what the order promised. Against an older server the window is the
  * fallback and the old bound is what remains: late, never early.
  */
+/** The time a settled row with no last run in its window still PRINTS
+ *  (`taskWhen`: the session's clock, else the run ahead). Null for the row that
+ *  prints the em dash. sortLane, rule 2. */
+function printedTime(task: Task, now: number): number | null {
+  const w = taskWhen(task, now);
+  return w.kind === "none" || !w.at ? null : w.at;
+}
+
 export function sortLane(
   tasks: Task[],
   lane: BoardColumn,
@@ -4128,9 +4157,10 @@ export function sortLane(
     );
     return rows.map((r) => r.task);
   }
-  const { dir, overdueFirst } = LANE_SORTS[lane];
+  const { dir, overdueFirst, key } = LANE_SORTS[lane];
+  const settled = key === "last-run" && !inFlight(lane);
   const rows = tasks.map((task, index) => {
-    const when = laneTime(task, lane);
+    const when = laneTime(task, lane) ?? (settled ? printedTime(task, now) : null);
     return { task, index, when, late: overdueFirst === true && isPastDue(when, now) };
   });
   rows.sort((a, b) => {

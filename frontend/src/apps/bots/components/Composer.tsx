@@ -82,7 +82,7 @@ async function watchJob(id: string, stopped: () => boolean = () => false, tick?:
   }
 }
 
-// Who is asking (SPEC-model-slot-conflict.md §1): the Composer's own mic
+// Who is asking: the Composer's own mic
 // button is a shell surface with a fixed identity, the same way
 // `playground/client.ts`'s `PLAYGROUND_REQUESTER` is — not the user settling
 // a conflict with their own hands, and not another bot's page, so two bots

@@ -67,3 +67,36 @@ export function gitBranch(r: RailGitRepo): string {
 export function gitDoorTitle(r: RailGitRepo): string {
   return [`Git — on ${gitBranch(r)}`, gitCounts(r), ...gitSyncWords(r)].join(" · ");
 }
+
+/** THE EXPLORER GIT MODE'S DOT (owner, 2026-12-08): one dot on the `git`
+ *  entry of the view-mode control, highest first —
+ *    red     git could not read the status, or a merge conflict;
+ *    yellow  something to pull (`gitPullCount`);
+ *    green   something to push (`gitPushCount`) or files staged.
+ *  `label` is the dot's words (its title / aria-label). Null when clean, not
+ *  a repository, not read yet, or its status read timed out. */
+export interface GitModeDot {
+  dot: "red" | "yellow" | "green";
+  label: string;
+}
+
+export function gitModeDot(r: RailGitRepo | null | undefined): GitModeDot | null {
+  if (!r) return null;
+  // A status read that timed out (a huge or busy repository) says nothing —
+  // not red: nothing failed, it just was not read in time.
+  if (r.index && "unknown" in r.index) return null;
+  // `undefined` is an older server that sends no index: no claim either way.
+  if (r.index === null) return { dot: "red", label: "Git: error reading status" };
+  const conflicts = r.index?.conflicts ?? 0;
+  if (conflicts > 0) {
+    return { dot: "red", label: conflicts === 1 ? "Git: conflict" : `Git: ${conflicts} conflicts` };
+  }
+  const pull = gitPullCount(r);
+  if (pull > 0) return { dot: "yellow", label: `Git: ${pull} to pull` };
+  const words: string[] = [];
+  const push = gitPushCount(r);
+  if (push > 0) words.push(`${push} to push`);
+  const staged = r.index?.staged ?? 0;
+  if (staged > 0) words.push(`${staged} staged`);
+  return words.length ? { dot: "green", label: "Git: " + words.join(", ") } : null;
+}

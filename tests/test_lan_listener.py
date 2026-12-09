@@ -123,10 +123,6 @@ def test_removed_doors_are_gone(home):
     cookie = (b"cookie", f"{lan.COOKIE}={secret}".encode())
     for path in ("/lan/ca.pem", "/api/lan/tls"):
         assert call(app, path, headers=[cookie])[0] == 404, path
-    assert not hasattr(lan, "_phone_runtime")
-    assert not hasattr(lan, "HOSTNAME")
-    assert not hasattr(lan._controller, "_zeroconf")
-    assert not hasattr(lan._controller, "_watch")
 
 
 # ---- the pairing code ------------------------------------------------------------

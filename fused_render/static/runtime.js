@@ -809,6 +809,11 @@
       /* private mode / blocked storage — fall through to the OS preference */
     }
     if (pref === "light" || pref === "dark") return pref;
+    // Nothing saved (first launch, or storage blocked): a TOP-LEVEL document
+    // starts Dark, like the shell's loadThemePref(). A framed one keeps
+    // inheriting below, so it always matches whatever framed it. Only an
+    // explicit System choice follows the OS.
+    if (pref !== "system" && window.parent === window) return "dark";
     var inherited = inheritedTheme();
     if (inherited) return inherited.theme;
     try {
@@ -2016,7 +2021,7 @@
     return headers;
   }
 
-  // ---- AI requester identity (SPEC-model-slot-conflict.md §1) ---------------
+  // ---- AI requester identity ---------------
   // Every call this runtime makes into the shared model supervisor — text,
   // image, video, speech, transcribe, embed, decide, and the load/unload
   // lifecycle calls — carries WHO is asking, so two pages fighting over one
@@ -4298,7 +4303,7 @@
     if (jobId) err.jobId = jobId;
     return err;
   }
-  // "model_slot_conflict" (SPEC-model-slot-conflict.md): two different models
+  // "model_slot_conflict": two different models
   // are fighting over a capability's one resident slot and the server has
   // stopped auto-evicting between them. Carrying the competing models and
   // the held state through is what lets a caller offer the same choice the
@@ -4978,7 +4983,7 @@
     });
     if (!res.ok) {
       // `data.error` is a plain string for every ordinary failure, but a
-      // `model_slot_conflict` (SPEC-model-slot-conflict.md) carries it as the
+      // `model_slot_conflict` carries it as the
       // `to_wire()` object `_conflict_error` wraps every job-backed verb's
       // conflict in — same shape `fused.ai.text`/`.embed`/`.decide` already
       // surface through `copyConflictFields`, so image/video/speech/

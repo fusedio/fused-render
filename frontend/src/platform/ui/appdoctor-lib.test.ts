@@ -432,10 +432,10 @@ test("showsPullAction is true only for the git row with a confirmed nonzero behi
   expect(
     showsPullAction(check("pushed", "fail", { behind: 2, gitRoot: "/r", onDefault: true, clean: true })),
   ).toBe(false);
-  // B1 (FIXES-round-1.md): a confirmed behind count off the default branch,
-  // or over a dirty tree, is a guaranteed `update_repo` refusal
-  // (`not-default` / `dirty`) — Pull must not be offered either way, even
-  // though the OLD behind-only gate would have shown it.
+  // A confirmed behind count off the default branch, or over a dirty
+  // tree, is a guaranteed `update_repo` refusal (`not-default` / `dirty`)
+  // — Pull must not be offered either way, even though the OLD
+  // behind-only gate would have shown it.
   expect(
     showsPullAction(check("git", "fail", { behind: 2, ahead: 0, gitRoot: "/r", onDefault: false, clean: true })),
   ).toBe(false);
@@ -473,4 +473,11 @@ test("the fix button counts issues without info rows, and calls an info-only rep
   expect(fixButtonLabel([info])).toBe("Fix 1 suggestion");
   expect(fixButtonLabel([info, info])).toBe("Fix 2 suggestions");
   expect(fixButtonLabel([check("p", "pass")])).toBe("Nothing to fix");
+});
+
+test("the preview row is Set preview's, never a Claude fix", () => {
+  const preview = check("preview", "fail", { severity: "warning" });
+  const warn = check("w", "fail", { severity: "warning" });
+  expect(fixButtonLabel([warn, preview])).toBe("Fix 1 issue");
+  expect(fixButtonLabel([preview])).toBe("Nothing to fix");
 });

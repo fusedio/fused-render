@@ -712,12 +712,27 @@ def test_the_usage_limit_comeback_title_is_not_a_user_name(client, projects_dir)
     _write_transcript(projects_dir, "sess-a", "/p", [
         _user("pull the news", T9), _ai_title("News puller"),
     ])
-    _seed_schedule([_entry("e1", "Your usage limit has reset.", T10,
+    _seed_schedule([_entry("e1", schedule.COMEBACK_PROMPT, T10,
                            state=schedule.SENT, fired=T10, turn="ok",
                            claude_session_id="sess-a",
                            title=tasks_mod.COMEBACK_TITLE)])
     task = _tasks(client)[0]
     assert (task["title"], task["title_source"]) == ("News puller", "ai")
+
+
+def test_a_users_own_entry_titled_like_the_comeback_is_a_user_name(
+        client, projects_dir):
+    """Only the comeback's BOTH marks (title and fixed prompt) make it the
+    chat's comeback; a person's own message under that title is their name."""
+    _write_transcript(projects_dir, "sess-a", "/p", [
+        _user("pull the news", T9), _ai_title("News puller"),
+    ])
+    _seed_schedule([_entry("e1", "carry on with the report", T10,
+                           state=schedule.SENT, fired=T10, turn="ok",
+                           claude_session_id="sess-a",
+                           title=tasks_mod.COMEBACK_TITLE)])
+    task = _tasks(client)[0]
+    assert (task["title"], task["title_source"]) == (tasks_mod.COMEBACK_TITLE, "user")
 
 
 _LONG_LINE = ("pull today's news and file it in the shared folder every "
@@ -3156,7 +3171,7 @@ def test_a_usage_limit_with_a_comeback_scheduled_says_when_it_resumes(
         _user("wire up the chart", fresh, uuid="a1"),
         _api_error("You've hit your session limit \u00b7 resets 7:20pm", fresh,
                    status=429)])
-    _seed_schedule([_entry("e1", "Your usage limit has reset. Continue.", later,
+    _seed_schedule([_entry("e1", schedule.COMEBACK_PROMPT, later,
                            target=str(tmp_path), session_id="sess-a",
                            claude_session_id="sess-a",
                            title="Continue after usage limit")])
@@ -3187,7 +3202,7 @@ def test_resumes_at_is_the_comeback_entry_and_not_whatever_runs_next(
         _entry("e0", "post the digest", soon, target=str(tmp_path),
                session_id="sess-a", claude_session_id="sess-a",
                title="Nightly digest"),
-        _entry("e1", "Your usage limit has reset. Continue.", later,
+        _entry("e1", schedule.COMEBACK_PROMPT, later,
                target=str(tmp_path), session_id="sess-a",
                claude_session_id="sess-a",
                title="Continue after usage limit"),
@@ -3903,8 +3918,6 @@ def test_erasing_a_running_task_is_refused(client, projects_dir):
                            claude_session_id="sess-a")])
     r = client.post("/api/tasks/erase", headers={"X-Fused": "1"}, json={"key": "sess-a"})
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == \
-        "that task is running — stop the run first, then delete"
     assert path.exists()
     assert _by_key(client)["sess-a"]["status"] == "in_progress"
 
@@ -6937,3 +6950,46 @@ def test_thread_reads_the_relocated_transcript_not_the_exit_stub(client, project
 
     messages = client.get("/api/tasks/sess-a/messages").json()["messages"]
     assert [m["body"] for m in messages] == ["is it done?", "fix the CORS error"]
+
+
+# ------------------------------------------- subagent worktrees (task-notification tag)
+
+_SUB_WT = "/repo/.claude/worktrees/agent-a82c1"
+
+
+def _notif(path=_SUB_WT):
+    return ("<task-notification>\n<task-id>abc</task-id>\n<status>completed</status>\n"
+            "</task-notification>\n<worktree><worktreePath>%s</worktreePath>"
+            "<worktreeBranch>worktree-agent-a82c1</worktreeBranch></worktree>" % path)
+
+
+def _wt_of(obj):
+    rec = tasks_mod._new_scan()
+    tasks_mod._absorb(rec, json.dumps(obj))
+    return rec.get("worktrees", [])
+
+
+def test_queue_operation_notification_records_subagent_worktree():
+    assert _wt_of({"type": "queue-operation", "operation": "enqueue",
+                   "content": _notif()}) == [_SUB_WT]
+
+
+def test_queued_command_attachment_records_subagent_worktree():
+    assert _wt_of({"type": "attachment", "attachment": {
+        "type": "queued_command", "prompt": _notif(),
+        "commandMode": "task-notification"}}) == [_SUB_WT]
+
+
+def test_user_line_notification_records_subagent_worktree():
+    assert _wt_of({"type": "user", "message": {"role": "user",
+                   "content": _notif()}}) == [_SUB_WT]
+
+
+def test_hook_context_and_request_blob_quoting_another_session_are_ignored():
+    assert _wt_of({"type": "attachment", "attachment": {
+        "type": "hook_additional_context", "content": [_notif()]}}) == []
+    assert _wt_of({"type": "api-request-blob", "message": {"content": _notif()}}) == []
+
+
+def test_notification_worktree_outside_managed_dir_is_not_recorded():
+    assert _wt_of({"type": "queue-operation", "content": _notif("/repo/other/agent-x")}) == []

@@ -773,8 +773,8 @@
 }
 
 /* A ROW TOO NARROW FOR THE TABS' 320px AND THE PANEL'S FLOOR (WS-17): the
-   panel is a drawer over the tabs' right part, at its floor (or the room
-   there is), the tabs keeping the whole row under it. Width and the rail's
+   panel covers the whole row up to the rail, the tabs keeping the whole
+   row under it. Width and the rail's
    offset come from WorkspacePanel's measure. */
 .ws-panel.is-overlay {
   position: absolute;
@@ -783,8 +783,6 @@
   z-index: 3;
   min-width: 0;
   max-width: none;
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 24px var(--shadow-md);
 }
 
 /* A frame swallows a captured pointer stream: every frame in the row is
@@ -805,11 +803,13 @@
   flex-direction: column;
 }
 
-/* The panel's heads' rule is the header line's colour (base.css
-   `--chrome-rule`, D1584), the strip's and the rails'. */
+/* The panel's heads' rule is the explorer bar's (owner, 2026-12-09: "the
+   borders bottom are too aggressive … make them same everywhere in task head
+   similar to what we have, explorer bottom border"): `--border`, the line
+   under `#breadcrumb` beside it. */
 .ws-panel .task-head,
 .ws-panel .ws-panel-slimhead {
-  border-bottom-color: var(--chrome-rule);
+  border-bottom-color: var(--border);
 }
 
 /* THE PANEL'S TWO-LINE TASK HEAD: ROW 1 IS THE STRIP'S BAND (owner,
@@ -838,6 +838,14 @@
   background: var(--chrome-rule);
   pointer-events: none;
 }
+/* …NOT ON A HEAD WITH NO ROW 2 (the Claude home; Akshil, 2026-12-08: "border
+   bottom color looks different"): row 1 is the whole head, so this rule fell
+   on the head's own border-bottom and the two stacked read brighter than
+   every other column's line. The band's rule stays the line — at the
+   strip's y, as on an open chat — and the border under it is clear. */
+.ws-panel .task-head.is-two-line:not(:has(> .task-head-titlerow)) {
+  border-bottom-color: transparent;
+}
 /* THE RAILS' HEADS ON THE SAME BAND (owner, 2026-12-07: "the first row
    should be black bg like we have tabbar bg, logo and new task icon"): the
    left rail's Fused mark and the right rail's New task door stand on the
@@ -849,6 +857,25 @@
   background-image: linear-gradient(var(--ws-strip-bg), var(--ws-strip-bg));
   background-size: 100% var(--chrome-head-h);
   background-repeat: no-repeat;
+}
+/* …AND THE RIGHT RAIL IS THE BAND'S BLACK ALL THE WAY DOWN (owner, 2026-12-09:
+   "make right rail, tabbar, universal header, all same block color"): its
+   column was the page's `--bg`, a step lighter than the strip beside it. The
+   rail's dots keep a halo of the rail's own ground. */
+:root.ws-host .claude-rail {
+  background-color: var(--ws-strip-bg);
+}
+:root.ws-host .claude-rail .sidebar-rail-dot {
+  border-color: var(--ws-strip-bg);
+}
+/* …AND THE LEFT RAIL TOO (owner, 2026-12-09: "left rail contrast, change bg
+   → make same color as right rail bg"): both rails, the strip and the
+   panel's row 1 are one black frame round the page. */
+:root.ws-host #sidebar.sidebar-collapsed {
+  background-color: var(--ws-strip-bg);
+}
+:root.ws-host #sidebar.sidebar-collapsed .sidebar-rail-dot {
+  border-color: var(--ws-strip-bg);
 }
 
 /* The views' heads: the task head's own height and paddings, so a switch
@@ -1126,4 +1153,24 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   color: var(--fg-muted);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* THE PANEL CHAT'S HEAD DRAGS OUT (owner, 2026-12-08: "there is no grab
+   icon? make sure experience is nearly same"; shell/workspace panel-detach):
+   row 1 of a chat that can leave the panel wears a pinned window's grab
+   (claude-rail.css "A PINNED WINDOW MOVES BY ITS HEAD'S FIRST ROW"), its
+   controls their own cursors; under the drag-out the pointer is the grabbing
+   hand everywhere (`.ws-panel-detaching` on <html>). */
+.ws-panel-col.is-detachable .c-task-head > .task-head-row {
+  cursor: grab;
+}
+:where(.ws-panel-col.is-detachable .c-task-head > .task-head-row) :where(button, input, textarea, select, [contenteditable]) {
+  cursor: auto;
+}
+:where(.ws-panel-col.is-detachable .c-task-head > .task-head-row) :where(a[href]) {
+  cursor: pointer;
+}
+html.ws-panel-detaching,
+html.ws-panel-detaching * {
+  cursor: grabbing !important;
 }

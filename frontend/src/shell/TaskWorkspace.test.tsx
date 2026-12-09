@@ -451,18 +451,6 @@ test("facts sit in line 2's right group, clear last; a fact-only card has no lef
 test("no hover x is rendered on a card", async () => {
   const r = await render([task({ key: "a", title: "Fix it" })]);
   expect(r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.includes("ws-close"))).toHaveLength(0);
-  const css = require("node:fs").readFileSync(require("node:path").join(import.meta.dir, "../styles/task-workspace.css"), "utf8") as string;
-  expect(css).not.toMatch(/ws-close|ws-doors/);
-  expect(css).toMatch(/\.ws-card-facts \{[^}]*max-width:\s*65%/);
-  expect(css).not.toMatch(/data-view="workspace"/);
-});
-
-test("the list is the scroller: root fills the pane, list scrolls inside it", () => {
-  const css = require("node:fs").readFileSync(require("node:path").join(import.meta.dir, "../styles/task-workspace.css"), "utf8") as string;
-  expect(/\.schedule-page \.schedule-main > \.ws-root \{([^}]*)\}/.exec(css)![1]).toMatch(/min-height:\s*0/);
-  const list = /\.ws-root > \.ws-list \{([^}]*)\}/.exec(css)![1];
-  expect(list).toMatch(/overflow-y:\s*auto/);
-  expect(list).toMatch(/min-height:\s*0/);
 });
 
 test("headers show label and count in order, and keys walk the grouped order", async () => {

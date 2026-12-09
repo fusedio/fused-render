@@ -520,28 +520,8 @@ test("the git seat: after the folder on one row; after the last tag (outside the
   expect(byClass(render(head()), "task-head-git")).toHaveLength(0);
 });
 
-test("the git seat is on no rung, takes no room empty, and an open git menu holds the head (2026-12-02)", async () => {
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  expect(css).toContain(
-    ".task-head-git:not(:has(> :not(.task-head-git-host))):not(:has(> .task-head-git-host > *)) {\n  display: none;",
-  );
-  // No ladder rule names the seat or its button.
-  for (const rule of css.split("}")) {
-    if (!rule.includes("data-fit")) continue;
-    expect(rule).not.toContain("task-head-git");
-    expect(rule).not.toContain("task-git-btn");
-  }
-  expect(css).toContain('.task-head:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {');
-});
-
 test("the ladder: the chips one at a time, the facts, a rail window's title row, seats, chevrons, the place's cap — never the id slot", async () => {
-  const {
-    TASK_HEAD_DROPS,
-    TASK_HEAD_FACTS_LEVEL,
-    TASK_HEAD_STACK_LEVEL,
-    TASK_HEAD_TITLE_ROOM,
-    TASK_HEAD_TITLE_MAX,
-  } = await import("./row-fit");
+  const { TASK_HEAD_DROPS } = await import("./row-fit");
   expect([...TASK_HEAD_DROPS]).toEqual([
     // Rung 1 folds the where-tag's word to its icon (2026-11-16) and takes
     // the branch tag away whole — wherever it stands: a host's portaled
@@ -554,91 +534,9 @@ test("the ladder: the chips one at a time, the facts, a rail window's title row,
     ".task-head-nav",
     ".task-head-place",
   ]);
-  expect(TASK_HEAD_FACTS_LEVEL).toBe(3);
-  expect(TASK_HEAD_STACK_LEVEL).toBe(4);
-  expect(TASK_HEAD_TITLE_ROOM).toBe(180);
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  // The title claims 400px (the ladder charges it no more), the chips stand
-  // beside that, and spare width goes back to the title — never past its own
-  // words (2026-11-16).
-  expect(TASK_HEAD_TITLE_MAX).toBe(400);
-  expect(css).toContain(`  flex: 1 1 ${TASK_HEAD_TITLE_MAX}px;\n  max-width: max-content;`);
-  expect(css).not.toContain(`max-width: ${TASK_HEAD_TITLE_MAX}px;`);
-  // Row 2 keeps the Archive button's height with or without the button (the
-  // picker closes on a scroll, and a head that changed height scrolled the chat).
-  expect(css).toContain(".task-head-titlerow {\n  display: flex;\n  align-items: center;\n  min-width: 0;");
-  expect(css).toMatch(/\.task-head-titlerow \{[^}]*min-height: 28px;\s*padding: 0 2px 6px 6px;/);
-  // The where-tag's word: gone on every rung past 0 while the head is one
-  // row; a head pinned stacked has it back until row 1 itself is short. A
-  // rail window's two-line head never folds it (2026-11-16: "they show up
-  // full, not collapsed").
-  expect(css).toContain('.task-head:not(.is-stacked):not([data-fit="0"]) .task-head-where .place-tag-word');
-  expect(css).toContain('.task-head.is-stacked:not(.is-two-line):is([data-fit="6"], [data-fit="7"]) .task-head-where .place-tag-word');
-  expect(css).not.toContain('.task-head.is-stacked:is([data-fit="6"], [data-fit="7"]) .task-head-where');
-  const from = (n: number) =>
-    `:is(${[1, 2, 3, 4, 5, 6, 7].filter((k) => k >= n).map((k) => `[data-fit="${k}"]`).join(", ")})`;
-  // The tags give first, one at a time: the branch tag, whole, then the PR
-  // chip — the last tag to leave (2026-11-19: "priority PR first, then
-  // worktree if there is space").
-  expect(css).toContain(
-    `.task-head${from(1)} .task-head-chips-host,\n` +
-      `.task-head${from(1)} .task-head-chips :is(.chat-worktree-menu, .chat-worktree-hint) {\n  display: none;`,
-  );
-  expect(css).toContain(`.task-head${from(2)} .task-head-chips {`);
-  // A branch name is whole or the tag is gone — never an icon alone, never
-  // cut: the pill does not shrink, and the chip seat is no longer capped
-  // around a cut name.
-  expect(css).not.toContain(".chat-worktree-btn > span {\n  display: none;");
-  expect(css).not.toContain("is-branch-off");
-  // A seat that held only the branch tag leaves no gap behind.
-  expect(css).toContain(
-    `.task-head${from(1)} .task-head-chips:not(:has(> :not(.task-head-chips-host, .chat-worktree-menu, .chat-worktree-hint))) {\n  display: none;`,
-  );
-  // A rail window holds its crumb while the branch tag stands, so the tag
-  // gives before the folder's name is cut.
-  expect(css).toContain('.task-head.is-two-line.is-window[data-fit="0"] .task-head-crumb,');
-  expect(css).toContain(".task-head-chips .chat-worktree-menu {\n  display: flex;\n  flex: 0 0 auto;");
-  expect(css).not.toContain(".task-head-chips {\n  max-width: 220px;");
-  // In the head the PR tag is its glyph and the number.
-  expect(css).toContain(".task-head-chips .task-pr-chip .task-pr-word {\n  display: none;");
-  const facts = ":is(.task-head-countslot, .task-head-timeslot)";
-  // IN A RAIL WINDOW NOTHING MOVES (2026-11-16): the facts never fold there
-  // and no slot collapses — every seat holds its box at rest and under the
-  // pointer, so the where-tag and the title do not jump.
-  expect(css).not.toContain(`.task-head.is-window:not(.is-stacked)${from(3)} ${facts} {\n  width: 0;`);
-  expect(css).not.toContain(".task-head.is-window .task-head-kebab {\n  width: 0;");
-  // A panel or a pane gives the time alone; the count stays.
-  expect(css).toContain(`.task-head:not(.is-window)${from(3)} .task-head-timeslot {\n  width: 0;`);
-  // Short on width, a panel's or a pane's door is its ↗ alone; a rail
-  // window's two-line head keeps the word at every width (2026-11-16) — only
-  // a window head that is not two lines (no task) folds it, from rung 5.
-  expect(css).toContain(`.task-head:not(.is-window)${from(3)} .task-head-timeslot .task-head-open-word,`);
-  expect(css).toContain(`.task-head.is-window:not(.is-two-line)${from(5)} :is(.task-head-facts, .task-head-timeslot) .task-head-open-word {`);
-  expect(css).not.toContain(`.task-head.is-window${from(5)} :is(.task-head-facts, .task-head-timeslot)`);
-  // A rail window's ⋮ is one of the acts (2026-11-17): it shows with the star
-  // and the door, in their layer — no seat held open at the row's end, and
-  // nothing is moved over it at rest. Its open menu keeps the layer up.
-  expect(css).not.toContain(".task-head.is-window .task-head-kebab {");
-  expect(css).not.toContain("translateX(");
-  expect(css).toContain('.task-head:has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"]) .task-head-facts > .task-head-facts-layer.is-b {\n  opacity: 1;');
-  // ANY menu the row opens holds the acts, not the ⋮'s alone (2026-11-17: the
-  // branch chip's menu hangs from a chip that slides when the head swaps
-  // pairs, so a head that swapped as the pointer went to the menu moved the
-  // menu out from under it, and back). No rule keys on the ⋮'s menu alone.
-  expect(css).not.toContain('.task-head-kebab [aria-expanded="true"]');
-  expect(css.split(':has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])').length - 1).toBeGreaterThanOrEqual(4);
-  expect(css).not.toContain(':has(.task-head-marks [aria-expanded="true"])');
-  // Every two-line head seats its ⋮ in the split acts (2026-11-22), so no
-  // rule hides a ⋮ standing loose in the marks.
-  expect(css).not.toContain(".task-head-marks > .task-head-kebab");
-  expect(css).toContain(`.task-head${from(5)} .task-head-seats {`);
-  expect(css).toContain(`.task-head${from(6)} .task-head-nav {`);
-  // The last rung caps the place; the id slot (and its Archive) never goes.
-  expect(css).toContain(`.task-head[data-fit="7"] .task-head-place {\n  max-width: 96px;`);
-  expect(css).not.toContain(".task-head-idslot {\n  display: none;");
 });
 
-test("a panel or a pane that asks wears the rail window's two lines, keeping its own reveal (2026-11-17)", async () => {
+test("a panel or a pane that asks wears the rail window's two lines, keeping its own reveal (2026-11-17)", () => {
   const props = {
     twoLine: true,
     place: createElement("span", { className: "my-place" }, "app"),
@@ -681,30 +579,6 @@ test("a panel or a pane that asks wears the rail window's two lines, keeping its
   expect(cls(byClass(noStar, "task-head-facts")[0]!)).toContain("is-split");
   expect(byClass(noStar, "task-head-timeslot")).toHaveLength(0);
   expect(byClass(noStar, "task-head-rowfacts")).toHaveLength(1);
-
-  // THE CRUMB HOLDS ITS WIDTH in a panel (the ladder folds the chips and the
-  // seats instead), is cut only on the last rung, and the time never folds.
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  expect(css).toMatch(/\.task-head\.is-two-line:not\(\.is-window\) \.task-head-crumb \{\s*flex: 0 0 auto;/);
-  expect(css).toMatch(/\.task-head\.is-two-line:not\(\.is-window\)\[data-fit="7"\] \.task-head-crumb > :is\(\.task-head-place, \.task-head-where\) \{\s*flex: 0 1 auto;\s*max-width: 96px;/);
-  // The seats' words are gone at every width (Akshil, 2026-12-03: icons only).
-  expect(css).toMatch(/\.task-head \.task-head-seats \.c-anncta \{\s*--c-annlbl: none;/);
-});
-
-test("the paired facts box is as wide as the pair it shows; the other pair is out of flow (2026-11-17)", async () => {
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  // At rest the acts are out of flow (still in the tab order), so the box is
-  // the count and the time; under the pointer they trade places.
-  expect(css).toMatch(/\.task-head-facts\.has-acts > \.task-head-facts-layer\.is-b \{\s*position: absolute;/);
-  const hot =
-    '.task-head:is(.is-hot, :hover, :has(.task-head-facts-layer.is-b :focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-facts.has-acts > .task-head-facts-layer';
-  // The facts go at once — never faded out of flow over the acts.
-  expect(css).toContain(`${hot}.is-a {\n  position: absolute;\n  right: 0;\n  visibility: hidden;\n  transition: none;\n}`);
-  expect(css).toContain(`${hot}.is-b {\n  position: static;`);
-  // The row is as tall at rest as under the pointer.
-  expect(css).toMatch(/\.task-head-facts\.has-acts \{\s*position: relative;[^}]*min-height: 22px;/);
-  // The old left-aligned pair (a hole before the ⋮) is gone.
-  expect(css).not.toContain(".task-head.is-two-line:not(.is-window) .task-head-facts-layer.is-b {\n  justify-self: start;");
 });
 
 test("reveal: a rail window says so in its class; a panel or a pane does not", () => {
@@ -712,7 +586,7 @@ test("reveal: a rail window says so in its class; a panel or a pane does not", (
   expect(cls(headNode(render(head())))).not.toContain("is-window");
 });
 
-test("a rail window's task head is two lines at every width: where it lives and its facts, then the task (2026-11-16)", async () => {
+test("a rail window's task head is two lines at every width: where it lives and its facts, then the task (2026-11-16)", () => {
   const props = {
     reveal: "window" as const,
     lead: null,
@@ -782,10 +656,15 @@ test("a rail window's task head is two lines at every width: where it lives and 
   const pane = render(head({ place: props.place, where: props.where }), 100);
   expect(cls(headNode(pane))).not.toContain("is-two-line");
   expect(byClass(pane, "task-head-crumb")).toHaveLength(0);
-
-  // The crumb gives width (ellipsis) rather than folding to an icon.
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  expect(css).toMatch(/\.task-head-crumb \{[^}]*flex: 0 1 auto;\s*min-width: 0;\s*overflow: hidden;/);
+  // …unless it asks for two lines and names its place (the panel's Claude
+  // home): row 1's crumb and band, no row 2. Naming nothing, it stays one row.
+  const home = render(head({ twoLine: true, task: null, place: props.place, where: props.where }), 2000);
+  expect(cls(headNode(home))).toContain("is-two-line");
+  expect(byClass(home, "task-head-crumb")).toHaveLength(1);
+  expect(byClass(home, "task-head-crumb-sep")).toHaveLength(1);
+  expect(byClass(home, "task-head-titlerow")).toHaveLength(0);
+  const homeBare = render(head({ twoLine: true, task: null, place: null }), 2000);
+  expect(cls(headNode(homeBare))).not.toContain("is-two-line");
 });
 
 test("a group, not a banner: role=group with its name", () => {
@@ -812,51 +691,9 @@ test("an armed lead says so in its class; a door that stays on the page drops it
   expect(JSON.stringify(byClass(withArrow, "task-head-open")[0])).toContain("lucide-arrow-up-right");
 });
 
-test("no arrow beside the word Open: the ↗ shows only where the word has folded away (2026-11-16)", async () => {
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  // Every door, not only a wordy one: the arrow is hidden by default…
-  expect(css).toContain(".task-head-open .task-head-open-arrow {\n  display: none;\n}");
-  expect(css).not.toContain(".task-head-open.is-wordy .task-head-open-arrow");
-  // …and drawn, alone and star-sized, by the ladder's fold of the word — a
-  // panel's or a pane's from the facts' rung, a window head with no task's
-  // from rung 5. A two-line rail head never folds the word, so never draws it.
-  const fold = css.slice(css.indexOf(".task-head-timeslot .task-head-open-arrow,"));
-  expect(fold.slice(0, fold.indexOf("}"))).toMatch(/\.task-head-open-arrow \{\s*display: inline;/);
-  expect(css).toContain(
-    '.task-head.is-window:not(.is-two-line):is([data-fit="5"], [data-fit="6"], [data-fit="7"]) :is(.task-head-facts, .task-head-timeslot) .task-head-open-arrow {\n  display: inline;',
-  );
-  // The fold's rule must outrank the default that hides it.
-  expect(css.indexOf(".task-head-open .task-head-open-arrow {")).toBeLessThan(css.indexOf(".task-head-timeslot .task-head-open-arrow,"));
-});
-
-test("a rail window's unread count is the same muted ink as every other count (2026-11-16)", async () => {
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  // The class still says unread (the hint and the label read it)…
+test("a rail window's unread count still says unread in its class (2026-11-16)", () => {
   const r = render(head({ reveal: "window", count: { n: 5, unread: 2 } }));
   expect(cls(byClass(r, "task-head-count")[0]!)).toContain("is-unread");
-  // …a panel's or a pane's count turns to ink; a rail window's does not.
-  expect(css).toContain(".task-head-count.is-unread {\n  color: var(--fg);\n}");
-  expect(css).toContain(".task-head.is-window .task-head-count.is-unread {\n  color: var(--fg-muted);\n}");
-  expect(css.indexOf(".task-head-count.is-unread {")).toBeLessThan(css.indexOf(".task-head.is-window .task-head-count.is-unread {"));
-});
-
-test("the rename pencil takes no room: next to the title where there is space, over its end only with `is-rename-over` (2026-11-16)", async () => {
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  const who = ".task-head .task-side-peek-who.is-title";
-  // At rest it stands after the title and hands its 16px + the 8px gap back.
-  expect(css).toMatch(
-    new RegExp(`${who.replace(/\./g, "\\.")} \\.task-side-peek-rename \\{\\s*position: relative;\\s*z-index: 1;[^}]*margin-right: -24px;\\s*pointer-events: none;`),
-  );
-  // No room after the title: pulled back over its end.
-  expect(css).toContain(`${who}.is-rename-over .task-side-peek-rename {\n  margin-left: -24px;\n  margin-right: 0;\n}`);
-  // The title's end fades only under an overlaid pencil.
-  expect(css).toContain(`${who}.is-rename-over:hover:has(.task-side-peek-rename) .task-side-peek-title,`);
-  expect(css).toContain(`${who}.is-rename-over:has(.task-side-peek-rename:focus-visible) .task-side-peek-title {`);
-  expect(css).not.toContain(`${who}:hover:has(.task-side-peek-rename) .task-side-peek-title`);
-  // Touch has no pointer to measure by: always over the end, always faded.
-  const touch = css.slice(css.indexOf("@media (hover: none) {\n  /* No pointer to measure by"));
-  expect(touch).toMatch(/\.task-side-peek-rename \{[^}]*pointer-events: auto;\s*margin-left: -24px;\s*margin-right: 0;/);
-  expect(touch).toContain(`${who}:has(.task-side-peek-rename) .task-side-peek-title {`);
 });
 
 test("the host's seats sit in their own measurable box", () => {
@@ -980,40 +817,6 @@ test("the status seat sits beside the title — on no rung — and moves to row 
   const narrow = render(head({ statusRef: () => {}, reveal: "window" }), 100);
   expect(JSON.stringify(byClass(narrow, "task-head-row")[0])).not.toContain("task-head-status-host");
   expect(JSON.stringify(byClass(narrow, "task-head-titlerow")[0])).toContain("task-head-status-host");
-});
-
-test("the stylesheet trades a slot's occupants on hover — the window's in a rail window, the head's elsewhere — and only where there is a `b`", async () => {
-  const css = (await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text()).replace(/\s+/g, " ");
-  const live = ':has(> .task-head-slot-b > :is(a, button, [role="button"]))';
-  // A rail window: the pointer anywhere on it (`.is-hot`). A panel or a pane:
-  // the pointer on the head. Or the keyboard on a b control.
-  const trigger = ".task-head:is(.is-hot, :hover, :has(.task-head-slot-b :focus-visible))";
-  // The fact steps aside only for a slot holding a control…
-  expect(css).toContain(`${trigger} .task-head-slot${live} > .task-head-slot-a { opacity: 0;`);
-  // …and the control shows.
-  expect(css).toContain(`${trigger} .task-head-slot > .task-head-slot-b { opacity: 1;`);
-  // At rest the control is invisible AND intangible.
-  expect(css).toContain(".task-head-slot-b { display: inline-flex; align-items: center; opacity: 0; pointer-events: none; }");
-  // A slot with no fact: a rail window holds its box like every other (the
-  // no-shift rule, 2026-11-16) — never collapsed; elsewhere its act stands.
-  expect(css).not.toContain(
-    ".task-head.is-window .task-head-slot:is(.task-head-countslot, .task-head-timeslot):not(:has(> .task-head-slot-a)) { width: 0;",
-  );
-  expect(css).toContain(
-    ".task-head:not(.is-window) .task-head-slot:is(.task-head-countslot, .task-head-timeslot):not(:has(> .task-head-slot-a)) > .task-head-slot-b { opacity: 1;",
-  );
-  // IN A RAIL WINDOW THE ARCHIVE WAITS FOR THE HEAD ITSELF (2026-11-16): the
-  // pointer elsewhere on the card (`.is-hot`, not `:hover`) keeps the number.
-  expect(css).toContain(
-    ".task-head.task-head:is(.is-window, .is-two-line).is-hot:not(:hover) .task-head-slot.task-head-idslot > .task-head-slot-b:not(:has(:focus-visible)) { opacity: 0;",
-  );
-  expect(css).toContain(
-    ".task-head.task-head.task-head:is(.is-window, .is-two-line).is-hot:not(:hover) .task-head-slot.task-head-idslot.task-head-idslot:not(:has(:focus-visible)) > .task-head-slot-a { opacity: 1;",
-  );
-  // Where there is no hover, the acts stand.
-  expect(css).toContain("@media (hover: none) {");
-  // The status icon trades with nothing any more.
-  expect(css).not.toContain(".task-side-peek-status:hover");
 });
 
 // ---- the ring is a button (TaskIconPick, 2026-11-15; any task 2026-11-16) ----
@@ -1144,26 +947,6 @@ test("one-row heads are left as they were: the count slot's star, the time slot'
   expect(slot(r, "task-head-timeslot")!.b.map(cls)).toEqual(["task-head-open"]);
 });
 
-test("the star fades in over the time with the window (pointer anywhere on it, or the keyboard in it); a panel's no-time star stands", async () => {
-  const css = (await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text()).replace(/\s+/g, " ");
-  // Owner, 2026-12-04: no rule holds the star back while the window is hot
-  // and the pointer is off the head — the a/b slots' own `.is-hot` rule
-  // shows it with the other acts.
-  expect(css).not.toContain(".is-hot:not(:hover):not(:has(:focus-visible)):not(:has(:is(.task-head-marks, .task-head-git)");
-  expect(css).not.toMatch(/\.is-hot:not\(:hover\)[^{]*\.task-head-starslot/);
-  expect(css).toContain(".task-head:is(.is-hot, :hover, :has(.task-head-slot-b :focus-visible)) .task-head-slot > .task-head-slot-b { opacity: 1;");
-  // 2026-12-07: the star FADES IN over the time (no longer an a/b slot): the
-  // same triggers, the time stays and fades out under it, the star's right
-  // edge on the box's.
-  expect(css).toContain(
-    '.task-head:is(.is-hot, :hover, :has(:focus-visible), :has(:is(.task-head-marks, .task-head-git) [aria-expanded="true"])) .task-head-starslot > .task-head-slot-b { opacity: 1;',
-  );
-  expect(css).toMatch(/\.task-head-starslot:has\([^{]*> \.task-head-slot-a \{ -webkit-mask-image: linear-gradient/);
-  expect(css).not.toMatch(/\.task-head-starslot[^{]*> \.task-head-slot-a \{[^}]*opacity: 0/);
-  expect(css).toContain(".task-head:not(.is-window) .task-head-starslot:not(:has(> .task-head-slot-a)) > .task-head-slot-b { opacity: 1;");
-  expect(css).toContain(".task-head-starslot > .task-head-slot-b { position: absolute; top: 50%; right: 0;");
-});
-
 // ---- the page tools (Akshil, 2026-12-02) --------------------------------------
 
 test("the page tools sit in row 1 right before the ⋮ (and Open), on the home view too", () => {
@@ -1179,18 +962,6 @@ test("the page tools sit in row 1 right before the ⋮ (and Open), on the home v
   const home = render(head({ task: null, tools, kebab }));
   const homeMarks = (byClass(home, "task-head-marks")[0]!.children ?? []) as ReactTestRendererJSON[];
   expect(homeMarks.map((k) => cls(k).split(" ")[0])).toEqual(["task-head-tools", "task-head-kebab"]);
-});
-
-test("the tools (the chat's AnnStrip) are glyphs only at every width and are never dropped by the ladder", async () => {
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  expect(css).toContain(".chat-root .task-head .task-head-tools .c-anncta {\n  --c-annlbl: none;");
-  for (const rule of css.split("}")) {
-    if (!/display:\s*none/.test(rule)) continue;
-    expect(rule).not.toMatch(/\.task-head-tools\s*(,|\{)/);
-  }
-  // PageTools' own look is gone with it.
-  expect(css).not.toContain(".task-head-tool-");
-  expect(css).not.toContain(".task-head-tool {");
 });
 
 test("a rail window's shrinking crumb is charged the floor it may be cut to, never what it occupies now (2026-11-19)", async () => {
@@ -1253,14 +1024,6 @@ test("a two-line panel folds in its own order: the tools' words, then the tags, 
   // (the title's row) is never worn: the title is already on row 2.
   expect([...TASK_HEAD_PANEL_FIT]).toEqual([0, 0, 1, 2, 3, 5, 6, 7]);
   expect(TASK_HEAD_PANEL_FIT).toHaveLength(TASK_HEAD_PANEL_DROPS.length + 1);
-  // A settling walkthrough's status is not a `.c-lbl`: folded, the seat hides
-  // it and the mic and shows a spinner, so no words spill out of the icon.
-  const css = await Bun.file(new URL("../styles/task-head.css", import.meta.url)).text();
-  expect(css).toContain(
-    ".chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec .c-annreclbl,\n" +
-      ".chat-root .task-head .task-head-seats .c-anncta.busy .c-annrec .c-rec-mic {\n  display: none;",
-  );
-  expect(css).toContain(".c-anncta.busy .c-annrec::before {");
   // Wide: nothing folded, no class.
   const wide = render(head({ twoLine: true }), 2000);
   expect(headNode(wide).props["data-fit"]).toBe(0);

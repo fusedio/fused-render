@@ -1,5 +1,5 @@
 // The floating popup column's shared lifecycle — extracted from
-// `JobPopupCard.tsx` (SPEC-toasts-become-notifications.md §2) so a second
+// `JobPopupCard.tsx` so a second
 // card kind (a client-raised message, `MessagePopupCard.tsx`) can reuse it
 // wholesale instead of re-implementing it by hand. FOUR behaviours live
 // here, each found the hard way in `JobPopupCard.tsx` originally — a second

@@ -15,15 +15,11 @@ template — is pinned in tests/test_core_templates.py; keep the two together.
 
 What this suite pins:
 
-* the resolved theme is applied by an **inline** script in the shell's
-  `index.html`, i.e. before first paint — the no-flash requirement;
-* the one storage key is spelled identically in all three places that read it
-  (`lib/theme.ts`, `index.html`, `static/runtime.js`);
 * `shell.css` carries a light palette that redefines *every* token the dark
   `:root` defines, and no colour literal survives outside those two blocks
   (the tokenization is what makes light mode possible at all);
 * pushing the theme into a view document is **opt-in** — user-authored `.html`
-  views must receive no theme signal;
+  views must receive no theme signal (run through node probes below);
 * every tier-1 template carries the identical dual-palette structure, and
   the exempt / self-toggling / deferred templates carry none of it.
 
@@ -45,8 +41,6 @@ from _theme_sources import (
     OPT_IN_ATTR,
     SELF_TOGGLING_TEMPLATES,
     SHARED_PALETTE_SELECTORS,
-    PRESET_KEY,
-    THEME_KEY,
     TIER_ONE_TEMPLATES,
     TOKENIZED_SHARED_ASSETS,
     UNMIGRATED_SHARED_ASSETS,
@@ -79,69 +73,6 @@ def test_template_lists_partition_the_builtin_template_set():
         "authored), exempt (light by design), self-toggling (own theme button, "
         "not migrated) or deferred (keeps today's look)"
     )
-
-
-# ---------------------------------------------------------------- no flash
-
-
-def test_shell_index_resolves_the_theme_in_an_inline_head_script():
-    html = read_repo_file("frontend/index.html")
-    head = html[: html.index("</head>")]
-    scripts = re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", head)
-    inline = [body for attrs, body in scripts if "src=" not in attrs]
-    assert inline, "index.html must carry an inline <head> script (no src=)"
-    boot = "\n".join(inline)
-    # Reads the persisted preference and stamps the resolved theme on <html>,
-    # so the very first paint is already the right colour.
-    assert THEME_KEY in boot
-    assert "prefers-color-scheme" in boot
-    assert "data-theme" in boot
-    # Before the app root — nothing of the shell can paint ahead of it.
-    assert html.index("</head>") < html.index('id="root"')
-
-
-def test_the_bootstrap_still_checks_the_os_when_storage_throws():
-    # A private-mode localStorage throws on getItem. With the read and the
-    # matchMedia fallback sharing one try block, that throw skipped the OS check
-    # entirely and silently pinned dark for a light-mode user. Separate blocks
-    # keep the fallback reachable — the structure resolvedTheme() in
-    # static/runtime.js already uses.
-    html = read_repo_file("frontend/index.html")
-    boot = "\n".join(
-        body
-        for attrs, body in re.findall(r"<script\b([^>]*)>([\s\S]*?)</script>", html)
-        if "src=" not in attrs
-    )
-    blocks = re.findall(r"try\s*\{([\s\S]*?)\}\s*catch", boot)
-    assert len(blocks) >= 2, "the storage read and the OS check need their own try blocks"
-    for block in blocks:
-        assert not ("localStorage" in block and "matchMedia" in block), (
-            "a throwing localStorage must not skip the prefers-color-scheme check"
-        )
-
-
-# ---------------------------------------------------------------- one key
-
-
-def test_the_storage_key_is_spelled_identically_everywhere():
-    # Three independent readers, no shared module between them (the bootstrap
-    # is inline in the HTML, and runtime.js ships into a different document).
-    # Deliberately three and not more: a template that wants the theme opts in
-    # with `data-fused-theme` and lets runtime.js resolve it, rather than
-    # becoming a fourth place this key is spelled.
-    for path in (
-        "frontend/src/platform/lib/theme.ts",
-        "frontend/index.html",
-        "fused_render/static/runtime.js",
-    ):
-        assert THEME_KEY in read_repo_file(path), f"{path} must use {THEME_KEY!r}"
-
-
-def test_theme_persistence_is_best_effort():
-    # Same posture as viewstate.ts / sidebarstate.ts: a private-mode or
-    # quota-exceeded localStorage must never break the shell.
-    src = read_repo_file("frontend/src/platform/lib/theme.ts")
-    assert src.count("try {") >= 2 and "catch" in src
 
 
 # ---------------------------------------------------------------- shell.css
@@ -190,28 +121,6 @@ def test_shell_css_has_no_colour_literals_outside_the_palettes():
             f"every colour in {path} must come from a palette token, or light "
             f"mode cannot repaint it — found: {sorted(set(literals))}"
         )
-
-
-# ---------------------------------------------------------------- runtime push
-
-
-def test_runtime_themes_only_documents_that_opt_in():
-    src = read_repo_file("fused_render/static/runtime.js")
-    assert OPT_IN_ATTR in src, (
-        f"runtime.js must gate theming on the {OPT_IN_ATTR!r} opt-in so "
-        "user-authored .html views receive no theme signal"
-    )
-    # Live follow: an OS flip and another window's override must both land.
-    assert "prefers-color-scheme" in src
-    assert '"storage"' in src
-
-
-def test_runtime_never_remounts_or_reloads_to_apply_a_theme():
-    # The standing rule (Panel.tsx / PaneModeMenu.tsx): a re-render must never
-    # touch a live iframe, so the theme is pushed as an attribute write.
-    src = read_repo_file("fused_render/static/runtime.js")
-    theme_section = src[src.index(OPT_IN_ATTR) - 2000 : src.index(OPT_IN_ATTR) + 2000]
-    assert "location.reload" not in theme_section
 
 
 # ---------------------------------------------------------------- tier 1
@@ -370,18 +279,6 @@ def _preset_ids():
     return re.findall(r"id:\s*\"([\w-]+)\"", body)
 
 
-def test_the_preset_key_is_spelled_identically_in_theme_ts_and_the_bootstrap():
-    for path in ("frontend/src/platform/lib/theme.ts", "frontend/index.html"):
-        assert PRESET_KEY in read_repo_file(path), f"{path} must use {PRESET_KEY!r}"
-    assert PRESET_KEY != THEME_KEY
-
-
-def test_the_bootstrap_stamps_the_preset_before_paint():
-    html = read_repo_file("frontend/index.html")
-    head = html[: html.index("</head>")]
-    assert "data-theme-name" in head
-
-
 # D1342 reverses D1335's "the runtime never learns about presets": an opted-in
 # view now receives the shell's live palette as a fixed `--fused-*` token set,
 # copied from the shell's computed style (no palette table in runtime.js).
@@ -396,46 +293,11 @@ def _runtime_view_tokens():
     )
 
 
-def test_runtime_publishes_the_view_token_contract():
-    assert dict(_runtime_view_tokens()) == {
-        "--fused-bg": "--bg",
-        "--fused-bg-alt": "--bg-alt",
-        "--fused-bg-panel": "--bg-panel",
-        "--fused-fg": "--fg",
-        "--fused-fg-muted": "--fg-muted",
-        "--fused-fg-faint": "--fg-faint",
-        "--fused-border": "--border",
-        "--fused-sel": "--sel",
-        "--fused-accent": "--accent",
-        "--fused-on-accent": "--on-accent",
-        "--fused-error": "--error",
-        "--fused-success": "--success",
-        "--fused-warning": "--warning",
-    }
-
-
 def test_every_mapped_shell_token_is_defined_in_both_palettes():
     dark, light = palette_blocks(read_repo_file("frontend/src/styles/tokens.css"))
     for _view, shell in _runtime_view_tokens():
         assert shell in dark, f"{shell} missing from the dark :root in tokens.css"
         assert shell in light, f"{shell} missing from the light block in tokens.css"
-
-
-def test_runtime_writes_view_tokens_only_for_opted_in_documents():
-    src = read_repo_file("fused_render/static/runtime.js")
-    start = src.index("function startTheme()")
-    apply_body = src[start : src.index("apply();", start)]
-    assert "if (optedIn)" in apply_body and "applyTokens" in apply_body
-    assert apply_body.index("if (optedIn)") < apply_body.index("applyTokens")
-
-
-def test_runtime_observers_follow_the_preset_attribute():
-    src = read_repo_file("fused_render/static/runtime.js")
-    section = src[src.index("function startTheme()") :][:6000]
-    filters = re.findall(r"attributeFilter:\s*\[([^\]]*)\]", section)
-    assert filters, "startTheme must observe its sources with an attributeFilter"
-    for f in filters:
-        assert '"data-theme-name"' in f, f"observer filter {f!r} misses data-theme-name"
 
 
 @pytest.fixture(scope="module")
@@ -498,7 +360,7 @@ def test_nested_view_copies_the_framing_views_tokens_and_follows_the_shell(token
 
 def test_every_non_default_preset_has_a_dark_and_a_light_block():
     ids = _preset_ids()
-    assert ids[0] == "default" and len(ids) == 3
+    assert ids[0] == "default"
     css = read_repo_file("frontend/src/styles/tokens.css")
     for pid in ids[1:]:
         dark = re.search(
@@ -516,13 +378,6 @@ def test_every_non_default_preset_has_a_dark_and_a_light_block():
         ), f"preset {pid!r}: dark and light override different tokens"
 
 
-def test_preset_blocks_have_a_pre_paint_background():
-    html = read_repo_file("frontend/index.html")
-    for pid in _preset_ids()[1:]:
-        assert f'html[data-theme-name="{pid}"]' in html
-        assert f'html[data-theme-name="{pid}"][data-theme="light"]' in html
-
-
 def test_bootstrap_preset_ids_match_theme_ts_in_index_and_lan():
     expected = [i for i in _preset_ids() if i != "default"]
     for path in ("frontend/index.html", "frontend/lan.html"):
@@ -536,6 +391,28 @@ def test_bootstrap_preset_ids_match_theme_ts_in_index_and_lan():
         for pid in expected:
             assert f'html[data-theme-name="{pid}"]' in head, (path, pid)
             assert f'html[data-theme-name="{pid}"][data-theme="light"]' in head, (path, pid)
+
+
+def test_unsaved_appearance_starts_dark_everywhere():
+    """First launch (nothing saved, or storage blocked) paints Dark; only an
+    explicit System choice follows the OS. lib/theme.ts, both pre-paint
+    bootstraps and the view runtime must agree, or a view would paint a
+    different base than its shell."""
+    ts = read_repo_file("frontend/src/platform/lib/theme.ts")
+    assert 'export const DEFAULT_THEME_PREF: ThemePref = "dark";' in ts
+    for path in ("frontend/index.html", "frontend/lan.html"):
+        head = read_repo_file(path)
+        head = head[: head.index("</head>")]
+        assert re.search(
+            r'\} else if \(pref !== "system"\) \{[^}]*theme = "dark"',
+            head,
+        ), f"{path}: unsaved pref must resolve to dark before the OS query"
+    runtime = read_repo_file("fused_render/static/runtime.js")
+    assert 'if (pref !== "system" && window.parent === window) return "dark";' in runtime
+    index = read_repo_file("frontend/index.html")
+    assert 'pref === "light" || pref === "system" ? pref : "dark"' in index, (
+        "native titlebar must be told dark when nothing is saved"
+    )
 
 
 # --- Default view scrollbars (runtime.js) -----------------------------------

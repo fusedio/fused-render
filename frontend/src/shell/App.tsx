@@ -33,7 +33,9 @@ import {
   isPanelPath,
   navHintIsDir,
   navigateUrl,
+  urlForFsPath,
 } from "@platform/lib/router";
+import { firstPanelPane } from "@platform/lib/layout-codec";
 import { installVerdict, useStatIsDir } from "./install-view-lib";
 // Eager, unlike the page it stands in for: it shows while that chunk downloads.
 import PreferencesSkeleton from "@shell/settings/PreferencesSkeleton";
@@ -111,7 +113,6 @@ import Preview from "@apps/explorer/Preview";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
-import Panel from "@apps/explorer/Panel";
 import Tabs from "@apps/explorer/Tabs";
 import FilesHome from "@apps/explorer/FilesHome";
 import Home from "@shell/Home";
@@ -311,11 +312,10 @@ function LoadingScaffold({
           // here just means the hint was wrong; stat will paint the file view.
           // `barChrome` on the scaffold too (same condition as `headerless`):
           // whenever the nav hint already says "directory" this claims the
-          // bar's layout zone from the first paint, so the splits don't flash
-          // in and out across the scaffold→resolved swap. Only a hinted nav
-          // gets that — open a folder URL directly (or reload) and there is no
-          // `history.state` hint, so no Listing mounts here and the splits do
-          // still show for the length of the stat.
+          // bar from the first paint, so its chrome doesn't flash in and out
+          // across the scaffold→resolved swap. Only a hinted nav gets that —
+          // open a folder URL directly (or reload) and there is no
+          // `history.state` hint, so no Listing mounts here.
           <Listing fsPath={fsPath} provisional barChrome={headerless} />
         ) : (
           <div className="preview-resolving">
@@ -626,15 +626,14 @@ export default function App({ config }: { config: Config }) {
   // not import up.
   useScheduleEvents(pokeTasks);
 
-  // §5's OTHER half: interactive turns and needs-input, diffed off the same
-  // task-status poll rather than a second server channel (SPEC-quiet-
-  // notifications.md §5's "Sources" — /api/tasks already computes
-  // needs_attention/in_progress/blocked/done, this only watches the poll for
-  // the transitions between them). Narrator-gated internally, same as
-  // useScheduleEvents above. A LEAF, NOT A HOOK HERE (2026-10-09): the hook
-  // subscribes to every row of the listing, and a subscription at the app
-  // root re-rendered the whole tree — sidebar, docks, the Tasks page with
-  // its old rows — on every publish, before the page's own transition
+  // The OTHER half: interactive turns and needs-input, diffed off the same
+  // task-status poll rather than a second server channel (/api/tasks already
+  // computes needs_attention/in_progress/blocked/done, this only watches the
+  // poll for the transitions between them). Narrator-gated internally, same
+  // as useScheduleEvents above. A LEAF, NOT A HOOK HERE (2026-10-09): the
+  // hook subscribes to every row of the listing, and a subscription at the
+  // app root re-rendered the whole tree — sidebar, docks, the Tasks page
+  // with its old rows — on every publish, before the page's own transition
   // rendered it again with the new ones. `<TaskStatusNotifier />` below
   // holds the subscription and renders nothing.
 
@@ -747,6 +746,21 @@ export default function App({ config }: { config: Config }) {
     if (wsHost) history.replaceState(history.state, "", "/home" + location.search);
     else history.replaceState(null, "", "/home");
   }
+  // The SPLIT VIEW is gone (`/view/_panel?_layout=(…)`, and its `/embed/`
+  // twin): an old link, bookmark or restored tab opens its first pane as a
+  // plain view, or the start folder when the layout is unreadable. Same
+  // render-time rewrite; urlForFsPath keeps the page's own prefix. Not on a
+  // workspace host: it only mirrors its active tab's URL, its own query
+  // carries the strip (`_tabs`, `_right`) and its entries' state, and the
+  // tab's frame redirects itself — the host mirrors where it lands.
+  if (!wsHost && isPanelPath(location.pathname)) {
+    const pane = firstPanelPane(location.search);
+    history.replaceState(
+      null,
+      "",
+      pane ? urlForFsPath(pane.path, pane.query) : urlForFsPath(config.start_dir),
+    );
+  }
   // A NEW TAB'S PAGE is only ever a workspace tab's (SPEC §56 WS-44): anywhere
   // else — an embed, the right panel — it is Home. A host may
   // sit on it (it mirrors its active tab) and keeps its query and state.
@@ -794,10 +808,6 @@ export default function App({ config }: { config: Config }) {
   useEffect(() => {
     if (pathname === ONBOARDING_PATH) closeSearch();
   }, [pathname]);
-  // Via the router's predicate, not a second copy of the two spellings: a pane's
-  // Listing asks the SAME question of its host document (IS_PANEL_PANE), and one
-  // route must not be spelled in two places.
-  const isPanel = isPanelPath(pathname);
   const isTabs =
     pathname === "/explorer/view/_tab" || pathname === "/explorer/embed/_tab";
   const isPrefs = pathname === "/preferences";
@@ -834,8 +844,7 @@ export default function App({ config }: { config: Config }) {
   // The AI Models page (apps/ai_models/) — a PREFIX, not one path: its five
   // tabs are sub-paths beneath it (`/ai-models/local`, …), and the bare prefix
   // has already been rewritten to the default tab above. Asked through the
-  // app's own predicate so the route is not spelled twice — the same reason
-  // `isPanelPath` lives in the platform router.
+  // app's own predicate so the route is not spelled twice.
   const isAiModels = isAiModelsPath(pathname);
   // Apps hub = the app home: all detected apps with search + tag filters.
   const isApps = pathname === "/apps";
@@ -876,7 +885,6 @@ export default function App({ config }: { config: Config }) {
   // "missing" banner.
   const appPagePath = appPathFromPath(pathname);
   const isSentinel =
-    isPanel ||
     isTabs ||
     isPrefs ||
     isTemplates ||
@@ -920,8 +928,6 @@ export default function App({ config }: { config: Config }) {
   useDocumentTitle(
     wsHost
       ? undefined
-      : isPanel
-      ? "Panel"
       : isTabs
         ? "Tabs"
         : isPrefs
@@ -979,18 +985,7 @@ export default function App({ config }: { config: Config }) {
   // params bumps useUrlVersion, which re-renders chrome without remounting, so
   // param changes never re-trigger the fade.
   let main;
-  if (isPanel) {
-    // No title row: a whole 48px bar that said only "Panel" (plus a ★) is
-    // 48px of the grid the panes actually need. The ★ moved into each pane
-    // bar's left edge (Panel.tsx) — it bookmarks the same `_layout` URL it
-    // always did. Nothing portals into #topbar-mode-slot on this route: the
-    // panes are /embed iframes, and an embed hides its own breadcrumb.
-    main = (
-      <div id="content" key={epoch}>
-        <Panel key={epoch} config={config} />
-      </div>
-    );
-  } else if (isTabs) {
+  if (isTabs) {
     main = (
       <>
         <div id="breadcrumb">
@@ -1002,8 +997,8 @@ export default function App({ config }: { config: Config }) {
       </>
     );
   } else if (isPrefs) {
-    // Preferences (SPEC §20): a shell settings page — no topbar. Bookmark and
-    // split actions are explorer concepts and never render outside it.
+    // Preferences (SPEC §20): a shell settings page — no topbar. Bookmark
+    // actions are explorer concepts and never render outside it.
     main = (
       <div id="content" key={epoch}>
         <Suspense fallback={<PreferencesSkeleton />}>
@@ -1383,10 +1378,10 @@ export default function App({ config }: { config: Config }) {
       {IS_EMBED && IS_NATIVE_WINDOW && <NativeAppSyncNotices />}
       {/* The two self-update notifications (Download available / Restart
           ready), plus in-flight restart narration re-notifying the same card
-          — SPEC-update-notifications.md's consolidation of what used to be 5
-          separate surfaces (UpdateBadge, UpdateProgressCard, the restart
-          dialog, ActivityDock's update row, RepoUpdatesDock) into "Activity =
-          progress, Notifications = decisions". Headless — mounted beside
+          — the consolidation of what used to be 5 separate surfaces
+          (UpdateBadge, UpdateProgressCard, the restart dialog, ActivityDock's
+          update row, RepoUpdatesDock) into "Activity = progress,
+          Notifications = decisions". Headless — mounted beside
           `NotificationHost` (both draw through the same notify() store)
           rather than inside it, so `NotificationHost` stays a pure renderer
           of whatever's in the store. Behind `!IS_EMBED`, same as the sidebar
@@ -1445,7 +1440,7 @@ export default function App({ config }: { config: Config }) {
       {/* Same shape, for any file the Fused catalog can render rather than
           just a .fused app — platform/lib/share-file's openShareFile store. */}
       <ShareFileHost />
-      {/* And for "Share with bot…" (the explorer's file menus):
+      {/* And for "Send to bot…" (the explorer's file menus):
           platform/lib/share-bot's openShareBot store. */}
       <ShareBotHost />
       {shortcutsOpen && (

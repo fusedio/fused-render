@@ -4,14 +4,11 @@
 // No file-type checks live in the shell — html arrives through stat.templates
 // like everything else, via the "_render" sentinel (SPEC PT-12).
 import { canonFsPath } from "@platform/lib/path-url";
-import { isBackendEnabled, useAgentBackends } from "@platform/lib/agent-backends";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   getAppEntry,
-  setAppPreview,
   rawUrl,
-  statPath,
   resolveConditions,
   renameEntry,
   copyEntry,
@@ -22,7 +19,6 @@ import {
   repairTemplateRegistry,
 } from "@platform/lib/api";
 import type { StatResult, TemplateEntry, RegistryEntryForPath } from "@platform/lib/api";
-import { captureAppPreview, cropRect } from "@platform/lib/appShot";
 import { navigate, navigateUrl, urlForFsPath, viewUrlForFsPath, embedUrlForFsPath, replaceSearch, IS_EMBED, IS_FOREIGN_EMBED, IS_PREVIEW, IS_WS_FRAME, WS_ROLE } from "@platform/lib/router";
 import { explainErrorPrompt, explainWithAi } from "@platform/lib/explain-with-ai";
 import { useUrlVersion } from "@platform/lib/hooks";
@@ -35,18 +31,25 @@ import {
   notePathDeleted,
   remapClipboardPath,
   trashEntry,
-  buildOpenWithItems,
   friendlyFsError,
-  claudeTerminalCommand,
-  claudeTerminalCwd,
 } from "@apps/explorer/lib/fs-actions";
-import { crumbMenu, fileMenu, splitItems } from "@apps/explorer/lib/bar-menus";
+import {
+  appOpenSearch,
+  canRenameBase,
+  canvasCloneOf,
+  canvasTopSlot,
+  crumbMenu,
+  entryMenu,
+  revealRow,
+  type EntryMenuRows,
+} from "@apps/explorer/lib/bar-menus";
+import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
+import { useHome } from "@platform/lib/home-path";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import { useAppSharingFeature } from "@platform/lib/share-app-flag";
-import { enterPanel } from "@apps/explorer/lib/split-actions";
 import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { setClipboard } from "@apps/explorer/lib/fs-clipboard";
@@ -55,7 +58,7 @@ import { dismissNotification, dismissPopup, notify } from "@platform/lib/notific
 import { syncRegistryToast, troubleReport } from "@platform/lib/trouble";
 import { templateModeIcon, modeTitle, KNOWN_SENTINEL_MODES } from "@apps/explorer/ModeSwitcher";
 import { embedSrc } from "@platform/lib/layout-codec";
-import { askInWorkspace, openInNewTab, openInWorkspace, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { askInWorkspace, openInNewTab, takeWorkspaceModeSwitch, useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import { flushedBeforeSwitch, isAppPath, modeSwitchQuery } from "@apps/explorer/lib/frame-mode-url";
 import { TabModeUrl, type ModeAskAnswer } from "@apps/explorer/TabModeUrl";
 import {
@@ -68,6 +71,7 @@ import {
   effectiveActive,
 } from "@platform/lib/mode-visibility";
 import { useDirMode } from "@apps/explorer/lib/dir-mode";
+import { useGitModeDot } from "@apps/explorer/lib/git-mode-dot";
 import { takeClaudeAsk, claudeEntryReady } from "@apps/explorer/lib/claude-ask";
 import {
   pendingClaudeAskVersion,
@@ -83,7 +87,6 @@ import { ModeMenu, OverflowMenu } from "@apps/explorer/BarMenu";
 import { placeRoot } from "@shell/claude-rail/claude-rail-lib";
 import { useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
-import { runOrCopyInTerminal } from "@platform/lib/runOrCopyInTerminal";
 import { ChatMount } from "@apps/claude";
 
 /** The chat's mode key in `templates` (and what a chat door's `_side` says). */
@@ -95,7 +98,7 @@ const CHAT_MODE = "claude";
 const SAVE_ON_FLAG =
   new URLSearchParams(location.search).get("_saveon") === "blur" ? "&_saveon=blur" : "";
 import { subscribeTopbarSlot, topbarSlot } from "@apps/explorer/topbar-slot";
-import ContextMenu, { type MenuEntry, type MenuItem } from "@platform/ui/ContextMenu";
+import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { Button } from "@platform/shadcn/ui/button";
@@ -218,18 +221,18 @@ function openNewTab(url: string): void {
 // THE FILE MENU FOR A REMOTE LOCATION (`remoteUrl`, RemoteView.tsx): the file
 // on screen is the cache's local copy of an `s3://` object, and every verb of
 // the ordinary menu — rename, delete, duplicate, cut, reveal, share, open in
-// terminal, splits, the app rows — would act on (or show) that cache file, not
-// on anything the reader opened. What is left speaks the s3 address.
+// terminal, the app rows — would act on (or show) that cache file, not on
+// anything the reader opened. What is left speaks the s3 address.
 function remoteFileMenu(remoteUrl: string): MenuEntry[] {
-  return fileMenu({
-    open: [
+  return entryMenu("file", {
+    openIn: [
       {
-        label: "Open in New Tab",
+        label: "New Tab",
         icon: MenuIcons.newTab,
         onClick: () => openNewTab(urlForFsPath(remoteUrl)),
       },
     ],
-    copy: [
+    copyPath: [
       {
         label: "Copy Address",
         icon: MenuIcons.copyPath,
@@ -254,19 +257,15 @@ type PreviewDialog =
 // selection), reacts to mutations by NAVIGATING: a rename moves to the renamed
 // path (preserving the current query, i.e. `_mode`/params), a trash/delete
 // moves to the parent folder listing — so neither leaves a dead URL. Action
-// bodies come from lib/fs-actions, shared with Listing. `loadOpenWith` is
-// supplied by the caller since the two preview variants resolve modes
-// differently (TemplatePreview already knows its templates; FallbackPreview
-// re-stats).
+// bodies come from lib/fs-actions, shared with Listing.
 function usePreviewFileMenu(
   fsPath: string,
   stat: StatResult,
-  loadOpenWith: () => Promise<MenuItem[]>,
   // "This preview owns the window's crumb bar" — the same flag that portals its
   // mode control into it. While it holds, a right-click anywhere on that bar
   // opens THIS file's menu (topbar-menu.ts + lib/bar-menus).
   actionsInTopbar?: boolean,
-  // The view's COMPOSED file menu — this hook's groups plus the app rows the
+  // The view's COMPOSED file menu — this hook's rows plus the app rows the
   // view holds (useAppActionRows) — read at click time so the bar's right-click
   // shows exactly what the kebab shows. A ref, not a value, for the reason
   // useFileOps takes `folderMenuRef`: the view builds it after this hook has
@@ -280,10 +279,7 @@ function usePreviewFileMenu(
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [dialog, setDialog] = useState<PreviewDialog | null>(null);
   const canRun = useCanRunInTerminal();
-  // "Open in Claude" FOLLOWS THE CLAUDE SWITCH (docs/COPILOT_BACKEND.md D17):
-  // with Claude Code turned off in Preferences the terminal door to it goes
-  // too. Subscribed so a flip repaints; the menus read it when they open.
-  useAgentBackends();
+  const home = useHome();
   // Publish this header menu's overlay state to the shared registry (lib/
   // ui-overlay). A directory opened in Preview embeds a Listing whose own
   // document-level keyboard handlers would otherwise fire (Cmd+Backspace,
@@ -305,16 +301,28 @@ function usePreviewFileMenu(
   // In-flight guard (same as Listing's): a rapid double-invoke would race both
   // calls to the same free "… copy" name and 409 the second.
   const duplicateInFlight = useRef(false);
-  const doDuplicate = () => {
+  // `openAsApp`: Duplicate app — the copy opens as an app in a new tab, as
+  // the listing's does (useFileOps.doDuplicate).
+  const doDuplicate = (src = fsPath, name = stat.name, isDir = stat.is_dir, openAsApp = false) => {
     if (duplicateInFlight.current) return;
     duplicateInFlight.current = true;
     (async () => {
       try {
-        const dst = await freeDuplicatePath(parent, stat.name, stat.is_dir);
-        await copyEntry(fsPath, dst);
+        const dst = await freeDuplicatePath(dirname(src), name, isDir);
+        await copyEntry(src, dst);
         notify({ title: `Duplicated as ${basename(dst)}`, tone: "info" });
+        if (openAsApp) {
+          void getAppEntry(dst).then(
+            (r) => {
+              if (r.entry) openNewTab(embedUrlForFsPath(canonFsPath(r.entry)));
+            },
+            () => {
+              /* the copy is made; opening it is a convenience */
+            },
+          );
+        }
       } catch (e) {
-        notify({ title: friendlyFsError(e, { verb: "duplicate", name: stat.name }), tone: "error" });
+        notify({ title: friendlyFsError(e, { verb: "duplicate", name }), tone: "error" });
       } finally {
         duplicateInFlight.current = false;
       }
@@ -366,22 +374,24 @@ function usePreviewFileMenu(
     });
   };
 
-  const startRename = () =>
+  // `src` is the file, or its app folder (the app menu's Rename app…): the
+  // open file moves with it either way.
+  const startRename = (src = fsPath, initial = stat.name) =>
     setDialog({
       kind: "prompt",
       title: "Rename",
-      initial: stat.name,
+      initial,
       confirmLabel: "Rename",
-      selectStem: true,
+      selectStem: src === fsPath,
       onConfirm: (name) => {
-        if (name === stat.name) return;
+        if (name === initial) return;
         const err = nameError(name);
         if (err) {
           notify({ title: err, tone: "error" });
           return;
         }
-        const dst = join(parent, name);
-        renameEntry(fsPath, dst).then(
+        const dst = join(dirname(src), name);
+        renameEntry(src, dst).then(
           () => {
             // Undoable, exactly as the listing's own rename is (lib/fs-undo).
             // The stack is module-level and the chord is served by whichever
@@ -390,16 +400,16 @@ function usePreviewFileMenu(
             // rename that skipped this left the stack's top entry describing some
             // older move, so Cmd+Z said "Undid the move" and yanked an unrelated
             // file out of a folder while this rename stayed unreachable.
-            recordFsOp({ kind: "rename", pairs: [{ from: fsPath, to: dst }] });
+            recordFsOp({ kind: "rename", pairs: [{ from: src, to: dst }] });
             // The clipboard may still be pointing at the old path (or inside
             // it, if this was a renamed folder holding the cut/copied entry)
             // — repoint it so a later Paste doesn't target a gone source.
-            remapClipboardPath(fsPath, dst);
+            remapClipboardPath(src, dst);
             // Navigate to the renamed file, preserving the current query
             // (`_mode`/params) so the same view stays open on the new path.
-            navigateUrl(urlForFsPath(dst, location.search));
+            navigateUrl(urlForFsPath(src === fsPath ? dst : join(dst, stat.name), location.search));
           },
-          (e: Error) => notify({ title: friendlyFsError(e, { verb: "rename", name: stat.name }), tone: "error" })
+          (e: Error) => notify({ title: friendlyFsError(e, { verb: "rename", name: initial }), tone: "error" })
         );
       },
     });
@@ -410,59 +420,42 @@ function usePreviewFileMenu(
     });
   };
 
-  const doReveal = () => {
-    revealPath(fsPath).catch((e) =>
-      notify({ title: friendlyFsError(e, { verb: "reveal", name: stat.name }), tone: "error" })
+  const doReveal = (path = fsPath, select = false) => {
+    revealPath(path, { select }).catch((e) =>
+      notify({ title: friendlyFsError(e, { verb: "reveal", name: basename(path) }), tone: "error" })
     );
   };
 
-  // Menu for the open file, macOS Finder order. No Open (already viewing it),
-  // no Paste/New/Refresh/Download (nothing to paste INTO from a single file).
-  const buildMenu = (): MenuEntry[] => [
-    { label: "Open With", icon: MenuIcons.openWith, submenu: loadOpenWith },
-    "separator",
-    { label: "Delete", icon: MenuIcons.trash, onClick: doTrash },
-    "separator",
-    { label: "Rename…", icon: MenuIcons.rename, onClick: startRename },
-    { label: "Duplicate", icon: MenuIcons.duplicate, onClick: doDuplicate },
-    "separator",
-    { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
-    { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
-    "separator",
-    { label: "Copy Path", icon: MenuIcons.copyPath, onClick: doCopyPath },
-    { label: "Reveal in Finder", icon: MenuIcons.reveal, onClick: doReveal },
-  ];
+  // The HEADER right-click over a file in a pane (and FallbackPreview's): the
+  // file's ROW menu — what a right-click on its row in the listing shows
+  // (bar-menus' entryMenu, "file") — so the destructive and clipboard verbs
+  // the bar/kebab leave out are here. No Open (already viewing it), no Paste
+  // (nothing to paste INTO a file).
+  // An app's entry page or a canvas's canvas.toml wears its folder's menu
+  // here too — the view's composed list, the one its kebab shows.
+  const buildMenu = (): MenuEntry[] => {
+    const viewMenu = !actionsInTopbar && !stat.is_dir ? (fileMenuRef?.current?.() ?? []) : [];
+    if (viewMenu.length) return viewMenu;
+    return entryMenu(stat.is_dir ? "plain" : "file", {
+      ...barRows(),
+      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate() }],
+      clipboard: [
+        { label: "Cut", icon: MenuIcons.cut, onClick: () => setClipboard({ paths: [fsPath], op: "cut" }) },
+        { label: "Copy", icon: MenuIcons.copy, onClick: () => setClipboard({ paths: [fsPath], op: "copy" }) },
+      ],
+      remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: doTrash }],
+    });
+  };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: remoteUrl ? remoteFileMenu(remoteUrl) : buildMenu() });
   };
 
-  // Where the status-bar drawer exists, run a new Claude Code session on this
-  // file's folder there directly; everywhere else, the same clipboard
-  // hand-off the listing's row menu makes.
-  const doOpenInClaude = () => {
-    void runOrCopyInTerminal("claude", {
-      cwd: claudeTerminalCwd(fsPath, stat.is_dir, parent),
-      copyCommand: claudeTerminalCommand(fsPath, stat.is_dir, parent),
-    });
-  };
-
-  // THE SECONDARY DOOR, only where the primary one no longer copies: a reader
-  // with their own terminal should not have to fight the drawer for the
-  // string.
-  const doCopyClaudeCommand = () => {
-    copyToClipboard(claudeTerminalCommand(fsPath, stat.is_dir, parent)).then((ok) => {
-      if (ok) notify({ title: "Command copied — paste it in your terminal", tone: "info" });
-    });
-  };
-
   // IS THIS FILE AN APP'S FACE? The one shared entry rule, asked of the server
   // (/api/apps/entry) exactly as useAppActionRows asks it — under the marker
-  // rule a filename says nothing. Only an entry gets "Set Current View as
-  // Preview": a preview.png beside a plain html file has no card to show it.
-  // The same answer suppresses the file Share… row, which an entry gets from
-  // the app rows instead (shareRow's doc comment).
+  // rule a filename says nothing. The answer suppresses the file Share… row,
+  // which an entry gets from the app rows instead (shareRow's doc comment).
   const [isAppEntry, setIsAppEntry] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -516,138 +509,67 @@ function usePreviewFileMenu(
   };
   const botsOffered = useBotsAvailable();
 
-  // "Set Current View as Preview" (Akshil, 2026-08-27): photograph what the
-  // frame is showing and write it as the folder's preview.png — the ONE
-  // place a preview is photographed (appShot.captureAppPreview; Share no
-  // longer shoots implicitly). A native screen shot, so on macOS the first
-  // one raises the Screen Recording prompt and comes back empty.
-  //
-  // ORDER: when a still already exists the capture moves to the CONFIRM's
-  // click (Akshil: confirm before overwriting). Nothing is written until a
-  // frame is in hand: a refused shot leaves the old file alone.
-  const shootPreview = async (replacing: boolean) => {
-    const name = basename(parent);
-    // THE CURRENT VIEW OR NOTHING: a frame that can't be cropped is refused
-    // up front rather than saved under a "Preview saved" toast (Bugbot,
-    // 2026-08-27).
-    const frame = document.querySelector(".preview-frame.is-shown");
-    if (!cropRect(frame)) {
-      notify({
-        title: "Preview not captured — the app frame has to be fully on screen",
-        tone: "error",
-      });
-      return;
-    }
-    const blob = await captureAppPreview(frame);
-    if (!blob) {
-      notify({ title: "Preview not captured — nothing was changed", tone: "info" });
-      return;
-    }
-    try {
-      await setAppPreview(parent, blob);
-      notify({
-        title: (replacing ? "Preview replaced — " : "Preview saved — ") + name + "/preview.png",
-        tone: "info",
-      });
-    } catch (e) {
-      notify({ title: "Could not save preview: " + (e as Error).message, tone: "error" });
-    }
-  };
-  const doSetPreview = () => {
-    statPath(join(parent, "preview.png")).then(
-      (s) => {
-        if (s.is_dir) {
-          notify({ title: "preview.png here is a folder — move it first", tone: "error" });
-          return;
-        }
-        setDialog({
-          kind: "confirm",
-          title: "Replace preview?",
-          message: `"${basename(parent)}" already has a preview.png. Replace it with what the app shows now?`,
-          confirmLabel: "Replace",
-          onConfirm: () => void shootPreview(true),
-        });
-      },
-      () => void shootPreview(false),
-    );
-  };
-
-  // THIS HOOK'S SHARE OF THE FILE MENU (bar-menus' fileMenu), by group. The
-  // view composes them with the app rows into the one list its kebab and the
-  // crumb bar's right-click both show. Two pieces come back on their own rather
-  // than inside a group because the view has to slot rows around them:
-  //   `setPreview` belongs in `app` AFTER the app rows (it photographs the app
-  //   the file fronts — Akshil, 2026-08-27: "if I right-click ... I want an
-  //   option of add a preview"), and only on the entry page: a preview.png
-  //   beside a plain html file has no card to show it;
-  //   `splits` close `open`, on the condition TemplatePreview uses for its
-  //   own split affordances: a single file, not inside a pane that already
-  //   is a split (the view's Open in embed is its own last group).
-  //   `share` is its own group ahead of `copy` (share-any-file-plan.md task
-  //   7): a plain file, never a directory and never an app's entry file (both
-  //   of those are the app sheet's row, EntryActionsMenu.tsx — a different
-  //   concept), behind the same flag the app sheet uses. Present but disabled
-  //   — never silently missing — for an extension the Fused catalog has no
-  //   viewer for, naming the reason.
+  // THIS HOOK'S SHARE OF THE FILE MENU (bar-menus' entryMenu rows), for the
+  // kebab and the crumb bar: the view adds the app rows (useAppActionRows)
+  // and composes the one list both show. No Duplicate / Cut / Copy / Delete —
+  // a top bar is not where a file gets destroyed; those are the row's
+  // (`buildMenu`, above). Share… is the FILE's (share-any-file-plan.md task
+  // 7): a plain file, never a directory and never an app's entry file (both
+  // are the app sheet's row, EntryActionsMenu.tsx), behind the same flag the
+  // app sheet uses; present but disabled — never silently missing — for an
+  // extension the Fused catalog has no viewer for, naming the reason.
   // Rebuilt per call: `isAppEntry`/`shareEligibility` land after first paint.
-  const fileGroups = (): Record<"file" | "open" | "share" | "copy" | "setPreview" | "splits", MenuEntry[]> => ({
-    file: [{ label: "Rename…", icon: MenuIcons.rename, onClick: startRename }],
-    open: [
-      { label: "Reveal in Finder", icon: MenuIcons.reveal, onClick: doReveal },
-      {
-        label: "Open in New Tab",
-        icon: MenuIcons.newTab,
-        onClick: () => openNewTab(urlForFsPath(fsPath)),
-      },
+  const barRows = (): EntryMenuRows => ({
+    openIn: [
+      { label: "New Tab", icon: MenuIcons.newTab, onClick: () => openNewTab(urlForFsPath(fsPath)) },
+      { label: "Finder", icon: MenuIcons.reveal, title: "Reveal in Finder", onClick: () => doReveal() },
       // Absent where no TerminalDrawer is mounted to open (an embedded pane,
       // App.tsx) or on Windows, where the drawer's shell isn't offered.
       ...(canRun
         ? [
             {
-              label: "Open in Terminal",
+              label: "Terminal",
               icon: MenuIcons.terminal,
               onClick: () => openTerminal({ cwd: stat.is_dir ? fsPath : dirname(fsPath) }),
             },
           ]
         : []),
     ],
-    share: [
-      ...shareRow({
-        sharingEnabled: sharingFilesEnabled,
-        isDir: stat.is_dir,
-        isAppEntry,
-        name: stat.name,
-        eligibility: shareEligibility,
-        onClick: doShareFile,
-      }),
-      ...shareBotRow({
-        botsAvailable: botsOffered,
-        isDir: stat.is_dir,
-        onClick: () => openShareBot({ path: fsPath, name: stat.name, size: stat.size, isDir: stat.is_dir }),
-      }),
-    ],
-    copy: [
-      { label: "Copy Path", icon: MenuIcons.copyPath, onClick: doCopyPath },
-      ...(isBackendEnabled("claude") ? [{
-        label: canRun ? "Open in Claude" : "Copy Claude session command",
-        icon: MenuIcons.openWith,
-        onClick: doOpenInClaude,
-      }] : []),
-      ...(canRun && isBackendEnabled("claude")
-        ? [
-            {
-              label: "Copy Claude session command",
-              icon: MenuIcons.copyPath,
-              onClick: doCopyClaudeCommand,
-            },
-          ]
-        : []),
-    ],
-    setPreview: isAppEntry
-      ? [{ label: "Set Current View as Preview", icon: MenuIcons.camera, onClick: doSetPreview }]
-      : [],
-    splits: !stat.is_dir && !IS_EMBED ? splitItems((dir) => enterPanel(fsPath, dir)) : [],
+    bot: shareBotRow({
+      botsAvailable: botsOffered,
+      isDir: stat.is_dir,
+      onClick: () => openShareBot({ path: fsPath, name: stat.name, size: stat.size, isDir: stat.is_dir }),
+    }),
+    share: shareRow({
+      sharingEnabled: sharingFilesEnabled,
+      isDir: stat.is_dir,
+      isAppEntry,
+      name: stat.name,
+      eligibility: shareEligibility,
+      onClick: doShareFile,
+    }),
+    rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename() }],
+    copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: doCopyPath }],
   });
+
+  // An app's entry page: the app menu's own rows act on its FOLDER — and,
+  // as in the listing (canRenameBase), never on the root or home folder.
+  const appDirRows = (): EntryMenuRows => {
+    const name = basename(parent);
+    const movable = canRenameBase(parent, { home });
+    return {
+      reveal: revealRow(() => doReveal(parent, true)),
+      bot: shareBotRow({
+        botsAvailable: botsOffered,
+        isDir: true,
+        onClick: () => openShareBot({ path: parent, name, isDir: true }),
+      }),
+      duplicate: movable
+        ? [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate(parent, name, true, true) }]
+        : [],
+      rename: movable ? [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(parent, name) }] : [],
+    };
+  };
 
   // The CRUMB BAR's menu for this file: the view's composed list when it
   // published one, this hook's groups alone otherwise — in the same
@@ -655,14 +577,7 @@ function usePreviewFileMenu(
   const barMenuItems = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
     if (fileMenuRef?.current) return fileMenuRef.current();
-    const own = fileGroups();
-    return fileMenu({
-      app: own.setPreview,
-      file: own.file,
-      open: [...own.open, ...own.splits],
-      share: own.share,
-      copy: own.copy,
-    });
+    return isAppEntry ? entryMenu("appFile", appDirRows()) : entryMenu("file", barRows());
   };
 
   // Publish it for as long as this preview owns the bar. Through a ref for the
@@ -737,7 +652,7 @@ function usePreviewFileMenu(
     </>
   );
 
-  return { onContextMenu, overlays, fileGroups };
+  return { onContextMenu, overlays, barRows, appDirRows, isAppEntry };
 }
 
 // `_mode` (shell URL) selects among stat.templates by name (SPEC PT-9): absent
@@ -833,18 +748,17 @@ function NativePane({
 // are a past commit's" without every template growing a line for it. That
 // held for a plain file, but not for a rendered APP: its iframe looks
 // completely, indistinguishably live, and silently serving frozen content
-// behind a normal-looking pane reads as a bug rather than a feature — see
-// DECISIONS-app-snapshot-preview.md's later entry. `TemplatePreview` below
-// now renders that same `.listing-snapshot-banner` (reused verbatim from
-// Listing.tsx's own, not a duplicate) above `.preview-frames`, gated on
-// `snapshotResolved` so it only shows once the sha is genuinely resolved for
-// THIS file's app folder. The git sidebar's commit list still carries the
-// dot and the `previewing` pill on the previewed row, and its own banner
-// still carries the way back (templates/git/template.html) — nothing here
-// duplicates that. Listing.tsx's own banner (".listing-snapshot-banner")
-// still exists for browsing the app's OWN subfolders under a snapshot, for
-// the same reason: a listing has no per-row heading a template could wear
-// instead.
+// behind a normal-looking pane reads as a bug rather than a feature.
+// `TemplatePreview` below now renders that same `.listing-snapshot-banner`
+// (reused verbatim from Listing.tsx's own, not a duplicate) above
+// `.preview-frames`, gated on `snapshotResolved` so it only shows once the
+// sha is genuinely resolved for THIS file's app folder. The git sidebar's
+// commit list still carries the dot and the `previewing` pill on the
+// previewed row, and its own banner still carries the way back
+// (templates/git/template.html) — nothing here duplicates that.
+// Listing.tsx's own banner (".listing-snapshot-banner") still exists for
+// browsing the app's OWN subfolders under a snapshot, for the same reason: a
+// listing has no per-row heading a template could wear instead.
 /** An uncached bucket object's content per mode (RemoteView.tsx, D1492). A
  *  mode whose template streams the object is framed on its `s3://` address as
  *  usual; any other mode shows `pane` (the download card) in place of its
@@ -1582,41 +1496,22 @@ function TemplatePreview({
       ? () => setMode(isListing ? (counterpart as string) : "_listing")
       : null;
 
-  // Preview already knows its resolved templates, so Open With switches mode
-  // IN PLACE (setMode does the editor-flush + `_mode` replaceState) rather than
-  // re-navigating to the same path — no re-stat, no iframe teardown/rebuild
-  // beyond the mode change the switcher would make anyway.
-  //
-  // It lists EVERY mode, companions included — "Open With → Claude" is a
-  // request for the chat, and where the chat lives is this view's business, not
-  // the menu's.
-  //
-  // IN A WORKSPACE FRAME (§56 WS-25) Claude lives in the window's right
-  // panel: its row opens it there (a `_mode` here would do nothing). Git is
-  // a content mode there (`frameGit`).
-  const openMode = (m: string) => {
-    if (IS_WS_FRAME && m === CHAT_MODE) void openInWorkspace(viewUrlForFsPath(fsPath, "?_side=claude"));
-    else void setMode(m);
-  };
-  const loadOpenWith = () => Promise.resolve(buildOpenWithItems(offered, openMode));
   const fileMenuRef = useRef<(() => MenuEntry[]) | null>(null);
-  const fileOps = usePreviewFileMenu(fsPath, stat, loadOpenWith, actionsInTopbar, fileMenuRef, remoteUrl);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, fileMenuRef, remoteUrl);
 
-  // THE APP ROWS (EntryActionsMenu's hook): App Doctor, Share, Open as project,
-  // MCP config, gated on this file being its folder's entry page (the hook asks
-  // /api/apps/entry), and Open in embed. Over a DIRECTORY previewed by this
-  // view in one of its NON-LISTING modes `isEntry` is answered `false` up
-  // front — the folder is not a page — so none of the app rows are asked for,
-  // and nothing probes the parent for MCP.
+  // THE APP ROWS (EntryActionsMenu's hook): Open as App, Share… / Download
+  // app and App settings, gated on this file being its folder's entry page
+  // (the hook asks /api/apps/entry), and the Embed row of Open in ▸ on any
+  // other page. Over a DIRECTORY previewed by this view in one of its
+  // NON-LISTING modes `isEntry` is answered `false` up front — the folder is
+  // not a page — so none of the app rows are asked for.
   //
-  // Open in embed opens this same page under the chrome-free embed prefix — no
-  // sidebar, no crumb, no header — with the current query carried over and
-  // `_mode` stamped explicitly even when the view is on its default (the URL
-  // omits it then). In a NEW TAB: the view/embed prefix is read once at module
-  // init (router.ts), so it is a new document either way, and the old
-  // fullscreen button's `location.assign` left this tab with no way back but
-  // EmbedStrip's "Open in explorer". The explorer stays put now; the embed's
-  // strip still carries the query back for anyone who wants it.
+  // Open as App / Embed opens this same page under the chrome-free embed
+  // prefix — no sidebar, no crumb, no header — with the current query carried
+  // over and `_mode` stamped explicitly even when the view is on its default
+  // (the URL omits it then). In a NEW TAB: the view/embed prefix is read once
+  // at module init (router.ts), so it is a new document either way; the
+  // explorer stays put, and the embed's strip carries the query back.
   const appRows = useAppActionRows({
     fsPath,
     // A remote cache copy is nobody's entry page: no app rows, no probe.
@@ -1630,52 +1525,45 @@ function TemplatePreview({
       // round trip, which would re-encode every value on the way. Only the
       // `_mode` stamp is appended, and only when the URL omits it (the
       // default mode; setMode deletes the param for clean URLs).
-      const search = location.search;
-      const stamped = new URLSearchParams(search).has("_mode")
-        ? search
-        : (search ? search + "&" : "?") + "_mode=" + encodeURIComponent(entry.mode);
-      window.open(embedUrlForFsPath(fsPath, stamped), "_blank", "noopener");
+      // Always the app's RENDER mode: from Code view, Open as App still
+      // opens the app (as the listing row's does), not its source.
+      window.open(embedUrlForFsPath(fsPath, appOpenSearch(location.search, defaultEntry.mode)), "_blank", "noopener");
     },
-    // No MCP row: this view never probes the parent folder (`mcp` omitted).
-    onOpenMcp: () => {},
-    // G1 (FIXES-round-3.md): App Doctor's "Open in git" — in a workspace tab,
-    // this view's own Git mode (§56 WS-25) — only once the tab's Git entry is
-    // there and settled (a click while the probe is out would do nothing, and
-    // one after a denial would leave a dead `_mode=git`); until then, and
-    // anywhere without one, the row navigates.
-    onOpenGit:
-      IS_WS_FRAME && frameGit && !isPending(frameGit)
-        ? () => void setMode("git")
-        : undefined,
   });
 
   // THE FILE MENU — one list, two surfaces (the kebab, the crumb bar's
-  // right-click through `fileMenuRef`). Built per open, never memoised: the
-  // app rows track their probes. The groups and their order are bar-menus'
-  // fileMenu; this only fills them. The file's own rows (Rename, Reveal, the
-  // copies, the splits, Set Current View as Preview) join ONLY where this
-  // preview owns the crumb bar over a FILE — the same `ownsBar` the bar menu
-  // is published on. Elsewhere the kebab stays the app rows alone, as it was:
-  // over a directory in a non-listing mode (Rename here would rename the
-  // folder through the file's dialog) and over a file in a pane, whose header
-  // right-click carries the full Finder menu (usePreviewFileMenu's buildMenu)
-  // instead.
+  // right-click through `fileMenuRef`), in bar-menus' entryMenu arrangement.
+  // Built per open, never memoised: the app rows track their probes. An app's
+  // entry page gets the app menu (its rows act on the folder) wherever it
+  // shows; a plain file's own rows only where this preview owns the crumb bar
+  // over a FILE — elsewhere its header right-click carries them (buildMenu).
   const ownsFileBar = !!actionsInTopbar && !stat.is_dir;
+  // A canvas clone's canvas.toml wears its canvas's menu, as an app's entry
+  // page wears the app's (lib/canvas-rows; the rows act on the folder).
+  const fusedDir = useFusedDir();
+  const home = useHome();
+  const canvasDir =
+    !remoteUrl &&
+    !stat.is_dir &&
+    basename(fsPath) === CANVAS_ENTRY &&
+    (canvasCloneOf(parentDir, fusedDir) || canvasTopSlot(parentDir, fusedDir))
+      ? parentDir
+      : null;
   const buildFileMenu = (): MenuEntry[] => {
     if (remoteUrl) return remoteFileMenu(remoteUrl);
-    if (!ownsFileBar) return fileMenu({ app: [...appRows.app, ...appRows.doctor], embed: appRows.embed });
-    const own = fileOps.fileGroups();
-    return fileMenu({
-      app: [...appRows.app, ...own.setPreview, ...appRows.doctor],
-      file: own.file,
-      // Not `...appRows.terminal` too: `own.open` (fileGroups' own "open"
-      // group, above) already carries an "Open in Terminal" row for this
-      // file, so appending the app-rows one here would show it twice.
-      open: [...own.open, ...own.splits],
-      share: own.share,
-      copy: own.copy,
-      embed: appRows.embed,
-    });
+    if (canvasDir) {
+      const { reveal, bot } = fileOps.appDirRows();
+      return entryMenu("canvasFile", { ...canvasMenuRows(canvasDir, home), reveal, bot });
+    }
+    if (appRows.isEntry) {
+      return entryMenu("appFile", {
+        ...fileOps.appDirRows(),
+        open: appRows.openAs,
+        share: appRows.share,
+        settings: appRows.settings,
+      });
+    }
+    return ownsFileBar ? entryMenu("file", fileOps.barRows()) : [];
   };
   fileMenuRef.current = buildFileMenu;
 
@@ -1696,6 +1584,16 @@ function TemplatePreview({
     frameGit && isPending(frameGit) && activeMode !== "git" && contentModes.length === 2
       ? contentModes.filter((t) => t !== frameGit)
       : contentModes;
+  // THE GIT ENTRY'S DOT (BarMenu `dot`; owner, 2026-12-08): the repository's
+  // state, read only once the bar offers Git (lib/git-mode-dot), and again on
+  // every mode switch — leaving the Git view after a commit re-reads it.
+  const gitDot = useGitModeDot(frameGit && !isPending(frameGit) ? fsPath : null, activeMode);
+  const modeEntry = (t: TemplateEntry) => ({
+    mode: t.mode,
+    icon: templateModeIcon(t),
+    pending: isPending(t),
+    ...(t === frameGit && gitDot ? { dot: gitDot.dot, dotLabel: gitDot.label } : {}),
+  });
 
   const headerActions = (
     <>
@@ -1728,11 +1626,7 @@ function TemplatePreview({
           view. */}
       {!stat.is_dir && (
         <ModeMenu
-          entries={fileMenuModes.map((t) => ({
-            mode: t.mode,
-            icon: templateModeIcon(t),
-            pending: isPending(t),
-          }))}
+          entries={fileMenuModes.map(modeEntry)}
           active={entry.mode}
           /* Spinner from the click until the incoming frame has actually taken
              over — the flush wait AND the new document's load are both time the
@@ -1751,7 +1645,7 @@ function TemplatePreview({
           does, and a switch between the two moves nothing. */}
       {folderGitModes.length > 0 && (
         <ModeMenu
-          entries={folderGitModes.map((t) => ({ mode: t.mode, icon: templateModeIcon(t), pending: isPending(t) }))}
+          entries={folderGitModes.map(modeEntry)}
           active={entry.mode}
           busy={switchingTo ?? (shown !== activeMode ? activeMode : null)}
           onSelect={setMode}
@@ -1829,9 +1723,8 @@ function TemplatePreview({
                 that resolution's app folder actually encloses THIS file (the
                 same guard `srcFor` below trusts) — never a flash of "as of
                 commit" for a sha that turns out to belong to a different app,
-                or for a still-pending resolve. See
-                DECISIONS-app-snapshot-preview.md for why this reverses that
-                doc's "invisible outside the listing" rule. */}
+                or for a still-pending resolve. This reverses the earlier
+                "invisible outside the listing" rule. */}
             {/* `.preview-body` is a flex ROW (it also hosts the mode iframe,
                 see preview.css's own note above `.metadata-stack`), so the
                 banner needs its own flex-COLUMN wrapper here too — without
@@ -2064,8 +1957,6 @@ function TemplatePreview({
         )}
       </div>
       {fileOps.overlays}
-      {/* The App Doctor's dialog, off the file menu's row (useAppActionRows). */}
-      {appRows.modal}
     </>
   );
 }
@@ -2221,10 +2112,7 @@ function FallbackPreview({
   onReload?: () => void;
   remoteUrl?: string;
 }) {
-  // No renderable views back this file (that's why it's the fallback), so Open
-  // With resolves to the empty "No views available" list without a re-stat.
-  const loadOpenWith = () => Promise.resolve(buildOpenWithItems([], () => {}));
-  const fileOps = usePreviewFileMenu(fsPath, stat, loadOpenWith, actionsInTopbar, undefined, remoteUrl);
+  const fileOps = usePreviewFileMenu(fsPath, stat, actionsInTopbar, undefined, remoteUrl);
   return (
     <>
       {!actionsInTopbar && <Header fsPath={fsPath} stat={stat} onContextMenu={fileOps.onContextMenu} />}

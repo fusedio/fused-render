@@ -1188,13 +1188,21 @@ def set_seen_done(seen: dict) -> dict[str, float]:
     stale snapshot — the two writers touch different keys of one file, and the
     lock is what keeps both. The caller validates (the route answers 400 on a
     bad shape); `_clean_seen` here is a belt, not the gate."""
+    return replace_seen_done(seen)[0]
+
+
+def replace_seen_done(seen: dict) -> tuple[dict[str, float], bool]:
+    """`set_seen_done`, plus whether the stored map actually CHANGED — decided
+    inside the store's lock, so two windows writing at once cannot both read
+    the same "before" and leave a real change unannounced (the route rings
+    `tasks_watch.notify()` on it)."""
     clean = _clean_seen(seen)
 
     def mutate(state: dict):
         if state.get(SEEN_KEY) == clean:
-            return dict(clean), False
+            return (dict(clean), False), False
         state[SEEN_KEY] = clean
-        return dict(clean), True
+        return (dict(clean), True), True
 
     return _update(READ_FILE, mutate)
 

@@ -633,51 +633,6 @@ test("a failure takes the whole line and gets no amount appended", () => {
 });
 
 describe("the row uses LINES, not a shrink ladder (D596)", () => {
-  const { readFileSync } = require("node:fs") as typeof import("node:fs");
-  const { join } = require("node:path") as typeof import("node:path");
-  const CSS = readFileSync(join(import.meta.dir, "../../styles/notifications.css"), "utf8");
-
-  function block(css: string, selector: string): string {
-    const at = css.indexOf(selector + " {");
-    expect(at).toBeGreaterThan(-1);
-    return css.slice(at, css.indexOf("}", at));
-  }
-
-  // D596 (user: "we have a ton of free space in the jobs card. why are we
-  // truncating stuff instead of placing things elsewhere?"). D571/D577 kept
-  // answering "which text loses?" on a single head line; the row was never
-  // short of space, it was short of LINES. The old ladder — `.dl-amount` 9999,
-  // `.dl-model` 999, `.dl-title` 1 — is RETIRED, so the tests that pinned it
-  // are replaced rather than retuned.
-
-  // D1316 (user: a client-message title wrapped to 2 lines): D596's two-line
-  // wrap is reversed — every `.dl-title` is ONE line with an ellipsis.
-  it("keeps the title on one ellipsised line", () => {
-    const rule = block(CSS, ".dl-title");
-    expect(rule).toContain("white-space: nowrap;");
-    expect(rule).toContain("text-overflow: ellipsis;");
-    expect(rule).toContain("min-width: 0;");
-    expect(rule).not.toContain("-webkit-line-clamp");
-  });
-
-  it("leaves the model suffix with no shrink factor at all — it is off the head line", () => {
-    const rule = block(CSS, ".dl-model");
-    expect(rule).not.toContain("flex:");
-    expect(rule).not.toContain("min-width:");
-  });
-
-  it("protects EVERY remaining item on the head line, amount included", () => {
-    // `.dl-amount` rejoined this group in D596: with the model gone and the
-    // title wrapping, there is nothing a shrinking amount would buy, and a
-    // byte count minced to one character is not information.
-    for (const selector of [".dl-amount", ".dl-pct", ".dl-row-cancel", ".dl-x"]) {
-      expect(block(CSS, selector)).toContain("flex: 0 0 auto;");
-    }
-  });
-
-  // THE ACTUAL RELAYOUT, asserted in the MARKUP rather than in the CSS text —
-  // the CSS above is only correct if the element really did move out of the
-  // head, and a stylesheet assertion cannot see that.
   it("renders the model OUTSIDE the head line, once, on its own", () => {
     const running: Job = {
       ...BASE,
@@ -733,25 +688,6 @@ describe("the row uses LINES, not a shrink ladder (D596)", () => {
     const row = findAll(tree, "dl-row")[0];
     expect(findAll(row, "dl-model")).toHaveLength(0);
     expect(text(findAll(row, "dl-title")[0])).toBe("Resize");
-  });
-
-  it("closes the panel to horizontal scroll — a row must fit, not scroll sideways (status-popovers R1)", () => {
-    // User, with a screenshot: "the notification cards should not be
-    // scrollable" — the panel had scrolled SIDEWAYS to reach the clipped
-    // Cancel button, because `overflow-y: auto` alone computes `overflow-x:
-    // auto` too (CSS overflow's own "visible becomes auto" rule). Vertical
-    // scroll stays — a long job list must still not push its own header
-    // off-screen — only the horizontal axis is closed.
-    //
-    // `.dl-panel` is now the ONLY scroll region either popover has (R1):
-    // `.dl-rows` carries no `overflow`/`max-height` of its own at all, so
-    // there is no `.dl-rows { ... }` rule block left to find, which is
-    // exactly the "no nested scrolling" property this asserts.
-    const panel = block(CSS, ".dl-panel");
-    expect(panel).toContain("overflow-y: auto;");
-    expect(panel).toContain("overflow-x: hidden;");
-    expect(panel).toContain("max-height:");
-    expect(CSS).not.toContain(".dl-rows {");
   });
 });
 

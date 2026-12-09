@@ -12,7 +12,8 @@
 // a plain folder): the section is not drawn.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  getRailGit,
+  readRailGit,
+  resetRailGitReadsForTests,
   postRailGitCheck,
   postRailGitSync,
   type RailGitRepo,
@@ -95,6 +96,7 @@ export function cachedRailGit(path: string | null): RailGitRepo | null | undefin
 /** Test-only. */
 export function resetRailGitCacheForTests(): void {
   answers.clear();
+  resetRailGitReadsForTests();
 }
 
 /** What a sync note was said against: the branch and its upstream counts. */
@@ -140,10 +142,13 @@ export function useRailGit(path: string | null, limit: number = RAIL_GIT_COMMITS
   pathRef.current = path;
   const repoRef = useRef(repo);
   repoRef.current = repo;
-  const reload = useCallback(() => {
+  // `live`: the tab came back — join a read in flight, never a settled one.
+  const reload = useCallback((live?: boolean) => {
     if (!path || checkingRef.current) return;
     const mine = ++seq.current;
-    getRailGit(path, limit).then(
+    // Shared (api `readRailGit`): the explorer's Git mode dot reads the same
+    // path on the same beats.
+    readRailGit(path, limit, { live: live === true }).then(
       (r) => {
         if (full) remember(path, r.repo);
         if (alive.current && mine === seq.current && !checkingRef.current) {
@@ -208,7 +213,7 @@ export function useRailGit(path: string | null, limit: number = RAIL_GIT_COMMITS
   // …and when the tab comes back.
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") reload();
+      if (document.visibilityState === "visible") reload(true);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);

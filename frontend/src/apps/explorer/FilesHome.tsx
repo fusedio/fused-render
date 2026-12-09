@@ -684,19 +684,18 @@ export function FilesSearch({
   // failure was terminal: none of the other deps is something a user can move,
   // so search stayed dead until a reload.
   const [retryNonce, setRetryNonce] = useState(0);
-  // Per-query dedup for the covered-but-empty scan trigger below
-  // (SPEC-empty-search-scan.md, code review finding 5): keyed on `trimmedQ`,
-  // not the raw `q` — the spec asks for "at most once per distinct trimmed
-  // query string", and "report" vs "report " are the SAME scan target (both
-  // resolve to `next.base`, a folder, never a whitespace-sensitive glob) even
-  // though A1 above deliberately keeps them different RANK requests. Reset
-  // scope is root-only (`[home]`), matching `useListingSearch.ts`'s own reset
-  // (finding 5's other half — the two implementations must agree): resetting
-  // on a lifecycle/mutation bump instead would re-arm the very query whose
-  // scan just finished, the moment that scan's own completion bumps the
-  // lifecycle counter, re-firing a request for a root that was JUST scanned.
-  // A different root is a different session for this purpose; nothing else
-  // is.
+  // Per-query dedup for the covered-but-empty scan trigger below: keyed on
+  // `trimmedQ`, not the raw `q` — the trigger fires at most once per distinct
+  // trimmed query string, and "report" vs "report " are the SAME scan target
+  // (both resolve to `next.base`, a folder, never a whitespace-sensitive
+  // glob) even though A1 above deliberately keeps them different RANK
+  // requests. Reset scope is root-only (`[home]`), matching
+  // `useListingSearch.ts`'s own reset (the two implementations must agree):
+  // resetting on a lifecycle/mutation bump instead would re-arm the very
+  // query whose scan just finished, the moment that scan's own completion
+  // bumps the lifecycle counter, re-firing a request for a root that was JUST
+  // scanned. A different root is a different session for this purpose;
+  // nothing else is.
   const firedEmptyScan = useRef<Set<string>>(new Set());
   // Whether a scan THIS page itself asked for (the trigger below) has been
   // confirmed running via `requestFolderScan`'s own `started` reply — see
@@ -823,7 +822,7 @@ export function FilesSearch({
           setAnswer(next);
           setFailure("");
           setPending(false);
-          // The covered-but-empty scan trigger (SPEC-empty-search-scan.md):
+          // The covered-but-empty scan trigger:
           // a settled answer that says the root IS covered (reason === "")
           // but found no files is real evidence the index may be behind
           // this exact query — ask for a background scan of the answer's
@@ -1121,18 +1120,18 @@ export function FilesSearch({
   // real estate, and a query under MIN_QUERY_CHARS never asked anything.
   // A covered (`reason === ""`) answer normally means the ternary below's
   // plain "No file name matched" is the whole story. The one exception: the
-  // covered-but-empty scan trigger (SPEC-empty-search-scan.md, in the fetch
-  // effect above) can have a scan running RIGHT NOW for this exact root.
-  // `emptyScanRunning` (not `liveScanning` — code review finding 2) is the
-  // one signal that means "a scan WE asked for, for THIS root, is confirmed
-  // running": `liveScanning` is the machine-wide poll, true for any scan of
-  // any root, so using it here made an unrelated scan elsewhere (e.g. the
-  // whole-index button) claim a build was in progress for a root nothing is
-  // scanning. Gated on `hits.length === 0` so a covered answer that DOES have
-  // rows never loses them to a "still building" note. `failure === ""`
-  // (finding 6) keeps a failed request's held answer — real evidence about a
-  // PREVIOUS query, not this one — from reading as "no matches" for a query
-  // that never actually got a covered-but-empty verdict of its own.
+  // covered-but-empty scan trigger (in the fetch effect above) can have a
+  // scan running RIGHT NOW for this exact root. `emptyScanRunning` (not
+  // `liveScanning` — code review finding 2) is the one signal that means "a
+  // scan WE asked for, for THIS root, is confirmed running": `liveScanning`
+  // is the machine-wide poll, true for any scan of any root, so using it here
+  // made an unrelated scan elsewhere (e.g. the whole-index button) claim a
+  // build was in progress for a root nothing is scanning. Gated on
+  // `hits.length === 0` so a covered answer that DOES have rows never loses
+  // them to a "still building" note. `failure === ""` (finding 6) keeps a
+  // failed request's held answer — real evidence about a PREVIOUS query, not
+  // this one — from reading as "no matches" for a query that never actually
+  // got a covered-but-empty verdict of its own.
   const gap =
     displayAnswer !== null && !displayAnswer.covered && !showOpenRow && searchable
       ? indexGap(displayAnswer.reason, liveScanning)

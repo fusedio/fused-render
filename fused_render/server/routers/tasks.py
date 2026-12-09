@@ -315,6 +315,7 @@ def reset_cache() -> None:
     _SCAN.clear()
     _FULL.clear()
     _WINDOW.clear()
+    _RETIRED_MEMO.clear()
     _reset_recaps()
     with _GZ_LOCK:
         _GZ_CACHE.clear()
@@ -444,7 +445,9 @@ _API_ERROR_HINTS = ('"isApiErrorMessage":true', '"isApiErrorMessage": true')
 # window reopens (PR #1107). Nothing is broken and there is nothing to retry:
 # the run is waiting on a clock. Matched by substring on the same screened line,
 # lowercased, for the same reason every other hint here is — see `_reply_fate`.
-_LIMIT_HINTS = ("usage limit", "session limit")
+# "your 5-hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
+# 5-hour limit · resets 9pm", "…your weekly limit…").
+_LIMIT_HINTS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
 _ASSISTANT_HINTS = ('"type":"assistant"', '"type": "assistant"')
 _TEXT_HINTS = ('"type":"text"', '"type": "text"')
 _USER_HINTS = ('"type":"user"', '"type": "user"')
@@ -773,11 +776,29 @@ def _worktree_adds(cmd: str, cwd: str):
                 break
 
 
+_WT_TAG_RE = re.compile(r"<worktreePath>([^<]+)</worktreePath>")
+
+
+def _strings(node, depth: int = 0):
+    """Every string value in a decoded JSON object (bounded depth)."""
+    if isinstance(node, str):
+        yield node
+    elif depth < 8 and isinstance(node, dict):
+        for v in node.values():
+            yield from _strings(v, depth + 1)
+    elif depth < 8 and isinstance(node, list):
+        for v in node:
+            yield from _strings(v, depth + 1)
+
+
 def _note_worktrees(rec: dict, line: str) -> None:
-    """Attach the worktrees this session made, from the two places that say so:
-    the result of the CLI's EnterWorktree tool (`toolUseResult.worktreePath`) and
-    a Bash `git worktree add <path>` command. The path is what teardown removes
-    when the task is archived, so it is read only from those, never guessed."""
+    """Attach the worktrees this session made, from the three places that say so:
+    the result of the CLI's EnterWorktree tool (`toolUseResult.worktreePath`), a
+    Bash `git worktree add <path>` command, and the `<worktreePath>` tag in the
+    task-notification an isolated subagent reports (on `queue-operation`, `user`
+    and `queued_command` attachment lines only: hook-context and api-request
+    lines can quote OTHER sessions). The path is what teardown removes when the
+    task is archived, so it is read only from those, never guessed."""
     try:
         obj = json.loads(line)
     except ValueError:
@@ -785,6 +806,13 @@ def _note_worktrees(rec: dict, line: str) -> None:
     if not isinstance(obj, dict):
         return
     cwd = obj.get("cwd") if isinstance(obj.get("cwd"), str) else ""
+    att = obj.get("attachment")
+    if obj.get("type") in ("queue-operation", "user") or (
+            obj.get("type") == "attachment" and isinstance(att, dict)
+            and att.get("type") == "queued_command"):
+        for text in _strings(obj):
+            for found in _WT_TAG_RE.findall(text):
+                _add_worktree(rec, found, cwd)
     result = obj.get("toolUseResult")
     if isinstance(result, dict) and isinstance(result.get("worktreePath"), str):
         _add_worktree(rec, result["worktreePath"], cwd)
@@ -811,7 +839,8 @@ def _absorb(rec: dict, line: str) -> None:
     # reason as below. A `gh pr` tool_use line has no URL yet, so screen for it.
     if ("github.com" in line and "pull" in line) or "gh pr " in line:
         _note_prs(rec, line)
-    if '"worktreePath"' in line or "worktree add" in line:
+    if ('"worktreePath"' in line or "worktree add" in line
+            or "<worktreePath>" in line):
         _note_worktrees(rec, line)
     # An assistant reply is the one non-user line with a fact to contribute:
     # whether the newest prompt's last answer was an API error. Substring tests
@@ -1279,7 +1308,8 @@ def _entry_turn(entry: dict) -> str:
 
 
 def _scheduled_message(entry: dict, at: float, ran_at: float,
-                       anchor: str, prompt: dict | None = None) -> dict:
+                       anchor: str, prompt: dict | None = None,
+                       held: bool = False) -> dict:
     state, turn = _entry_state(entry), _entry_turn(entry)
     limited = False
     # THE TRANSCRIPT HAS THE LAST WORD ON A FINISHED TURN (Akshil, 2026-11-23:
@@ -1293,7 +1323,7 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
     # usage-limit row is `limited`, the same fact `_chat_message` carries. A
     # prompt nothing answered keeps the watcher's word: the chat draws its own
     # red line for a turn that died (agent.py `_died_mid_turn`).
-    fate = _prompt_fate(prompt)
+    fate = _prompt_fate(prompt, held)
     if (fate is not None and str(entry.get("state") or "") == schedule.SENT
             and turn not in ("", "cancelled")):
         if fate:
@@ -1339,20 +1369,47 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
     }
 
 
-def _prompt_fate(prompt: dict | None) -> bool | None:
+# How long past the reset (and the comeback's minute of grace) a pending
+# comeback keeps a clock-resolved limit paused (`_prompt_fate`'s `held`). A
+# comeback the queue holds, or one a sleeping Mac has not sent, must not leave
+# the row reading Paused for as long as the window has in fact been open.
+_COMEBACK_HELD_SLACK_SEC = 600.0
+
+
+def _comeback_holds(prompt: dict, now: float | None = None) -> bool:
+    """Is this limited prompt still inside the span a pending comeback holds it
+    paused — its reset, plus the comeback's grace, plus `_COMEBACK_HELD_SLACK_SEC`?
+    True when the reset is unknown (the clock resolves nothing then anyway)."""
+    resets_at = float(prompt.get("resets_at") or 0.0)
+    if resets_at <= 0.0:
+        return True
+    now = time.time() if now is None else now
+    return now < resets_at + schedule.COMEBACK_GRACE_S + _COMEBACK_HELD_SLACK_SEC
+
+
+def _prompt_fate(prompt: dict | None, held: bool = False,
+                 now: float | None = None) -> bool | None:
     """What the CHAT shows under this prompt, as the status reads it: True for
     an error row at the bottom of its turn, False for an answer (or a limit row
-    the chat has stopped drawing — `_limit_resolved`), None for nothing yet."""
+    the chat has stopped drawing — `_limit_resolved`), None for nothing yet.
+
+    `held`: a usage-limit comeback is still PENDING on this task, so a limit
+    whose reset has passed is not over yet — the comeback is due a minute (or,
+    with the Mac asleep, longer) after it, and until it sends the row stays
+    paused rather than flipping to done, or to In Progress off the limit row's
+    own liveness window (`_limit_outvotes_live`, QA 2026-12-07). Bounded
+    (`_comeback_holds`): ten minutes past the comeback's due time the clock
+    resolves the limit whether or not the comeback has sent."""
     if prompt is None:
         return None
     fate = prompt.get("failed")
-    if fate and _limit_resolved(prompt):
+    if fate and _limit_resolved(prompt, now) and not (held and _comeback_holds(prompt, now)):
         return False
     return fate
 
 
-def _chat_message(prompt: dict) -> dict:
-    fate = _prompt_fate(prompt)
+def _chat_message(prompt: dict, held: bool = False) -> dict:
+    fate = _prompt_fate(prompt, held)
     return {
         "message_id": "",
         "kind": "chat",
@@ -1500,6 +1557,9 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
     """
     taken: set[int] = set()
     messages: list[dict] = []
+    # A comeback still waiting to send keeps a clock-resolved limit paused
+    # (`_prompt_fate`'s `held`).
+    held = _comeback_at(entries) > 0
     for entry in entries:
         at = _entry_at(entry)
         ran_at = _entry_ran_at(entry)
@@ -1519,10 +1579,11 @@ def _merge(prompts: list[dict], entries: list[dict]) -> list[dict]:
                 matched = prompts[best[1]]
                 ran_at = matched["at"] or ran_at
                 anchor = matched["anchor"]
-        messages.append(_scheduled_message(entry, at, ran_at, anchor, matched))
+        messages.append(_scheduled_message(entry, at, ran_at, anchor, matched,
+                                           held))
     for j, prompt in enumerate(prompts):
         if j not in taken:
-            messages.append(_chat_message(prompt))
+            messages.append(_chat_message(prompt, held))
     # Ascending, because that is the order the ids are in. Position in the file
     # breaks a tie between two messages recorded in the same second — a
     # transcript is append-only, so later in the file is later in time.
@@ -3018,7 +3079,7 @@ def _title(task: dict, rec: dict | None, first_prompt: str,
         # The usage-limit comeback's title is the chat's fixed label for that
         # one entry, not a name for the task: taken as `user`, it would replace
         # the session's real title and block AI titles from then on.
-        if title == COMEBACK_TITLE:
+        if schedule.is_comeback(entry):
             continue
         t = title.rstrip("…").strip()
         if t:
@@ -3971,6 +4032,11 @@ def _live(path: str | None, now: float,
 # --------------------------------------------------------------- the endpoints
 
 
+# The message states that mean it WILL NEVER RUN: called off, or an occurrence
+# that was passed over. Its due time dates nothing (`_row`'s `last_active`).
+_NEVER_RUNS = (schedule.CANCELLED, "skipped")
+
+
 def _next_run(entries: list[dict]) -> tuple[float, str, bool]:
     """When this task NEXT runs, WHICH entry that run is, and whether it REPEATS
     — `(0.0, "", False)` for a task with nothing pending.
@@ -4050,16 +4116,21 @@ def _comeback_at(entries: list[dict]) -> float:
     repeat due at 6pm would have told the reader the window reopens at 6pm — a
     sentence about the plan's clock built out of somebody's calendar.
 
-    The title is the whole test, because it is the only mark the comeback
-    carries: `scheduleComeback` posts one entry, on this session, with that
-    title and a fixed prompt. 0.0 when the comeback was cancelled or its POST
+    The test is the comeback's two marks (`schedule.is_comeback`):
+    `scheduleComeback` posts one entry, on this session, with that title and
+    a fixed prompt — a person's own message under the same title is not it.
+    0.0 when the comeback was cancelled or its POST
     failed, which is how every other absent time on the row reads.
     """
     best = 0.0
     for entry in entries:
         if str(entry.get("state") or "") != schedule.PENDING:
             continue
-        if str(entry.get("title") or "").strip() != COMEBACK_TITLE:
+        if not schedule.is_comeback(entry):
+            continue
+        # One booked for a reset days away is being called off (the listing's
+        # sweep, `_stale_comebacks`): it is no promise to print.
+        if schedule.comeback_too_far(entry):
             continue
         at = _entry_at(entry)
         if not at:
@@ -4080,21 +4151,55 @@ def _stale_comebacks(task: dict) -> list[str]:
     only thing that cancelled it (`run-controller.retireErrors`), which needed
     that chat mounted and watching the reply land; this is the same rule read
     off the transcript, so a task finished elsewhere or a page reloaded later
-    drops it too. Read off the scan the row was just built from — no IO."""
+    drops it too. Read off the scan the row was just built from first; only a
+    comeback that survives that pays for a transcript-tail read.
+
+    AND EVERY OTHER COMEBACK `schedule.comeback_retired` would call off at
+    claim (Akshil, 2026-12-07): one booked for a reset five hours or more
+    away (the weekly or monthly window — a Done session read "in 24d" off one
+    due Dec 31), and one booked AFTER the reply that resumed the chat, which
+    the clock comparison above can never catch. Called off here rather than
+    at its due time, so it leaves the row, the Calendar and the chat's
+    "Paused" banner now — duplicates included, every one on the session."""
     rec = _SCAN.get(task["path"]) if task.get("path") else None
     served = float((rec or {}).get("served_at") or 0.0)
-    if not served:
-        return []
     stale = []
     for entry in task["entries"]:
         if str(entry.get("state") or "") != schedule.PENDING:
             continue
-        if not schedule.is_comeback(entry):
+        if not schedule.is_comeback(entry) or schedule._asked_again(entry):
             continue
         booked = tasks_store.epoch(entry.get("created")) or 0.0
-        if booked and served > booked:
+        if (served and booked and served > booked) \
+                or _comeback_retired_memo(task, rec, entry):
             stale.append(str(entry.get("id") or ""))
     return [entry_id for entry_id in stale if entry_id]
+
+
+# session key -> ((transcript path, size), {entry fingerprint: verdict}). See
+# `_comeback_retired_memo`.
+_RETIRED_MEMO: dict[str, tuple[tuple[str, int], dict[tuple, bool]]] = {}
+
+
+def _comeback_retired_memo(task: dict, rec: dict | None, entry: dict) -> bool:
+    """`schedule.comeback_retired(entry)`, remembered per session while its
+    transcript is unchanged.
+
+    That call globs for the transcript and reads its 16 KB tail (and the last
+    turn) — per pending comeback, on every listing build. Its answer is a
+    function of the transcript (append-only, so its size moves on any write,
+    and the scan this listing just did already stat'ed it) and of the entry's
+    own times, so an unchanged transcript and entry cost no IO at all."""
+    key = str(task.get("key") or task.get("session_id") or "")
+    stamp = (str(task.get("path") or ""), int((rec or {}).get("size", -1)))
+    held = _RETIRED_MEMO.get(key)
+    verdicts = held[1] if held is not None and held[0] == stamp else {}
+    fingerprint = (str(entry.get("id") or ""), str(entry.get("created") or ""),
+                   str(entry.get("due") or ""), str(entry.get("message") or ""))
+    if fingerprint not in verdicts:
+        verdicts[fingerprint] = schedule.comeback_retired(entry)
+    _RETIRED_MEMO[key] = (stamp, verdicts)
+    return verdicts[fingerprint]
 
 
 # ---------------------------------------------- stable AI titles (haiku queue)
@@ -4622,10 +4727,10 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
     # desk (current_apps.observe) reads this and only this to decide whether a
     # task finished under an app since the app was last opened: a message due
     # tomorrow has not happened, and a task merely asked for has not either.
-    # `last_active` cannot serve — it keeps the due time so the List sorts a
-    # future message near the top — and two attempts to lean on it anyway (a
-    # wall-clock stamp, then a max over it) each broke on exactly that (Bugbot
-    # ×2, 2026-09-07).
+    # `last_active` cannot serve — for a task with nothing behind it, it is the
+    # due time, so the List sorts a future message near the top — and two
+    # attempts to lean on it anyway (a wall-clock stamp, then a max over it)
+    # each broke on exactly that (Bugbot ×2, 2026-09-07).
     happened = active
     if not active and task["entries"]:
         # Nothing has run and there is no transcript to date: what happened is
@@ -4634,11 +4739,21 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         # 0.0` because `epoch` answers None for a stamp it cannot read, while
         # every time on this row is a float and 0.0 is how it says "never".
         active = tasks_store.epoch(task["entries"][-1].get("created")) or 0.0
-    # The sort's question is the other one: the List is read newest-first, and a
-    # message scheduled for tomorrow belongs near the top where it can be seen
-    # BEFORE it fires. So the row's `last_active` keeps the due time — only the
-    # pin's clock stops at what has happened.
-    surfaced = max(active, (newest["at"] or 0.0) if newest is not None else 0.0)
+    # The sort's question: the List is read newest-first. A task that has
+    # HAPPENED is dated by what happened — activity in the past outranks any
+    # scheduled message (Akshil, 2026-12-07: a Done session with a pending
+    # "Continue after usage limit" due Dec 31 read "in 24d" and left the
+    # reader's recent work). Only a task with nothing behind it is dated by
+    # what is coming, so a message scheduled for tomorrow sits near the top
+    # where it can be seen BEFORE it fires — and never by a message that will
+    # not run (cancelled, skipped: a called-off comeback keeps its due time).
+    if happened:
+        surfaced = happened
+    else:
+        dated = next((m for m in reversed(merged)
+                      if m["state"] not in _NEVER_RUNS), None)
+        surfaced = max(active, (dated["at"] or 0.0) if dated is not None
+                       else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
     prs = _row_prs(task["session_id"], rec, settings)
@@ -6881,11 +6996,26 @@ async def _changes(since: int, wait: float, scope_dir: str) -> dict:
     GET above and the WebSocket feed below both end here."""
     gen, keys = await tasks_watch.wait_async(since, wait)
     if keys is None:
-        return {"generation": gen, "full": True}
-    if not keys:
-        return {"generation": gen, "rows": [], "gone": [],
-                "drafts": {"changed": [], "gone": []}}
-    return await run_in_threadpool(_changes_answer, since, gen, keys, scope_dir)
+        # `full` too (Bugbot/CodeRabbit, PR #2780): a restart, a `notify_all` or a
+        # ring gap is exactly when a dismissal can be folded into the window the
+        # client is told to reload, and the listing it reloads carries no map.
+        answer = {"generation": gen, "full": True}
+    elif not keys:
+        answer = {"generation": gen, "rows": [], "gone": [],
+                  "drafts": {"changed": [], "gone": []}}
+    else:
+        answer = await run_in_threadpool(_changes_answer, since, gen, keys,
+                                         scope_dir)
+    # THE SEEN MAP RIDES EVERY ANSWER (sync test, 2026-12-08). It used to reach
+    # a window only on `/api/tasks/pulse`, and a window whose listing feed is
+    # running never polls the pulse again (`fedElsewhere`), so a dot dismissed
+    # in one window stayed green in every other until a reload. One small json
+    # read, off the event loop like the rest of the answer. Unscoped feeds
+    # only: a scoped one (`?under=`/`?scope=app`, a page's `fused.tasks.watch`)
+    # never adopts it, so it is not worth a read per answer there.
+    if not scope_dir:
+        answer["seen"] = await run_in_threadpool(tasks_store.seen_done)
+    return answer
 
 
 def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
@@ -7244,9 +7374,13 @@ def api_tasks_seen(body: Any = Body(default=None),
     it is given — merging would revive the keys just pruned. Two windows racing
     is last-write-wins, which is the right answer for "what I have seen".
 
-    No `tasks_watch.notify`: nothing on a ROW changed (`unread` is per-message
-    and lives in the same file under other keys), and the other windows learn
-    through the client's own storage-event nudge (D1386 Q4)."""
+    A CHANGED map rings `tasks_watch.notify()` with no keys: nothing on a ROW
+    changed (`unread` is per-message and lives in the same file under other
+    keys), but every `/api/tasks/changes` answer carries the map (`_changes`),
+    so the bump is what wakes the other windows' long-polls to hear it now.
+    The storage-event nudge D1386 Q4 counted on was never sent, and could not
+    cross the desktop app's per-port origins anyway; an unchanged map stays
+    silent, so the Tasks page re-stamping on every pulse costs nobody a wake."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -7256,7 +7390,10 @@ def api_tasks_seen(body: Any = Body(default=None),
             status_code=400,
             detail="expected {seen: {key: number}} with non-empty string keys "
                    "and finite numbers")
-    return {"ok": True, "seen": tasks_store.set_seen_done(seen)}
+    stored, changed = tasks_store.replace_seen_done(seen)
+    if changed:
+        tasks_watch.notify()
+    return {"ok": True, "seen": stored}
 
 
 class PrStatusBody(BaseModel):

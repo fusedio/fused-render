@@ -34,32 +34,29 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { openInWorkspace, useWorkspacePlace } from "@platform/lib/workspace-bridge";
+import { useWorkspacePlace } from "@platform/lib/workspace-bridge";
 import {
-  IS_PANEL_PANE,
   IS_WS_FRAME,
-  viewUrlForFsPath,
   IS_SNAPSHOT,
   embedUrlForFsPath,
   navigate,
   replaceSearch,
 } from "@platform/lib/router";
-import { dirname, normDir } from "@apps/explorer/lib/fs-actions";
+import { dirname, join, normDir } from "@apps/explorer/lib/fs-actions";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { getAppEntry } from "@platform/lib/api";
+import { getAppEntry, statPath } from "@platform/lib/api";
 import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { isMod } from "@platform/lib/platform";
-import { basename, formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
+import { formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { useClipboard } from "@apps/explorer/lib/fs-clipboard";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { OverflowMenu } from "@apps/explorer/BarMenu";
-import { folderMenu, splitItems } from "@apps/explorer/lib/bar-menus";
-import { enterPanel } from "@apps/explorer/lib/split-actions";
+import { canvasCloneOf, canvasTopSlot, entryMenu } from "@apps/explorer/lib/bar-menus";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { PromptDialog, ConfirmDialog } from "@apps/explorer/FsDialogs";
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
@@ -91,12 +88,11 @@ import {
   measureScrollAnchor,
 } from "@apps/explorer/listing/bits";
 import { gitRowClass } from "@apps/explorer/listing/git-mark";
-import { useDirMode } from "@apps/explorer/lib/dir-mode";
-import { useAppActionRows } from "@apps/explorer/EntryActionsMenu";
+import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
+import { useAppShareOffered } from "@platform/lib/share-app-flag";
+import { MenuIcons } from "@platform/ui/MenuIcons";
+import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
-import { McpDialog } from "@apps/explorer/McpDialog";
-import { withNoFocus } from "@platform/lib/frame-focus";
-import { unavailableReason } from "@platform/lib/mode-visibility";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
   INITIAL_SEARCH_SELECT,
@@ -108,11 +104,12 @@ import { useRowDrag } from "@apps/explorer/listing/useRowDrag";
 import { useMarquee } from "@apps/explorer/listing/useMarquee";
 import { statusLine } from "@apps/explorer/listing/status-line";
 import { useDirListing } from "@apps/explorer/listing/useDirListing";
+import { awaitRowEntry, makeEntryCache } from "@apps/explorer/listing/row-kind-wait";
 import { useListingSearch } from "@apps/explorer/listing/useListingSearch";
 import { useIndexStatus } from "@platform/lib/index-status";
 import { searchCaveat } from "@apps/explorer/listing/index-caveat";
 import { useListingSelection } from "@apps/explorer/listing/useListingSelection";
-import { useFileOps } from "@apps/explorer/listing/useFileOps";
+import { useFileOps, type RowKind } from "@apps/explorer/listing/useFileOps";
 import { useListingShortcuts } from "@apps/explorer/listing/useListingShortcuts";
 import { EmptyResultMessage } from "@apps/explorer/listing/empty-result";
 import {
@@ -123,8 +120,14 @@ import {
 
 // (The folder-entry rule is the SERVER's — `app_listing.app_entry`, D301: the
 // first top-level page carrying `<meta name="fused-app">`. A filename tells
-// the client nothing under the marker rule, so the "Open in project" button
-// asks GET /api/apps/entry instead of re-deriving anything from row names.)
+// the client nothing under the marker rule, so the folder menu asks GET
+// /api/apps/entry instead of re-deriving anything from row names.)
+
+// How long a folder ROW's right-click waits on "is it an app?" before its
+// menu opens as a plain folder's (row-kind-wait.ts: a later answer still
+// upgrades it in place). A local listdir + marker read answers in a few ms;
+// this only bounds a wedged mount.
+const ROW_KIND_WAIT_MS = 300;
 
 export default function Listing({
   fsPath,
@@ -144,11 +147,9 @@ export default function Listing({
   provisional?: boolean;
   // `barChrome`: this Listing IS the explorer's folder view — the one under
   // the crumb bar, whose layout zone it therefore claims (see
-  // listing/folder-chrome.ts). The splits go away and the path `···` renders
-  // in this listing's search row instead of at the far end of the bar. False
-  // for every other host: the learn variant has no crumb bar to claim, and a
-  // panel pane's Listing sits under a pane bar that carries its own splits and
-  // its own `···`.
+  // listing/folder-chrome.ts). The path `···` renders in this listing's search
+  // row instead of at the far end of the bar. False for every other host: the
+  // learn variant has no crumb bar to claim.
   barChrome?: boolean;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
@@ -236,11 +237,11 @@ export default function Listing({
   // until it does.
   const home = useHome();
 
-  // Bumped once the covered-but-empty scan trigger (useListingSearch,
-  // SPEC-empty-search-scan.md) actually asks for a scan — restarts
-  // useIndexStatus's poll below so it looks immediately rather than waiting
-  // out its idle beat, the same `indexNonce`/`onScanRequested` pairing
-  // FilesHome.tsx's own search box already uses (FilesHome.tsx:1455,:1544).
+  // Bumped once the covered-but-empty scan trigger (useListingSearch)
+  // actually asks for a scan — restarts useIndexStatus's poll below so it
+  // looks immediately rather than waiting out its idle beat, the same
+  // `indexNonce`/`onScanRequested` pairing FilesHome.tsx's own search box
+  // already uses (FilesHome.tsx:1455,:1544).
   const [indexNonce, setIndexNonce] = useState(0);
 
   const {
@@ -338,32 +339,12 @@ export default function Listing({
   // The folder's APP ROWS (Share, Open as project, App Doctor, MCP): the
   // folder's own page has them. Off on a FROZEN-TREE listing (the browsable
   // snapshot, a whole shell at `/explorer/embed/<tree>?snapshot=1` framed in
-  // another view's column), in a PANEL PANE (IS_PANEL_PANE — see router.ts)
-  // and on an S3 folder (`remote`, above), none of which is the folder's own
-  // addressable page on this disk.
-  const appRowsEnabled = !IS_SNAPSHOT && !IS_PANEL_PANE && !remote;
+  // another view's column) and on an S3 folder (`remote`, above), neither of
+  // which is the folder's own addressable page on this disk.
+  const appRowsEnabled = !IS_SNAPSHOT && !remote;
   // Where the search row's `⋮` stands when this listing does not own the bar:
   // the same surfaces, less a workspace tab (whose `⋮` rides the bar).
   const kebabHere = barChrome || (appRowsEnabled && !IS_WS_FRAME);
-  // `mcp`: the manifest it curates covers the FOLDER
-  // (templates/mcp/condition.py). It gates the kebab's "MCP config" row
-  // (below) and the dialog behind it, wherever the app rows stand
-  // (`appRowsEnabled`).
-  const folderMcp = useDirMode(appRowsEnabled ? fsPath : null, "mcp");
-  // The MCP dialog's document (`_file` is the folder, `_noopen=1` so the
-  // render is not recorded as an app open), or null while the probe is out or
-  // where the folder is not an app.
-  const mcpSrc =
-    !folderMcp.pending && folderMcp.entry && folderMcp.entry.path !== null
-      ? withNoFocus(
-          `/render?path=${encodeURIComponent(folderMcp.entry.path)}` +
-            `&_file=${encodeURIComponent(fsPath)}&_noopen=1`
-        )
-      : null;
-  const [mcpOpen, setMcpOpen] = useState(false);
-  useEffect(() => {
-    setMcpOpen(false);
-  }, [fsPath]);
   // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
   // §56 WS-20): this folder says what that rail should show, as data.
   const railPlace = useMemo(() => ({ kind: "folder" as const, dir: fsPath }), [fsPath]);
@@ -407,8 +388,8 @@ export default function Listing({
 
   const base = fsPath.replace(/\/$/, "");
 
-  // Claim the crumb bar for as long as this folder view is mounted: the splits
-  // come off it and the path `···` renders in the search row below (see
+  // Claim the crumb bar for as long as this folder view is mounted: the path
+  // `···` renders in the search row below (see
   // listing/folder-chrome.ts). The bar itself stays where a file's stays — at
   // the top of the page, never moved. That is what lets the folder's Git view
   // (Preview.tsx, `folderViewWearsBox`) take over the same bar node with no
@@ -416,7 +397,7 @@ export default function Listing({
   // neither the box nor the mode control nor the `⋮` moves.
   //
   // A layout effect: the claim changes the bar, and a passive effect would
-  // paint one frame with the splits still on it.
+  // paint one frame of the unclaimed bar.
   const ownsBarChrome = barChrome;
   useLayoutEffect(() => {
     if (!ownsBarChrome) return;
@@ -511,6 +492,7 @@ export default function Listing({
     startNewFolder,
     rowMenu,
     folderGroups,
+    fusedDir,
   } = useFileOps({
     base,
     clipboard,
@@ -738,82 +720,138 @@ export default function Listing({
     };
   }, [base, remote]);
 
-  // "Open as project" itself — desk add, then `/apps/<folder>` — is
-  // useAppActionRows' row now, in the folder menu, gated on this answer.
-
-  // THE APP ROWS (EntryActionsMenu's hook): App Doctor, Share, Open as project
-  // — gated on the folder having an entry page (`appEntryPath`: it IS an app)
-  // — MCP config, gated on the folder publishing a manifest, and Open in embed.
-  // The entry page is what the rows act on (export's `entry_html`), with
-  // `<folder>/index.html` as a stand-in when there is none so the folder is
-  // still what the rows resolve. The server's answer is os.path.abspath —
-  // backslashes on Windows — and the hook derives the folder with a "/"
-  // split, so it goes through the same drive-letter-only normalisation the
-  // file surface applies before comparing.
+  // THE APP ROWS (EntryActionsMenu's hook): Open as App, Share… / Download
+  // app and App settings — gated on the folder having an entry page
+  // (`appEntryPath`: it IS an app); a plain folder gets none of them. The
+  // entry page is what the rows act on (export's
+  // `entry_html`), with `<folder>/index.html` as a stand-in when there is none
+  // so the folder is still what the rows resolve. The server's answer is
+  // os.path.abspath — backslashes on Windows — and the hook derives the
+  // folder with a "/" split, so it goes through the same drive-letter-only
+  // normalisation the file surface applies before comparing.
   //
-  // Not on a snapshot or a panel pane (`appRowsEnabled`): `isEntry` is
-  // answered false up front and MCP is left unasked, so the hook contributes
-  // nothing there and the menu is the folder ops alone.
+  // Not on a snapshot (`appRowsEnabled`): `isEntry` is
+  // answered false up front, so the hook contributes no app rows there.
+  const entryFsPath = appEntryPath ? canonFsPath(appEntryPath) : null;
   const appRows = useAppActionRows({
-    fsPath: appEntryPath ? canonFsPath(appEntryPath) : fsPath + "/index.html",
-    isEntry: appRowsEnabled && appEntryPath !== null,
-    mcp: appRowsEnabled
-      ? {
-          available: mcpSrc !== null,
-          pending: folderMcp.pending,
-          reason: unavailableReason("mcp"),
-        }
-      : undefined,
-    onOpenMcp: () => setMcpOpen(true),
-    // App Doctor's "Open in git": in a workspace tab, this folder's page in
-    // its Git mode (`_mode=git`, the page mode a tab has). Anywhere else the
-    // listing has no Git view of its own to switch to, so `onOpenGit` is left
-    // `undefined` and the row falls back to navigating to the repo's git mode.
-    onOpenGit: IS_WS_FRAME
-      ? () => void openInWorkspace(viewUrlForFsPath(fsPath, "?_mode=git"))
-      : undefined,
-    // Open in embed — this listing under the chrome-free embed prefix, in a new
-    // tab, `_mode=_listing` stamped so the embed shows the LISTING rather than
-    // hopping to the folder's app entry (the same stamp the file preview's row
-    // writes). Only where this listing owns the bar: a panel pane or a snapshot
-    // is not a page of its own to open.
-    onOpenEmbed: ownsBarChrome && !remote
-      ? () => {
-          const search = location.search;
-          const stamped = new URLSearchParams(search).has("_mode")
-            ? search
-            : (search ? search + "&" : "?") + "_mode=_listing";
-          window.open(embedUrlForFsPath(fsPath, stamped), "_blank", "noopener");
-        }
-      : undefined,
+    fsPath: entryFsPath ?? fsPath + "/index.html",
+    isEntry: appRowsEnabled && entryFsPath !== null,
+    // Open as App — the entry page under the chrome-free embed prefix, in a
+    // new tab (the hook offers it only on an app). Only where this listing
+    // owns the bar: a snapshot is not a page of its own to open.
+    onOpenEmbed:
+      ownsBarChrome && !remote && entryFsPath
+        ? () => void window.open(embedUrlForFsPath(entryFsPath), "_blank", "noopener")
+        : undefined,
   });
+  // Share… / Download app on a listing ROW that is an app folder (not the
+  // folder on screen, whose rows are the hook's). Flag read at render, used at
+  // click.
+  const appSharing = useAppShareOffered();
+
+  // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
+  const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
+  // A canvas folder: by its shape, or — one level under canvas/, where an
+  // environment folder sits too — by the canvas.toml this listing shows.
+  const folderCanvas =
+    !remote &&
+    appRowsEnabled &&
+    (!!canvasCloneOf(fsPath, fusedDir) ||
+      (canvasTopSlot(fsPath, fusedDir) &&
+        state.status === "ok" &&
+        state.entries.some((e) => e.name === CANVAS_ENTRY && !e.is_dir)));
 
   // THE FOLDER MENU — one list, three surfaces (the kebab, the background
-  // right-click, the crumb bar's right-click through `folderMenuRef`). Built
-  // per open, never memoised: Paste's enabled state tracks the clipboard and
-  // the app rows track their probes. The groups and their order are
-  // bar-menus' folderMenu; this only fills them. Splits only where this
-  // listing owns the bar — a panel pane already IS a split.
-  const buildFolderMenu = (): MenuEntry[] => {
-    const own = folderGroups();
-    // An S3 folder: the read-only groups alone — no app rows, no terminal
-    // (there is no directory to open one in), no splits.
-    if (remote) return folderMenu({ folder: own.folder, open: own.open, copy: own.copy });
-    return folderMenu({
-      app: [...appRows.app, ...appRows.doctor],
+  // right-click, the crumb bar's right-click through `folderMenuRef`), and the
+  // same list this folder's ROW shows in its parent (useFileOps.rowMenu).
+  // Built per open, never memoised: Paste's enabled state tracks the clipboard
+  // and the app rows track their probes. The arrangement is bar-menus'
+  // entryMenu for the folder's kind; this only fills the rows.
+  const buildFolderMenu = (surface: "bar" | "background" = "bar"): MenuEntry[] => {
+    const own = folderGroups({ app: appRows.isEntry && !folderCanvas });
+    // An S3 folder: the read-only rows alone — nothing local applies.
+    if (remote) return entryMenu("plain", own);
+    if (!folderCanvas && !appRows.isEntry) return entryMenu("plain", own);
+    // An app or canvas: the kebab, the crumb bar and the background are one
+    // list (owner, 2026-12-09), New Folder… · New File… · Paste included.
+    const rows = {
+      duplicate: own.duplicate,
+      rename: own.rename,
+      reveal: own.reveal,
+      bot: own.bot,
       create: own.create,
-      folder: own.folder,
-      open: [
-        ...(own.open ?? []),
-        ...appRows.terminal,
-        ...(ownsBarChrome ? splitItems((dir) => enterPanel(base, dir)) : []),
-      ],
-      share: own.share,
-      copy: own.copy,
-      embed: appRows.embed,
-    });
+      clipboard: own.clipboard,
+    };
+    if (folderCanvas) return entryMenu("canvas", { ...rows, ...canvasRows(normDir(fsPath)) });
+    return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
-  folderMenuRef.current = buildFolderMenu;
+  folderMenuRef.current = () => buildFolderMenu();
+
+  // WHAT A RIGHT-CLICKED ROW IS, for its menu (useFileOps.rowMenu's RowKind):
+  // the same kinds as the folder menu, so a folder's row and that folder's own
+  // kebab agree. A canvas clone is known from its path; an app folder only
+  // from the server (GET /api/apps/entry — the one entry rule), asked on the
+  // right-click (row-kind-wait.ts: cached per path, asked from the press, a
+  // late answer upgrading the open menu); the entry page of THIS folder is
+  // known already (`appEntryPath`) and gets the folder's own app rows.
+  // `needsEntry`: the rows whose kind waits on that answer.
+  // One level under canvas/ the question is "does it hold a canvas.toml?"
+  // (an old-layout canvas, or an environment folder) — answered CANVAS_MARK;
+  // without one it is asked the app question, as its own folder view asks.
+  const fusedDirRef = useRef(fusedDir);
+  fusedDirRef.current = fusedDir;
+  const entryCacheRef = useRef(
+    makeEntryCache((path) => {
+      const appEntry = () => getAppEntry(path).then((r) => r.entry);
+      return canvasTopSlot(path, fusedDirRef.current)
+        ? statPath(join(path, CANVAS_ENTRY)).then((s) => (s.is_dir ? appEntry() : CANVAS_MARK), appEntry)
+        : appEntry();
+    }),
+  );
+  // A folder's app-ness is only as fresh as the listing that shows it: a new
+  // listing (navigation, refresh, a dir-watch update) asks again.
+  // An answer asked of an OLD listing (`listingGen` moved since the press)
+  // is not trusted: the menu opens as a plain folder's, and a late upgrade is
+  // dropped — the folder may have changed since. The menu itself still opens.
+  // `fusedDir` landing changes which question a row is asked (canvasTopSlot),
+  // so an answer cached before it is dropped too.
+  const listingGen = useRef(0);
+  useEffect(() => {
+    entryCacheRef.current.clear();
+    listingGen.current++;
+  }, [fsPath, state, fusedDir]);
+  const needsEntry = (row: { path: string; isDir: boolean }) =>
+    !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir);
+  const rowKindFor = (row: RowCtx, entry: string | null): RowKind | undefined => {
+    if (remote || !appRowsEnabled) return undefined;
+    if (!row.isDir) {
+      // A canvas clone's canvas.toml: the canvas's menu, acting on the folder
+      // (as an app's index.html wears the app's).
+      if (folderCanvas && row.path === join(normDir(fsPath), CANVAS_ENTRY)) {
+        const own = folderGroups();
+        return { kind: "canvasFile", ...canvasRows(normDir(fsPath)), app: { reveal: own.reveal, bot: own.bot } };
+      }
+      if (!appRows.isEntry || row.path !== entryFsPath) return undefined;
+      const own = folderGroups({ app: true });
+      return {
+        kind: "appFile",
+        open: [
+          {
+            label: "Open as App",
+            icon: MenuIcons.open,
+            onClick: () => void window.open(embedUrlForFsPath(row.path), "_blank", "noopener"),
+          },
+        ],
+        share: appRows.share,
+        settings: appRows.settings,
+        // The app is this folder: its rename / duplicate / reveal / bot.
+        app: { rename: own.rename, duplicate: own.duplicate, reveal: own.reveal, bot: own.bot },
+      };
+    }
+    if (canvasCloneOf(row.path, fusedDir) || entry === CANVAS_MARK) return { kind: "canvas", ...canvasRows(row.path) };
+    if (!entry) return undefined;
+    return { kind: "app", ...appMenuRows({ dir: row.path, name: row.name, entry, sharing: appSharing }) };
+  };
 
   // A HABITUAL DOUBLE-CLICK NOW DOUBLE-OPENS, and this is the guard against it.
   // Single-click-open (D460) means the first press of what a lifetime of
@@ -924,7 +962,12 @@ export default function Listing({
     action: RowPressAction;
   } | null>(null);
 
-  const onRowPointerDown = (e: React.PointerEvent, path: string) => {
+  const onRowPointerDown = (e: React.PointerEvent, path: string, isDir: boolean) => {
+    // A right-click's press: start asking whether the folder is an app now, so
+    // the answer is usually in before its contextmenu event asks for it.
+    if ((e.button === 2 || (e.button === 0 && e.ctrlKey)) && needsEntry({ path, isDir })) {
+      void entryCacheRef.current.get(path);
+    }
     if (e.button !== 0) return;
     if (Date.now() < suppressPressUntilRef.current) return;
     const action = rowPressAction({
@@ -1092,20 +1135,107 @@ export default function Listing({
   // Right-clicking INSIDE an existing multi-row selection keeps it and acts on
   // the whole thing (Finder/Explorer behaviour); right-clicking anywhere else
   // collapses the selection onto that row first.
+  // The row's kind may take a server answer (rowKindFor); a newer right-click
+  // (or the background's) supersedes one still waiting for it.
+  // Anything a native menu would close on also cancels one still waiting —
+  // Escape, a press or scroll outside an open menu, the window losing focus,
+  // a navigation — or it would pop up after the reader had moved on.
+  const rowMenuSeq = useRef(0);
+  useEffect(() => {
+    rowMenuSeq.current++;
+  }, [fsPath]);
+  // The menu on screen right now, for a late upgrade's "is mine still up?".
+  const menuNowRef = useRef(menu);
+  menuNowRef.current = menu;
+  // ContextMenu's key: bumped by a late upgrade (below).
+  const [menuGen, setMenuGen] = useState(0);
+  useEffect(() => {
+    const cancel = () => rowMenuSeq.current++;
+    // The open menu's own rows (ContextMenu, portaled) are not "elsewhere":
+    // scrolling its submenu or pressing one of its rows must not cancel the
+    // late upgrade of the menu being used.
+    const outside = (e: Event) => !(e.target instanceof Element && e.target.closest(".context-menu"));
+    // Escape, or a shortcut (a modified key) pressed outside the menu — one
+    // that opens a dialog (New Folder…) would otherwise get the late menu
+    // mounted over it.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel();
+      else if (
+        (e.metaKey || e.ctrlKey || e.altKey) &&
+        !["Meta", "Control", "Alt", "Shift"].includes(e.key) &&
+        outside(e)
+      )
+        cancel();
+    };
+    // A right-click anywhere (the crumb bar's, the background's, another
+    // row's) is a newer menu: captured, so it lands before openRowMenu's own
+    // bump. A press is a left one (a secondary press is that right-click's).
+    const onDown = (e: PointerEvent) => {
+      if (e.button === 0 && !e.ctrlKey && outside(e)) cancel();
+    };
+    const onScroll = (e: Event) => {
+      if (outside(e)) cancel();
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("contextmenu", cancel, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", cancel);
+    window.addEventListener("blur", cancel);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("contextmenu", cancel, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", cancel);
+      window.removeEventListener("blur", cancel);
+      rowMenuSeq.current++;
+    };
+  }, []);
   const openRowMenu = (e: React.MouseEvent, row: RowCtx) => {
     e.preventDefault();
     e.stopPropagation(); // don't also open the background menu
     const inSelection = sel.paths.includes(row.path);
     const rows = inSelection && selectedRows.length > 1 ? selectedRows : [row];
     if (!inSelection) selectOnly(row.path);
-    setMenu({ x: e.clientX, y: e.clientY, items: rowMenu(row, rows) });
+    const { clientX: x, clientY: y } = e;
+    const seq = ++rowMenuSeq.current;
+    if (rows.length > 1) {
+      setMenu({ x, y, items: rowMenu(row, rows) });
+      return;
+    }
+    if (!needsEntry(row)) {
+      setMenu({ x, y, items: rowMenu(row, rows, rowKindFor(row, null)) });
+      return;
+    }
+    let shown: { x: number; y: number; items: MenuEntry[] } | null = null;
+    const gen = listingGen.current;
+    awaitRowEntry(
+      entryCacheRef.current.get(row.path),
+      ROW_KIND_WAIT_MS,
+      () => seq === rowMenuSeq.current,
+      (entry, late) => {
+        const stale = gen !== listingGen.current;
+        if (late && stale) return;
+        const items = rowMenu(row, rows, rowKindFor(row, stale ? null : entry));
+        // Late: upgrade THIS menu while it is up — never reopen a closed one
+        // or rewrite another surface's.
+        if (late && (shown === null || menuNowRef.current !== shown)) return;
+        shown = { x, y, items };
+        setMenu(shown);
+        // The upgrade inserts rows, so a flyout the fallback had open would
+        // now sit against another row's index: the menu mounts afresh.
+        if (late) setMenuGen((g) => g + 1);
+      },
+    );
   };
 
   // Fires only for the listing background (rows stopPropagation above). Opens
   // THE folder menu — the same list the kebab and the crumb bar open.
   const openBackgroundMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, items: buildFolderMenu() });
+    rowMenuSeq.current++;
+    setMenu({ x: e.clientX, y: e.clientY, items: buildFolderMenu("background") });
   };
 
   // --- table body -----------------------------------------------------------
@@ -1157,7 +1287,7 @@ export default function Listing({
                   (cutSet.has(childPath) ? " cut" : "") +
                   (copiedSet.has(childPath) ? " copied" : "")
                 }
-                onPointerDown={(e) => onRowPointerDown(e, childPath)}
+                onPointerDown={(e) => onRowPointerDown(e, childPath, entry.is_dir)}
                 onPointerUp={(e) => onRowPointerUp(e, childPath)}
                 onContextMenu={(e) =>
                   openRowMenu(e, {
@@ -1363,7 +1493,7 @@ export default function Listing({
             (cutSet.has(childPath) ? " cut" : "") +
             (copiedSet.has(childPath) ? " copied" : "")
           }
-          onPointerDown={(e) => onRowPointerDown(e, childPath)}
+          onPointerDown={(e) => onRowPointerDown(e, childPath, entry.is_dir)}
           onPointerUp={(e) => onRowPointerUp(e, childPath)}
           onContextMenu={(e) =>
             openRowMenu(e, {
@@ -1443,7 +1573,7 @@ export default function Listing({
     );
   }
 
-  // SPEC-omnibox-search-affordance.md scope item 5: the banner that used to
+  // The banner that used to
   // sit here — "press Enter to open that folder and search" for an
   // uncommitted path-shaped/escaping query, or the "No such file or
   // folder" refusal for one already committed and missing — is gone. Both
@@ -1646,11 +1776,11 @@ export default function Listing({
             >
               {/* THE KEBAB: the folder menu (`buildFolderMenu`, below the hook
                   calls) in a `⋮`. It is the SAME list a right-click on the
-                  listing's background or on the crumb bar opens — one menu,
-                  three ways in. A folder that qualifies for no row gets no `⋮`
+                  crumb bar opens, and the background's (which adds New
+                  Folder… · New File… · Paste on an app or canvas). A folder that qualifies for no row gets no `⋮`
                   at all (OverflowMenu renders nothing on an empty list). Not on
-                  a snapshot or a panel pane that does not own the bar
-                  (`kebabHere`) — those still get the background right-click,
+                  a snapshot that does not own the bar (`kebabHere`) — those
+                  still get the background right-click,
                   with what they may offer. The App Doctor's dot rides the
                   trigger so it is seen without a click. */}
               {/* IN A WORKSPACE TAB the `⋮` is the bar's LAST control, after
@@ -1817,15 +1947,9 @@ export default function Listing({
         </div>
       </div>
 
-      {/* The MCP companion's dialog, off the kebab (McpDialog). `mcpSrc` is
-          re-read here rather than trusted from the click. */}
-      {mcpOpen && mcpSrc && (
-        <McpDialog src={mcpSrc} folderName={basename(base)} onClose={() => setMcpOpen(false)} />
-      )}
-      {/* The App Doctor's dialog, off the folder menu's row (useAppActionRows). */}
-      {appRows.modal}
       {menu && (
         <ContextMenu
+          key={menuGen}
           x={menu.x}
           y={menu.y}
           items={menu.items}

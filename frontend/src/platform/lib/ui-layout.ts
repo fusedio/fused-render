@@ -157,8 +157,9 @@ export function sanitizeUiLayout(raw: unknown): UiLayoutDoc {
     out.recentPaths = paths.slice(0, RECENT_PATHS_MAX);
   }
   if (typeof src.rememberLastFolder === "boolean") out.rememberLastFolder = src.rememberLastFolder;
-  // The rail's pinned card and the favourite's card: one shape.
-  for (const card of ["canvasRailPeek", "canvasRailFav"] as const) {
+  // The rail's pinned card, the favourite's card and the panel chat's
+  // detached window (shell/workspace panel-width `getDetachedSize`): one shape.
+  for (const card of ["canvasRailPeek", "canvasRailFav", "wsDetachedChat"] as const) {
     const rp = src[card];
     if (isObj(rp) && isNum(rp.width) && isNum(rp.height)) {
       out[card] = {

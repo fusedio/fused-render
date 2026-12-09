@@ -662,7 +662,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **M2 — Sidebar & bookmarks:** SHIPPED.
 - **M3 — DMG distribution:** menu-bar app + bundled CPython + build script (§12).
 - **M4 — Live editing:** autosave + live change feed (WebSocket, D74) + auto-reloading views (§13).
-- **M5 — Layout mode:** split-pane grid of embed views, layout + pane-local params in one bookmarkable URL (§14, D72).
+- **M5 — Layout mode:** split-pane grid of embed views, layout + pane-local params in one bookmarkable URL (§14, D72). *Removed 2026-12 — see §14.*
 - **M6 — Tab mode:** tabbed set of embed views on the §14 URL model; bookmark folders open as tab layouts (§15).
 - **M7 — Custom templates:** user template folders in `~/.fused-render/templates/` + `registry.json` extension bindings, overriding built-ins (§16).
 - **M8 — Template modes:** 1:n extension→template mapping — folder-per-template built-ins (renamed to public names), ordered mode lists (first = default), registry `list|string|null` grammar (the `"..."` splice shipped here was later removed, D94), `_mode` shell param + icon-only mode switcher, stat `templates` array replacing `template`, html folded in as the hardcoded `["_render", "code"]` sentinel list (§7, §16 / PT-6..PT-12, CT-10..CT-11).
@@ -725,9 +725,11 @@ Write surfaces are decentralized (the code editor via `/api/fs/write`; the sqlit
 - **RO-7** (D110) An archive member's **preview** copy (zip and tar readers) lands **0444**: it is a throwaway — an edit "saved" to it never reaches the archive — and the permission bit routes it through RO-1..RO-6 unchanged (stat.writable false, templates open read-only, `/api/fs/write` refuses, writer gates hold). The copy is written to a unique temp file and `os.replace`'d into place, so a re-preview swaps out a stale read-only copy and a concurrent preview of the same member never sees a half-written or permission-flapping file. Deliberate `extract`/`extract_all` output keeps the original semantics: writable, and failing loudly (EACCES) on a write-protected existing target rather than silently replacing it.
 - **RO-8** *(removed; the number is left as a gap.)*
 
-## 14. Layout Mode — Split Panes (M5)
+## 14. Layout Mode — Split Panes (M5) — REMOVED
 
-Goal: view several files/directories side by side in a resizable grid of panes, with the **entire state — pane arrangement, each pane's location, and all view params — captured in one bookmarkable URL**. Combined with bookmarks (D20) this makes a saved layout a one-click dashboard.
+> **Removed 2026-12 (owner decision).** The split view ("Split right" / "Split down") is gone: no entry point, no `Panel.tsx`. An old `<prefix>/_panel?_layout=(…)` URL (a link, a bookmark, a restored tab) opens its **first pane** as a plain view — or the start folder when `_layout` is unreadable — via a render-time rewrite in `shell/App.tsx` (`layout-codec`'s `firstPanelPane`). The `_layout` codec and the param rules below (LM-2, LM-3, LM-7..LM-9) still stand: tab mode (§15) is built on them. LM-4..LM-6 and LM-10..LM-12 are history.
+
+Goal (historical): view several files/directories side by side in a resizable grid of panes, with the **entire state — pane arrangement, each pane's location, and all view params — captured in one bookmarkable URL**. Combined with bookmarks (D20) this makes a saved layout a one-click dashboard.
 
 ### 14.1 URL & route
 
@@ -781,7 +783,7 @@ Goal: the same URL-is-state model as §14, but as **tabs instead of a grid**: on
 
 ### 15.4 Module
 
-- **TM-10** The §14 codec (escape/parse/encode/segment helpers) lives in a shared **`platform/lib/layout-codec.ts`**; `Panel.tsx`, **`Tabs.tsx`** and `Breadcrumb.tsx` import it. `Tabs.tsx` owns the tab bar, lazy iframes, URL sync and the folder-entry URL (`composeFolderTabsUrl`, TM-8); `shell/App.tsx` carries the `_tab` sentinel branch; the styles are a `.tabs-*` section; the sidebar (`sidebar/BookmarksSection.tsx`) changes only the folder-row click wiring, importing that one function. *Specced as `views/layout-codec.js` / `views/tabs.js` / `main.js` / `sidebar.js` against the vanilla shell (D52).*
+- **TM-10** The §14 codec (escape/parse/segment helpers) lives in a shared **`platform/lib/layout-codec.ts`**; **`Tabs.tsx`** imports it (and `shell/App.tsx`, for the retired `_panel` redirect). `Tabs.tsx` owns the tab bar, lazy iframes, URL sync and the folder-entry URL (`composeFolderTabsUrl`, TM-8); `shell/App.tsx` carries the `_tab` sentinel branch; the styles are a `.tabs-*` section; the sidebar (`sidebar/BookmarksSection.tsx`) changes only the folder-row click wiring, importing that one function. *Specced as `views/layout-codec.js` / `views/tabs.js` / `main.js` / `sidebar.js` against the vanilla shell (D52).*
 
 ## 16. Custom Templates — User Overrides (M7)
 
@@ -12901,8 +12903,8 @@ is never sent it, and every alternation of their generations resets the view
 
 - **NW-7 The SQL engine.** With the engine installed (§55) and the frame
   loaded from the workbench's own origin (`origin == publicOrigin`, never
-  through the embed proxy), the token message is `caps: ["sql"], sqlEngine:
-  {name, version}`; `GET /api/canvases/status` carries the same pair as
+  through the embed proxy), the token message is `caps: ["sql", "udf",
+  "udf-read", "sql-saved"], sqlEngine: {name, version}`; `GET /api/canvases/status` carries the same pair as
   `sql_engine` (null when the engine is not installed; the version is package metadata, and reading it starts
   nothing). Otherwise it is `caps: []` with no `sqlEngine`, as before, and
   every `fused-embed-sql` message is ignored, as is one for a document that
@@ -12911,13 +12913,19 @@ is never sent it, and every alternation of their generations resets the view
   makes the call.
   Frame to page, `fused-embed-sql {req, op, …}`, `req` matching
   `^[A-Za-z0-9._-]{1,128}$` (a message without one is dropped):
-  `query {sql}`; `register {name, bytes | text | handle}` (`handle`:
-  `udf:<token>`, linked, not copied); `drop {name}`; `export {name}`;
+  `query {sql}`; `register {name, bytes | text | handle, keep?}` (`handle`:
+  `udf:<token>` or `run:<key>.<gen>.<i>`, linked, not copied; `keep: {run,
+  index}` also keeps the file as file `index` of the loading run `run`,
+  §55.6); `keep {run, index, bytes}` (bytes the frame holds itself kept as
+  file `index` of `run`); `saved {key, read?}` (answers `handles`, the saved
+  run's files in order, or null, and `savedAt`; with `read: true` also
+  `files`, their bytes); `commit {key, run, count}` (the run's files
+  0..count-1 become the saved run of `key`); `discard {run}`; `drop {name}`; `export {name}`;
   `insert {table, ipc, create}` (`ipc`: an Arrow IPC stream); `cancel
   {target}` (the `req` of a running query); `reset`. Names and tables follow
   §55.2 and are refused as `invalid_args` before any call. Page to frame,
-  `fused-embed-sql-result {req, ok: true, ipc?, bytes?}` (`ipc` for a query,
-  `bytes` for an export) or `{req, ok: false, error: {code, message}}`,
+  `fused-embed-sql-result {req, ok: true, ipc?, bytes?, files?}` (`ipc` for a query,
+  `bytes` for an export, `files` for a read) or `{req, ok: false, error: {code, message}}`,
   `code` one of `invalid_args`, `not_found`, `cancelled`, `engine_error`,
   `too_large`, `unsupported`; a route's `{code, message}` passes through,
   a network failure is `engine_error`, and a handler that throws still
@@ -12929,7 +12937,9 @@ is never sent it, and every alternation of their generations resets the view
   deleted on `pagehide` and when the frame loads a new document; a 404 for the session itself (the engine went
   away) forgets it, answers that request `not_found` ("the SQL session
   ended") and lets the next message start a new one. `reset` deletes it
-  and starts none. Deleting a session does not remove registered files:
+  and starts none. Run ids are namespaced per page load before they reach
+  the server; runs a document leaves unfinished are discarded with its
+  session. Deleting a session does not remove registered files:
   they stay for the engine's life (LQ-2). SQL text and file names are never
   logged.
 
@@ -13399,10 +13409,16 @@ All guarded by `X-Fused` (GETs too); none is on the LAN allowlist.
 | `POST …/{s}/cancel` | `{query_id}` | `{}`; also for an id not started yet |
 | `POST …/{s}/keepalive` | none | `{}`; 404 `not_found` for an unknown session |
 | `PUT …/{s}/file/{name}` | raw bytes | `{}` |
-| `POST …/{s}/file/{name}/link` | `{handle}` (`udf:<token>`; `idx:` → `unsupported`) | `{}` |
+| `POST …/{s}/file/{name}/link` | `{handle}` (`udf:<token>`, `run:<key>.<gen>.<i>`; `idx:` → `unsupported`) | `{}` |
 | `GET` / `DELETE …/{s}/file/{name}` | | the bytes (`application/octet-stream`, nosniff + sandbox CSP) / `{}` |
 | `POST …/{s}/arrow/{table}?create=0\|1` | Arrow IPC stream | `{}`; 1 = create or replace, 0 = append |
 | `DELETE /api/sql/session/{s}` | | `{}` |
+| `POST …/{s}/saved/lookup` | `{key}` | `{handles, saved_at, bytes, gen}` or `{handles: null}` (§55.6) |
+| `POST …/{s}/saved/stage` | `{run, index, name}` | `{}`; `files/<name>` kept as file `index` of `run` |
+| `PUT …/{s}/saved/put/{run}/{index}` | raw bytes | `{}`; the body kept as file `index` of `run` |
+| `POST …/{s}/saved/read` | `{key, gen, index}` | the bytes of file `index` of the key's run committed as `gen`; `not_found` once it expired or was replaced |
+| `POST …/{s}/saved/commit` | `{key, run, count}` | `{saved_at, bytes}`; `not_found` when a file 0..count-1 was not staged |
+| `POST …/{s}/saved/discard` | `{run}` | `{}`; no live session needed |
 
 Errors are `{code, message}`: `invalid_args` 400, `engine_error` 400
 (503 while quitting, when the worker cannot start or when 16 engines are
@@ -13484,6 +13500,45 @@ an id not started yet; `close` interrupts and cancels a session's queue;
 stdin EOF exits at once. Spawned by the first query/insert; stopped (stdin
 closed, killed after 2 s, directory removed) by `refuse_new()` +
 `sql-engine` in `_stop_children` and an always-on shutdown hook.
+
+### 55.6 Saved runs (`sql/saved.py`)
+
+A page that loads data into the engine as a series of files can keep the
+series (a run) on disk, so its next open links the same files back at once
+instead of loading them again. fused-render never reads the files: a run is
+opaque bytes under a key. A canvas widget node uses it for data its widgets
+fetch in the frame (NW-7), the counterpart of the UDF relay's saved results
+(NW-9), where fused-render runs the UDF itself.
+
+- **SQ-1 Key.** sha256 of the session's scope, the account that scope's
+  credentials sign in as (hashed token `sub`, as SR-1) and the page's own
+  key (`[A-Za-z0-9._-]{1,128}`). The page never supplies scope or account,
+  so a run is found only by the same account in the same environment, and
+  every page that loads the same thing under the same key shares one run.
+- **SQ-2 Unit.** A run is saved whole or not at all. Each file is staged as
+  it is registered (`staging/<run>/<index>`, a hard link to the engine's
+  `files/<name>`, read-only on POSIX); `commit` with `count` makes files
+  0..count-1 the key's run, replacing the previous one (engines that linked
+  the old files keep them), and fails `not_found` when one is missing;
+  `count` 0 (an empty answer) removes the key's run instead. A file the
+  relay could not stage still registers; its run then fails to commit. A
+  run is bound to the account its first file was staged under; a commit
+  under another account is refused (`invalid_args`). An
+  unfinished run is discarded by the page or swept after an hour.
+- **SQ-3 Reading.** `lookup` answers the run's files as `run:<key>.<gen>.<i>`
+  handles, which `register_link` hard-links into `files/` (§55.3). A saved
+  run is always the page's to label saved; it is not checked for freshness.
+  `gen` names one commit: a handle or read of a run since replaced (or
+  expired) is `not_found`, checked after the file is linked or opened, so
+  a reader never mixes two runs' files.
+  A page that draws bytes instead of querying them (map tiles, one run per
+  tile) stages each with `saved/put` and reads them back with `saved/read`.
+- **SQ-4 Bounds.** `<home>/cache/sql-saved/runs/<key>/` (files `0..n-1` and
+  `run.json`), never in a canvas folder. As SR-3: no size limit, older than
+  7 days is a miss and is removed, the daily UDF prune (`store.prune`) also
+  prunes runs, stale staging and interrupted replaces. `GET /api/udf/saved`
+  counts runs with the saved UDF results and `DELETE /api/udf/saved` clears
+  both (SR-5).
 
 ## 56. Workspace — Tabs On The Left, One Panel On The Right (D1514)
 
@@ -13691,8 +13746,8 @@ off side.
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
-  380 makes it a drawer over the tabs' right part, at 380px or the room
-  there is, the tabs keeping the whole row under it and no seam drawn. Its
+  380 makes it a drawer over the whole row up to the rail (full width,
+  since no seam is drawn there), the tabs keeping the whole row under it. Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its

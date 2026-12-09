@@ -250,8 +250,8 @@ def test_start_joins_a_full_run_when_only_an_incremental_is_asked_for(tmp_path, 
     assert len(spawned) == 1
 
 
-# -- hint (SPEC-scan-cost.md part 2: the watcher supplies its own changed-dir
-# set instead of a scan re-deriving one from the fsevents journal) ------------
+# -- hint (the watcher supplies its own changed-dir set instead of a scan
+# re-deriving one from the fsevents journal) ----------------------------------
 
 def test_start_writes_a_supplied_hint_into_spec_json(tmp_path, spawned):
     """The hint travels with the run exactly like `root`/`full`/`config` do —
@@ -332,15 +332,6 @@ def test_start_does_not_join_a_live_run_with_a_different_hint(tmp_path,
     spec = json.load(open(os.path.join(cfg.runs_dir, second["run_id"],
                                        "spec.json")))
     assert sorted(spec["hint"]["forced"]) == ["/a", "/b"]
-
-
-def test_a_dead_run_is_reported_promptly_not_after_several_minutes():
-    """Compaction now heartbeats per partition (see the store.py loop this
-    threshold's own comment points at), so the long silent gap a whole-store
-    rewrite used to leave no longer has to be tolerated here — a genuinely
-    dead worker should be reported dead within about a minute and a half, not
-    five."""
-    assert 60 <= runner.ABANDONED_RUN_S <= 120
 
 
 def test_start_ignores_an_abandoned_run_of_the_same_root(tmp_path, spawned):

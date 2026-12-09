@@ -494,7 +494,8 @@ def api_fs_reveal(body: dict = Body(...), x_fused: str | None = Header(default=N
     # Open the path in the OS file manager (Finder / Explorer / xdg).
     # Browsers block file:// navigation from http pages, so the breadcrumb's
     # reveal button goes through the server, which is local-only.
-    # A file is revealed selected inside its folder; a directory is opened.
+    # A file is revealed selected inside its folder; a directory is opened
+    # (or, with `select`, revealed like a file).
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -505,7 +506,9 @@ def api_fs_reveal(body: dict = Body(...), x_fused: str | None = Header(default=N
     if not os.path.exists(path):
         return _error(f"no such path: {path}", status=404)
 
-    is_dir = os.path.isdir(path)
+    # `select`: a directory too is shown selected in its parent folder (the
+    # explorer's flat "Reveal in Finder" on an app or canvas), not opened.
+    is_dir = os.path.isdir(path) and not body.get("select")
     if sys.platform == "win32":
         # A directory opens in Explorer via the shell verb; a file is revealed
         # selected inside its folder (`explorer /select,` wants backslashes).
@@ -517,7 +520,8 @@ def api_fs_reveal(body: dict = Body(...), x_fused: str | None = Header(default=N
     elif sys.platform == "darwin":
         cmd = ["open", path] if is_dir else ["open", "-R", path]
     else:
-        cmd = ["xdg-open", path if is_dir else os.path.dirname(path)]
+        # Trailing slash stripped first: dirname("/a/b/") is "/a/b" itself.
+        cmd = ["xdg-open", path if is_dir else os.path.dirname(os.path.normpath(path))]
     # posix-spawn-exempt: `cmd` is assembled above as "open"/"xdg-open"/
     # "explorer" — the OS's file-manager launcher, never git. The static sweep in
     # tests/test_git_posix_spawn.py cannot see through the variable to know

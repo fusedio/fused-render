@@ -135,24 +135,21 @@ export const APP_PAGE_PREFIX = "/apps/";
 /** Tab-strip order; the first is the default. THE list: the type below is
  *  derived from it, and AppPage.tsx's `TAB_DEFS` is a `Record` over that type,
  *  so adding a tab is one string here plus one entry there — the compiler
- *  refuses the second being forgotten. Every tab here is offered on every
- *  folder — there used to be a sixth, conditional `git` tab (shown only
- *  inside a work tree); it is GONE
- *  (docs/app-page-version-dropdown-plan.html), replaced by a page-wide
- *  version picker (AppVersionPicker.tsx) that is read-only about git and
- *  never hides a tab. A stale `?_tab=git` deep link falls back to the
- *  default tab (appPageTabFromSearch's own silent-fallback rule below), the
- *  same as any other unknown tab.
+ *  refuses the second being forgotten.
  *
- *  ONE EXCEPTION to "every tab on every folder": `community`, the
- *  contribution loop's tab (shell/contrib/CommunityTab.tsx, CONTRIB_LOOP.md
- *  §19.4), is offered only on an app the user owns or a classified copy of
- *  someone else's — AppPage decides from `/api/contrib/ladder` and
- *  `/api/contrib/app`, and a `?_tab=community` link on any other folder
- *  falls back to the default the same silent way. It is LAST so its arrival
- *  after those reads never shifts the tabs the page opened with. It replaced
- *  the `proposals` tab: a `?_tab=proposals` link names it still. */
-export const APP_PAGE_TABS = ["overview", "tasks", "files", "api", "doctor", "community"] as const;
+ *  THREE CONDITIONAL TABS, all after the ones every folder has, so their
+ *  arrival after a read never shifts the tabs the page opened with:
+ *  `mcp` and `git` (2026-12-08, the folder kebab's MCP config dialog and Git
+ *  view moved onto the page) are offered when the folder offers that
+ *  template mode (explorer lib/dir-mode, the same probe the menu rows used),
+ *  and `community`, the contribution loop's tab (shell/contrib/CommunityTab.tsx,
+ *  CONTRIB_LOOP.md §19.4), only on an app the user owns or a classified copy
+ *  of someone else's — AppPage decides from `/api/contrib/ladder` and
+ *  `/api/contrib/app`. A `?_tab=` link to a tab the folder does not offer
+ *  falls back to the default the same silent way an unknown tab does.
+ *  Community replaced the `proposals` tab: a `?_tab=proposals` link names it
+ *  still. */
+export const APP_PAGE_TABS = ["overview", "tasks", "files", "api", "doctor", "mcp", "git", "community"] as const;
 export type AppPageTab = (typeof APP_PAGE_TABS)[number];
 export const DEFAULT_APP_PAGE_TAB: AppPageTab = APP_PAGE_TABS[0];
 

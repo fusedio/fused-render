@@ -84,15 +84,6 @@ test("the chat renders in its own box and NO iframe, with the mount class on it"
   expect(classes(r).some((c) => c.includes("chat-frame-placeholder"))).toBe(false);
 });
 
-test("the chunk's cover is the plain skeleton, with no host class", async () => {
-  // The Suspense COVER is the one node a test cannot reach — the chunk is
-  // already resolved here (see the top-level `await import`), so the fallback
-  // never paints. Pinned at the source instead: a host class on it would be a
-  // geometry the box does not have (a compact card's cover scaled twice).
-  const src = await Bun.file(new URL("./ChatMount.tsx", import.meta.url)).text();
-  expect(src).toMatch(/<Suspense fallback=\{<ChatFramePlaceholder \/>\}>/);
-});
-
 test("a chunk that fails to load is an error card with a reload, not a blank shell", async () => {
   // The deploy case `__BUILD_VERSION__` exists for: a tab open across a deploy
   // asks for a hashed chunk that is gone. Without a boundary that throw unmounts

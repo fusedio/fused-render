@@ -1,6 +1,6 @@
 // The classification is the whole feature: get it wrong and the user is sent
 // to a page about installing something they already have.
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import {
   CLAUDE_INSTALL_COMMAND,
@@ -10,7 +10,6 @@ import {
   OPENCODE_INSTALL_COMMAND,
   troubleInstructions,
   resetAnnouncedTemplateErrors,
-  shouldAnnounceTemplateError,
   syncRegistryToast,
   isClaudeTrouble,
   troubleHelpUrl,
@@ -139,32 +138,6 @@ test("the install command is the one the download page tells people to run", () 
   expect(CLAUDE_INSTALL_COMMAND_WINDOWS).toBe("irm https://claude.ai/install.ps1 | iex");
 });
 
-
-test("a broken registry is announced once, not once per file", () => {
-  // The error rides EVERY stat, so the naive wiring is a toast on every click
-  // for as long as the registry stays broken.
-  resetAnnouncedTemplateErrors();
-  const err = "cannot read registry.json: Expecting property name (char 2)";
-  expect(shouldAnnounceTemplateError(err)).toBe(true);
-  expect(shouldAnnounceTemplateError(err)).toBe(false);
-  expect(shouldAnnounceTemplateError(err)).toBe(false);
-});
-
-test("a DIFFERENT kind of broken is said again", () => {
-  // The user edited the registry and got it wrong another way. That is new
-  // news, and staying quiet would look like the first fix worked.
-  resetAnnouncedTemplateErrors();
-  expect(shouldAnnounceTemplateError("cannot read registry.json: bad JSON")).toBe(true);
-  expect(shouldAnnounceTemplateError("registry.json: not an object")).toBe(true);
-});
-
-test("an empty message is never announced", () => {
-  resetAnnouncedTemplateErrors();
-  expect(shouldAnnounceTemplateError("")).toBe(false);
-  expect(shouldAnnounceTemplateError("   ")).toBe(false);
-});
-
-
 // -- the brief for an agent ---------------------------------------------------
 
 test("the instructions tell an agent what to RUN, not just what broke", () => {
@@ -283,19 +256,6 @@ test("the unknown-path line states no cause, because there are several", () => {
     expect(text).not.toContain("the failure above");
     expect(text).not.toContain("would have told me");
   }
-});
-
-test("a registry that is fixed and breaks again is announced again", () => {
-  // The recovery path Preview relies on. The sticky toast is taken down when
-  // `template_error` clears, and the message is forgotten at the same moment —
-  // otherwise the identical fault arriving again (a repair that did not hold, a
-  // second bad edit) would stay silent, which reads as the fix having worked.
-  resetAnnouncedTemplateErrors();
-  const err = "cannot read registry.json: Expecting property name (char 2)";
-  expect(shouldAnnounceTemplateError(err)).toBe(true);
-  expect(shouldAnnounceTemplateError(err)).toBe(false);
-  resetAnnouncedTemplateErrors(); // what the recovery does
-  expect(shouldAnnounceTemplateError(err)).toBe(true);
 });
 
 
@@ -581,4 +541,12 @@ test("the OpenCode brief installs with npm and signs in from a terminal", () => 
   expect(signedOut).not.toContain("codex login");
   expect(signedOut).not.toContain("GEMINI_API_KEY");
   expect(signedOut).not.toContain(OPENCODE_INSTALL_COMMAND);
+});
+
+describe("the CLI's newer limit sentences", () => {
+  test("a 5-hour or weekly limit is the plan limit, never a generic failure", () => {
+    expect(troubleKind("You've hit your 5-hour limit · resets 9pm (America/New_York)")).toBe("limit");
+    expect(troubleKind("You've hit your weekly limit · resets Mon 9am")).toBe("limit");
+    expect(troubleKind("Command exceeded the 15-hour limit")).not.toBe("limit");
+  });
 });

@@ -56,15 +56,14 @@ const JOB: Job = {
   group: "j1",
 };
 
-// Bug 1 (SPEC-quiet-notifications.md): the Playground is the one producer
-// that must send a DISTINCT `X-Fused-Source` — a render's own `page` field
-// is deliberately left to fall back to its output path (so a click opens
-// the file), which makes `page` useless for "is the user still on the page
-// that asked for this". Without this header, `Job.source` on the server
-// falls back to whatever `page` resolves to (the same value), and a
-// server-backed render can never be suppressed while the Playground is
-// open. This pins that the client actually sends it, not just that the
-// server can read it if sent.
+// The Playground is the one producer that must send a DISTINCT
+// `X-Fused-Source` — a render's own `page` field is deliberately left to
+// fall back to its output path (so a click opens the file), which makes
+// `page` useless for "is the user still on the page that asked for this".
+// Without this header, `Job.source` on the server falls back to whatever
+// `page` resolves to (the same value), and a server-backed render can
+// never be suppressed while the Playground is open. This pins that the
+// client actually sends it, not just that the server can read it if sent.
 async function capturedRequest(call: () => Promise<unknown>): Promise<{
   url: string;
   headers: Record<string, string>;
@@ -96,9 +95,9 @@ test("startImage sends X-Fused-Source, the raising route, without touching X-Fus
   expect(req.url).toBe("/api/ai/image");
   // Percent-encoded, like `X-Fused-Page`'s own header (api.ts's `runHeaders`)
   // and unquoted the same way server-side (`unquote(x_fused_source)`,
-  // ai_runtime.py) — SPEC-quiet-notifications.md bug 2 routed this header
-  // through api.ts's shared `ambientSourceHeaders`, which now encodes it to
-  // match that convention rather than sending the raw path.
+  // ai_runtime.py) — this header is routed through api.ts's shared
+  // `ambientSourceHeaders`, which now encodes it to match that convention
+  // rather than sending the raw path.
   expect(req.headers["X-Fused-Source"]).toBe(encodeURIComponent(currentPresencePage()));
   // Deliberately absent: sending X-Fused-Page here would make the render's
   // OWN `page` (the render's output-path click destination) permanently
@@ -423,7 +422,7 @@ test("streamChat omits images entirely when none are attached", async () => {
   expect("images" in sentBody!).toBe(false);
 });
 
-// -- model slot conflicts (SPEC-model-slot-conflict.md) ----------------------
+// -- model slot conflicts ----------------------
 //
 // Unlike a cold start's 409 (`ModelLoading`, watched and retried above), a
 // slot conflict's 409 is terminal: two different models are fighting over

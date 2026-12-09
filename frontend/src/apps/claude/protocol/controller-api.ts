@@ -118,6 +118,10 @@ export interface AssistantTurn {
    *  line (ui/run-when `turnWorkedWords`) is measured to when the segments
    *  have none; a restored turn reads its segments' clocks instead. */
   endedAt?: number;
+  /** A RESTORED reply's opening instant, epoch seconds (agent.py `_history`).
+   *  Not drawn: it is what places the reply before or after a limit row
+   *  (run-controller `refreshHistory`). Absent on a live turn. */
+  at?: number;
 }
 
 /**
@@ -164,6 +168,13 @@ export interface ErrorTurn {
   kind: TroubleKind;
   /** The plan window the failure carried (kind `limit` only). */
   quota?: import("./types").Quota;
+  /** A RESTORED failure's instant, epoch seconds (agent.py `_history`). */
+  at?: number;
+  /** The failure that ENDED a run (the CLI's own error result), as opposed to
+   *  a refusal reported while a run was going ("Could not send"). Only such a
+   *  failure is resolved by a reply that comes after it with no new user line
+   *  in between: a background task's wake, the CLI carrying on by itself. */
+  runEnd?: boolean;
 }
 
 /** A context compaction: drawn as a divider with the summary folded away. Not
@@ -613,6 +624,14 @@ export interface ChatController {
    * was sent, false when no landed line could be named.
    */
   sendQueuedNow(): Promise<boolean>;
+  /**
+   * ↑ ON A QUEUED LINE THE RUN HOLDS: take the newest one back before the run
+   * reads it (`unqueue` — an undrained inbox entry is removed, a drained one is
+   * cancelled in the CLI's own queue). Resolves the words as typed, its bubble
+   * and queue entry gone; null when nothing could be taken back (the run
+   * already read it, no live run, another backend).
+   */
+  unqueueNewest(): Promise<string | null>;
   /** The Approvals pill changed: when a run is live, switch ITS mode now through
    *  the `set_mode` action (no message, no turn) and follow the reply into
    *  `ChatState.permissionMode`. No live run → nothing; the value rides the next send. */
@@ -819,11 +838,31 @@ export interface ControllerDeps {
    *  memory of what this frame posted, so a reload or a second limit hit
    *  cannot orphan one. Defaults to `getSchedule`. */
   listSchedule?: () => Promise<{
-    entries: Array<{ id: string; session_id: string; message: string; state: string; created?: string }>;
+    entries: Array<{
+      id: string;
+      session_id: string;
+      message: string;
+      state: string;
+      /** The comeback's other mark, beside its prompt (`CONTINUE_TITLE`). */
+      title?: string;
+      created?: string;
+      /** A Retry now's continue / an "Ask again" copy: a person's press, never
+       *  a booked comeback (`scheduled.schedComebackBookedAt`). */
+      retry_of?: string;
+      resent_from?: string;
+    }>;
   }>;
   /** ADDED: cancels one booked comeback (`retireLimit`). Defaults to
    *  `cancelScheduledMessage`. */
   cancelSchedule?: (id: string) => Promise<unknown>;
+  /** ADDED: when the newest usage-limit comeback the chat's schedule poll
+   *  lists as pending on this session was booked (epoch ms, 0 none). A reply
+   *  NEWER than it cancels it even when no limit row of this frame's went with
+   *  it (a reload already dropped them, another window drew them) —
+   *  `retireErrors`; an older run's reply (a reload re-attaching to the run
+   *  before the limit) does not. Absent: only a retired limit row sends the
+   *  cancel. */
+  comebackBookedAt?: () => number;
   /** ADDED: `sleep` for the 400 ms poll cadence and the follow-up wait —
    *  injectable so a test runs the loop without real time (T:16377). */
   sleep?: (ms: number) => Promise<void>;

@@ -17,8 +17,6 @@ import type { ChatState } from "../protocol/controller-api";
 import type { PermissionRow } from "../protocol/types";
 import { Transcript } from "./Transcript";
 import { INTERRUPT_MARK, isInterruptMark } from "./Turn";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 const mounted: Array<ReturnType<typeof create>> = [];
 function mount(el: React.ReactElement) {
@@ -499,17 +497,6 @@ test("an open card is plain flow after the turns: nothing sticks, caps or locks"
     />,
   );
   expect(pin(r)).toContain("has-open");
-  const sheet = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-  const rule = sheet.slice(sheet.indexOf(".chat-root .chat-tailpin.has-open {"));
-  const body = rule.slice(0, rule.indexOf("}"));
-  expect(body).not.toContain("position: sticky");
-  expect(body).not.toContain("max-height");
-  expect(body).not.toContain("overflow");
-  expect(sheet).not.toContain(".is-pinned");
-  expect(sheet).not.toContain(".is-locked");
-  expect(sheet).not.toContain("--c-port-h");
-  // The scrollport is NOT a size container (WebKit loses its scroll offset).
-  expect(sheet).not.toMatch(/^\s*container-type:/m);
   expect(wrap(r)).not.toContain("is-locked");
   // The card renders inside the tail wrapper, which follows the turns.
   expect(cards(r)[0].inTurn).toBe(null);
@@ -695,14 +682,4 @@ test("…but with nothing open, the receipt IS brought into view", () => {
 
   h.update(view([row({ id: "p1", decision: "allow", placement: "parked", parkedIn: "a:1" })]));
   expect(h.calls).toContain("scrollIntoView:p1");
-});
-
-// ── the text lane: avatarless content lines up with avatar content ────────
-test("no gutter: the text lane is 0, so every row shares the column's left edge", () => {
-  const sheet = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-  expect(sheet).toContain("--c-turn-lane: 0px;");
-  const noAv = sheet.slice(sheet.indexOf(".chat-root .turn.assistant.no-avatar .body {"));
-  expect(noAv.slice(0, noAv.indexOf("}"))).toContain("margin-left: var(--c-turn-lane);");
-  const tail = sheet.slice(sheet.indexOf(".chat-root .chat-tailpin > .turn.working {"));
-  expect(tail.slice(0, tail.indexOf("}"))).toContain("margin-left: var(--c-turn-lane);");
 });

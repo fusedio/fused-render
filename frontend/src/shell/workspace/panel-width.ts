@@ -55,3 +55,31 @@ function subscribe(fn: () => void): () => void {
 export function usePanelWidth(): number {
   return useSyncExternalStore(subscribe, getPanelWidth, getPanelWidth);
 }
+
+// THE PANEL CHAT'S DETACHED SIZE (owner, 2026-12-07: "drag the sidebar header
+// to get into a pinned floating window, remember size"; panel-detach): the
+// size of the last chat dragged out of the panel into a floating window, per
+// viewer — the layout document's `wsDetachedChat`, beside the rail cards'
+// dragged sizes and in their shape. Written only when the reader resizes a
+// dragged-out window (useCardMove `commitBox`), and only the side the resize
+// changed; the next drag-out opens at it instead of the panel's own size.
+// Unset until the first such resize: the drag-out itself writes nothing
+// (panel-detach "THE SIZE").
+export function getDetachedSize(): { width: number; height: number } | null {
+  const s = getUiLayout().wsDetachedChat;
+  return s && Number.isFinite(s.width) && Number.isFinite(s.height) ? { width: s.width, height: s.height } : null;
+}
+
+/** `changed`: the sides the reader's resize moved. An untouched side keeps
+ *  the document's own (read inside the updater, so a replay onto the
+ *  server's copy keeps that copy's — RailPeek's docked resize does the same);
+ *  the resized box only when nothing is remembered. */
+export function setDetachedSize(size: { width: number; height: number }, changed: { width: boolean; height: boolean } = { width: true, height: true }): void {
+  const got = { width: Math.round(size.width), height: Math.round(size.height) };
+  patchUiLayout((d) => {
+    const prev = d.wsDetachedChat;
+    const width = changed.width || !prev ? got.width : prev.width;
+    const height = changed.height || !prev ? got.height : prev.height;
+    return prev?.width === width && prev?.height === height ? d : { ...d, wsDetachedChat: { width, height } };
+  });
+}

@@ -334,6 +334,21 @@
   opacity: 0.25;
   transition: opacity 120ms ease;
 }
+/* …one IN PROGRESS or BLOCKED (the board's two lanes: in_progress + queued
+   + a live background job's blue ring, tasks-lib `boardLane`; blocked +
+   needs_attention) at half, so live or stuck work in another tab
+   still reads (owner, 2026-12-09: "have the in progress and blocked to be
+   like 50% alpha rather than 25%"). Before the hover rule: same
+   specificity, the pointer still wins. */
+.claude-rail-seat.is-off:has(
+    .schedule-ring--in_progress,
+    .schedule-ring--queued,
+    .schedule-ring--background,
+    .schedule-ring--blocked,
+    .schedule-ring--needs_attention
+  ) {
+  opacity: 0.5;
+}
 .claude-rail-seat.is-off:hover,
 .claude-rail-seat.is-off:focus-within {
   opacity: 1;
@@ -412,7 +427,10 @@
   overscroll-behavior: contain;
   background: var(--bg);
   color: var(--fg);
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--bg) 70%, transparent),
@@ -1017,7 +1035,10 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
      it, so the border stands on a thin band of our own tone whatever panel
      is beneath — the same trick a menu on a menu uses. The drop shadow does
      the rest. */
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   box-shadow:
@@ -1439,7 +1460,7 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
    two pills with a chevron between — the place, then where in it — in the
    rail cards' head and at the chat's own identity row's right end. A tag
    that is a door wears the fill and the ink; one naming the place the page
-   already stands on is the outline alone, muted, the default cursor. */
+   already stands on is the word alone, muted, the default cursor. */
 .place-tags {
   display: inline-flex;
   align-items: center;
@@ -1481,6 +1502,17 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
 .place-tag.is-file,
 .place-tag.is-node {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+/* THE ACTIVE TAB'S OWN PLACE IS PLAIN TEXT (Akshil, 2026-12-08: "the pill
+   border around fused should also go away if the tab is active … part of
+   universal header so should be done everywhere"): a tag that is no door
+   names the place the page — the active tab — already stands on, so it
+   drops the pill's outline too. The border stays, transparent, so the word
+   keeps its seat and the same word is the same width in every head. Scoped
+   to the tags group: the hint row's place pill (`.hint-row-place`) is a
+   span outside it and keeps its dress. */
+.place-tags span.place-tag {
+  border-color: transparent;
 }
 a.place-tag.is-door {
   background: rgba(var(--tint), 0.08);

@@ -5828,3 +5828,7 @@ Supersedes D1584 (centring of a tab's label on the header line).
 Supersedes D630 ("a re-stage wipes the template `.venv`").
 - **Decision.** `_stage` carries each ready venv over, dropping its sidecar when `pyproject.toml`/`uv.lock` changed so the next use re-syncs in place. `_env_install_worker._build` reads the manifest digest before `uv sync`, so a mid-sync change is not recorded as current.
 - **Why.** On macOS a fresh venv costs a 7 to 28 s first-load scan of its native libraries; the wipe was not a cheap relink.
+
+## D1607: A completed turn flagged `is_error` reports its `errors`, not its reply (2026-12-09)
+- **Decision.** A result row with `is_error` but `terminal_reason == "completed"` (auto mode left tool calls unchecked) takes its error text from `errors`, each trailing `[tag]` stripped. The bot engine treats it as a finished turn: the reply is final, and the skipped actions show as a `note` line. `claude_agent/agent.py`, `bots/agent_engine.py` and `server/ai.py` each apply this; every other `is_error` row keeps the failure path.
+- **Why.** In that shape `result` is the model's whole reply, so it was being shown as an error. Real failures (limit hits, "Not logged in") are `terminal_reason: "api_error"` with the text in `result`. Each site keeps its own copy because agent.py is loaded by path and cannot be imported from the others.

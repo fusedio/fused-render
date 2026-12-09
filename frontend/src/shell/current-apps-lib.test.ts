@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import type { CurrentAppEntry } from "@platform/lib/api";
 import {
   APP_PAGE_TABS,
@@ -47,30 +46,6 @@ describe("the displayed order", () => {
     // the order on screen — the server sorts by newest task activity.
     const out = currentApps([entry(L, "linked"), entry(B), entry(A)]);
     expect(out.map((a) => a.path)).toEqual([L, B, A]);
-  });
-});
-
-describe("CurrentAppsSection's half of the order", () => {
-  const SECTION = readFileSync(
-    new URL("./CurrentAppsSection.tsx", import.meta.url),
-    "utf8",
-  );
-
-  it("keeps no order of its own — nothing sorts, numbers, drags or imports one", () => {
-    // Recency is the server's (owner, 2026-10-23: no user order, no dragging).
-    for (const gone of [
-      "assignSequences", "bySequence", "reorderTo", "orderedSlugs", "appOrder",
-      "setCurrentAppsOrder", "moveSlug", "parseSavedOrder", "LEGACY_ORDER_KEY",
-      "onDragStart", "onDrop", "draggable",
-    ]) {
-      expect(SECTION).not.toContain(gone);
-    }
-  });
-
-  it("reads the desk from its own endpoint, not from the pulse", () => {
-    expect(SECTION).toContain("getCurrentApps()");
-    expect(SECTION).toContain("removeCurrentApp(app.path)");
-    expect(SECTION).not.toContain("archiveTask(");
   });
 });
 
@@ -135,9 +110,11 @@ describe("app page codec", () => {
     expect(appPageTabFromSearch("")).toBe("overview");
   });
 
-  it("the Git tab is gone: APP_PAGE_TABS never offers it, and a stale ?_tab=git deep link falls back to the overview like any other unknown tab", () => {
-    expect(APP_PAGE_TABS).not.toContain("git");
-    expect(appPageTabFromSearch("?_tab=git")).toBe("overview");
+  it("MCP and Git are tabs: ?_tab=mcp and ?_tab=git name them", () => {
+    expect(APP_PAGE_TABS).toContain("mcp");
+    expect(APP_PAGE_TABS).toContain("git");
+    expect(appPageTabFromSearch("?_tab=mcp")).toBe("mcp");
+    expect(appPageTabFromSearch("?_tab=git")).toBe("git");
   });
 
   it("Community replaced Proposals: ?_tab=proposals names the community tab", () => {

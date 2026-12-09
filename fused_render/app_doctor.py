@@ -101,7 +101,7 @@ _CHECK_META: dict[str, tuple[str, str, str]] = {
     "readme": ("essentials", "info", "fact"),
     "icon": ("essentials", "warning", "fact"),
     "device-paths": ("sharing", "warning", "candidate"),
-    # Consolidated repo-health row (SPEC-doctor-git-ai-errors.md): committed +
+    # Consolidated repo-health row: committed +
     # pushed + not-behind-origin, in one. The first two are answered from
     # local refs only; "behind origin" needs a real fetch, which this never
     # performs inline — see `_repo_health_check`.
@@ -718,19 +718,19 @@ def _icon_check(app_dir: str) -> dict:
 
 def _repo_health_check(app_dir: str) -> dict:
     """The consolidated Sharing-section row: every change committed, every
-    commit pushed, and not behind origin — in one (SPEC-doctor-git-ai-
-    errors.md). The first two are answered entirely from local refs
-    (`_git_pending`/`_pushed_pending`, no network). "Behind origin" needs a
-    real fetch, which THIS FUNCTION NEVER PERFORMS ITSELF: it only calls
-    `git_upstream.note_app_opened`, which does no synchronous git work of its
-    own — it dispatches a throttled, best-effort BACKGROUND check (see that
-    module's docstring) and returns immediately. What follows reads whatever
-    `git_upstream`'s own cache (`repo_state_for`) already has for this repo
-    root: fresh from a moment ago, stale from up to `CHECK_TTL_S` earlier, or
-    still empty because the fetch has not resolved (or ever will — offline,
-    no remote, expired auth). A slow or unreachable remote can therefore
-    never make a doctor report slow; a caller that reopens Doctor a moment
-    later sees the row filled in once the background fetch has landed.
+    commit pushed, and not behind origin — in one. The first two are answered
+    entirely from local refs (`_git_pending`/`_pushed_pending`, no network).
+    "Behind origin" needs a real fetch, which THIS FUNCTION NEVER PERFORMS
+    ITSELF: it only calls `git_upstream.note_app_opened`, which does no
+    synchronous git work of its own — it dispatches a throttled, best-effort
+    BACKGROUND check (see that module's docstring) and returns immediately.
+    What follows reads whatever `git_upstream`'s own cache (`repo_state_for`)
+    already has for this repo root: fresh from a moment ago, stale from up to
+    `CHECK_TTL_S` earlier, or still empty because the fetch has not resolved
+    (or ever will — offline, no remote, expired auth). A slow or unreachable
+    remote can therefore never make a doctor report slow; a caller that
+    reopens Doctor a moment later sees the row filled in once the background
+    fetch has landed.
 
     A remote that is unresolved reads as SKIP, with the reason stated — never
     FAIL: an unreachable remote is not a defect in the app being reviewed.
@@ -795,10 +795,10 @@ def _repo_health_check(app_dir: str) -> dict:
 
     # Pull is only ever a real option when the fetch confirmed a positive
     # behind count AND the row's own on_default/clean signals say
-    # `update_repo`'s preflight (not-default / dirty) would not refuse it —
-    # see B1 in FIXES-round-1.md. `showsPullAction` (appdoctor-lib.ts) makes
-    # the identical decision from these same three fields; keep the two in
-    # sync rather than re-deriving one from the other.
+    # `update_repo`'s preflight (not-default / dirty) would not refuse it.
+    # `showsPullAction` (appdoctor-lib.ts) makes the identical decision from
+    # these same three fields; keep the two in sync rather than re-deriving
+    # one from the other.
     can_pull = bool(behind) and on_default is True and clean is True
 
     # What `behind`/`ahead` are actually measured against — `origin` on the
@@ -873,7 +873,7 @@ def _repo_health_check(app_dir: str) -> dict:
         # pushed somewhere" — with no upstream configured, that half of the
         # row can never be confirmed, so this must not read as PASS (the
         # previous `pushed` row correctly SKIPped here; the consolidation
-        # regressed it — B2 in FIXES-round-1.md).
+        # regressed it).
         state = SKIP
         detail = "no upstream remote configured for this folder — nothing to compare against"
     elif auto_bits:
@@ -1012,10 +1012,10 @@ def _same_path(a, b) -> bool:
 
 def _repo_health_advice(*, commit, push, behind, can_pull, on_default, clean,
                          default_branch):
-    """The `git` row's trailing advice sentence — F2 in FIXES-round-1.md: it
-    must name only the actions that would actually help, in `commit, push, or
-    pull` order, never a generic "pull, commit, or push" that mentions an
-    action nothing failed over.
+    """The `git` row's trailing advice sentence: it must name only the
+    actions that would actually help, in `commit, push, or pull` order, never
+    a generic "pull, commit, or push" that mentions an action nothing failed
+    over.
 
     When origin has moved on (`behind`) but the row's own on_default/clean
     signals mean a direct Pull would be refused (B1), this says what has to
@@ -1025,8 +1025,8 @@ def _repo_health_advice(*, commit, push, behind, can_pull, on_default, clean,
     `clean` is the WHOLE-repo dirty signal (Pull's own preflight), while
     `commit` is this row's own PATH-scoped one — a dirty path always implies
     a dirty whole repo, so when both fire the blocker must not re-mention
-    "commit" a second time (G2 in FIXES-round-3.md: this used to read
-    "commit or commit or stash your changes to pull...")."""
+    "commit" a second time (this used to read "commit or commit or stash
+    your changes to pull...")."""
     bits = []
     if commit:
         bits.append("commit")
@@ -1355,8 +1355,12 @@ def doctor_prompt_all(entry_html: str, checks: list[dict]) -> str:
     only when there was at least one failing row to maybe act on."""
     entry_name = os.path.basename(entry_html)
     # A `contrib` row (`_contrib_git_row`) is resolved on the app page, never
-    # by a fix session running git in the folder.
-    failing = [c for c in checks if c["state"] == FAIL and not c.get("contrib")]
+    # by a fix session running git in the folder; the `preview` row is a
+    # screenshot the Doctor's Set preview takes, never a Claude session's.
+    failing = [
+        c for c in checks
+        if c["state"] == FAIL and not c.get("contrib") and c.get("id") != "preview"
+    ]
     if not failing:
         return (
             f"{DOCTOR_PROMPT_PREFIX} — check `{ALL}` (`{entry_name}` is its entry page, "

@@ -32,6 +32,7 @@ export type Action =
   | "live_host"
   | "send"
   | "send_now"
+  | "unqueue"
   | "set_mode"
   | "commands"
   | "task_output"
@@ -307,6 +308,8 @@ export interface AgentRequests {
   send: SendRequest;
   /** Ctrl+X on a line the run already holds: the `send_now` interrupt naming it. */
   send_now: { run_id: string; client_uuid: string };
+  /** ↑ on a queued line the run holds: drop it before the run reads it. */
+  unqueue: { run_id: string; client_uuid: string };
   /** The pill changed on a live run: apply the mode now, no message, no turn. */
   set_mode: { run_id: string; permission_mode: string };
   commands: CommandsRequest;
@@ -956,6 +959,9 @@ export interface HistoryAssistantTurn {
   segments?: Segment[];
   /** Only on the LAST turn and only when true (agent.py:5049-5050). */
   stopped?: true;
+  /** When the reply OPENED, epoch seconds (its first record's `_row_ts`).
+   *  Not `ts`: nothing draws it. Absent on an older server or an unstamped row. */
+  at?: number;
 }
 /** A turn that FAILED — Claude Code's own `isApiErrorMessage` record (no
  *  network, a 429, an exhausted usage limit), which agent.py `_history` lifts
@@ -966,6 +972,8 @@ export interface HistoryErrorTurn {
   text: string;
   /** The transcript's `quotaLimits` on a failed row — only a limit hit has it. */
   quota?: Quota;
+  /** When it failed, epoch seconds (`_row_ts`). Absent on an older server. */
+  at?: number;
 }
 /** Claude Code's compaction summary (`isCompactSummary` user record), lifted
  *  out of the user stream by agent.py `_history` so it draws as a divider and
@@ -1226,6 +1234,8 @@ export interface AgentResponses {
   live_host: RunIdResponse | ErrorOnly;
   send: SendResponse;
   send_now: { sent: boolean } | ErrorOnly;
+  /** `text` is the line as typed, present when `cancelled`. */
+  unqueue: { cancelled: boolean; text?: string } | ErrorOnly;
   set_mode: SetModeResponse;
   commands: CommandsResponse | ErrorOnly;
   task_output: TaskOutputResponse | ErrorOnly;

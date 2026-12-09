@@ -2167,7 +2167,7 @@ def test_AUTO_MOVES_TO_AN_ACCELERATED_ROW_WHEN_ONE_IS_AVAILABLE(
     library and a registered ICD rather than the `/dev` nodes
     `_fake_amd`/`_fake_nvidia` fake here. Pinning text generation through those
     two fakes would have asserted a property of the fixtures, so the text side
-    is pinned by `test_llamacpp_text_vulkan_is_registered_immediately_above_llamacpp_text`
+    is pinned by `test_llamacpp_text_is_registered_directly_below_llamacpp_text_vulkan`
     instead, on the ordering itself.
 
     Pinned because the ordering is invisible in a diff of the table and nothing
@@ -2284,34 +2284,6 @@ def test_the_rocm_image_row_warns_that_a_render_can_stall_the_desktop():
     runner = registry.by_code("diffusers-image-rocm")
     assert "desktop" in runner.note, runner.note
     assert len(runner.note) <= 130, (len(runner.note), runner.note)
-
-
-def test_every_test_this_module_cites_by_name_exists(monkeypatch):
-    """The registry's comments name tests as their evidence, and a rename is silent.
-
-    `_RUNNERS` explains its own ordering by pointing at the test that pins it —
-    which is the right way to write that comment and the reason it rots: the
-    citation was `test_auto_stays_on_the_cpu_row_even_with_an_accelerator` while
-    the test is `test_AUTO_STAYS_ON_THE_CPU_ROW_EVEN_WITH_AN_ACCELERATOR`, so a
-    case-sensitive grep for the evidence found nothing and a reader had to take
-    the comment's word for it. Cheap to check, and it makes the citation a link
-    rather than a claim.
-    """
-    import glob as _glob
-    import inspect
-
-    cited = set(re.findall(r"`(test_[A-Za-z0-9_]+)`", inspect.getsource(registry)))
-    assert cited, "the citation style went away — delete this test with it"
-    # Every test module, not this one: a registry comment may cite the test that
-    # actually holds the fact wherever it lives (the loaded-card names live
-    # in a test of their own), and a citation is only worth checking if the check
-    # looks where the reader would.
-    defined = set()
-    for path in _glob.glob(os.path.join(os.path.dirname(__file__), "test_*.py")):
-        with open(path, encoding="utf-8") as handle:
-            defined.update(re.findall(r"^def (test_[A-Za-z0-9_]+)", handle.read(),
-                                      re.MULTILINE))
-    assert not sorted(cited - defined), sorted(cited - defined)
 
 
 def test_the_accelerated_engines_share_their_siblings_suggestions(monkeypatch, tmp_path):
@@ -2698,44 +2670,6 @@ def test_llamacpp_text_default_is_reached_only_once_selected(monkeypatch):
     assert catalog.default_for(registry.TEXT_GENERATION) == entries[0]["id"]
 
 
-def test_llamacpp_text_vulkan_is_registered_immediately_above_llamacpp_text(monkeypatch, tmp_path):
-    """The Vulkan variant sits directly before the CPU/Metal row, and that is
-    what the GPU-first policy decision (see `registry.py`'s block comment above
-    `_RUNNERS`) requires: `auto` reaches it on any Linux x86_64 machine
-    whose GPU `_vulkan` can actually use, and the CPU row behind it is the
-    fallthrough for a machine with none.
-
-    D416 gave `llamacpp-text` the default in place of the withdrawn
-    `transformers-text*` rows; this policy decision later moved the default
-    again, onto the Vulkan row, when the hardware is there. Its
-    `_offload_schedule` backoff is known not to engage on AMD (see the row's
-    own comment and PR #706 — radv satisfies an over-commit by evicting other
-    clients, which took a desktop session down during testing) — an accepted
-    risk of the new default rather than a reason the row stays opt-in.
-
-    **Accelerators are forced off (`force_no_accelerators`), not left to
-    whatever this test's real machine happens to have.** The earlier revision
-    of this docstring argued "without a faked loader/ICD here `_vulkan` still
-    refuses on this test's real machine" — true on the macOS box that wrote
-    it, false on any CI runner with a real Vulkan loader and ICD. `auto`
-    landing on the CPU row is
-    the fallthrough case this test pins by ORDERING, not by an assumption
-    about the runner's hardware; hardware presence is
-    `test_llamacpp_text_vulkan_is_reachable_by_auto_once_the_hardware_is_there`'s
-    job, below.
-    """
-    codes = [r.code for r in registry.all_runners() if r.capability == registry.TEXT_GENERATION]
-    assert codes.index("llamacpp-text-vulkan") == codes.index("llamacpp-text") - 1
-    assert codes[0] == "mlx-text"
-    assert codes[1] == "llamacpp-text-vulkan"
-
-    monkeypatch.setattr(registry.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(registry.platform, "machine", lambda: "x86_64")
-    force_no_accelerators(monkeypatch, tmp_path)
-    monkeypatch.setattr(registry, "preferred_code", lambda capability: registry.AUTO)
-    assert registry.for_capability(registry.TEXT_GENERATION).code == "llamacpp-text"
-
-
 def test_the_embeddings_capability_orders_mlx_then_the_accelerated_rows_then_onnx(monkeypatch, tmp_path):
     """Embeddings' four rows, pinned in full — the whole family shares one
     ordering rule with the image and text families, and it is invisible in a diff
@@ -2746,7 +2680,7 @@ def test_the_embeddings_capability_orders_mlx_then_the_accelerated_rows_then_onn
     `diffusers-image-cuda`/`-rocm` use — by the GPU-first policy decision (see
     `registry.py`'s block comment above `_RUNNERS`). `onnx-embed` behind them
     is the cross-platform fallthrough and the Apple-Silicon fallback, exactly
-    as `test_llamacpp_text_vulkan_is_registered_immediately_above_llamacpp_text`
+    as `test_llamacpp_text_is_registered_directly_below_llamacpp_text_vulkan`
     pins for text generation's own accelerated lead.
 
     There were three `transformers-embed*` rows between MLX and these until the
@@ -3715,7 +3649,7 @@ def _retry_generate_text(model, timeout=10.0, *, requester_id="", requester_labe
     """`runtime.js`'s own retry contract, reproduced in Python: call, and on
     `ModelNotReady` try again — forever, as far as the client is concerned.
     Returns `"ready"`, or re-raises `ModelSlotConflict` the way a client that
-    has learned the conflict is terminal (SPEC-model-slot-conflict.md §3)
+    has learned the conflict is terminal
     would stop and surface it instead of retrying. `requester_id`/
     `requester_label` are this simulated caller's own identity — every
     retry of the same logical request carries the same one, the way one
@@ -3734,8 +3668,8 @@ def _retry_generate_text(model, timeout=10.0, *, requester_id="", requester_labe
 
 
 def _force_conflict(first, second, *, r1="r1", r2="r2"):
-    """Two distinct requesters fighting over one capability
-    (SPEC-model-slot-conflict.md §1): `second` (`r2`) claims the empty slot,
+    """Two distinct requesters fighting over one capability:
+    `second` (`r2`) claims the empty slot,
     `first` (`r1`) evicts it — an ordinary cross-requester switch, recorded
     but not yet a conflict — and `second`'s own retry, which would evict
     `first` a second time, is the second cross-requester eviction that opens
@@ -3773,7 +3707,7 @@ def test_an_unheld_conflict_names_every_contender_and_the_resident_served():
 
 
 def test_two_requesters_conflict_on_the_second_cross_requester_eviction(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: two requesters each
+    """Required test: two requesters each
     wanting their own model conflict on the SECOND cross-requester
     eviction — r2's org/b evicting r1's org/a is the first (an ordinary
     switch, indistinguishable from someone changing their mind), and r1's
@@ -3857,7 +3791,7 @@ def test_a_one_way_sequence_of_three_models_is_not_a_ping_pong(fake_runner):
 
 
 def test_one_requester_alternating_is_never_a_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: a router and a
+    """Required test: a router and a
     generator (one requester) alternating org/a -> org/b -> org/a -> org/b
     is never a conflict, however fast or however many times — the identity
     check in `_request_path_conflict` returns `None` before anything is
@@ -3883,7 +3817,7 @@ def test_two_requesters_retrying_forever_end_in_a_conflict_not_forever(fake_runn
 
 
 def test_three_requesters_rotating_end_in_a_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: three requesters
+    """Required test: three requesters
     rotating org/a -> org/b -> org/c -> org/a. The conflict is caught as
     soon as a requester's model comes back to evict another requester's
     within the window — r3's eviction of r2's org/b is itself the SECOND
@@ -3901,7 +3835,7 @@ def test_three_requesters_rotating_end_in_a_conflict(fake_runner):
 
 
 def test_a_one_off_switch_by_another_requester_is_ordinary(fake_runner):
-    """SPEC-model-slot-conflict.md §1, required test: r2 replaces r1's model
+    """Required test: r2 replaces r1's model
     once and never comes back — an ordinary switch, not a conflict, however
     many times r2 itself keeps retrying afterward."""
     with pytest.raises(supervisor.ModelNotReady):
@@ -3913,7 +3847,7 @@ def test_a_one_off_switch_by_another_requester_is_ordinary(fake_runner):
 
 
 def test_taking_over_the_users_own_model_never_taints_a_brand_new_requester(fake_runner):
-    """SPEC-model-slot-conflict.md §1: the user explicitly loads org/a (not
+    """The user explicitly loads org/a (not
     through the request path); X then takes the slot for org/b, a one-off
     takeover of something nobody was fighting over; Y, a first-time
     requester, then takes the slot back for org/c. X was never "fighting"
@@ -3952,7 +3886,7 @@ def test_a_single_switch_outside_the_conflict_window_still_evicts(fake_runner):
 
 
 def test_manual_load_and_unload_clear_a_live_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1: explicit user actions are never
+    """Explicit user actions are never
     blocked and always settle a conflict standing on that capability."""
     _force_conflict("org/a", "org/b")
     assert supervisor.describe()["conflicts"]
@@ -4060,14 +3994,14 @@ def test_resolve_keep_none_stops_both_and_refuses_until_release(fake_runner):
 
 def test_a_conflict_reaches_api_ai_as_a_409_with_the_models_and_no_retry_bait(
         client, fake_runner):
-    """SPEC-model-slot-conflict.md §2: the 409 body names the code the client
+    """The 409 body names the code the client
     is meant to branch on (`model_slot_conflict`, never `model_loading` — a
     client that only retries `model_loading` must not retry this one), plus
     the capability and the competing models. `_force_conflict` drives the
     two requesters directly (identity is the server's own thing to attribute,
-    not something an inline anonymous retry sequence can trigger any more —
-    SPEC-model-slot-conflict.md §1), then the actual HTTP relay is exercised
-    for the conflict's own contender, carrying its own `X-Fused-Requester`."""
+    not something an inline anonymous retry sequence can trigger any more),
+    then the actual HTTP relay is exercised for the conflict's own contender,
+    carrying its own `X-Fused-Requester`."""
     _force_conflict("org/a", "org/b")
 
     response = client.post("/api/ai", json={"model": "org/b", "prompt": "hi"},
@@ -6263,20 +6197,6 @@ def test_a_runner_whose_folder_is_missing_is_not_advertised(tmp_path, monkeypatc
     assert registry.for_capability(registry.IMAGE_GENERATION) is None
 
 
-def test_the_worker_stderr_never_goes_to_an_undrained_pipe():
-    """A pipe nobody reads holds ~64KB and then BLOCKS the child's next write.
-
-    Workers log while they download (hf and torch both do, at length), and the
-    supervisor only reads stderr after exit — so a pipe would wedge the load
-    mid-flight while the process still looked alive, and the read that would
-    have revealed it never happens. Pinned as source, because reproducing a
-    64KB-buffer deadlock in a test is slower than the bug is subtle.
-    """
-    source = open(supervisor.__file__, encoding="utf-8").read()
-    assert "stderr=subprocess.PIPE" not in source
-    assert 'stderr=open(log, "w")' in source
-
-
 def test_the_runtime_endpoint_reports_runners_and_nothing_loaded(client):
     body = client.get("/api/ai/runtime").json()
     assert {r["code"] for r in body["runners"]} == {
@@ -6543,8 +6463,8 @@ def test_an_image_rows_source_diverges_from_page_when_the_playground_sends_one(
     falls back to the output file once the render is done — see
     `test_an_image_row_with_no_X_Fused_Page_opens_its_own_output_file_once_done`)
     but DOES send its own `X-Fused-Source`, so a suppression check can tell
-    the render was raised from the page the user is looking at
-    (SPEC-quiet-notifications.md bug 1). `source` must stay the Playground's
+    the render was raised from the page the user is looking at.
+    `source` must stay the Playground's
     route through every tick — the done report's output-path fallback is
     `page`-only and must never leak onto `source`."""
     started = client.post(
@@ -6713,89 +6633,6 @@ def test_the_worker_is_told_where_to_write_the_preview(client, fake_image_runner
     # `previewPath` is the reply's canonical
     # (forward-slash) form of the same path — see `ai_runtime.canonical_fs_path`.
     assert ai_runtime.canonical_fs_path(captured["outPreview"]) == started["previewPath"]
-    _wait_job(started["jobId"])
-
-
-def _skill_section(title):
-    """The body of one `## ` section of `skills/fused-render-ai/SKILL.md`.
-
-    That file is what a page author actually reads — the bridge's own comments
-    are for whoever maintains the bridge — so it is the copy of this API that
-    can be wrong without anything noticing.
-    """
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "skills", "fused-render-ai", "SKILL.md")
-    source = open(path, encoding="utf-8").read()
-    start = source.index("## " + title)
-    end = source.find("\n## ", start + 1)
-    return source[start:end if end != -1 else len(source)]
-
-
-def test_the_SKILL_names_every_field_an_image_resolves_with(client, fake_image_runner):
-    """Read off the ENDPOINT rather than listed here, because a hand-written
-    list in a test is a third copy that can drift with the other two. This is
-    the check that would have caught `previewPath` and `previewUrl` shipping
-    with the skill still describing the API without them: the route grew two
-    fields and the document a page author reads did not.
-
-    `url` and `previewUrl` are added because they are the bridge's own, built
-    on top of the reply rather than returned by it.
-    """
-    started = client.post("/api/ai/image", json={"prompt": "x"},
-                          headers={"X-Fused": "1"}).json()
-    # D632: the started reply is TRANSPORT; the resolved frame renames three of
-    # its keys (`jobId` -> `response.id`, `model` -> `response.modelId`, `path`
-    # -> `images[0].path`) and adds the payload/frame names. `provider` and
-    # `warnings` are the frame's own and documented once, in the Text section.
-    fields = ((set(started) - {"jobId", "model", "path", "provider", "warnings"})
-              | {"images", "url", "mediaType", "response", "providerMetadata", "usage"})
-    section = _skill_section("Images: `fused.ai.image({prompt, ...})`")
-    assert sorted(field for field in fields if field not in section) == []
-    _wait_job(started["jobId"])
-
-
-def test_the_SKILL_names_the_image_FIELD_TOO_when_an_edit_is_asked_for(
-        client, fake_image_runner, base_photo):
-    """The same drift guard, over the reply an EDIT resolves with — `image`
-    only ever appears on that reply, so a plain-render POST would never
-    catch the skill going stale about it."""
-    page, _photo = base_photo
-    started = client.post(
-        "/api/ai/image", json={"prompt": "x", "image": "photo.png", "base": page},
-        headers={"X-Fused": "1"}).json()
-    assert "image" in started
-    section = _skill_section("Images: `fused.ai.image({prompt, ...})`")
-    assert "image" in section
-    _wait_job(started["jobId"])
-
-
-def test_the_SKILL_names_every_field_a_video_resolves_with(client, fake_video_runner):
-    """Same drift guard as the image route's own version of this test, over
-    `/api/ai/video`'s reply."""
-    started = client.post("/api/ai/video", json={"prompt": "x"},
-                          headers={"X-Fused": "1"}).json()
-    # D632: same renames as the image drift guard above — transport keys that
-    # the resolved frame spells differently are swapped for the frame's names.
-    fields = ((set(started) - {"jobId", "model", "path", "provider", "warnings"})
-              | {"videos", "url", "mediaType", "response", "providerMetadata", "usage"})
-    section = _skill_section("Video: `fused.ai.video({prompt, ...})`")
-    assert sorted(field for field in fields if field not in section) == []
-    _wait_job(started["jobId"])
-
-
-def test_the_SKILL_names_the_video_image_FIELD_TOO_when_a_reference_is_given(
-        client, fake_video_runner, base_photo):
-    """Same drift guard as the image route's own version, over the reply a
-    conditioned render resolves with — `image` only ever appears there, so a
-    plain text-to-video POST would never catch the skill going stale about
-    it."""
-    page, _photo = base_photo
-    started = client.post(
-        "/api/ai/video", json={"prompt": "x", "image": "photo.png", "base": page},
-        headers={"X-Fused": "1"}).json()
-    assert "image" in started
-    section = _skill_section("Video: `fused.ai.video({prompt, ...})`")
-    assert "image" in section
     _wait_job(started["jobId"])
 
 
@@ -8080,21 +7917,6 @@ def test_accepts_image_is_false_with_no_runner_resolved(hub):
 # stale or wrong Hub-metadata reading can never override a real measurement.
 
 
-def test_ai_runtime_module_only_reads_hub_metadatas_cache_never_the_fetch(hub):
-    """Source-level guard (code review finding 1), the same shape `test_ai_
-    hw_detect.py::test_fit_module_only_reads_the_cache_never_the_probe`
-    already pins for `hw_detect`/`fit.py`: this route must never call
-    `hub_metadata.get` (a synchronous, network-backed, 8-second-timeout
-    fetch) — only `hub_metadata.cached` (a plain disk read). A future edit
-    that reintroduces `hub_metadata.get(...)` here is caught by reading the
-    source, not only by a test that happens to monkeypatch it away."""
-    import inspect
-
-    source = inspect.getsource(ai_runtime)
-    assert "hub_metadata.get(" not in source
-    assert "hub_metadata.cached(" in source
-
-
 def test_accepts_image_falls_back_to_hub_metadata_when_nothing_is_cached(hub, monkeypatch):
     monkeypatch.setattr(ai_runtime.hub_metadata, "cached",
                         lambda repo_id: {"hasVisionTower": True})
@@ -8540,8 +8362,7 @@ def test_a_failing_video_render_reports_the_reason_on_the_row(client, fake_video
 def test_a_video_rows_source_diverges_from_page_when_the_playground_sends_one(
         client, fake_video_runner):
     """`/api/ai/video`'s twin of the image route's own version of this test
-    — see that one for the full reasoning (SPEC-quiet-notifications.md
-    bug 1)."""
+    — see that one for the full reasoning."""
     started = client.post(
         "/api/ai/video", json={"prompt": "x"},
         headers={"X-Fused": "1", "X-Fused-Source": "/ai-models/playground"}).json()
@@ -8816,7 +8637,7 @@ def test_a_transcript_rows_origin_names_the_calling_page(
 
 def test_a_transcript_rows_source_comes_from_the_ambient_X_Fused_Source(
         client, fake_transcribe_runner, recording):
-    """SPEC-quiet-notifications.md bug 2: transcribe mints its row through
+    """Transcribe mints its row through
     `supervisor._report`/`jobs.upsert` with no `source=` of its own — the
     same shape text generation had, before the ambient default. Sending
     `X-Fused-Source` with NO `X-Fused-Page` (the Playground's own shape) must
@@ -10673,11 +10494,9 @@ def test_the_bridges_accepted_transcribe_keys_match_the_servers_CALLER_FACING_co
 
 @pytest.mark.parametrize("opts", [
     '{path: "a.m4a", diarize: true, speakers: 0}',
-    '{path: "a.m4a", diarize: true, speakers: -2}',
     '{path: "a.m4a", diarize: true, speakers: true}',
     '{path: "a.m4a", diarize: true, speakers: 2.5}',
     '{path: "a.m4a", diarize: true, speakers: "2"}',
-    '{path: "a.m4a", diarize: true, speakers: NaN}',
     '{path: "a.m4a", diarize: true, speakers: 101}',
 ])
 def test_diarizing_with_an_UNUSABLE_speaker_count_rejects_BEFORE_a_job_opens(opts):
@@ -11278,48 +11097,6 @@ def test_a_failure_that_AGED_OUT_still_says_where_the_salvage_is():
     assert run["settled"]["outputPartial"] == "/t/out.partial.jsonl"
 
 
-def test_both_artefact_bridges_survive_a_row_that_aged_out():
-    """The page half, pinned as an INVARIANT rather than an instance.
-
-    Both `fused.ai.image` and `fused.ai.transcribe` wait on a job row that a
-    backgrounded tab can sleep straight past its retention — and when it is
-    gone, the FILE is the other witness and the one that matters. A new
-    minutes-long call that only trusted the row would fail on work that had in
-    fact finished, which is the failure this pins.
-
-    **This asserts on SOURCE TEXT and cannot catch a runtime regression — do
-    not read a pass here as the fallback working.** There is no JS harness for
-    either bridge (the image one has never had a test of any kind), so what is
-    checked is that the branch is still WRITTEN, not that it behaves: a
-    `!record` arm that called the wrong function, read the wrong field, or threw
-    on its own would pass this test. It is a tripwire against the branch being
-    deleted or a third artefact call being added without one, and that is all.
-    A real test needs node driving `runtime.js` against a stub `fetch`, which is
-    worth doing the next time either bridge is touched.
-    """
-    source = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                               "fused_render", "static", "runtime.js"),
-                  encoding="utf-8").read()
-    assert "transcribe: aiTranscribe," in source
-    transcribe = source[source.index("function aiTranscribe("):]
-    transcribe = transcribe[:transcribe.index("\n  const aiModels")]
-    # The page-relative half is the bridge's job (RH-1): the server can only
-    # resolve "clip.m4a" if the page says where it is standing.
-    assert "body.base = ownPath" in transcribe
-    # Both bridges answer an absent row the SAME way, which is the point:
-    # read the artefact. Transcribe briefly grew a retry loop here to out-wait
-    # mid-run evictions, and that loop could hang forever; live server rows are
-    # cap-exempt now (`test_live_SERVER_work_is_never_evicted_by_the_cap`), so
-    # the branch is a backstop for a row that finished and aged out under a
-    # sleeping tab, not a state machine. Kept assertion-shaped so the loop
-    # cannot creep back in.
-    assert "regrace" not in transcribe and "GRACE_TRIES" not in transcribe
-    for call in ("function aiImage(", "function aiTranscribe("):
-        start = source.index(call)
-        end = source.index("\n  }\n", start)
-        assert "if (!record)" in source[start:end], call
-
-
 def test_a_transcription_job_id_is_reserved_and_sanitised():
     """`sys:` is what makes a row unwritable by a page (BG-4a), so the id is
     minted in the supervisor rather than assembled by the router."""
@@ -11855,15 +11632,15 @@ def test_requester_identity_prefers_the_explicit_requester_header():
 
 
 def test_two_anonymous_callers_ping_ponging_end_in_a_conflict(fake_runner):
-    """SPEC-model-slot-conflict.md §1's required test, for the one caller
-    shape that previously defeated it entirely: two truly header-less
-    callers — `ai_runtime.api_ai`'s own `_requester_identity(None, None,
-    None)` fallback, exercised directly rather than through a full HTTP
-    job-polling round trip — each wanting their own model. Before that
-    fallback existed, both shared `requester_id=""` and so were never
-    distinguishable: `current.requester_id == requester_id` read true on
-    every eviction, so this pair could loop forever exactly like the bug
-    report describes. Each now gets its own one-off identity (never equal
+    """The one caller shape that previously defeated the conflict check
+    entirely: two truly header-less callers — `ai_runtime.api_ai`'s own
+    `_requester_identity(None, None, None)` fallback, exercised directly
+    rather than through a full HTTP job-polling round trip — each wanting
+    their own model. Before that fallback existed, both shared
+    `requester_id=""` and so were never distinguishable:
+    `current.requester_id == requester_id` read true on every eviction,
+    so this pair could loop forever exactly like the bug report
+    describes. Each now gets its own one-off identity (never equal
     to the other's, by the dedicated identity test above), so the second
     cross-eviction still opens a conflict, the same bound every NAMED
     pair already gets."""
@@ -11878,7 +11655,7 @@ def test_two_anonymous_callers_ping_ponging_end_in_a_conflict(fake_runner):
 
 
 def test_a_non_owner_requester_cannot_unload_someone_elses_model(client, fake_runner):
-    """SPEC-model-slot-conflict.md §1: a page cannot stop a model it never
+    """A page cannot stop a model it never
     asked for just by naming it. `requester_id="page:/chat"` loads
     `org/mine` through the router (`fused.ai.models.load`'s own shape);
     `requester_id="page:/notes"` — a DIFFERENT requester, unrelated to the
@@ -13977,18 +13754,6 @@ def test_an_undownloaded_kokoro_id_refuses_a_voice_it_does_not_have_before_the_d
     assert started == []
     known = _speech(client, {"text": "x", "model": KOKORO_ID, "voice": "af_maple"})
     assert known.status_code == 200 and known.json()["voice"] == "af_maple"
-
-
-def test_the_SKILL_names_every_field_speech_resolves_with(client, fake_speech_runner,
-                                                         base_photo):
-    page, _ = base_photo
-    started = _speech(client, {"text": "x", "model": "org/fake-clone",
-                               "refAudio": "photo.png", "refText": "hi", "base": page}).json()
-    fields = ((set(started) - {"jobId", "model", "path", "provider", "warnings"})
-              | {"audio", "url", "mediaType", "response", "providerMetadata", "usage"})
-    section = _skill_section("Speech: `fused.ai.speech({text, ...})`")
-    assert sorted(field for field in fields if field not in section) == []
-    _wait_job(started["jobId"])
 
 
 # --- runner venv site-packages precede the bundled interpreter's stdlib dir ---

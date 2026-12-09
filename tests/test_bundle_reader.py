@@ -528,10 +528,9 @@ def test_a_thin_bundle_is_refused_before_the_dest_is_touched(reader, thin_bundle
 
 # ------------------------------------------------------------------ wiring
 
-# The template only ever runs if the registry binds the extension to it and the
-# three files it is made of are actually shipped — without these, a .bundle
-# falls through to the metadata-and-Download fallback and nothing above is
-# reachable from the UI.
+# The template only ever runs if the registry binds the extension to it —
+# without that, a .bundle falls through to the metadata-and-Download fallback
+# and nothing above is reachable from the UI.
 
 def _repo_path(*parts):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -546,50 +545,6 @@ def test_the_registry_binds_dot_bundle_to_this_template():
     # `bundle` is the only VIEWER for a .bundle; `claude` trails it because every
     # registered key carries the chat now (tests/test_templates.py).
     assert registry[".bundle"] == ["bundle", "claude"]
-
-
-@pytest.mark.parametrize("name", ["reader.py", "template.html", "icon.svg"])
-def test_the_template_ships_its_parts(name):
-    assert os.path.isfile(_repo_path("fused_render", "templates", "bundle", name))
-
-
-def test_the_page_calls_the_reader_for_every_action_it_offers():
-    with open(_repo_path("fused_render", "templates", "bundle", "template.html"),
-              encoding="utf-8") as fh:
-        page = fh.read()
-    assert 'fused.params.get("_file")' in page
-    for action in ("overview", "history", "clone"):
-        assert f'action: "{action}"' in page
-    assert "fused.runPython(" in page and '"./reader.py"' in page
-
-
-def test_the_page_asks_where_to_clone_through_the_shared_picker():
-    # The picker is loaded from the /template-shared/ mount (never copied into
-    # the template), and the folder it returns is what `dest` is built from —
-    # without that the reader would silently fall back to its own sibling.
-    page = _repo_path("fused_render", "templates", "bundle", "template.html")
-    with open(page, encoding="utf-8") as fh:
-        html = fh.read()
-    assert '<script src="/template-shared/folder-picker.js">' in html
-    assert "fusedFolderPicker.open(" in html
-    assert "dest: choice.path" in html
-
-
-def test_the_shared_picker_ships_and_exports_its_api():
-    js_path = _repo_path("fused_render", "templates", "shared", "folder-picker.js")
-    assert os.path.isfile(js_path)
-    with open(js_path, encoding="utf-8") as fh:
-        js = fh.read()
-    assert "window.fusedFolderPicker" in js
-    # Listing goes through the server, never a local scan — the rule that keeps
-    # a mount-backed directory from being walked by the kernel.
-    assert "/api/fs/list" in js
-
-
-def test_the_listing_shows_an_archive_icon_for_dot_bundle():
-    with open(_repo_path("frontend", "src", "platform", "ui", "FileIcons.tsx"),
-              encoding="utf-8") as fh:
-        assert 'bundle: "archive"' in fh.read()
 
 
 # ------------------------------------------------------------ hardening

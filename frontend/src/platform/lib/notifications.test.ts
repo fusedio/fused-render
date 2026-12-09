@@ -1,7 +1,6 @@
 // The notification store's exit path, tiering rules and retention — the
 // client-side counterpart to `jobs.test.ts`'s coverage of `effectiveTier`/
-// `popupTick`. See SPEC-toasts-become-notifications.md and
-// DECISIONS-toasts-become-notifications.md for the reasoning this codifies.
+// `popupTick`.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 import { createElement } from "react";
@@ -494,7 +493,7 @@ test("dismissNotification in a pane forwards to the shell's own (independently-m
   expect(dismissCalls).toEqual([999]);
 });
 
-// ---- source suppression (SPEC-quiet-notifications.md §2a) -----------------
+// ---- source suppression -----------------
 //
 // `presence.ts`'s `currentPresencePage()` reads off the shared, module-cached
 // `location` global — shared with every OTHER `bun test` file in this run
@@ -540,7 +539,7 @@ test("no source at all is never suppressed (opt-in only, never defaulted)", () =
   expect(popupSnapshot()?.title).toBe("Path copied");
 });
 
-// ---- CHANGE 1 (SPEC-quiet-notifications.md follow-up): every notification
+// ---- CHANGE 1: every notification
 // names who raised it ---------------------------------------------------
 
 test("labelForSource: an fs path labels as its own basename, extension stripped", () => {

@@ -83,7 +83,7 @@ class El {
       if (f !== fn) (this._listeners[type] ||= []).push(f);
     });
   }
-  click() {
+  click(init) {
     // A real DOM dispatches no click at all on a disabled element — the
     // browser eats the event before any listener sees it. `action()`
     // (template.html) guards its own handler only on `busy !== null`, not on
@@ -92,7 +92,10 @@ class El {
     // reasons — that no browser would ever deliver (finding 6, second
     // review round).
     if (this.disabled) return;
-    const event = { type: "click", preventDefault() {}, stopPropagation() {} };
+    const event = { type: "click", button: 0, defaultPrevented: false,
+                    preventDefault() { this.defaultPrevented = true; },
+                    stopPropagation() {}, ...(init || {}) };
+    this.lastClick = event;
     for (const fn of (this._listeners?.click ?? []).slice()) fn(event);
   }
   focus() {}
@@ -159,6 +162,7 @@ const calls = [];
 const params = new Map(Object.entries(fixture.params || {}));
 let onChange = () => {};
 
+const seqIdx = {};
 const fused = {
   env: "local",
   params: {
@@ -172,10 +176,19 @@ const fused = {
     onChange: (cb) => { onChange = cb; return () => {}; },
   },
   runPython: (py, p) => {
-    calls.push({ py, op: p && p.op });
+    calls.push({ py, op: p && p.op, args: p });
     const op = (p && p.op) || "overview";
     if (!(op in fixture.payloads)) {
       return Promise.reject(Object.assign(new Error("no fixture for op " + op), { type: "probe" }));
+    }
+    // `fixture.sequences[op]`: successive answers for repeated reads of one op
+    // (the last repeats), so a test can make ONE read fail and a later one work.
+    const seq = fixture.sequences && fixture.sequences[op];
+    if (seq) {
+      seqIdx[op] = (seqIdx[op] || 0);
+      const hit = seq[Math.min(seqIdx[op]++, seq.length - 1)];
+      return hit && hit.__reject ? Promise.reject(new Error(hit.__reject))
+                                 : Promise.resolve(hit);
     }
     return Promise.resolve(fixture.payloads[op]);
   },
@@ -272,6 +285,31 @@ const window = {
   postMessage: () => {},
   scrollTo: () => {},
 };
+// `fixture.topFrame` ({pathname}) models the real workspace chain: a host `top`
+// marked `_fusedParamBoundary` (the tab strip), a MIDDLE frame at `pathname` (the
+// tab's explorer iframe, the page's router), and this window inside it. The
+// middle frame records pushState + dispatched events into `navigations`; the
+// host records into `topNavigations` (which a correct page never touches).
+const navigations = [];
+const topNavigations = [];
+if (fixture.topFrame) {
+  const host = {
+    _fusedParamBoundary: true,
+    location: { pathname: "/workspace", href: "" },
+    history: { pushState: (_s, _t, url) => topNavigations.push({ pushState: url }) },
+    dispatchEvent: (ev) => { topNavigations.push({ event: ev.type }); return true; },
+  };
+  host.parent = host;
+  host.top = host;
+  const middle = {
+    location: { pathname: fixture.topFrame.pathname, href: "" },
+    history: { pushState: (_s, _t, url) => navigations.push({ pushState: url }) },
+    dispatchEvent: (ev) => { navigations.push({ event: ev.type }); return true; },
+    parent: host, top: host,
+  };
+  window.parent = middle;
+  window.top = host;
+}
 window.self = window;
 window.window = window;
 
@@ -324,13 +362,24 @@ function findWhere(node, pred) {
   }
   return null;
 }
+const clickResults = [];
 for (const step of fixture.actions || []) {
+  // `{ setParam: [key, value] }` writes a URL param the way the page would,
+  // firing `onChange` (e.g. `pages` forces a full refetch of every list).
+  if (step.setParam) {
+    fused.params.set(step.setParam[0], step.setParam[1]);
+    await new Promise((r) => setTimeout(r, 60));
+    await new Promise((r) => setTimeout(r, 60));
+    continue;
+  }
   // `title` on these nodes is a plain DOM PROPERTY (`el()` sets it via
   // `Object.assign`, never `setAttribute`), so it lives on the node itself —
   // NOT in `.attrs`, which only holds what an explicit `setAttribute` call
   // put there (that is where `aria-label` lives, e.g. the row's own click
   // target has no `aria-label` at all).
-  const pred = step.ariaLabel !== undefined
+  const pred = step.buttonText !== undefined
+    ? (n) => n.tagName === "BUTTON" && n.textContent === step.buttonText
+    : step.ariaLabel !== undefined
     ? (n) => n.attrs && n.attrs["aria-label"] === step.ariaLabel
     : (n) => typeof n.title === "string" && n.title.includes(step.titleIncludes);
   const target = findWhere(byId.view, pred);
@@ -352,7 +401,10 @@ for (const step of fixture.actions || []) {
     unhandled.push("probe action target is disabled, click blocked: " + JSON.stringify(step));
     continue;
   }
-  target.click();
+  target.click(step.eventInit);
+  if (target.lastClick) {
+    clickResults.push({ defaultPrevented: target.lastClick.defaultPrevented });
+  }
   // Every handler here either repaints synchronously (`select`, `preview`)
   // or kicks off an async `draw()` — settle the same way the initial paint
   // does before the next action reads the DOM it left behind.
@@ -376,7 +428,8 @@ function serialize(node) {
   // whole point of turning the old dead-end button into a live one — needs
   // them surfaced here too, the same way a real `outerHTML` would show them.
   const extra = (node.disabled ? ' disabled=""' : "")
-    + (node.checked ? ' checked=""' : "");
+    + (node.checked ? ' checked=""' : "")
+    + (typeof node.href === "string" ? ` href="${node.href}"` : "");
   const kids = (node.children || []).map(serialize).join("");
   return `<${node.tagName.toLowerCase()}${attrs}${extra}>${node._text || ""}${kids}</${node.tagName.toLowerCase()}>`;
 }
@@ -391,5 +444,8 @@ process.stdout.write(JSON.stringify({
   error: fatal,
   unhandled,
   calls,
+  navigations,
+  topNavigations,
+  clickResults,
   finalParams: Object.fromEntries(params),
 }, null, 1));

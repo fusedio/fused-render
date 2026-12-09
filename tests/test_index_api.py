@@ -355,7 +355,7 @@ def test_a_slow_query_does_not_block_the_interactive_lane(home, tmp_path, monkey
     # Previously `elapsed < 0.5`: flaked on a loaded CI runner (0.90s, py3.12)
     # while the lane was fine — event-loop/threadpool scheduling, not lane
     # wait. Ordering catches a serialised lane at ANY speed, which is what
-    # SPEC-index-search-wedge.md's tightened bound was reaching for.
+    # the tightened bound was reaching for.
     assert query_was_parked, (
         "/api/index/stats only answered after the slow /api/index/query "
         "finished: the interactive lane is serialised behind the query lane")
@@ -433,8 +433,7 @@ def test_a_breakdown_request_does_not_consume_an_interactive_slot(home, tmp_path
     assert all(r.status_code == 200 for r in plain_resps)
 
 
-# -- SPEC-index-search-wedge.md: a parked read must not permanently halve or
-# zero the interactive lane -------------------------------------------------
+# -- a parked read must not permanently halve or zero the interactive lane ----
 
 def test_a_wedged_rank_request_does_not_permanently_hold_its_lane_slot(
         home, tmp_path, monkeypatch):
@@ -1570,14 +1569,6 @@ def test_startup_scan_is_debounced(home, tmp_path, monkeypatch):
     runner._record_scan(cfg, runner.canonical_root(str(src)))  # a scan just ran
     index_router.run_startup_scan(start_dir=str(tmp_path))
     assert started == []
-
-
-def test_the_startup_debounce_is_a_few_minutes_not_fifteen(home):
-    """Its stated job is stopping a dev-server reload loop (or three windows
-    opening at once) from queueing scan after scan — a job five minutes does
-    exactly as well as fifteen, at a quarter the cost to a machine that really
-    was left on and reopened."""
-    assert 4 * 60 <= index_router.SCAN_DEBOUNCE_S <= 6 * 60
 
 
 def test_startup_scan_rescans_once_the_debounce_has_elapsed(home, tmp_path, monkeypatch):

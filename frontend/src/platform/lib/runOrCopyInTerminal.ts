@@ -1,12 +1,12 @@
 // THE ONE FORK every "here is a command — run it if there is somewhere to run
 // it, otherwise copy it" affordance in the app makes: the explorer's "Open in
 // Claude" row (useFileOps.ts) and header action (Preview.tsx), and the task
-// peek's "Continue in terminal" (shell/TaskPeek.tsx). All three built this
+// peek's "Open in terminal" (shell/TaskPeek.tsx). All three built this
 // exact `if (canRunInTerminal()) openTerminal(...) else copyToClipboard(...)`
 // shape independently; this is the shared version, so the day either half of
 // it changes there is exactly one place to edit.
 //
-// `apps/claude/ui/Kebab.tsx`'s "Continue in terminal" is NOT a caller: it
+// `apps/claude/ui/Kebab.tsx`'s "Open in terminal" is NOT a caller: it
 // reports success and failure inline in the menu item's own label rather than
 // as a toast, which is a different shape from the one this file gives —
 // sharing this would mean threading a toast-vs-label choice through it for a

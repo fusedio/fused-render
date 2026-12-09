@@ -153,7 +153,7 @@ describe("newTabSections", () => {
     expect(s[0].rows.map((r) => r.name)).toEqual(["a"]);
   });
 
-  test("favourites: sidebar order, no time, own emoji else the kind icon, missing ones left out", () => {
+  test("favourites: sidebar order, no time, own emoji else the kind icon (a canvas its initials tile), missing ones left out", () => {
     const [, , fav] = newTabSections(
       input({
         favourites: [
@@ -170,7 +170,7 @@ describe("newTabSections", () => {
       ["Map", "Fused hosted", null],
       ["notes", "~/a", null],
     ]);
-    expect(fav.rows.map((r) => r.icon)).toEqual([{ emoji: "🖥️" }, { kind: "canvas", src: null }, { kind: "file", src: null }]);
+    expect(fav.rows.map((r) => r.icon)).toEqual([{ emoji: "🖥️" }, { kind: "canvas", src: null, canvas: "map" }, { kind: "file", src: null }]);
     expect(fav.rows[0].bookmark).toEqual({ id: "1", url: "/explorer/view/Users/me/Desktop" });
   });
 

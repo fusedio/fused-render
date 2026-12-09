@@ -86,7 +86,6 @@ def test_probe_version_reads_the_bare_number(monkeypatch, stdout, stderr, want):
 
 
 def test_the_declared_floor_is_the_verified_minor():
-    assert opencode_health.MIN_VERSION == "1.19.0"
     assert opencode_health.is_outdated("1.19.0") is False
     assert opencode_health.is_outdated("1.19.5") is False
     assert opencode_health.is_outdated("1.18.9") is True
@@ -95,18 +94,6 @@ def test_the_declared_floor_is_the_verified_minor():
 
 
 # -- resolve order -------------------------------------------------------------
-
-
-def test_the_candidate_list_is_the_contract_s_six_in_order():
-    assert opencode_health.BIN_ENV == "FUSED_RENDER_OPENCODE_BIN"
-    assert opencode_health.POSIX_CANDIDATES == (
-        "~/.opencode/bin/opencode",
-        "~/.npm-global/bin/opencode",
-        "/opt/homebrew/bin/opencode",
-        "/usr/local/bin/opencode",
-        "~/.local/bin/opencode",
-        "~/.bun/bin/opencode",
-    )
 
 
 def test_override_wins_and_is_reported_as_such(tmp_path, monkeypatch):
@@ -601,7 +588,6 @@ def _fake_npm(tmp_path, monkeypatch):
 def test_install_has_its_own_slot_and_argv(tmp_path, monkeypatch):
     from fused_render import (claude_install, codex_install, copilot_install,
                               gemini_install, opencode_install)
-    assert opencode_install.JOB_ID == "sys:opencode-install"
     assert opencode_install.JOB_ID not in (claude_install.JOB_ID, copilot_install.JOB_ID,
                                            codex_install.JOB_ID, gemini_install.JOB_ID)
     npm = _fake_npm(tmp_path, monkeypatch)

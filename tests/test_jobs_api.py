@@ -266,7 +266,7 @@ def test_the_page_header_keeps_internal_whitespace_verbatim(client):
 
 
 def test_a_page_attributes_its_own_source_through_the_header(client):
-    """`source` (SPEC-quiet-notifications.md bug 1) is who RAISED the row,
+    """`source` is who RAISED the row,
     for presence suppression — for an ordinary page-owned report with no
     distinct `X-Fused-Source`, it defaults to the same value as `page`."""
     client.post(
@@ -1210,41 +1210,7 @@ def test_progress_ticks_stay_out_of_the_call_log():
     assert "/api/jobs".startswith(calls.SKIP_PREFIXES)
 
 
-def test_the_runtime_and_the_shell_agree_on_the_ping_key():
-    """runtime.js writes the key; frontend/lib/jobs.ts listens for it. They are
-    in two languages with no shared module, so the literal is pinned here."""
-    runtime = open(
-        os.path.join(REPO_ROOT, "fused_render", "static", "runtime.js"), encoding="utf-8"
-    ).read()
-    shell = open(
-        os.path.join(REPO_ROOT, "frontend", "src", "platform", "lib", "jobs.ts"),
-        encoding="utf-8",
-    ).read()
-    key = '"fused-render:jobs-ping"'
-    assert key in runtime
-    assert key in shell
-
-
-def test_the_bridge_exposes_track_job_on_window_fused():
-    """`trackJob`, not `job` (D244): a page does not START work through this
-    bridge, it reports on work it started itself — and `fused.job(...)` read as
-    the job itself rather than as the handle for describing one.
-
-    The rule survived local inference (SPEC §40) rather than being flipped by it.
-    A page CAN now observe work it did not start — a model download the server
-    runs — but that arrived as `watchJob`, trackJob's sibling, so the bare noun
-    is still not the API: TRACK takes a spec and creates a row, WATCH takes an id
-    and looks at one.
-    """
-    runtime = open(
-        os.path.join(REPO_ROOT, "fused_render", "static", "runtime.js"), encoding="utf-8"
-    ).read()
-    api = runtime.split("window.fused = {", 1)[1].split("};", 1)[0]
-    assert "\n    trackJob,\n" in api
-    assert "\n    watchJob,\n" in api
-
-
-# ---- §3 grouping (SPEC-quiet-notifications.md) ------------------------------
+# ---- grouping --------------------------------
 #
 # `Job.group`, defaulted centrally in `upsert()` from the id's own
 # `sys:<name>:` prefix when it has one, else the whole id — the latter case

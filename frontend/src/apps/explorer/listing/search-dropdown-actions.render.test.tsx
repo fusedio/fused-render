@@ -1,4 +1,4 @@
-// SPEC-omnibox-search-affordance.md scope item 4 (variant E), DRIVEN: the
+// DRIVEN: the
 // completion dropdown's new action row, exercised through a real render
 // rather than grepped source — this is exactly the kind of sequence
 // (type, debounce, arrow, Enter) that a text-parsing suite can't see. Same
@@ -257,7 +257,7 @@ async function focusAndType(renderer: ReactTestRenderer, value: string): Promise
 }
 
 describe("the dropdown's action row", () => {
-  // SPEC-omnibox-search-affordance.md correction (2026-09-10, defect 1): an
+  // An
   // UNGATED word or glob is already answering live in the rows below — no
   // offer, or it would read as "nothing has happened yet" over results
   // already on screen.
@@ -580,7 +580,7 @@ describe("the clear button exits the omnibox entirely (ITEM 2, 2026-09-10)", () 
   // was satisfied by the very click meant to leave it. Driven here through
   // the real completion dropdown (this harness's FileSearchField passes no
   // `entries`, so the teaching-examples panel itself never renders through
-  // it — see search-completion-width.test.ts for that surface, and DECISIONS'
+  // it — see DECISIONS'
   // "Correction 4" for why `entries: []` yields no examples by design) —
   // the underlying defect is the same one either dropdown surface would
   // show: the box looks unfocused but the dropdown stays open behind it.

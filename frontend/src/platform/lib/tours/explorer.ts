@@ -46,9 +46,8 @@ export const explorerTour: Tour = {
         description: "Every view lives in the URL.",
       },
     },
-    // The ★ at the tail of the path (Breadcrumb.tsx's BookmarkStar, which takes
-    // the id as a prop so a split panel's per-pane copies stay anonymous — this
-    // is the one that is rendered with it).
+    // The ★ at the tail of the path (Breadcrumb.tsx's BookmarkStar, rendered
+    // with this id by the crumb bar).
     {
       element: "#bookmark-btn",
       popover: {

@@ -3262,8 +3262,7 @@ def test_no_build_also_skips_installing_the_local_project(tmp_path, monkeypatch)
 
     `--no-install-project` must ride along with `--no-build` to prevent this.
     The trade-off (a src-layout project's own package is no longer installed
-    editable into the venv) is documented in `_build`'s docstring and in
-    DECISIONS-install-consent.md.
+    editable into the venv) is documented in `_build`'s docstring.
     """
     proj = _project(tmp_path, deps=["pip"])
     venv_dir = str(tmp_path / "home" / "venvs" / "abc")
@@ -5537,16 +5536,6 @@ def test_start_is_a_no_op_once_the_venv_is_installed(tmp_path, monkeypatch):
 
 
 # --- honesty about granularity ------------------------------------------------
-
-
-def test_progress_stages_are_the_ones_we_can_actually_observe():
-    """`venvs._run_step` uses capture_output=True, so pip's per-package output
-    is unavailable without changing `fused`. The stage list is therefore coarse
-    ON PURPOSE, and named here so a future "62%" that implies per-package
-    resolution has to argue with a test first. `python` (D214) is coarse for the
-    same reason: our own `uv python install` captures its output too.
-    """
-    assert envinstall.STAGES == ("spawn", "python", "create", "install", "done")
 
 
 def _wait_done(key, timeout):

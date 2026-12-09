@@ -9,6 +9,7 @@
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { ENV_NAMES, type WorkbenchEnv } from "./api";
+import { CanvasBookmarkStar } from "./CanvasBookmarkStar";
 import {
   LEG_LABEL,
   legVerdicts,
@@ -141,7 +142,6 @@ export function SyncStrip({
   const text = owned ? ownedText(owned) : server ? stripText(merged, now) : "Connecting…";
   const style = LEVEL_STYLE[level];
   const s2d = merged.legs.server_to_disk;
-  const verdicts = legVerdicts(merged);
   const pulling = pull.busy || s2d.state === "pulling";
   const pullFailed = s2d.state === "error" && s2d.changed.length > 0;
   const nothingChanges = pullChangesNothing(s2d);
@@ -176,9 +176,11 @@ export function SyncStrip({
         gap: 10,
         minWidth: 0,
         padding: "4px 12px",
-        // Fixed at the height a .btn (32px) gives it, so the strip does not
-        // jump when Pull / Open in workbench come and go.
-        height: 40,
+        // Fixed, so the strip does not jump when Pull / Open in workbench
+        // come and go — at a tab page's own bar height (owner, 2026-12-09:
+        // "increase height to match"): the explorer's path bar and the side
+        // panel's row 2 beside it end on the same line (`--topbar-h`).
+        height: 48,
         flex: "none",
         boxSizing: "border-box",
         borderBottom: `1px solid ${style.border}`,
@@ -373,27 +375,48 @@ export function SyncStrip({
           <span aria-hidden style={{ fontSize: 9, opacity: 0.8 }}>{pushErrors.open ? "▲" : "▼"}</span>
         </button>
       )}
-      {!owned && server && (
-        // The four legs, local first, as bare dots (each names itself in its
-        // tooltip; the drawer's legend line spells out the order).
-        <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
-          {verdicts.map((v) => (
-            <span
-              key={v.leg}
-              title={`${LEG_LABEL[v.leg]}: ${merged.legs[v.leg].state}${v.reason ? ` — ${v.reason}` : ""}`}
-              style={{ display: "inline-flex" }}
-            >
-              <Dot level={v.level} size={6} />
-            </span>
-          ))}
-        </span>
-      )}
+      {/* The canvas's bookmark star, where the four leg dots stood (they
+          sit beside the Sync log's title now, `SyncLegDots`). */}
+      <CanvasBookmarkStar env={env} name={name} />
       {!live && server && (
         <span style={{ flex: "none", color: "var(--fg-muted)" }} title="Polling every 2 s">
           · polling
         </span>
       )}
     </div>
+  );
+}
+
+/** The four legs, local first, as bare dots (each names itself in its
+ *  tooltip; the drawer's legend line spells out the order). Drawn beside the
+ *  Sync log's title (SyncDrawer `legDots`); the strip's right end is the
+ *  canvas's bookmark star. Its own clock, as the strip's: the ageing
+ *  embed_to_disk leg re-renders the dots, not the drawer. */
+export function SyncLegDots({
+  name,
+  server,
+  queue,
+  failure,
+}: {
+  name: string;
+  server: SyncState;
+  queue: readonly RelayEntry[];
+  failure: EmbedFailure | null;
+}) {
+  const now = useNow(tickFor(queue, server, false));
+  const merged = mergeEmbedLeg(server, name, queue, failure, now);
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: 6, flex: "none" }}>
+      {legVerdicts(merged).map((v) => (
+        <span
+          key={v.leg}
+          title={`${LEG_LABEL[v.leg]}: ${merged.legs[v.leg].state}${v.reason ? ` — ${v.reason}` : ""}`}
+          style={{ display: "inline-flex" }}
+        >
+          <Dot level={v.level} size={6} />
+        </span>
+      ))}
+    </span>
   );
 }
 

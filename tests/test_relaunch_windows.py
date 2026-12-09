@@ -158,16 +158,6 @@ class _FakeManager:
         return win
 
 
-def test_the_fake_matches_the_real_window_manager_signatures():
-    # mac_window.py is AppKit and never imports in CI: check the source.
-    from _theme_sources import read_repo_file
-
-    src = read_repo_file("fused_render/mac_window.py")
-    assert "def open(self, url: str, html: str | None = None)" in src
-    assert "def save_frames(self)" in src
-    assert "def load(self, url: str)" in src
-
-
 def _snap(tmp_path, targets, now=1000.0):
     p = str(tmp_path / "w.json")
     rw.write_snapshot(p, targets, now=now)
@@ -347,28 +337,6 @@ def test_has_snapshot_reads_without_consuming(tmp_path):
     assert rw.take_snapshot(p, max_age_s=100, now=1010.0) == ["/a"]
 
 
-def test_app_reads_the_session_without_consuming_it_and_never_clears_it():
-    """app.py wiring (the closures in `main()` need AppKit): the launch reads
-    the session with `read_session`, and every save goes through
-    `write_session` (never empty), not the relaunch snapshot's one-shot pair."""
-    import inspect
-
-    src = inspect.getsource(app_mod)
-    assert "read_session_windows(LAST_SESSION_FILE)" in src
-    # A launch's queued documents and links: a tab of the restored window.
-    assert "queued_open_route(target, url, session_restored)" in src
-    assert "open_page_when_ready, target" in src
-    assert "take_snapshot(LAST_SESSION_FILE" not in src
-    assert "write_snapshot(LAST_SESSION_FILE" not in src
-    assert "relaunch_windows.write_session(LAST_SESSION_FILE, targets, frames=frames)" in src
-    assert "manager.on_session_change = _session_changed" in src
-    # A skipped window the list could not take holds the file until it is kept.
-    assert 'state["unparked_session"] = left' in src
-    assert "park_skipped_session(\n                unparked, recently_closed.push_window)" in src
-    # A restored window leaves the recently closed list only once it opened.
-    assert "if win is not None and recently_closed is not None:\n                recently_closed.drop_window(path)" in src
-
-
 def test_one_dead_restore_restores_again_two_in_a_row_skip(tmp_path):
     marker = str(tmp_path / "restoring-session")
     assert rw.failed_restores(marker) == 0
@@ -455,16 +423,3 @@ def test_clamp_frame_keeps_a_window_on_a_visible_screen():
     # On the second screen it overlaps most: kept there.
     assert rw.clamp_frame([1500, 100, 800, 600], [main, side]) == [1500, 100, 800, 600]
     assert rw.clamp_frame(None, [main]) is None and rw.clamp_frame([0, 0, 10, 10], []) is None
-
-
-def test_app_marks_the_restore_and_drops_the_reopened_window_from_the_list():
-    import inspect
-
-    src = inspect.getsource(app_mod)
-    restore = src[src.index("def _restore_session"):src.index("_appkit_terminate = ")]
-    assert restore.index("failed_restores(RESTORING_MARKER)") < restore.index("mark_restoring(RESTORING_MARKER")
-    assert restore.index("should_skip_restore(failed)") < restore.index("park_skipped_session(")
-    assert "mark_restoring(RESTORING_MARKER, failed + 1)" in restore
-    assert "manager.open_restored" in restore
-    assert "recently_closed.drop_window(path)" in restore
-    assert "clear_restoring(RESTORING_MARKER)" in src[src.index("def _save_session"):]

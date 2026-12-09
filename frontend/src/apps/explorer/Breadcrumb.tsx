@@ -15,14 +15,11 @@
 // titlebar carries the one global pair, and a second pair here was a
 // duplicate answer to "where was I".
 //
-// The Finder and split glyphs used to live INSIDE the crumb strip, welded to
-// the last path segment: the path zone was not only the path, and "open in
-// Finder" (rare) sat at the same weight as the splits (frequent). They then
-// separated — reveal/copy into a `···` overflow, the splits into a layout zone
-// of their own at the bar's far right — converged again as NAMED ITEMS in one
-// path `⋮` (see LayoutZone's epitaph below), and have now left the bar's markup
-// altogether: they are items in its RIGHT-CLICK menu, which is the view's own
-// (onBarContextMenu / topbar-menu.ts).
+// The Finder glyph used to live INSIDE the crumb strip, welded to the last
+// path segment. Reveal/copy then moved into a `···` overflow, and have now left
+// the bar's markup altogether: they are items in its RIGHT-CLICK menu, which is
+// the view's own (onBarContextMenu / topbar-menu.ts). (The split-view buttons
+// that once shared the bar are gone with the split view, 2026-12.)
 //
 // Rendered by every view: path crumbs for listing/preview, a static label for
 // the layout modes (LM-11 / TM-9 — ★/update still operate on currentUrl()).
@@ -50,6 +47,7 @@ import {
   notifyBookmarksChanged,
 } from "@platform/lib/hooks";
 import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
+import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
 import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
@@ -257,28 +255,6 @@ function useUpdateButton(urlVersion: number, bookmarksVersion: number): boolean 
   return visible;
 }
 
-// 14px, not the bars' usual 16px: this glyph's neighbour is 12px monospace
-// crumb text, not another control, and at 16px it read as an oversized
-// ornament rather than a sibling of the path. The button keeps its 24px box
-// (padding absorbs the 2px), so the hit area and the hover pill are unchanged.
-// The remaining half-pixel of optical correction — a five-pointed star's mass
-// sits below its box centre — is a CSS nudge on .bookmark-star-btn svg.
-function StarIcon({ filled }: { filled: boolean }) {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="1.3"
-      strokeLinejoin="round"
-    >
-      <path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" />
-    </svg>
-  );
-}
-
 // Portal target for the merged field, at the bar's right end — a folder's
 // (Listing.tsx) or a plain file's (FileSearchField.tsx), whichever currently
 // holds the chrome claim.
@@ -304,15 +280,8 @@ function BarSearchSlot() {
 }
 
 // The bar's LAYOUT ZONE is gone, and with it the hairline that made it read as
-// a zone. It held exactly two controls — split-right and split-down, for a file
-// preview only (a folder never had them: the splits make least sense over a view
-// that already IS a split) — as unlabelled filled-rectangle glyphs pinned to the
-// far right of the window, an inch of empty bar away from the path they act on.
-// Both are named items in the bar's right-click menu now, beside "Copy Path"
-// and "Reveal in Finder" — first in a path `⋮`, then (with the button itself)
-// in the menu the view publishes for this bar. They still call `enterPanel`
-// (lib/split-actions.ts, lifted out of this file once the listing's own `⋮`
-// became a second caller).
+// a zone. It held the split-view buttons, which went with the split view
+// itself (2026-12).
 //
 // Which state we are in — file or folder — is no longer this file's question at
 // all: whichever view owns the bar publishes its own menu (topbar-menu.ts), so
@@ -331,14 +300,8 @@ function BarSearchSlot() {
 // the matching bookmark (toggle), disarming it if it was armed. `name` is the
 // default bookmark name.
 //
-// Exported for Panel: panel mode dropped its 48px "Panel" title row, and the
-// star (which bookmarks the whole `_layout` URL) moved into the pane bars.
-// Every pane renders one and they all reflect the same layout bookmark —
-// deliberately, since they all describe the same URL.
-//
-// Which is exactly why `id` is a prop and not baked in: the bar renders ONE
-// star and passes the id, a split panel renders one per pane and passes none.
-// A hardcoded id would emit duplicate `#bookmark-btn` nodes in a split.
+// Exported for SearchField, which renders its own copy. `id` is a prop: the
+// one star that carries `#bookmark-btn` passes it.
 //
 // NOT ON HOME (owner, 2026-12-04: "you can't bookmark home"): Home draws no
 // breadcrumb today (App.tsx's Home route), so this is the backstop for any
@@ -373,7 +336,7 @@ export function BookmarkStar({ name, id }: { name: string; id?: string }) {
       title={starred ? "Remove bookmark" : "Bookmark this view"}
       onClick={onBookmark}
     >
-      <StarIcon filled={starred} />
+      <BookmarkStarIcon filled={starred} />
     </button>
   );
 }
@@ -567,8 +530,7 @@ export function Breadcrumb({
   const claimedRef = useRef(false);
   claimedRef.current = claimed;
 
-  // Keep the tail of a long path in view on every path change (same as the
-  // panel path bar, Panel.tsx). The strip hides its scrollbar (shell.css), so
+  // Keep the tail of a long path in view on every path change. The strip hides its scrollbar (shell.css), so
   // without this the current folder could sit scrolled off the right edge.
   // Also re-pins when edit mode closes: the strip remounts fresh (scrollLeft
   // 0) after the input swap, with fsPath unchanged; the effect no-ops while
@@ -674,7 +636,7 @@ export function Breadcrumb({
       const t = e.target as HTMLElement | null;
       if (!t) return;
       if (t.classList?.contains("crumb-edit")) return;
-      if (t.closest?.(".bar-overflow, .bar-menu-popup")) return;
+      if (t.closest?.(".bar-overflow, .bar-menu-popup, .context-menu")) return;
       // The bar's dead space IS the edit affordance (barClickEntersEdit) —
       // a press there must not close the field it just opened. Without this,
       // a double-click on the gap opened edit on the first click, this
@@ -908,7 +870,7 @@ export function Breadcrumb({
           actions into the right end of its own column header (Listing.tsx), where
           they sit with the folder's other operations instead of being split
           between a path menu and a right-click. Over a FILE, which is where this
-          bar kept one — "Open in Finder", "Copy path", the two splits — the whole
+          bar kept one — "Open in Finder", "Copy path" — the whole
           set is now a right-click on the bar (onBarContextMenu above), together
           with the two things the button never offered: renaming the open file and
           handing it to Claude Code. A menu with no button is a menu nobody finds,

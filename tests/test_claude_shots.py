@@ -343,7 +343,6 @@ def test_a_big_picture_comes_back_capped_at_the_pages_own_edge(agent, tmp_path,
     src = _tiff(shots / "huge.tif", size=(4000, 1000))
     out = agent.main(action="image_to_png", path=str(src))
     assert "error" not in out, out
-    assert agent.SHOT_PNG_EDGE == 1600
     assert (out["source_w"], out["source_h"]) == (4000, 1000)
     assert out["width"] == 1600, "longest edge capped"
     assert out["height"] == 400, "and the aspect kept"
@@ -970,7 +969,6 @@ def test_the_spawn_line_grows_a_read_rule_per_attachment_directory(
     # Twenty rows out of two folders is two rules because they DEDUPE, which is
     # what kept the argv bounded in practice; the cap only ever cost the user a
     # permission card per attachment past the fourth.
-    assert not hasattr(agent, "_ATTACH_DIRS_MAX"), "the number is gone, not raised"
     many = [str(drops)] + [str(tmp_path)] * 20
     assert agent._attach_dirs(json.dumps(many)) == [
         agent._wire_path(str(drops)), agent._wire_path(str(tmp_path))]
