@@ -412,11 +412,7 @@ def apply_staged(bundle: str, *, pid: int | None = None,
     # version now, before the exchange, to tell an outside install apart
     # from the newer bundle this rollback is replacing.
     before = installed.bundle_version(real)
-    rolling_back = False
-    try:
-        rolling_back = before is not None and common.is_newer(before, version)
-    except ValueError:
-        pass
+    rolling_back = installed.rollback_marker(real) == (version, before)
     staged = installed.staged_bundle_path(real)
     parent = os.path.dirname(real)
     old = _old_bundle_path(parent, os.getpid() if pid is None else pid)
@@ -460,8 +456,10 @@ def apply_staged(bundle: str, *, pid: int | None = None,
             logger.error("update: could not swap back; v%s is at %s", displaced,
                          staged, exc_info=True)
         return None
-    if rolling_back:
-        _remove_rollback_marker(real)
+    # The marker stays until the displaced bundle is parked: a quit killed
+    # in between leaves that newer bundle under the staged name, and the
+    # marker (whose `to` is now the installed version) is what makes every
+    # reader treat it as spent rather than as an update to apply.
     try:
         os.rename(staged, old)
     except OSError:
@@ -472,8 +470,10 @@ def apply_staged(bundle: str, *, pid: int | None = None,
         old = staged
         if rolling_back:
             # After a rollback the bundle left under the staged name IS
-            # newer, so the next quit would apply it and undo the rollback.
+            # newer; remove it now rather than rely on the boot sweep.
             shutil.rmtree(staged, ignore_errors=True)
+    if rolling_back:
+        _remove_rollback_marker(real)
     logger.info("update: applied staged v%s to %s (previous bundle parked at %s)",
                 version, real, old)
     if rename_legacy:
@@ -939,8 +939,11 @@ class UpdateManager(_base.UpdateManager):
             # removes a marker an earlier rollback left.
             marker = installed.rollback_marker_path(bundle)
             if manifest.get("rollback"):
+                current = installed.bundle_version(bundle)
+                if current is None:
+                    raise RuntimeError("can't read the installed app's version")
                 with open(marker, "w", encoding="utf-8") as f:
-                    f.write(manifest["version"])
+                    f.write(f"{manifest['version']}\n{current}\n")
             else:
                 _remove_rollback_marker(bundle)
             try:

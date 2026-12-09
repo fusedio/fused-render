@@ -114,9 +114,31 @@ def read_hold() -> str | None:
 
 
 def set_hold(through: str) -> None:
+    """Hold updates through `through`, or through the current hold if that
+    is higher: a second rollback (77 -> 76 -> 75) must keep 77 held, not
+    offer it again. Raises OSError when it cannot be written."""
     from fused_render.shell import storage
 
+    current = read_hold()
+    try:
+        if current is not None and common.is_newer(current, through):
+            through = current
+    except ValueError:
+        pass
     storage.write_json(_hold_path(), {"through": through})
+
+
+def restore_hold(previous: str | None) -> None:
+    """Put the hold back as it was before a rollback that did not finish."""
+    from fused_render.shell import storage
+
+    try:
+        if previous is None:
+            clear_hold()
+        else:
+            storage.write_json(_hold_path(), {"through": previous})
+    except OSError:
+        logger.warning("update: could not restore the update hold", exc_info=True)
 
 
 def clear_hold() -> None:

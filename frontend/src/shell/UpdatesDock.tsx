@@ -90,7 +90,8 @@ export function updatesDetail(
   stage: RestartStage,
 ): { title: string; detail: string; command?: string; action: { label: string; run: () => void } | null; error?: boolean; busy?: boolean } | null {
   if (!status) return null;
-  const v = status.latest_version ? `v${status.latest_version}` : "The update";
+  const shown = status.rollback ?? status.latest_version;
+  const v = shown ? `v${shown}` : "The update";
   if (status.state === "available") {
     return status.check_only
       ? status.manual_command

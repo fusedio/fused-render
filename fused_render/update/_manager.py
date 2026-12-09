@@ -728,9 +728,24 @@ class UpdateManager:
             return self.status()
         manifest = {k: entry[k] for k in ("version", "url", "sha256", "signature")}
         manifest["rollback"] = True
+        # The hold goes on BEFORE anything is staged: a quit can apply the
+        # staged copy the moment it is published, and a rollback that lands
+        # without its hold would be offered the release it just left.
+        previous_hold = _read_hold_quietly()
+        try:
+            rollback.set_hold(running)
+        except OSError as error:
+            logger.warning("update: could not write the update hold", exc_info=True)
+            with self._lock:
+                self._rollback_error = f"Couldn't save the update pause ({error.strerror or error})."
+            return self.status()
+        manifest["previous_hold"] = previous_hold
         with self._lock:
-            if self._state == "installing":
-                return self.status()
+            raced = self._state == "installing"
+        if raced:
+            rollback.restore_hold(previous_hold)
+            return self.status()
+        with self._lock:
             self._state = "installing"
             self._rollback = version
             self._error = None
@@ -761,6 +776,7 @@ class UpdateManager:
         try:
             self._install_artifact(manifest)
         except Exception as error:  # noqa: BLE001 - reported through state
+            rollback.restore_hold(manifest.get("previous_hold"))
             cancelled = isinstance(error, common.UpdateCancelled)
             if cancelled:
                 logger.info("update: rollback to v%s cancelled", manifest["version"])
@@ -778,10 +794,6 @@ class UpdateManager:
                 self._progress = None
                 self._progress_total = None
             return
-        try:
-            rollback.set_hold(running)
-        except OSError:
-            logger.warning("update: could not write the update hold", exc_info=True)
         self._job_forget()
         with self._lock:
             self._latest = {k: manifest[k] for k in ("version", "url", "sha256", "signature")}

@@ -147,7 +147,9 @@ export function RollbackControl() {
         <div id="rollback-line" className="rb">
           {status?.rollback_error && <ErrorBanner>{status.rollback_error}</ErrorBanner>}
           {loadError || list?.error ? (
-            <p className="rb-note">{loadError || list?.error}</p>
+            <p className="rb-note" role="alert">
+              {loadError || list?.error}
+            </p>
           ) : list === null ? (
             <p className="rb-note">
               <Loader2 className="update-card-spin mr-1.5 inline size-3.5 align-[-2px]" aria-hidden />
@@ -188,7 +190,14 @@ export function RollbackControl() {
                     )}
                     <span className="rb-act">
                       {isStaged && installing ? (
-                        <span className="rb-progress" role="progressbar" aria-label={`Downloading v${o.version}`}>
+                        <span
+                          className="rb-progress"
+                          role="progressbar"
+                          aria-label={`Downloading v${o.version}`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={fraction != null ? Math.round(fraction * 100) : undefined}
+                        >
                           <span style={{ width: `${Math.round((fraction ?? 0.08) * 100)}%` }} />
                         </span>
                       ) : isStaged && ready ? (
