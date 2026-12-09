@@ -77,7 +77,8 @@ describe("the marks", () => {
   });
 
   it("marks a short token at word starts only, exactly as the filter matches", () => {
-    expect(matchRanges("cleanup updated set-up Up", parseSearch("up"))).toEqual([[20, 22], [23, 25]]);
+    expect(matchRanges("cleanup updated pop-up Up", parseSearch("up"))).toEqual([[8, 10], [20, 22], [23, 25]]);
+    expect(matchRanges("fix the fig", parseSearch("fi"))).toEqual([[0, 2], [8, 10]]);
     expect(matchRanges("cleanup", parseSearch("lea"))).toEqual([[1, 4]]);
   });
 

@@ -8,12 +8,12 @@
 //   * Whitespace splits words; `"a quoted run"` is one exact phrase (an
 //     unclosed quote runs to the end, so the box reads sensibly mid-typing).
 //   * Every token must match somewhere on the task, in any order and any field.
-//   * A token under three characters matches only as a WHOLE word (bounded by
-//     the string's ends or by characters that are not letters or digits):
-//     "up" finds "set-up" and "Up", never "cleanup" or "updated"; "1" finds
-//     "part 1", never "T001" or "1st". Longer tokens are substrings. The
-//     filter and the marks use the one `find`, so a row is never kept by a
-//     match the marks would not show, nor the reverse.
+//   * A token under three characters matches only at the START of a word (the
+//     string's start, or after a character that is not a letter or digit), as
+//     a prefix: "up" finds "updated", "Up" and the "up" of "pop-up", never
+//     "cleanup"; "fi" finds "fix"; "1" finds "1st", never "T001". Longer
+//     tokens are substrings. The filter and the marks use the one `find`, so a
+//     row is never kept by a match the marks would not show, nor the reverse.
 //   * Case- and diacritic-insensitive: `fold` lower-cases and strips combining
 //     marks (NFD), so "cafe" finds "Café".
 //   * ID-SHAPED tokens also compare numerically: `T001`, `t1`, `task-001`,
@@ -40,7 +40,7 @@ export interface SearchToken {
   /** As typed, lower-cased but NOT accent-stripped: what the server is sent
    *  (an index without `remove_diacritics` needs the accents). */
   raw: string;
-  /** Under three characters: matches whole words only. */
+  /** Under three characters: matches at word starts only (a prefix). */
   short: boolean;
   /** Typed in quotes. */
   phrase: boolean;
@@ -131,14 +131,11 @@ function isWordChar(code: number): boolean {
 }
 
 /** Where `token` occurs in `folded` from `from` on, or -1. A short token
- *  only as a whole word; a PR token never when a digit follows it ("#123" is
+ *  only at a word start; a PR token never when a digit follows it ("#123" is
  *  not in "#1234"). */
 function find(folded: string, token: SearchToken, from: number): number {
   for (let at = folded.indexOf(token.text, from); at >= 0; at = folded.indexOf(token.text, at + 1)) {
-    if (token.short) {
-      if (at > 0 && isWordChar(folded.charCodeAt(at - 1))) continue;
-      if (isWordChar(folded.charCodeAt(at + token.text.length))) continue;
-    }
+    if (token.short && at > 0 && isWordChar(folded.charCodeAt(at - 1))) continue;
     if (token.id?.kind === "pr") {
       const next = folded.charCodeAt(at + token.text.length);
       if (next >= 48 && next <= 57) continue;

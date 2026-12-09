@@ -1660,7 +1660,9 @@ export default function Scheduled({
   // …AND IN A WORKSPACE TAB (header) the window's right panel is the peek:
   // the views stamp their items and send their presses to it.
   // The toolbar folds its words before it clips them (shell/row-fit.ts).
-  const [toolbar, toolbarRef] = useToolbarFit();
+  // Keyed on whether the field holds words: then it stays on the row at every
+  // rung, and the ladder re-measures so other controls fold around it.
+  const [toolbar, toolbarRef] = useToolbarFit(filters.search ? "search-on" : "");
   // SCOPED OR NOT, THE SAME PEEK (2026-09-20). Until then the app page's Tasks
   // tab stayed disarmed and every press there navigated; now that tab hosts
   // the very same panel, portalled into the frame the app page draws around

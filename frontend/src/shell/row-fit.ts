@@ -1080,8 +1080,14 @@ export function useStripFit(
   return [enabled ? level : 0, setEl];
 }
 
-export function useToolbarFit(): [ToolbarFit, (el: HTMLElement | null) => void] {
-  const [level, setEl] = useStripFit(TOOLBAR_DROPS);
+export function useToolbarFit(
+  /** Changes when the search field starts or stops holding words. A field
+   *  with words is never folded off the row (schedule.css `.has-text`), so
+   *  every rung's need changes with it: the ladder forgets and re-measures,
+   *  and the other controls fold instead of the row overflowing. */
+  resetKey?: string,
+): [ToolbarFit, (el: HTMLElement | null) => void] {
+  const [level, setEl] = useStripFit(TOOLBAR_DROPS, true, rowNeed, resetKey);
   // An object, because the caller reads `.level` and a bare number would make
   // every call site of this hook change when the shape next grows.
   const fit = useMemo<ToolbarFit>(() => ({ level }), [level]);

@@ -6807,7 +6807,7 @@ describe("filters", () => {
     expect(hit("001")).toContain("one");
     expect(hit("T010")).toEqual(["ten"]);
     expect(hit("t1001")).toEqual(["big"]);
-    // A short token matches whole words only: "1" is not inside "T001" or
+    // A short token matches at word starts only: "1" is not inside "T001" or
     // "MSG-001", only the "1" of "part 1".
     expect(hit("1")).toEqual(["big"]);
     // Message ids, by number too.
@@ -6815,14 +6815,15 @@ describe("filters", () => {
     expect(hit("msg-2")).toEqual([]);
   });
 
-  it("short tokens match whole words, longer ones anywhere", () => {
+  it("short tokens match at word starts, longer ones anywhere", () => {
     const rows = [
       task({ key: "a", title: "cleanup the updated set-up", session_id: "x1", messages: [] }),
       task({ key: "b", title: "Update docs", session_id: "x2", messages: [] }),
     ];
     const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
-    expect(hit("up")).toEqual(["a"]); // "set-up", never "cleanup", "updated" or "Update"
-    expect(hit("do")).toEqual([]); // not inside "docs"
+    expect(hit("up")).toEqual(["a", "b"]); // "updated", "set-up", "Update" — never "cleanup"
+    expect(hit("do")).toEqual(["b"]); // the start of "docs"
+    expect(hit("an")).toEqual([]); // inside "cleanup"? never: not a word start
     expect(hit("ean")).toEqual(["a"]); // three characters: a substring
   });
 

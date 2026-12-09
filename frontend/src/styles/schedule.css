@@ -4584,6 +4584,21 @@ input.schedule-when-field {
   display: none;
 }
 
+/* …A FIELD HOLDING WORDS STAYS (the search is on, and the reader must see
+   it, and be able to clear it), counted by the ladder as present
+   (`useToolbarFit`'s reset key), so the controls fold around it. At the last
+   rungs, where only List, + and the overflow are left, it gives up its
+   140px floor rather than push the row past its edge. */
+.schedule-toolbar:is(
+    [data-fit="8"],
+    [data-fit="9"],
+    [data-fit="10"]
+  )
+  .schedule-tv-search.has-text {
+  --fit-natural: 96px;
+  flex-basis: 96px;
+}
+
 /* …BUT NOT THE ONE INSIDE THE PROJECT MENU. The facet's "Find a folder…" box
    wears `.schedule-tv-search` for the magnifier's positioning and is drawn
    inside the toolbar's DOM, so this ladder rung was folding it away with the
