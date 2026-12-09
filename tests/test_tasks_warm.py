@@ -157,3 +157,260 @@ def test_a_request_during_warm_waits_for_that_scan_rather_than_starting_another(
     assert [r["key"] for r in result["rows"]] == ["sess-a"]
     assert calls == ["warm", "req"], "the request ran only after warm let go"
     assert str(path) in tasks_mod._SCAN
+
+
+# ----------------------------------- a new stamp: adopt, then read again (D1610)
+
+
+def _sixteen(projects_dir):
+    """Enough transcripts that a missing index is a new stamp, not a launch."""
+    return [_transcript(projects_dir, f"sess-{i:02d}") for i in range(16)]
+
+
+def test_a_new_stamp_lists_from_the_last_index_and_then_reads_every_file_again(
+        projects_dir, state_dir, monkeypatch):
+    import sqlite3
+
+    from fused_render import tasks_index
+
+    paths = _sixteen(projects_dir)
+    for path in paths:
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "a" * 16)
+    tasks_mod.warm()
+    # What an OLDER derivation would have stored: a title today's does not give.
+    con = sqlite3.connect(tasks_index.path())
+    for (p, scan) in con.execute("SELECT path, scan FROM transcripts").fetchall():
+        con.execute("UPDATE transcripts SET scan=? WHERE path=?",
+                    (scan.replace("Pull today's news", "An older derivation's title"), p))
+    con.commit()
+    con.close()
+    tasks_mod.reset_cache()
+
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "b" * 16)
+    gate = threading.Event()
+    real_rescan = tasks_mod._rescan
+
+    def held_rescan(path):
+        gate.wait(10)
+        return real_rescan(path)
+    monkeypatch.setattr(tasks_mod, "_rescan", held_rescan)
+    opened = _opens_of(monkeypatch, paths[0])
+
+    tasks_mod.warm()
+
+    # The first listing is out before any transcript is read: the adopted facts.
+    assert opened == []
+    rows = tasks_mod._task_rows()
+    assert len(rows) == 16
+    assert {r["title"] for r in rows} == {"An older derivation's title"}
+    assert len(tasks_index.provisional()) == 16
+
+    gate.set()
+    tasks_mod._reindex_thread.join(10)
+    assert not tasks_mod._reindex_thread.is_alive()
+
+    # ...and every one of them is then this derivation's own.
+    assert tasks_index.provisional() == []
+    assert {r["title"] for r in tasks_mod._task_rows()} == {"Pull today's news"}
+    tasks_index.save(tasks_mod._SCAN, tasks_mod._BUILD_LOCK)
+    con = sqlite3.connect(tasks_index.path())
+    stored = con.execute("SELECT count(*) FROM transcripts WHERE scan LIKE ?",
+                         ("%Pull today's news%",)).fetchone()[0]
+    con.close()
+    assert stored == 16
+
+
+def test_reset_cache_stops_a_reindex_in_flight(projects_dir, state_dir, monkeypatch):
+    from fused_render import tasks_index
+
+    _sixteen(projects_dir)
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "a" * 16)
+    tasks_mod.warm()
+    tasks_mod.reset_cache()
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "b" * 16)
+    entered = threading.Event()
+    gate = threading.Event()
+    real_rescan = tasks_mod._rescan
+
+    def held_rescan(path):
+        entered.set()
+        gate.wait(10)
+        return real_rescan(path)
+    monkeypatch.setattr(tasks_mod, "_rescan", held_rescan)
+    settled = []
+    monkeypatch.setattr(tasks_index, "settle", settled.append)
+    tasks_mod.warm()
+    thread = tasks_mod._reindex_thread
+    assert entered.wait(10)
+
+    # The reset asks the reindex to stop and waits for it; the read it is in
+    # the middle of is let finish only once that has been asked.
+    stopper = threading.Thread(target=tasks_mod.reset_cache)
+    stopper.start()
+    assert tasks_mod._reindex_stop.wait(10)
+    gate.set()
+    stopper.join(10)
+    thread.join(10)
+
+    assert not thread.is_alive() and not stopper.is_alive()
+    assert settled == [], "the read in flight was dropped, not swapped in"
+    assert tasks_mod._SCAN == {}
+
+
+def test_with_the_watcher_a_request_during_the_first_build_takes_its_result(
+        projects_dir, monkeypatch):
+    """Switched on BEFORE the first build, the snapshot path makes a waiting
+    request share that build; it used to queue behind it and run its own."""
+    from fused_render import tasks_watch
+
+    _transcript(projects_dir)
+    monkeypatch.setattr(tasks_watch, "running", lambda: True)
+    # No builder loop in a test: the first build is the only one there is.
+    monkeypatch.setattr(tasks_mod, "_builder_loop", lambda: None)
+    entered = threading.Event()
+    release = threading.Event()
+    waiting = threading.Event()
+    real_build = tasks_mod._build_task_rows
+    real_await = tasks_mod._await_snapshot
+    calls = []
+
+    def slow_build(only=None):
+        calls.append(threading.current_thread().name)
+        entered.set()
+        release.wait(10)
+        return real_build(only)
+
+    def seen_await(at_least, timeout):
+        waiting.set()
+        return real_await(at_least, timeout)
+    monkeypatch.setattr(tasks_mod, "_build_task_rows", slow_build)
+    monkeypatch.setattr(tasks_mod, "_await_snapshot", seen_await)
+
+    warm = threading.Thread(target=tasks_mod.warm, name="warm")
+    warm.start()
+    assert entered.wait(10)
+    result = {}
+    req = threading.Thread(
+        target=lambda: result.setdefault("rows", tasks_mod._task_rows()), name="req")
+    req.start()
+    # The request is waiting on the snapshot — the path that shares the build
+    # in flight — before that build is let go. (On the old order it never got
+    # here: it queued on the build lock and then built for itself.)
+    assert waiting.wait(10)
+    release.set()
+    warm.join(10)
+    req.join(10)
+
+    assert [r["key"] for r in result["rows"]] == ["sess-a"]
+    assert calls == ["warm"], "one build, shared"
+
+
+def test_a_builder_that_cannot_start_leaves_requests_building_for_themselves(
+        projects_dir, monkeypatch):
+    """The snapshot path is switched on before the first build; with nothing
+    to feed it, it has to be switched back off."""
+    from fused_render import tasks_watch
+
+    _transcript(projects_dir)
+    monkeypatch.setattr(tasks_watch, "running", lambda: True)
+
+    class NoThread:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tasks_mod.threading, "Thread", NoThread)
+        with pytest.raises(RuntimeError):
+            tasks_mod.warm()
+
+    assert tasks_mod._builder_on is False
+    assert [r["key"] for r in tasks_mod._task_rows()] == ["sess-a"]
+
+
+def test_a_transcript_that_cannot_be_read_again_keeps_no_adopted_fact(
+        projects_dir, state_dir, monkeypatch):
+    import sqlite3
+
+    from fused_render import tasks_index
+
+    paths = [str(p) for p in _sixteen(projects_dir)]
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "a" * 16)
+    tasks_mod.warm()
+    tasks_mod.reset_cache()
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "b" * 16)
+    unreadable = paths[3]
+    real_rescan = tasks_mod._rescan
+    monkeypatch.setattr(tasks_mod, "_rescan",
+                        lambda path: None if path == unreadable else real_rescan(path))
+
+    tasks_mod.warm()
+    tasks_mod._reindex_thread.join(10)
+
+    assert tasks_index.provisional() == []
+    assert unreadable not in tasks_mod._SCAN, "the adopted record went with the failed read"
+    assert unreadable not in tasks_store._HEAD_CACHE
+    assert tasks_index.save(tasks_mod._SCAN, tasks_mod._BUILD_LOCK) == 15
+    con = sqlite3.connect(tasks_index.path())
+    stored = {row[0] for row in con.execute("SELECT path FROM transcripts")}
+    con.close()
+    assert unreadable not in stored
+    # The next build reads it as it reads any file it holds nothing for.
+    assert len(tasks_mod._task_rows()) == 16 and unreadable in tasks_mod._SCAN
+
+
+def test_a_lock_free_read_overtaken_by_the_swap_does_not_put_the_old_record_back(
+        projects_dir, monkeypatch):
+    """`_scan` outside the build lock (the export, teardown, the queue) on a
+    record `_reindex` replaces while the read runs."""
+    path = str(_transcript(projects_dir))
+    adopted = tasks_mod._rescan(path)
+    adopted["title"] = "an older derivation's title"
+    tasks_mod._SCAN[path] = adopted
+    with open(path, "a") as f:
+        f.write('{"type":"user","uuid":"u9","sessionId":"sess-a","cwd":"/home/me/proj",'
+                '"timestamp":"2023-11-14T22:14:00Z",'
+                '"message":{"role":"user","content":"and tomorrow"}}\n')
+    reading = threading.Event()
+    gate = threading.Event()
+    real_read = tasks_mod._read_scan
+
+    def held_read(p, rec):
+        if rec is adopted:
+            reading.set()
+            gate.wait(10)
+        return real_read(p, rec)
+    monkeypatch.setattr(tasks_mod, "_read_scan", held_read)
+    result = {}
+    reader = threading.Thread(target=lambda: result.setdefault("rec", tasks_mod._scan(path)))
+    reader.start()
+    assert reading.wait(10)
+
+    fresh = tasks_mod._rescan(path)  # what `_reindex` swaps in
+    with tasks_mod._SCAN_LOCK:
+        tasks_mod._SCAN[path] = fresh
+    gate.set()
+    reader.join(10)
+
+    assert tasks_mod._SCAN[path] is fresh
+    assert result["rec"] is fresh and fresh["title"] == "Pull today's news"
+    assert fresh["count"] == 2
+
+
+def test_teardown_reads_the_worktree_list_again_while_the_record_is_adopted(
+        projects_dir, monkeypatch):
+    from fused_render import tasks_index
+
+    path = str(_transcript(projects_dir))
+    adopted = tasks_mod._rescan(path)
+    adopted["worktrees"] = ["/repo/.claude/worktrees/an-older-derivation-s-guess"]
+    tasks_mod._SCAN[path] = adopted
+    task = {"path": path}
+
+    monkeypatch.setattr(tasks_index, "_provisional", {path})
+    assert tasks_mod._recorded_worktrees(task) == []
+    monkeypatch.setattr(tasks_index, "_provisional", set())
+    assert tasks_mod._recorded_worktrees(task) == adopted["worktrees"]

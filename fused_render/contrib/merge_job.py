@@ -214,7 +214,7 @@ def _work_root() -> str:
     return replay.work_dir()
 
 
-def is_scratch_workdir(cwd: str | None) -> bool:
+def is_scratch_workdir(cwd: str | None, realpath=os.path.realpath) -> bool:
     """Is `cwd` a contrib scratch worktree (`<home>/contrib/work/<id>`, under
     this or any branch's home)? The Tasks page is one row per Claude
     transcript on the machine (routers/tasks `_collect`), and every Merge
@@ -222,13 +222,13 @@ def is_scratch_workdir(cwd: str | None) -> bool:
     minutes later — a dead "Claude" row for a folder that no longer exists.
     `_collect` drops these the way it drops bot sessions
     (`bots.paths.is_bot_workdir`, whose shape this mirrors: path components
-    off the base home, never a substring)."""
+    off the base home, never a substring — and the same `realpath` seam)."""
     if not cwd:
         return False
     from fused_render.shell import storage
 
     base = storage.base_home_dir()
-    for path, home in ((cwd, base), (os.path.realpath(cwd), os.path.realpath(base))):
+    for path, home in ((cwd, base), (realpath(cwd), realpath(base))):
         path = os.path.normcase(os.path.normpath(path))
         home = os.path.normcase(os.path.normpath(home))
         if not path.startswith(home + os.sep):

@@ -725,8 +725,11 @@ def ensure_ids(items, rekeys=(), reproject=False) -> dict[str, str]:
                 store.pop(key, None)
                 changed = True
 
-        high = _next_numbers(store)
         missing = [it for it in items if _record(store, it[0]) is None]
+        # The counters are read only when there is a number to hand out: the
+        # listing calls this on every build with nothing missing, and the walk
+        # is one `_record` per number ever allocated.
+        high = _next_numbers(store) if missing else {}
         # Sorted by first-timestamp so a backfill numbers a project's history in
         # the order it happened; the key breaks ties so two sessions that start
         # in the same millisecond still number deterministically.
@@ -2700,7 +2703,20 @@ def user_row_after(path: str, at: float) -> bool:
     Cached per (path, size, mtime_ns, question), read off the OPEN handle so
     the key describes the bytes actually walked. A rewrite that shrinks the
     file misses the key and is read again.
+
+    ASKED OF THE CACHE BEFORE THE FILE IS OPENED (D1610): the listing asks
+    this of every deleted task on every build, and an answer already held for
+    these exact bytes costs one `stat` instead of an open, an `fstat` and a
+    close. A miss takes the walk below, whose key is still the open handle's.
     """
+    try:
+        seen = os.stat(path)
+    except OSError:
+        return False
+    cached = _USER_ROW_CACHE.get(
+        (str(path), seen.st_size, seen.st_mtime_ns, float(at)))
+    if cached is not None:
+        return cached
     try:
         fh = open(path, "rb")
     except OSError:
