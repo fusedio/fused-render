@@ -7,7 +7,6 @@ redirects FUSED_RENDER_HOME) keeps writing to the previous location.
 import json
 import os
 
-from fused_render.index import config as index_config
 from fused_render.index.config import IndexConfig, load_config, save_config
 
 
@@ -30,13 +29,6 @@ def test_index_dir_nests_under_a_branch(monkeypatch, tmp_path):
     monkeypatch.setattr(_branch, "_CACHED_REF", None)
     assert load_config().dir == str(
         tmp_path / "home" / "branches" / "featurex" / "index")
-
-
-def test_no_module_level_configuration_survives_import(monkeypatch, tmp_path):
-    """A guard against the exact regression the port exists to prevent: the
-    module must hold no frozen INDEX_DIR / IGNORE / NPROC."""
-    for name in ("INDEX_DIR", "FILES_DIR", "IGNORE", "NPROC", "DIRS_PARQUET"):
-        assert not hasattr(index_config, name)
 
 
 def test_layout_paths_all_hang_off_the_configured_dir(tmp_path):

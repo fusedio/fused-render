@@ -1030,6 +1030,7 @@ _MODULE_TO_DIST = {
     "quartz": "pyobjc-framework-avfoundation",
     "coremedia": "pyobjc-framework-avfoundation",
     "coreaudio": "pyobjc-framework-coreaudio",
+    "opentelemetry": "opentelemetry-api",
 }
 
 

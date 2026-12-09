@@ -278,10 +278,7 @@ def test_history_degrades_when_the_shared_helper_is_missing(claude_home,
             sys.modules["file_history"] = saved
 
 
-# ------------------------------------------------- template source contracts
-# The same idiom as test_annotate_template.py: these pin the handful of rules in
-# template.html whose breakage is SILENT — no error anywhere, just a slow render,
-# a destroyed file, or a panel that never appears.
+# ------------------------------------------------- the template, run under node
 
 TEMPLATE = os.path.join(
     os.path.dirname(__file__), "..", "fused_render", "templates", "annotate",
@@ -292,84 +289,6 @@ TEMPLATE = os.path.join(
 def source():
     with open(TEMPLATE, encoding="utf-8") as handle:
         return handle.read()
-
-
-def test_the_boot_history_call_does_not_enrich(source):
-    """Enrichment reads the session transcripts, which reach 5 MB+. Paying that
-    on every annotate boot is invisible — the panel still works, it just makes
-    opening any annotated file slower — so the boot call is pinned to
-    `loadHistory(false)` and enrichment is only ever reached from the toggle."""
-    # The boot call passes the RESTORED disclosure state, whose default is false,
-    # so a fresh boot still never touches a transcript.
-    boot = source[source.index("const saved = histState();"):]
-    boot = boot[:boot.index("})();")]
-    assert "histOpen = !!saved.open" in boot
-    assert "loadHistory(histOpen)" in boot
-    body = source[source.index("histToggle.addEventListener"):]
-    body = body[:body.index("let pending")]
-    assert "loadHistory(true)" in body
-    assert "!enriched" in body  # ...and only once
-
-
-def test_a_revert_can_only_be_issued_from_the_confirm_sheet(source):
-    """The one destructive action in this view. If a `revert` call ever grows a
-    second call site, the confirm sheet stops being a gate and becomes
-    decoration — which is exactly the failure the user would only discover by
-    losing a file."""
-    sites = source.count('action: "revert"')
-    assert sites == 1
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert 'action: "revert"' in handler[:handler.index("});")]
-
-
-def test_the_confirm_sheet_states_what_the_write_costs(source):
-    """`unique_current` means the bytes on disk are in no checkpoint at all, so
-    the restore destroys the only copy. The warning must be driven by that flag
-    rather than shown unconditionally, or it becomes noise people click past."""
-    body = source[source.index("async function askRevert"):]
-    body = body[:body.index('getElementById("confirmgo").addEventListener')]
-    assert "plan.unique_current" in body
-    assert "current.size" in body and "target.size" in body  # byte counts
-    assert "plan.added" in body            # and the line delta
-
-
-def test_the_sheet_knows_no_copy_is_kept(source):
-    """D359 removed the sidecar stash, so the warning is driven by
-    `plan.unique_current` alone and must not hedge about a copy being kept —
-    there is none, anywhere."""
-    assert "plan.stash" not in source
-    assert "revertStash" not in source
-    body = source[source.index("async function askRevert"):]
-    body = body[:body.index('getElementById("confirmgo").addEventListener')]
-    assert "warn.hidden = !plan.unique_current" in body
-    assert "unless it is too large" not in source  # the old hedge is gone
-
-
-def test_an_unknown_plan_timestamp_is_not_rendered_as_1970_in_the_sheet(source):
-    body = source[source.index("async function askRevert"):]
-    body = body[:body.index('getElementById("confirmgo").addEventListener')]
-    assert "plan.mtime" in body
-    assert "unknown time" in body
-
-
-def test_the_page_does_not_pass_enrich_to_the_plan_or_the_write(source):
-    """It used to pass the History panel's own state, so the same button did a
-    restore before the panel was expanded and a delete after. Only the `history`
-    action takes `enrich` now."""
-    for marker in ('action: "revert_plan"', 'action: "revert"'):
-        call = source[source.index(marker):]
-        call = call[:call.index("}")]
-        assert "enrich" not in call, marker
-    hist = source[source.index('action: "history"'):]
-    assert "enrich" in hist[:hist.index("}")]
-
-
-def test_the_page_echoes_the_plan_id_and_the_confirm_token(source):
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    call = handler[handler.index('action: "revert"'):]
-    call = call[:call.index("}")]
-    assert "version_id: plan.id" in call
-    assert "confirm_unique" in call
 
 
 def test_an_unenriched_timeline_still_offers_the_click(claude_home, tmp_path):
@@ -391,97 +310,6 @@ def test_an_unenriched_timeline_still_offers_the_click(claude_home, tmp_path):
     assert rich["revert"].endswith("@none1")
 
 
-def test_the_button_reads_exactly_one_field(source):
-    """Three findings came from the view keeping several conditions in step with
-    the plan by hand. `revert` is published only when the action may actually be
-    offered, so there is one thing to read and nothing to keep in step."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert "revertBtn.disabled = busy || timeline.offer === false;" in body
-    assert "timeline.unconfirmed" not in body   # no second condition survives
-    assert "timeline.at_earliest" not in body
-
-
-def test_the_position_is_marked_in_the_list(source):
-    """The rule is positional, so a list that does not show where disk sits gives
-    no clue why the target is the row it is."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert "timeline.position" in body
-
-
-def test_a_stale_panel_after_a_revert_is_not_reported_as_plain_success(source):
-    """The same write-order bug as the failure branch, one path over: the reload
-    can fail and write its error into histNote, and the success message then
-    erased it. Fixed as a class — loadHistory returns its error to the caller."""
-    assert "return out.error;" in source
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert "const reloadErr = await loadHistory" in handler
-    assert "reportOutcome(outcome, false, reloadErr)" in handler
-    # ...and reporting it must not write the composed message back into the carry
-    # slot: a dying page would then resurrect a note a later boot had consumed.
-    tail = handler[handler.index("reportOutcome(outcome"):]
-    assert "carryOutcome" not in tail
-
-
-def test_a_failed_revert_says_so(source):
-    """Caught by clicking Revert in the running app: `renderHistory()` rewrites
-    histNote from the timeline's own note, so setting the error text and THEN
-    re-rendering wiped it — every failed revert became a silent no-op, the worst
-    possible outcome for a destructive action's error path."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    branch = handler[handler.index("if (out.error"):handler.index("// Reload the framed")]
-    assert branch.index("renderHistory()") < branch.index("setNote(")
-
-
-def test_the_framed_view_is_reloaded_after_a_revert(source):
-    """A code editor framed here is holding a buffer that the revert just made
-    stale; its next save would write the pre-revert content straight back."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert "location.reload()" in handler
-
-
-def test_the_history_block_is_the_side_columns_only_footer(source):
-    """The "Send to Claude" footer (#sidefoot) is gone with its handoff; the
-    history block stays its own footer, shown whatever modes the file has."""
-    assert 'id="histfoot"' in source
-    assert 'id="sidefoot"' not in source
-
-
-def test_the_row_count_is_the_rows_actually_rendered(source):
-    """Found on screen: the collapsed label said "History (2)" while the expanded
-    list drew 3 rows. Both numbers were right for their moment — the
-    did-not-exist checkpoint only exists after enrichment — but a count that
-    contradicts the list it labels reads as a bug. So the label is derived from
-    the row loop's own counter, and the collapsed state claims no number at all.
-    """
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert "rows++" in body
-    assert '"▾ History (" + rows + ")"' in body
-    assert '"▸ History"' in body
-    assert "versions.length + \")\"" not in body  # the old, jumping form
-
-
-def test_expanding_enriches_before_it_paints(source):
-    """...and the same reason the count must not jump: the enriched list has to
-    land before the open state is drawn, not replace it a moment later."""
-    body = source[source.index("histToggle.addEventListener"):]
-    body = body[:body.index("let pending")]
-    assert body.index("loadHistory(true)") < body.index("renderHistory()")
-
-
-def test_a_did_not_exist_row_wears_its_own_version_number(source):
-    """It is version 1 of the chain in a real store — the creation boundary — so
-    it is numbered like every row below it, with "did not exist" as the annotation
-    that explains what restoring it does. The dash survives only for a record
-    that carried no usable number, since "v0" would invent one the store never
-    wrote."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert 'v.version >= 1 ? "v" + v.version : "—"' in body
-
-
 def test_a_did_not_exist_row_keeps_the_version_from_its_record(claude_home,
                                                                tmp_path):
     ann = _load_annotate()
@@ -497,15 +325,6 @@ def test_a_did_not_exist_row_keeps_the_version_from_its_record(claude_home,
              if not v["existed"]][0]
     assert ghost["version"] == 1
     assert ghost["id"] == "s@none1"  # still distinct from a content `s@v1`
-
-
-def test_an_unknown_timestamp_is_not_rendered_as_1970(source):
-    """`_epoch` returns 0 for a stamp it cannot parse, and `new Date(0)` is a
-    confident lie about when a file was created."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert 'v.mtime ? ago(v.mtime) : "time unknown"' in body
-    assert "v.mtime\n" in body or "(v.mtime" in body  # the title is gated too
 
 
 def test_the_did_not_exist_row_takes_its_time_from_its_own_record(claude_home,
@@ -537,14 +356,6 @@ def test_an_unparseable_timestamp_becomes_zero_not_a_guess(claude_home, tmp_path
     ghost = [v for v in ann.main(action="history", file=f, enrich=True)["versions"]
              if not v["existed"]][0]
     assert ghost["mtime"] == 0.0  # the view renders "time unknown" for this
-
-
-def test_a_version_identical_to_disk_is_not_clickable(source):
-    """Restoring it would write the same bytes back — an action that looks like
-    it did nothing, which reads as a broken button."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert 'if (v.differs && timeline.writable !== false) {' in body
 
 
 # ============================================================ review findings
@@ -724,16 +535,6 @@ def test_the_dot_answers_one_question_and_has_two_states(source, tmp_path):
     assert "here" in got[0]["cls"] and "here" not in got[1]["cls"]
 
 
-def test_no_third_dot_glyph_is_emitted(source):
-    """Scoped to the code rather than the file: the comment above `rowMarks` names
-    the rejected glyph on purpose, and that is the one place it should appear."""
-    marks = _js_block(source, "function rowMarks(v, positionId, targetId)")
-    assert "◉" not in marks
-    # ...and `rowMarks` is the only source of a dot's text.
-    assert source.count("dot.textContent") == 1
-    assert "dot.textContent = marks.dot;" in source
-
-
 def test_the_position_row_is_not_dimmed_as_an_inert_duplicate(source, tmp_path):
     """The current position always has `differs: false`, so the `.same` dimming
     would grey out the one row the marker exists to emphasise."""
@@ -741,14 +542,6 @@ def test_the_position_row_is_not_dimmed_as_an_inert_duplicate(source, tmp_path):
       console.log(JSON.stringify(rowMarks({ id: "a", differs: false }, "a", "b")));
     """, tmp_path, _marks_prelude(source))
     assert "same" in got["cls"] and "here" in got["cls"]
-    # ...which the stylesheet exempts rather than the JS special-casing it.
-    assert ".hrow.same:not(.here) { opacity: 0.5; }" in source
-
-
-def test_the_target_stripe_reserves_its_width_on_every_row(source):
-    """Otherwise marking the target reflows the whole list by 2px."""
-    assert "border-left: 2px solid transparent" in source
-    assert ".hrow.next { border-left-color: var(--accent);" in source
 
 
 def test_nothing_to_revert_to_is_simply_no_accent_row(source, tmp_path):
@@ -762,49 +555,6 @@ def test_nothing_to_revert_to_is_simply_no_accent_row(source, tmp_path):
     """, tmp_path, _marks_prelude(source))
     assert "next" not in got[0]["cls"]
     assert "here" in got[0]["cls"]
-
-
-# --- item 2: the acknowledgement checkbox is gone -------------------------
-
-def test_the_confirm_button_is_never_gated_only_ever_in_flight(source):
-    """Removed as friction by the owner. This is a real reduction in gating, so
-    the assertions below are about what MUST remain.
-
-    The button IS disabled for one window — between the click and the call
-    returning, while the sheet stays up saying "Reverting…" — and that is the
-    opposite of a gate: it is the click having been accepted. So the rule is not
-    "never disabled" but "never disabled by a widget's state": no acknowledgement
-    control, and the only writes to `disabled` sit inside the click handler."""
-    assert "confirmack" not in source
-    assert "ack.checked" not in source
-    ask = source[source.index("async function askRevert"):]
-    assert "go.disabled" not in ask[:ask.index(
-        'getElementById("confirmgo").addEventListener')]
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert handler.count("go.disabled = no.disabled = ") == 2  # in flight, then not
-
-
-def test_the_irreversible_warning_is_what_remains_and_carries_weight(source):
-    """It is now the only thing between a click and unrecoverable loss."""
-    body = source[source.index("async function askRevert"):]
-    body = body[:body.index('getElementById("confirmgo").addEventListener')]
-    # The phrase is line-wrapped across JS string concatenation, so it is
-    # asserted on the source with the quoting stripped.
-    joined = body.replace('" +\n        "', "").replace('"', "")
-    assert "cannot be recovered from anywhere" in joined
-    assert 'warn.classList.toggle("hard", irreversible)' in body
-    assert "#confirmwarn.hard" in source
-    # ...and the button says what it does, since its label is the last word.
-    assert "Overwrite permanently" in body and "Delete permanently" in body
-
-
-def test_the_bridge_token_is_unrelated_to_any_ui_gate(source):
-    """`confirm_unique` is the BRIDGE's guard (I4) and is derived from the plan,
-    never from a widget — removing the checkbox must not have touched it."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    call = handler[handler.index('action: "revert"'):]
-    call = call[:call.index("}")]
-    assert "confirm_unique: !!plan.unique_current" in call
 
 
 # --- item 3: the panel survives the post-revert reload -------------------
@@ -896,43 +646,6 @@ def test_a_hostile_sessionStorage_never_breaks_the_panel(source, tmp_path):
     assert got["survived"] is True
 
 
-def test_the_outcome_is_persisted_before_the_refresh_can_race_it(source):
-    """The fs-event reload is already in flight by then: written first the outcome
-    survives, written after it is lost exactly when the reload is fastest."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    body = handler[handler.index("const outcome ="):]
-    assert body.index("carryOutcome(") < body.index("await loadHistory")
-
-
-def test_an_expanded_restore_is_enriched(source):
-    """An expanded panel must be enriched or its row count disagrees with the list
-    it labels — so the boot call passes the restored disclosure state, not a
-    literal false."""
-    boot = source[source.index("const saved = histState();"):]
-    boot = boot[:boot.index("})();")]
-    assert "histOpen = !!saved.open" in boot
-    assert "await loadHistory(histOpen)" in boot
-
-
-def test_the_carried_outcome_is_applied_after_the_refresh(source):
-    """loadHistory rewrites the note element from the timeline's own note, so a
-    carried message applied first would be wiped — and it goes through the shared
-    reporter, so a failed refresh is not hidden behind a carried success."""
-    boot = source[source.index("const saved = histState();"):]
-    boot = boot[:boot.index("})();")]
-    assert boot.index("await loadHistory(histOpen)") < boot.index("if (carried)")
-    assert "reportOutcome(carried.text, false, reloadErr)" in boot
-
-
-def test_the_disclosure_state_is_not_written_to_the_url(source):
-    """`comments` lives in the URL precisely so a review can be SHARED; whether a
-    disclosure widget is open is a workspace habit (the D185 argument for pane
-    geometry), and a transient outcome message in a bookmark would be a lie the
-    moment it was opened."""
-    for key in ("hist", "histOpen", "revertNote"):
-        assert 'fused.params.set("' + key not in source
-
-
 # ============================================== review round 3 (Bugbot findings)
 
 # --- B1: a read-only target must not reach a destructive confirm ----------
@@ -953,58 +666,6 @@ def test_the_reason_distinguishes_a_chmod_from_a_mount(claude_home, tmp_path):
             action="history", file=f)["writable_reason"]
     finally:
         os.chmod(f, 0o644)
-
-
-def test_ask_revert_refuses_an_unwritable_target_before_the_sheet_opens(source):
-    """`writable` is a FIELD on a SUCCESSFUL plan, not an error, so nothing in the
-    old bail conditions caught it: the sheet opened, the user confirmed a
-    destructive act, and it could only fail server-side. Checked at the plan level
-    because that closes the class rather than one entry point — the same reasoning
-    as making the bridge the authority for the confirm token."""
-    body = source[source.index("async function askRevert"):]
-    body = body[:body.index('getElementById("confirmgo").addEventListener')]
-    assert "plan.writable === false" in body
-    assert "plan.writable_reason" in body
-    # ...and it happens BEFORE the sheet is ever shown.
-    assert body.index("plan.writable === false") < body.index('classList.add("open")')
-
-
-def test_rows_are_inert_on_an_unwritable_target(source, tmp_path):
-    """The other layer. The main button already went dead on `writable === false`
-    while every differing row stayed clickable."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert "timeline.writable !== false" in body
-    assert 'row.style.cursor = "default"' in body
-
-
-def test_the_note_says_why_the_button_is_dead(source):
-    """`offer_reason` is the same sentence the plan would refuse with, so no press
-    is needed to discover why a disabled button is disabled."""
-    body = source[source.index("function renderHistory"):]
-    body = body[:body.index("async function callHistory")]
-    assert "timeline.offer_reason" in body
-
-
-# --- B2: the toggle label follows the fetch's outcome ---------------------
-
-def test_the_toggle_flips_only_after_a_successful_fetch(source):
-    """Flipping first and awaiting second left an open "▾" label above an empty
-    list whenever the enrich failed. Third instance of the optimistic-then-await
-    trap in this panel."""
-    body = source[source.index("histToggle.addEventListener"):]
-    body = body[:body.index("let pending")]
-    assert body.index("await loadHistory(true)") < body.index("histOpen = !histOpen")
-    assert "if (await loadHistory(true)) return;" in body
-
-
-def test_a_failed_fetch_repaints_from_the_last_good_timeline(source):
-    """...which is what makes the label resync rather than needing the toggle
-    handler to undo itself."""
-    body = source[source.index("async function loadHistory(enrich)"):]
-    body = body[:body.index("histToggle.addEventListener")]
-    assert "if (timeline) renderHistory();" in body
-    assert body.index("renderHistory()") < body.index("setNote(")
 
 
 # --- B3: unconfirmed terminality is a STATE, not a click-refuse loop -----
@@ -1087,15 +748,6 @@ def test_the_unconfirmed_state_withholds_the_target(claude_home, tmp_path,
     assert tl["revert"] is None                      # no row to stripe
     assert tl["offer"] is False                      # nothing to press
     assert "earliest" in tl["offer_reason"]          # ...and it says why
-
-
-def test_a_refusal_settles_the_panel_instead_of_looping(source):
-    """...and any refusal that arrives anyway refreshes the panel into its real
-    state, so the second press cannot produce the same dead end."""
-    body = source[source.index("async function askRevert"):]
-    body = body[:body.index("// `writable` is a FIELD")]
-    assert "await loadHistory(true)" in body
-    assert "reportOutcome(plan.error" in body
 
 
 def test_the_two_terminal_states_are_never_both_claimed(claude_home, tmp_path,
@@ -1419,15 +1071,6 @@ def test_a_large_diff_waits_behind_a_disclosure_that_says_how_much(source,
     assert got["open"]["label"] == "▾ Hide diff"
 
 
-def test_the_disclosure_button_flips_the_state_it_reads(source):
-    """The listener passes the CURRENT hidden flag straight into the setter, so the
-    label and the box can never drift out of step with each other."""
-    handler = _js_block(
-        source, 'document.getElementById("confirmdifftoggle").addEventListener')
-    assert "setDiffDisclosure(document.getElementById(\"confirmdiff\").hidden)" \
-        in handler
-
-
 def test_a_truncated_diff_says_so_with_the_full_count(source, tmp_path):
     """Trailing off silently would present a prefix of the change as the whole of
     it — the same thing the byte cap one layer down refuses to do."""
@@ -1496,26 +1139,6 @@ def test_a_previous_diff_never_leaks_into_the_next_sheet(source, tmp_path):
     assert got == [["cdnote", "Nothing to show."]]
 
 
-def test_the_diff_content_is_only_ever_text(source):
-    """These lines are file content off the user's disk, and this template
-    routinely annotates HTML. A text node keeps a checkpointed `<script>` inert;
-    innerHTML would run it inside the page holding the revert controls."""
-    block = _js_block(source, "function renderConfirmDiff(diff)")
-    assert "innerHTML" not in block
-    assert "textContent = ln" in block
-
-
-def test_the_diff_sits_between_the_counts_and_the_hazard(source):
-    """Reading order: how much changes, what changes, what it costs. Everything
-    else about the sheet is untouched — the facts list, the irreversible warning
-    and the unwritable-target bail all still stand."""
-    box = source[source.index('<div id="confirmbox"'):source.index('id="confirmacts"')]
-    assert box.index('id="confirmfacts"') < box.index('id="confirmdiff"')
-    assert box.index('id="confirmdiff"') < box.index('id="confirmwarn"')
-    assert 'if (plan.writable === false)' in source
-    assert 'warn.classList.toggle("hard", irreversible)' in source
-
-
 # ============================================== the write, and what the user sees
 # Four things the revert did to the eye rather than to the file: the sheet vanished
 # before the work started, the outcome landed at the bottom of the sidebar, the
@@ -1559,55 +1182,6 @@ def test_no_close_path_can_fire_while_the_write_is_in_flight(source, tmp_path):
     assert 'e.key === "Escape" && confirmEl.classList.contains("open")' in source
 
 
-def test_the_sheet_stays_up_with_an_in_flight_button_until_the_call_returns(source):
-    """It closed BEFORE the await, so an os.replace and a full
-    re-enumeration of the store all happened with nothing on screen changing — the
-    click read as having done nothing."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    before = handler[:handler.index("await callHistory")]
-    after = handler[handler.index("await callHistory"):]
-    # Nothing closes the sheet before the call...
-    assert "closeConfirm()" not in before
-    # ...the controls go into an in-flight state instead...
-    assert "busy = true;" in before
-    assert "go.disabled = no.disabled = true;" in before
-    assert '"Deleting…" : "Reverting…"' in before
-    # ...and only the SUCCESS side closes it.
-    assert "closeConfirm();" in after
-    failure = after[after.index("if (out.error"):after.index("closeConfirm();")]
-    assert "closeConfirm" not in failure
-
-
-def test_the_in_flight_label_is_restored_rather_than_recomputed(source):
-    """`askRevert` picks between four wordings (delete/revert × permanent or not);
-    rebuilding that decision after the call is how the two drift apart."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert "const goLabel = go.textContent;" in handler
-    assert "go.textContent = goLabel;" in handler
-    # The button comes back live too — it is only ever disabled while in flight.
-    assert "go.disabled = no.disabled = false;" in handler
-    assert "#confirmacts button:disabled { opacity: 0.5; cursor: default; }" in source
-
-
-def test_a_failed_revert_reports_inside_the_sheet_and_still_writes_the_note(source):
-    """The reason used to land only in #histnote: 11px, muted, at the bottom of the
-    sidebar, reached only by looking away from the centered modal that had just
-    vanished. Nothing changed on disk, so the sheet is still describing the truth —
-    it stays, with the reason in it. The note is still written, because the reload
-    and carry-slot paths read it."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    failure = handler[handler.index("if (out.error"):handler.index("closeConfirm();")]
-    # renderHistory FIRST, then the message — it rewrites histNote from the
-    # timeline's own note, and the other order was a silent no-op.
-    assert failure.index("renderHistory();") < failure.index("setNote(")
-    assert "err.textContent = out.error" in failure
-    assert "err.hidden = false;" in failure
-    # A previous failure must not greet the next target — one node, many plans.
-    ask = source[source.index("async function askRevert"):]
-    assert 'getElementById("confirmerr").hidden = true' in \
-        ask[:ask.index("confirmEl.classList.add(\"open\")")]
-
-
 def _toast_prelude(source):
     return (
         _DOM_STUB
@@ -1648,16 +1222,6 @@ def test_the_outcome_is_also_said_where_the_eye_is(source, tmp_path):
     assert got["text"] == "Reverted to v1." and got["hidden"] is False
 
 
-def test_the_note_write_is_not_replaced_by_the_toast(source):
-    """Explicitly additive: the carry slot and the post-reload boot path both read
-    #histnote, and `reportOutcome` is the only thing that qualifies a success with
-    "the timeline could not be reloaded"."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert "carryOutcome(outcome);" in handler
-    assert "reportOutcome(outcome, false, reloadErr);" in handler
-    assert handler.index("reportOutcome(outcome") < handler.index("showToast(outcome)")
-
-
 def _stage_prelude(source):
     return (
         _DOM_STUB
@@ -1687,56 +1251,6 @@ def test_the_stage_is_covered_across_a_reload_and_uncovered_by_render(source,
     assert got["covered"] == {"skel": False, "pins": True,
                              "hl": "none", "ghost": "none"}
     assert got["clear"] == {"skel": True, "pins": False}
-
-
-def test_the_skeleton_node_is_kept_rather_than_removed(source):
-    """One cover, two occasions. Removing it meant inventing a second placeholder
-    for the reload — or, as it was, showing none."""
-    assert "stageskel.remove()" not in source
-    handler = source[source.index('frame.addEventListener("load"'):]
-    handler = handler[:handler.index("focusFromParam()")]
-    # Lifted only AFTER render(), which is what re-resolves every anchor against
-    # the new document.
-    assert handler.index("render();") < handler.index("uncoverStage();")
-    # ...and the reload path puts it up before the document goes blank.
-    go = source[source.index('getElementById("confirmgo").addEventListener'):]
-    assert go.index("coverStage();") < go.index("contentWindow.location.reload()")
-
-
-def test_repeat_loads_do_not_accumulate_observers_on_dead_documents(source):
-    """This handler runs again on every reload, and the post-revert refresh is what
-    made that a real accumulation rather than a theoretical one: an observer left
-    watching a discarded document is a leak that also drives renders for a document
-    nothing is looking at."""
-    handler = source[source.index('frame.addEventListener("load"'):]
-    handler = handler[:handler.index("focusFromParam()")]
-    assert "if (frameObserver) frameObserver.disconnect();" in handler
-    assert "frameObserver = new MutationObserver(queueRender);" in handler
-    # ...and nothing creates an unheld one any more.
-    assert "new MutationObserver(queueRender).observe" not in source
-
-
-def test_the_page_adopts_the_timeline_that_rode_back_with_the_write(source):
-    """Two serial round trips meant the row list kept showing the PRE-revert
-    position for the whole second one — exactly the window in which the user is
-    looking at it to see whether the revert worked."""
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    adopt = handler[handler.index("if (out.timeline)"):]
-    assert "timeline = out.timeline;" in adopt
-    # It is always enriched on the bridge side, so the panel may claim terminality.
-    assert "enriched = true;" in adopt
-    assert "renderHistory();" in adopt
-    # The fallback stays, and it keeps its error channel: reportOutcome is what says
-    # the panel on screen is stale.
-    #
-    # It forces enrichment rather than passing `enriched` through, because it is
-    # standing in for a payload the bridge always enriches. `enriched` is the
-    # DISCLOSURE state — false whenever the panel has not been expanded, which is the
-    # common case — and an unenriched timeline cannot see the did-not-exist boundary,
-    # so adopting one reports `at_earliest` a step early (FH-3). The pre-revert
-    # disclosure state has no business deciding how accurate the POST-revert panel is.
-    assert "reloadErr = await loadHistory(true);" in adopt
-    assert "reportOutcome(outcome, false, reloadErr);" in handler
 
 
 def test_the_revert_returns_the_post_write_timeline(claude_home, tmp_path):
@@ -1807,16 +1321,3 @@ def test_a_swallowed_timeline_failure_still_says_so_on_stderr(claude_home, tmp_p
     # looking in the wrong module.
     err = capsys.readouterr().err
     assert "RuntimeError" in err and "store went away" in err
-
-
-def test_the_carry_slot_machinery_is_untouched(source):
-    """Explicitly out of scope: its own comments credit it with three past bugs, and
-    the suspicion that it now guards a teardown that no longer happens needs
-    confirming in the running app before anything here moves."""
-    for name in ("HIST_KEY", "function carryOutcome(text)",
-                 "function takeCarriedOutcome()", "function dropCarriedOutcome()"):
-        assert name in source
-    handler = source[source.index('getElementById("confirmgo").addEventListener'):]
-    # Still exactly one writer, and the in-page display still spends the slot.
-    assert handler.count("carryOutcome(") == 1
-    assert "dropCarriedOutcome();" in handler

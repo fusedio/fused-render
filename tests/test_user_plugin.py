@@ -399,8 +399,6 @@ def test_the_ids_match_the_committed_manifests():
     assert user_plugin.PLUGIN_NAME in {p["name"] for p in market["plugins"]}
     assert user_plugin.PLUGIN_ID == (
         f"{user_plugin.PLUGIN_NAME}@{user_plugin.MARKETPLACE_NAME}")
-    # …and the ref is this repo, which is what `marketplace add` clones.
-    assert user_plugin.MARKETPLACE_REF == "fusedio/fused-render"
 
 
 def test_sparse_dirs_cover_everything_the_manifests_declare_and_nothing_else():

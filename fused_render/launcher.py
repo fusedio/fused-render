@@ -783,6 +783,38 @@ def _file_row(path: str, is_dir: bool) -> dict:
     }
 
 
+_DRIVE_RE = re.compile(r"^[A-Za-z]:[\\/]")
+
+
+def path_row(query: str) -> dict | None:
+    """A pasted path as its one row: when ``query`` spells a file or folder
+    that exists — absolute (``/x``, ``C:\\x``, ``\\\\server\\x``), under
+    ``~``, or a ``file://`` URL; wrapped in quotes or with a shell's
+    ``\\ ``-escaped spaces — the row that opens it (``kind`` file/folder,
+    as `file_results` gives). None for anything else, so the query is
+    searched as usual. Never raises."""
+    s = str(query or "").strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "'\"":
+        s = s[1:-1].strip()
+    if s.startswith("file://"):
+        s = urllib.parse.unquote(urllib.parse.urlsplit(s).path)
+        if _DRIVE_RE.match(s[1:]):  # file:///C:/x
+            s = s[1:]
+    if not (s.startswith(("/", "~")) or _DRIVE_RE.match(s) or s.startswith("\\\\")):
+        return None
+    candidates = [s]
+    if sys.platform != "win32" and "\\" in s:
+        candidates.append(re.sub(r"\\(.)", r"\1", s))
+    for c in candidates:
+        try:
+            p = os.path.expanduser(c)
+            if os.path.isabs(p) and os.path.exists(p):
+                return _file_row(p, os.path.isdir(p))
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
     """Files and folders under ``~`` matching ``query``, from the file index
     — the ranked engine behind the shell's home search (`_rank_body`, so

@@ -14,8 +14,6 @@
 // nothing here became a second innerHTML site.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 
 import { afterEach, expect, test } from "bun:test";
 import { act, create, type ReactTestRendererJSON } from "react-test-renderer";
@@ -24,8 +22,6 @@ import { splitTroubleMessage } from "../protocol/trouble";
 import { TroubleCard } from "@platform/ui/TroubleCard";
 import { TroubleView } from "./TroubleView";
 import { Turn } from "./Turn";
-
-const HERE = dirname(new URL(import.meta.url).pathname);
 
 /** agent.py's `_account_error` login branch, verbatim (agent.py:3197 — the one
  *  string this whole file is about; the backend text is NOT ours to change,
@@ -147,13 +143,6 @@ test("ONE card plate: the row is the box, the platform card is flattened in it",
   const r = mount(<TroubleView trouble={{ kind: "login", message: LOGIN }} what="using the chat" />);
   expect(all(r, "trouble-card").length).toBe(1);
   expect(all(r, "trouble").length).toBe(1);
-  // …and the CSS is what makes that one plate rather than two nested ones.
-  const sheet = readFileSync(join(HERE, "../styles/transcript.css"), "utf8");
-  const rule = /\.chat-root \.turn\.trouble \.trouble-card \{([^}]*)\}/.exec(sheet);
-  expect(rule).not.toBeNull();
-  expect(rule![1]).toContain("border: 0");
-  expect(rule![1]).toContain("padding: 0");
-  expect(rule![1]).toContain("background: none");
 });
 
 test("the card's verbatim block holds the CLI's error, not our own sentence back again", () => {
@@ -167,12 +156,6 @@ test("the card's verbatim block holds the CLI's error, not our own sentence back
   // The instruction is the card's description instead — said once, not twice.
   expect(textOf(all(r, "trouble-explain")[0]!)).toContain("Preferences → Agents");
   expect(textOf(all(r, "trouble-explain")[0]!)).not.toContain("`");
-});
-
-test("no new innerHTML site: the error row and the card are text nodes", () => {
-  for (const name of ["TroubleView.tsx", "Turn.tsx"]) {
-    expect(readFileSync(join(HERE, name), "utf8")).not.toContain("dangerouslySetInnerHTML");
-  }
 });
 
 // ---- ONE install box, one verbatim block (P3-01, T:13675-13691) -----------

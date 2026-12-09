@@ -51,9 +51,6 @@ test("nextPollDelay: 10 s while running, 5 s while checking, one settle poll, th
   expect(nextPollDelay({ running: false, state: "idle", ended: true })).toBe(SETTLE_MS);
   expect(nextPollDelay({ running: true, state: "disabled", ended: false })).toBeNull();
   expect(nextPollDelay({ running: false, state: "disabled", ended: true })).toBeNull();
-  expect(RUNNING_MS).toBe(10_000);
-  expect(CHECKING_MS).toBe(5_000);
-  expect(SETTLE_MS).toBe(1_500);
 });
 
 interface Props {

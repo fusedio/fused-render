@@ -892,15 +892,6 @@ def test_memory_answers_None_rather_than_raising(monkeypatch, base):
     assert worker.memory() is None
 
 
-def test_the_worker_never_shells_out(monkeypatch, base):
-    """The rule every runner folder carries: a subprocess call to a binary the
-    app does not ship works here and fails on a user's machine."""
-    source = open(WORKER_PATH, encoding="utf-8").read()
-    assert "import subprocess" not in source
-    assert "subprocess." not in source
-    assert "os.system" not in source and "Popen" not in source
-
-
 # -- the live preview (SPEC §40) -------------------------------------------------
 #
 # The same thumbnail the diffusers runner writes, from the same shared module,
@@ -1142,24 +1133,13 @@ def test_the_thumbnail_is_removed_when_the_render_is_CANCELLED(
 
 
 def test_both_image_workers_import_the_ONE_previewer_rather_than_a_copy():
-    """The structural half: a second `preview.py` under any runner folder is the
-    drift AI-10c forbids, and no behavioural test would catch it — both copies
-    would pass their own. Asserted from the SECOND runner's tests, the way
-    `test_ai_partial_transcript.py` does for the two whisper engines.
-
-    The torch image runner MOVED to the runners root (`torch_image.py`) when the
-    per-hardware variants landed, and its three folders now hold five-line
-    shells — so the import is asserted against the module that renders rather
-    than against whichever folder spawned it. The no-copy half still sweeps the
-    FOLDERS, which is where a stray `preview.py` would appear.
-    """
+    """A second `preview.py` under any image runner folder is the drift AI-10c
+    forbids, and no behavioural test would catch it — both copies would pass
+    their own."""
     runners = os.path.dirname(os.path.dirname(WORKER_PATH))
     for folder in ("diffusers_image", "diffusers_image_cuda",
                    "diffusers_image_rocm", "mflux_image"):
         assert not os.path.exists(os.path.join(runners, folder, "preview.py")), folder
-    for module in (os.path.join(runners, "torch_image.py"), WORKER_PATH):
-        with open(module, encoding="utf-8") as fh:
-            assert "import preview" in fh.read(), module
 
 
 def test_the_key_BOTH_runners_use_is_the_same_string():

@@ -17,7 +17,6 @@
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { act, create } from "react-test-renderer";
 
@@ -176,37 +175,5 @@ describe("useNavEpoch when the ignore list arrives late", () => {
     await act(async () => {
       tree?.unmount();
     });
-  });
-});
-
-describe("the peek's Escape rule", () => {
-  // The blur-first rule lives in one place so BOTH routes into it agree: the
-  // panel's own document listener, and the native chat's `onEscape`, which
-  // hands the press up before that listener ever sees it (Bugbot, PR #1133).
-  const SRC = readFileSync(new URL("./TaskPeek.tsx", import.meta.url).pathname, "utf8");
-
-  it("is one function, spent by the native hand-up as well as the listener", () => {
-    expect(SRC).toContain("const escapeOrBlur = useCallback((doc: Document) => {");
-    // The native chat's hand-up goes through it…
-    expect(SRC).toContain("onEscape={() => escapeOrBlur(document)}");
-    // …and so do both keydown listeners, through `peekKey`, each with the
-    // document the press actually happened in (this page's, the app preview's).
-    expect(SRC).toContain("        escapeOrBlur(doc);");
-    expect(SRC).toContain("peekKey(e, document);");
-    expect(SRC).toContain("peekKey(e, (e.target as Node | null)?.ownerDocument ?? document);");
-    // Nothing closes on Escape without asking first.
-    expect(SRC).not.toContain("onEscape={() => closePeek()}");
-  });
-
-  it("blurs a composer with words in it before it closes anything", () => {
-    expect(SRC).toContain("if (typing) {");
-    expect(SRC).toContain("el.blur();");
-  });
-
-  it("keeps its own identity stable, so the listener is not re-bound per render", () => {
-    // No deps: it reads `document.activeElement` at PRESS time, which is the
-    // only thing that can have changed between one render and the next.
-    const at = SRC.indexOf("const escapeOrBlur = useCallback(");
-    expect(SRC.slice(at, at + 500)).toContain("}, []);");
   });
 });

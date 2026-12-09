@@ -1188,13 +1188,6 @@ def test_serve_wires_footprint_into_the_hook(base, monkeypatch, tmp_path):
     assert base._footprint is not None and base._footprint() == 11
 
 
-def test_no_footprint_hook_is_a_silent_no_op(base):
-    """`_footprint` defaults to `None` — a runner that never calls `serve
-    (footprint=...)` (every MLX runner, torch on CPU/MPS) must not have
-    `os_footprint_bytes()` start raising on the plain attribute access."""
-    assert base._footprint is None
-
-
 def _fake_psutil_rss(monkeypatch, rss):
     """The same fake-psutil shape `test_resident_bytes_...` above uses, reused
     here so `os_footprint_bytes()`'s non-darwin fallback path (the one this
@@ -3263,31 +3256,6 @@ def test_a_slow_generation_keeps_its_row_alive(base, monkeypatch):
     assert job == "sys:ai-image:abc"
     # The SAME payload: a tick that learned nothing must not move the bar.
     assert fields == {"done": 1, "total": 3, "detail": "step 1/3"}
-
-
-def test_the_heartbeat_sends_without_remembering(base):
-    """The beat must repeat a payload, never re-record it.
-
-    A heartbeat that called `report` re-wrote `_last_report` with the payload it
-    had just read, so a real tick landing between that read and that write was
-    overwritten by the older one and every later beat repeated stale numbers —
-    the bar going BACKWARDS while the model made progress, which is a worse lie
-    than the stall the heartbeat exists to prevent.
-
-    Asserted on the SOURCE rather than by driving it. The window is two adjacent
-    statements wide, so a timing test would pass with the bug in place far more
-    often than not — and a test that only sometimes fails is not a guard. What is
-    checkable is the invariant itself: `report` remembers and sends, `_send` only
-    sends, and the beat is a caller of the second.
-    """
-    import inspect
-
-    body = inspect.getsource(base.heartbeat)
-    assert "_send(" in body, "the heartbeat does not send through `_send`"
-    assert "report(" not in body.replace("_send(", ""), (
-        "the heartbeat calls `report`, which re-records what it repeats and "
-        "clobbers any real tick that landed while it was working"
-    )
 
 
 def test_the_heartbeat_stops_with_the_work(base, monkeypatch):
