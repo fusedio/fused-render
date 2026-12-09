@@ -135,8 +135,6 @@ _IMPORT_TO_DIST = {
     "pikepdf": "pikepdf",
     "drain3": "drain3",
     "botocore": "botocore",
-    # FastAPI >= 0.165 pulls opentelemetry-api in (pyproject pins it below 1.46).
-    "opentelemetry": "opentelemetry-api",
     # `google` is a namespace package shared with every other google library, so
     # the top-level name doesn't identify google-auth on its own — but it is the
     # only `google` distribution the app ships, so here the mapping is exact.
@@ -164,6 +162,9 @@ _IMPORT_TO_DIST = {
     # `dependencies`). The app imports it at package import; a template has no
     # reason to, but it ships, so the map names it.
     "truststore": "truststore",
+    # A version ceiling only (core `dependencies`): FastAPI pulls it in and
+    # 1.46 broke it. The app never imports it, but it ships, so the map names it.
+    "opentelemetry": "opentelemetry-api",
     # The Hub client, for the Preferences sign-in (routers/hf_auth.py, D402): hf
     # owns the token store, so the app imports hf rather than keeping a
     # credential of its own. Underscore in the import name, hyphen in the

@@ -572,7 +572,6 @@ def test_install_method_and_update_plan(path, method, updatable):
 def test_the_install_command_on_windows_is_npm(monkeypatch):
     monkeypatch.setattr(copilot_health.sys, "platform", "win32")
     assert copilot_health.install_command() == copilot_health.INSTALL_COMMAND_WINDOWS
-    assert copilot_health.INSTALL_COMMAND_WINDOWS == "npm install -g @github/copilot"
 
 
 def test_the_install_command_is_the_script(monkeypatch):

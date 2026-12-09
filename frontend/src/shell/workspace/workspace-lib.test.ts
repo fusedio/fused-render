@@ -980,8 +980,8 @@ describe("panelLayout (WS-17)", () => {
     expect(panelLayout(1200, 48, 320, 380)).toEqual({ overlay: false, width: 380 });
     expect(panelLayout(748, 48, 320, 380).overlay).toBe(false);
   });
-  test("a narrower row makes it a drawer at its floor, or the room there is", () => {
-    expect(panelLayout(747, 48, 320, 380)).toEqual({ overlay: true, width: 380 });
+  test("a narrower row makes it a drawer over the whole row, less the rail", () => {
+    expect(panelLayout(747, 48, 320, 380)).toEqual({ overlay: true, width: 699 });
     expect(panelLayout(300, 48, 320, 380)).toEqual({ overlay: true, width: 252 });
   });
 });
@@ -1625,5 +1625,88 @@ describe("homeFollowsTab (owner, 2026-12-07: the empty home follows the tab)", (
     expect(homeFollowsTab("mode:git:%2Fa", "/b")).toBeNull();
     expect(homeFollowsTab(null, "/b")).toBeNull();
     expect(homeFollowsTab("chat:%2Fa:", "")).toBeNull();
+  });
+});
+
+describe("samePinnedPage: a pin on the retired split view", () => {
+  test("the split's redirect to its first pane is still the pin's page; other pins keep the guard", async () => {
+    const { samePinnedPage } = await import("./workspace-lib");
+    expect(samePinnedPage("/explorer/view/_panel?_layout=(/a.html,/b)", "/explorer/view/a.html")).toBe(true);
+    expect(samePinnedPage("/explorer/view/x", "/explorer/view/y")).toBe(false);
+  });
+  test("matches only the page it redirects to, never an unrelated one", async () => {
+    const { samePinnedPage } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel?_layout=(/a.html,/b)";
+    expect(samePinnedPage(panel, "/explorer/view/b")).toBe(false);
+    expect(samePinnedPage(panel, "/home")).toBe(false);
+    expect(samePinnedPage(panel, "/tasks")).toBe(false);
+  });
+  test("an unreadable layout matches no page; only the pinned-tab net lets its redirect stand", async () => {
+    const { samePinnedPage, panelPinLanding } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel";
+    expect(samePinnedPage(panel, "/explorer/view/other")).toBe(false);
+    expect(panelPinLanding(panel, "/explorer/view/home/me")).toBe(true);
+    expect(panelPinLanding(panel, "/home")).toBe(false);
+  });
+  test("a root pane lands on the bare view; a literal % in a pane path still matches", async () => {
+    const { panelPinLanding, samePinnedPage } = await import("./workspace-lib");
+    const { buildSentinelUrl, encodePaneSegment } = await import("@platform/lib/layout-codec");
+    const { viewUrlForFsPath } = await import("@platform/lib/router");
+    const split = (...paths: string[]) =>
+      buildSentinelUrl("/explorer/view/_panel", paths.map((p) => encodePaneSegment(p)).join(","));
+    const root = split("/", "/b");
+    expect(samePinnedPage(root, "/explorer/view/")).toBe(true);
+    expect(samePinnedPage(root.replace("/view/", "/embed/"), "/explorer/embed/")).toBe(true);
+    expect(samePinnedPage(root, "/explorer/view/b")).toBe(false);
+    expect(panelPinLanding("/explorer/view/_panel", "/explorer/view/")).toBe(true);
+    for (const p of ["/tmp/a%20b", "/tmp/a b"]) {
+      expect(samePinnedPage(split(p, "/b"), viewUrlForFsPath(p))).toBe(true);
+    }
+    expect(samePinnedPage(split("/tmp/a%20b", "/b"), viewUrlForFsPath("/tmp/a b"))).toBe(false);
+  });
+});
+
+describe("panelPinMigration: the stored `_panel` pin takes its landing's spelling", () => {
+  test("the landing in at its seat, then the sentinel out (a full list: out first)", async () => {
+    const { panelPinMigration, MAX_SHARED_PINS } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel";
+    expect(panelPinMigration(["/explorer/view/a", panel], [panel], panel, "/explorer/view/home/me")).toEqual([
+      { op: "add", url: "/explorer/view/home/me", index: 1 },
+      { op: "remove", urls: [panel] },
+    ]);
+    const full = [...Array.from({ length: MAX_SHARED_PINS - 1 }, (_, i) => "/explorer/view/p" + i), panel];
+    expect(panelPinMigration(full, [], panel, "/explorer/view/home/me")).toEqual([
+      { op: "remove", urls: [panel] },
+      { op: "add", url: "/explorer/view/home/me", index: MAX_SHARED_PINS - 1 },
+    ]);
+  });
+  test("a restored panel pin beside unrelated pins: they stay stored, and a tab already on the landing takes the pin", async () => {
+    const { panelPinMigration, applyPinOp, cleanPins, reconcilePins } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel?_layout=" + encodeURIComponent("(/a.html,/b)");
+    const stored = cleanPins([panel, "/tasks", "/explorer/view/c"]);
+    expect(stored).toEqual([panel, "/tasks", "/explorer/view/c"]);
+    const after = panelPinMigration(stored, [], panel, "/explorer/view/a.html").reduce(applyPinOp, stored);
+    expect(cleanPins(after)).toEqual(["/explorer/view/a.html", "/tasks", "/explorer/view/c"]);
+    // The redirected tab went (a collision); the unpinned one on the file takes the pin.
+    const r = reconcilePins(
+      [
+        { id: "t", url: "/tasks", pinned: true },
+        { id: "c", url: "/explorer/view/c", pinned: true },
+        { id: "f", url: "/explorer/view/a.html", pinned: false },
+      ],
+      cleanPins(after),
+    );
+    expect(r.pins).toEqual([{ id: "f" }, { id: "t" }, { id: "c" }]);
+    expect(r.orphans).toEqual([]);
+  });
+  test("just out when the landing is pinned already; nothing when the list lacks it or it is no sentinel", async () => {
+    const { panelPinMigration } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel";
+    expect(panelPinMigration(["/explorer/view/home/me", panel], [], panel, "/explorer/view/home/me")).toEqual([
+      { op: "remove", urls: [panel] },
+    ]);
+    expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
+    expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
+    expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
   });
 });

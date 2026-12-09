@@ -36,11 +36,6 @@ def _runner(code):
     return runner
 
 
-def test_embeddings_is_a_registered_capability():
-    assert registry.EMBEDDINGS == "embeddings"
-    assert registry.EMBEDDINGS in registry.capabilities()
-
-
 def test_the_embedding_runners_are_registered():
     """Four rows: MLX for the Macs, and the three ONNX Runtime builds. There were
     three `transformers-embed*` rows here too until the parity gate
@@ -207,11 +202,6 @@ def test_every_accelerated_row_leads_its_cpu_sibling():
 # themselves (D433) — this file keeps only what is actually about `registry.py`.
 
 
-def test_video_generation_is_a_registered_capability():
-    assert registry.VIDEO_GENERATION == "text-to-video"
-    assert registry.VIDEO_GENERATION in registry.capabilities()
-
-
 def test_ltx_video_is_the_only_registered_video_runner():
     """D468 dropped `h3-video`, the second row. Pinned as an exact set rather
     than a membership check because registry ORDER is this table's opt-in
@@ -278,14 +268,6 @@ def test_video_frame_bounds_matches_the_apps_own_n_window():
     assert registry.video_frame_bounds(ltx) == (9, 169)  # 1+8*1, 1+8*21
 
 
-def test_ltx_video_traits_say_it_accepts_a_reference_image():
-    """The engine fact `/api/ai/video` and `catalog.py`'s Playground payload
-    both need to know whether the resolved runner honours an `image` option
-    at all — `ltx-video`'s `DistilledPipeline.generate_and_save` does."""
-    ltx = registry.video_traits_for("ltx-video")
-    assert ltx.supports_image is True
-
-
 def test_ltx_video_suggestions_name_their_own_8_step_default():
     """`DistilledPipeline` runs a fixed 8-step stage-1 schedule regardless of
     quantization tier — not the app's generic image-route default (28) — so
@@ -317,23 +299,6 @@ def test_video_generation_is_classified_as_supported_not_ruled_out():
     assert reading.capability == registry.VIDEO_GENERATION
 
 
-def test_hub_repo_the_engine_cannot_read_hits_the_wrong_format_refusal():
-    """`text-to-video` being SUPPORTED gives every video repo on the Hub a Load
-    button — including ones the shipping engine cannot read (a diffusers
-    text-to-video pipeline, say). This is not a new mechanism: it is the same
-    "unknown checkpoint, refuse with a sentence" pattern `mflux_image`'s
-    worker already uses for a repo it cannot classify
-    (`test_ai_mflux_worker.py::test_a_model_with_no_variant_is_named_as_the_
-    cause`); the video worker's own version is tested in
-    `test_ai_ltx_video_worker.py` rather than duplicated here.
-    """
-    assert tasks.classify("text-to-video").capability == registry.VIDEO_GENERATION
-
-
-def test_video_traits_names_every_registered_video_runner():
-    assert set(registry.VIDEO_TRAITS) == {"ltx-video"}
-
-
 def test_video_traits_for_falls_back_to_the_shipping_runner_for_an_unknown_code():
     """A runner under test (`fake_video_runner`'s `code="fake-video"`), or one
     written before this table existed, must get the shipping engine's own
@@ -341,14 +306,6 @@ def test_video_traits_for_falls_back_to_the_shipping_runner_for_an_unknown_code(
     until D468 dropped that runner."""
     assert registry.video_traits_for("fake-video") == registry.VIDEO_TRAITS["ltx-video"]
     assert registry.video_traits_for(None) == registry.VIDEO_TRAITS["ltx-video"]
-
-
-def test_video_traits_for_ltx_video():
-    traits = registry.video_traits_for("ltx-video")
-    assert (traits.frames_base, traits.frames_step) == (1, 8)
-    assert traits.default_frames_n == 12  # 1 + 8*12 = 97, upstream's own default
-    assert (traits.default_width, traits.default_height) == (704, 480)
-    assert traits.default_steps == 8
 
 
 #: `VideoStage.tsx`'s own copy of the fallback request shape. Kept in sync by

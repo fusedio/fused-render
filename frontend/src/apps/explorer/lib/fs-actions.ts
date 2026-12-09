@@ -1,19 +1,17 @@
 // Shared file-action layer for the two views that host the Finder-style file
 // context menu (views/Listing.tsx and views/Preview.tsx). Pure helpers plus
 // the async flow pieces (duplicate-name resolution, trash-with-fallback,
-// Open-With mode resolution, clipboard writes) live here so neither view has
+// clipboard writes) live here so neither view has
 // to copy-paste the bodies. Deliberately UI-free in the React sense — it builds
 // plain MenuItem objects and returns data, but owns no component state; each
 // view keeps its own menu/dialog/toast state and its own post-action behaviour
 // (Listing re-anchors its selection + refetches; Preview navigates).
-import { listDir, deleteEntry, statPath, resolveConditions } from "@platform/lib/api";
-import { defaultMode, visibleModes } from "@platform/lib/mode-visibility";
-import type { ArchiveFormat, TemplateEntry } from "@platform/lib/api";
+import { listDir, deleteEntry, statPath } from "@platform/lib/api";
+import type { ArchiveFormat } from "@platform/lib/api";
 import { copyToClipboard as writeSystemClipboard } from "@platform/lib/clipboard";
 import { getClipboard, getClipboardEpoch, setClipboard } from "@apps/explorer/lib/fs-clipboard";
 import { dropRecentsFor } from "@apps/explorer/lib/recents";
 import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
-import { KNOWN_SENTINEL_MODES, modeTitle, templateModeIcon } from "@apps/explorer/ModeSwitcher";
 
 // Windows fs paths are rooted at a drive letter ("C:/…"), not at "/" — mirrors
 // router.ts's rootedFsPath / Breadcrumb's drive detection. The canonical drive
@@ -132,38 +130,6 @@ export async function freePastePath(parentDir: string, name: string, isDir: bool
   return join(dir, candidate);
 }
 
-// POSIX single-quote quoting for a path going into a shell command: wrap the
-// whole thing in ', and close/escape/reopen around each ' inside it. Paths with
-// spaces are the common case; a quote in a filename is the one that would
-// otherwise paste as a broken (or, worse, a differently-valid) command.
-function shellQuote(s: string): string {
-  return "'" + s.replace(/'/g, `'\\''`) + "'";
-}
-
-// A dir cd's into itself; a file cd's into its parent — the folder a new
-// Claude Code session on this listing entry starts in. Shared by the copyable
-// command below and by the "Open in Claude" row that runs it in the
-// status-bar drawer directly (openTerminal({cwd, command: "claude"})) rather
-// than composing this same string a second way.
-export function claudeTerminalCwd(path: string, isDir: boolean, parentDir: string): string {
-  return isDir ? path : normDir(parentDir);
-}
-
-// The terminal command that starts a NEW Claude Code session on a listing
-// entry, for the CLIPBOARD — not a launch. It used to be a `claude-cli://`
-// deep link (the scheme Claude Code registers OS-wide, still how
-// templates_api.api_open_in_claude opens a template folder), which handed the
-// session to whichever app the OS picked. Copying instead is the same move the
-// plugin/marketplace install commands make: the user pastes it into the
-// terminal they already have open, in the session they want.
-//
-// No starter prompt: a prompt passed on the command line (`claude "…"`) is
-// SENT immediately, and the deep link's `q` was deliberately a prefilled,
-// unsent line.
-export function claudeTerminalCommand(path: string, isDir: boolean, parentDir: string): string {
-  return "cd " + shellQuote(claudeTerminalCwd(path, isDir, parentDir)) + " && claude";
-}
-
 // Wraps @platform/lib/clipboard's copyToClipboard (the app-card context menu
 // needs the same system-clipboard write and lives in another app, which may
 // not import this one, so the write itself stays platform-level) with the one
@@ -173,7 +139,7 @@ export function claudeTerminalCommand(path: string, isDir: boolean, parentDir: s
 // nothing else changes focus, so os-clipboard.ts's mount/focus-time check
 // never runs. A pending CUT is untouched: it was never on the OS clipboard to
 // begin with, so a text write there says nothing about it. Every explorer
-// call site (Copy Path, Copy Paths, the Claude session command, Preview's
+// call site (Copy path, Copy paths, Preview's
 // trouble report) imports copyToClipboard from here rather than from the
 // platform module directly, so this is the one place the rule lives FOR
 // EXPLORER-ORIGINATED WRITES. It does not cover a text write from anywhere
@@ -363,23 +329,6 @@ export async function trashEntry(path: string, isDir: boolean): Promise<TrashOut
   }
 }
 
-// Resolve the Open-With mode list for a path: stat's templates, sentinel- and
-// gate-filtered (mirrors Preview's dispatch). The gate policy is the shared
-// one (lib/mode-visibility): a conditional entry drops only on an explicit
-// denial, so a failed probe offers the mode instead of silently shrinking the
-// menu — the same set every other surface shows for this path.
-export async function resolveOpenWithModes(path: string): Promise<TemplateEntry[]> {
-  const s = await statPath(path);
-  const filtered = s.templates.filter((t) => t.path !== null || KNOWN_SENTINEL_MODES.has(t.mode));
-  if (!filtered.some((t) => t.conditional)) return filtered;
-  try {
-    const r = await resolveConditions(path);
-    return visibleModes(filtered, r.conditions);
-  } catch {
-    return visibleModes(filtered, {});
-  }
-}
-
 // -- Compress ---------------------------------------------------------------
 
 // The archive a Compress produces, in menu order. `ext` is appended whole, so
@@ -441,20 +390,3 @@ export function buildCompressItems(
   return items;
 }
 
-// Build the Open-With submenu rows from a resolved mode list. `onSelect` gets
-// the chosen mode and whether it's the default (`defaultMode`: the same rule
-// every surface uses, PT-8 and its `prefer` exception) — Listing/Preview use
-// that to set or delete `_mode`. The
-// template-mode glyph fills the reserved icon column, matching the pane menu.
-export function buildOpenWithItems(
-  modes: TemplateEntry[],
-  onSelect: (mode: string, isDefault: boolean) => void
-): MenuItem[] {
-  if (modes.length === 0) return [{ label: "No views available", disabled: true }];
-  const def = defaultMode(modes) ?? modes[0];
-  return modes.map((t) => ({
-    label: modeTitle(t.mode),
-    icon: templateModeIcon(t),
-    onClick: () => onSelect(t.mode, t.mode === def.mode),
-  }));
-}

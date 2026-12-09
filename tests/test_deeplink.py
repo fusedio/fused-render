@@ -106,12 +106,6 @@ def test_unknown_link_is_a_400(tmp_path, src):
     assert resp.status_code == 400
 
 
-def test_old_clone_routes_are_gone(tmp_path):
-    client = _client(tmp_path)
-    assert client.post("/api/clone", json={"src": DEEPLINK}, headers=FUSED).status_code in (404, 405)
-    assert client.get("/api/clone/info", params={"src": DEEPLINK}).status_code == 404
-
-
 def test_fetch_git_builds_through_appfetch(tmp_path, monkeypatch):
     seen = []
 

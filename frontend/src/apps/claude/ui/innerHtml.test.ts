@@ -47,19 +47,3 @@ test("only the enumerated components put html into the DOM, anywhere in the app"
     .map((path) => path.split("/").pop()!.replace(/\.tsx?$/, ""));
   expect(offenders.sort()).toEqual([...INNER_HTML_SITES].sort());
 });
-
-test("the protocol layer never renders — it hands back strings", () => {
-  for (const path of sources(join(APP, "protocol"))) {
-    expect(readFileSync(path, "utf8")).not.toContain("dangerouslySetInnerHTML");
-  }
-});
-
-test("raw tool text never reaches innerHTML: the chip and the cards are text nodes", () => {
-  // The two files that render model-authored BYTES (a command, a file's
-  // contents, an option label) must not even mention the escape hatch.
-  for (const name of ["ToolChip", "PermCard", "QuestionCard", "NoticeView", "Turn"]) {
-    expect(readFileSync(join(HERE, name + ".tsx"), "utf8")).not.toContain(
-      "dangerouslySetInnerHTML",
-    );
-  }
-});

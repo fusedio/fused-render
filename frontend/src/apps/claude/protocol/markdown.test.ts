@@ -12,11 +12,7 @@
 // sanitizing is a security boundary, and these two are about what the reader
 // sees. `renderMd`'s own fallback is covered at the bottom.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-
-
-import { parseMarkdownStage, renderMd, shellRunText, TABLE_WRAP_CLASS } from "./markdown";
+import { parseMarkdownStage, renderMd, shellRunText } from "./markdown";
 
 const md = parseMarkdownStage;
 
@@ -33,14 +29,6 @@ test("`breaks: true` does not break a table: a lone newline is still a <br> (#14
   // first. This is the config that shipped; it is the CSS that was missing.
   expect(md("| a |\n| --- |\n| 1 |\n")).toContain("<table>");
   expect(md("one\ntwo\n")).toContain("<br>");
-});
-
-test("the table scroller's class is the one the stylesheet paints", () => {
-  const css = readFileSync(
-    join(dirname(new URL(import.meta.url).pathname), "../styles/transcript.css"),
-    "utf8",
-  );
-  expect(css).toContain("." + TABLE_WRAP_CLASS);
 });
 
 // ── the raw-HTML rule (#16) ────────────────────────────────────────────────

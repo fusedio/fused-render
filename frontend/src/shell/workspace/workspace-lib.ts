@@ -12,6 +12,7 @@
 // changed" guard would write on every sync.
 
 import { rootedFsPath } from "@platform/lib/path-url";
+import { firstPanelPane } from "@platform/lib/layout-codec";
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath, viewFsPathFromPath } from "@shell/current-apps-lib";
@@ -212,10 +213,40 @@ export function samePath(a: string, b: string): boolean {
  */
 export function samePinnedPage(pinned: string, url: string): boolean {
   if (samePath(pinned, url) || sameTab(pinned, url)) return true;
+  // A pin restored on the RETIRED split view (`_panel`, removed 2026-12): its
+  // frame redirects itself to the split's first pane (App.tsx), and that is
+  // still the pin's page — put back, it would redirect again, forever. The
+  // tab's url then takes the landing, so the pin migrates. Only THAT landing
+  // (its readable first pane): matching every page would read each later pin
+  // as this one's duplicate. An unreadable layout's landing (the start folder)
+  // is the pinned-tab net's alone (`panelPinLanding`).
+  if (PANEL_SENTINEL.test(splitUrl(pinned).path)) return panelPinLanding(pinned, url, true);
   if (isSpaUrl(pinned) || isSpaUrl(url)) return false;
   const a = splitUrl(pinned);
   const b = splitUrl(url);
   return a.path === b.path && new URLSearchParams(a.query).get("path") === new URLSearchParams(b.query).get("path");
+}
+
+const PANEL_SENTINEL = /^\/explorer\/(view|embed)\/_panel$/;
+
+/** Is `url` where a retired `_panel` pin's frame redirects itself (App.tsx)?
+ *  Its first pane, or the start folder when the layout is unreadable — which
+ *  this lib cannot know, so then any explorer view counts, unless `strict`
+ *  (page identity: dedup, "pinned already?") where an unreadable one matches
+ *  nothing. The pinned-tab net (WorkspaceHost `readTab`) asks it loose, so
+ *  the redirect is not undone forever. */
+export function panelPinLanding(panel: string, url: string, strict = false): boolean {
+  if (!PANEL_SENTINEL.test(splitUrl(panel).path)) return false;
+  // An empty rest is the root (`/explorer/view/`, where a `/` pane lands).
+  const m = /^\/explorer\/(?:view|embed)\/(.*)$/.exec(splitUrl(url).path);
+  if (!m || PANEL_SENTINEL.test(splitUrl(url).path)) return false;
+  const query = splitUrl(panel).query;
+  const pane = firstPanelPane(query ? "?" + query : "");
+  if (!pane) return !strict;
+  // The landing's segments are url-encoded; the pane's path is already a
+  // filesystem path (decoded again, a literal `%` in it would never match).
+  const norm = (p: string) => rootedFsPath(p.replace(/^\/+/, "")).replace(/(.)\/+$/, "$1");
+  return norm(decodePath(m[1])) === norm(pane.path);
 }
 
 /** Is `url` an explorer view in its Git mode (`_mode=git`, read decoded)? */
@@ -1612,13 +1643,12 @@ export function panelChatOf(view: RightView | null): { sessionId: string | null;
 /**
  * THE PANEL BESIDE THE TABS OR OVER THEM (WS-17): side by side while the row,
  * less the rail, holds the tabs' floor and the panel's; else the panel is a
- * drawer over the tabs' right part, at its floor or the room there is when
- * that is less — never squeezed under its floor beside them.
+ * drawer over the whole row (less the rail), since it has no seam there.
  */
 export function panelLayout(rowW: number, railW: number, leftMin: number, panelMin: number): { overlay: boolean; width: number } {
   const room = Math.max(0, rowW - railW);
   if (room >= leftMin + panelMin) return { overlay: false, width: panelMin };
-  return { overlay: true, width: Math.min(panelMin, room) };
+  return { overlay: true, width: room };
 }
 
 /**
@@ -2155,6 +2185,30 @@ export function applyPinOp(cur: readonly string[], op: SharedPinOp): string[] {
  *  and the server matches exact strings. */
 export function pinSpelling(list: readonly string[] | null, url: string): string {
   return list?.find((u) => samePinnedPage(u, url)) ?? url;
+}
+
+/** The shared-list ops that MIGRATE a retired `_panel` pin (`from`) to where
+ *  its frame redirected (`to`, a landing `panelPinLanding` let stand): the
+ *  landing in at its seat, then its stored spellings out — just out when the
+ *  list pins that page already. None when the list does not hold it. The
+ *  start folder of an unreadable layout matches no pin strictly
+ *  (`samePinnedPage`), so left as stored, the next reconcile would put the
+ *  sentinel back. The add goes first, so the server never holds neither
+ *  spelling between the two; a FULL list has no seat for it, so there the
+ *  sentinel goes first. */
+export function panelPinMigration(
+  list: readonly string[] | null,
+  spellings: readonly string[],
+  from: string,
+  to: string,
+): SharedPinOp[] {
+  if (!list || !PANEL_SENTINEL.test(splitUrl(from).path) || !isPinnableUrl(to)) return [];
+  const at = list.findIndex((u) => samePinnedPage(u, from));
+  if (at < 0) return [];
+  const remove: SharedPinOp = { op: "remove", urls: [...new Set([list[at], from, ...spellings])] };
+  if (list.some((u, i) => i !== at && samePinnedPage(u, to))) return [remove];
+  const add: SharedPinOp = { op: "add", url: to, index: at };
+  return list.length < MAX_SHARED_PINS ? [add, remove] : [remove, add];
 }
 
 /** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per

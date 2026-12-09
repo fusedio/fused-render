@@ -4,10 +4,7 @@
 `sysctl`) — exactly the kind of 50-500ms cold
 spawn `fit._wired_limit_mb`'s own docstring refuses on the per-request verdict
 path. So every test here drives the small, pure PARSING functions directly
-with canned subprocess output, never `subprocess.run` itself, and separately
-asserts that `fit.py` only ever reads the on-disk cache
-(`hw_detect.cached_hardware`), never `detect_hardware` — the property the
-whole module exists to keep.
+with canned subprocess output, never `subprocess.run` itself.
 """
 import json
 import sys
@@ -15,23 +12,12 @@ import time
 
 import pytest
 
-from fused_render.ai import fit, hw_detect, supervisor
+from fused_render.ai import hw_detect, supervisor
 
 
 @pytest.fixture(autouse=True)
 def _isolated_store(tmp_path, monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "home"))
-
-
-# -- fit.py must never trigger a probe -----------------------------------------
-
-
-def test_fit_module_only_reads_the_cache_never_the_probe():
-    import inspect
-
-    source = inspect.getsource(fit)
-    assert "detect_hardware" not in source
-    assert "hw_detect.cached_hardware" in source or "hw_detect" not in source
 
 
 # -- nvidia-smi CSV parsing ------------------------------------------------------

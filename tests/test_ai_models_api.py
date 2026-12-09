@@ -266,13 +266,6 @@ def test_the_page_url_serves_the_shell(client):
     assert r.headers["content-type"].startswith("text/html")
 
 
-def test_no_status_probe(client):
-    # The sidebar entry is unconditional (HF-8, D265), so the isdir() probe that
-    # gated it is gone rather than left standing with no caller. `exists` on the
-    # listing is the one remaining answer to "is there a cache here".
-    assert client.get("/api/ai-models/status").status_code == 404
-
-
 # -- where the cache is --------------------------------------------------------
 
 

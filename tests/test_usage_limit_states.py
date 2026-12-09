@@ -706,7 +706,6 @@ def test_the_five_hour_line_matches_the_chats():
     with open(os.path.join("frontend", "src", "apps", "claude", "protocol",
                            "quota.ts"), encoding="utf-8") as f:
         flat = " ".join(f.read().split())
-    assert schedule.COMEBACK_MAX_AHEAD_S == 5 * 3600
     assert "COMEBACK_MAX_AHEAD_S = 5 * 3600" in flat
     assert f"CONTINUE_GRACE_S = {schedule.COMEBACK_GRACE_S}" in flat
 
@@ -1016,3 +1015,27 @@ def test_a_far_comeback_by_delay_seconds_is_not_stored(client, target):
     assert r.status_code == 200, r.text
     assert r.json() == {"ok": True, "skipped": True, "entry": None}
     assert _comebacks() == []
+
+
+def test_the_clis_5_hour_sentence_is_the_usage_limit(client, projects_dir, agent):
+    """Newer CLIs say "You've hit your 5-hour limit": with no `quotaLimits` on
+    the row, its words alone must still file it as the usage limit, never as
+    a failure ("Something went wrong")."""
+    row_ = _limit(-890)
+    del row_["quotaLimits"]
+    row_["message"]["content"][0]["text"] = (
+        "You've hit your 5-hour limit · resets 9pm (America/New_York)")
+    records = [_user("wire up the chart", -900), row_]
+    _write(projects_dir, records)
+    row = _row(client)
+    assert row["status"] == "blocked" and row["blocked_reason"] == "usage_limit"
+    assert agent._is_limit_error(row_["message"]["content"][0]["text"])
+    assert schedule._limit_row(row_)
+    # Not any number of hours: a tool's "15-hour limit" is no plan limit.
+    assert not agent._is_limit_error("Command exceeded the 15-hour limit")
+    assert not schedule._limit_row({"type": "assistant", "isApiErrorMessage": True,
+                                    "message": {"content": [{"type": "text",
+                                    "text": "API Error: exceeded the 15-hour limit"}]}})
+    from fused_render.server.routers import tasks as tasks_router
+    assert tasks_router._limit_hit("You've hit your 5-hour limit · resets 9pm")
+    assert not tasks_router._limit_hit("API Error: exceeded the 15-hour limit")

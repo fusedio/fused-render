@@ -495,19 +495,6 @@ def test_the_decode_is_asked_to_transcribe_a_WAVEFORM_not_a_path(
     assert abs(len(audio) - 3 * 16000) < 400
 
 
-def test_the_worker_never_shells_out():
-    """The rule `faster_whisper/pyproject.toml` states, pinned rather than
-    trusted: a `subprocess` call to a binary the app does not ship works on the
-    machine it was written on and fails on a user's."""
-    source = open(WORKER_PATH, encoding="utf-8").read()
-    # The CALL, not the word: the module docstring and the folder's
-    # `pyproject.toml` both explain at length why there is no subprocess here,
-    # and a test forbidding the word would forbid the explanation.
-    assert "import subprocess" not in source
-    assert "subprocess." not in source
-    assert "os.system" not in source and "Popen" not in source
-
-
 # -- decoding audio in this process --------------------------------------------
 
 

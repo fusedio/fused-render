@@ -1,9 +1,8 @@
 // Tab mode (M6, SPEC §15 / DECISIONS D47/D48): a tabbed set of /embed iframes.
-// Same URL-is-state model as panel mode but one page visible at a time. The
+// URL-is-state, one page visible at a time. The
 // tab list is a flat top-level `,` row of the shared `_layout` codec; the
 // active tab is deliberately NOT encoded (TM-6) so switching never dirties the
-// "Update bookmark" state. Params are tab-INDEPENDENT (TM-3, same contract as
-// panel mode since D72): the tab shell marks its window `_fusedParamBoundary`
+// "Update bookmark" state. Params are tab-INDEPENDENT (TM-3, D72): the tab shell marks its window `_fusedParamBoundary`
 // so each tab's runtime targets its own /embed URL, and every tab's full
 // query is captured segment-local inside `_layout`.
 //
@@ -35,7 +34,7 @@ import type { Bookmark } from "@platform/lib/bookmarks";
 import { ShareIcon } from "@platform/ui/ShareIcon";
 import PaneModeMenu from "@apps/explorer/PaneModeMenu";
 
-// Tab mode lives under the page's own prefix, like panel mode.
+// Tab mode lives under the page's own prefix.
 const TAB_PATH = (IS_EMBED ? EMBED_PREFIX : VIEW_PREFIX) + "_tab";
 
 // Compose a `/view/_tab` URL from a folder's child bookmarks (TM-8, sidebar

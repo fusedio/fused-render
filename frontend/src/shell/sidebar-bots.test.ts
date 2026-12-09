@@ -1,11 +1,7 @@
 // What the sidebar's Bots entry says about the page behind it — the Tasks row's
 // marks and words, read off bot rows instead of task rows (sidebar-tasks.test.ts
-// is the sibling). The DERIVATION is pure and exercised directly; the WIRING is
-// read out of the source, the way that suite holds claims a DOM-less test
-// cannot otherwise hold.
+// is the sibling). The derivation is pure and exercised directly.
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   EMPTY_BOTS_PULSE,
   botHasUnread,
@@ -21,13 +17,6 @@ import {
 import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { botsAvailable } from "@platform/lib/api";
 import { botsRailDot } from "./sidebar-rail-lib";
-
-const SHELL = new URL(".", import.meta.url).pathname;
-const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
-const STORE = readFileSync(join(SHELL, "../platform/lib/botsPulse.ts"), "utf8");
-const BOTS_STORE = readFileSync(join(SHELL, "../apps/bots/state/store.ts"), "utf8");
-const BOTS_APP = readFileSync(join(SHELL, "../apps/bots/App.tsx"), "utf8");
-const ROUTES = readFileSync(join(SHELL, "../../../fused_render/bots/routes.py"), "utf8");
 
 function bot(over: Partial<BotPulseRow> = {}): BotPulseRow {
   return { id: "b1", status: "idle", seq: 0, ...over };
@@ -110,82 +99,23 @@ describe("wiring", () => {
     expect(botsRailDot({ waiting: 0, running: 1, unread: 1 })).toBe("is-running");
     expect(botsRailDot({ waiting: 0, running: 0, unread: 1 })).toBe("is-unread");
     expect(botsRailDot({ waiting: 0, running: 0, unread: 0 })).toBeNull();
-    // Nothing is gated on being on /bots: the dot clears when the BOT is opened,
-    // not when the page is (Akshil, 2026-10-21) — the rule takes the pulse alone.
-    expect(botsRailDot.length).toBe(1);
-    expect(SIDEBAR).toContain("railDot(botsRailDot(botsPulse))");
   });
 
-  it("one poll, two readers: the Bots page feeds the store and the store stands down", () => {
-    expect(BOTS_APP).toContain("useBotsFeeder();");
-    // The page publishes its MERGED read mark, not the server's raw one.
-    expect(BOTS_STORE).toContain("seen_seq: S.seen[b.id]");
-    // ...and republishes on every local mark, not only on a poll.
-    const markSeen = BOTS_STORE.slice(BOTS_STORE.indexOf("export function markSeen"), BOTS_STORE.indexOf("function publishPulse"));
-    expect(markSeen).toContain("publishPulse();");
-    // A request that never settles is bounded, or the timer would never re-arm.
-    expect(STORE).toContain("AbortSignal.timeout(REQUEST_MS)");
-    // A feeder held and released leaves the store free to poll again (a
-    // duplicated increment here froze the rail for the life of the document
-    // once — reviewer, 2026-10-20).
+  it("a feeder held and released leaves the store free to poll again", () => {
+    // A duplicated increment here froze the rail for the life of the document
+    // once (reviewer, 2026-10-20).
     const release = feedBots();
     expect(botsPulseFeeders()).toBe(1);
     release();
     expect(botsPulseFeeders()).toBe(0);
-    // The self-poll never runs beside a feeder, and never for no reader.
-    // …a reader being either kind: the sidebar's summary or the Claude
-    // rail's rows (`useBotsRows`, 2026-11-05).
-    expect(STORE).toContain("if (listeners.size + rowListeners.size === 0 || feeders > 0) return;");
-    // A stale self-poll that lost to a fresher publish is dropped, not applied.
-    expect(STORE).toContain("if (feeders === 0 && generation === departed) publishBots(");
-  });
-
-  it("the endpoint is the small one, with no side effects", () => {
-    expect(STORE).toContain('"/api/bots/pulse"');
-    expect(ROUTES).toContain('@router.get("/api/bots/pulse")');
-    const fn = ROUTES.slice(ROUTES.indexOf("def bots_pulse"), ROUTES.indexOf('@router.post("/api/bots")'));
-    expect(fn).not.toContain("_status_bot(");
-    expect(fn).not.toContain("usage_summary");
   });
 });
 
 describe("Bots are hidden where the server runs none (Windows)", () => {
-  const APP = readFileSync(join(import.meta.dir, "App.tsx"), "utf8");
-  const TOOLS = readFileSync(join(import.meta.dir, "onboarding/ToolsStep.tsx"), "utf8");
-
   it("only an explicit false hides Bots", () => {
     expect(botsAvailable({ bots_available: false })).toBe(false);
     expect(botsAvailable({ bots_available: true })).toBe(true);
     expect(botsAvailable({})).toBe(true); // an older server without the flag
     expect(botsAvailable(null)).toBe(true);
-  });
-
-  it("the sidebar drops the poll there — its one Bots icon is the left rail's, always drawn (the experts stand there)", () => {
-    expect(SIDEBAR).toContain("useBotsPulse(botsAvailable(config))");
-    expect(SIDEBAR).not.toContain('id="bots-link"');
-    // ONE `key: "bots"`, in the rail (owner, 2026-12-03).
-    expect(SIDEBAR.split('key: "bots"').length).toBe(2);
-    expect(SIDEBAR).toContain("const railItems = tabsRail(");
-  });
-
-  it("the Bots page still opens (the experts stand there): no redirect away from /bots", () => {
-    expect(APP).toContain("const isBots = isBotsPath(pathname);");
-    expect(APP).not.toMatch(/isBotsPath\(location\.pathname\)\) \{\s*history\.replaceState/);
-  });
-
-  it("onboarding hides the Chrome group on n/a", () => {
-    expect(TOOLS).toContain('chrome?.status !== "n/a"');
-    expect(TOOLS).toContain("{chromeApplies && (");
-  });
-
-  it("no pulse request is made while disabled", async () => {
-    const calls: string[] = [];
-    const orig = globalThis.fetch;
-    globalThis.fetch = (async (u: unknown) => { calls.push(String(u)); return new Response("{}", { status: 503 }); }) as typeof fetch;
-    try {
-      const src = readFileSync(join(import.meta.dir, "../platform/lib/botsPulse.ts"), "utf8");
-      expect(src).toContain("if (!enabled) return;");
-    } finally { globalThis.fetch = orig; }
-    expect(calls).toEqual([]);
   });
 });

@@ -160,6 +160,8 @@ import {
   rightSession,
   sameRight,
   pageIsKept,
+  panelPinLanding,
+  panelPinMigration,
   samePinnedPage,
   sameTab,
   settledWithin,
@@ -698,7 +700,7 @@ export default function WorkspaceHost({
     // a tab, put the pinned one back where it stood.
     // Not on a traversal: Back / Forward within the tab is the reader's own
     // history, wherever it was before the pin.
-    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc)) {
+    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc) && !panelPinLanding(t.url, loc)) {
       const back = isHomeUrl(t.url) ? HOME_URL : t.url;
       try {
         iframe.contentWindow?.location.replace(back);
@@ -731,6 +733,21 @@ export default function WorkspaceHost({
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.indexOf(id);
       const hit = tabAlreadyOn(urls, self, loc);
+      // A retired `_panel` pin that redirected onto a page another tab shows:
+      // going back would restore the sentinel, which redirects again. The pin
+      // migrates to the landing, this tab goes (a host close, no unpin), and
+      // the tab already there takes the pin (`applyPins`; once the list is
+      // read, if it is not yet).
+      if (hit !== -1 && t.pinned && panelPinLanding(t.url, loc)) {
+        const keep = st.order[hit];
+        const wasActive = id === st.active;
+        migratePanelPin(t.url, loc);
+        close(id);
+        if (wasActive) activate(keep, "none");
+        const list = sharedPins();
+        if (list) onShared(list, "remote");
+        return;
+      }
       if (hit !== -1) {
         if (traversed) popYielded.current = id;
         // The tab on the page is shown when the reader was looking at this
@@ -747,6 +764,9 @@ export default function WorkspaceHost({
       // a hop the host handed its router): that is an open. Back / Forward
       // inside the tab is not.
       if (!replayed) stampOpen(t.url, loc);
+      // A retired `_panel` pin that redirected: the shared list takes the
+      // landing in its place, so every window keeps that tab as the pin.
+      if (t.pinned && panelPinLanding(t.url, loc)) migratePanelPin(t.url, loc);
       t.url = loc;
     }
     // A location: the arms that rode a whole-document load here are spent,
@@ -1341,9 +1361,19 @@ export default function WorkspaceHost({
     if (list?.some((u) => samePinnedPage(u, url))) return;
     void changeSharedPins({ op: "add", url, index: Math.max(0, at) });
   };
+  // `_panel` pin moves held until the list is read (`migratePanelPin`).
+  const panelMoves = useRef(new Map<string, string>()).current;
   const unshare = (url: string) => {
-    const urls = [...new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)])];
-    void changeSharedPins({ op: "remove", urls });
+    const urls = new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)]);
+    // A `_panel` pin whose move to this landing still waits on the list
+    // (`panelMoves`) goes with it, sentinel spelling and all — or the move
+    // would pin the landing again once the list is read.
+    for (const [from, to] of panelMoves) {
+      if (!samePinnedPage(to, url)) continue;
+      panelMoves.delete(from);
+      for (const u of [from, ...pinSpellingsOf(from)]) urls.add(u);
+    }
+    void changeSharedPins({ op: "remove", urls: [...urls] });
   };
   // The order names each pin by the list's STORED spelling (`pinSpellingsOf`:
   // a stored `#hash` the shown list drops), else the shown one.
@@ -1353,6 +1383,29 @@ export default function WorkspaceHost({
     const spell = (url: string) => pinSpellingsOf(url)[0] ?? pinSpelling(list, url);
     const local = st.order.flatMap((x, i) => (i > 0 && i < pins ? [spell(st.tabs.get(x)?.url ?? "")] : []));
     void changeSharedPins({ op: "order", urls: local.filter(isPinnableUrl) });
+  };
+  // A RETIRED `_panel` PIN'S REDIRECT LET STAND (`readTab`): the list takes
+  // the landing in its place (`panelPinMigration`), so every window keeps
+  // that tab as the pin. Before the list is read, held until it is.
+  const migratePanelPin = (from: string, to: string) => {
+    const list = sharedPins();
+    if (list === null) {
+      panelMoves.set(from, to);
+      return;
+    }
+    const ops = panelPinMigration(list, pinSpellingsOf(from), from, to);
+    const sentinel = ops.flatMap((op) => (op.op === "remove" ? op.urls.slice(0, 1) : []))[0];
+    for (const op of ops) {
+      const sent = changeSharedPins(op);
+      // An add the server never took must not leave the page unpinned: the
+      // sentinel goes back at its seat (a no-op where its remove failed too).
+      if (op.op === "add" && sentinel !== undefined) {
+        const seat = op.index;
+        void sent.then((ok) => {
+          if (!ok) void changeSharedPins({ op: "add", url: sentinel, index: seat });
+        });
+      }
+    }
   };
   // THE BOOT'S OWN PINS join the list (add-only: every restored window brings
   // its own, none drops another's); until the server has answered, a list
@@ -1373,7 +1426,13 @@ export default function WorkspaceHost({
   // Except a pin this window made that the server never took ("reverted": an
   // op of ours failed; `kept`, its pins) and its boot's own pins while their
   // merge is out: those stay, as the window's own tabs.
-  const onShared = (list: string[], how: PinsHow, kept: readonly string[] = []) => {
+  const onShared = (heard: string[], how: PinsHow, kept: readonly string[] = []) => {
+    // `_panel` pins that redirected before the list was read move now, so
+    // the list applied names their landings (`migratePanelPin`).
+    const moves = [...panelMoves];
+    panelMoves.clear();
+    for (const [from, to] of moves) migratePanelPin(from, to);
+    const list = moves.length ? (sharedPins() ?? heard) : heard;
     const protect = how === "reverted" ? [...pinBoot.protect, ...kept] : pinBoot.protect;
     const orphan = (url: string): "close" | "demote" => (protect.some((u) => samePinnedPage(u, url)) ? "demote" : "close");
     const before = st.order.slice();

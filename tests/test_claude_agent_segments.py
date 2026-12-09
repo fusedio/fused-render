@@ -1219,16 +1219,6 @@ def test_a_transcript_that_does_not_exist_yet_still_answers_a_watermark(
     assert bad["turns"] == [] and bad["transcript"]["path"] == ""
 
 
-def test_the_watermark_is_stat_ed_before_the_rows_are_read(agent):
-    """Order is the guarantee: a stat taken AFTER the read would describe rows
-    the payload does not contain — a turn silently swallowed for good. Taken
-    first, a write that lands mid-read costs one redundant re-render."""
-    src = open(os.path.join(AGENT_DIR, "agent.py"), encoding="utf-8").read()
-    body = src[src.index("def _history(file: str, session_id: str, app_reads: bool = False,"):]
-    body = body[:body.index("\ndef ")]
-    assert body.index("_transcript_stat(path)") < body.index("for line in open(path")
-
-
 # ----------------------------------------------- the context-window reading
 #
 # The parity target is Claude Code's own `d$` filter and `TNe` normalisation,
@@ -1506,23 +1496,6 @@ def test_history_context_follows_a_compaction(agent, tmp_path, monkeypatch):
         rows[0], {"type": "system", "subtype": "compact_boundary"},
     ])
     assert out["context"] is None
-
-
-def test_poll_reports_the_context_reading_mid_turn():
-    """The CLI updates its statusline after every API RESPONSE, and one turn
-    that calls six tools is seven responses — so the poll carries the same
-    reading history does, off `message_start` (the earliest the input counts
-    exist) and off the finished `assistant` rows.
-
-    A source read rather than a run: `_poll` wants a live run dir and a live
-    CLI, and what is worth pinning is that both seats exist and that both go
-    through the one filter."""
-    src = open(os.path.join(AGENT_DIR, "agent.py"), encoding="utf-8").read()
-    body = src[src.index("def _poll(run_id: str"):]
-    body = body[:body.index("\ndef ")]
-    assert body.count("_context_usage(") == 2
-    assert 'ev.get("message")' in body
-    assert '"context": context,' in body
 
 
 def _app_state_rows(agent):

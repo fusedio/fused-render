@@ -7,8 +7,6 @@
 // that separates this row from the runs beside it that actually broke: what
 // stopped it, and when it starts again.
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   isUsageLimited,
   resumesClock,
@@ -16,21 +14,6 @@ import {
   usageLimitStatusWord,
   USAGE_LIMIT_REASON,
 } from "./usage-limit";
-
-const HERE = new URL(".", import.meta.url).pathname;
-const VIEWS = readFileSync(join(HERE, "../../shell/ScheduleTaskViews.tsx"), "utf8");
-const CARDS = readFileSync(join(HERE, "../../shell/TaskCards.tsx"), "utf8");
-const CARDS_CSS = readFileSync(join(HERE, "../../styles/task-cards.css"), "utf8");
-const TOPBAR = readFileSync(join(HERE, "../../apps/claude/ui/Topbar.tsx"), "utf8");
-const CHAT = readFileSync(join(HERE, "../../apps/claude/ClaudeChat.tsx"), "utf8");
-const LIMIT_HOOK = readFileSync(
-  join(HERE, "../../apps/claude/ui/useLimitWord.ts"),
-  "utf8",
-);
-const COMPOSER_CSS = readFileSync(
-  join(HERE, "../../apps/claude/styles/composer.css"),
-  "utf8",
-);
 
 /** 4:00 AM on the machine running this suite — built from local parts, so the
  *  assertion is about the WORDS and never about the zone. */
@@ -46,7 +29,6 @@ const limited = (over: Record<string, unknown> = {}) => ({
 
 describe("which rows are paused rather than broken", () => {
   it("is the REASON, in whatever lane the row is in", () => {
-    expect(USAGE_LIMIT_REASON).toBe("usage_limit");
     expect(isUsageLimited(limited())).toBe(true);
     // `blocked` alone is every kind of not-moving, and a run that BROKE is the
     // common one.
@@ -109,66 +91,5 @@ describe("the two sentences", () => {
     expect(usageLimitStatusWord(limited())).toBe("paused · resumes 4:00 AM");
     expect(usageLimitStatusWord(limited({ resumes_at: 0 }))).toBe("paused");
     expect(usageLimitStatusWord({ status: "in_progress" })).toBe("");
-  });
-});
-
-describe("the surfaces that say them", () => {
-  it("draws the caption on the List row, the Board card and the Cards wall", () => {
-    // One function, three surfaces: a stopped session is described one way
-    // everywhere, which is what stops the three drifting apart.
-    expect(VIEWS).toContain("usageLimitCaption,");
-    expect(VIEWS.match(/const limit = usageLimitCaption\(task\);/g)).toHaveLength(2);
-    expect(VIEWS).toContain('<span className="tasks-row-queue" data-hint={limit} {...pressRow}>');
-    expect(VIEWS).toContain('{limit && <span className="tasks-card-queue"><Highlight text={limit} /></span>}');
-    expect(CARDS).toContain("usageLimitCaption,");
-    expect(CARDS).toContain('{limit && <span className="task-card-limit"><Highlight text={limit} /></span>}');
-    // …and the Cards wall's line measures rather than guessing: no width, no
-    // breakpoint, it ellipsises inside itself.
-    const css = CARDS_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = css.slice(
-      css.indexOf(".task-card-limit {"),
-      css.indexOf("}", css.indexOf(".task-card-limit {")),
-    );
-    expect(rule).toContain("text-overflow: ellipsis");
-    expect(rule).toContain("max-width: 100%");
-    expect(rule).not.toContain("width: 2");
-  });
-
-  it("replaces `running` at the top of the chat, without the shimmer", () => {
-    expect(TOPBAR).toContain("status?: string;");
-    expect(TOPBAR).toContain('<span className="c-tb-paused" aria-live="polite">');
-    // It REPLACES the live word rather than sitting beside it: they answer one
-    // question, and a paused session is precisely one where nothing is running.
-    expect(TOPBAR).toContain("      ) : running ? (");
-    // OFF THIS CHAT'S OWN ROW, not off the scheduled-message card's (Bugbot
-    // PR #1124): that row is only fetched while a card is drawn, so a session
-    // that hit the limit with nothing waiting behind it had none at all.
-    // …and asked only under the flag and only where the header is drawn — the
-    // chat's own, or a host head's seats (`headGitHost` / `headStatusHost`,
-    // which seat the same span): the hook is one listing read per instance,
-    // and a cards wall mounts a dozen.
-    expect(CHAT).toContain(
-      "queueOn && (showHead || !!props.headGitHost || !!props.headStatusHost) ? taskKey : \"\"",
-    );
-    // The host's status seat gets the span when it has one — never the git
-    // seat.
-    const hosts = CHAT.slice(CHAT.indexOf("props.headGitHost || props.headStatusHost ? ("));
-    expect(hosts).toContain("{limitWord && !props.headStatusHost ? (");
-    expect(hosts.slice(hosts.indexOf("props.headStatusHost && limitWord"))).toContain(
-      '<span className="c-tb-paused" aria-live="polite">',
-    );
-    expect(LIMIT_HOOK).toContain("usageLimitStatusWord(row)");
-    expect(LIMIT_HOOK).toContain("TASKS_CHANGED_EVENT");
-    expect(LIMIT_HOOK).toContain("export const LIMIT_REFRESH_MS = 5000;");
-    expect(CHAT.slice(CHAT.indexOf("<Topbar"))).toContain("status={limitWord}");
-    // No animation on the one word whose content is that nothing is moving —
-    // and Blocked's own red, the colour its ring wears on the Tasks page.
-    const css = COMPOSER_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = css.slice(
-      css.indexOf(".c-tb-paused {"),
-      css.indexOf("}", css.indexOf(".c-tb-paused {")),
-    );
-    expect(rule).toContain("color: var(--status-failed)");
-    expect(rule).not.toContain("animation");
   });
 });

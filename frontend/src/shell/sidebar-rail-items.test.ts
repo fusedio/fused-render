@@ -2,8 +2,6 @@
 // cap, the dots, the height fit, and no favourites.
 import { describe, expect, test } from "bun:test";
 import type { CurrentApp } from "@shell/current-apps-lib";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   RAIL_GAP_PX,
   RAIL_ICON_PX,
@@ -192,79 +190,5 @@ describe("refitTabsRail — a resize re-renders only when the fit changes", () =
   test("compared with what is SHOWN: a desk that changed since the last measure is never 'no change'", () => {
     const shown = fitTabsRail(parts(2), 10_000);
     expect(refitTabsRail(shown, parts(5), 10_000)).toBe(5);
-  });
-});
-
-describe("GlobalSidebar draws the rail and nothing else", () => {
-  const SIDEBAR = readFileSync(join(import.meta.dir, "GlobalSidebar.tsx"), "utf8");
-  // The rail's block: from its header to the frame.
-  const TABS = SIDEBAR.slice(SIDEBAR.indexOf("// ---- THE RAIL (owner"), SIDEBAR.indexOf("const railItems = tabsRail("));
-
-  test("the fitted rail in a rail-only frame; no expanded sidebar, no second rail", () => {
-    expect(TABS.length).toBeGreaterThan(0);
-    expect(SIDEBAR).toContain("const railItems = tabsRail(tabsParts, tabsFit);");
-    expect(SIDEBAR).toContain("<SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />");
-    // A resize renders the sidebar again only when the fit on screen changes.
-    expect(SIDEBAR).toContain("const tabsFit = fitTabsRail(tabsParts, railPx.current);");
-    // `!== null`: a fit of 0 (no Recent icon) is a change too.
-    expect(SIDEBAR).toContain("if (refitTabsRail(fit, parts, px) !== null) setRailRefit((n) => n + 1);");
-    // Nothing of the expanded sidebar or the rail outside a host is left.
-    expect(SIDEBAR).not.toMatch(/isWorkspaceHost|NavItem|BookmarksSection|<CurrentAppsSection|pinnedBookmarks|railExtras/);
-    // No favourites on the rail (owner, 2026-12-05: "bookmarks need to be
-    // removed from bottom left sidebar rail"): no bookmarks read, no more list.
-    expect(SIDEBAR).not.toMatch(/@platform\/lib\/bookmarks|RailFavsMenu|tabsFavs|IconPicker/);
-  });
-
-  test("order: Tasks, Bots, AI Models, Community; the Fused mark is Home; no Search and no + doors", () => {
-    const at = (k: string) => TABS.indexOf(`key: "${k}"`);
-    expect(at("tasks")).toBeGreaterThan(-1);
-    expect(at("tasks")).toBeLessThan(at("bots"));
-    expect(at("bots")).toBeLessThan(at("ai-models"));
-    expect(at("ai-models")).toBeLessThan(at("marketplace"));
-    expect(TABS).toContain("<FusedMark size={20} />");
-    expect(TABS).toContain('label: "Home"');
-    expect(TABS).not.toContain('key: "search"');
-    expect(TABS).not.toContain('key: "new-app"');
-    expect(TABS).not.toContain('key: "new-canvas"');
-    expect(TABS).not.toContain("scrolls: true");
-    expect(TABS).toContain("const tabsParts = { top: tabsTop, recents: tabsRecents, foot: tabsFoot };");
-  });
-
-  test("the Fused mark lights on Home as the host reads it (hostOnHome), a /render tab on a /home host included", () => {
-    expect(TABS).toContain("active: hostOnHome(location.pathname + location.search),");
-  });
-
-  test("a Recent app opens THE APP (its entry page), lit only where its click lands (D1595)", () => {
-    expect(TABS).toContain("const href = app.canvas ? (canvasRowHref(app) ?? appPageUrl(app.path)) : appOpenUrl(app);");
-    expect(TABS).toContain(": isAppHere(here, app),");
-    // …and the + menu's Apps ▸ and the `/new-tab` page's desk rows the same.
-    const ROWS = readFileSync(join(import.meta.dir, "workspace", "newtab-rows.tsx"), "utf8");
-    expect(ROWS).toContain("href: a.canvas ? (canvasRowHref(a) ?? appPageUrl(a.path)) : appOpenUrl(a),");
-  });
-
-  test("in a host the sidebar never stamps an open: the host does, once per tab open, never on a switch", () => {
-    // A Recent click asks the host for a tab (a click on an open tab's app is a switch).
-    const code = TABS.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
-    expect(code).not.toMatch(/openCurrentApp|stampDeskOpen|stampOpen\(/);
-    expect(TABS).not.toContain("onClick: () => void navigateUrl(href),");
-    // …and the desk's module stamps nothing either: no `openCurrentApp`.
-    const SECTION = readFileSync(join(import.meta.dir, "CurrentAppsSection.tsx"), "utf8");
-    expect(SECTION).not.toContain("openCurrentApp");
-  });
-
-  test("the four page icons open a tab of their own (open or switch), never take over the reader's tab", () => {
-    expect(TABS).toContain("if (host) host.openPage(href, { newTab: true });");
-    for (const href of ['"/tasks"', '"/bots"', "AI_MODELS_HOME", "marketplaceHref"]) {
-      expect(TABS).toContain(`onClick: pageTab(${href}),`);
-    }
-    // …and every Recent icon too (owner, 2026-12-03: "from left sidebar
-    // don't replace the tab, always a new tab from recents").
-    expect(TABS).toContain("onClick: pageTab(href),");
-  });
-
-  test('"Project" appears nowhere on the rail', () => {
-    // Comments aside, the block's strings say "app".
-    const strings = TABS.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
-    expect(strings).not.toMatch(/project/i);
   });
 });

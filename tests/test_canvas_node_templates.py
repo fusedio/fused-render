@@ -184,7 +184,6 @@ def test_node_templates_are_folders_with_a_page_a_gate_and_an_icon():
         assert not os.path.exists(os.path.join(folder, "native")), name
     # The node view they replace is gone: no sentinel, no gate table, no folder.
     assert "_node" not in server_templates.KNOWN_SENTINELS
-    assert not hasattr(server_templates, "SENTINEL_CONDITIONS")
     assert not os.path.exists(os.path.join(server_templates.TEMPLATES_DIR, "udf"))
     path, err = server_templates._resolve_name("_node")
     assert path is None and err

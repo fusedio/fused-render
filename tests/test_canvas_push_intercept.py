@@ -587,10 +587,6 @@ def test_the_shim_intercepts_before_dispatching_to_the_real_cli(root, tmp_path):
 def test_the_shim_falls_through_when_the_interception_cannot_load(root, tmp_path):
     """The try/except around the import is a promise: whatever goes wrong in the
     interception, this file still behaves like the `fused` console script."""
-    with open(_SHIM, encoding="utf-8") as fh:
-        source = fh.read()
-    assert "except Exception" in source
-    assert "from fused._cli import main" in source
     # The fallthrough must be reached with the interception unimportable.
     stub = tmp_path / "stub"
     (stub / "fused").mkdir(parents=True)

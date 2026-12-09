@@ -18,11 +18,48 @@ on:
           - all
           - macos
           - linux
+      ignore_test_failures:
+        description: "Release even if tests fail: tests run alongside instead of gating, and the run summary records it"
+        type: boolean
+        default: false
 
 jobs:
+  # Nothing ships until the whole test workflow passes on the tagged commit:
+  # every test (sharded, with coverage), the fused-engine suite, all three
+  # minimal-install legs, the wheel and bundle checks. PRs run only what their
+  # change affects; this is where the rest runs. ~8-9 min. A flake here is
+  # cleared with "Re-run failed jobs". A real failure that must ship anyway:
+  # dispatch from the tag with ignore_test_failures, which skips this job and
+  # runs the same tests in verify-nonblocking instead. A tag push has no
+  # inputs, so its gate is always hard.
+  verify:
+    if: ${{ !inputs.ignore_test_failures }}
+    uses: ./.github/workflows/test.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read
+
+  # The override's test run: nothing needs it, so the release does not wait,
+  # but its result stays on the run (and fails the run if tests fail).
+  verify-nonblocking:
+    if: ${{ inputs.ignore_test_failures }}
+    uses: ./.github/workflows/test.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read
+
   # Creates the GitHub Release every OS build job uploads into, so the
   # builds run in parallel instead of serializing behind the DMG job.
   prepare-release:
+    needs: verify
+    # Every job below repeats `!cancelled() && needs.<parent>.result ==
+    # 'success'`: without it GitHub skips a job whose grandparent (verify) was
+    # skipped, even when its own parent succeeded.
+    if: ${{ !cancelled() && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && inputs.ignore_test_failures)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -32,6 +69,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # previous-tag lookup needs all tags
+
+      - name: Record the test override
+        if: ${{ inputs.ignore_test_failures }}
+        run: |
+          echo "::warning::Released with ignore_test_failures: tests run in verify-nonblocking and do not gate this release"
+          echo "### Released with ignore_test_failures — the test result is the verify-nonblocking job" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resolve release tag
         id: resolve
@@ -70,6 +113,7 @@ jobs:
   # default hatch sdist would carry the whole repo (ios/, prototypes/, specs).
   build-pypi:
     needs: prepare-release
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -107,6 +151,7 @@ jobs:
 
   publish-pypi:
     needs: build-pypi
+    if: ${{ !cancelled() && needs.build-pypi.result == 'success' }}
     runs-on: ubuntu-latest
     # Trusted publishing: PyPI's publisher for fused-render names this
     # workflow file and this environment, so no API token is stored.
@@ -125,7 +170,7 @@ jobs:
 
   build-sign-notarize-release:
     needs: prepare-release
-    if: github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos'
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && (github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos') }}
     # macos-26, the NEWEST image: the apple tier's Swift helper (D700) links
     # FoundationModels and Speech, which exist only in the macOS 26 SDK, and it
     # is built in place by build_dmg.sh step 4e. D468 had pinned this job to
@@ -408,7 +453,7 @@ jobs:
   #     signed with the same key and context; each names its own DMG.
   build-sign-notarize-release-intel:
     needs: prepare-release
-    if: github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos'
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && (github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'macos') }}
     runs-on: macos-15-intel
     permissions:
       contents: write # needed to attach the DMG to a GitHub Release
@@ -600,7 +645,7 @@ jobs:
 
   build-linux-release:
     needs: prepare-release
-    if: github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'linux'
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && (github.event_name == 'push' || github.event.inputs.platforms == 'all' || github.event.inputs.platforms == 'linux') }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.artifacts.outputs.version }}
@@ -845,6 +890,7 @@ jobs:
     # Separate job so a tap-push failure can't fail the DMG job after the
     # Release already published.
     needs: build-sign-notarize-release
+    if: ${{ !cancelled() && needs.build-sign-notarize-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions: {} # uses the tap PAT only; no GITHUB_TOKEN scopes needed
     steps:

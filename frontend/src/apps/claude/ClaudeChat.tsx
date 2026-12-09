@@ -38,7 +38,9 @@ import { focusIsElsewhere, registerChatComposer } from "@platform/lib/chat-focus
 import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged";
 import {
   chatDraftKey,
+  fetchChatDraft,
   newTaskDraftId,
+  saveChatDraft,
   taskDraftKey,
   type TaskDraftForm,
 } from "@platform/lib/drafts";
@@ -3951,7 +3953,7 @@ function ChatBody(props: ChatBodyProps) {
    * adopted.
    */
   // Read only under the flag: a `?queued=` link made while the queue was on
-  // must not name a leader — and hide Archive / Continue in terminal — on a
+  // must not name a leader — and hide Archive / Open in terminal — on a
   // chat that is running with the queue off (flag-off audit, 2026-09-12).
   const queuedParam = queueOn ? params.get(QUEUED_PARAM) || "" : "";
   useEffect(() => {
@@ -4808,6 +4810,29 @@ function ChatBody(props: ChatBodyProps) {
   );
   /** The composer's ↑: newest line back into the box. */
   const onPullQueued = useCallback((): string | null => pullOutbox(), [pullOutbox]);
+  /** …and past the outbox, the newest line the run itself holds. Its words
+   *  arrive after a round trip, so they go through the restore seat: into an
+   *  empty box, or appended under whatever was typed meanwhile. */
+  const onUnqueue = useCallback(() => {
+    const epoch = paneEpoch.current;
+    const key = chatDraftKey(controller.getState().sessionId || params.get("session_id") || null, file || "");
+    void controller.unqueueNewest().then(async (text) => {
+      if (text === null) return;
+      if (paneEpoch.current === epoch) {
+        strandSeq.current += 1;
+        setStranded({ text, seq: strandSeq.current });
+        return;
+      }
+      // The reader moved to another chat during the round trip. The words
+      // belong to the chat they were typed in: they join its saved draft, the
+      // way a breakout's send-back does with no composer mounted, and come
+      // back in its box on return. A failed read writes nothing over it.
+      const existing = await fetchChatDraft(key);
+      if (existing === undefined) return;
+      const prior = existing?.text ?? "";
+      await saveChatDraft(key, prior.trim() ? `${prior}\n\n${text}` : text, existing?.attachments ?? []);
+    });
+  }, [controller, params, file]);
   /** A click on a queued / not-sent bubble (Transcript `onPullPending`): the
    *  line goes back through the restore seat — into an empty box, or appended
    *  under live typing on this one deliberate press. */
@@ -6782,6 +6807,7 @@ function ChatBody(props: ChatBodyProps) {
       queuedCount: outboxCount,
       notSentCount,
       onPullQueued,
+      onUnqueue,
       history: promptHistory,
       onSendNow,
       onSendHeld,
@@ -6877,6 +6903,7 @@ function ChatBody(props: ChatBodyProps) {
       outboxCount,
       notSentCount,
       onPullQueued,
+      onUnqueue,
       promptHistory,
       onSendNow,
       onSendHeld,

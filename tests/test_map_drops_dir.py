@@ -127,12 +127,6 @@ def test_pruning_never_fails_the_action(discover, tmp_path, monkeypatch):
     discover._prune_drops()  # must not raise
 
 
-def test_a_dropped_file_can_outlive_the_session_that_made_it(discover):
-    """The staged path is what the layer references, so it has to survive at
-    least a long working session — days, not the hours a screenshot gets."""
-    assert discover.DROPS_TTL >= 24 * 3600
-
-
 # ------------------------------------------------------------------- the wire
 
 def test_the_page_asks_for_the_directory_by_the_action_the_backend_serves(

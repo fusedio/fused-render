@@ -58,7 +58,7 @@ ALLOWED = {
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
     "apps/canvases/CanvasWorkspace.tsx": "cache",   # last fused whoami handle per env
-    "apps/canvases/canvas-hero.tsx": "display",     # last workbench frame box, for the hero's fly-in
+    "apps/canvases/canvas-hero.tsx": "tab",         # last workbench frame insets, per tab (sessionStorage)
     "apps/canvases/feature-flag.ts": "cache",       # flag's last prefs answer, re-read (D1572)
     "apps/claude/ClaudeChat.tsx": "signal",
     "apps/claude/feature-flag.ts": "signal",

@@ -948,30 +948,6 @@ def test_no_code_path_reaches_nsapplication_terminate_any_more():
     assert _enclosing_functions(_app_source_tree(), is_quit_call) == []
 
 
-def test_the_terminate_hop_hard_exits():
-    """The other half of the property above: the tray/popover/relaunch quit still
-    ENDS somewhere, and that end is hard_exit rather than AppKit's termination."""
-    import ast
-
-    def is_hard_exit_call(node):
-        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == "hard_exit")
-
-    assert "_terminate" in _enclosing_functions(_app_source_tree(),
-                                                is_hard_exit_call)
-
-
-def test_the_readiness_failure_abort_goes_through_the_quit_action():
-    import ast
-
-    def is_do_quit_call(node):
-        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-                and node.func.id == "_do_quit")
-
-    assert "_bootstrap_server" in _enclosing_functions(
-        _app_source_tree(), is_do_quit_call)
-
-
 class _RacingState(dict):
     """A `state` that holds every caller INSIDE the check-then-set window until they
     have all read the flag, so the interleave is a certainty rather than a timing

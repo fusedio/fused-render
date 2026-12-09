@@ -170,6 +170,11 @@ export interface ErrorTurn {
   quota?: import("./types").Quota;
   /** A RESTORED failure's instant, epoch seconds (agent.py `_history`). */
   at?: number;
+  /** The failure that ENDED a run (the CLI's own error result), as opposed to
+   *  a refusal reported while a run was going ("Could not send"). Only such a
+   *  failure is resolved by a reply that comes after it with no new user line
+   *  in between: a background task's wake, the CLI carrying on by itself. */
+  runEnd?: boolean;
 }
 
 /** A context compaction: drawn as a divider with the summary folded away. Not
@@ -619,6 +624,14 @@ export interface ChatController {
    * was sent, false when no landed line could be named.
    */
   sendQueuedNow(): Promise<boolean>;
+  /**
+   * ↑ ON A QUEUED LINE THE RUN HOLDS: take the newest one back before the run
+   * reads it (`unqueue` — an undrained inbox entry is removed, a drained one is
+   * cancelled in the CLI's own queue). Resolves the words as typed, its bubble
+   * and queue entry gone; null when nothing could be taken back (the run
+   * already read it, no live run, another backend).
+   */
+  unqueueNewest(): Promise<string | null>;
   /** The Approvals pill changed: when a run is live, switch ITS mode now through
    *  the `set_mode` action (no message, no turn) and follow the reply into
    *  `ChatState.permissionMode`. No live run → nothing; the value rides the next send. */

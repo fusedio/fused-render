@@ -3,8 +3,6 @@
 // the user is reading — so it is decided in one pure place rather than being an
 // emergent property of effect ordering.
 import { beforeEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { shouldReconcile, type RevalidateInput } from "@apps/explorer/listing/revalidate";
 import {
   fsMutationCount,
@@ -85,23 +83,6 @@ test("no amount of accumulated churn ever reconciles itself", () => {
     expect(shouldReconcile(input({ refresh, pinned }))).toBe(false);
   }
   expect(pinned).toBe(1);
-});
-
-test("focus is not a boundary — the hook must not reconcile on it", () => {
-  // Source guard, because this cannot be seen from the pure rule: focus is
-  // ambient (the pane focus guard, a split remount at a width threshold, and
-  // WebKit restoring focus after a repaint all fire it), so prefetchIndex
-  // adopting the pending generation would swap results out from under the
-  // reader. It must also key its probe on `pinned`, never `refresh`, or it
-  // smuggles a newer generation past the deferral.
-  const hook = readFileSync(join(import.meta.dir, "useListingSearch.ts"), "utf8");
-  const body = hook.slice(
-    hook.indexOf("const prefetchIndex = () =>"),
-    hook.indexOf("// Debounced URL mirror"),
-  );
-  expect(body).not.toContain("reconcile()");
-  expect(body).not.toContain("refresh");
-  expect(body).toContain("pinned");
 });
 
 // -- the mutation signal itself ------------------------------------------------

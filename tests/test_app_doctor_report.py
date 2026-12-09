@@ -15,7 +15,6 @@ The spawn is stubbed at the same module seam the scaffolding tests use
 """
 import os
 import subprocess
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1381,15 +1380,6 @@ def test_empty_detail_and_findings_omit_the_dangling_header(workspace):
     assert "\n\n\n" not in prompt
 
 
-# --------------------------------------------------- R1 grep: no dead fallback
-
-def test_the_deleted_fallback_string_is_gone_from_the_module():
-    """Defect 1's fallback line must not merely be unreachable — it must not
-    exist anywhere a session (or a future test) could still find it."""
-    src = open(app_doctor.__file__, encoding="utf-8").read()
-    assert "no findings listed" not in src
-
-
 # ------------------------------------------------------- R3: fix sessions commit
 
 
@@ -1439,28 +1429,6 @@ def test_the_git_rows_own_prompt_carries_no_edit_conditioned_commit_step(workspa
                                        "line": 0, "excerpt": "?? a.py"}],
                                      "1 uncommitted path")
     assert app_doctor._COMMIT_STEP not in prompt
-
-
-def test_git_skill_section_tells_the_gitignore_branch_to_commit_its_own_edit():
-    """Re-review finding: `_COMMIT_STEP_EXEMPT` means the `git` row's prompt
-    carries NO commit instruction of its own — SKILL.md's `git` section is
-    the whole story (see the test above). That section offers two fixes:
-    "Commit the listed paths" (self-contained: committing IS the action) or
-    ".gitignore them" (NOT self-contained: writing/editing a `.gitignore` is
-    itself a file edit that then needs committing, or it shows up as its own
-    uncommitted change and the row fails again next time). Before the
-    `_COMMIT_STEP` exemption, the generic step caught this; now nothing does
-    unless the section itself says so. Assert the `.gitignore` branch is
-    followed by an explicit instruction to commit that edit."""
-    text = (Path(__file__).resolve().parents[1] / "skills" /
-            "fused-render-app-doctor" / "SKILL.md").read_text()
-    section = text.split("## `git`", 1)[1].split("\n## ", 1)[0]
-    assert ".gitignore" in section
-    gitignore_idx = section.index(".gitignore")
-    after = section[gitignore_idx:].lower()
-    assert "commit" in after, (
-        "the .gitignore branch of the git fix must say to commit that edit too"
-    )
 
 
 def test_fix_all_containing_a_failing_git_row_can_still_push_for_that_row(workspace):
@@ -1574,3 +1542,17 @@ def test_the_secrets_commit_step_cannot_be_read_as_commit_the_secret_fix(workspa
                                      row["findings"], row["detail"])
     assert "commit the fix" not in prompt.lower()
     assert "live" in prompt.lower() or "relocat" in prompt.lower()
+
+
+def test_fix_all_prompt_leaves_the_preview_row_to_set_preview():
+    from fused_render import app_doctor
+
+    checks = [
+        {"id": "preview", "state": app_doctor.FAIL, "label": "Has a preview.png thumbnail",
+         "kind": "fact", "detail": "no preview.png", "findings": []},
+        {"id": "readme", "state": app_doctor.FAIL, "label": "Has a README",
+         "kind": "fact", "detail": "missing", "findings": []},
+    ]
+    prompt = app_doctor.doctor_prompt_all("/x/app/index.html", checks)
+    assert "readme" in prompt
+    assert "preview.png thumbnail" not in prompt

@@ -662,7 +662,7 @@ Distribute as a DMG containing a menu-bar app. On macOS the UI lives in the app'
 - **M2 — Sidebar & bookmarks:** SHIPPED.
 - **M3 — DMG distribution:** menu-bar app + bundled CPython + build script (§12).
 - **M4 — Live editing:** autosave + live change feed (WebSocket, D74) + auto-reloading views (§13).
-- **M5 — Layout mode:** split-pane grid of embed views, layout + pane-local params in one bookmarkable URL (§14, D72).
+- **M5 — Layout mode:** split-pane grid of embed views, layout + pane-local params in one bookmarkable URL (§14, D72). *Removed 2026-12 — see §14.*
 - **M6 — Tab mode:** tabbed set of embed views on the §14 URL model; bookmark folders open as tab layouts (§15).
 - **M7 — Custom templates:** user template folders in `~/.fused-render/templates/` + `registry.json` extension bindings, overriding built-ins (§16).
 - **M8 — Template modes:** 1:n extension→template mapping — folder-per-template built-ins (renamed to public names), ordered mode lists (first = default), registry `list|string|null` grammar (the `"..."` splice shipped here was later removed, D94), `_mode` shell param + icon-only mode switcher, stat `templates` array replacing `template`, html folded in as the hardcoded `["_render", "code"]` sentinel list (§7, §16 / PT-6..PT-12, CT-10..CT-11).
@@ -725,9 +725,11 @@ Write surfaces are decentralized (the code editor via `/api/fs/write`; the sqlit
 - **RO-7** (D110) An archive member's **preview** copy (zip and tar readers) lands **0444**: it is a throwaway — an edit "saved" to it never reaches the archive — and the permission bit routes it through RO-1..RO-6 unchanged (stat.writable false, templates open read-only, `/api/fs/write` refuses, writer gates hold). The copy is written to a unique temp file and `os.replace`'d into place, so a re-preview swaps out a stale read-only copy and a concurrent preview of the same member never sees a half-written or permission-flapping file. Deliberate `extract`/`extract_all` output keeps the original semantics: writable, and failing loudly (EACCES) on a write-protected existing target rather than silently replacing it.
 - **RO-8** *(removed; the number is left as a gap.)*
 
-## 14. Layout Mode — Split Panes (M5)
+## 14. Layout Mode — Split Panes (M5) — REMOVED
 
-Goal: view several files/directories side by side in a resizable grid of panes, with the **entire state — pane arrangement, each pane's location, and all view params — captured in one bookmarkable URL**. Combined with bookmarks (D20) this makes a saved layout a one-click dashboard.
+> **Removed 2026-12 (owner decision).** The split view ("Split right" / "Split down") is gone: no entry point, no `Panel.tsx`. An old `<prefix>/_panel?_layout=(…)` URL (a link, a bookmark, a restored tab) opens its **first pane** as a plain view — or the start folder when `_layout` is unreadable — via a render-time rewrite in `shell/App.tsx` (`layout-codec`'s `firstPanelPane`). The `_layout` codec and the param rules below (LM-2, LM-3, LM-7..LM-9) still stand: tab mode (§15) is built on them. LM-4..LM-6 and LM-10..LM-12 are history.
+
+Goal (historical): view several files/directories side by side in a resizable grid of panes, with the **entire state — pane arrangement, each pane's location, and all view params — captured in one bookmarkable URL**. Combined with bookmarks (D20) this makes a saved layout a one-click dashboard.
 
 ### 14.1 URL & route
 
@@ -781,7 +783,7 @@ Goal: the same URL-is-state model as §14, but as **tabs instead of a grid**: on
 
 ### 15.4 Module
 
-- **TM-10** The §14 codec (escape/parse/encode/segment helpers) lives in a shared **`platform/lib/layout-codec.ts`**; `Panel.tsx`, **`Tabs.tsx`** and `Breadcrumb.tsx` import it. `Tabs.tsx` owns the tab bar, lazy iframes, URL sync and the folder-entry URL (`composeFolderTabsUrl`, TM-8); `shell/App.tsx` carries the `_tab` sentinel branch; the styles are a `.tabs-*` section; the sidebar (`sidebar/BookmarksSection.tsx`) changes only the folder-row click wiring, importing that one function. *Specced as `views/layout-codec.js` / `views/tabs.js` / `main.js` / `sidebar.js` against the vanilla shell (D52).*
+- **TM-10** The §14 codec (escape/parse/segment helpers) lives in a shared **`platform/lib/layout-codec.ts`**; **`Tabs.tsx`** imports it (and `shell/App.tsx`, for the retired `_panel` redirect). `Tabs.tsx` owns the tab bar, lazy iframes, URL sync and the folder-entry URL (`composeFolderTabsUrl`, TM-8); `shell/App.tsx` carries the `_tab` sentinel branch; the styles are a `.tabs-*` section; the sidebar (`sidebar/BookmarksSection.tsx`) changes only the folder-row click wiring, importing that one function. *Specced as `views/layout-codec.js` / `views/tabs.js` / `main.js` / `sidebar.js` against the vanilla shell (D52).*
 
 ## 16. Custom Templates — User Overrides (M7)
 
@@ -13744,8 +13746,8 @@ off side.
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
-  380 makes it a drawer over the tabs' right part, at 380px or the room
-  there is, the tabs keeping the whole row under it and no seam drawn. Its
+  380 makes it a drawer over the whole row up to the rail (full width,
+  since no seam is drawn there), the tabs keeping the whole row under it. Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its

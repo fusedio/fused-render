@@ -1016,7 +1016,6 @@ _MODULE_TO_DIST = {
     "fpdf": "fpdf2",
     "pypandoc": "pypandoc-binary",
     "google": "google-auth",
-    "opentelemetry": "opentelemetry-api",
     # A second import name for one distribution is as much a mismatch as a
     # different one: a manifest declaring matplotlib and a script importing
     # mpl_toolkits must still connect.
@@ -1031,6 +1030,7 @@ _MODULE_TO_DIST = {
     "quartz": "pyobjc-framework-avfoundation",
     "coremedia": "pyobjc-framework-avfoundation",
     "coreaudio": "pyobjc-framework-coreaudio",
+    "opentelemetry": "opentelemetry-api",
 }
 
 

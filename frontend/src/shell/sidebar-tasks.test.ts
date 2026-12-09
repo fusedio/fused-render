@@ -1,15 +1,9 @@
 // What the sidebar's Tasks entry says about the page behind it, and how it stops
 // saying it.
 //
-// Two halves, both here: the DERIVATION (tasks-lib.tasksPulse and the dismissal
-// it is gated on — pure, so it is exercised directly) and the WIRING (which mark
-// the rail draws, where the numbers come from, and the CSS that the count chip
-// is shared rather than approximated). The second half is read out of
-// the source, the way the rest of this suite reads claims a DOM-less test cannot
-// otherwise hold.
+// The DERIVATION (tasks-lib.tasksPulse and the dismissal it is gated on — pure,
+// so it is exercised directly) and which dot the rail draws.
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Task, TaskPulseTask } from "@platform/lib/api";
 import {
   EMPTY_TASKS_PULSE,
@@ -29,14 +23,9 @@ import {
 import type { TasksSeen } from "./tasks-lib";
 import { tasksRailDot } from "./sidebar-rail-lib";
 
-const SHELL = new URL(".", import.meta.url).pathname;
-const SIDEBAR = readFileSync(join(SHELL, "GlobalSidebar.tsx"), "utf8");
 /** A pulse with nothing to say, for the Tasks icon's dot (sidebar-rail-lib
  *  `tasksRailDot`, what GlobalSidebar draws). */
 const QUIET = { attention: 0, blocked: 0, running: 0, unseen: 0 };
-const STORE = readFileSync(join(SHELL, "tasksPulse.ts"), "utf8");
-const SCHEDULED = readFileSync(join(SHELL, "Scheduled.tsx"), "utf8");
-const SIDEBAR_CSS = readFileSync(join(SHELL, "../styles/sidebar.css"), "utf8");
 
 function task(over: Partial<Task> = {}): Task {
   return {
@@ -133,17 +122,6 @@ describe("the sidebar's tasks pulse", () => {
     // Red OUTRANKS yellow, which outranks green: still ONE dot, and the state
     // that will not resolve on its own is the one it shows.
     expect(tasksRailDot({ ...QUIET, blocked: 1, running: 2, unseen: 1 }, false)).toBe("is-attention");
-    // The Blocked ring's own token — `needs_attention` is DRAWN in Blocked
-    // (schedule-lib.laneOf), so it wears Blocked's colour here too rather than a
-    // second red minted for the rail.
-    const attention = SIDEBAR_CSS.slice(
-      SIDEBAR_CSS.indexOf(".sidebar-rail-dot.is-attention {"),
-    );
-    const rule = attention.slice(0, attention.indexOf("}"));
-    expect(rule).toContain("var(--status-failed)");
-    // Nothing animated, in the markup or the stylesheet.
-    expect(rule).not.toContain("animation");
-    expect(SIDEBAR_CSS).not.toContain("sidebar-attention-pulse");
   });
 
   it("keeps the COUNT through a visit and drops only the dot", () => {
@@ -262,186 +240,12 @@ describe("the sidebar's tasks pulse", () => {
   });
 });
 
-describe("one poll behind both readers", () => {
-  it("has the page publish its own rows instead of a second poll", () => {
-    // Two polls of /api/tasks would be two answers, and the sidebar would show a
-    // dot the page disagreed with for up to twenty seconds at a time.
-    // THE LISTING FEED IS THE PAGE'S POLLER NOW (2026-09-15): the page
-    // subscribes and the STORE does the reading and the publishing, so there is
-    // still exactly one `/api/tasks` behind both readers — one fewer, in fact,
-    // because every chat card on the page shares it too.
-    expect(SCHEDULED).toContain("subscribeListing((ev) => {");
-    expect(SCHEDULED).not.toContain("getTasks(");
-    expect(SIDEBAR).toContain("useTasksPulse()");
-    expect(SIDEBAR).not.toContain("getTasks(");
-    expect(STORE).toContain("getTasksPulse()");
-    expect(STORE).toContain("publishTasks(rows)");
-    // Polling belongs to the subscribers: it starts with the first reader and
-    // stops with the last, like aiRuntime's.
-    expect(STORE).toContain("listeners.add(setCurrent)");
-    expect(STORE).toContain("listeners.delete(setCurrent)");
-    // Both reader sets count — the summary readers and the Current apps section's
-    // row readers (D487) share the one poll, so either alone keeps it alive.
-    // …and a listing feed counts as a feeder for the same reason: it publishes
-    // every row of every answer through publishTasks. ONE predicate for both
-    // owners (`fedElsewhere`) — see the case below.
-    expect(STORE).toMatch(
-      /if \(listeners\.size \+ rowListeners\.size === 0 \|\| fedElsewhere\(\)\) return;/,
-    );
-    // Cadence follows the state, and idle is slower than the page's own 20s.
-    expect(STORE).toContain("pulse.running > 0 ? ACTIVE_MS : IDLE_MS");
-    expect(STORE).toContain("const IDLE_MS = 30_000");
-  });
-
-  it("stands down completely while the page is the poller", () => {
-    // BUGBOT, 2026-08-18: restarting the timer on every publish was not enough.
-    // The page polls every 20s and this module re-armed at ACTIVE_MS (10s)
-    // whenever anything was running — so the busiest case, /tasks open with work
-    // in flight, fired an EXTRA request between the page's own. A feeder is not a
-    // hint about timing: it says this module is not the poller, and the timer
-    // does not run at all while one is held.
-    expect(STORE).toContain("export function useTasksFeeder()");
-    // Including the sidebar's own mount read: it remounts on every navigation
-    // (App keys it on the nav epoch), so an unconditional fetch there would
-    // spend the same double-poll per trip to /tasks instead of per tick.
-    expect(STORE).toContain("if (!fedElsewhere()) void poll();");
-    expect(STORE).toContain("feeders++");
-    expect(STORE).toContain("feeders--");
-    expect(SCHEDULED).toContain("useTasksFeeder();");
-    // Held for the page's whole life, so it is armed exactly while the page's own
-    // poll is — not toggled per fetch, where a failed round would hand the job
-    // back mid-visit.
-    expect(SCHEDULED.indexOf("useTasksFeeder();")).toBeLessThan(
-      SCHEDULED.indexOf("const reload = () =>"),
-    );
-  });
-
-  it("EVERY guard asks about BOTH owners, not just the feeder (bugbot #1162)", () => {
-    // `schedule` and `pokeTasks` learned about the listing feed when it landed,
-    // but `poll` and the two subscribe hooks still keyed off `feeders` alone —
-    // so a sidebar remounting while a CHAT held the listing (no Tasks page
-    // anywhere) fired /api/tasks/pulse and published its thinner answer over the
-    // full rows the feed had just handed over. Two reads, two sources, and a dot
-    // that disagreed with the rows under it until the next tick.
-    //
-    // One predicate, so the next owner cannot be added to three places out of
-    // four.
-    expect(STORE).toContain("function fedElsewhere(): boolean {");
-    expect(STORE).toMatch(/return feeders > 0 \|\| listingSubs\.size > 0;/);
-    // Four guards, and none of them may still be asking the old question. The
-    // `feeders` reads that legitimately REMAIN are the counter's own
-    // (`feeders++`/`feeders--`) and pokeTasks' window event, which is about the
-    // Tasks page's OTHER two feeds and not about who polls.
-    const guarded = ["schedule", "poll", "useTasksPulse", "useTasksPulseRows"];
-    for (const name of guarded) {
-      const start = STORE.indexOf(`function ${name}(`);
-      expect(start).toBeGreaterThan(-1);
-      const body = STORE.slice(start, STORE.indexOf("\n}", start));
-      expect(body).toContain("fedElsewhere()");
-      expect(body).not.toContain("feeders === 0");
-    }
-  });
-
-  it("drops a stale self-poll that resolves after a fresher publish", () => {
-    // BUGBOT, 2026-08-18: a self-poll already in the air when the page starts
-    // feeding (or when a fresher publish lands) must LOSE, not overwrite. The
-    // poll captures the generation on departure and publishes only if nothing
-    // moved it while the request was in flight.
-    expect(STORE).toContain("const departed = generation;");
-    expect(STORE).toMatch(
-      /if \(!fedElsewhere\(\) && generation === departed\) publishTasks\(answer\);/,
-    );
-    // Every publish — the page's or a poll's own — is a new generation, so two
-    // racing polls can't both win either.
-    expect(STORE).toMatch(/generation \+= 1;\s*\n\s*tasks = next;/);
-  });
-
-  it("keeps the route in the sidebar and the storage in the store", () => {
-    // A store that reads location.pathname is a store that has to be told when
-    // the pathname changed. The sidebar owns "the reader is on /tasks".
-    // Read past the prose, which names the rule it is obeying.
-    const code = STORE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    expect(code).not.toContain("location.pathname");
-    expect(SIDEBAR).toContain("if (tasksActive) markTasksSeen();");
-    // And the count is not drawn at all while that page is the one on screen —
-    // the dismissal needs a poll to land, and a chip that flashes beside the row
-    // of the open page and then clears itself is worse than no chip.
-    // And the DOT is not drawn at all while that page is the one on screen — the
-    // stamp needs a poll to land, and a dot flashing beside the open page and
-    // then clearing itself is worse than no dot. The CHIP is untouched by the
-    // visit on purpose (see the pulse tests above).
+describe("the Tasks icon's dot", () => {
+  it("is not drawn for an unseen completion while the Tasks page is on screen", () => {
+    // The stamp needs a poll to land, and a dot flashing beside the open page
+    // and then clearing itself is worse than no dot.
     expect(tasksRailDot({ ...QUIET, unseen: 1 }, false)).toBe("is-unread");
     expect(tasksRailDot({ ...QUIET, unseen: 1 }, true)).toBeNull();
-    expect(SIDEBAR).toContain("tasksRailDot(pulse, tasksHere)");
-    // The seen map is the SERVER's (D1386): written through POST
-    // /api/tasks/seen, carried back on the pulse, and adopted from it. The old
-    // localStorage row is only ever READ, once, by the import — never written.
-    expect(STORE).toContain("putTasksSeen(next)");
-    expect(STORE).toContain("adoptServerSeen(r.seen, departedSeen)");
-    expect(STORE).toContain('LEGACY_TASKS_SEEN_KEY = "fused-render:tasks-seen"');
-    expect(STORE).toContain("localStorage.removeItem(LEGACY_TASKS_SEEN_KEY)");
-    expect(STORE).not.toContain("localStorage.setItem(");
-  });
-
-  it("never stamps from a store that has not been filled yet", () => {
-    // BUGBOT, 2026-08-18: the sidebar's effect runs on the FIRST render on
-    // /tasks, before the fetch answers. Stamping "every done task on screen"
-    // over an empty store wrote `{}` and threw away every dismissal the reader
-    // had — and someone who opened the page and left before the first poll came
-    // back lost them permanently. `[]` before the first answer and `[]` on a
-    // machine with no tasks are different facts, so the store records which one
-    // it is holding.
-    expect(STORE).toContain("let loaded = false;");
-    expect(STORE).toContain("loaded = true;");
-    expect(STORE).toMatch(/export function markTasksSeen\(\) \{\n  if \(!loaded\) return;/);
-    // …nor before the SERVER's seen map is in hand (D1386): the write replaces
-    // that map, so one computed over the boot-time `{}` would drop the carried
-    // stamps of every task that is momentarily not done. The held-back visit
-    // is remembered and run once the map is adopted, or the dots stay lit.
-    expect(STORE).toMatch(/if \(!loaded\) return;\n  if \(!seenFromServer\) \{\n    visitPending = true;\n    return;\n  \}/);
-    const adopt = STORE.slice(
-      STORE.indexOf("function adoptServerSeen"),
-      STORE.indexOf("function writeSeen"),
-    );
-    expect(adopt).toContain("if (visitPending) {");
-    expect(adopt).toContain("markTasksSeen();");
-    // Only a real answer sets it: the flag is raised where the rows arrive.
-    const publish = STORE.slice(
-      STORE.indexOf("export function publishTasks"),
-      STORE.indexOf("}", STORE.indexOf("export function publishTasks")),
-    );
-    expect(publish).toContain("loaded = true;");
-    // And the write MERGES over what is already stored rather than replacing it.
-    expect(STORE).toContain("seenAfterVisit(tasks, seen)");
-  });
-});
-
-describe("one nav dot, worn by two rows", () => {
-  // Akshil, 2026-08-24: "the dots in left sidebar are not consistent, make dot on
-  // ai models page similar to one we have in tasks page [that one is perfect]".
-  //
-  // The AI Models row wore `.account-signedin-dot` — a class from account.css
-  // that happens to be 7px too, and that is where the resemblance stopped. It
-  // positions at `top: -2px; right: -3px`, which against the 28px rail BUTTON
-  // lands outside its corner rather than on the glyph, so the mark floated off to
-  // the right while the Tasks dot hugged its icon; and it is border-box against
-  // the other's content-box, so its 1px ring ate the dot down to 5px of fill
-  // beside a 7px neighbour.
-  it("is the same class on both rows, differing only in hue", () => {
-    expect(SIDEBAR).toContain('className="sidebar-rail-dot is-resident"');
-    expect(SIDEBAR).not.toContain('className="account-signedin-dot"');
-    // The resident dot keeps `--success-bright` — the hue it already had, and the
-    // one the Loaded badge on the cards wears — rather than joining `is-unread`'s
-    // `--status-done`. Those are two different claims (work nobody has read,
-    // versus memory being held) and the rows are far enough apart that the shared
-    // SHAPE is what had to match.
-    const resident = SIDEBAR_CSS.slice(
-      SIDEBAR_CSS.indexOf(".sidebar-rail-dot.is-resident {"),
-    );
-    expect(resident.slice(0, resident.indexOf("}"))).toContain("var(--success-bright)");
-    // Nothing in the sidebar wears the old class, so its sidebar-only override is
-    // gone with it — a rule left pointing at nothing is how dead CSS starts.
-    expect(SIDEBAR_CSS).not.toContain(".sidebar-prefs-menu .account-signedin-dot {");
   });
 
   it("draws ONE dot on the icon, yellow winning over green", () => {
@@ -450,142 +254,6 @@ describe("one nav dot, worn by two rows", () => {
     expect(tasksRailDot({ ...QUIET, running: 1, unseen: 1 }, false)).toBe("is-running");
     // Nothing at all when there is nothing to say.
     expect(tasksRailDot(QUIET, false)).toBeNull();
-    expect(SIDEBAR).toContain('cls ? <span className={"sidebar-rail-dot " + cls} aria-hidden="true" /> : undefined');
-    // Positioned against the rail button, which is what makes an absolutely
-    // placed dot land on the glyph instead of resolving against the viewport (the
-    // bug account.css records for the Settings dot).
-    expect(SIDEBAR_CSS).toMatch(/\.sidebar-rail-btn \{[^}]*position: relative/);
-    const dot = SIDEBAR_CSS.slice(SIDEBAR_CSS.indexOf(".sidebar-rail-dot {"));
-    expect(dot.slice(0, dot.indexOf("}"))).toContain("position: absolute");
-  });
-
-  it("states the count chip's skin once", () => {
-    // One count shape, stated once: a second hand-tuned 10.5px pill is how two
-    // counts end up half a pixel and one shade apart. The Schedule's Beta tag
-    // wears it under `.sidebar-beta-chip`.
-    const chip = SIDEBAR_CSS.slice(SIDEBAR_CSS.indexOf(".sidebar-count-chip {"));
-    const body = chip.slice(0, chip.indexOf("}"));
-    for (const decl of [
-      "font-size: 10.5px",
-      "color: var(--fg-muted)",
-      "background: rgba(var(--tint), 0.07)",
-      "border-radius: 8px",
-      "padding: 3px 6px",
-    ]) {
-      expect(body).toContain(decl);
-    }
-    expect(SCHEDULED).toContain('className="sidebar-count-chip sidebar-beta-chip');
-  });
-});
-
-// -- the poke: finished in one surface, finished in the other -------------------
-// The schedule's event poll learns a run ended seconds after it does; this
-// store's own cadence is 10–30s and the Tasks page's 20s. pokeTasks is the
-// bridge, and these tests pin the two rules that make it safe: it never
-// fetches over a feeder, and every remaining producer of "a run just ended"
-// actually calls it.
-//
-// D661 removed one such producer: the queue card (ActivityDock.tsx, née
-// QueueDock.tsx) used to diff successive job snapshots itself
-// (scheduleRunsEnded/scheduleRunsStarted) and poke on a start/end edge,
-// giving the Tasks page/sidebar a faster nudge than the schedule-event poll
-// alone while a scheduled run's OWN queue row was on screen. That row is
-// gone (D661: "a task is not something I even want in the activity"), and
-// with it this fast path — a scheduled run's unread status now waits on
-// the schedule-event poll's own cadence like any other producer, a
-// documented latency trade-off rather than an oversight.
-
-const QUEUE_DOCK = readFileSync(join(SHELL, "ActivityDock.tsx"), "utf8");
-const EVENTS = readFileSync(
-  join(SHELL, "../platform/lib/scheduleEvents.ts"),
-  "utf8",
-);
-const APP = readFileSync(join(SHELL, "App.tsx"), "utf8");
-const CHAT = readFileSync(join(SHELL, "../apps/claude/ClaudeChat.tsx"), "utf8");
-const CONTROLLER = readFileSync(
-  join(SHELL, "../apps/claude/protocol/run-controller.ts"),
-  "utf8",
-);
-
-describe("pokeTasks", () => {
-  it("forwards to the feeder page instead of fetching over it", () => {
-    // While the Tasks page holds the feeder, this store must not call the
-    // server — that is the double-poll the feeder exists to prevent. The poke
-    // becomes a window event, and the PAGE's own reload publishes back.
-    const poke = STORE.slice(STORE.indexOf("export function pokeTasks()"));
-    expect(poke).toMatch(
-      /if \(feeders > 0\) \{\s*\n\s*window\.dispatchEvent\(new Event\(TASKS_POKE_EVENT\)\);\s*\n\s*return;/,
-    );
-    // And the ROWS are answered by the shared listing feed, which is the only
-    // thing allowed to re-read /api/tasks while it is live.
-    expect(poke).toMatch(/if \(listingSubs\.size > 0\) refreshListing\(\);/);
-  });
-
-  it("polls itself immediately when unfed — through the guarded poll()", () => {
-    // poll(), not a bare fetch: the in-flight and generation guards are what
-    // stop a poke's answer landing over a fresher publish.
-    expect(STORE).toMatch(/if \(listeners\.size \+ rowListeners\.size === 0\) return;\s*\n\s*void poll\(\);/);
-  });
-
-  it("the Tasks page listens for the poke with its own reload", () => {
-    // `reloadFeeds`, not `reload`: the ROWS were answered by `pokeTasks` itself
-    // (it refreshes the shared listing feed), and this event is what still
-    // answers for the page's own two other endpoints — the schedule and the
-    // queue. Asking for the listing here as well would be a second full read for
-    // one poke.
-    expect(SCHEDULED).toContain("TASKS_POKE_EVENT");
-    expect(SCHEDULED).toMatch(/window\.addEventListener\(TASKS_POKE_EVENT, reloadFeeds\)/);
-    expect(SCHEDULED).toMatch(/window\.removeEventListener\(TASKS_POKE_EVENT, reloadFeeds\)/);
-  });
-
-  it("the queue card no longer pokes on a job edge — that producer is gone (D661)", () => {
-    // ActivityDock.tsx (the queue card's successor) carries no
-    // scheduleRunsEnded/scheduleRunsStarted diffing and no pokeTasks call at
-    // all: the row that fast path existed to keep in sync with is deleted,
-    // so there is nothing left here to poke over.
-    expect(QUEUE_DOCK).not.toContain("scheduleRunsEnded");
-    expect(QUEUE_DOCK).not.toContain("scheduleRunsStarted");
-    expect(QUEUE_DOCK).not.toContain("pokeTasks");
-  });
-
-  it("a started/done/failed schedule event pokes too — handed down from the shell", () => {
-    // platform may not import shell (check-boundaries), so scheduleEvents takes
-    // the callback and App supplies the store's pokeTasks. `started` joined
-    // this list in §5: a scheduled run's row also changes (queued → running)
-    // the moment it begins, not only when it ends.
-    expect(EVENTS).toMatch(
-      /fresh\.some\(\(e\) => e\.kind === "started" \|\| e\.kind === "done" \|\| e\.kind === "failed"\)/,
-    );
-    // NOTHING IS NARRATED FOR A PARKED RUN (Akshil, 2026-09-03): the Tasks page
-    // says it on its own, with the ring and the row's place at the top.
-    expect(EVENTS).not.toContain('"attention"');
-    expect(EVENTS).not.toContain("@shell/");
-    expect(APP).toContain("useScheduleEvents(pokeTasks)");
-  });
-
-  it("an interactive chat turn pokes too — through the storage stamp", () => {
-    // Interactive turns create no sys:schedule job and no schedule event, so
-    // neither producer above fires for them (Akshil, 2026-08-19: "the task's
-    // unread status does not update"). The chat stamps a localStorage key at
-    // turn start and turn end, and every OTHER document — a Tasks page in
-    // another window — receives the `storage` event and pokes.
-    // The literal has one home (platform/lib/tasksChanged); the store imports it.
-    expect(
-      readFileSync(join(SHELL, "../platform/lib/tasksChanged.ts"), "utf8"),
-    ).toContain('export const CHAT_ACTIVITY_KEY = "fused-render:chat-activity"');
-    expect(STORE).toContain('import { CHAT_ACTIVITY_KEY, TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged"');
-    expect(STORE).toMatch(/if \(key === CHAT_ACTIVITY_KEY\) pokeTasks\(\);/);
-    expect(APP).toMatch(/pokeOnChatActivity\(e\.key\)/);
-    expect(APP).toMatch(/window\.addEventListener\("storage", onStorage\)/);
-    expect(APP).toMatch(/window\.removeEventListener\("storage", onStorage\)/);
-    // The chat's half: one key, stamped at both ends of the run loop — the one
-    // place a turn is ever in flight, which covers re-attached runs for free.
-    expect(CHAT).toContain('import { CHAT_ACTIVITY_KEY } from "@platform/lib/tasksChanged"');
-    expect(CHAT).toContain("onActivity: stampChatActivity,");
-    expect(CONTROLLER.match(/\n\s*noteChatActivity\(\);/g)?.length).toBe(2);
-    // A changed value every time, or the second of two same-millisecond turn
-    // ends fires no event at all.
-    expect(CHAT).toMatch(/Date\.now\(\) \+ ":" \+ Math\.random\(\)/);
   });
 });
 

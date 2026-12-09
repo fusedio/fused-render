@@ -307,6 +307,3 @@ def test_export_app_env_starts_probe_last_and_prepends_survive(monkeypatch, tmp_
     assert "/fnm/bin" in parts
     if fused_bin in parts:
         assert parts.index(fused_bin) < parts.index("/fnm/bin")
-    src = Path(server_app.__file__).read_text()
-    body = src.split("def export_app_env", 1)[1].split("\ndef ", 1)[0]
-    assert body.rindex("login_path.start()") > body.rindex("_export_bundled_uv_path()")

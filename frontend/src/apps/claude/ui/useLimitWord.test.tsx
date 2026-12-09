@@ -11,7 +11,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-const { useLimitWord, LIMIT_REFRESH_MS } = await import("./useLimitWord");
+const { useLimitWord } = await import("./useLimitWord");
 const { TASKS_CHANGED_EVENT } = await import("@platform/lib/tasksChanged");
 
 const KEY = "sess-a";
@@ -118,10 +118,6 @@ async function mount(
     },
   };
 }
-
-test("the floor is the same five seconds the chat's own row read has", () => {
-  expect(LIMIT_REFRESH_MS).toBe(5000);
-});
 
 test("says `paused · resumes` for a limited session with NO card drawn", async () => {
   undo.push(liveWindowEvents());

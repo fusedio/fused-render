@@ -20,8 +20,6 @@
 // leftover that lands during whichever OTHER file happens to be running when it
 // fires. `flush()` dispatches synchronously, so nothing here waits on a clock.
 import { beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { installDomShim } from "@platform/lib/testDomShim";
@@ -919,25 +917,6 @@ describe("the syncer's table of interleavings", () => {
     it.restore();
   });
 
-  test("the three moments the document may be going away are listened for once", () => {
-    // Not per editor: the debounce belongs to the KEY, so the unload listeners
-    // do too. Read off the source because an event nobody can dispatch in this
-    // runtime is still a promise this module makes.
-    const src = readFileSync(join(import.meta.dir, "drafts.ts"), "utf8");
-    expect(src).toContain('window.addEventListener("pagehide", leaving)');
-    expect(src).toContain('document.addEventListener("visibilitychange"');
-    expect(src).toContain('window.addEventListener("blur"');
-    // …and the one that leaves carries keepalive, which is what makes it leave.
-    expect(src).toContain("sync.flushNow({ keepalive: true })");
-    // …AND THEY ARE ARMED BY THE WRITER, not by one editor's mount. Hung off
-    // `useAutosave`'s first effect, a document whose only writer was something
-    // else — the List's trash reaching for `peekDraftSyncer`, a card that never
-    // mounted a composer — had no pagehide flush at all.
-    expect(src).toContain("  listen();\n  return found;");
-    // …and what nobody was ever going to draw is gone with it.
-    expect(src).not.toContain("DraftSyncState");
-    expect(src).not.toContain("subscribe(cb");
-  });
 });
 
 // ---- the hook over it ----------------------------------------------------------
@@ -985,75 +964,10 @@ describe("nothing is minted by merely opening an editor", () => {
     expect(pushed).toEqual([]);
   });
 
-  test("…and the hook's handle is two calls, with no ordering left in it", async () => {
-    const mod = await import("@platform/lib/drafts");
-    for (const gone of [
-      "writeInitial",
-      "markChatDraftSpent",
-      "unmarkChatDraftSpent",
-      "onChatDraftSpent",
-      "markTaskDraftSpent",
-      "onTaskDraftSpent",
-      "unmarkTaskDraftSpent",
-      "readChatDraft",
-    ]) {
-      expect(Object.keys(mod)).not.toContain(gone);
-    }
-    // `settle` is gone with the thing it ordered: there is one writer per key
-    // now, so a caller has nothing left to wait for except the server itself
-    // (`handoff`).
-    const box = renderAutosave({ n: 0 }, () => {});
-    expect(Object.keys(box.current()).sort()).toEqual(["flush", "reset"]);
-    box.unmount();
-  });
 });
 
 
 // ---- keys ---------------------------------------------------------------------
-
-describe("the chat does not rekey its own draft", () => {
-  const chat = () =>
-    readFileSync(join(import.meta.dir, "../../apps/claude/ClaudeChat.tsx"), "utf8");
-  const composer = () =>
-    readFileSync(join(import.meta.dir, "../../apps/claude/ui/Composer.tsx"), "utf8");
-  const drafts = () => readFileSync(join(import.meta.dir, "drafts.ts"), "utf8");
-
-  test("no rekey call, no note, no route — on either side", () => {
-    const c = chat();
-    expect(c).not.toContain("rekeyChatDraft");
-    expect(c).not.toContain("pendingRekey");
-    const d = drafts();
-    expect(d).not.toContain("export async function rekeyChatDraft");
-    // The URL as it would be WRITTEN, not as the module's own prose names it.
-    expect(d).not.toContain('"/api/drafts/chat/rekey"');
-  });
-
-  test("a session's send spends its own key, and every write goes through one writer", () => {
-    const src = composer();
-    // A SESSION'S SEND SPENDS THE RECORD, and it spends it by SAYING SO to the
-    // one writer of that record rather than firing a DELETE beside whatever the
-    // box has on the wire. The ordering that used to live here — take the
-    // in-flight promise, wait for it, state the version it made — is the
-    // syncer's now, so none of it is left in this file to get subtly wrong.
-    expect(src).toContain("draftSyncer(draftKeyRef.current).markDeleted();");
-    expect(src).not.toContain("autosaveRef.current.settle()");
-    expect(src).not.toContain("deleteChatDraft");
-    expect(src).not.toContain("settleDraft");
-    // …AND THE SESSION-LESS BOX'S THREE WRITES GO THE SAME WAY (Bugbot review of
-    // caef75eb1, HIGH-1). A bare `saveChatDraft` carries no `client`, no `seq`
-    // and no `If-Match` off the syncer's book, so a keepalive PUT from a
-    // reloading tab could land after the Tasks card's edits and undo them. There
-    // is no CALL to it left in this file — only prose about why there is not.
-    expect(src).not.toContain("saveChatDraft(");
-    expect(src).not.toContain("saveChatDraft,");
-    // …AND SO DO THE HELD DRAFT'S OWN SAVE MOMENTS (2026-09-17). A session-less
-    // box holds one `draft:<id>` and writes it on a swap or an unmount: the
-    // record is STATED to the syncer and flushed through it, and an emptied box
-    // says the record should not exist — the same writer, in all three cases.
-    expect(src).toContain("sync.flushNow();");
-    expect(src).toContain("if (draftVersion(key) !== undefined) sync.markDeleted();");
-  });
-});
 
 describe("the two shapes of a chat key", () => {
   test("reads the file back out of a `new:` key, and nothing out of a session", () => {

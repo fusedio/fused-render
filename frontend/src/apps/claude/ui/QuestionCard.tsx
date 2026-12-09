@@ -220,7 +220,12 @@ export function QuestionCard({ row, onAnswer, onDismiss }: QuestionCardProps) {
   const typedOf = (i: number) => (otherOpen[i] ? (otherText[i] || "").trim() : "");
   const labelsOf = (i: number) => {
     const own = typedOf(i);
-    const chose = picked[i] ?? [];
+    // IN OPTION ORDER, not click order: the server accepts a multi-select
+    // answer only as the ", "-join of the ticked labels in the order the
+    // question lists them (`_multi_answer_ok`), so ticking the third option
+    // before the second was refused as an answer to a different question.
+    const order = (questions[i]?.options ?? []).map((o) => o.label);
+    const chose = [...(picked[i] ?? [])].sort((a, b) => order.indexOf(a) - order.indexOf(b));
     return own ? [...chose, own] : chose;
   };
   /** Has question `i` got an answer that could be sent? */

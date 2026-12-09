@@ -52,7 +52,7 @@ import { markTasksSeen, useTasksPulse } from "@shell/tasksPulse";
 import { botsPulseTitle, useBotsPulse } from "@platform/lib/botsPulse";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { formatSize } from "@platform/lib/format";
-import { CanvasRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
+import { RailRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
 import { useRestartFlow } from "@platform/lib/restart-store";
@@ -461,7 +461,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // The page on screen — the host's ACTIVE TAB's own URL (the host's adds
   // `_tabs`).
   const here = currentPageUrl();
-  const [railCanvasMenu, setRailCanvasMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
+  const [railRowMenu, setRailRowMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
 
   // The rail's foot: the setup meter and Settings.
   const setupDoor: SidebarRailItem | null = setupMeter
@@ -596,16 +596,13 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       // 2026-12-03: "from left sidebar don't replace the tab, always a new
       // tab from recents") — the host switches to the one already open.
       onClick: pageTab(href),
-      // A canvas has its right-click menu (CurrentAppsSection `CanvasRowMenu`).
-      ...(app.canvas
-        ? {
-            onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setRailCanvasMenu({ x: e.clientX, y: e.clientY, app });
-            },
-          }
-        : {}),
+      // Its right-click menu: the explorer's for the app or canvas, then the
+      // rail's own rows (CurrentAppsSection `RailRowMenu`).
+      onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setRailRowMenu({ x: e.clientX, y: e.clientY, app });
+      },
     };
   });
   const tabsFoot: SidebarRailItem[] = [...(setupDoor ? [setupDoor] : []), prefsDoor];
@@ -635,13 +632,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
 
   return (
     <>
-      {railCanvasMenu && (
-        <CanvasRowMenu
-          key={railCanvasMenu.app.path + "@" + railCanvasMenu.x + "," + railCanvasMenu.y}
-          x={railCanvasMenu.x}
-          y={railCanvasMenu.y}
-          app={railCanvasMenu.app}
-          onClose={() => setRailCanvasMenu(null)}
+      {railRowMenu && (
+        <RailRowMenu
+          key={railRowMenu.app.path + "@" + railRowMenu.x + "," + railRowMenu.y}
+          x={railRowMenu.x}
+          y={railRowMenu.y}
+          app={railRowMenu.app}
+          home={config.home}
+          bots={botsAvailable(config)}
+          onClose={() => setRailRowMenu(null)}
         />
       )}
       <SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />
