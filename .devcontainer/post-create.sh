@@ -22,7 +22,7 @@ cd ..
 # so an agent attached to this codespace can drive the same 127.0.0.1:8777
 # server you use.
 npm install -g --no-audit --no-fund playwright @anthropic-ai/claude-code
-sudo "$(npm root -g)/playwright/cli.js" install-deps chromium >/dev/null || true
+sudo env PATH="$PATH" "$(npm root -g)/playwright/cli.js" install-deps chromium >/dev/null
 playwright install chromium
 
 mkdir -p "${FUSED_RENDER_DIR:-/workspaces/Fused}"
