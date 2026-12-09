@@ -243,6 +243,12 @@
   padding-right: 0;
 }
 
+/* The grouped list's scroller bleeds out through what padding is left: the
+   4px the section keeps below. */
+.tasks-frame[data-tight="1"] .schedule-page {
+  --tasks-list-bleed: 4px;
+}
+
 /* …and the 4px goes here. `padding`, not `padding-inline`, because neither of
    these carries a vertical one of its own (`.prefs-section` is a bare flex
    column and `.schedule-header` a bare block) — the shorthand states the whole
