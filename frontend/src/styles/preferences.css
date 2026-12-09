@@ -2578,83 +2578,220 @@ html.settings-modal-frame .templates-header h1 {
   display: none;
 }
 
-/* Settings › Roll back (shell/settings/rollback.tsx): three releases, with a
-   red rule where a data change landed between two of them. */
-.rollback-list {
-  gap: 6px;
+/* Settings › Roll back (shell/settings/rollback.tsx): a short release line.
+   The running version on top, the releases below it on one rail, and a red
+   cut across the rail where a data change landed. */
+.rb {
+  gap: 0;
 }
 
-.rollback-row {
+.rb-note {
+  margin: 0;
+  padding: 4px 0 2px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.rb-line {
+  position: relative;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The rail: from the running version's dot to the last release's. */
+.rb-line::before {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: 7px;
+  width: 1.5px;
+  background: var(--border);
+}
+
+.rb-item {
+  position: relative;
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
+  grid-template-columns: 16px 64px minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 12px;
   min-height: 36px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
+  padding: 0 6px 0 0;
+  border-radius: 8px;
+}
+
+.rb-dot {
+  justify-self: center;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--fg-faint);
+  border-radius: 50%;
+  background: var(--bg-alt);
+  z-index: 1;
+}
+
+.rb-now .rb-dot {
+  border-color: var(--fg);
+  background: var(--fg);
+}
+
+.rb-version {
   color: var(--fg);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rollback-row:hover:not(:disabled) {
-  background: var(--bg-hover, color-mix(in oklch, var(--fg) 5%, transparent));
-}
-
-.rollback-row[aria-checked="true"] {
-  background: color-mix(in oklch, var(--fg) 7%, transparent);
-  box-shadow: inset 3px 0 0 var(--fg);
-}
-
-.rollback-row:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.rollback-row b {
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.rollback-date {
+.rb-now .rb-version,
+.rb-now .rb-when {
   color: var(--fg-muted);
-  font-size: 12px;
+  font-weight: 500;
 }
 
-.rollback-notes {
+.rb-when {
   color: var(--fg-muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 
-.rollback-barrier {
+.rb-notes {
+  color: var(--fg-faint);
+  font-size: 12px;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.rb-notes:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.rb-act {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 10px;
+  justify-content: flex-end;
+  min-width: 96px;
+}
+
+/* One action per release, shown where the pointer is. A touch screen has no
+   hover, so it always shows there. */
+.rb-btn {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.rb-item:hover .rb-btn,
+.rb-item:hover .rb-notes,
+.rb-item:focus-within .rb-btn,
+.rb-item:focus-within .rb-notes,
+.rb-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .rb-btn,
+  .rb-notes {
+    opacity: 1;
+  }
+}
+
+.rb-item:not(.rb-now):hover {
+  background: color-mix(in oklch, var(--fg) 4%, transparent);
+}
+
+.rb-warn-icon {
   color: var(--error);
+}
+
+/* Below a cut: the dot takes the cut's colour, so the risk reads before the
+   pointer gets there. */
+.rb-item.is-across .rb-dot {
+  border-color: color-mix(in oklch, var(--error) 70%, var(--fg-faint));
+}
+
+.rb-item.is-staged .rb-dot {
+  border-color: var(--fg);
+  background: var(--fg);
+}
+
+.rb-cut {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  min-height: 24px;
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.rb-cut-mark {
+  justify-self: center;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--error);
+  z-index: 1;
+}
+
+.rb-progress {
+  display: block;
+  width: 96px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.rb-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--fg);
+  transition: width 0.2s linear;
+}
+
+.rb-ready {
+  color: var(--fg);
   font-size: 12px;
   font-weight: 600;
 }
 
-.rollback-barrier::before {
+.rb-modal-lead {
+  margin: 0 0 10px;
+  color: var(--fg);
+}
+
+.rb-modal-cuts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rb-modal-cuts li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--error);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.rb-modal-cuts li::before {
   content: "";
   flex: none;
-  width: 18px;
+  width: 14px;
   height: 2px;
+  border-radius: 1px;
   background: currentColor;
 }
 
-.rollback-warn {
-  margin: 0 0 6px;
-  color: var(--error);
-  font-weight: 600;
-}
-
-.rollback-crossed {
-  margin: 0 0 10px;
-  padding-left: 18px;
+@media (prefers-reduced-motion: reduce) {
+  .rb-btn,
+  .rb-notes,
+  .rb-progress > span {
+    transition: none;
+  }
 }

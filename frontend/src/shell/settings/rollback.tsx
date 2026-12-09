@@ -1,10 +1,13 @@
 // Settings › General › Windows & updates › Roll back: go back to one of the
 // three releases below the running one (fused_render/update/rollback.py).
-// Closed by default: one line until someone opens it. A red rule between two
-// releases marks a data change that landed there; picking a release below
-// one asks first, because that release may not read what the change rewrote.
+// Closed by default. Opened, it is a short release line: the running version
+// on top, the releases below it on one rail, and a red cut across the rail
+// where a data change landed. Each release carries its own Roll back; one
+// below a cut asks first, because it may not read what the change rewrote.
+// A rollback in flight, or staged and waiting for the restart, shows on its
+// own row.
 import { useEffect, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronDown, Loader2 } from "lucide-react";
 import {
   getRollbackOptions,
   resumeUpdates,
@@ -20,10 +23,25 @@ import { Modal } from "@platform/ui/modal/Modal";
 import { cn } from "@platform/lib/utils";
 import { SettingRow } from "./SettingRow";
 
-/** The changes that landed between `newer` and `older`: what `older`
- *  crosses that `newer` does not. */
+/** The changes that landed between `newer` and `older`. */
 function landedBetween(newer: string[], older: string[]): string[] {
   return older.filter((title) => !newer.includes(title));
+}
+
+/** "Today", "Yesterday", "3 days ago", else "Dec 8". `iso` is a date-only
+ *  string, read as a local date (never through Date's UTC parse). */
+function releasedOn(iso: string | null): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  const day = new Date(y, m - 1, d);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return day.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 export function RollbackControl() {
@@ -31,7 +49,6 @@ export function RollbackControl() {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<RollbackOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<RollbackOption | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -44,7 +61,7 @@ export function RollbackControl() {
         if (!cancelled) setList(r);
       })
       .catch(() => {
-        if (!cancelled) setLoadError("Couldn't load earlier releases. Check your connection and try again.");
+        if (!cancelled) setLoadError("Couldn't load earlier releases.");
       });
     return () => {
       cancelled = true;
@@ -55,7 +72,11 @@ export function RollbackControl() {
   const installing = !!staged && status?.state === "installing";
   const ready = !!staged && status?.state === "installed";
   const hold = status?.hold ?? null;
-  const updateBusy = status?.state === "installing";
+  const locked = !!staged || status?.state === "installing";
+  const fraction =
+    installing && status?.progress != null && status.progress_total
+      ? Math.min(1, status.progress / status.progress_total)
+      : null;
 
   const go = async (version: string) => {
     setBusy(true);
@@ -82,23 +103,22 @@ export function RollbackControl() {
     }
   };
 
-  const statusLine = installing
-    ? `Downloading v${staged}…`
-    : ready
-      ? `v${staged} is ready. Restart to roll back.`
+  const statusLine = ready
+    ? `v${staged} is ready. Restart to roll back.`
+    : installing
+      ? `Downloading v${staged}…`
       : hold
-        ? `Updates are paused up to v${hold}.`
+        ? `Updates paused up to v${hold}.`
         : null;
 
   const options = list?.options ?? [];
-  const pickedOption = options.find((o) => o.version === picked) ?? null;
 
   return (
     <SettingRow
       id="rollback"
       status={statusLine}
       control={
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           {ready && (
             <Button size="sm" onClick={() => requestRestart()}>
               Restart now
@@ -112,80 +132,86 @@ export function RollbackControl() {
           <Button
             size="icon-sm"
             variant="ghost"
+            className="aria-expanded:bg-transparent"
             aria-expanded={open}
-            aria-controls="rollback-list"
+            aria-controls="rollback-line"
             aria-label={open ? "Hide earlier releases" : "Show earlier releases"}
             onClick={() => setOpen((o) => !o)}
           >
-            <ChevronRight className={cn("transition-transform", open && "rotate-90")} aria-hidden />
+            <ChevronDown className={cn("transition-transform duration-150", open && "rotate-180")} aria-hidden />
           </Button>
         </div>
       }
     >
       {open && (
-        <div id="rollback-list" className="rollback-list">
+        <div id="rollback-line" className="rb">
           {status?.rollback_error && <ErrorBanner>{status.rollback_error}</ErrorBanner>}
           {loadError || list?.error ? (
-            <ErrorBanner>{loadError || list?.error}</ErrorBanner>
+            <p className="rb-note">{loadError || list?.error}</p>
           ) : list === null ? (
-            <div className="settings-row-status">Loading…</div>
+            <p className="rb-note">
+              <Loader2 className="update-card-spin mr-1.5 inline size-3.5 align-[-2px]" aria-hidden />
+              Looking for earlier releases…
+            </p>
           ) : !list.supported ? (
-            <div className="settings-row-status">This build can&rsquo;t roll itself back.</div>
+            <p className="rb-note">This build can&rsquo;t roll itself back.</p>
           ) : options.length === 0 ? (
-            <div className="settings-row-status">No earlier releases to go back to yet.</div>
+            <p className="rb-note">No earlier releases yet.</p>
           ) : (
-            <>
-              <div role="radiogroup" aria-label="Release to roll back to">
-                {options.map((o, i) => {
-                  const landed = landedBetween(i === 0 ? [] : options[i - 1].crossed, o.crossed);
-                  return (
-                    <div key={o.version}>
-                      {landed.map((title) => (
-                        <div key={title} className="rollback-barrier">
-                          {title}
-                        </div>
-                      ))}
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={picked === o.version}
-                        className="rollback-row"
-                        disabled={!!staged || updateBusy}
-                        onClick={() => setPicked(o.version)}
-                      >
-                        <b>v{o.version}</b>
-                        <span className="rollback-date">{o.date ?? ""}</span>
-                        {o.notes && (
-                          <a
-                            href={o.notes}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rollback-notes"
-                            onClick={(e) => e.stopPropagation()}
+            <ol className="rb-line" aria-label="Releases">
+              <li className="rb-item rb-now">
+                <span className="rb-dot" aria-hidden />
+                <span className="rb-version">v{list.running}</span>
+                <span className="rb-when">Running now</span>
+              </li>
+              {options.map((o, i) => {
+                const landed = landedBetween(i === 0 ? [] : options[i - 1].crossed, o.crossed);
+                const isStaged = staged === o.version;
+                return [
+                  ...landed.map((title) => (
+                    <li key={`cut-${title}`} className="rb-cut">
+                      <span className="rb-cut-mark" aria-hidden />
+                      <span>{title}</span>
+                    </li>
+                  )),
+                  <li
+                    key={o.version}
+                    className={cn("rb-item", isStaged && "is-staged", o.crossed.length > 0 && "is-across")}
+                  >
+                    <span className="rb-dot" aria-hidden />
+                    <span className="rb-version">v{o.version}</span>
+                    <span className="rb-when">{releasedOn(o.date)}</span>
+                    {o.notes && (
+                      <a className="rb-notes" href={o.notes} target="_blank" rel="noreferrer">
+                        Notes
+                      </a>
+                    )}
+                    <span className="rb-act">
+                      {isStaged && installing ? (
+                        <span className="rb-progress" role="progressbar" aria-label={`Downloading v${o.version}`}>
+                          <span style={{ width: `${Math.round((fraction ?? 0.08) * 100)}%` }} />
+                        </span>
+                      ) : isStaged && ready ? (
+                        <span className="rb-ready">Ready</span>
+                      ) : (
+                        !locked && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="rb-btn"
+                            disabled={busy}
+                            onClick={() => (o.crossed.length > 0 ? setConfirm(o) : void go(o.version))}
                           >
-                            Release notes
-                          </a>
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={!pickedOption || busy || !!staged || updateBusy}
-                  onClick={() => {
-                    if (!pickedOption) return;
-                    if (pickedOption.crossed.length > 0) setConfirm(pickedOption);
-                    else void go(pickedOption.version);
-                  }}
-                >
-                  {pickedOption ? `Roll back to v${pickedOption.version}` : "Choose a release"}
-                </Button>
-              </div>
-            </>
+                            {o.crossed.length > 0 && <AlertTriangle className="rb-warn-icon" aria-hidden />}
+                            Roll back
+                          </Button>
+                        )
+                      )}
+                    </span>
+                  </li>,
+                ];
+              })}
+            </ol>
           )}
         </div>
       )}
@@ -194,27 +220,27 @@ export function RollbackControl() {
           title={`Roll back to v${confirm.version}?`}
           busy={busy}
           onClose={() => setConfirm(null)}
-          width={420}
+          width={400}
           footer={
             <>
               <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void go(confirm.version)}>
                 Roll back anyway
               </button>
               <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConfirm(null)}>
-                Cancel
+                Keep v{list?.running ?? "current"}
               </button>
             </>
           }
         >
-          <p className="rollback-warn">
-            Not recommended. v{confirm.version} is from before {confirm.crossed.length === 1 ? "this change" : "these changes"}:
+          <p className="rb-modal-lead">
+            v{confirm.version} came out before {confirm.crossed.length === 1 ? "this change" : "these changes"}, so
+            parts of the app may not work in it.
           </p>
-          <ul className="rollback-crossed">
+          <ul className="rb-modal-cuts">
             {confirm.crossed.map((title) => (
               <li key={title}>{title}</li>
             ))}
           </ul>
-          <p className="settings-row-status">Features that depend on them may not work in v{confirm.version}.</p>
         </Modal>
       )}
     </SettingRow>
