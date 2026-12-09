@@ -161,6 +161,7 @@ import {
   sameRight,
   pageIsKept,
   panelPinLanding,
+  panelPinMigration,
   samePinnedPage,
   sameTab,
   settledWithin,
@@ -748,6 +749,11 @@ export default function WorkspaceHost({
       // a hop the host handed its router): that is an open. Back / Forward
       // inside the tab is not.
       if (!replayed) stampOpen(t.url, loc);
+      // A retired `_panel` pin that redirected: the shared list takes the
+      // landing in its place, so every window keeps that tab as the pin.
+      if (t.pinned && panelPinLanding(t.url, loc)) {
+        for (const op of panelPinMigration(sharedPins(), pinSpellingsOf(t.url), t.url, loc)) void changeSharedPins(op);
+      }
       t.url = loc;
     }
     // A location: the arms that rode a whole-document load here are spent,

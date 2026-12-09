@@ -237,13 +237,16 @@ const PANEL_SENTINEL = /^\/explorer\/(view|embed)\/_panel$/;
  *  the redirect is not undone forever. */
 export function panelPinLanding(panel: string, url: string, strict = false): boolean {
   if (!PANEL_SENTINEL.test(splitUrl(panel).path)) return false;
-  const m = /^\/explorer\/(?:view|embed)\/(.+)$/.exec(splitUrl(url).path);
+  // An empty rest is the root (`/explorer/view/`, where a `/` pane lands).
+  const m = /^\/explorer\/(?:view|embed)\/(.*)$/.exec(splitUrl(url).path);
   if (!m || PANEL_SENTINEL.test(splitUrl(url).path)) return false;
   const query = splitUrl(panel).query;
   const pane = firstPanelPane(query ? "?" + query : "");
   if (!pane) return !strict;
-  const norm = (p: string) => rootedFsPath(decodePath(p).replace(/^\/+/, "")).replace(/(.)\/+$/, "$1");
-  return norm(m[1]) === norm(pane.path);
+  // The landing's segments are url-encoded; the pane's path is already a
+  // filesystem path (decoded again, a literal `%` in it would never match).
+  const norm = (p: string) => rootedFsPath(p.replace(/^\/+/, "")).replace(/(.)\/+$/, "$1");
+  return norm(decodePath(m[1])) === norm(pane.path);
 }
 
 /** Is `url` an explorer view in its Git mode (`_mode=git`, read decoded)? */
@@ -2183,6 +2186,26 @@ export function applyPinOp(cur: readonly string[], op: SharedPinOp): string[] {
  *  and the server matches exact strings. */
 export function pinSpelling(list: readonly string[] | null, url: string): string {
   return list?.find((u) => samePinnedPage(u, url)) ?? url;
+}
+
+/** The shared-list ops that MIGRATE a retired `_panel` pin (`from`) to where
+ *  its frame redirected (`to`, a landing `panelPinLanding` let stand): its
+ *  stored spellings out, the landing in at its seat — just out when the list
+ *  pins that page already. None when the list does not hold it. The start
+ *  folder of an unreadable layout matches no pin strictly (`samePinnedPage`),
+ *  so left as stored, the next reconcile would put the sentinel back. */
+export function panelPinMigration(
+  list: readonly string[] | null,
+  spellings: readonly string[],
+  from: string,
+  to: string,
+): SharedPinOp[] {
+  if (!list || !PANEL_SENTINEL.test(splitUrl(from).path) || !isPinnableUrl(to)) return [];
+  const at = list.findIndex((u) => samePinnedPage(u, from));
+  if (at < 0) return [];
+  const remove: SharedPinOp = { op: "remove", urls: [...new Set([list[at], from, ...spellings])] };
+  if (list.some((u, i) => i !== at && samePinnedPage(u, to))) return [remove];
+  return [remove, { op: "add", url: to, index: at }];
 }
 
 /** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per

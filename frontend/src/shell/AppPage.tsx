@@ -790,6 +790,11 @@ export default function AppPage({
         return await captureAndSaveAppPreview(
           dir,
           async () => {
+            // Still on this app's Doctor tab: a first save's stat that lands
+            // after the reader went elsewhere must not pull them back.
+            if (appPathFromPath(location.pathname) !== dir || appPageTabFromSearch(location.search) !== "doctor") {
+              return null;
+            }
             left = true;
             void navigateUrl(appPageUrl(dir, APP_PAGE_TABS[0], peekSearch(location.search, null)), {
               replace: true,

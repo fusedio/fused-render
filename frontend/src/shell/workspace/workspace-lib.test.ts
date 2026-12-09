@@ -1648,4 +1648,41 @@ describe("samePinnedPage: a pin on the retired split view", () => {
     expect(panelPinLanding(panel, "/explorer/view/home/me")).toBe(true);
     expect(panelPinLanding(panel, "/home")).toBe(false);
   });
+  test("a root pane lands on the bare view; a literal % in a pane path still matches", async () => {
+    const { panelPinLanding, samePinnedPage } = await import("./workspace-lib");
+    const { buildSentinelUrl, encodePaneSegment } = await import("@platform/lib/layout-codec");
+    const { viewUrlForFsPath } = await import("@platform/lib/router");
+    const split = (...paths: string[]) =>
+      buildSentinelUrl("/explorer/view/_panel", paths.map((p) => encodePaneSegment(p)).join(","));
+    const root = split("/", "/b");
+    expect(samePinnedPage(root, "/explorer/view/")).toBe(true);
+    expect(samePinnedPage(root.replace("/view/", "/embed/"), "/explorer/embed/")).toBe(true);
+    expect(samePinnedPage(root, "/explorer/view/b")).toBe(false);
+    expect(panelPinLanding("/explorer/view/_panel", "/explorer/view/")).toBe(true);
+    for (const p of ["/tmp/a%20b", "/tmp/a b"]) {
+      expect(samePinnedPage(split(p, "/b"), viewUrlForFsPath(p))).toBe(true);
+    }
+    expect(samePinnedPage(split("/tmp/a%20b", "/b"), viewUrlForFsPath("/tmp/a b"))).toBe(false);
+  });
+});
+
+describe("panelPinMigration: the stored `_panel` pin takes its landing's spelling", () => {
+  test("the sentinel out, the landing in at its seat", async () => {
+    const { panelPinMigration } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel";
+    expect(panelPinMigration(["/explorer/view/a", panel], [panel], panel, "/explorer/view/home/me")).toEqual([
+      { op: "remove", urls: [panel] },
+      { op: "add", url: "/explorer/view/home/me", index: 1 },
+    ]);
+  });
+  test("just out when the landing is pinned already; nothing when the list lacks it or it is no sentinel", async () => {
+    const { panelPinMigration } = await import("./workspace-lib");
+    const panel = "/explorer/view/_panel";
+    expect(panelPinMigration(["/explorer/view/home/me", panel], [], panel, "/explorer/view/home/me")).toEqual([
+      { op: "remove", urls: [panel] },
+    ]);
+    expect(panelPinMigration(["/explorer/view/a"], [], panel, "/explorer/view/home/me")).toEqual([]);
+    expect(panelPinMigration(null, [], panel, "/explorer/view/home/me")).toEqual([]);
+    expect(panelPinMigration(["/explorer/view/x"], [], "/explorer/view/x", "/explorer/view/y")).toEqual([]);
+  });
 });
