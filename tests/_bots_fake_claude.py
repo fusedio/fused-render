@@ -18,6 +18,9 @@ engine spawns it (docs/bots.md §6). Small and deterministic:
                                        no MCP call, then the echoed `user` tool_result
       {"result": "final"}           -> `result` subtype=success (ends the turn)
       {"fail": "API Error: …"}      -> `result` is_error=true (ends the turn)
+      {"flagged": "reply", "errors": [..], "terminal_reason": "completed"}
+                                    -> `result` is_error=true carrying the reply in `result` and
+                                       the notices in `errors` (terminal_reason defaults to "completed")
       {"exit": 3}                   -> dies without a result
 
   a turn with no script left answers `result` "Done.",
@@ -181,7 +184,7 @@ def main():
             step = script[pos]
             pos += 1
             if abort.is_set():
-                if "result" in step or "fail" in step:
+                if "result" in step or "fail" in step or "flagged" in step:
                     done = True  # the interrupt already closed this turn
                 continue
             mid += 1
@@ -232,6 +235,12 @@ def main():
             elif "fail" in step:
                 finish({"type": "result", "subtype": "success", "is_error": True, "result": step["fail"],
                         "num_turns": mid, "total_cost_usd": 0.0, "usage": {"input_tokens": 0, "output_tokens": 0}})
+                done = True
+            elif "flagged" in step:
+                finish({"type": "result", "subtype": "success", "is_error": True, "result": step["flagged"],
+                        "terminal_reason": step.get("terminal_reason", "completed"), "errors": step.get("errors") or [],
+                        "num_turns": mid, "total_cost_usd": 0.0, "session_id": session_id,
+                        "usage": {"input_tokens": 0, "output_tokens": 0}})
                 done = True
             elif "exit" in step:
                 sys.stdout.flush()

@@ -732,6 +732,12 @@ def _result_error(ev: dict) -> str:
     return str(ev.get("result") or "").strip() or ", ".join(errors) or str(ev.get("subtype") or "error")
 
 
+def _finished_turn(ev: dict) -> bool:
+    """Whether a `result` event is a turn the model finished: a success, even
+    one flagged `is_error` because auto mode left some tool calls unchecked."""
+    return ev.get("subtype") == "success" and (not ev.get("is_error") or ev.get("terminal_reason") == "completed")
+
+
 def _usage(bot, sess: Turn, ev: dict, ok: bool) -> None:
     try:
         from fused_render.bots import store
@@ -870,7 +876,7 @@ def _drive(bot, sess: Turn, proc) -> tuple:
             _builtin_results(bot, sess, ev)
             _doing(bot, "thinking")
         elif t == "result":
-            ok = ev.get("subtype") == "success" and not ev.get("is_error")
+            ok = _finished_turn(ev)
             _usage(bot, sess, ev, ok)
             if bot.stop_flag.is_set() or sess.stopping:
                 _doing(bot, "")
@@ -894,6 +900,8 @@ def _drive(bot, sess: Turn, proc) -> tuple:
                     raise RuntimeError("Claude Code stopped accepting input")
                 continue
             strikes = 0
+            if ev.get("is_error"):
+                bot.emit("note", _result_error(ev)[:500])
             final = str(ev.get("result") or "").strip() or pending or ""
             pending = None
             # A message that landed after the model's last tool call never
