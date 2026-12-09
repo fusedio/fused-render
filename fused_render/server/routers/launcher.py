@@ -126,8 +126,13 @@ def api_launcher(q: str = Query(default="")):
     """``apps`` as before; ``files`` (and the index's coverage ``reason``
     when it had none to give) and ``remote`` (S3 bucket rows,
     `launcher.remote_results`) for a non-empty query. Sync on purpose: the
-    index queries block, and FastAPI runs a plain ``def`` in its threadpool."""
-    remote = _remote_pool.submit(launcher.remote_results, q) if q.strip() else None
+    index queries block, and FastAPI runs a plain ``def`` in its threadpool.
+    A query that is a path on disk (`launcher.path_row`) is not searched:
+    its one row, to open it."""
+    pasted = launcher.path_row(q)
+    if pasted is not None:
+        return {"query": q, "apps": [], "files": [pasted], "files_reason": "", "remote": []}
+    remote =_remote_pool.submit(launcher.remote_results, q) if q.strip() else None
     apps = launcher.results(q, _running())
     files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")])
     try:
