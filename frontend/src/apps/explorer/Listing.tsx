@@ -44,7 +44,7 @@ import {
 } from "@platform/lib/router";
 import { dirname, join, normDir } from "@apps/explorer/lib/fs-actions";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { getAppEntry } from "@platform/lib/api";
+import { getAppEntry, statPath } from "@platform/lib/api";
 import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
@@ -56,7 +56,7 @@ import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { useClipboard } from "@apps/explorer/lib/fs-clipboard";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { OverflowMenu } from "@apps/explorer/BarMenu";
-import { canvasCloneOf, entryMenu } from "@apps/explorer/lib/bar-menus";
+import { canvasCloneOf, canvasTopSlot, entryMenu } from "@apps/explorer/lib/bar-menus";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { PromptDialog, ConfirmDialog } from "@apps/explorer/FsDialogs";
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
@@ -92,7 +92,7 @@ import { appSettingsRow, appShareRows, useAppActionRows } from "@apps/explorer/E
 import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { CANVAS_ENTRY, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
+import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
@@ -752,7 +752,15 @@ export default function Listing({
 
   // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
   const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
-  const folderCanvas = !remote && appRowsEnabled ? canvasCloneOf(fsPath, fusedDir) : null;
+  // A canvas folder: by its shape, or — one level under canvas/, where an
+  // environment folder sits too — by the canvas.toml this listing shows.
+  const folderCanvas =
+    !remote &&
+    appRowsEnabled &&
+    (!!canvasCloneOf(fsPath, fusedDir) ||
+      (canvasTopSlot(fsPath, fusedDir) &&
+        state.status === "ok" &&
+        state.entries.some((e) => e.name === CANVAS_ENTRY && !e.is_dir)));
 
   // THE FOLDER MENU — one list, three surfaces (the kebab, the background
   // right-click, the crumb bar's right-click through `folderMenuRef`), and the
@@ -788,7 +796,20 @@ export default function Listing({
   // late answer upgrading the open menu); the entry page of THIS folder is
   // known already (`appEntryPath`) and gets the folder's own app rows.
   // `needsEntry`: the rows whose kind waits on that answer.
-  const entryCacheRef = useRef(makeEntryCache((path) => getAppEntry(path).then((r) => r.entry)));
+  // One level under canvas/ the question is "does it hold a canvas.toml?"
+  // (an old-layout canvas, or an environment folder) — answered CANVAS_MARK.
+  const fusedDirRef = useRef(fusedDir);
+  fusedDirRef.current = fusedDir;
+  const entryCacheRef = useRef(
+    makeEntryCache((path) =>
+      canvasTopSlot(path, fusedDirRef.current)
+        ? statPath(join(path, CANVAS_ENTRY)).then(
+            (s) => (s.is_dir ? null : CANVAS_MARK),
+            () => null,
+          )
+        : getAppEntry(path).then((r) => r.entry),
+    ),
+  );
   // A folder's app-ness is only as fresh as the listing that shows it: a new
   // listing (navigation, refresh, a dir-watch update) asks again.
   // An answer asked of an OLD listing (`listingGen` moved since the press)
@@ -827,7 +848,7 @@ export default function Listing({
         app: { rename: own.rename, duplicate: own.duplicate, reveal: own.reveal, bot: own.bot },
       };
     }
-    if (canvasCloneOf(row.path, fusedDir)) return { kind: "canvas", ...canvasRows(row.path) };
+    if (canvasCloneOf(row.path, fusedDir) || entry === CANVAS_MARK) return { kind: "canvas", ...canvasRows(row.path) };
     if (!entry) return undefined;
     const app = { path: row.path, name: row.name };
     return {

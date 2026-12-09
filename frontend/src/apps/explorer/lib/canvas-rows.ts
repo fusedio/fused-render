@@ -17,6 +17,10 @@ import { downloadFolderZip } from "@apps/explorer/lib/download-folder-zip";
 /** The canvas entry file every clone carries. */
 export const CANVAS_ENTRY = "canvas.toml";
 
+/** The row-kind probe's answer for an old-layout canvas folder (it has a
+ *  canvas.toml) — never a real entry path. */
+export const CANVAS_MARK = "\u0000canvas";
+
 export function canvasMenuRows(dir: string, home: string | undefined): { open: MenuEntry[]; share: MenuEntry[] } {
   const name = basename(dir);
   return {

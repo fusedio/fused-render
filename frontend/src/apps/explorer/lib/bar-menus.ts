@@ -185,22 +185,34 @@ export function revealRow(onClick: () => void): MenuEntry[] {
   return [{ label: "Reveal in Finder", icon: MenuIcons.reveal, onClick }];
 }
 
-// A CANVAS CLONE by its path's shape: `<fusedDir>/canvas/<env>/user/<name>`,
-// the clone itself rather than anything in it — the server's own rule
-// (canvases.clone_dir_for, current_apps._canvas_of), less the marker read
-// that tells a reference copy apart, which a menu can live without. `<name>`
-// is the CLI's alphabet. Null for anything else, or while `fusedDir` is not
-// known yet.
+// A CANVAS FOLDER by its path's shape: `<fusedDir>/canvas/<env>/<scope>/<name>`
+// with scope `user` (a clone), `team` or `public` (reference copies) — every
+// canvas the Fused folder holds gets the canvas menu (owner, 2026-12-09). The
+// folder itself, not anything in it. Null for anything else, or while
+// `fusedDir` is not known yet. (A pre-D1476 canvas sits one level under
+// `canvas/`, where an environment folder sits too: `canvasTopSlot`.)
 export function canvasCloneOf(
   path: string,
   fusedDir: string | undefined,
 ): { env: string; name: string } | null {
+  const rel = underCanvasRoot(path, fusedDir);
+  if (rel === null) return null;
+  const m = /^([^/]+)\/(?:user|team|public)\/([^/]+)$/.exec(rel);
+  return m ? { env: m[1], name: m[2] } : null;
+}
+
+// One level under `<fusedDir>/canvas/`: an old-layout canvas or an environment
+// folder — the shape cannot tell them apart, its canvas.toml does.
+export function canvasTopSlot(path: string, fusedDir: string | undefined): boolean {
+  const rel = underCanvasRoot(path, fusedDir);
+  return rel !== null && /^[^/]+$/.test(rel);
+}
+
+function underCanvasRoot(path: string, fusedDir: string | undefined): string | null {
   if (!fusedDir) return null;
   const root = fusedDir.replace(/\/+$/, "") + "/canvas/";
   const p = path.replace(/\/+$/, "");
-  if (!p.startsWith(root)) return null;
-  const m = /^([a-z]+)\/user\/([A-Za-z0-9_]+)$/.exec(p.slice(root.length));
-  return m ? { env: m[1], name: m[2] } : null;
+  return p.startsWith(root) ? p.slice(root.length) : null;
 }
 
 // App settings' destination: the app's page (`/apps/<folder>`, spelled by

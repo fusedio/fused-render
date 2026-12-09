@@ -33,7 +33,7 @@ import {
   trashEntry,
   friendlyFsError,
 } from "@apps/explorer/lib/fs-actions";
-import { canvasCloneOf, crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { canvasCloneOf, canvasTopSlot, crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
 import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
 import { useHome } from "@platform/lib/home-path";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
@@ -1514,7 +1514,10 @@ function TemplatePreview({
   const fusedDir = useFusedDir();
   const home = useHome();
   const canvasDir =
-    !remoteUrl && !stat.is_dir && basename(fsPath) === CANVAS_ENTRY && canvasCloneOf(parentDir, fusedDir)
+    !remoteUrl &&
+    !stat.is_dir &&
+    basename(fsPath) === CANVAS_ENTRY &&
+    (canvasCloneOf(parentDir, fusedDir) || canvasTopSlot(parentDir, fusedDir))
       ? parentDir
       : null;
   const buildFileMenu = (): MenuEntry[] => {

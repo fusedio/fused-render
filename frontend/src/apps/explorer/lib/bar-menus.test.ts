@@ -17,7 +17,7 @@ const realLocation = (globalThis as { location?: unknown }).location;
 afterAll(() => {
   (globalThis as { location?: unknown }).location = realLocation;
 });
-const { crumbMenu, entryMenu, openInRow, canvasCloneOf, appSettingsUrl, canRenameBase } = await import(
+const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasTopSlot, appSettingsUrl, canRenameBase } = await import(
   "@apps/explorer/lib/bar-menus"
 );
 
@@ -303,11 +303,22 @@ test("canvasCloneOf knows a clone by its path's shape only", () => {
   expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha/", fused + "/")).toEqual({ env: "prod", name: "alpha" });
   // A file inside it, a reference copy's scope folder, the env root: none is the clone.
   expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha/canvas.toml", fused)).toBeNull();
-  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/team/alpha", fused)).toBeNull();
+  // Reference copies are canvases too.
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/team/alpha", fused)).toEqual({ env: "prod", name: "alpha" });
+  expect(canvasCloneOf("/Users/x/Fused/canvas/unstable/public/Beta-1", fused)).toEqual({ env: "unstable", name: "Beta-1" });
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/other/alpha", fused)).toBeNull();
   expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user", fused)).toBeNull();
   expect(canvasCloneOf("/Users/x/Other/canvas/prod/user/alpha", fused)).toBeNull();
   // Not known yet: no canvas.
   expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha", undefined)).toBeNull();
+});
+
+test("canvasTopSlot: one level under canvas/, a canvas.toml decides", () => {
+  const fused = "/Users/x/Fused";
+  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", fused)).toBe(true);
+  expect(canvasTopSlot("/Users/x/Fused/canvas/prod/user", fused)).toBe(false);
+  expect(canvasTopSlot("/Users/x/Fused/canvas", fused)).toBe(false);
+  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", undefined)).toBe(false);
 });
 
 // -- appSettingsUrl ------------------------------------------------------------
