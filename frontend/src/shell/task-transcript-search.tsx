@@ -316,19 +316,25 @@ export function whyLine(
   q: SearchQuery,
   shown: ReadonlySet<SearchField>,
   hit: TranscriptHit | null,
+  /** Tokens the row's marks hold but none of them is VISIBLE after layout —
+   *  an ellipsis cut them off (`HiddenMarksStore`). Their own printed field
+   *  may then be the one that says them ("Title: …", lead-trimmed). */
+  hidden: ReadonlySet<string> = NO_HIDDEN,
 ): WhyLine | null {
   if (q.tokens.length === 0) return null;
   const fields = searchFields(task);
   const visible = (t: SearchToken) =>
-    fields.some((f) =>
+    !hidden.has(t.text)
+    && fields.some((f) =>
       shown.has(f.field)
       && fieldMatches(f, t)
       && (f.field !== "reply" || fieldFind(f.folded, t) <= REPLY_SHOWN_CHARS));
   const missing = q.tokens.filter((t) => !visible(t));
   if (missing.length === 0) return null;
+  const clipped = missing.some((t) => hidden.has(t.text));
   let best: { line: WhyLine; covers: number } | null = null;
   for (const [field, label] of WHY_ORDER) {
-    if (field !== "reply" && shown.has(field)) continue;
+    if (field !== "reply" && shown.has(field) && !clipped) continue;
     for (const f of fields) {
       if (f.field !== field) continue;
       const covers = missing.filter((t) => fieldMatches(f, t)).length;
@@ -350,7 +356,164 @@ export function whyLine(
 export function useSearchWhy(task: Task, shown: ReadonlySet<SearchField>): WhyLine | null {
   const q = useSearchQuery();
   const hit = useTranscriptHit(task.key);
-  return useMemo(() => whyLine(task, q, shown, hit), [task, q, shown, hit]);
+  const hidden = useHiddenTokens(task.key);
+  return useMemo(() => whyLine(task, q, shown, hit, hidden), [task, q, shown, hit, hidden]);
+}
+
+// ---- marks an ellipsis hid ---------------------------------------------------
+
+const NO_HIDDEN: ReadonlySet<string> = new Set();
+
+/**
+ * WHICH TOKENS EACH ROW MARKS ONLY OUT OF SIGHT — measured, never guessed
+ * from character counts (a row's title gets whatever width its chips leave).
+ * One store per Tasks page, filled by `useHiddenMarks`; a row reads its own
+ * entry, so only rows whose hidden set moved re-render.
+ */
+export class HiddenMarksStore {
+  private hidden = new Map<string, string>();
+  private readonly subs = new Set<() => void>();
+
+  /** Replace the map (row key → hidden token texts); notifies only when some
+   *  row's entry actually changed, so a re-measure that finds the same is
+   *  free — and cannot loop. */
+  set(next: ReadonlyMap<string, readonly string[]>): void {
+    const flat = new Map<string, string>();
+    for (const [k, v] of next) if (v.length) flat.set(k, [...v].sort().join("\u0001"));
+    let same = flat.size === this.hidden.size;
+    if (same) for (const [k, v] of flat) if (this.hidden.get(k) !== v) { same = false; break; }
+    if (same) return;
+    this.hidden = flat;
+    for (const fn of this.subs) fn();
+  }
+
+  line(key: string): string {
+    return this.hidden.get(key) ?? "";
+  }
+
+  subscribe = (fn: () => void): (() => void) => {
+    this.subs.add(fn);
+    return () => {
+      this.subs.delete(fn);
+    };
+  };
+}
+
+export const HiddenMarksContext = createContext<HiddenMarksStore | null>(null);
+
+function useHiddenTokens(key: string): ReadonlySet<string> {
+  const store = useContext(HiddenMarksContext);
+  const read = useCallback(() => (store ? store.line(key) : ""), [store, key]);
+  const line = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, store ? read : NO_LINE);
+  return useMemo(() => (line ? new Set(line.split("\u0001")) : NO_HIDDEN), [line]);
+}
+
+/** The part of `el`'s box no clipping ancestor (up to `stop`) cuts off,
+ *  as a width. An ancestor that ellipsises gives up its last 12 px too (the
+ *  "…" is drawn there). Ancestors' styles and boxes are cached per pass. */
+function visibleWidth(
+  el: HTMLElement,
+  stop: HTMLElement,
+  styles: Map<Element, CSSStyleDeclaration>,
+  boxes: Map<Element, DOMRect>,
+): number {
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return 0;
+  let left = r.left;
+  let right = r.right;
+  for (let a = el.parentElement; a; a = a.parentElement) {
+    let cs = styles.get(a);
+    if (!cs) {
+      cs = getComputedStyle(a);
+      styles.set(a, cs);
+    }
+    if (cs.display === "none" || cs.visibility === "hidden") return 0;
+    if (cs.overflowX !== "visible") {
+      let box = boxes.get(a);
+      if (!box) {
+        box = a.getBoundingClientRect();
+        boxes.set(a, box);
+      }
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right - (cs.textOverflow === "ellipsis" && r.right > box.right ? 12 : 0));
+      if (right - left <= 0) return 0;
+    }
+    if (a === stop) break;
+  }
+  return right - left;
+}
+
+/** One pass over the mounted, unfolded rows under `root`: for each row
+ *  (`[data-search-key]`), the tokens it marks but shows no mark of. Marks in
+ *  the why line itself (`[data-search-why]`) never count — the line exists
+ *  BECAUSE of this answer, and counting it would undo it. */
+export function measureHiddenMarks(root: HTMLElement, q: SearchQuery): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const styles = new Map<Element, CSSStyleDeclaration>();
+  const boxes = new Map<Element, DOMRect>();
+  for (const row of root.querySelectorAll<HTMLElement>("[data-search-key]")) {
+    if (row.classList.contains("is-folded")) continue;
+    const marks = row.querySelectorAll<HTMLElement>("mark[data-tok]");
+    if (marks.length === 0) continue;
+    const marked = new Set<number>();
+    const seen = new Set<number>();
+    for (const m of marks) {
+      if (m.closest("[data-search-why]")) continue;
+      const toks = (m.dataset.tok ?? "").split(" ").filter(Boolean).map(Number);
+      for (const i of toks) marked.add(i);
+      if (toks.every((i) => seen.has(i))) continue;
+      const w = visibleWidth(m, row, styles, boxes);
+      if (w >= Math.min(6, m.getBoundingClientRect().width * 0.5)) for (const i of toks) seen.add(i);
+    }
+    const hidden = [...marked].filter((i) => !seen.has(i)).map((i) => q.tokens[i]?.text).filter((t): t is string => !!t);
+    if (hidden.length) out.set(row.dataset.searchKey ?? "", hidden);
+  }
+  return out;
+}
+
+/**
+ * Keep `store` answering "which tokens does each row mark only out of sight"
+ * for the rows under `root`, while `q` has tokens: once after layout, then on
+ * any resize of the container or change under it (one ResizeObserver, one
+ * MutationObserver, throttled to a frame). A pass that finds what the last one
+ * did notifies nobody, so the why lines it adds cannot set it off again.
+ * The last pass's cost is left on `window.__tasksSearchMarks` for QA.
+ */
+export function useHiddenMarks(
+  root: HTMLElement | null,
+  q: SearchQuery,
+  store: HiddenMarksStore,
+): void {
+  useLayoutEffect(() => {
+    if (!root || q.tokens.length === 0) {
+      store.set(new Map());
+      return undefined;
+    }
+    let frame = 0;
+    const run = () => {
+      frame = 0;
+      const t0 = performance.now();
+      const found = measureHiddenMarks(root, q);
+      store.set(found);
+      (window as unknown as { __tasksSearchMarks?: object }).__tasksSearchMarks = {
+        ms: performance.now() - t0,
+        rows: root.querySelectorAll("[data-search-key]:not(.is-folded)").length,
+      };
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(run);
+    };
+    run();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
+    ro?.observe(root);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
+    mo?.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [root, q, store]);
 }
 
 /** "1 message" / "12 messages". */
@@ -366,7 +529,7 @@ export function SearchWhyLine({ line, className }: { line: WhyLine; className: s
   return (
     // A span, not a <p>: the Board card that draws it is a <button>, which
     // holds phrasing content only. The stylesheet makes it a line.
-    <span className={className}>
+    <span className={className} data-search-why="">
       <span className="tasks-why-label">{line.label}: </span>
       <Highlight text={leadTrim(line.text, q)} />
       {line.count ? <span className="tasks-why-count"> · {messageCountLabel(line.count)}</span> : null}

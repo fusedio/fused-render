@@ -171,6 +171,19 @@ export function idNumber(id: string | null | undefined): number | null {
  * printed form differs from the token (`T001` for `t1`) asks `idHit`.
  */
 export function matchRanges(text: string, q: SearchQuery): [number, number][] {
+  return matchSpans(text, q).map((m) => [m.start, m.end]);
+}
+
+/** One merged mark: where, and which tokens (indexes into `q.tokens`) it
+ *  covers — what the page reads back to tell which tokens a row shows. */
+export interface MatchSpan {
+  start: number;
+  end: number;
+  tokens: number[];
+}
+
+/** `matchRanges`, with each merged range's tokens. */
+export function matchSpans(text: string, q: SearchQuery): MatchSpan[] {
   if (!text || q.tokens.length === 0) return [];
   let folded: string;
   let from: number[] | null = null;
@@ -188,22 +201,32 @@ export function matchRanges(text: string, q: SearchQuery): [number, number][] {
     }
     from.push(i);
   }
-  const raw: [number, number][] = [];
-  for (const t of q.tokens) {
+  const raw: [number, number, number][] = [];
+  q.tokens.forEach((t, ti) => {
     for (let at = find(folded, t, 0); at >= 0; at = find(folded, t, at + 1)) {
       const end = at + t.text.length;
-      raw.push(from ? [from[at]!, from[end] ?? text.length] : [at, end]);
+      raw.push(from ? [from[at]!, from[end] ?? text.length, ti] : [at, end, ti]);
     }
-  }
+  });
   if (raw.length === 0) return [];
   raw.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const out: [number, number][] = [raw[0]!];
-  for (const [s, e] of raw.slice(1)) {
+  const out: MatchSpan[] = [{ start: raw[0]![0], end: raw[0]![1], tokens: [raw[0]![2]] }];
+  for (const [s, e, ti] of raw.slice(1)) {
     const last = out[out.length - 1]!;
-    if (s <= last[1]) last[1] = Math.max(last[1], e);
-    else out.push([s, e]);
+    if (s <= last.end) {
+      last.end = Math.max(last.end, e);
+      if (!last.tokens.includes(ti)) last.tokens.push(ti);
+    } else {
+      out.push({ start: s, end: e, tokens: [ti] });
+    }
   }
   return out;
+}
+
+/** The indexes of the id-shaped tokens that name this id. */
+export function idTokens(q: SearchQuery, kind: IdKind, n: number | null | undefined): number[] {
+  if (n === null || n === undefined) return [];
+  return q.tokens.flatMap((t, i) => (t.id?.kind === kind && t.id.n === n ? [i] : []));
 }
 
 /** Does an id-shaped token name this id (`kind`, its number)? */

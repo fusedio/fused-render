@@ -364,6 +364,8 @@ function WorkspaceCard({
         "ws-card ws-card--ab" + (selected ? " is-selected" : "") + (peeked ? ` ${PEEK_OPEN_CLASS}` : "")
       }
       data-key={task.key}
+      // Measured for marks its one-line title cut off (Scheduled `useHiddenMarks`).
+      data-search-key={task.key}
       data-checked={bulk.selection.has(task.key) ? "1" : undefined}
       data-selecting={bulk.selection.size > 0 ? "1" : undefined}
       data-status={task.status}

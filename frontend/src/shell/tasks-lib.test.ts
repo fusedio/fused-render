@@ -10028,7 +10028,7 @@ describe("the Cards view's frame", () => {
     expect(SCHEDULED).toContain("const missing = useMemo(() => missingFolders(shown), [shown]);");
     const board = SCHEDULED.slice(SCHEDULED.indexOf("<TaskBoard"));
     expect(board.slice(0, board.indexOf("/>"))).toContain("missing={missing}");
-    expect(SCHEDULED).toContain("home={home}\n                  missing={missing}");
+    expect(SCHEDULED).toContain("home={home}\n                    missing={missing}");
     expect(VIEWS).toContain("folderMissing={missing?.has(taskFolder(task)) ?? false}");
     // A TOAST, not a line under the row (Akshil, 2026-09-06, screenshot).
     expect(VIEWS).not.toContain("missingFolderNote");

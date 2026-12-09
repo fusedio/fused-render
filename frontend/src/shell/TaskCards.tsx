@@ -642,6 +642,8 @@ function TaskCard({
     <section
       className={"task-card task-card--door task-card--ab" + (peeked ? ` ${PEEK_OPEN_CLASS}` : "")
         + (selected ? " is-selected" : "")}
+      // Measured for marks its one-line title cut off (Scheduled `useHiddenMarks`).
+      data-search-key={task.key}
       data-checked={bulk?.selection.has(task.key) ? "1" : undefined}
       // The side peek's two hooks on every openable item in every view: the
       // halo's selector and — read in DOM order — the prev/next walk, which on

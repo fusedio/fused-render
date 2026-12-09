@@ -4488,7 +4488,9 @@ function TaskNode({
   );
 
   return (
-    <div className="tasks-node" ref={nodeRef}>
+    // `data-search-key`: the row the page measures for marks an ellipsis hid
+    // (Scheduled `useHiddenMarks`).
+    <div className="tasks-node" ref={nodeRef} data-search-key={task.key}>
       {archiveAsk.node}
       <div
         className={"tasks-row tasks-row--ab" + (open ? " is-open" : "")

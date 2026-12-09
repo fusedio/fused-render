@@ -12,8 +12,8 @@
 import { createContext, Fragment, useContext } from "react";
 import {
   EMPTY_QUERY,
-  idHit,
-  matchRanges,
+  idTokens,
+  matchSpans,
   type IdKind,
   type SearchQuery,
 } from "@platform/lib/search-query";
@@ -28,24 +28,31 @@ export function useSearchQuery(): SearchQuery {
 
 /** `text` split into plain runs and marked ones, for `q`. Exported for tests. */
 export function highlightRuns(text: string, q: SearchQuery): { text: string; hit: boolean }[] {
-  const ranges = matchRanges(text, q);
-  if (ranges.length === 0) return [{ text, hit: false }];
-  const runs: { text: string; hit: boolean }[] = [];
+  return markRuns(text, q).map(({ text: t, hit }) => ({ text: t, hit }));
+}
+
+function markRuns(text: string, q: SearchQuery): { text: string; hit: boolean; tokens: number[] }[] {
+  const spans = matchSpans(text, q);
+  if (spans.length === 0) return [{ text, hit: false, tokens: [] }];
+  const runs: { text: string; hit: boolean; tokens: number[] }[] = [];
   let at = 0;
-  for (const [s, e] of ranges) {
-    if (s > at) runs.push({ text: text.slice(at, s), hit: false });
-    runs.push({ text: text.slice(s, e), hit: true });
-    at = e;
+  for (const { start, end, tokens } of spans) {
+    if (start > at) runs.push({ text: text.slice(at, start), hit: false, tokens: [] });
+    runs.push({ text: text.slice(start, end), hit: true, tokens });
+    at = end;
   }
-  if (at < text.length) runs.push({ text: text.slice(at), hit: false });
+  if (at < text.length) runs.push({ text: text.slice(at), hit: false, tokens: [] });
   return runs;
 }
 
 /**
  * `text`, with every match of the page's search marked. `id` makes it an id
  * chip: the whole text is marked when an id-shaped token names that number
- * (`t1` marks the chip printed `T001`). `query` overrides the context (the why
- * line marks the words its own answer was for).
+ * (`t1` marks the chip printed `T001`). `query` overrides the context.
+ *
+ * Every mark carries `data-tok` — the indexes of the tokens it shows — so the
+ * page can measure, after layout, which tokens a row shows VISIBLY (a mark an
+ * ellipsis cut off does not count; Scheduled `useHiddenMarks`).
  */
 export function Highlight({ text, id, query }: {
   text: string | null | undefined;
@@ -56,13 +63,19 @@ export function Highlight({ text, id, query }: {
   const q = query ?? ctx;
   const s = text ?? "";
   if (q.tokens.length === 0 || !s) return <>{s}</>;
-  if (id && idHit(q, id.kind, id.n)) return <mark className="search-mark">{s}</mark>;
-  const runs = highlightRuns(s, q);
+  const runs = markRuns(s, q);
+  const named = id ? idTokens(q, id.kind, id.n) : [];
+  if (named.length > 0) {
+    const all = [...new Set([...named, ...runs.flatMap((r) => r.tokens)])];
+    return <mark className="search-mark" data-tok={all.join(" ")}>{s}</mark>;
+  }
   if (runs.length === 1 && !runs[0]!.hit) return <>{s}</>;
   return (
     <>
       {runs.map((r, i) =>
-        r.hit ? <mark key={i} className="search-mark">{r.text}</mark> : <Fragment key={i}>{r.text}</Fragment>,
+        r.hit
+          ? <mark key={i} className="search-mark" data-tok={r.tokens.join(" ")}>{r.text}</mark>
+          : <Fragment key={i}>{r.text}</Fragment>,
       )}
     </>
   );
