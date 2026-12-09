@@ -80,7 +80,7 @@ const NAMED: [TroubleKind, RegExp][] = [
   // name neither Claude nor /login. NOT the bare "failed to authenticate"
   // they open with: a mount or a tool says that about its own credentials.
   ["login", /please run \/login|invalid api key|oauth session expired|login reached its time limit/i],
-  ["limit", /usage limit|session limit|5-hour limit|weekly limit/i],
+  ["limit", /usage limit|session limit|your 5-hour limit|weekly limit/i],
   ["notfound", /claude code isn'?t installed|claude cli not found|claude not found/i],
 ];
 

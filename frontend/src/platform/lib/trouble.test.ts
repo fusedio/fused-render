@@ -547,5 +547,6 @@ describe("the CLI's newer limit sentences", () => {
   test("a 5-hour or weekly limit is the plan limit, never a generic failure", () => {
     expect(troubleKind("You've hit your 5-hour limit · resets 9pm (America/New_York)")).toBe("limit");
     expect(troubleKind("You've hit your weekly limit · resets Mon 9am")).toBe("limit");
+    expect(troubleKind("Command exceeded the 15-hour limit")).not.toBe("limit");
   });
 });

@@ -1031,3 +1031,11 @@ def test_the_clis_5_hour_sentence_is_the_usage_limit(client, projects_dir, agent
     assert row["status"] == "blocked" and row["blocked_reason"] == "usage_limit"
     assert agent._is_limit_error(row_["message"]["content"][0]["text"])
     assert schedule._limit_row(row_)
+    # Not any number of hours: a tool's "15-hour limit" is no plan limit.
+    assert not agent._is_limit_error("Command exceeded the 15-hour limit")
+    assert not schedule._limit_row({"type": "assistant", "isApiErrorMessage": True,
+                                    "message": {"content": [{"type": "text",
+                                    "text": "API Error: exceeded the 15-hour limit"}]}})
+    from fused_render.server.routers import tasks as tasks_router
+    assert tasks_router._limit_hit("You've hit your 5-hour limit · resets 9pm")
+    assert not tasks_router._limit_hit("API Error: exceeded the 15-hour limit")

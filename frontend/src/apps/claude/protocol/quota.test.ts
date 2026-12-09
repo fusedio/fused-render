@@ -218,5 +218,6 @@ describe("isPlanLimitText", () => {
     expect(isPlanLimitText("You've hit your session limit · resets 4:50pm")).toBe(true);
     expect(isPlanLimitText("API Error: 529 Overloaded")).toBe(false);
     expect(isPlanLimitText("Command exceeded the 1-hour limit")).toBe(false);
+    expect(isPlanLimitText("Command exceeded the 15-hour limit")).toBe(false);
   });
 });

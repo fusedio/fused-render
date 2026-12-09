@@ -67,7 +67,7 @@ CLAUDE = Backend(
         # says that about its own credentials.
         "oauth session expired", "login reached its time limit",
     ),
-    limit_error_markers=("usage limit reached", "session limit", "5-hour limit",
+    limit_error_markers=("usage limit reached", "session limit", "your 5-hour limit",
                          "weekly limit"),
     terminal_resume=_terminal_resume,
     health=_health,

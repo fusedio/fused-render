@@ -1138,36 +1138,30 @@ describe("a reply with no new user line after the limit", () => {
   });
 });
 
-describe("a caught-up failure Claude went on past", () => {
-  test("goes with its card; an older mid-run refusal stays as a plain row", async () => {
-    // The page catches up with run r1, which ENDED on a failure (the probe
-    // road, not `pollLoop`'s own end), above an older "Could not send" the
-    // run never answered. A later run then replies with no new user line (a
-    // background task's wake). The run-ending failure is over: its row goes
-    // and so does its card; the card must not stay on as the tail's report of
-    // a failure that has ended (Bugbot #2818). The refusal stays.
+describe("a run-ending failure Claude went on past", () => {
+  // A later run replies with no new user line (a background task's wake), so
+  // a failure that ENDED a run is over: its row goes, and so does its card.
+  const wakeReply = (polls: { n: number }) =>
+    poll({ text: "Back on it.", message: "", done: ++polls.n > 2 });
+
+  test("one the page caught up with (the probe road) goes too", async () => {
+    // Filed without `runEnd`, a failure repaired off-frame stayed over the
+    // resumed turn (Bugbot #2818).
     let live = "";
-    let polls = 0;
+    const polls = { n: 0 };
     const c = createChatController({
       file: "/proj/app.py",
       params: createMemoryParamsStore(),
       run: ((action: string, fields: Record<string, unknown>) =>
         Promise.resolve(
           action === "history"
-            ? {
-                turns: [
-                  { role: "user" as const, text: "go", uuid: "u1" },
-                  { role: "error" as const, text: "Could not send: the network dropped" },
-                ],
-                transcript: { path: "/p", mtime: 1, size: 1 },
-                live_run: "",
-              }
+            ? { turns: [{ role: "user" as const, text: "go", uuid: "u1" }], transcript: { path: "/p", mtime: 1, size: 1 }, live_run: "" }
             : action === "live_run"
               ? { run_id: live }
               : action === "poll"
                 ? fields.run_id === "r1"
                   ? poll({ done: true, error: "API Error: 500 boom", message: "go" })
-                  : poll({ text: "Back on it.", message: "", done: ++polls > 2 })
+                  : wakeReply(polls)
                 : {},
         )) as unknown as typeof runAgent,
       sleep: () => Promise.resolve(),
@@ -1179,19 +1173,132 @@ describe("a caught-up failure Claude went on past", () => {
     live = "r1";
     await c.adoptLiveRun("s1");
     await flush();
-    expect(c.getState().turns.filter((t) => t.role === "error").map((t) => t.text)).toEqual([
-      "Could not send: the network dropped",
-      "API Error: 500 boom",
-    ]);
-    expect(c.getState().trouble?.message).toContain("500");
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "error"]);
     live = "r2";
     await c.adoptLiveRun("s1");
     await flush();
+    expect(c.getState().turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(c.getState().trouble).toBeNull();
+  });
+
+  test("its card goes with it while an older mid-run refusal stays as a plain row", async () => {
+    // A failed Stop ("Could not stop the run") is reported mid-run and is
+    // about the reader's own action: it stays. The card is the run-ending
+    // failure's, and must not keep describing it once it is over (Bugbot #2818).
+    let stopFailed = false;
+    const polls = { n: 0 };
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        cancel: () => {
+          stopFailed = true;
+          throw new Error("backend unreachable");
+        },
+        poll: (fields) =>
+          fields.run_id === "r1"
+            ? stopFailed
+              ? poll({ done: true, error: "API Error: 500 boom" })
+              : poll({ text: "working", segments: [] })
+            : wakeReply(polls),
+        live_run: () => ({ run_id: "r2" }),
+        history: () => ({ turns: [], transcript: null }),
+      },
+      undefined,
+      undefined,
+      undefined,
+      flush,
+    );
+    const sent = c.sendMessage("go");
+    for (let i = 0; i < 5; i++) await flush();
+    await c.stopRun();
+    await sent;
+    for (let i = 0; i < 5; i++) await flush();
+    expect(c.getState().turns.filter((t) => t.role === "error").map((t) => t.text)).toEqual([
+      expect.stringContaining("Could not stop the run"),
+      "API Error: 500 boom",
+    ]);
+    expect(c.getState().trouble?.message).toContain("500");
+    await c.adoptLiveRun("s1", { laps: 1, quiet: true });
+    for (let i = 0; i < 5; i++) await flush();
     const state = c.getState();
-    expect(state.turns.map((t) => t.role)).toContain("assistant");
     expect(state.turns.filter((t) => t.role === "error").map((t) => t.text)).toEqual([
-      "Could not send: the network dropped",
+      expect.stringContaining("Could not stop the run"),
     ]);
     expect(state.trouble).toBeNull();
+  });
+});
+
+describe("restored and repeated failures", () => {
+  test("a restored failure with no stamp of its own still goes once a reply with words follows", async () => {
+    // The server stamps a row only when the transcript gives it a time; the
+    // row is still the CLI's own end of a run (`runEnd`).
+    let polls = 0;
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "history"
+            ? {
+                turns: [
+                  { role: "user" as const, text: "go", uuid: "u1" },
+                  { role: "error" as const, text: "API Error: 500 boom" },
+                ],
+                transcript: { path: "/p", mtime: 1, size: 1 },
+                live_run: "wake-1",
+              }
+            : action === "live_run"
+              ? { run_id: "wake-1" }
+              : action === "poll"
+                ? poll({ text: "Back on it.", message: "", done: ++polls > 2 })
+                : {},
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+    });
+    await c.openSession("s1");
+    await flush();
+    const roles = c.getState().turns.map((t) => t.role);
+    expect(roles).toContain("assistant");
+    expect(roles).not.toContain("error");
+  });
+
+  test("the same run hitting the limit again after going on past it reports it again", async () => {
+    // r1 stops on the limit; the CLI then wakes on its own under the same run
+    // id, replies (the limit retires), and runs into the window once more.
+    // The second stop is news: a row and a card, not the first one's silent
+    // dedupe.
+    let phase = 0;
+    let polls = 0;
+    let live = "";
+    const c = make(
+      {
+        start: () => ({ run_id: "r1" }),
+        // `turn_at` past where the page stopped streaming: the host's wake line.
+        live_run: () => ({ run_id: live, turn_at: 100 }),
+        history: () => ({ turns: [], transcript: null }),
+        poll: () =>
+          phase === 0
+            ? poll({ done: true, error: LIMIT_TEXT, quota: rejected(), out_size: 100 })
+            : ++polls <= 2
+              ? poll({ text: "Picked it back up.", message: "", out_size: 400 })
+              : poll({ text: "Picked it back up.", message: "", out_size: 500, done: true, error: LIMIT_TEXT, quota: rejected() }),
+      },
+      () => Promise.resolve({ entry: { id: "e" + phase } }),
+      () => Promise.resolve({}),
+      () => Promise.resolve({ entries: [] }),
+    );
+    await c.sendMessage("go");
+    await flush();
+    expect(c.getState().trouble?.kind).toBe("limit");
+    phase = 1;
+    live = "r1";
+    await c.adoptLiveRun("s1", { laps: 1, quiet: true });
+    await flush();
+    const state = c.getState();
+    // The first stop's row went with the reply; the second stop has its own.
+    expect(state.turns.map((t) => t.role)).toEqual(["user", "note", "error", "note"]);
+    expect(state.trouble?.kind).toBe("limit");
   });
 });

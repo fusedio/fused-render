@@ -1393,11 +1393,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // or the CLI carrying on by itself, answers with no new user line, so the
     // error row sits after the last user bubble and the rule above never took
     // it: the limit card stayed over a resumed turn for as long as that turn
-    // ran. A run-ending failure (live `runEnd`, or a restored transcript row,
-    // which is only ever one) with a reply after it is over; a refusal
+    // ran. A run-ending failure (`runEnd`: the live end, or a restored
+    // transcript row, which is only ever one) with a reply after it is over; a refusal
     // reported mid-run ("Could not send") is about another line and stays.
     const passed = (t: ErrorTurn, i: number): boolean =>
-      i < lastReply && (isPlanLimit(t) || !!t.runEnd || typeof t.at === "number");
+      i < lastReply && (isPlanLimit(t) || !!t.runEnd);
     const goes = (t: Turn, i: number): boolean =>
       t.role === "error" && (i < lastUser || passed(t, i)) && (!opts.limitOnly || isPlanLimit(t));
     const gone = state.turns.filter((t, i): t is ErrorTurn => goes(t, i));
@@ -1431,6 +1431,11 @@ export function createChatController(deps: ControllerDeps): ChatController {
         gone.some((t) => isPlanLimit(t)) ||
         (!cardStays && !!card && isPlanLimit({ text: card.message, quota: card.quota }));
     }
+    // A RETIRED LIMIT FREES ITS RUN'S MARK: the run went on past it, so a limit
+    // the same run hits AGAIN (a wake that ran into the window once more) is a
+    // new one and gets its own row, card and comeback, not the old dedupe's
+    // silent `true`.
+    if (hadLimit) scheduledRuns.clear();
     // …OR A COMEBACK THE SCHEDULE STILL LISTS, with no limit row of this
     // frame's to retire (Akshil, 2026-12-07: the "Paused on your usage limit"
     // banner stayed over a chat that was answering again). A reload has
