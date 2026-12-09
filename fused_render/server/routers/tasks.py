@@ -7116,27 +7116,30 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     auto_file = only is None and ARCHIVE_MISSING_FOLDERS
     auto_filed: set[str] = set()
     for row in rows:
-        missing = _folder_missing(row.get("project"), row.get("target"))
-        if missing:
-            # GONE IS ASKED OF THE DISK AGAIN, NOT OF THE PASS (D1610). The
-            # pass's answer was taken when the task was placed — a whole build
-            # ago, which on a cold build is tens of seconds — and the filing
-            # below cancels the task's pending runs on it. A folder that is
-            # back by now is not missing.
-            missing = _folder_missing(row.get("project"), row.get("target"), fresh=True)
-        row["folder_missing"] = missing
+        row["folder_missing"] = _folder_missing(row.get("project"), row.get("target"))
         if (auto_file and row["folder_missing"] and row.get("kind") != "draft"
                 and row.get("status") not in ("in_progress", "needs_attention",
                                               "queued", _FILED)
                 and not row.get("live") and not row.get("background_jobs")
                 and row.get("key") in listed
                 and listed[row["key"]].get("session_id")):
-            try:
-                sessions.write_triage(listed[row["key"]]["session_id"], _FILED)
-                _, filed, _ = archive_task(listed[row["key"]], parked,
-                                           teardown=False)
-            except (OSError, ValueError, KeyError, TypeError):
+            # GONE IS ASKED OF THE DISK AGAIN BEFORE ANYTHING IS FILED ON IT
+            # (D1610). The pass's answer was taken when the task was placed —
+            # a whole build ago, which on a cold build is tens of seconds —
+            # and the filing cancels the task's pending runs. A folder that
+            # is back by now is not missing. Asked only here, of the rare row
+            # about to be filed: the rows already in Archive for a gone
+            # folder (hundreds, on an old machine) keep the pass's answer.
+            if not _folder_missing(row.get("project"), row.get("target"), fresh=True):
+                row["folder_missing"] = False
                 filed = False
+            else:
+                try:
+                    sessions.write_triage(listed[row["key"]]["session_id"], _FILED)
+                    _, filed, _ = archive_task(listed[row["key"]], parked,
+                                               teardown=False)
+                except (OSError, ValueError, KeyError, TypeError):
+                    filed = False
             if filed:
                 # Patched in place so THIS build already reads archived — the
                 # hash below is of the row as filed, and `observe` does not
