@@ -20,9 +20,23 @@ on:
           - linux
 
 jobs:
+  # Nothing ships until the whole test workflow passes on the tagged commit:
+  # every test (sharded, with coverage), the fused-engine suite, all three
+  # minimal-install legs, the wheel and bundle checks. PRs run only what their
+  # change affects; this is where the rest runs. ~8-9 min. A flake here is
+  # cleared with "Re-run failed jobs".
+  verify:
+    uses: ./.github/workflows/test.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read
+
   # Creates the GitHub Release every OS build job uploads into, so the
   # builds run in parallel instead of serializing behind the DMG job.
   prepare-release:
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
