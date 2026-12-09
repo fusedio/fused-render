@@ -1626,10 +1626,16 @@ export default function Scheduled({
   // conversation — so the page keeps the list it last showed (and its count)
   // instead of flashing "No tasks match" or a blank list, and switches the
   // moment the answer lands.
+  //
+  // ONE RENDER, ONE LIST: the held list and the answer's are swapped in the
+  // same commit the answer lands in. And never an EMPTY held list — typing
+  // through a prefix that found nothing ("PyO" on the way to "PyObjC") would
+  // otherwise hold "No tasks match" up while the real answer is coming; the
+  // empty sentence itself waits for the answer (`emptyLabel` below).
   const pending = transcriptPending(searchQuery, transcript);
   const lastShown = useRef<Task[]>(computed);
   if (!pending) lastShown.current = computed;
-  const shown = pending ? lastShown.current : computed;
+  const shown = pending && lastShown.current.length > 0 ? lastShown.current : computed;
   // One store for the server's answers; every row subscribes to its own, so
   // an answer never re-renders the list.
   const [transcriptStore] = useState(() => new TranscriptStore());
@@ -1700,7 +1706,10 @@ export default function Scheduled({
     filters.statuses.length !== startLanes.length || startLanes.some((l) => !filters.statuses.includes(l));
   const facetsOn = lanesMoved || filters.projects.length > 0 || filters.draft;
   const emptyLabel: React.ReactNode =
-    searchOn && inScope.length > 0 ? (
+    searchOn && pending ? (
+      // Not "no match" yet: the conversations have not answered.
+      "Searching conversations…"
+    ) : searchOn && inScope.length > 0 ? (
       <>
         No tasks match “{typed.length > 40 ? typed.slice(0, 40) + "…" : typed}”
         {facetsOn ? " with the current filters" : ""}.{" "}
@@ -2016,6 +2025,9 @@ export default function Scheduled({
               (shell/row-fit.ts). */}
           <div
             className="schedule-toolbar"
+            // The view, for the stylesheet's per-view seats (the Cards wall's
+            // fuller toolbar gives the search a higher floor).
+            data-view={view}
             ref={toolbarRef}
             data-fit={toolbar.level}
           >

@@ -253,7 +253,10 @@ function useTranscriptHit(key: string): TranscriptHit | null {
 
 /** What each view prints of a task, by `SearchField`. A row adds "folder" when
  *  its chip is drawn, "pr" when its PR chip is (`withFields`). */
-export const LIST_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "reply", "caption", "draftchip"]);
+// The List DRAWS the reply, italic, after the title — but in whatever width
+// the title leaves, often none at all, so a match only there is never counted
+// as shown: it gets its "Reply: …" line, and the italic copy keeps its marks.
+export const LIST_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
 export const BOARD_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
 export const CARDS_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
 /** The Detailed card: its preview, branch and folder are drawn only sometimes
@@ -369,12 +372,4 @@ export function SearchWhyLine({ line, className }: { line: WhyLine; className: s
       {line.count ? <span className="tasks-why-count"> · {messageCountLabel(line.count)}</span> : null}
     </span>
   );
-}
-
-/** The search field's right padding: what its status seat holds — the
- *  spinner (12 + 4), the count ("1,234 tasks" at 11px, ~6 px a character),
- *  the clear button (20) — and 8 px of daylight. */
-export function searchStatusWidth(count: number | null, searching: boolean, clear: boolean): number {
-  const countChars = count === null ? 0 : `${count} ${count === 1 ? "task" : "tasks"}`.length;
-  return 8 + (searching ? 16 : 0) + Math.ceil(countChars * 6.2) + (count !== null ? 4 : 0) + (clear ? 20 : 0);
 }

@@ -13,7 +13,6 @@ import {
   BOARD_FIELDS,
   LIST_FIELDS,
   messageCountLabel,
-  searchStatusWidth,
   transcriptPending,
   TranscriptStore,
   whyLine,
@@ -102,14 +101,16 @@ describe("why a row is here", () => {
 
   it("names the printed field a view leaves out", () => {
     const task = row({ last_reply: "Deployed it to staging" });
-    // The List prints the reply; the Board does not.
-    expect(whyLine(task, parseSearch("staging"), LIST_FIELDS, null)).toBeNull();
-    expect(whyLine(task, parseSearch("staging"), BOARD_FIELDS, null)).toEqual({
-      label: "Reply", text: "Deployed it to staging",
-    });
-    // A reply match past its first 60 characters is off the List row's edge.
-    const long = row({ last_reply: "x".repeat(70) + " staging" });
-    expect(whyLine(long, parseSearch("staging"), LIST_FIELDS, null)?.label).toBe("Reply");
+    // The Board prints no reply; the List's is clipped to whatever the title
+    // leaves (often nothing), so a match only there is said on both.
+    for (const view of [LIST_FIELDS, BOARD_FIELDS]) {
+      expect(whyLine(task, parseSearch("staging"), view, null)).toEqual({
+        label: "Reply", text: "Deployed it to staging",
+      });
+    }
+    // …but not when the title already shows the word.
+    expect(whyLine(row({ title: "staging deploy", last_reply: "staging" }), parseSearch("staging"), LIST_FIELDS, null))
+      .toBeNull();
     // A PR chip the List does not draw (outside the PR view), and one it does.
     const pr = row({ prs: [{ repo: "o/r", number: 2797, url: "" }] });
     expect(whyLine(pr, parseSearch("#2797"), LIST_FIELDS, null)).toEqual({ label: "PR", text: "#2797" });
@@ -154,13 +155,5 @@ describe("the answers store", () => {
     store.set(null);
     store.set(new Map());
     expect(woke).toBe(3);
-  });
-});
-
-describe("the field's status seat", () => {
-  it("pads the input to exactly what the seat holds", () => {
-    expect(searchStatusWidth(null, false, false)).toBe(8);
-    expect(searchStatusWidth(12, false, true)).toBeGreaterThan(searchStatusWidth(12, false, false));
-    expect(searchStatusWidth(1234, true, true)).toBeGreaterThan(searchStatusWidth(1, false, true));
   });
 });

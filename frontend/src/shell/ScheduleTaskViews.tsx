@@ -31,7 +31,6 @@ import {
   BOARD_FIELDS,
   LIST_FIELDS,
   SearchWhyLine,
-  searchStatusWidth,
   useSearchWhy,
   withFields,
 } from "./task-transcript-search";
@@ -1685,6 +1684,22 @@ export function TaskFilterControls({
    */
   merged?: boolean;
 }) {
+  // The search field's trailing seat, measured: its width is the input's
+  // right padding, written straight to the field (no React state, no extra
+  // render), and re-measured whenever the seat's contents or the field resize.
+  const searchBox = useRef<HTMLDivElement | null>(null);
+  const trail = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const box = searchBox.current;
+    const seat = trail.current;
+    if (!box || !seat) return;
+    const pad = () => box.style.setProperty("--search-status-w", `${Math.ceil(seat.getBoundingClientRect().width) + 10}px`);
+    pad();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(pad);
+    ro.observe(seat);
+    return () => ro.disconnect();
+  }, []);
   // By LANE, like taskMatches: a tick is on when any stored status draws in
   // this lane, and turning it off removes every status of that lane — so a
   // stray `needs_attention` can never leave a filter applied that no checkbox
@@ -1780,11 +1795,8 @@ export function TaskFilterControls({
   return (
     <div className="schedule-tv-filters">
       <div
+        ref={searchBox}
         className={"schedule-tv-search" + (filters.search ? " has-text has-status" : searching ? " has-status" : "")}
-        // The input's right padding is exactly what the status seat holds (the
-        // spinner, the count's digits, the clear button), so the words never
-        // run under it and a short count never wastes the field.
-        style={{ ["--search-status-w" as string]: `${searchStatusWidth(searchCount, searching, !!filters.search)}px` }}
       >
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
         <input
@@ -1810,38 +1822,41 @@ export function TaskFilterControls({
             e.currentTarget.blur();
           }}
         />
-        {/* The search's status, pinned inside the field's right edge (no
-            layout shift — the Explorer's own match count): the spinner while
-            conversations are still being searched, and how many tasks the
-            words found. A live region, so the count is read out as it moves. */}
-        <span className="schedule-tv-search-status" role="status" aria-live="polite">
-          {searching && (
-            <span className="schedule-tv-search-spin" aria-label="Searching conversations">
-              {MenuIcons.spinner}
-            </span>
-          )}
-          {searchCount !== null && (
-            <span className="schedule-tv-search-count">
-              {searchCount} {searchCount === 1 ? "task" : "tasks"}
-            </span>
+        {/* THE FIELD'S TRAILING SEAT, one flex row pinned inside its right
+            edge: the spinner while conversations are still being searched,
+            how many tasks the words found (a live region, read out as it
+            moves; dropped when the field is under 200px), and the clear ×
+            (the native one is hidden). The input's right padding is this
+            seat's MEASURED width, so nothing in it overlaps another or the
+            words (`useTrailingSeat`). */}
+        <span className="schedule-tv-search-trail" ref={trail}>
+          <span className="schedule-tv-search-status" role="status" aria-live="polite">
+            {searching && (
+              <span className="schedule-tv-search-spin" aria-label="Searching conversations">
+                {MenuIcons.spinner}
+              </span>
+            )}
+            {searchCount !== null && (
+              <span className="schedule-tv-search-count">
+                {searchCount} {searchCount === 1 ? "task" : "tasks"}
+              </span>
+            )}
+          </span>
+          {filters.search && (
+            <button
+              type="button"
+              className="schedule-tv-search-clear"
+              aria-label="Clear search"
+              data-hint="Clear search (Esc)"
+              onClick={() => onChange({ ...filters, search: "" })}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
           )}
         </span>
-        {/* The visible clear: the native × is hidden (it sat under the
-            count), so the field draws its own, after the count. */}
-        {filters.search && (
-          <button
-            type="button"
-            className="schedule-tv-search-clear"
-            aria-label="Clear search"
-            data-hint="Clear search (Esc)"
-            onClick={() => onChange({ ...filters, search: "" })}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        )}
       </div>
 
       {/* MERGED, at the toolbar's last rung (see `merged`): one trigger, both

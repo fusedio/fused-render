@@ -226,6 +226,13 @@ export function useRowFold(
   // blur to the document and the next Tab would start from the top of the
   // page. Set from the list's own focus events, so no row has to report.
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  // Every row the observer has reported, either way. A row it has NEVER
+  // reported — one a new filter answer just put in the list — is placed by
+  // its index from where the list is scrolled, like the first paint's seed,
+  // rather than folded: folded, a whole new result list painted as
+  // placeholders for the frame before the observer's report (the Tasks
+  // search's "0 rows for 20 ms" when its answer landed).
+  const known = useRef(new Set<string>());
 
   const onNode = useCallback((key: string, el: HTMLDivElement | null) => {
     const prev = elsByKey.current.get(key);
@@ -270,6 +277,7 @@ export function useRowFold(
           const el = entry.target as HTMLElement;
           const key = nodesByEl.current.get(el);
           if (!key) continue;
+          known.current.add(key);
           const full = !el.classList.contains("is-folded");
           if (entry.isIntersecting) {
             came.push(key);
@@ -305,6 +313,7 @@ export function useRowFold(
       // observer speaks — over a cleared set, so the new observer's report is
       // news and not a repeat (Bugbot, #1384).
       observed.current = false;
+      known.current = new Set();
       setRevealed(new Set());
     };
     // `listRef` is a ref and `rootOf` is held above; `live` is the whole
@@ -315,8 +324,16 @@ export function useRowFold(
     observed: observed.current,
     focusedKey,
     onNode,
-    folds: (key, ix, seedFrom) =>
-      outOfBand(observed.current, revealed, key, ix, seedFrom) && focusedKey !== key,
+    folds: (key, ix, seedFrom) => {
+      if (focusedKey === key) return false;
+      if (observed.current && !known.current.has(key)) {
+        const list = listRef.current;
+        const root = list ? (rootOfRef.current ? rootOfRef.current(list) : list) : null;
+        const top = root ? root.scrollTop : typeof window !== "undefined" ? window.scrollY : 0;
+        return outOfBand(false, revealed, key, ix, seedStart(top));
+      }
+      return outOfBand(observed.current, revealed, key, ix, seedFrom);
+    },
     heightOf: (key) => heights.current.get(key) ?? closedHeight.current,
     // Which node the focus is in, resolved through the registry, and cleared
     // when focus leaves the list.
