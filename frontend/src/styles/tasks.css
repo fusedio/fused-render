@@ -3701,3 +3701,10 @@ button.tasks-draft-pill.is-on:focus-visible {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+
+/* The why line's field name ("Reply:", "In conversation:") — the line's own
+   muted ink, one step quieter so the excerpt reads first. */
+.tasks-why-label,
+.tasks-why-count {
+  color: var(--fg-faint, var(--fg-muted));
+}

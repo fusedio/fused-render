@@ -6754,74 +6754,76 @@ describe("filters", () => {
     expect(out.map((t) => t.key)).toEqual(["c"]);
   });
 
-  it("searches title, task id, path, bodies and the unprinted session id", () => {
+  it("searches what a row prints: title, id, folder name, message lines", () => {
     const hit = (q: string) =>
       filterTasks(tasks, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
     expect(hit("Review")).toEqual(["b"]); // title
-    expect(hit("/Users/me/code")).toEqual(["b"]); // project path
-    expect(hit("task-001")).toEqual(["b"]); // the printed id, case-insensitively
-    expect(hit("pull today")).toEqual(["a", "b", "c"]); // every message body
+    expect(hit("code")).toEqual(["b"]); // the folder chip's name
+    expect(hit("/Users/me/code")).toEqual([]); // not the path it never prints
+    expect(hit("task-001")).toEqual(["b"]); // the id, by number
+    expect(hit("pull today")).toEqual(["a", "b", "c"]); // every held message line
     expect(hit("  Review  ")).toEqual(["b"]); // the query is trimmed
-    expect(hit("sess-1")).toEqual(["a", "b", "c"]);
+    expect(hit("sess-1")).toEqual([]); // a session id is no word anybody reads
     expect(hit("nothing here")).toEqual([]);
   });
 
-  // "Add search in tasks — transcript and tag search" (owner, 2026-12-09).
-  it("searches the tags a row shows", () => {
-    const tagged = [
-      task({ key: "pr", title: "One", status: "done",
+  // "T001 didn't show … check every field we show on UI" (owner, 2026-12-09),
+  // and round 3: "1" and "Done" lit up nearly every row.
+  it("matches only printed text: no status words, agents, repos or canvases", () => {
+    const rows = [
+      task({ key: "pr", title: "One", status: "done", session_id: "s1",
              prs: [{ repo: "fusedio/fused-render", number: 123, url: "" }] }),
-      task({ key: "pr-long", title: "Two", status: "done",
+      task({ key: "pr-long", title: "Two", status: "done", session_id: "s2",
              prs: [{ repo: "acme/widgets", number: 1234, url: "" }] }),
-      task({ key: "q", title: "Three", status: "queued", model: "claude-opus-4-7",
+      task({ key: "q", title: "Three", status: "queued", model: "claude-opus-4-7", session_id: "s3",
              canvas: { env: "prod", name: "Weather map", file: "" } }),
-      task({ key: "dr", title: "Four", status: "blocked",
+      task({ key: "dr", title: "Four", status: "blocked", session_id: "s4",
              draft: { preview: "half a thought", updated_at: 1 } }),
     ];
-    const hit = (q: string) =>
-      filterTasks(tagged, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
-    // A PR number asked as `#n` is that PR, exactly — never a longer number;
-    // a bare number equal to a PR's finds it too, never a longer one.
+    const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
+    // A PR number asked as `#n` is that PR, exactly; a bare number is text.
     expect(hit("#123")).toEqual(["pr"]);
     expect(hit("#1234")).toEqual(["pr-long"]);
-    expect(hit("123")).toEqual(["pr"]);
-    // Repos are substrings like every other field.
-    expect(hit("ACME/wid")).toEqual(["pr-long"]);
-    expect(hit("fused-render#123")).toEqual(["pr"]);
-    // The status words the ring and the section print: Queued, and its lane.
-    expect(hit("queued")).toEqual(["q"]);
-    expect(hit('"in progress"')).toEqual(["q"]);
-    expect(hit("done")).toEqual(["pr", "pr-long"]);
-    expect(hit("blocked")).toEqual(["dr"]);
-    // The Draft chip (and the draft's words) — not the canvas name or the
-    // model, which no row prints.
+    expect(hit("123")).toEqual(["pr", "pr-long"]); // inside both printed chips
+    // Nothing a row does not print.
+    for (const q of ["queued", "done", "blocked", "acme", "fusedio", "weather", "opus", "claude"]) {
+      expect(hit(q)).toEqual([]);
+    }
+    // The Draft chip's word and the draft's own first line are printed.
     expect(hit("draft")).toEqual(["dr"]);
     expect(hit("thought")).toEqual(["dr"]);
-    expect(hit("weather")).toEqual([]);
-    expect(hit("opus")).toEqual([]);
-    // One character never reaches the tags: "q" and "b" are only in Queued
-    // and Blocked here, and a one-letter tag match would light up every row.
-    expect(hit("q")).toEqual([]);
-    expect(hit("b")).toEqual([]);
-    expect(hit("bl")).toEqual(["dr"]);
   });
 
-  // "T001 didn't show … check every field we show on UI" (owner, 2026-12-09).
   it("finds a task by its id in every printed form, and never by a bare digit", () => {
     const rows = [
       task({ key: "one", task_id: "TASK-001", title: "Alpha", session_id: "s-a" }),
       task({ key: "ten", task_id: "TASK-010", title: "Beta", session_id: "s-b" }),
-      task({ key: "big", task_id: "TASK-1001", title: "Gamma", session_id: "s-c" }),
+      task({ key: "big", task_id: "TASK-1001", title: "Gamma part 1", session_id: "s-c" }),
     ];
     const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
-    for (const q of ["T001", "t1", "001", "TASK-001", "task-1", "task1"]) expect(hit(q)).toEqual(["one"]);
+    for (const q of ["T001", "t1", "TASK-001", "task-1", "task1"]) expect(hit(q)).toEqual(["one"]);
+    // A zero-padded number names the id too — and, as text, every printed
+    // "MSG-001" in the opened threads.
+    expect(hit("001")).toContain("one");
     expect(hit("T010")).toEqual(["ten"]);
     expect(hit("t1001")).toEqual(["big"]);
-    // A plain digit is text, and no id is text: nothing here says "1".
-    expect(hit("1")).toEqual([]);
+    // A short token matches whole words only: "1" is not inside "T001" or
+    // "MSG-001", only the "1" of "part 1".
+    expect(hit("1")).toEqual(["big"]);
     // Message ids, by number too.
     expect(hit("MSG-001")).toEqual(["one", "ten", "big"]);
     expect(hit("msg-2")).toEqual([]);
+  });
+
+  it("short tokens match whole words, longer ones anywhere", () => {
+    const rows = [
+      task({ key: "a", title: "cleanup the updated set-up", session_id: "x1", messages: [] }),
+      task({ key: "b", title: "Update docs", session_id: "x2", messages: [] }),
+    ];
+    const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
+    expect(hit("up")).toEqual(["a"]); // "set-up", never "cleanup", "updated" or "Update"
+    expect(hit("do")).toEqual([]); // not inside "docs"
+    expect(hit("ean")).toEqual(["a"]); // three characters: a substring
   });
 
   it("finds every field a row or card prints", () => {
@@ -6835,6 +6837,7 @@ describe("filters", () => {
       attention: { tool: "AskUserQuestion", summary: "Ship it tonight?" },
       branches: ["agent/20261209-task-search", "fix/rail-2"],
       project: "/Users/me/code/fused-render",
+      session_id: "3f2a9c1e-77aa-4b1e-9b4e-0c1d2e3f4a5b",
     });
     const finds = (q: string) => taskTextMatches(row, q);
     expect(finds("rollout")).toBe(true); // the line that titles an untitled row
@@ -6844,10 +6847,11 @@ describe("filters", () => {
     expect(finds("agent/20261209-task")).toBe(true); // branch, with / and -
     expect(finds("fix/rail-2")).toBe(true);
     expect(finds("fused-render")).toBe(true); // folder chip
-    expect(finds("sess-1")).toBe(true); // unprinted, pasteable
-    expect(finds("pull today")).toBe(true); // a held message body
+    expect(finds("3f2a9c1e")).toBe(true); // a pasted session id (8+ hex)
+    expect(finds("3f2a")).toBe(false); // …but not a fragment of one
+    expect(finds("pull today")).toBe(true); // a held message line
     expect(finds("nowhere")).toBe(false);
-    // Limit and job captions.
+    // Limit and job captions, asked live.
     expect(taskTextMatches(
       task({ status: "blocked", blocked_reason: "usage_limit", resumes_at: 0 }), "usage limit")).toBe(true);
     expect(taskTextMatches(task({
@@ -6858,9 +6862,9 @@ describe("filters", () => {
 
   it("ANDs every token, quotes a phrase, folds case and accents, and takes any characters", () => {
     const rows = [
-      task({ key: "a", title: "Deploy the Café backend", messages: [] }),
-      task({ key: "b", title: "Backend deploy notes (v2) [draft]*", messages: [] }),
-      task({ key: "c", title: "Rollback the deploy", messages: [] }),
+      task({ key: "a", title: "Deploy the Café backend", messages: [], session_id: "x1" }),
+      task({ key: "b", title: "Backend deploy notes (v2) [draft]*", messages: [], session_id: "x2" }),
+      task({ key: "c", title: "Rollback the deploy", messages: [], session_id: "x3" }),
     ];
     const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
     expect(hit("deploy backend")).toEqual(["a", "b"]); // any order, both required
@@ -6872,7 +6876,7 @@ describe("filters", () => {
     expect(hit("CAFÉ")).toEqual(["a"]);
     expect(hit("(v2)")).toEqual(["b"]); // regex characters are just text
     expect(hit("[draft]*")).toEqual(["b"]);
-    expect(hit("\\")).toEqual([]);
+    expect(hit("\\\\")).toEqual([]);
     expect(hit("🚀")).toEqual([]);
     // A query is cut at 200 characters: a long tail of junk is ignored.
     expect(hit("rollback " + " ".repeat(200) + "zzzz")).toEqual(["c"]);
@@ -6891,7 +6895,7 @@ describe("filters", () => {
     expect(only({ ...EMPTY_FILTERS, search: "review thread" })).toEqual(["b"]);
     // …and a token neither half has rules the row out.
     expect(only({ ...EMPTY_FILTERS, search: "review nowhere" })).toEqual([]);
-    // The visible-fields half on its own, for the why-it-matched line.
+    // The printed-fields half on its own.
     expect(taskTextMatches(tasks[1]!, "review")).toBe(true);
     expect(taskTextMatches(tasks[1]!, "words deep")).toBe(false);
   });
@@ -8937,8 +8941,10 @@ describe("the tasks toolbar", () => {
     // and the scope is applied BEFORE these filters (`tasks` unscoped = what
     // publishTasks hands the sidebar).
     // The transcript search's keys ride along as the third argument
-    // (2026-12-09), joining the text half and nothing else.
-    expect(PAGE).toContain("filterTasks(inScope, filtersForView(filters, view), transcriptTokens(transcript))");
+    // (2026-12-09), joining the text half and nothing else; the search is the
+    // query's canonical spelling (`searchKey`), so a trailing space re-filters
+    // nothing.
+    expect(PAGE).toMatch(/filterTasks\(\s*inScope,\s*filtersForView\(\{ statuses, projects: pickedProjects, draft: draftOnly, search: searchKey \}, view\),\s*transcriptTokens\(transcript\),/);
     // Multi-line since the Board took the page's `emptyLabel` (2026-09-09).
     const board = PAGE.slice(PAGE.indexOf("<TaskBoard"));
     expect(board.slice(0, board.indexOf("/>"))).toContain("tasks={shown}");

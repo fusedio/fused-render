@@ -311,8 +311,9 @@ _WINDOW_MAX = 16
 def reset_cache() -> None:
     """Forget every cached transcript read. For tests, and for any caller that
     wants the next listing to re-read from disk unconditionally."""
-    global _snapshot, _builder_on, _builder_thread, _HOLDS_COLLECT
+    global _snapshot, _builder_on, _builder_thread, _HOLDS_COLLECT, _SEARCH_KEYS
     _HOLDS_COLLECT = None
+    _SEARCH_KEYS = None
     _SCAN.clear()
     _FULL.clear()
     _WINDOW.clear()
@@ -6499,17 +6500,35 @@ def _row_prs(sid: str, rec: dict | None, settings: dict | None) -> list[dict]:
     return merged
 
 
-_BRANCH_CACHE: dict[str, tuple[int, str]] = {}
+_BRANCH_CACHE: dict[str, tuple[int, str]] = {}   # HEAD path -> (mtime_ns, branch)
+_GITDIR_CACHE: dict[str, tuple[int, str]] = {}   # `.git` file -> (mtime_ns, git dir)
+_BRANCH_MISS: dict[str, float] = {}              # worktree path -> when it was not there
+_BRANCH_MISS_SEC = 30.0
 
 
 def _worktree_branch(path: str) -> str:
-    """The branch checked out in a worktree folder, read off its HEAD file
-    (no `git` process), cached on that file's mtime; "" when the folder is
-    gone, is not a checkout, or HEAD is detached."""
+    """The branch checked out in a LINKED worktree, read off its HEAD file (no
+    `git` process): "" when the folder is gone, is not a linked worktree, or
+    HEAD is detached.
+
+    Only a linked worktree counts: its `.git` is a FILE naming its git dir. A
+    `.git` DIRECTORY is a main checkout, and its branch (usually `main`) says
+    nothing about this task — every row would read "main". The `.git` file's
+    resolution is cached on its mtime, the branch on HEAD's mtime, and a path
+    that is not there is not stat'ed again for `_BRANCH_MISS_SEC`."""
+    now = time.monotonic()
+    missed = _BRANCH_MISS.get(path)
+    if missed is not None and now - missed < _BRANCH_MISS_SEC:
+        return ""
     dot_git = os.path.join(path, ".git")
     try:
-        if os.path.isfile(dot_git):
-            # A linked worktree: `.git` is a file naming the real git dir.
+        st = os.stat(dot_git)
+        if not os.path.isfile(dot_git):
+            return ""
+        hit = _GITDIR_CACHE.get(dot_git)
+        if hit is not None and hit[0] == st.st_mtime_ns:
+            git_dir = hit[1]
+        else:
             with open(dot_git, encoding="utf-8", errors="replace") as fh:
                 line = fh.read(4096).strip()
             if not line.startswith("gitdir:"):
@@ -6517,17 +6536,22 @@ def _worktree_branch(path: str) -> str:
             git_dir = line[len("gitdir:"):].strip()
             if not os.path.isabs(git_dir):
                 git_dir = os.path.normpath(os.path.join(path, git_dir))
-        else:
-            git_dir = dot_git
+            if len(_GITDIR_CACHE) > 4000:
+                _GITDIR_CACHE.clear()
+            _GITDIR_CACHE[dot_git] = (st.st_mtime_ns, git_dir)
         head = os.path.join(git_dir, "HEAD")
         mtime = os.stat(head).st_mtime_ns
-        hit = _BRANCH_CACHE.get(head)
-        if hit is not None and hit[0] == mtime:
-            return hit[1]
+        cached = _BRANCH_CACHE.get(head)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
         with open(head, encoding="utf-8", errors="replace") as fh:
             ref = fh.read(4096).strip()
     except OSError:
+        if len(_BRANCH_MISS) > 4000:
+            _BRANCH_MISS.clear()
+        _BRANCH_MISS[path] = now
         return ""
+    _BRANCH_MISS.pop(path, None)
     branch = ref[len("ref: refs/heads/"):] if ref.startswith("ref: refs/heads/") else ""
     if len(_BRANCH_CACHE) > 4000:
         _BRANCH_CACHE.clear()
@@ -7554,13 +7578,7 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
         tokens = tasks_search.lookup_tokens(query)
         if not tokens:
             return {"tokens": [], "hits": [], **status}
-        # SINGLE-FLIGHT on a cache miss: a burst of searches (keystrokes, and
-        # building re-polls) would otherwise each pay a full `_collect()`; the
-        # first one fills the shared cache and the rest read it.
-        with _SEARCH_COLLECT_LOCK:
-            tasks = _collect_for_holds()
-        keys_by_path = {task["path"]: key for key, task in tasks.items() if task.get("path")}
-        hits, ready, failed = tasks_search.query(query, keys_by_path, limit)
+        hits, ready, failed = tasks_search.query(query, _search_keys(), limit)
         if not ready and not status["error"]:
             status["building"] = True  # the file or its schema is not there yet
         if failed:
@@ -7572,6 +7590,34 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
 
 
 _SEARCH_COLLECT_LOCK = threading.Lock()
+_SEARCH_KEYS: tuple[float, dict[str, str]] | None = None
+_SEARCH_KEYS_TTL_S = 15.0
+
+
+def _search_keys() -> dict[str, str]:
+    """transcript path -> task key, as `_collect` files them, for the search.
+
+    `_collect()` costs ~0.5 s on the owner's machine, and the holds route's
+    shared cache (`_collect_for_holds`) is dropped whenever the tasks watcher's
+    generation moves — which, with any session live, is every few seconds, so
+    nearly every search paid it ("the api" took 0.8 s end to end, 0.2 s of it
+    the query). The map only changes when a task appears, is deleted or is
+    re-filed, so it is held `_SEARCH_KEYS_TTL_S` regardless of the generation:
+    a brand-new task can be searched by its conversation that much later (its
+    row still matches on what it prints at once). SINGLE-FLIGHT: a burst of
+    searches on a miss pays one collect."""
+    global _SEARCH_KEYS
+    hit = _SEARCH_KEYS
+    if hit is not None and time.monotonic() - hit[0] < _SEARCH_KEYS_TTL_S:
+        return hit[1]
+    with _SEARCH_COLLECT_LOCK:
+        hit = _SEARCH_KEYS
+        if hit is not None and time.monotonic() - hit[0] < _SEARCH_KEYS_TTL_S:
+            return hit[1]
+        tasks = _collect_for_holds()
+        keys = {task["path"]: key for key, task in tasks.items() if task.get("path")}
+        _SEARCH_KEYS = (time.monotonic(), keys)
+        return keys
 
 
 @router.post("/api/tasks/holds")

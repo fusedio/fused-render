@@ -43,14 +43,14 @@ import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
 import { labelForSource } from "@platform/lib/format";
 import {
   EMPTY_QUERY,
-  fieldHas,
+  fieldFind,
   fold,
   idNumber,
   parseSearch,
   type SearchQuery,
   type SearchToken,
 } from "@platform/lib/search-query";
-import { agentLabel, agentNamed } from "@platform/lib/agent-backends";
+import { shortTaskId as shortId } from "@platform/lib/task-id";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
 import {
@@ -66,7 +66,6 @@ import {
   addDays,
   BOARD_COLUMNS,
   BOARD_LANES,
-  columnLabel,
   explorerUrl,
   folderHref,
   laneOf,
@@ -3660,103 +3659,98 @@ export function parsedSearch(search: string): SearchQuery {
   return lastParsed;
 }
 
-/** Tags are short words every row shares a letter with ("Done", "Draft"): a
- *  one-character token would light up the whole list through them, so they
- *  answer from two characters on. The row's own fields answer from one. */
-const TAG_QUERY_MIN = 2;
-
-/** One task's searchable words, folded once: `text` (what the row and its
- *  views print, plus the pasteable session id), `tags` (the short status and
- *  chip words), and the numbers its ids and PRs carry. */
-interface Haystack {
-  text: string;
-  prText: string;
-  tags: string;
-  task: number | null;
-  messages: number[];
-  prs: number[];
-}
-
-const HAYSTACKS = new WeakMap<Task, Haystack>();
-/** Between fields, so no token (never a control character) spans two. */
-const SEP = "\u0001";
-
 /**
- * EVERYTHING A TASK SHOWS, in one place (owner, 2026-12-09: "check every field
- * we show on UI"). Text: the title and the line that stands in for a missing
- * one (`last_message`), the italic reply after it (`last_reply`), the folder
- * and target paths (so the folder chip's name), the three newest message bodies
- * and an unsent draft, the captions a waiting, limited, failed or job-holding
- * row prints (`attentionCaption`, `usageLimitCaption`, `failedCaption`,
- * `jobBadge`), the branches the Detailed view's chip names (`task.branches`),
- * and the never-printed session id (pasteable from a log). Tags: the ring's
- * status word and its lane's, `Background`, the Draft chip, the agent when the
- * row names one, the PR chips' repos. Ids are numbers (`T001` → 1), compared
- * by `tokenOnTask`, never substrings — "1" must not find every task.
+ * WHERE A SEARCH CAN FIND A TASK — only text a view PRINTS (owner, 2026-12-09:
+ * "when they match it should show up highlighted"; every kept row must show
+ * why). Each field is named, so a view can tell which of them it draws and
+ * say the rest in its why line (shell/task-transcript-search `whyLine`).
+ *
+ *   id        the printed id, `T001` (and its number, for id-shaped tokens)
+ *   title     the row's title line (`cardTitleLine`: the title, else the
+ *             newest message that stands in for it)
+ *   preview   the newest message's first line (the Detailed card's preview)
+ *   reply     the italic reply after the title (List)
+ *   folder    the folder chip's name
+ *   caption   what a waiting, usage-limited or job-holding row prints —
+ *             computed LIVE, never cached: a limit's "resumes 4:00" moves
+ *   draftchip the Draft chip's word
+ *   message   each held message's `MSG-n` and first line (the opened thread)
+ *   draft     the unsent draft's first line
+ *   branch    the branches the Detailed card names (`task.branches`)
+ *   pr        each PR chip's `#n`
+ *   session   the session id — never printed, matched only by a token that
+ *             looks like a pasted uuid (8+ hex characters and dashes)
+ *
+ * Not the status or lane words, the agent's name, PR repos, the full folder
+ * path, the canvas or the model: nothing prints them on a row.
  */
-function haystackOf(task: Task): Haystack {
-  const hit = HAYSTACKS.get(task);
-  if (hit) return hit;
-  const refs = prRefsOf(task);
-  const text = [
-    task.title,
-    task.last_message?.text,
-    task.last_reply,
-    task.project,
-    task.target,
-    ...(task.messages ?? []).map((m) => m.body),
-    task.draft?.preview,
-    attentionCaption(task),
-    usageLimitCaption(task),
-    failedCaption(task),
-    jobBadge(task)?.text,
-    ...(task.branches ?? []),
-    task.session_id,
-  ];
-  const tags = [
-    columnLabel(taskColumn(task)),
-    columnLabel(boardLane(task)),
-    liveJobRow(task) ? BACKGROUND_LABEL : "",
-    draftTag(task) !== null ? DRAFT_CHIP : "",
-    agentNamed(task.backend) ? agentLabel(task.backend) : "",
-  ];
-  const out: Haystack = {
-    text: fold(text.filter(Boolean).join(SEP)),
-    // The PR chips' repos and their `owner/repo#n` spelling (the chip's hint):
-    // kept apart so a bare number never substring-matches a longer PR.
-    prText: fold(refs.map((r) => (r.repo ? `${r.repo}${SEP}${r.repo}#${r.number}` : "")).filter(Boolean).join(SEP)),
-    tags: fold(tags.filter(Boolean).join(SEP)),
-    task: idNumber(task.task_id),
-    messages: (task.messages ?? [])
-      .map((m) => idNumber(m.message_id))
-      .filter((n): n is number => n !== null),
-    prs: refs.map((r) => r.number),
-  };
-  HAYSTACKS.set(task, out);
-  return out;
+export type SearchField =
+  | "id" | "title" | "preview" | "reply" | "folder" | "caption" | "draftchip"
+  | "message" | "draft" | "branch" | "pr" | "session";
+
+export interface FieldText {
+  field: SearchField;
+  /** As printed. */
+  text: string;
+  /** `fold(text)`. */
+  folded: string;
 }
 
-/** Does one search token find this task in anything it shows? An id-shaped
- *  token by number (`T001`/`t1`/`001` → TASK-001, `msg-3`, `#123` → PR 123
- *  exactly), a bare number equal to a PR's, else as folded text. */
-export function tokenOnTask(task: Task, token: SearchToken): boolean {
-  const h = haystackOf(task);
-  if (token.id) {
-    const { kind, n } = token.id;
-    if (kind === "task" && n === h.task) return true;
-    if (kind === "message" && h.messages.includes(n)) return true;
-    if (kind === "pr") return h.prs.includes(n) || fieldHas(h.text, token);
+const STATIC_FIELDS = new WeakMap<Task, FieldText[]>();
+const HEXISH = /^[0-9a-f][0-9a-f-]{7,}$/;
+
+function fieldText(field: SearchField, text: string | null | undefined): FieldText | null {
+  return text ? { field, text, folded: fold(text) } : null;
+}
+
+/** Every searchable field of a task, as printed. The static ones are built
+ *  once per task object; the captions are asked live every time. */
+export function searchFields(task: Task): FieldText[] {
+  let fixed = STATIC_FIELDS.get(task);
+  if (!fixed) {
+    fixed = [
+      fieldText("id", shortId(task.task_id)),
+      fieldText("title", cardTitleLine(task).text),
+      fieldText("preview", firstLine(task.last_message?.text ?? "")),
+      fieldText("reply", task.last_reply),
+      fieldText("folder", basename(task.project)),
+      draftTag(task) !== null ? fieldText("draftchip", DRAFT_CHIP) : null,
+      ...(task.messages ?? []).map((m) => fieldText("message", `${m.message_id} ${firstLine(m.body)}`.trim())),
+      fieldText("draft", firstLine(task.draft?.preview ?? "")),
+      ...(task.branches ?? []).map((b) => fieldText("branch", b)),
+      ...prRefsOf(task).map((r) => fieldText("pr", `#${r.number}`)),
+      fieldText("session", task.session_id),
+    ].filter((f): f is FieldText => f !== null);
+    STATIC_FIELDS.set(task, fixed);
   }
-  const digits = /^\d+$/.test(token.text);
-  if (digits && h.prs.includes(Number(token.text))) return true;
-  if (fieldHas(h.text, token)) return true;
-  if (!digits && fieldHas(h.prText, token)) return true;
-  return token.text.length >= TAG_QUERY_MIN && fieldHas(h.tags, token);
+  const captions = [attentionCaption(task), usageLimitCaption(task), jobBadge(task)?.text]
+    .map((c) => fieldText("caption", c))
+    .filter((f): f is FieldText => f !== null);
+  return captions.length ? [...fixed, ...captions] : fixed;
+}
+
+/** Does `token` find `f`? An id-shaped token names the id, a message or a PR
+ *  by number; text by the one shared `fieldFind` (word starts for short
+ *  tokens); the session id only for a pasted-uuid token. */
+export function fieldMatches(f: FieldText, token: SearchToken): boolean {
+  if (f.field === "session") return HEXISH.test(token.text) && f.folded.includes(token.text);
+  if (token.id) {
+    const n = token.id.n;
+    if (token.id.kind === "task" && f.field === "id" && idNumber(f.text) === n) return true;
+    if (token.id.kind === "message" && f.field === "message" && idNumber(f.text.split(" ")[0]) === n) return true;
+    if (token.id.kind === "pr") return f.field === "pr" && idNumber(f.text) === n;
+  }
+  return fieldFind(f.folded, token) >= 0;
+}
+
+/** Does one search token find this task in anything it prints? */
+export function tokenOnTask(task: Task, token: SearchToken): boolean {
+  return searchFields(task).some((f) => fieldMatches(f, token));
 }
 
 /**
  * THE ROW'S OWN HALF OF THE SEARCH: does every token of `query` find this task
- * in what it shows (`tokenOnTask`)? The transcript is the other half
+ * in what it prints (`tokenOnTask`)? The transcript is the other half
  * (`taskMatches`).
  */
 export function taskTextMatches(task: Task, query: string | SearchQuery): boolean {

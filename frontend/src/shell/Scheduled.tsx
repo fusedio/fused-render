@@ -52,6 +52,7 @@
 import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
 import {
   startTransition,
+  useDeferredValue,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -142,15 +143,15 @@ import { TaskWorkspace } from "./TaskWorkspace";
 import { TasksSkeleton } from "./TasksSkeleton";
 import { missingFolders } from "./useMissingFolders";
 import {
-  SearchWhyContext,
-  transcriptOnly,
+  TranscriptContext,
+  TranscriptStore,
+  transcriptPending,
   transcriptTokens,
   useDelayedFlag,
   useTranscriptSearch,
-  WhyStore,
 } from "./task-transcript-search";
 import { SearchQueryContext } from "./search-highlight";
-import { parseSearch } from "@platform/lib/search-query";
+import { parseSearch, queryKey } from "@platform/lib/search-query";
 import { TOOLBAR_MERGE_LEVEL, useToolbarFit } from "./row-fit";
 import { TaskPeek, useTaskPeekHost, useTaskPeekLayout } from "./TaskPeek";
 import { TaskPeekFrame, useTaskPeekSlot } from "./TaskPeekFrame";
@@ -1601,27 +1602,44 @@ export default function Scheduled({
   // the status list while the STORED `filters` — and therefore the popover's
   // tick and the badge on List/Board — stay exactly as the user left them.
   // THE SEARCH (2026-12-09, platform/lib/search-query): the box parsed once
-  // into tokens — every one must match somewhere on a task — and the same
-  // tokens handed to every view's marks (`SearchQueryContext`). The transcript
-  // half is the server's index of every conversation, asked for the tokens of
-  // three characters or more; it can satisfy a token the row itself does not
-  // show. The facets still apply. Rows kept only by their conversation get the
-  // why line (task-transcript-search.tsx) on the List and the Board.
-  const searchQuery = useMemo(() => parseSearch(filters.search), [filters.search]);
-  const transcript = useTranscriptSearch(filters.search);
-  const shown = useMemo(
-    () => filterTasks(inScope, filtersForView(filters, view), transcriptTokens(transcript)),
-    [inScope, filters, view, transcript],
+  // into tokens — every one must match somewhere a view prints, or in the
+  // conversation — and the same tokens handed to every view's marks
+  // (`SearchQueryContext`). Memoised on the query's MEANING (`queryKey`), so a
+  // trailing space re-renders nothing; the marks read a deferred copy, so a
+  // keystroke never waits on them. The transcript half is the server's index
+  // of every conversation (task-transcript-search.tsx). The facets still apply.
+  const searchKey = queryKey(parseSearch(filters.search));
+  const searchQuery = useMemo(() => parseSearch(searchKey), [searchKey]);
+  const markQuery = useDeferredValue(searchQuery);
+  const transcript = useTranscriptSearch(searchQuery);
+  const { statuses, projects: pickedProjects, draft: draftOnly } = filters;
+  const computed = useMemo(
+    () => filterTasks(
+      inScope,
+      filtersForView({ statuses, projects: pickedProjects, draft: draftOnly, search: searchKey }, view),
+      transcriptTokens(transcript),
+    ),
+    [inScope, statuses, pickedProjects, draftOnly, searchKey, view, transcript],
   );
-  // One store for the page's why lines, filled after each answer; every row
-  // subscribes to its own line only, so an answer never re-renders the list.
-  const [whyStore] = useState(() => new WhyStore());
+  // NO FALSE EMPTY WHILE THE CONVERSATIONS ARE STILL BEING ASKED: until the
+  // server answers these tokens, a token the rows lack may yet be in a
+  // conversation — so the page keeps the list it last showed (and its count)
+  // instead of flashing "No tasks match" or a blank list, and switches the
+  // moment the answer lands.
+  const pending = transcriptPending(searchQuery, transcript);
+  const lastShown = useRef<Task[]>(computed);
+  if (!pending) lastShown.current = computed;
+  const shown = pending ? lastShown.current : computed;
+  // One store for the server's answers; every row subscribes to its own, so
+  // an answer never re-renders the list.
+  const [transcriptStore] = useState(() => new TranscriptStore());
   useLayoutEffect(() => {
-    whyStore.set(transcriptOnly(shown, transcript, searchQuery));
-  }, [whyStore, shown, transcript, searchQuery]);
-  // The field's spinner: only when the conversation search is slower than
-  // 300 ms, then held 400 ms (task-transcript-search `useDelayedFlag`).
-  const searching = useDelayedFlag(transcript.busy);
+    transcriptStore.set(transcript.hits);
+  }, [transcriptStore, transcript]);
+  // The field's spinner: a request on the wire (or the index's first build)
+  // for longer than 300 ms, then held 400 ms (`useDelayedFlag`). Not a
+  // background refresh: over a live history one is nearly always running.
+  const searching = useDelayedFlag(transcript.inFlight || transcript.building);
   const searchOn = searchQuery.tokens.length > 0;
   // Which of the shown tasks' folders the disk no longer has, so a row can say
   // "Folder missing" instead of opening an Explorer that can only answer with
@@ -1672,10 +1690,18 @@ export default function Scheduled({
   // filters matched none, or a grouped view is hiding an all-archived scope.
   // A SEARCH THAT FOUND NOTHING says so, with the words, and offers the one
   // press that undoes it — the other facets keep the stock sentence.
+  const typed = filters.search.trim();
+  // "with the current filters" only when the reader narrowed something: a
+  // tab's own starting lanes (`defaultViewFacets`) are not a filter they set.
+  const startLanes = defaultViewFacets(view).statuses;
+  const lanesMoved =
+    filters.statuses.length !== startLanes.length || startLanes.some((l) => !filters.statuses.includes(l));
+  const facetsOn = lanesMoved || filters.projects.length > 0 || filters.draft;
   const emptyLabel: React.ReactNode =
     searchOn && inScope.length > 0 ? (
       <>
-        No tasks match “{filters.search.trim()}”.{" "}
+        No tasks match “{typed.length > 40 ? typed.slice(0, 40) + "…" : typed}”
+        {facetsOn ? " with the current filters" : ""}.{" "}
         <button
           type="button"
           className="schedule-tv-empty-clear"
@@ -2121,8 +2147,8 @@ export default function Scheduled({
             <p className="schedule-tv-note">Tasks could not be loaded.</p>
           )}
 
-          <SearchQueryContext.Provider value={searchQuery}>
-            <SearchWhyContext.Provider value={whyStore}>
+          <SearchQueryContext.Provider value={markQuery}>
+            <TranscriptContext.Provider value={transcriptStore}>
               {!tasksLoaded ? (
                 // The view's own ghost, under the toolbar the schedule already let
                 // us draw: the page has its final shape from the first paint, and
@@ -2261,7 +2287,7 @@ export default function Scheduled({
                   emptyLabel={emptyLabel}
                 />
               )}
-            </SearchWhyContext.Provider>
+            </TranscriptContext.Provider>
           </SearchQueryContext.Provider>
         </section>
       )}

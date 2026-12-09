@@ -29,6 +29,7 @@
 // pure, tested, and out of here, because a wall of iframes is the last place
 // anybody can test a sort.
 import { Highlight } from "./search-highlight";
+import { CARDS_FIELDS, SearchWhyLine, useSearchWhy, withFields } from "./task-transcript-search";
 import { idNumber } from "@platform/lib/search-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { archiveTask, statPath, unarchiveTask } from "@platform/lib/api";
@@ -588,6 +589,10 @@ function TaskCard({
   /** "Waiting on your approval · Bash: rm -rf build" on a card parked on a
    *  card, "" on every other — never beside `limit`, a row has one reason. */
   const asking = attentionCaption(task);
+  // Why the search kept this card, when what it prints does not show it — the
+  // body below is the chat itself, a frame the page cannot mark, so a match in
+  // a reply, a message or the conversation is said here (`whyLine`).
+  const why = useSearchWhy(task, withFields(CARDS_FIELDS, { folder: !!project }));
   const [acting, setActing] = useState(false);
   // THE DELETE DOOR, on EVERY card (design.md §2's open question, answered:
   // "all cards", matching the chat's kebab rather than the List's row — the
@@ -810,6 +815,7 @@ function TaskCard({
         {/* …and what a waiting card is waiting on, in the same line's skin
             (`attentionCaption`): the List row's and the Board card's words. */}
         {asking && <span className="task-card-limit"><Highlight text={asking} /></span>}
+        {why && <SearchWhyLine line={why} className="task-card-limit task-card-why" />}
         {/* Inside the head (so hovering them keeps the head hovered) but not OF
             it: a press here stops before the head's onClick, so a door never
             also opens the popup. Keys are already the head's concern only when
@@ -1075,11 +1081,11 @@ function TaskPeek({
           <StatusIcon status={taskColumn(task)} failed={ringFailed(task)} background={liveJobRow(task)} icon={task.icon_slot} />
           <TaskAgentMark backend={task.backend} />
           <TaskStar task={task} />
-          <span className="tasks-id tasks-id--task"><Highlight text={shortTaskId(task.task_id)} id={{ kind: "task", n: idNumber(task.task_id) }} /></span>
+          <span className="tasks-id tasks-id--task">{shortTaskId(task.task_id)}</span>
           {/* Shrink-to-fit, so the hint rides the WORDS and not the empty run
               of head to their right (Akshil, 2026-09-05). */}
           <span className="task-peek-name" data-hint={task.last_message?.text || task.title}>
-            <Highlight text={title} />
+            {title}
           </span>
         </span>
       }

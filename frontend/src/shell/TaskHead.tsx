@@ -107,6 +107,8 @@ import type { Task } from "@platform/lib/api";
 import { queueCaption, type QueueFacts } from "@platform/lib/queue";
 import { TaskStar } from "@platform/ui/TaskStar";
 import { IdentityChip } from "./ScheduleTaskViews";
+import { SearchQueryContext } from "./search-highlight";
+import { EMPTY_QUERY } from "@platform/lib/search-query";
 import { QueuedCaption, TaskPeekWho } from "./TaskPeekWho";
 import { TaskFileSeat, type FiledKind } from "./TaskFileSeat";
 import { basename, taskColumn, taskWhen } from "./tasks-lib";
@@ -335,7 +337,21 @@ const DROPS_NO_STACK: readonly string[] = TASK_HEAD_DROPS.slice(0, TASK_HEAD_DRO
 /** A two-line panel's own order: the tools' words first, then the tags. */
 const DROPS_PANEL: readonly string[] = TASK_HEAD_PANEL_DROPS;
 
-export function TaskHead({
+/**
+ * A TASK'S HEAD NEVER WEARS THE TASKS SEARCH'S MARKS. It is drawn inside the
+ * Tasks page in places (the Cards wall's popup), where the page's
+ * `SearchQueryContext` would reach its chips; a head names the task, it is not
+ * a search result, so the marks stop here.
+ */
+export function TaskHead(props: Parameters<typeof TaskHeadBody>[0]) {
+  return (
+    <SearchQueryContext.Provider value={EMPTY_QUERY}>
+      <TaskHeadBody {...props} />
+    </SearchQueryContext.Provider>
+  );
+}
+
+function TaskHeadBody({
   lead,
   nav,
   task,

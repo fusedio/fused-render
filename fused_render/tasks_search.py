@@ -49,8 +49,8 @@ row alone). A task's conversation answers each token on its own — anywhere in
 the thread, not all in one message — because the page ANDs tokens across
 everything a task has: "deploy rollback" finds the task titled "deploy" whose
 conversation says "rollback". So every hit says WHICH tokens its transcript
-holds (`tokens`, indexes into the parsed list), how many messages matched any
-of them (`count`), and a snippet from the newest message holding the most.
+holds (`tokens`, indexes into the parsed list), how many messages hold all of
+those (`count`), and a snippet from the newest such message.
 """
 from __future__ import annotations
 
@@ -532,30 +532,42 @@ def fold(text: str) -> str:
 _TOKEN = re.compile(r'"([^"]*)"?|(\S+)')
 
 
-def parse_query(q: str) -> list[str]:
+def parse_query(q: str, accents: bool = True) -> list[str]:
     """The tokens of a search, folded: whitespace-separated words, a `"quoted
     run"` (an unclosed quote runs to the end) as one phrase with its inner
     whitespace collapsed. Cut at `MAX_QUERY` characters. Includes short ones:
-    `lookup_tokens` is what drops them."""
+    `lookup_tokens` is what drops them. `accents=False` only lower-cases: an
+    index built without `remove_diacritics` still holds "café", and a token
+    folded to "cafe" would never find it."""
     out: list[str] = []
     for phrase, word in _TOKEN.findall((q or "")[:MAX_QUERY]):
-        token = fold(_WS.sub(" ", phrase).strip() if phrase else word)
+        raw = _WS.sub(" ", phrase).strip() if phrase else word
+        token = fold(raw) if accents else raw.lower()
         if token and token not in out:
             out.append(token)
     return out
 
 
-def lookup_tokens(q: str) -> list[str]:
+def lookup_tokens(q: str, accents: bool = True) -> list[str]:
     """The tokens the index can answer: three characters or more, at most
-    `MAX_TOKENS` of them."""
-    return [t for t in parse_query(q) if len(t) >= MIN_QUERY][:MAX_TOKENS]
+    `MAX_TOKENS` of them. Never reorders or merges what the page sent (it
+    already dropped short tokens and duplicates), so a hit's token indexes are
+    the page's own."""
+    return [t for t in parse_query(q, accents) if len(t) >= MIN_QUERY][:MAX_TOKENS]
 
 
 def snippet(highlighted: str) -> str:
     """~`SNIPPET_CHARS` of one line around the first match, from a body FTS5
     `highlight()` marked with `_HL_OPEN`/`_HL_CLOSE`. Whitespace collapsed,
-    markers dropped, an ellipsis where either end was cut."""
-    text = _WS.sub(" ", highlighted).strip()
+    markers dropped, an ellipsis where either end was cut.
+
+    Collapses only a window around the mark, never the whole body: a long
+    reply collapsed whole was most of a busy query's time."""
+    mark = max(0, highlighted.find(_HL_OPEN))
+    lo_raw = max(0, mark - 8 * _SNIPPET_LEAD)
+    hi_raw = mark + 4 * SNIPPET_CHARS
+    clipped_front, clipped_back = lo_raw > 0, hi_raw < len(highlighted)
+    text = _WS.sub(" ", highlighted[lo_raw:hi_raw]).strip()
     at = text.find(_HL_OPEN)
     if at < 0:
         at = 0
@@ -566,7 +578,8 @@ def snippet(highlighted: str) -> str:
     hi = min(len(plain), lo + SNIPPET_CHARS)
     lo = max(0, min(lo, hi - SNIPPET_CHARS))
     out = plain[lo:hi].strip()
-    return ("…" if lo > 0 else "") + out + ("…" if hi < len(plain) else "")
+    return (("…" if lo > 0 or clipped_front else "") + out
+            + ("…" if hi < len(plain) or clipped_back else ""))
 
 
 def _mark_first(body: str, tokens: list[str]) -> str:
@@ -602,21 +615,24 @@ def query(q: str, keys_by_path: dict[str, str],
     """`(hits, ready, error)`. `hits` is `[{key, snippet, count, tokens}]`, one
     per task whose conversation holds at least one of `lookup_tokens(q)`:
     `tokens` the indexes of those it holds, `count` how many of its messages
-    hold any, `snippet` from the newest message holding the most. `ready` is
+    hold ALL of those (0 when they never meet in one message), `snippet` from
+    the newest such message, else the newest holding any. Ordered by tokens
+    held, then newest, so `limit` cuts the weakest. `ready` is
     False when the file cannot be read yet (absent, schema not there); `error`
     when the query itself failed.
 
     `keys_by_path` is the listing's own map (`routers/tasks._collect`: the
     transcript each task was filed on → its key): a file that is not a task's,
     or is the stub twin of one, answers nothing."""
-    tokens = lookup_tokens(q)
-    if not tokens or not keys_by_path:
+    if not lookup_tokens(q) or not keys_by_path:
         return [], True, False
     try:
         con = _reader()
         if con is None:
             return [], False, False
         try:
+            made = con.execute("SELECT sql FROM sqlite_master WHERE name='docs'").fetchone()
+            tokens = lookup_tokens(q, accents="remove_diacritics" in (made[0] if made else ""))
             # One read transaction: the rowids the token SELECTs pick and the
             # snippets the last one reads them by come from the same snapshot,
             # so a pass committing between them cannot hand one task's
@@ -644,36 +660,40 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     query on the owner's machine; grouped by file it is one row per task."""
     paths = dict(con.execute("SELECT id, path FROM files"))
     phrases = [_phrase(t) for t in tokens]
-    any_token = " OR ".join(phrases)
-    # Per task: messages holding ANY token, and the newest of them.
-    stats = {f: (n, newest) for f, n, newest in con.execute(
-        "SELECT file_id, COUNT(*), MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
-        (any_token,)) if keys_by_path.get(paths.get(f, "")) is not None}
-    if not stats:
-        return []
-    # Which tokens each task's conversation holds (all of them, for one).
-    held: dict[int, list[int]] = {f: [] for f in stats}
-    if len(tokens) == 1:
-        for f in held:
-            held[f].append(0)
-    else:
-        for i, phrase in enumerate(phrases):
-            for (f,) in con.execute(
-                    "SELECT DISTINCT file_id FROM docs WHERE docs MATCH ?", (phrase,)):
-                if f in held:
-                    held[f].append(i)
-    # The message each snippet quotes: the newest holding EVERY token the task
-    # holds when there is one (one message that says it all), else the newest
-    # holding any.
-    best = {f: newest for f, (_n, newest) in stats.items()}
-    if len(tokens) > 1:
-        for f, newest in con.execute(
+    # Which tokens each task's conversation holds, and its newest message
+    # holding any (the order key, and the snippet's fallback).
+    held: dict[int, list[int]] = {}
+    newest: dict[int, int] = {}
+    for i, phrase in enumerate(phrases):
+        for f, last in con.execute(
                 "SELECT file_id, MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
-                (" AND ".join(phrases),)):
-            if f in best:
-                best[f] = newest
-    # Newest conversation first, so `limit` cuts the oldest.
-    order = sorted(stats, key=lambda f: -stats[f][1])[:limit]
+                (phrase,)):
+            if keys_by_path.get(paths.get(f, "")) is None:
+                continue
+            held.setdefault(f, []).append(i)
+            newest[f] = max(newest.get(f, 0), last)
+    if not held:
+        return []
+    # Per held set, the messages holding ALL of it: how many (the why line's
+    # "· N messages") and the newest (the snippet). A task whose tokens never
+    # meet in one message falls back to its newest message holding any.
+    count: dict[int, int] = {}
+    best = dict(newest)
+    groups: dict[tuple[int, ...], set[int]] = {}
+    for f, idx in held.items():
+        groups.setdefault(tuple(idx), set()).add(f)
+    for idx, files in groups.items():
+        match = " AND ".join(phrases[i] for i in idx)
+        for f, n, last in con.execute(
+                "SELECT file_id, COUNT(*), MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
+                (match,)):
+            if f in files:
+                count[f] = n
+                best[f] = last
+    # Most tokens held first (a task whose conversation holds every token is
+    # the likeliest answer, and `limit` must never cut it for one holding a
+    # single common word), then newest.
+    order = sorted(held, key=lambda f: (-len(held[f]), -newest[f]))[:limit]
     # Plain bodies, marked here (`_mark_first`): FTS5's `highlight()` re-reads
     # each body through the tokenizer and was 80% of a busy query's time.
     bodies: dict[int, str] = {}
@@ -684,8 +704,8 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
         bodies.update(con.execute(
             f"SELECT rowid, body FROM docs WHERE rowid IN ({marks})", part))
     return [{"key": keys_by_path[paths[f]],
-             "snippet": snippet(_mark_first(bodies.get(best[f], ""), tokens)),
-             "count": stats[f][0],
+             "snippet": snippet(_mark_first(bodies.get(best[f], ""), [tokens[i] for i in held[f]])),
+             "count": count.get(f, 0),
              "tokens": held[f]}
             for f in order]
 

@@ -1,45 +1,56 @@
-// THE TRANSCRIPT HALF OF THE TASKS SEARCH (owner, 2026-12-09: "add search in
-// tasks — transcript and tag search").
+// THE TRANSCRIPT HALF OF THE TASKS SEARCH, AND EVERY ROW'S "WHY" (owner,
+// 2026-12-09: "add search in tasks — transcript and tag search"; "when they
+// match it should show up highlighted").
 //
 // The search box filters the listing the page already holds (tasks-lib
-// `tokenOnTask`: everything a row shows). Anything said deeper in a
+// `searchFields`: only text a view prints). Anything said deeper in a
 // conversation is only on disk, so the server keeps an index of every
 // transcript's conversation (fused_render/tasks_search.py) and this asks it,
 // debounced, for the same tokens. Its answer says, per task, WHICH tokens the
 // conversation holds; `taskMatches` lets a token be satisfied by the row or by
 // that answer, and every token must be.
 //
-// A row kept only thanks to its conversation would look like a wrong answer —
-// nothing on it says the word — so the page also says why: "In conversation:
-// …snippet… · N matches", one muted line under the row (`SearchWhyLine`). The
-// lines live in a small store the page owns (`WhyStore`, handed down once
-// through `SearchWhyContext`), and each row subscribes to ITS OWN line only: a
-// new answer re-renders the rows whose line changed, never the whole list.
+// EVERY KEPT ROW SAYS WHY, IN THE VIEW IT IS IN. A view marks what it prints
+// (search-highlight `<Highlight>`); when a token was found in something the
+// view does not show — the reply a Board card leaves out, a message, a branch,
+// a pasted session id, or only the conversation — the row adds one muted line
+// naming the field ("Reply: …", "Branch: …", "In conversation: … · 3
+// messages", `whyLine`). The server's answers live in a small store the page
+// owns (`TranscriptStore`, handed down once through `TranscriptContext`), and
+// each row subscribes to ITS OWN answer only.
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { searchTaskTranscripts, type Task } from "@platform/lib/api";
-import { leadTrim, serverQuery, type SearchQuery } from "@platform/lib/search-query";
-import { parsedSearch, tokenOnTask, type TranscriptHits } from "./tasks-lib";
+import {
+  fieldFind,
+  leadTrim,
+  serverQuery,
+  serverTokens,
+  type SearchQuery,
+  type SearchToken,
+} from "@platform/lib/search-query";
+import { fieldMatches, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
 import { Highlight, useSearchQuery } from "./search-highlight";
 
 /** Typing pauses this long before a request goes out. */
 const DEBOUNCE_MS = 250;
-/** While the server's index is still being built or refreshed, ask again
- *  this often… */
+/** While the server's index is still being built, ask again this often… */
 const BUILDING_POLL_MS = 2000;
 /** …for at most this long per query: a pass that never ends must not mean a
  *  request every two seconds for as long as the page stays open. */
 const BUILDING_POLL_CAP_MS = 60_000;
 
-/** One task's answer: the snippet, how many of its messages matched, and the
- *  token texts its conversation holds. */
+/** One task's answer: the snippet, how many of its messages hold every token
+ *  it holds, and the token texts its conversation holds. */
 export interface TranscriptHit {
   snippet: string;
   count: number;
@@ -47,23 +58,28 @@ export interface TranscriptHit {
 }
 
 export interface TranscriptSearch {
-  /** What was sent (`serverQuery`), "" for nothing. */
+  /** The `serverQuery` these hits answer, "" for none. */
   query: string;
   /** Task key → its answer, or null when nothing was asked or answered. */
   hits: ReadonlyMap<string, TranscriptHit> | null;
   /** The index's first pass has not finished: hits may be partial. */
   building: boolean;
-  /** Something is still coming: a request in flight, or a building /
-   *  refreshing index that will be asked again. */
-  busy: boolean;
+  /** A request is on the wire right now (not the debounce before it). */
+  inFlight: boolean;
 }
 
-const NONE: TranscriptSearch = { query: "", hits: null, building: false, busy: false };
+const NONE: TranscriptSearch = { query: "", hits: null, building: false, inFlight: false };
 
 /** The per-token view `taskMatches` reads. */
 export function transcriptTokens(search: TranscriptSearch): TranscriptHits | null {
   const hits = search.hits;
   return hits ? { get: (key) => hits.get(key)?.tokens } : null;
+}
+
+function sameHit(v: TranscriptHit, w: TranscriptHit | undefined): boolean {
+  if (!w || w.snippet !== v.snippet || w.count !== v.count || w.tokens.size !== v.tokens.size) return false;
+  for (const t of v.tokens) if (!w.tokens.has(t)) return false;
+  return true;
 }
 
 function sameHits(
@@ -72,28 +88,25 @@ function sameHits(
 ): boolean {
   if (a === b) return true;
   if (!a || !b || a.size !== b.size) return false;
-  for (const [k, v] of a) {
-    const w = b.get(k);
-    if (!w || w.snippet !== v.snippet || w.count !== v.count || w.tokens.size !== v.tokens.size) return false;
-    for (const t of v.tokens) if (!w.tokens.has(t)) return false;
-  }
+  for (const [k, v] of a) if (!sameHit(v, b.get(k))) return false;
   return true;
 }
 
 /**
- * The server's answer for `search`, or `NONE`. Debounced, the request in
- * flight aborted when the words change, and re-asked every 2 s (for up to a
- * minute) while the index is still building or a pass is refreshing it — never
+ * The server's answer for the page's parsed query, or `NONE`. Debounced, the
+ * request in flight aborted when the tokens change, re-asked every 2 s (for up
+ * to a minute) while the index is still being BUILT, and once more after a
+ * refreshing pass (an incremental pass over a live history is nearly always
+ * running; re-asking until it stopped kept the spinner up for seconds) — never
  * after the server reports an error.
  *
- * NO FLICKER WHILE TYPING: the previous answer stays until the next one lands,
- * so a transcript-only row does not vanish and come back on every keystroke.
- * Clearing the box (no token of three characters left) drops it at once, so
- * words typed afterwards never show an old answer before their own. An answer
- * identical to the one held (a re-poll that found nothing new) changes nothing.
+ * NO FLICKER WHILE TYPING: the previous answer stays until the next one lands.
+ * Clearing the box (no server token left) drops it at once. An answer
+ * identical to the one held changes nothing.
  */
-export function useTranscriptSearch(search: string): TranscriptSearch {
-  const query = serverQuery(parsedSearch(search));
+export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
+  const query = serverQuery(q);
+  const asked = useMemo(() => serverTokens(q).map((t) => t.text), [q]);
   const [state, setState] = useState<TranscriptSearch>(NONE);
   useEffect(() => {
     if (!query) {
@@ -103,134 +116,108 @@ export function useTranscriptSearch(search: string): TranscriptSearch {
     const ctrl = new AbortController();
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout>;
-    setState((cur) => (cur.busy ? cur : { ...cur, busy: true }));
+    let refreshedOnce = false;
     const ask = async () => {
+      setState((cur) => (cur.inFlight ? cur : { ...cur, inFlight: true }));
       let res;
       try {
         res = await searchTaskTranscripts(query, ctrl.signal);
       } catch {
         // An older server (404) or a failed read: the page still has its own
         // filter, which is what it had before this existed.
-        if (!ctrl.signal.aborted) setState({ query, hits: null, building: false, busy: false });
+        if (!ctrl.signal.aborted) setState({ query, hits: null, building: false, inFlight: false });
         return;
       }
       if (ctrl.signal.aborted) return;
-      const tokens = res.tokens ?? [];
       const hits = new Map<string, TranscriptHit>();
       for (const h of res.hits) {
         hits.set(h.key, {
           snippet: h.snippet,
-          count: h.count ?? 1,
-          // Index → token text: the server parsed what `serverQuery` sent, so
-          // its tokens are the page's own (`parseSearch` texts).
-          tokens: new Set((h.tokens ?? tokens.map((_, i) => i)).map((i) => tokens[i]!).filter(Boolean)),
+          count: h.count ?? 0,
+          // Index → token: the server parsed what `serverQuery` sent, in order.
+          tokens: new Set((h.tokens ?? asked.map((_, i) => i)).map((i) => asked[i]!).filter(Boolean)),
         });
       }
       const building = res.building && !res.error;
-      const again = (building || (!!res.refreshing && !res.error)) && Date.now() - started < BUILDING_POLL_CAP_MS;
       setState((cur) =>
-        cur.query === query && cur.building === building && cur.busy === again && sameHits(cur.hits, hits)
+        cur.query === query && cur.building === building && !cur.inFlight && sameHits(cur.hits, hits)
           ? cur
-          : { query, hits, building, busy: again },
+          : { query, hits, building, inFlight: false },
       );
-      if (again) timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
+      const within = Date.now() - started < BUILDING_POLL_CAP_MS;
+      if (building && within) {
+        timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
+      } else if (res.refreshing && !res.error && !refreshedOnce && within) {
+        refreshedOnce = true;
+        timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
+      }
     };
     timer = setTimeout(() => void ask(), DEBOUNCE_MS);
     return () => {
       ctrl.abort();
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, asked]);
   return query ? state : NONE;
+}
+
+/** Is the answer for these tokens still to come? (The held answer is for an
+ *  older query, or there is none yet.) */
+export function transcriptPending(q: SearchQuery, search: TranscriptSearch): boolean {
+  const query = serverQuery(q);
+  return query !== "" && search.query !== query;
 }
 
 /**
  * A LOADING MARK THAT NEVER FLASHES (NN/g response-time limits): `active` must
  * hold for `delay` ms before this turns on — an answer faster than that shows
- * nothing at all — and once on it stays on for at least `min` ms, so it never
- * blinks for a frame.
+ * nothing at all — and once on it stays on for at least `min` ms from the
+ * commit that drew it, so it never blinks for a frame.
  */
 export function useDelayedFlag(active: boolean, delay = 300, min = 400): boolean {
   const [on, setOn] = useState(false);
-  const since = useRef(0);
+  const shownAt = useRef(0);
+  useLayoutEffect(() => {
+    if (on) shownAt.current = performance.now();
+  }, [on]);
   useEffect(() => {
-    if (active && !on) {
-      const t = setTimeout(() => {
-        since.current = Date.now();
-        setOn(true);
-      }, delay);
+    if (active) {
+      if (on) return undefined;
+      const t = setTimeout(() => setOn(true), delay);
       return () => clearTimeout(t);
     }
-    if (!active && on) {
-      const left = min - (Date.now() - since.current);
-      if (left <= 0) {
-        setOn(false);
-        return undefined;
-      }
-      const t = setTimeout(() => setOn(false), left);
-      return () => clearTimeout(t);
-    }
-    return undefined;
+    if (!on) return undefined;
+    const left = Math.max(0, min - (performance.now() - shownAt.current));
+    const t = setTimeout(() => setOn(false), left);
+    return () => clearTimeout(t);
   }, [active, on, delay, min]);
   return on;
 }
 
-export interface WhyLine {
-  snippet: string;
-  count: number;
-}
-
-/** Key → why line for the rows some token of `q` found ONLY in their
- *  conversation — the rows that need the line. A row whose own fields hold
- *  every token says so already, and gets nothing. */
-export function transcriptOnly(
-  tasks: readonly Task[],
-  search: TranscriptSearch,
-  q: SearchQuery,
-): ReadonlyMap<string, WhyLine> {
-  const out = new Map<string, WhyLine>();
-  if (!search.hits || q.tokens.length === 0) return out;
-  for (const t of tasks) {
-    const hit = search.hits.get(t.key);
-    if (!hit) continue;
-    if (q.tokens.some((tok) => hit.tokens.has(tok.text) && !tokenOnTask(t, tok))) {
-      out.set(t.key, { snippet: hit.snippet, count: hit.count });
-    }
-  }
-  return out;
-}
+// ---- the page's answers, per row ---------------------------------------------
 
 /**
- * THE PAGE'S WHY LINES, one store per Tasks page (the page and the rail's
- * card can both be mounted, each with its own search). A row reads one string
- * — its count and snippet joined, "" for no line — so `useSyncExternalStore`
- * wakes exactly the rows whose line changed.
+ * THE SERVER'S ANSWERS, one store per Tasks page (the page and the rail's card
+ * can both be mounted, each with its own search). A row reads one string — its
+ * own answer, "" for none — so `useSyncExternalStore` re-renders exactly the
+ * rows whose answer changed.
  */
-export class WhyStore {
-  private why: ReadonlyMap<string, WhyLine> = new Map();
+export class TranscriptStore {
+  private hits: ReadonlyMap<string, TranscriptHit> = new Map();
   private readonly subs = new Set<() => void>();
 
-  /** Replace the lines; a no-op (no notification) when nothing changed. */
-  set(why: ReadonlyMap<string, WhyLine>): void {
-    if (why.size === this.why.size) {
-      let same = true;
-      for (const [k, v] of why) {
-        const w = this.why.get(k);
-        if (!w || w.snippet !== v.snippet || w.count !== v.count) {
-          same = false;
-          break;
-        }
-      }
-      if (same) return;
-    }
-    this.why = why;
+  /** Replace the answers; a no-op (no notification) when nothing changed. */
+  set(hits: ReadonlyMap<string, TranscriptHit> | null): void {
+    const next = hits ?? new Map<string, TranscriptHit>();
+    if (sameHits(this.hits, next)) return;
+    this.hits = next;
     for (const fn of this.subs) fn();
   }
 
-  /** `count \0 snippet` for one row, or "". */
+  /** `count \0 snippet \0 token \u0001 token…` for one row, or "". */
   line(key: string): string {
-    const w = this.why.get(key);
-    return w ? `${w.count}\u0000${w.snippet}` : "";
+    const h = this.hits.get(key);
+    return h ? `${h.count}\u0000${h.snippet}\u0000${[...h.tokens].join("\u0001")}` : "";
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -242,38 +229,152 @@ export class WhyStore {
 }
 
 /** Null outside the Tasks page (a borrowed row in Recent chats): no line. */
-export const SearchWhyContext = createContext<WhyStore | null>(null);
+export const TranscriptContext = createContext<TranscriptStore | null>(null);
 
 const NO_LINE = () => "";
 const NO_SUBSCRIBE = () => () => {};
 
-/** This row's why line, or null. Re-renders the row only when ITS line moves. */
-export function useSearchWhy(key: string): WhyLine | null {
-  const store = useContext(SearchWhyContext);
+function useTranscriptHit(key: string): TranscriptHit | null {
+  const store = useContext(TranscriptContext);
   const read = useCallback(() => (store ? store.line(key) : ""), [store, key]);
   const line = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, store ? read : NO_LINE);
-  if (!line) return null;
-  const cut = line.indexOf("\u0000");
-  return { count: Number(line.slice(0, cut)), snippet: line.slice(cut + 1) };
+  return useMemo(() => {
+    if (!line) return null;
+    const [count, snippet, tokens] = line.split("\u0000");
+    return {
+      count: Number(count),
+      snippet: snippet ?? "",
+      tokens: new Set((tokens ?? "").split("\u0001").filter(Boolean)),
+    };
+  }, [line]);
 }
 
-/** "1 match" / "12 matches". */
-export function matchCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "match" : "matches"}`;
+// ---- why a row is here -------------------------------------------------------
+
+/** What each view prints of a task, by `SearchField`. A row adds "folder" when
+ *  its chip is drawn, "pr" when its PR chip is (`withFields`). */
+export const LIST_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "reply", "caption", "draftchip"]);
+export const BOARD_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
+export const CARDS_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
+/** The Detailed card: its preview, branch and folder are drawn only sometimes
+ *  (`withFields`). */
+export const DETAILED_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "pr"]);
+
+const WITH_CACHE = new Map<string, ReadonlySet<SearchField>>();
+
+/** `base` plus the fields a row draws only sometimes — one stable set per
+ *  combination, so a row's memo is not broken by a fresh Set each render. */
+export function withFields(base: ReadonlySet<SearchField>, extra: Partial<Record<SearchField, boolean>>): ReadonlySet<SearchField> {
+  const add = (Object.keys(extra) as SearchField[]).filter((k) => extra[k]).sort();
+  if (add.length === 0) return base;
+  const key = [...base].sort().join(",") + "+" + add.join(",");
+  let hit = WITH_CACHE.get(key);
+  if (!hit) {
+    hit = new Set([...base, ...add]);
+    WITH_CACHE.set(key, hit);
+  }
+  return hit;
 }
 
-/** THE WHY LINE: "In conversation: …snippet… · N matches", one muted line,
- *  the snippet cut to start near its first match (its end ellipsises) and
- *  every token marked like everywhere else on the page. */
+/** The List row's reply is clamped to the tail of the row: a mark that starts
+ *  past this many characters is off the edge, and counts as not shown. */
+export const REPLY_SHOWN_CHARS = 60;
+
+/** The why line's fields, in the order they are offered, and their labels. */
+const WHY_ORDER: readonly [SearchField, string][] = [
+  ["reply", "Reply"],
+  ["title", "Title"],
+  ["preview", "Message"],
+  ["message", "Message"],
+  ["draft", "Draft"],
+  ["caption", "Status"],
+  ["folder", "Folder"],
+  ["branch", "Branch"],
+  ["pr", "PR"],
+  ["session", "Session"],
+];
+
+export interface WhyLine {
+  label: string;
+  text: string;
+  /** For "In conversation": messages holding every token it holds. */
+  count?: number;
+}
+
+/**
+ * WHY THIS ROW IS HERE, when what the view prints does not show it: the
+ * tokens no printed field of `shown` marks (the reply only within its first
+ * `REPLY_SHOWN_CHARS`), said by the first other field that holds them all,
+ * else by the conversation, else by whichever says the most. Null when every
+ * token is visibly marked — or nothing can say it.
+ */
+export function whyLine(
+  task: Task,
+  q: SearchQuery,
+  shown: ReadonlySet<SearchField>,
+  hit: TranscriptHit | null,
+): WhyLine | null {
+  if (q.tokens.length === 0) return null;
+  const fields = searchFields(task);
+  const visible = (t: SearchToken) =>
+    fields.some((f) =>
+      shown.has(f.field)
+      && fieldMatches(f, t)
+      && (f.field !== "reply" || fieldFind(f.folded, t) <= REPLY_SHOWN_CHARS));
+  const missing = q.tokens.filter((t) => !visible(t));
+  if (missing.length === 0) return null;
+  let best: { line: WhyLine; covers: number } | null = null;
+  for (const [field, label] of WHY_ORDER) {
+    if (field !== "reply" && shown.has(field)) continue;
+    for (const f of fields) {
+      if (f.field !== field) continue;
+      const covers = missing.filter((t) => fieldMatches(f, t)).length;
+      if (covers === missing.length) return { label, text: f.text };
+      if (covers > 0 && (!best || covers > best.covers)) best = { line: { label, text: f.text }, covers };
+    }
+  }
+  if (hit) {
+    const covers = missing.filter((t) => hit.tokens.has(t.text)).length;
+    if (covers === missing.length || (covers > 0 && (!best || covers > best.covers))) {
+      return { label: "In conversation", text: hit.snippet, count: hit.count };
+    }
+  }
+  return best?.line ?? null;
+}
+
+/** This row's why line in a view that prints `shown`, or null. Re-renders
+ *  when the query or this row's own transcript answer moves. */
+export function useSearchWhy(task: Task, shown: ReadonlySet<SearchField>): WhyLine | null {
+  const q = useSearchQuery();
+  const hit = useTranscriptHit(task.key);
+  return useMemo(() => whyLine(task, q, shown, hit), [task, q, shown, hit]);
+}
+
+/** "1 message" / "12 messages". */
+export function messageCountLabel(count: number): string {
+  return `${count} ${count === 1 ? "message" : "messages"}`;
+}
+
+/** THE WHY LINE: "<Field>: …excerpt…" (and "· N messages" for the
+ *  conversation), one muted line, the excerpt cut to start near its first
+ *  match (its end ellipsises) and every token marked like everywhere else. */
 export function SearchWhyLine({ line, className }: { line: WhyLine; className: string }) {
   const q = useSearchQuery();
   return (
     // A span, not a <p>: the Board card that draws it is a <button>, which
     // holds phrasing content only. The stylesheet makes it a line.
     <span className={className}>
-      <span className="tasks-why-label">In conversation: </span>
-      <Highlight text={leadTrim(line.snippet, q)} />
-      <span className="tasks-why-count"> · {matchCountLabel(line.count)}</span>
+      <span className="tasks-why-label">{line.label}: </span>
+      <Highlight text={leadTrim(line.text, q)} />
+      {line.count ? <span className="tasks-why-count"> · {messageCountLabel(line.count)}</span> : null}
     </span>
   );
+}
+
+/** The search field's right padding: what its status seat holds — the
+ *  spinner (12 + 4), the count ("1,234 tasks" at 11px, ~6 px a character),
+ *  the clear button (20) — and 8 px of daylight. */
+export function searchStatusWidth(count: number | null, searching: boolean, clear: boolean): number {
+  const countChars = count === null ? 0 : `${count} ${count === 1 ? "task" : "tasks"}`.length;
+  return 8 + (searching ? 16 : 0) + Math.ceil(countChars * 6.2) + (count !== null ? 4 : 0) + (clear ? 20 : 0);
 }

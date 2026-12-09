@@ -3185,7 +3185,10 @@ input.schedule-when-field {
   display: flex;
   width: 260px;
   max-width: 100%;
-  min-width: 0;
+  /* Never the 90 px sliver a crowded toolbar (the Cards wall's) squeezed it
+     to: 180, or the whole row when the row is narrower than that. The fit
+     ladder's own floor (`--fit-natural`, below) wins where it applies. */
+  min-width: min(180px, 100%);
 }
 
 .schedule-tv-search-icon {
@@ -3215,7 +3218,7 @@ input.schedule-when-field {
   appearance: none;
 }
 .schedule-tv-search.has-status .schedule-tv-search-input {
-  padding-right: 78px;
+  padding-right: var(--search-status-w, 78px);
 }
 .schedule-tv-search-status {
   position: absolute;
@@ -3230,6 +3233,33 @@ input.schedule-when-field {
   color: var(--fg-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+/* With words in the box the clear button takes the field's right edge and
+   the status sits just left of it. */
+.schedule-tv-search.has-text .schedule-tv-search-status {
+  right: 26px;
+}
+.schedule-tv-search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.schedule-tv-search-clear:hover,
+.schedule-tv-search-clear:focus-visible {
+  color: var(--fg);
+  background: var(--row-bg-hover);
 }
 .schedule-tv-search-spin {
   display: inline-flex;
@@ -4550,7 +4580,7 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-search:not(.schedule-tv-pop-search) {
+  .schedule-tv-search:not(.schedule-tv-pop-search):not(.has-text) {
   display: none;
 }
 
@@ -4597,7 +4627,7 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-filters {
+  .schedule-tv-filters:not(:has(> .schedule-tv-search.has-text)) {
   display: none;
 }
 

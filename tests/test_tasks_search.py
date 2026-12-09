@@ -300,6 +300,8 @@ def test_tokens_parse_like_the_page():
     assert tasks_search.lookup_tokens("ab deploy xyz") == ["deploy", "xyz"]
     assert tasks_search.lookup_tokens("x" * 500) == ["x" * tasks_search.MAX_QUERY]
     assert tasks_search.lookup_tokens("") == []
+    # An index without `remove_diacritics` is asked unfolded words.
+    assert tasks_search.parse_query("Café", accents=False) == ["café"]
 
 
 def test_each_token_is_answered_anywhere_in_the_thread(projects_dir):
@@ -315,14 +317,26 @@ def test_each_token_is_answered_anywhere_in_the_thread(projects_dir):
     assert ready and not failed
     by = {h["key"]: h for h in hits}
     assert by["a"]["tokens"] == [0, 1] and by["b"]["tokens"] == [0]
-    # Three messages hold one of the two each; the snippet quotes the one
-    # holding the most, the newest among equals.
-    assert by["a"]["count"] == 3 and by["b"]["count"] == 1
+    # In a the two never meet in one message: no message holds both (count
+    # 0) and the snippet is its newest message holding either.
+    assert by["a"]["count"] == 0 and by["b"]["count"] == 1
     assert by["a"]["snippet"] == "deploy again"
-    p = _write(projects_dir, "c", [_user("deploy the canary now"), _user("deploy later", i=1)])
+    p = _write(projects_dir, "c", [_user("deploy the canary now"), _user("deploy later", i=1),
+                                   _user("canary and deploy again", i=2)])
     tasks_search.sync()
     [c] = tasks_search.search("deploy canary", _keys(p))
-    assert c["snippet"] == "deploy the canary now" and c["tokens"] == [0, 1]
+    assert c["tokens"] == [0, 1] and c["count"] == 2
+    assert c["snippet"] == "canary and deploy again"
+
+
+def test_limit_keeps_the_tasks_holding_every_token(projects_dir):
+    # Many newer tasks hold only the common word; the one older task holding
+    # both must survive a limit of one.
+    old = _write(projects_dir, "old", [_user("the rare zebra")])
+    newer = [_write(projects_dir, f"n{i}", [_user(f"the common {i}")]) for i in range(5)]
+    tasks_search.sync()
+    [hit] = tasks_search.search("the zebra", _keys(old, *newer), limit=1)
+    assert hit["key"] == "old" and hit["tokens"] == [0, 1]
 
 
 def test_a_quoted_phrase_is_exact_and_accents_fold(projects_dir):
@@ -358,12 +372,20 @@ def test_row_branches_read_head_and_pr_heads(tmp_path, monkeypatch):
     wt = tmp_path / "wt"
     wt.mkdir()
     (wt / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
+    # A MAIN checkout (`.git` is a directory): its branch says nothing about
+    # this task, so it is skipped — or every row would read "main".
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    # A linked worktree with a detached HEAD names no branch.
+    (main / ".git" / "worktrees" / "det").mkdir(parents=True)
+    (main / ".git" / "worktrees" / "det" / "HEAD").write_text("0123abcd\n")
     detached = tmp_path / "detached"
-    (detached / ".git").mkdir(parents=True)
-    (detached / ".git" / "HEAD").write_text("0123abcd\n")
+    detached.mkdir()
+    (detached / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'det'}\n")
     monkeypatch.setattr(tasks_mod.pr_status, "head_refs",
                         lambda refs: {"o/r#7": "feature/x"} if "o/r#7" in refs else {})
-    rec = {"worktrees": [str(wt), str(detached), str(tmp_path / "gone")]}
+    rec = {"worktrees": [str(checkout), str(wt), str(detached), str(tmp_path / "gone")]}
     assert tasks_mod._row_branches(rec, [{"repo": "o/r", "number": 7}]) == [
         "agent/fix-rail-2", "feature/x"]
     assert tasks_mod._row_branches(None, []) == []

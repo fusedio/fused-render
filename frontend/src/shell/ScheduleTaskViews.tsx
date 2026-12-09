@@ -27,7 +27,14 @@ import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "
 import { taskFaceShown, taskIconHref } from "./task-icons";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { SearchWhyLine, useSearchWhy } from "./task-transcript-search";
+import {
+  BOARD_FIELDS,
+  LIST_FIELDS,
+  SearchWhyLine,
+  searchStatusWidth,
+  useSearchWhy,
+  withFields,
+} from "./task-transcript-search";
 import { Highlight } from "./search-highlight";
 import { idNumber } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
@@ -1105,7 +1112,7 @@ export function DraftChip({ draft, onPick, active = false }: {
   const body = (
     <>
       <span className="tasks-draft-pill-icon" aria-hidden>{ICON_PENCIL_LINE}</span>
-      {draft.text}
+      <Highlight text={draft.text} />
     </>
   );
   if (!onPick) {
@@ -1772,7 +1779,13 @@ export function TaskFilterControls({
 
   return (
     <div className="schedule-tv-filters">
-      <div className={"schedule-tv-search" + (searchCount !== null || searching ? " has-status" : "")}>
+      <div
+        className={"schedule-tv-search" + (filters.search ? " has-text has-status" : searching ? " has-status" : "")}
+        // The input's right padding is exactly what the status seat holds (the
+        // spinner, the count's digits, the clear button), so the words never
+        // run under it and a short count never wastes the field.
+        style={{ ["--search-status-w" as string]: `${searchStatusWidth(searchCount, searching, !!filters.search)}px` }}
+      >
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
         <input
           type="search"
@@ -1782,7 +1795,9 @@ export function TaskFilterControls({
           aria-label="Search tasks"
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key !== "Escape") return;
+            // An IME composing (Japanese, Chinese…) owns Esc: it cancels the
+            // candidate, never the search.
+            if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
             // Esc CLEARS a box with words in it (and stops there); an empty
             // box keeps the old meaning, leaving the field, and lets the key
             // go on to whatever else listens for it.
@@ -1811,6 +1826,22 @@ export function TaskFilterControls({
             </span>
           )}
         </span>
+        {/* The visible clear: the native × is hidden (it sat under the
+            count), so the field draws its own, after the count. */}
+        {filters.search && (
+          <button
+            type="button"
+            className="schedule-tv-search-clear"
+            aria-label="Clear search"
+            data-hint="Clear search (Esc)"
+            onClick={() => onChange({ ...filters, search: "" })}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        )}
       </div>
 
       {/* MERGED, at the toolbar's last rung (see `merged`): one trigger, both
@@ -3806,10 +3837,11 @@ function TaskNode({
   // Hidden while the side peek holds this row's draft (tasks-lib.draftHeldByPeek).
   const heldInPeek = draftHeldByPeek(task, peeked);
   const draft = heldInPeek ? null : draftTag(task);
-  // WHY THIS ROW MATCHED THE SEARCH, when nothing on it says so: the words were
-  // found deeper in its conversation (task-transcript-search.tsx). Null on
-  // every row while the box is empty, so a resting row keeps its one line.
-  const why = useSearchWhy(task.key);
+  // WHY THIS ROW MATCHED THE SEARCH, when what the row prints does not show
+  // it — a reply cut off past its edge, a message, a branch, the conversation
+  // (task-transcript-search `whyLine`). Null on every row while the box is
+  // empty, so a resting row keeps its one line.
+  const why = useSearchWhy(task, withFields(LIST_FIELDS, { folder: showProject, pr: !!prRef }));
   // Run now / Re-run. tasks-lib decides all of it — whether it is offered,
   // which message it acts on, and WHICH CALL that is. The run-now half comes
   // from the same function the drag asks (runNowIntent), so the button and the
@@ -6704,7 +6736,9 @@ function TaskCard({
   const jobs = limit ? null : jobBadge(task);
   /** …and what a waiting card is waiting on — the List row's sentence. */
   const asking = attentionCaption(task);
-  const why = useSearchWhy(task.key);
+  // The card prints no reply: a match there (or anywhere else it does not
+  // print) is said on its why line.
+  const why = useSearchWhy(task, withFields(BOARD_FIELDS, { folder: showProject }));
   const [busy, setBusy] = useState(false);
   /** Retry now is the press in flight — its button says so. */
   const [retrying, setRetrying] = useState(false);

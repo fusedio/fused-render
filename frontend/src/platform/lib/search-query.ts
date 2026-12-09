@@ -8,6 +8,12 @@
 //   * Whitespace splits words; `"a quoted run"` is one exact phrase (an
 //     unclosed quote runs to the end, so the box reads sensibly mid-typing).
 //   * Every token must match somewhere on the task, in any order and any field.
+//   * A token under three characters matches only as a WHOLE word (bounded by
+//     the string's ends or by characters that are not letters or digits):
+//     "up" finds "set-up" and "Up", never "cleanup" or "updated"; "1" finds
+//     "part 1", never "T001" or "1st". Longer tokens are substrings. The
+//     filter and the marks use the one `find`, so a row is never kept by a
+//     match the marks would not show, nor the reverse.
 //   * Case- and diacritic-insensitive: `fold` lower-cases and strips combining
 //     marks (NFD), so "cafe" finds "Café".
 //   * ID-SHAPED tokens also compare numerically: `T001`, `t1`, `task-001`,
@@ -31,6 +37,11 @@ export type IdKind = "task" | "message" | "pr";
 export interface SearchToken {
   /** Folded text, matched as a substring of folded fields. */
   text: string;
+  /** As typed, lower-cased but NOT accent-stripped: what the server is sent
+   *  (an index without `remove_diacritics` needs the accents). */
+  raw: string;
+  /** Under three characters: matches whole words only. */
+  short: boolean;
   /** Typed in quotes. */
   phrase: boolean;
   /** Set for an id-shaped token: what it names, by number. */
@@ -76,40 +87,70 @@ export function parseSearch(raw: string): SearchQuery {
   const seen = new Set<string>();
   for (const m of raw.slice(0, MAX_QUERY_CHARS).matchAll(TOKEN)) {
     const phrase = m[1] !== undefined;
-    const text = fold(phrase ? m[1]!.replace(/\s+/g, " ").trim() : m[2]!);
+    const typed = phrase ? m[1]!.replace(/\s+/g, " ").trim() : m[2]!;
+    const text = fold(typed);
     if (!text || seen.has((phrase ? '"' : "") + text)) continue;
     seen.add((phrase ? '"' : "") + text);
     const id = phrase ? undefined : idOf(text);
-    tokens.push(id ? { text, phrase, id } : { text, phrase });
+    const token: SearchToken = { text, raw: typed.toLowerCase(), phrase, short: text.length < SERVER_TOKEN_MIN };
+    tokens.push(id ? { ...token, id } : token);
   }
   return { tokens };
 }
 
+/** The query's canonical spelling: what it means, not how it was typed (a
+ *  trailing space or a doubled one spells the same). The page memoises on it. */
+export function queryKey(q: SearchQuery): string {
+  return q.tokens.map((t) => (t.phrase ? `"${t.raw}"` : t.raw)).join(" ");
+}
+
 /** The tokens the transcript index is asked: long enough for a trigram, and
- *  not id-shaped (an id is an exact number, and a substring search would find
- *  `#1234` for `#123`). */
+ *  not a PR number (`#123` is exact; a substring search would find `#1234`).
+ *  Other id-shaped tokens go too — `t800` or `m365` may be words in a
+ *  conversation; the page ORs the id match and the text match. */
 export function serverTokens(q: SearchQuery): SearchToken[] {
-  return q.tokens.filter((t) => !t.id && t.text.length >= SERVER_TOKEN_MIN);
+  return q.tokens.filter((t) => !t.short && t.id?.kind !== "pr");
 }
 
 /** What the transcript search is sent for `q`, or "" when nothing is asked:
- *  the server tokens, a phrase in quotes, in order. The server parses it back
- *  into the same token texts. */
+ *  the server tokens as typed (accents kept, the server folds if its index
+ *  does), a phrase in quotes, in order. The server parses it back into the
+ *  same tokens in the same order, so a hit's token indexes are `serverTokens`'. */
 export function serverQuery(q: SearchQuery): string {
   return serverTokens(q)
-    .map((t) => (t.phrase || /\s/.test(t.text) ? `"${t.text.replace(/"/g, "")}"` : t.text))
+    .map((t) => (t.phrase || /\s/.test(t.raw) ? `"${t.raw.replace(/"/g, "")}"` : t.raw))
     .join(" ");
 }
 
-/** Where `token` occurs in `folded` from `from` on, or -1. A PR token never
- *  matches when a digit follows it ("#123" is not in "#1234"). */
+function isWordChar(code: number): boolean {
+  if (Number.isNaN(code)) return false;
+  if (code < 128) {
+    return (code >= 48 && code <= 57) || (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+  }
+  return /[\p{L}\p{N}]/u.test(String.fromCharCode(code));
+}
+
+/** Where `token` occurs in `folded` from `from` on, or -1. A short token
+ *  only as a whole word; a PR token never when a digit follows it ("#123" is
+ *  not in "#1234"). */
 function find(folded: string, token: SearchToken, from: number): number {
   for (let at = folded.indexOf(token.text, from); at >= 0; at = folded.indexOf(token.text, at + 1)) {
-    if (token.id?.kind !== "pr") return at;
-    const next = folded.charCodeAt(at + token.text.length);
-    if (!(next >= 48 && next <= 57)) return at;
+    if (token.short) {
+      if (at > 0 && isWordChar(folded.charCodeAt(at - 1))) continue;
+      if (isWordChar(folded.charCodeAt(at + token.text.length))) continue;
+    }
+    if (token.id?.kind === "pr") {
+      const next = folded.charCodeAt(at + token.text.length);
+      if (next >= 48 && next <= 57) continue;
+    }
+    return at;
   }
   return -1;
+}
+
+/** Where `token` first occurs in an already-folded field, or -1. */
+export function fieldFind(folded: string, token: SearchToken): number {
+  return find(folded, token, 0);
 }
 
 /** Does an already-folded field hold `token` (as text)? */
