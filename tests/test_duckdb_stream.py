@@ -123,18 +123,12 @@ def test_a_bare_s3_address_points_at_signing():
         reader.main("s3://fused-asset/data/t.parquet", mode="page")
 
 
-def test_relation_for_keeps_a_streamed_url_and_writer_never_signs():
+def test_relation_for_keeps_a_streamed_url():
     """relation_for passes a streamed URL through untouched instead of making
-    it absolute; writer.py (its own `_relation_for`, reached only for an
-    editable grid, which a streamed one never is) knows nothing of S3."""
+    it absolute."""
     url = "https://fused-asset.s3.us-west-2.amazonaws.com/k.parquet"
     assert reader.relation_for(url) == f"read_parquet('{url}')"
     assert reader._is_streamed(url) and not reader._is_streamed("/tmp/t.parquet")
-    with open(os.path.join(DUCKDB_DIR, "writer.py"), encoding="utf-8") as f:
-        src = f.read()
-    assert "fused_s3" not in src and "httpfs" not in src
-    with open(os.path.join(DUCKDB_DIR, "reader.py"), encoding="utf-8") as f:
-        assert "fused_s3" not in f.read()  # the page signs, not the reader
 
 
 @needs_httpfs

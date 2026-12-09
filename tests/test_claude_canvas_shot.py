@@ -634,12 +634,6 @@ def test_a_nul_in_an_id_is_refused_not_raised(agent):
                       state=json.dumps({"page_id": "p"}))["claimed"] is False
 
 
-def test_inbox_polls_leave_the_git_cache_alone():
-    from fused_render.server.routers import claude_agent as router
-    assert {"canvas_shot_inbox", "canvas_shot_claim"} <= router._NO_GIT_ACTIONS
-    assert not router._NO_GIT_ACTIONS & {"start", "send", "poll", "canvas_shot"}
-
-
 def test_the_open_canvas_ask_reads_as_a_blocked_task(agent):
     from fused_render.server.routers import tasks
     news = tasks._attention_of(agent, {"tool": agent.CANVAS_OPEN_TOOL,

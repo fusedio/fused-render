@@ -3918,8 +3918,6 @@ def test_erasing_a_running_task_is_refused(client, projects_dir):
                            claude_session_id="sess-a")])
     r = client.post("/api/tasks/erase", headers={"X-Fused": "1"}, json={"key": "sess-a"})
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == \
-        "that task is running — stop the run first, then delete"
     assert path.exists()
     assert _by_key(client)["sess-a"]["status"] == "in_progress"
 

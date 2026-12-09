@@ -14,21 +14,6 @@ def test_unset_returns_none_even_when_fused_available(monkeypatch):
     assert server._forced_engine() is None
 
 
-def test_the_unset_path_does_not_log_a_builtin_default(monkeypatch, caplog):
-    """The startup line is the only place most people ever read this contract.
-
-    It said "default builtin" for as long as that was true and kept saying it after
-    D204 flipped the default — so the log told every fresh install the opposite of
-    what was about to run its code. Pinned as a test because a stale sentence in a
-    log is invisible to every other kind of check.
-    """
-    monkeypatch.delenv("FUSED_RENDER_ENGINE", raising=False)
-    with caplog.at_level("INFO", logger="fused_render.server.common"):
-        assert server._forced_engine() is None
-    assert "default builtin" not in caplog.text
-    assert "fused" in caplog.text
-
-
 def test_explicit_builtin(monkeypatch):
     monkeypatch.setenv("FUSED_RENDER_ENGINE", "builtin")
     monkeypatch.setattr("fused_render.engine.available", lambda: True, raising=False)

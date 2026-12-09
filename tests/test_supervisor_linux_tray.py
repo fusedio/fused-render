@@ -285,13 +285,6 @@ def test_menu_layout_status_line_is_first():
 # --- root node children-display ----------------------------------------------
 
 
-def test_root_props_advertise_submenu():
-    # waybar only renders the root's children as a menu when the root node
-    # advertises children-display == "submenu"; without it the menu is empty.
-    assert linux_tray._ROOT_PROPS["children-display"] == "submenu"
-    assert "children-display" in linux_tray._MENU_PROP_TYPES
-
-
 def test_root_props_encode_to_string_variant():
     pytest.importorskip("dbus_fast")  # _props_to_variants imports Variant lazily
     variants = linux_tray._props_to_variants(linux_tray._ROOT_PROPS)

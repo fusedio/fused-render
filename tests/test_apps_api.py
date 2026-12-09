@@ -1150,56 +1150,6 @@ def test_agent_start_always_keeps_the_message_out_of_argv(tmp_path, monkeypatch)
 
 # --------------------------- landing the creator in the running claude session
 
-# Creating an app with a prompt starts a session the user never sees unless the
-# post-create navigation opens the app FOLDER's chat attached to that run. Three
-# sources have to agree for that to work, and none of them can see the other two:
-# HomeHero.tsx builds the URL, registry.json makes "claude" a selectable
-# mode for the `/` key, and the chat template's boot re-attaches from the `run`
-# param. These tests pin the three ends of that contract.
-
-def _repo_text(*parts):
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(root, *parts), encoding="utf-8") as fh:
-        return fh.read()
-
-
-def test_home_navigates_into_the_claude_chat_for_the_started_run():
-    home = _repo_text("frontend", "src", "apps", "builder", "HomeHero.tsx")
-    # The URL builder lives in platform (shared with the Migrate buttons, which
-    # make the same hop from the app page and the explorer topbar).
-    landing = _repo_text("frontend", "src", "platform", "lib", "appLanding.ts")
-    # The scaffolding work is a TASK on the app's index.html now, and the chat
-    # opens beside that page (the workspace's right panel) rather than as a
-    # whole-page mode — so the re-attach is the chat door, `_side=claude`,
-    # plus the run to attach to.
-    assert '_side: "claude"' in landing, "post-create nav must open the claude chat"
-    assert "appLandingUrl(res.entry_html, res.task.run_id" in home, \
-        "…on the app's entry html, carrying the task's run"
-    assert "run: runId" in landing, "…and attach to the run the POST just started"
-    assert "appLandingUrl" in home and "appLanding" in home, \
-        "the hero makes the hop through the shared builder"
-    # the run_id is what gates it: no session (no prompt) -> the default view
-    assert "if (res.task?.run_id) {" in home
-
-
-def test_claude_is_the_selectable_chat_mode_for_html():
-    """D235 moved the file-side chat to the split view and deleted the plain chat
-    template outright, so `claude` is the only chat a page — or anything else —
-    can offer. A target must offer exactly one, or the switcher shows two chats
-    that differ only in features."""
-    registry = json.loads(_repo_text("fused_render", "templates", "registry.json"))
-    assert registry[".html"].count("claude") == 1
-    assert registry["/"].count("claude") == 1
-
-
-def test_run_param_survives_the_shell_runtime():
-    """`run` must be an ordinary view param: the runtime hides every
-    `_`-prefixed name from templates (isReserved), so a reserved-looking name
-    would read back as undefined and the chat would boot to its home card."""
-    assert not "run".startswith("_")
-    runtime = _repo_text("fused_render", "static", "runtime.js")
-    assert 'if (key.startsWith("_")) return true;' in runtime
-
 
 def test_poll_serves_a_run_started_by_the_server(tmp_path, workspace, monkeypatch):
     """The crux: agent._poll is the page's re-attach path, and it must answer

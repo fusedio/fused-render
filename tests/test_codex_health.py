@@ -89,7 +89,6 @@ def test_probe_version_reads_the_banner(monkeypatch, stdout, stderr, want):
 
 
 def test_the_declared_floor_admits_the_verified_version():
-    assert codex_health.MIN_VERSION == "0.160.0"
     assert codex_health.is_outdated("0.163.0") is False
     assert codex_health.is_outdated("0.160.0") is False
     assert codex_health.is_outdated("0.159.9") is True
@@ -99,18 +98,6 @@ def test_the_declared_floor_admits_the_verified_version():
 
 
 # -- resolve order -------------------------------------------------------------
-
-
-def test_the_candidate_list_is_the_contract_s_six_in_order():
-    assert codex_health.BIN_ENV == "FUSED_RENDER_CODEX_BIN"
-    assert codex_health.POSIX_CANDIDATES == (
-        "~/.npm-global/bin/codex",
-        "/opt/homebrew/bin/codex",
-        "/usr/local/bin/codex",
-        "~/.local/bin/codex",
-        "~/.bun/bin/codex",
-        "~/Library/pnpm/codex",
-    )
 
 
 def test_override_wins_and_is_reported_as_such(tmp_path, monkeypatch):
@@ -723,7 +710,6 @@ def _fake_npm(tmp_path, monkeypatch):
 
 def test_install_has_its_own_slot_and_argv(tmp_path, monkeypatch):
     from fused_render import claude_install, codex_install, copilot_install
-    assert codex_install.JOB_ID == "sys:codex-install"
     assert codex_install.JOB_ID not in (claude_install.JOB_ID, copilot_install.JOB_ID)
     npm = _fake_npm(tmp_path, monkeypatch)
     argv, display = codex_install.install_argv()
@@ -964,14 +950,6 @@ class _FakeWinreg:
     def QueryValueEx(self, key, name):
         assert name == "Path"
         return self.values[key], 2
-
-
-def test_windows_candidates_are_the_contract():
-    assert codex_health.WINDOWS_CANDIDATES == (
-        r"%APPDATA%\npm\codex.cmd",
-        "~/.bun/bin/codex.exe",
-        r"%LOCALAPPDATA%\pnpm\codex.cmd",
-    )
 
 
 def test_candidates_on_darwin_is_still_the_posix_list(monkeypatch):

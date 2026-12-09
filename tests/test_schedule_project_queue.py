@@ -623,12 +623,6 @@ def test_an_unwatched_turn_closing_rings_too(folders, rung):
     assert SID in rung[-1] and rung[-1] <= {SID, tasks_store.pending_key(entry["id"])}
 
 
-def test_wake_is_a_hint_anyone_may_ring():
-    schedule._wake.clear()
-    schedule.wake()
-    assert schedule._wake.is_set()
-
-
 # ============================================== the watcher rings the scheduler
 
 

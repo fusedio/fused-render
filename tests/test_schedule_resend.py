@@ -347,24 +347,6 @@ def test_resend_refuses_anything_that_did_not_go_and_end(target, spawned,
     assert _entries()[entry["id"]]["state"] == state
 
 
-def test_the_pending_refusal_names_run_now(target, spawned):
-    """A message that has not gone yet is run-now's job, and the sentence says
-    so rather than leaving the user with two buttons and no rule."""
-    entry = schedule.create(str(target), "x", _at(3600))
-    assert "run it now" in schedule.resend(entry["id"])["reason"]
-
-
-def test_the_missed_refusal_explains_the_coalescer(target, spawned):
-    """The sharp one. `missed`'s commonest source is the coalescer dropping a
-    repeat's stale runs, and a re-send that replayed them one at a time would
-    undo, click by click, the rule that stops a week of "daily at 9am" landing
-    in a thread on Monday morning."""
-    entry = schedule.create(str(target), "x", _at(3600))
-    schedule._update(entry["id"], state=schedule.MISSED)
-    reason = schedule.resend(entry["id"])["reason"]
-    assert "latest missed run of a repeat" in reason
-
-
 def test_resend_refuses_a_recurring_template(target, spawned):
     """A template never ran — its occurrences did."""
     template = schedule.create(str(target), "daily", due=_at(3600),

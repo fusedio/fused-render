@@ -313,14 +313,6 @@ def test_trace_4_folder_grammar_on_pull(sim):
     _assert_invariants(w)
 
 
-def test_trace_5_lock_owned_after_update(sim):
-    """Incident 5, lock owned after update: a pre-update fused-render's flock
-    outlived the app swap. Not modelable in one process (the flock is per
-    process and this process re-takes its own lock by design)."""
-    pytest.skip("cross-process flock after an app update: covered by "
-                "test_canvas_sync_watcher's lock tests and the self-port guard (PR #2024)")
-
-
 @pytest.mark.parametrize("revision_mode", [True, False], ids=["revision", "old_server"])
 def test_trace_6_delete_wedge_and_silent_rollback(sim, revision_mode):
     """Incident 6, delete wedge + silent rollback: the hosted tab deletes a

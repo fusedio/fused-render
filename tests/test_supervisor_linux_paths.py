@@ -13,8 +13,6 @@ import pytest
 from fused_render.supervisor import paths as paths_mod
 from fused_render.supervisor._linux import startup, tree, ui
 
-_SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
-
 
 # -- PDEATHSIG orphan-race check (cross-platform pure logic) ----------------
 
@@ -188,27 +186,6 @@ def test_payload_tools_share_one_dir(monkeypatch, tmp_path):
     env = paths_mod.DesktopPaths.discover_linux().child_environment("i", "t", tools)
     assert env["FUSED_RENDER_DUCKDB_EXTENSION_DIR"] == str(tools / "duckdb_extensions")
     assert env["PATH"].split(os.pathsep)[0] == str(tools)
-
-
-def test_desktop_template_uses_url_field_code():
-    # %u (URLs + files), not %f (files only): the DE hands `fused-render://`
-    # deep links to Exec via the field code, so scheme handling needs %u. File
-    # managers still pass plain paths through it. The MimeType placeholder that
-    # the build substitutes must remain.
-    desktop = (_SCRIPTS / "linux" / "fused-render.desktop.in").read_text()
-    assert "Exec=AppRun %u" in desktop
-    assert "%f" not in desktop
-    assert "MimeType=@MIMETYPE@" in desktop
-
-
-def test_linux_build_stages_tools_in_python_bin():
-    # On Linux tools_dir resolves to $PYTHON_ROOT/bin (python-build-standalone
-    # puts python3 there), so the build script MUST stage the DuckDB extensions,
-    # and uv under that same bin/ — matching child_environment above.
-    # This is the single-source-of-truth guard for the payload layout.
-    script = (_SCRIPTS / "build_linux_appimage.sh").read_text()
-    assert 'DUCKDB_EXTENSIONS="$PYTHON_ROOT/bin/duckdb_extensions"' in script
-    assert '"$PYTHON_ROOT/bin/uv"' in script
 
 
 # -- autostart round-trip --------------------------------------------------

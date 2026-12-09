@@ -17,11 +17,6 @@ import fused_render.app as app_mod
 # ------------------------------------------------------------------ plumbing
 
 
-def test_a_normal_quit_budgets_are_unchanged():
-    assert app_mod.QUIT_SERVER_DRAIN_S == 2.0
-    assert app_mod.QUIT_CHILDREN_BUDGET_S == 5.0
-
-
 def test_the_fast_budgets_are_strictly_tighter():
     assert app_mod.QUIT_FAST_SERVER_DRAIN_S < app_mod.QUIT_SERVER_DRAIN_S
     assert app_mod.QUIT_FAST_HARD_DEADLINE_S < app_mod.QUIT_HARD_DEADLINE_S

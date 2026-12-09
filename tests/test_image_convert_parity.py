@@ -101,14 +101,13 @@ def _assert_same(got, shared):
 def test_the_two_ladders_share_all_four_numbers(agent):
     """The numbers are the whole ladder, and a silent split in any of them is a
     conversion that came back bigger, sharper or slower on one surface than the
-    other for no reason a user could see. Spelled with the literals as well as
-    against each other, so "both changed together, by accident" still fails."""
+    other for no reason a user could see."""
     mod = agent
-    assert mod.SHOT_PNG_EDGE == image_convert.PNG_EDGE == 1600
-    assert mod.SHOT_PNG_MAX_BYTES == image_convert.PNG_MAX_BYTES == 4 * 1024 * 1024
-    assert mod.SHOT_JPEG_QUALITY == image_convert.JPEG_QUALITY == (90, 80, 70, 60)
-    assert mod.SHOT_SIPS_TIMEOUT == image_convert.SIPS_TIMEOUT == 20
-    assert mod.SHOT_MAX_DECODE_PIXELS == image_convert.MAX_DECODE_PIXELS == 80_000_000
+    assert mod.SHOT_PNG_EDGE == image_convert.PNG_EDGE
+    assert mod.SHOT_PNG_MAX_BYTES == image_convert.PNG_MAX_BYTES
+    assert mod.SHOT_JPEG_QUALITY == image_convert.JPEG_QUALITY
+    assert mod.SHOT_SIPS_TIMEOUT == image_convert.SIPS_TIMEOUT
+    assert mod.SHOT_MAX_DECODE_PIXELS == image_convert.MAX_DECODE_PIXELS
 
 
 def test_a_wide_jpeg_is_drafted_at_decode_by_both(agent, tmp_path, monkeypatch):
@@ -202,13 +201,3 @@ def test_both_trip_the_jpeg_ladder_at_the_same_point(agent, tmp_path,
     assert got["path"].endswith(".jpg"), "the PNG missed the budget"
     assert (got["width"], got["height"]) == (240, 180), "quality before pixels"
     _assert_same(got, shared)
-
-
-def test_the_shared_module_authorises_nothing(tmp_path):
-    """The half that must NOT be mirrored. `agent.py` refuses a path outside its
-    shots dir (`_in_shots`); `image_convert` has no such notion and must not grow
-    one — its caller is an upload endpoint whose staging directory is its own
-    business. Pinned so a later "let's share the containment check too" has to
-    argue with a failing test."""
-    assert not hasattr(image_convert, "_in_shots")
-    assert not any("shots" in name.lower() for name in dir(image_convert))

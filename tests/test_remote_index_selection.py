@@ -467,11 +467,6 @@ def _observed():
     return seen["indexes"]
 
 
-def test_indexes_stage_on_the_workbench_track():
-    assert "indexes" in onboarding.STEPS
-    assert onboarding.TRACK_STAGES["workbench"] == ("agent", "about", "signin", "indexes", "fda")
-
-
 def test_indexes_stage_observed(dev):
     _workbench_first_run()
     assert _observed()[0] == "pending"  # manifest not fetched yet

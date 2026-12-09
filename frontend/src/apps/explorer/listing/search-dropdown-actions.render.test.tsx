@@ -580,7 +580,7 @@ describe("the clear button exits the omnibox entirely (ITEM 2, 2026-09-10)", () 
   // was satisfied by the very click meant to leave it. Driven here through
   // the real completion dropdown (this harness's FileSearchField passes no
   // `entries`, so the teaching-examples panel itself never renders through
-  // it — see search-completion-width.test.ts for that surface, and DECISIONS'
+  // it — see DECISIONS'
   // "Correction 4" for why `entries: []` yields no examples by design) —
   // the underlying defect is the same one either dropdown surface would
   // show: the box looks unfocused but the dropdown stays open behind it.

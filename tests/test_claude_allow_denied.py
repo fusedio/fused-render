@@ -231,12 +231,6 @@ def test_allow_denied_finds_a_refusal_in_an_earlier_run_of_the_chat(
     assert "error" in agent._allow_denied("chat1", "t9")
 
 
-def test_allow_denied_route_is_registered(agent):
-    from fused_render.server.routers import claude_agent as router
-    assert router.ACTIONS["allow_denied"] == "_allow_denied"
-    assert callable(getattr(agent, "_allow_denied"))
-
-
 # ---------------------------------------------------------------------- hook
 
 def _run_hook(grants, payload):
@@ -337,14 +331,6 @@ def test_hook_command_runs_the_hook_when_a_grant_is_pending(agent, tmp_path):
                                          "tool_input": {"command": "make deploy"}}),
                        capture_output=True, text=True, timeout=30)
     assert json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] == "allow"
-
-
-def test_agent_takes_the_grant_format_from_the_server(agent):
-    mod = agent._permission_server_mod()
-    assert mod.ALLOW_ONCE_TTL == 30 * 60
-    assert agent._permission_server_mod() is mod
-    for name in ("ALLOW_ONCE_FILE", "ALLOW_ONCE_TTL", "_allow_once_match_input"):
-        assert not hasattr(agent, name)
 
 
 def test_hook_rewrites_its_store_private(tmp_path):

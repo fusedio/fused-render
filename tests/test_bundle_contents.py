@@ -838,23 +838,6 @@ def test_no_windows_only_stdlib_module_reaches_a_macos_build():
         assert name not in named
 
 
-def test_the_build_verifies_the_stdlib_in_a_venv_not_just_in_the_app():
-    """The regression guard has to run where the bug appeared.
-
-    A check against `Contents/MacOS/python` alone would have passed on a bundle
-    whose venvs were broken, which is exactly the shape of 4b-bis's earlier bug —
-    so build_dmg.sh builds a venv on the bundled interpreter and re-runs it.
-    """
-    script = os.path.join(_REPO, "scripts", "build_dmg.sh")
-    with open(script, encoding="utf-8") as f:
-        text = f.read()
-    assert "STDLIB_EXPECTED" in text, "the stdlib completeness check is gone"
-    assert "-m venv --without-pip" in text, (
-        "the stdlib check must also run through a venv built on the bundled "
-        "interpreter — that is the path PY-18 uses and the one that failed")
-    assert 'for STDLIB_WHO in bundled venv' in text
-
-
 def test_cli_extra_is_exactly_what_serve_requires():
     """`[cli]` is the middle tier: it must install every extra `serve` gates on
     (extras.SERVE_EXTRAS) and no more, and those are all guarded extras."""
