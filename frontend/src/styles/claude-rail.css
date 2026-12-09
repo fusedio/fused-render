@@ -334,14 +334,16 @@
   opacity: 0.25;
   transition: opacity 120ms ease;
 }
-/* …one IN PROGRESS or BLOCKED (the board's two lanes: in_progress + queued,
-   blocked + needs_attention) at half, so live or stuck work in another tab
+/* …one IN PROGRESS or BLOCKED (the board's two lanes: in_progress + queued
+   + a live background job's blue ring, tasks-lib `boardLane`; blocked +
+   needs_attention) at half, so live or stuck work in another tab
    still reads (owner, 2026-12-09: "have the in progress and blocked to be
    like 50% alpha rather than 25%"). Before the hover rule: same
    specificity, the pointer still wins. */
 .claude-rail-seat.is-off:has(
     .schedule-ring--in_progress,
     .schedule-ring--queued,
+    .schedule-ring--background,
     .schedule-ring--blocked,
     .schedule-ring--needs_attention
   ) {
