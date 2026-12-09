@@ -1,6 +1,6 @@
 ---
 name: making-a-release
-description: Use when cutting a new fused-render release, bumping the version, or creating a release tag — bumps __version__, lands it on protected main via a bump PR, then tags vX.Y.Z and pushes the tag to trigger the release workflow (DMG/AppImage builds, GitHub Release, PyPI upload).
+description: Use when cutting a new fused-render release, bumping the version, or creating a release tag — bumps __version__, lands it on protected main via a bump PR, then tags vX.Y.Z and pushes the tag to trigger the release workflow (DMG/AppImage builds, GitHub Release, PyPI upload). Also when a release run is held because its test gate (verify) failed.
 ---
 
 # Making a Release
@@ -90,6 +90,40 @@ A release is: bump `__version__`, land that bump on `main` **through a PR**, the
    If `publish-pypi` failed, rerun just that job (`gh run rerun <run-id> --failed`);
    `build-pypi` refusing a tag/version mismatch means the tag is wrong, not the job.
 
+## When the test gate fails
+
+The first job in `release.yml`, `verify`, runs the full test workflow on the
+tagged commit; nothing is built or published until it passes. When it fails the
+run stops there and nothing has shipped yet. Work down this list:
+
+1. **Read the failure.** `gh run view <run-id> --log-failed`. A test that fails
+   once and passes on rerun is a flake: `gh run rerun <run-id> --failed`. That
+   needs no override.
+2. **A real failure: fix forward.** Fix it in a PR, then cut the next patch
+   version (steps 1–9). The default answer.
+3. **Ship anyway: only when the user explicitly asks.** This publishes a build
+   with failing tests to PyPI, the DMGs and Homebrew, and a PyPI version can
+   never be re-uploaded. So confirm with the user first, naming the failing tests.
+   Then dispatch the release workflow **from the tag** with the override on:
+   ```bash
+   gh workflow run release.yml --ref vX.Y.Z \
+     -f tag=vX.Y.Z -f platforms=all -f ignore_test_failures=true
+   gh run list --workflow=release.yml --limit 1   # watch this new run
+   ```
+   - `--ref vX.Y.Z` is required. `prepare-release` refuses a run whose commit
+     isn't the tag's commit, and from `main` it would be a different commit.
+   - With the box ticked, `verify` is skipped and `verify-nonblocking` runs the
+     same tests alongside the builds. The release doesn't wait for it, but its
+     result stays on the run, and the run summary carries a warning.
+   - GitHub reads the workflow file from the tag. Tags cut before the override
+     landed (v0.8.80 and earlier) have no `ignore_test_failures` input, and `gh`
+     rejects it as an unexpected input. For those, the only choices are the
+     rerun in step 1 or a new patch version.
+   - Leave the original failed run as it is. The dispatch is a separate run.
+     If that one later turns green on a rerun, `prepare-release` reuses the
+     existing GitHub Release. `publish-pypi` then fails because the version
+     already exists on PyPI, which is expected and harmless.
+
 ## Quick Reference
 
 | Thing | Value |
@@ -102,6 +136,7 @@ A release is: bump `__version__`, land that bump on `main` **through a PR**, the
 | How the bump lands | bump PR into protected `main`, squash-merged (never a direct push) |
 | What gets tagged | the squash-merge commit on `main`, after `git pull` |
 | Do NOT edit | `pyproject.toml` version (dynamic via hatchling) |
+| Test gate failed | flake → `gh run rerun <id> --failed`; ship anyway (user asked) → `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z -f platforms=all -f ignore_test_failures=true` |
 
 ## Common Mistakes
 
