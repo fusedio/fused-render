@@ -119,9 +119,9 @@ describe("the surfaces that say them", () => {
     expect(VIEWS).toContain("usageLimitCaption,");
     expect(VIEWS.match(/const limit = usageLimitCaption\(task\);/g)).toHaveLength(2);
     expect(VIEWS).toContain('<span className="tasks-row-queue" data-hint={limit} {...pressRow}>');
-    expect(VIEWS).toContain('{limit && <span className="tasks-card-queue">{limit}</span>}');
+    expect(VIEWS).toContain('{limit && <span className="tasks-card-queue"><Highlight text={limit} /></span>}');
     expect(CARDS).toContain("usageLimitCaption,");
-    expect(CARDS).toContain('{limit && <span className="task-card-limit">{limit}</span>}');
+    expect(CARDS).toContain('{limit && <span className="task-card-limit"><Highlight text={limit} /></span>}');
     // …and the Cards wall's line measures rather than guessing: no width, no
     // breakpoint, it ellipsises inside itself.
     const css = CARDS_CSS.replace(/\/\*[\s\S]*?\*\//g, "");

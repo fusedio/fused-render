@@ -26,7 +26,10 @@
 import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "@shell/TaskBulk";
 import { taskFaceShown, taskIconHref } from "./task-icons";
 import { useArchiveConfirm } from "@shell/archive-confirm";
+import { MenuIcons } from "@platform/ui/MenuIcons";
 import { SearchWhyLine, useSearchWhy } from "./task-transcript-search";
+import { Highlight } from "./search-highlight";
+import { idNumber } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
 import {
   Fragment,
@@ -912,7 +915,9 @@ export function IdentityChip({ name, title, onPick, active = false }: {
   onPick?: () => void;
 }) {
   if (!name) return null;
-  const body = <span className="schedule-tv-id-name">{name}</span>;
+  // The search's marks (search-highlight): the folder name is what the reader
+  // sees, so a match on it is marked here, in every view that seats the chip.
+  const body = <span className="schedule-tv-id-name"><Highlight text={name} /></span>;
   if (!onPick) {
     return (
       <span className="schedule-tv-id" data-hint={title || name}>{body}</span>
@@ -987,7 +992,9 @@ export function PrNumChip({ prRef, status }: { prRef: PrRef; status?: string | n
       {status !== undefined && (
         <span className="task-pr-dot" data-status={status || undefined} />
       )}
-      <span className="schedule-tv-id-name">#{prRef.number}</span>
+      <span className="schedule-tv-id-name">
+        <Highlight text={`#${prRef.number}`} id={{ kind: "pr", n: prRef.number }} />
+      </span>
     </>
   );
   const href = prUrl(prRef);
@@ -1048,7 +1055,11 @@ export function IdChip({ id, kind }: {
   // where every other row says its name.
   if (!id) return null;
   return (
-    <span className={`tasks-id tasks-id--${kind}`}>{kind === "task" ? shortTaskId(id) : id}</span>
+    <span className={`tasks-id tasks-id--${kind}`}>
+      {/* Marked whole when an id-shaped token names it (`t1` → T001), or on
+          the digits a token shares with it (search-highlight). */}
+      <Highlight text={kind === "task" ? shortTaskId(id) : id} id={{ kind, n: idNumber(id) }} />
+    </span>
   );
 }
 
@@ -1621,8 +1632,16 @@ export function TaskFilterControls({
   hideArchiveStatus = false,
   hideUpcomingStatus = false,
   merged = false,
+  searchCount = null,
+  searching = false,
 }: {
   filters: TaskFilters;
+  /** How many tasks the search's words found, null while the box is empty
+   *  (no count is drawn). Announced politely to a screen reader. */
+  searchCount?: number | null;
+  /** The conversation search is still answering (`useDelayedFlag`, so only
+   *  past 300 ms): a small spinner in the field, nothing else moves. */
+  searching?: boolean;
   /** Every folder that has a task — `projectOptions(tasks)`. */
   projects: string[];
   home?: string;
@@ -1753,7 +1772,7 @@ export function TaskFilterControls({
 
   return (
     <div className="schedule-tv-filters">
-      <div className="schedule-tv-search">
+      <div className={"schedule-tv-search" + (searchCount !== null || searching ? " has-status" : "")}>
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
         <input
           type="search"
@@ -1763,9 +1782,35 @@ export function TaskFilterControls({
           aria-label="Search tasks"
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === "Escape") e.currentTarget.blur();
+            if (e.key !== "Escape") return;
+            // Esc CLEARS a box with words in it (and stops there); an empty
+            // box keeps the old meaning, leaving the field, and lets the key
+            // go on to whatever else listens for it.
+            if (filters.search) {
+              e.preventDefault();
+              e.stopPropagation();
+              onChange({ ...filters, search: "" });
+              return;
+            }
+            e.currentTarget.blur();
           }}
         />
+        {/* The search's status, pinned inside the field's right edge (no
+            layout shift — the Explorer's own match count): the spinner while
+            conversations are still being searched, and how many tasks the
+            words found. A live region, so the count is read out as it moves. */}
+        <span className="schedule-tv-search-status" role="status" aria-live="polite">
+          {searching && (
+            <span className="schedule-tv-search-spin" aria-label="Searching conversations">
+              {MenuIcons.spinner}
+            </span>
+          )}
+          {searchCount !== null && (
+            <span className="schedule-tv-search-count">
+              {searchCount} {searchCount === 1 ? "task" : "tasks"}
+            </span>
+          )}
+        </span>
       </div>
 
       {/* MERGED, at the toolbar's last rung (see `merged`): one trigger, both
@@ -2390,7 +2435,7 @@ export function TaskList({
    *  from the page, which is where the frame's own `data-floored` is written.
    *  Default false, so every caller that is not the peek's host is unchanged. */
   floored?: boolean;
-  emptyLabel?: string;
+  emptyLabel?: React.ReactNode;
 }) {
   // Bulk archive: the rows it has hidden are filtered out of `tasks` here, so
   // every derivation below (order, groups, fold) sees the list as it reads.
@@ -4671,7 +4716,7 @@ function TaskNode({
           data-hint-title={line.hint}
           data-hint-reply={task.last_reply || ""}
         >
-          {label}
+          <Highlight text={label} />
         </span>
         {task.last_reply ? (
           <span
@@ -4680,7 +4725,7 @@ function TaskNode({
             data-hint-title={line.hint}
             data-hint-reply={task.last_reply}
           >
-            {task.last_reply}
+            <Highlight text={task.last_reply} />
           </span>
         ) : null}
         {/* The one thing that follows the title (Akshil, 2026-08-23): a file
@@ -4838,7 +4883,7 @@ function TaskNode({
             place; never both at once, since a row has one status. */}
         {limit && (
           <span className="tasks-row-queue" data-hint={limit} {...pressRow}>
-            <span className="tasks-queue-text">{limit}</span>
+            <span className="tasks-queue-text"><Highlight text={limit} /></span>
           </span>
         )}
         {/* …AND A LIVE BACKGROUND JOB, in the same seat and the same register
@@ -4853,7 +4898,7 @@ function TaskNode({
             data-hint={jobs.hint}
             {...pressRow}
           >
-            <span className="tasks-queue-text">{jobs.text}</span>
+            <span className="tasks-queue-text"><Highlight text={jobs.text} /></span>
           </span>
         )}
         {/* …AND WHAT A WAITING ROW IS WAITING ON (`attentionCaption`), in the
@@ -4862,7 +4907,7 @@ function TaskNode({
             question. Never beside the limit's: a row has one reason. */}
         {asking && (
           <span className="tasks-row-queue" data-hint={asking} {...pressRow}>
-            <span className="tasks-queue-text">{asking}</span>
+            <span className="tasks-queue-text"><Highlight text={asking} /></span>
           </span>
         )}
 
@@ -5307,7 +5352,7 @@ function TaskNode({
         )}
       </div>
 
-      {why && <SearchWhyLine query={why.query} snippet={why.snippet} className="tasks-row-why" />}
+      {why && <SearchWhyLine line={why} className="tasks-row-why" />}
 
       {/* Why the refusal is quiet: see runNow. The class is the board's own
           drag-error line, because these are the board's own calls. */}
@@ -5386,7 +5431,7 @@ function TaskNode({
                   draftIsForm ? "Draft task — open to continue" : task.draft.preview
                 }
               >
-                {firstLine(task.draft.preview) || "(empty)"}
+                <Highlight text={firstLine(task.draft.preview) || "(empty)"} />
               </span>
               <span className="tasks-grow" />
               {/* The message rows' own cell, in the message rows' own
@@ -5517,7 +5562,7 @@ function TaskNode({
                       reason: this is the element that ellipsises. The hint is the
                       WHOLE body where the ink is only its first line. */}
                   <span className="tasks-msg-body" data-hint={m.body}>
-                    {firstLine(m.body) || "(empty)"}
+                    <Highlight text={firstLine(m.body) || "(empty)"} />
                   </span>
                   {/* No dot after the body any more (2026-08-18). It trailed the
                       title here, and led the row in a reserved rail slot before
@@ -5809,7 +5854,7 @@ export function TaskBoard({
   /** The page's sentence for an empty set (Scheduled `emptyLabel`). Five bare
    * rails said nothing about WHY the board was empty; the List's sentence does,
    * and the four views now share it. */
-  emptyLabel?: string;
+  emptyLabel?: React.ReactNode;
   /** Already filtered, in the SERVER's order — the LANES re-order it
    * (tasks-lib.groupByColumn), which is the one thing this view does to the
    * order it is handed and the one place it is decided. */
@@ -6894,7 +6939,7 @@ function TaskCard({
             reliably announced (the same reason ScheduleCalendar gives its own dot a
             `role="img"`), where real text always is. */}
         <span className={"schedule-tv-card-title" + (unread > 0 ? " is-unread" : "")}>
-          {line.text || "(untitled)"}
+          <Highlight text={line.text || "(untitled)"} />
           {unread > 0 && (
             <span className="tasks-said">{`, ${taskUnreadLabel(unread)}`}</span>
           )}
@@ -6931,19 +6976,19 @@ function TaskCard({
             for the row's reason. See the List row. */}
         {/* The plan's pause, on its own line — the List row's rule and the List
             row's words (`usageLimitCaption`). */}
-        {limit && <span className="tasks-card-queue">{limit}</span>}
+        {limit && <span className="tasks-card-queue"><Highlight text={limit} /></span>}
         {/* …and the live background job, in the same register (the List row's
             badge words; the job names on hover). */}
         {jobs && (
           <span className="tasks-card-queue tasks-card-job" data-hint={jobs.hint}>
-            {jobs.text}
+            <Highlight text={jobs.text} />
           </span>
         )}
         {/* …and the waiting card's ask, the List row's words (`attentionCaption`). */}
-        {asking && <span className="tasks-card-queue">{asking}</span>}
+        {asking && <span className="tasks-card-queue"><Highlight text={asking} /></span>}
         {/* Why the card matched the search, when nothing on it says so — the
             List row's line (task-transcript-search.tsx). */}
-        {why && <SearchWhyLine query={why.query} snippet={why.snippet} className="tasks-card-why" />}
+        {why && <SearchWhyLine line={why} className="tasks-card-why" />}
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
             project repeats it — and a card with no run coming) the whole line

@@ -38,8 +38,19 @@ until this process's first full pass completes. Later searches start a cheap
 incremental pass when the last one is more than `FRESH_AFTER_SEC` old.
 
 SQLite FTS5 with the `trigram` tokenizer: any substring of three or more
-characters matches, case-insensitively, which is the same contract as the
-client's own filter (`taskMatches`: case-folded substring).
+characters matches, case- and diacritic-insensitively (`remove_diacritics`,
+where the sqlite has it), which is the same contract as the client's own
+filter (`task-search-query.ts`: folded substring).
+
+QUERIES ARE TOKENS (2026-12-09, round 2). `parse_query` splits the words on
+whitespace, keeps a `"quoted run"` as one exact phrase, and drops tokens under
+three characters (no trigram to look them up; the client matches those on the
+row alone). A task's conversation answers each token on its own — anywhere in
+the thread, not all in one message — because the page ANDs tokens across
+everything a task has: "deploy rollback" finds the task titled "deploy" whose
+conversation says "rollback". So every hit says WHICH tokens its transcript
+holds (`tokens`, indexes into the parsed list), how many messages matched any
+of them (`count`), and a snippet from the newest message holding the most.
 """
 from __future__ import annotations
 
@@ -53,6 +64,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 from fused_render import __version__, tasks_store
@@ -67,6 +79,10 @@ _MAX_AGE_S = 14 * 86400
 #: A query shorter than this has no trigram to look up: FTS5's trigram
 #: tokenizer matches nothing below three characters.
 MIN_QUERY = 3
+#: A query longer than this is cut: nobody types it, and every token is a scan.
+MAX_QUERY = 200
+#: At most this many tokens are looked up (the rest are the client's alone).
+MAX_TOKENS = 8
 #: How old the last pass may be before a search starts another (in the
 #: background; the search itself never waits for it).
 FRESH_AFTER_SEC = 5.0
@@ -181,7 +197,7 @@ def _connect() -> sqlite3.Connection:
     # one file's rows without scanning the whole table.
     con.execute(
         "CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5("
-        " body, file_id UNINDEXED, tokenize='trigram case_sensitive 0')")
+        f" body, file_id UNINDEXED, tokenize='{_tokenizer(con)}')")
     con.execute(
         "CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL)")
     con.execute("CREATE INDEX IF NOT EXISTS msgs_file ON msgs(file_id)")
@@ -202,6 +218,18 @@ def _connect() -> sqlite3.Connection:
         con.execute("COMMIT")
     _prune()
     return con
+
+
+def _tokenizer(con: sqlite3.Connection) -> str:
+    """`trigram` folding case and diacritics; without `remove_diacritics` on a
+    sqlite older than 3.45, which does not know the option (case only)."""
+    full = "trigram case_sensitive 0 remove_diacritics 1"
+    try:
+        con.execute(f"CREATE VIRTUAL TABLE temp.probe USING fts5(x, tokenize='{full}')")
+        con.execute("DROP TABLE temp.probe")
+        return full
+    except sqlite3.OperationalError:
+        return "trigram case_sensitive 0"
 
 
 def _reader() -> sqlite3.Connection | None:
@@ -494,6 +522,35 @@ def _phrase(q: str) -> str:
     return '"' + q.replace('"', '""') + '"'
 
 
+def fold(text: str) -> str:
+    """Lower-cased with combining marks stripped (NFD): the client's `fold`,
+    so a token parsed here is spelled as the page spells it."""
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(c for c in decomposed if not unicodedata.category(c).startswith("M")).lower()
+
+
+_TOKEN = re.compile(r'"([^"]*)"?|(\S+)')
+
+
+def parse_query(q: str) -> list[str]:
+    """The tokens of a search, folded: whitespace-separated words, a `"quoted
+    run"` (an unclosed quote runs to the end) as one phrase with its inner
+    whitespace collapsed. Cut at `MAX_QUERY` characters. Includes short ones:
+    `lookup_tokens` is what drops them."""
+    out: list[str] = []
+    for phrase, word in _TOKEN.findall((q or "")[:MAX_QUERY]):
+        token = fold(_WS.sub(" ", phrase).strip() if phrase else word)
+        if token and token not in out:
+            out.append(token)
+    return out
+
+
+def lookup_tokens(q: str) -> list[str]:
+    """The tokens the index can answer: three characters or more, at most
+    `MAX_TOKENS` of them."""
+    return [t for t in parse_query(q) if len(t) >= MIN_QUERY][:MAX_TOKENS]
+
+
 def snippet(highlighted: str) -> str:
     """~`SNIPPET_CHARS` of one line around the first match, from a body FTS5
     `highlight()` marked with `_HL_OPEN`/`_HL_CLOSE`. Whitespace collapsed,
@@ -512,30 +569,60 @@ def snippet(highlighted: str) -> str:
     return ("…" if lo > 0 else "") + out + ("…" if hi < len(plain) else "")
 
 
+def _mark_first(body: str, tokens: list[str]) -> str:
+    """`body` with its first match of any token wrapped in the highlight
+    markers `snippet` centres on — matched the way the index does (folded case
+    and accents), mapped back to `body`'s own characters. Plain lower-casing
+    first, which finds nearly every match; the per-character fold only for a
+    body whose match hides behind an accent."""
+    lowered = body.lower()
+    if len(lowered) == len(body):
+        hits = [(at, at + len(t)) for t in tokens if (at := lowered.find(t)) >= 0]
+        if hits:
+            start, end = min(hits)
+            return body[:start] + _HL_OPEN + body[start:end] + _HL_CLOSE + body[end:]
+    parts: list[str] = []
+    origin: list[int] = []
+    for i, ch in enumerate(body):
+        f = ch.lower() if ch < "\x80" else fold(ch)
+        parts.append(f)
+        origin.extend([i] * len(f))
+    origin.append(len(body))
+    folded = "".join(parts)
+    hits = [(at, at + len(t)) for t in tokens if (at := folded.find(t)) >= 0]
+    if not hits:
+        return body
+    start, end = min(hits)
+    start, end = origin[start], origin[min(end, len(origin) - 1)]
+    return body[:start] + _HL_OPEN + body[start:end] + _HL_CLOSE + body[end:]
+
+
 def query(q: str, keys_by_path: dict[str, str],
           limit: int = 500) -> tuple[list[dict], bool, bool]:
-    """`(hits, ready, error)`: `[{key, snippet}]` for the tasks whose
-    conversation contains `q`; whether the file could be read at all (absent,
-    or schema not there yet, is not ready); whether the query itself failed.
+    """`(hits, ready, error)`. `hits` is `[{key, snippet, count, tokens}]`, one
+    per task whose conversation holds at least one of `lookup_tokens(q)`:
+    `tokens` the indexes of those it holds, `count` how many of its messages
+    hold any, `snippet` from the newest message holding the most. `ready` is
+    False when the file cannot be read yet (absent, schema not there); `error`
+    when the query itself failed.
 
     `keys_by_path` is the listing's own map (`routers/tasks._collect`: the
     transcript each task was filed on → its key): a file that is not a task's,
-    or is the stub twin of one, answers nothing. One hit per task, its snippet
-    from the NEWEST message that matched. Empty below `MIN_QUERY` characters."""
-    q = (q or "").strip()
-    if len(q) < MIN_QUERY or not keys_by_path:
+    or is the stub twin of one, answers nothing."""
+    tokens = lookup_tokens(q)
+    if not tokens or not keys_by_path:
         return [], True, False
     try:
         con = _reader()
         if con is None:
             return [], False, False
         try:
-            # One read transaction: the rowids the first SELECT picks and the
-            # snippets the second reads them by come from the same snapshot,
+            # One read transaction: the rowids the token SELECTs pick and the
+            # snippets the last one reads them by come from the same snapshot,
             # so a pass committing between them cannot hand one task's
             # snippet to a reused rowid saved for another.
             con.execute("BEGIN")
-            return _query(con, _phrase(q), keys_by_path, limit), True, False
+            return _query(con, tokens, keys_by_path, limit), True, False
         finally:
             con.close()
     except sqlite3.Error:
@@ -550,31 +637,57 @@ def search(q: str, keys_by_path: dict[str, str], limit: int = 500) -> list[dict]
     return query(q, keys_by_path, limit)[0]
 
 
-def _query(con: sqlite3.Connection, match: str, keys_by_path: dict[str, str],
+def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, str],
            limit: int) -> list[dict]:
-    rows = con.execute(
-        "SELECT f.path, MAX(d.rowid) FROM docs d JOIN files f ON f.id = d.file_id"
-        " WHERE docs MATCH ? GROUP BY d.file_id", (match,)).fetchall()
-    chosen: dict[int, str] = {}
-    for p, rowid in sorted(rows, key=lambda r: -r[1]):
-        key = keys_by_path.get(p)
-        if key is not None:
-            chosen[rowid] = key
-            if len(chosen) >= limit:
-                break
-    hits: list[tuple[int, dict]] = []
-    ids = list(chosen)
+    """Aggregated in SQLite, never row by row in Python: a common token ("the")
+    matches most messages, and walking those rows here cost 0.3 to 0.9 s per
+    query on the owner's machine; grouped by file it is one row per task."""
+    paths = dict(con.execute("SELECT id, path FROM files"))
+    phrases = [_phrase(t) for t in tokens]
+    any_token = " OR ".join(phrases)
+    # Per task: messages holding ANY token, and the newest of them.
+    stats = {f: (n, newest) for f, n, newest in con.execute(
+        "SELECT file_id, COUNT(*), MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
+        (any_token,)) if keys_by_path.get(paths.get(f, "")) is not None}
+    if not stats:
+        return []
+    # Which tokens each task's conversation holds (all of them, for one).
+    held: dict[int, list[int]] = {f: [] for f in stats}
+    if len(tokens) == 1:
+        for f in held:
+            held[f].append(0)
+    else:
+        for i, phrase in enumerate(phrases):
+            for (f,) in con.execute(
+                    "SELECT DISTINCT file_id FROM docs WHERE docs MATCH ?", (phrase,)):
+                if f in held:
+                    held[f].append(i)
+    # The message each snippet quotes: the newest holding EVERY token the task
+    # holds when there is one (one message that says it all), else the newest
+    # holding any.
+    best = {f: newest for f, (_n, newest) in stats.items()}
+    if len(tokens) > 1:
+        for f, newest in con.execute(
+                "SELECT file_id, MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
+                (" AND ".join(phrases),)):
+            if f in best:
+                best[f] = newest
+    # Newest conversation first, so `limit` cuts the oldest.
+    order = sorted(stats, key=lambda f: -stats[f][1])[:limit]
+    # Plain bodies, marked here (`_mark_first`): FTS5's `highlight()` re-reads
+    # each body through the tokenizer and was 80% of a busy query's time.
+    bodies: dict[int, str] = {}
+    ids = [best[f] for f in order]
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         marks = ",".join("?" * len(part))
-        for rowid, body in con.execute(
-                f"SELECT rowid, highlight(docs, 0, '{_HL_OPEN}', '{_HL_CLOSE}')"
-                f" FROM docs WHERE docs MATCH ? AND rowid IN ({marks})",
-                (match, *part)):
-            hits.append((rowid, {"key": chosen[rowid], "snippet": snippet(body)}))
-    # Newest match first: the order is a courtesy (the client filters by key),
-    # but it keeps `limit` cutting the oldest conversations.
-    return [hit for _rowid, hit in sorted(hits, key=lambda h: -h[0])]
+        bodies.update(con.execute(
+            f"SELECT rowid, body FROM docs WHERE rowid IN ({marks})", part))
+    return [{"key": keys_by_path[paths[f]],
+             "snippet": snippet(_mark_first(bodies.get(best[f], ""), tokens)),
+             "count": stats[f][0],
+             "tokens": held[f]}
+            for f in order]
 
 
 def reset() -> None:

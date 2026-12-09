@@ -179,6 +179,8 @@ import {
 } from "./tasks-lib";
 import type { TaskRunIntent } from "./tasks-lib";
 import { shortTaskId } from "@platform/lib/task-id";
+import { Highlight } from "./search-highlight";
+import { idNumber } from "@platform/lib/search-query";
 import { TaskStar } from "@platform/ui/TaskStar";
 // The Board's own status ring, reused rather than re-drawn: one vocabulary means
 // one glyph too, so a Done row in the popover is the same mark as a Done card on
@@ -772,7 +774,7 @@ function ChipPopover({
         />
         <TaskAgentMark backend={task.backend} />
         <TaskStar task={task} />
-        <span className="schedule-cal-pop-id">{shortTaskId(task.task_id)}</span>
+        <span className="schedule-cal-pop-id"><Highlight text={shortTaskId(task.task_id)} id={{ kind: "task", n: idNumber(task.task_id) }} /></span>
         {/* No ↻ glyph beside the id any more (Akshil, 2026-08-19). It was
             decorative by its own admission — the recurrence is spelled out in
             words two lines down — and a glyph whose label is already printed
@@ -856,7 +858,7 @@ function ChipPopover({
           read in this panel and it was the same 14px as the fact rows' 12px,
           which is not a step. */}
       <div className="schedule-pop-write">
-        <p className="schedule-pop-title">{task.title || firstLine(chip.anchor.body)}</p>
+        <p className="schedule-pop-title"><Highlight text={task.title || firstLine(chip.anchor.body)} /></p>
         {task.description && (
           <p className="schedule-pop-desc">{task.description}</p>
         )}
@@ -963,7 +965,7 @@ export default function ScheduleCalendar({
   /** The page's sentence for an empty set (Scheduled `emptyLabel`), printed in
    * place of the grid when there is nothing at all to put on it — not when a
    * WEEK is quiet, which is a real answer the grid gives on its own. */
-  emptyLabel?: string;
+  emptyLabel?: React.ReactNode;
   onReload: () => void;
   onCreateAt: (time: Date) => void;
   /** Opens the New task modal on an existing entry (a rule, or a one-off). */
@@ -1305,7 +1307,7 @@ export default function ScheduleCalendar({
                       }}
                     >
                       <span className="schedule-cal-chip-text">
-                        {chip.task.title || firstLine(chip.anchor.body)}
+                        <Highlight text={chip.task.title || firstLine(chip.anchor.body)} />
                       </span>
                       {chip.recurring && (
                         // Decorative. The recurrence is in the chip's own

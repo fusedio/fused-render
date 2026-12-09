@@ -242,7 +242,7 @@ describe("the List's waiting row", () => {
     // The Tasks List and Recent chats both draw `TaskRowItem` → this row.
     expect(ROW).toContain("const jobs = limit ? null : jobBadge(task);");
     expect(ROW).toContain('className="tasks-row-queue tasks-row-queue--bg tasks-job-badge"');
-    expect(ROW).toContain('<span className="tasks-queue-text">{jobs.text}</span>');
+    expect(ROW).toContain('<span className="tasks-queue-text"><Highlight text={jobs.text} /></span>');
     // It keeps its width — the title ellipsises, not the badge.
     const bg = css(TASKS_CSS).slice(css(TASKS_CSS).indexOf(".tasks-row-queue--bg {"));
     expect(bg.slice(0, bg.indexOf("}"))).toContain("flex: 0 0 auto;");

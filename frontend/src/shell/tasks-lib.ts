@@ -41,6 +41,15 @@ import type { Task, TaskBackgroundJobs, TaskMessage, TaskPulseTask } from "@plat
 import type { PrState } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
 import { labelForSource } from "@platform/lib/format";
+import {
+  EMPTY_QUERY,
+  fieldHas,
+  fold,
+  idNumber,
+  parseSearch,
+  type SearchQuery,
+  type SearchToken,
+} from "@platform/lib/search-query";
 import { agentLabel, agentNamed } from "@platform/lib/agent-backends";
 // Imported as well as re-exported below: `sortLane` reads it, and a bare
 // `export ... from` binds nothing in this module's own scope.
@@ -3599,17 +3608,19 @@ export function projectMatches(path: string, query: string): boolean {
 }
 
 
-/** The keys the transcript search found (a Set, or its key → snippet Map). */
-export type TranscriptHits = { has(key: string): boolean };
+/** The transcript search's answer: task key → the token texts its
+ *  conversation holds (`useTranscriptSearch`). */
+export type TranscriptHits = { get(key: string): ReadonlySet<string> | undefined };
 
 // TODO: follow the Explorer's search ORDERING here too — a title match and a
 // path-only match rank the same today, and the Explorer ranks the name first.
 //
 // `transcriptHits` is the server's answer for the same search (`GET
-// /api/tasks/search`, Scheduled's `useTranscriptSearch`): the keys of tasks
-// whose CONVERSATION holds the words, deeper than the three newest messages
-// this row carries. It joins the text half only — a hit still has to pass the
-// Status, Project and Draft facets like any other row.
+// /api/tasks/search`, Scheduled's `useTranscriptSearch`): per task, which of
+// the tokens its CONVERSATION holds, deeper than the three newest messages
+// this row carries. A token is satisfied by the row's fields OR by that answer
+// (so one word can be in the title and the next only in the thread); every
+// token must be. The Status, Project and Draft facets still apply first.
 export function taskMatches(
   task: Task,
   filters: TaskFilters,
@@ -3631,84 +3642,126 @@ export function taskMatches(
   // nothing at all about a row, ON keeps only the rows carrying unsent words of
   // any of the three sorts (`hasDraft`; design.md, Round 2).
   if (filters.draft && !hasDraft(task)) return false;
-  const q = filters.search.trim().toLowerCase();
-  if (!q) return true;
-  return taskTextMatches(task, q) || !!transcriptHits?.has(task.key);
+  const q = parsedSearch(filters.search);
+  if (q.tokens.length === 0) return true;
+  const said = transcriptHits?.get(task.key);
+  return q.tokens.every((t) => tokenOnTask(task, t) || !!said?.has(t.text));
 }
 
-/** `#1234`, alone: a PR number asked for EXACTLY (see `taskTextMatches`). */
-const PR_NUMBER_QUERY = /^#(\d+)$/;
-
-/** Is this search a bare `#<number>`? Such a query names one pull request, so
- *  the transcript half (a substring search, where `#12` is inside `#123`) is
- *  not asked it. */
-export function isPrNumberQuery(query: string): boolean {
-  return PR_NUMBER_QUERY.test(query.trim());
+/** `parseSearch`, remembered for the last string: the filter asks it once per
+ *  row per keystroke, with the same words every time. */
+let lastSearch = "";
+let lastParsed: SearchQuery = EMPTY_QUERY;
+export function parsedSearch(search: string): SearchQuery {
+  if (search !== lastSearch) {
+    lastSearch = search;
+    lastParsed = parseSearch(search);
+  }
+  return lastParsed;
 }
 
 /** Tags are short words every row shares a letter with ("Done", "Draft"): a
- *  one-character query would light up the whole list through them, so they
+ *  one-character token would light up the whole list through them, so they
  *  answer from two characters on. The row's own fields answer from one. */
 const TAG_QUERY_MIN = 2;
 
+/** One task's searchable words, folded once: `text` (what the row and its
+ *  views print, plus the pasteable session id), `tags` (the short status and
+ *  chip words), and the numbers its ids and PRs carry. */
+interface Haystack {
+  text: string;
+  prText: string;
+  tags: string;
+  task: number | null;
+  messages: number[];
+  prs: number[];
+}
+
+const HAYSTACKS = new WeakMap<Task, Haystack>();
+/** Between fields, so no token (never a control character) spans two. */
+const SEP = "\u0001";
+
 /**
- * THE TEXT HALF OF THE SEARCH: does anything this row SHOWS, or names, hold
- * `query` (case-folded substring, like the folder filter)?
- *
- * The fields it always searched, plus the tags the row or card prints (owner,
- * 2026-12-09: "transcript and tag search"): its pull requests (the chips
- * `prRefsOf` draws — `#1818`, the number, `owner/repo`), the status words its
- * ring and section say (`columnLabel`, `Background` on a live-job row), the
- * Draft chip, the canvas, and the agent when the row names one (`agentNamed`).
- * Not the model or the folder's repo slug: no row prints them. `#1818` alone
- * matches the PR chip 1818 exactly, never 18180 — though a title or message
- * that contains "#18180" still matches it as text, like any other word.
+ * EVERYTHING A TASK SHOWS, in one place (owner, 2026-12-09: "check every field
+ * we show on UI"). Text: the title and the line that stands in for a missing
+ * one (`last_message`), the italic reply after it (`last_reply`), the folder
+ * and target paths (so the folder chip's name), the three newest message bodies
+ * and an unsent draft, the captions a waiting, limited, failed or job-holding
+ * row prints (`attentionCaption`, `usageLimitCaption`, `failedCaption`,
+ * `jobBadge`), the branches the Detailed view's chip names (`task.branches`),
+ * and the never-printed session id (pasteable from a log). Tags: the ring's
+ * status word and its lane's, `Background`, the Draft chip, the agent when the
+ * row names one, the PR chips' repos. Ids are numbers (`T001` → 1), compared
+ * by `tokenOnTask`, never substrings — "1" must not find every task.
  */
-export function taskTextMatches(task: Task, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const has = (s: string | null | undefined) => !!s && s.toLowerCase().includes(q);
-  if (
-    has(task.title) ||
-    // TASK-002 is a designed, printed identifier — searching it is how a
-    // person uses it.
-    has(task.task_id) ||
-    has(task.project) ||
-    has(task.target) ||
-    // The bodies we hold. A thread the user has not expanded is only searched
-    // as far as its three newest, which is the same window the row shows;
-    // everything deeper is the transcript half's (`transcriptHits`).
-    (task.messages ?? []).some((m) => has(m.body)) ||
-    // A session uuid is never PRINTED (it reads as a second, competing ID
-    // scheme beside TASK-n) but stays findable: someone holding one from a log
-    // or a URL can paste it in and land on the row.
-    has(task.session_id)
-  ) {
-    return true;
+function haystackOf(task: Task): Haystack {
+  const hit = HAYSTACKS.get(task);
+  if (hit) return hit;
+  const refs = prRefsOf(task);
+  const text = [
+    task.title,
+    task.last_message?.text,
+    task.last_reply,
+    task.project,
+    task.target,
+    ...(task.messages ?? []).map((m) => m.body),
+    task.draft?.preview,
+    attentionCaption(task),
+    usageLimitCaption(task),
+    failedCaption(task),
+    jobBadge(task)?.text,
+    ...(task.branches ?? []),
+    task.session_id,
+  ];
+  const tags = [
+    columnLabel(taskColumn(task)),
+    columnLabel(boardLane(task)),
+    liveJobRow(task) ? BACKGROUND_LABEL : "",
+    draftTag(task) !== null ? DRAFT_CHIP : "",
+    agentNamed(task.backend) ? agentLabel(task.backend) : "",
+  ];
+  const out: Haystack = {
+    text: fold(text.filter(Boolean).join(SEP)),
+    // The PR chips' repos and their `owner/repo#n` spelling (the chip's hint):
+    // kept apart so a bare number never substring-matches a longer PR.
+    prText: fold(refs.map((r) => (r.repo ? `${r.repo}${SEP}${r.repo}#${r.number}` : "")).filter(Boolean).join(SEP)),
+    tags: fold(tags.filter(Boolean).join(SEP)),
+    task: idNumber(task.task_id),
+    messages: (task.messages ?? [])
+      .map((m) => idNumber(m.message_id))
+      .filter((n): n is number => n !== null),
+    prs: refs.map((r) => r.number),
+  };
+  HAYSTACKS.set(task, out);
+  return out;
+}
+
+/** Does one search token find this task in anything it shows? An id-shaped
+ *  token by number (`T001`/`t1`/`001` → TASK-001, `msg-3`, `#123` → PR 123
+ *  exactly), a bare number equal to a PR's, else as folded text. */
+export function tokenOnTask(task: Task, token: SearchToken): boolean {
+  const h = haystackOf(task);
+  if (token.id) {
+    const { kind, n } = token.id;
+    if (kind === "task" && n === h.task) return true;
+    if (kind === "message" && h.messages.includes(n)) return true;
+    if (kind === "pr") return h.prs.includes(n) || fieldHas(h.text, token);
   }
-  if (q.length < TAG_QUERY_MIN) return false;
-  const prNumber = PR_NUMBER_QUERY.exec(q);
-  for (const ref of prRefsOf(task)) {
-    if (prNumber) {
-      if (ref.number === Number(prNumber[1])) return true;
-      continue;
-    }
-    if (has(String(ref.number)) || has(`#${ref.number}`) || has(ref.repo)
-        || (ref.repo && has(`${ref.repo}#${ref.number}`))) {
-      return true;
-    }
-  }
-  if (prNumber) return false;
-  // The ring's word (its status: `Queued`) and the lane's (`In Progress`, the
-  // section the List files it under) — both are on screen.
-  return (
-    has(columnLabel(taskColumn(task))) ||
-    has(columnLabel(boardLane(task))) ||
-    (liveJobRow(task) && has(BACKGROUND_LABEL)) ||
-    (draftTag(task) !== null && has(DRAFT_CHIP)) ||
-    has(task.canvas?.name) ||
-    (agentNamed(task.backend) && has(agentLabel(task.backend)))
-  );
+  const digits = /^\d+$/.test(token.text);
+  if (digits && h.prs.includes(Number(token.text))) return true;
+  if (fieldHas(h.text, token)) return true;
+  if (!digits && fieldHas(h.prText, token)) return true;
+  return token.text.length >= TAG_QUERY_MIN && fieldHas(h.tags, token);
+}
+
+/**
+ * THE ROW'S OWN HALF OF THE SEARCH: does every token of `query` find this task
+ * in what it shows (`tokenOnTask`)? The transcript is the other half
+ * (`taskMatches`).
+ */
+export function taskTextMatches(task: Task, query: string | SearchQuery): boolean {
+  const q = typeof query === "string" ? parseSearch(query) : query;
+  return q.tokens.every((t) => tokenOnTask(task, t));
 }
 
 /** Filter without reordering. The server sorted this list, newest task first,

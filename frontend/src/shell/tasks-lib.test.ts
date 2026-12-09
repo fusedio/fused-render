@@ -188,7 +188,6 @@ import {
   cardTitleLine,
   BACKGROUND_LABEL,
   inFlight,
-  isPrNumberQuery,
   taskMatches,
   taskTextMatches,
   boardLane,
@@ -1230,11 +1229,11 @@ describe("attentionCaption", () => {
     // The caption spends the row's press like the limit's and the job badge's
     // (CodeRabbit, #1741): a click on it opens the chat, never a dead run of px.
     expect(VIEWS_SRC).toContain('<span className="tasks-row-queue" data-hint={asking} {...pressRow}>');
-    expect(VIEWS_SRC).toContain('{asking && <span className="tasks-card-queue">{asking}</span>}');
+    expect(VIEWS_SRC).toContain('{asking && <span className="tasks-card-queue"><Highlight text={asking} /></span>}');
     expect(VIEWS_SRC).toContain('<StatusIcon status="needs_attention" label={asking || undefined} />');
     expect(VIEWS_SRC.match(/label=\{asking \|\| undefined\}/g)).toHaveLength(2);
     expect(CARDS_SRC).toContain("const asking = attentionCaption(task);");
-    expect(CARDS_SRC).toContain('{asking && <span className="task-card-limit">{asking}</span>}');
+    expect(CARDS_SRC).toContain('{asking && <span className="task-card-limit"><Highlight text={asking} /></span>}');
     expect(CARDS_SRC).toContain("label={asking || undefined}");
   });
 });
@@ -2591,7 +2590,7 @@ describe("the unread mark", () => {
     // message, else the task's name — the same function the List row and the
     // Cards wall ask.
     expect(CARD).toMatch(
-      /className=\{"schedule-tv-card-title"[^}]*\}>\s*\{line\.text \|\| "\(untitled\)"\}/,
+      /className=\{"schedule-tv-card-title"[^}]*\}>\s*<Highlight text=\{line\.text \|\| "\(untitled\)"\} \/>/,
     );
     // WEIGHT IS NOT A FACT A SCREEN READER HAS (bugbot, PR #596): bold is the whole
     // visual signal and `font-weight` never reaches the accessibility tree, so the
@@ -2858,7 +2857,7 @@ describe("the unread mark", () => {
     // The body is the row's ink and carries the row's caption (`data-hint`), so
     // the element opens with an attribute now rather than closing immediately.
     expect(thread).toMatch(
-      /className="tasks-msg-body" data-hint=\{m\.body\}>\s*\{firstLine\(m\.body\)[^}]*\}\s*<\/span>/,
+      /className="tasks-msg-body" data-hint=\{m\.body\}>\s*<Highlight text=\{firstLine\(m\.body\)[^}]*\} \/>\s*<\/span>/,
     );
   });
 
@@ -6781,23 +6780,24 @@ describe("filters", () => {
     ];
     const hit = (q: string) =>
       filterTasks(tagged, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
-    // A PR number asked as `#n` is that PR, exactly — never a longer number.
+    // A PR number asked as `#n` is that PR, exactly — never a longer number;
+    // a bare number equal to a PR's finds it too, never a longer one.
     expect(hit("#123")).toEqual(["pr"]);
     expect(hit("#1234")).toEqual(["pr-long"]);
-    expect(isPrNumberQuery(" #123 ")).toBe(true);
-    expect(isPrNumberQuery("#12a")).toBe(false);
-    // Bare digits and repos are substrings like every other field.
-    expect(hit("123")).toEqual(["pr", "pr-long"]);
+    expect(hit("123")).toEqual(["pr"]);
+    // Repos are substrings like every other field.
     expect(hit("ACME/wid")).toEqual(["pr-long"]);
     expect(hit("fused-render#123")).toEqual(["pr"]);
     // The status words the ring and the section print: Queued, and its lane.
     expect(hit("queued")).toEqual(["q"]);
-    expect(hit("in progress")).toEqual(["q"]);
+    expect(hit('"in progress"')).toEqual(["q"]);
     expect(hit("done")).toEqual(["pr", "pr-long"]);
     expect(hit("blocked")).toEqual(["dr"]);
-    // The Draft chip and the canvas — not the model, which no row prints.
+    // The Draft chip (and the draft's words) — not the canvas name or the
+    // model, which no row prints.
     expect(hit("draft")).toEqual(["dr"]);
-    expect(hit("weather")).toEqual(["q"]);
+    expect(hit("thought")).toEqual(["dr"]);
+    expect(hit("weather")).toEqual([]);
     expect(hit("opus")).toEqual([]);
     // One character never reaches the tags: "q" and "b" are only in Queued
     // and Blocked here, and a one-letter tag match would light up every row.
@@ -6806,15 +6806,91 @@ describe("filters", () => {
     expect(hit("bl")).toEqual(["dr"]);
   });
 
-  it("a transcript hit joins the search, never the facets", () => {
-    const hits = new Set(["a", "b"]);
+  // "T001 didn't show … check every field we show on UI" (owner, 2026-12-09).
+  it("finds a task by its id in every printed form, and never by a bare digit", () => {
+    const rows = [
+      task({ key: "one", task_id: "TASK-001", title: "Alpha", session_id: "s-a" }),
+      task({ key: "ten", task_id: "TASK-010", title: "Beta", session_id: "s-b" }),
+      task({ key: "big", task_id: "TASK-1001", title: "Gamma", session_id: "s-c" }),
+    ];
+    const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
+    for (const q of ["T001", "t1", "001", "TASK-001", "task-1", "task1"]) expect(hit(q)).toEqual(["one"]);
+    expect(hit("T010")).toEqual(["ten"]);
+    expect(hit("t1001")).toEqual(["big"]);
+    // A plain digit is text, and no id is text: nothing here says "1".
+    expect(hit("1")).toEqual([]);
+    // Message ids, by number too.
+    expect(hit("MSG-001")).toEqual(["one", "ten", "big"]);
+    expect(hit("msg-2")).toEqual([]);
+  });
+
+  it("finds every field a row or card prints", () => {
+    const row = task({
+      key: "k",
+      title: "",
+      last_message: { role: "user", text: "Fix the rollout script", at: 1 },
+      last_reply: "Done — the canary passed",
+      status: "needs_attention",
+      blocked_reason: "question",
+      attention: { tool: "AskUserQuestion", summary: "Ship it tonight?" },
+      branches: ["agent/20261209-task-search", "fix/rail-2"],
+      project: "/Users/me/code/fused-render",
+    });
+    const finds = (q: string) => taskTextMatches(row, q);
+    expect(finds("rollout")).toBe(true); // the line that titles an untitled row
+    expect(finds("canary")).toBe(true); // the italic reply
+    expect(finds("tonight")).toBe(true); // the waiting caption
+    expect(finds("waiting on your answer")).toBe(true);
+    expect(finds("agent/20261209-task")).toBe(true); // branch, with / and -
+    expect(finds("fix/rail-2")).toBe(true);
+    expect(finds("fused-render")).toBe(true); // folder chip
+    expect(finds("sess-1")).toBe(true); // unprinted, pasteable
+    expect(finds("pull today")).toBe(true); // a held message body
+    expect(finds("nowhere")).toBe(false);
+    // Limit and job captions.
+    expect(taskTextMatches(
+      task({ status: "blocked", blocked_reason: "usage_limit", resumes_at: 0 }), "usage limit")).toBe(true);
+    expect(taskTextMatches(task({
+      status: "done",
+      background_jobs: { count: 2, run_id: "r", jobs: [{ id: "j1", title: "watch" }, { id: "j2", title: "" }] },
+    }), "jobs running")).toBe(true);
+  });
+
+  it("ANDs every token, quotes a phrase, folds case and accents, and takes any characters", () => {
+    const rows = [
+      task({ key: "a", title: "Deploy the Café backend", messages: [] }),
+      task({ key: "b", title: "Backend deploy notes (v2) [draft]*", messages: [] }),
+      task({ key: "c", title: "Rollback the deploy", messages: [] }),
+    ];
+    const hit = (q: string) => filterTasks(rows, { ...EMPTY_FILTERS, search: q }).map((t) => t.key);
+    expect(hit("deploy backend")).toEqual(["a", "b"]); // any order, both required
+    expect(hit("backend   deploy")).toEqual(["a", "b"]); // whitespace runs
+    expect(hit('"the deploy"')).toEqual(["c"]); // a phrase is exact, in order
+    expect(hit('"deploy backend"')).toEqual([]);
+    expect(hit('"the café"')).toEqual(["a"]);
+    expect(hit("cafe")).toEqual(["a"]); // accents fold
+    expect(hit("CAFÉ")).toEqual(["a"]);
+    expect(hit("(v2)")).toEqual(["b"]); // regex characters are just text
+    expect(hit("[draft]*")).toEqual(["b"]);
+    expect(hit("\\")).toEqual([]);
+    expect(hit("🚀")).toEqual([]);
+    // A query is cut at 200 characters: a long tail of junk is ignored.
+    expect(hit("rollback " + " ".repeat(200) + "zzzz")).toEqual(["c"]);
+  });
+
+  it("a transcript hit satisfies a token, never the facets, and tokens may split across the two", () => {
+    const said = new Map([["a", new Set(["words deep"])], ["b", new Set(["words deep", "thread"])]]);
     const only = (filters: typeof EMPTY_FILTERS) =>
-      filterTasks(tasks, filters, hits).map((t) => t.key);
-    expect(only({ ...EMPTY_FILTERS, search: "words deep in a thread" })).toEqual(["a", "b"]);
+      filterTasks(tasks, filters, said).map((t) => t.key);
+    expect(only({ ...EMPTY_FILTERS, search: '"words deep"' })).toEqual(["a", "b"]);
     // The Status facet still decides: b is done, a is upcoming.
-    expect(only({ ...EMPTY_FILTERS, search: "words deep", statuses: ["done"] })).toEqual(["b"]);
+    expect(only({ ...EMPTY_FILTERS, search: '"words deep"', statuses: ["done"] })).toEqual(["b"]);
     // And with no search at all, hits mean nothing.
     expect(only({ ...EMPTY_FILTERS, projects: ["/Users/me/news"] })).toEqual(["a", "c"]);
+    // One token in the TITLE ("Review", b's), the other only in its thread.
+    expect(only({ ...EMPTY_FILTERS, search: "review thread" })).toEqual(["b"]);
+    // …and a token neither half has rules the row out.
+    expect(only({ ...EMPTY_FILTERS, search: "review nowhere" })).toEqual([]);
     // The visible-fields half on its own, for the why-it-matched line.
     expect(taskTextMatches(tasks[1]!, "review")).toBe(true);
     expect(taskTextMatches(tasks[1]!, "words deep")).toBe(false);
@@ -8862,7 +8938,7 @@ describe("the tasks toolbar", () => {
     // publishTasks hands the sidebar).
     // The transcript search's keys ride along as the third argument
     // (2026-12-09), joining the text half and nothing else.
-    expect(PAGE).toContain("filterTasks(inScope, filtersForView(filters, view), transcript.hits)");
+    expect(PAGE).toContain("filterTasks(inScope, filtersForView(filters, view), transcriptTokens(transcript))");
     // Multi-line since the Board took the page's `emptyLabel` (2026-09-09).
     const board = PAGE.slice(PAGE.indexOf("<TaskBoard"));
     expect(board.slice(0, board.indexOf("/>"))).toContain("tasks={shown}");
@@ -9687,7 +9763,7 @@ describe("the Cards view's frame", () => {
     expect(CARDS).not.toContain("task-card-open");
     expect(CARDS_CSS).not.toContain("task-card-open");
     // The id keeps the List's own muted skin, whatever the title row shows.
-    expect(CARDS).toContain('<span className="tasks-id tasks-id--task">{shortTaskId(task.task_id)}</span>');
+    expect(CARDS).toContain('<span className="tasks-id tasks-id--task"><Highlight text={shortTaskId(task.task_id)} id={{ kind: "task", n: idNumber(task.task_id) }} /></span>');
     const head = CARDS.slice(CARDS.indexOf('<header\n        className="task-card-head"'), CARDS.indexOf("</header>"));
     expect(head.length).toBeGreaterThan(0);
     const row = head.slice(head.indexOf('<div className="task-card-head-row">'), head.indexOf("</div>"));
@@ -9945,7 +10021,7 @@ describe("the Cards view's frame", () => {
     expect(SCHEDULED).toContain("const missing = useMemo(() => missingFolders(shown), [shown]);");
     const board = SCHEDULED.slice(SCHEDULED.indexOf("<TaskBoard"));
     expect(board.slice(0, board.indexOf("/>"))).toContain("missing={missing}");
-    expect(SCHEDULED).toContain("home={home}\n                missing={missing}");
+    expect(SCHEDULED).toContain("home={home}\n                  missing={missing}");
     expect(VIEWS).toContain("folderMissing={missing?.has(taskFolder(task)) ?? false}");
     // A TOAST, not a line under the row (Akshil, 2026-09-06, screenshot).
     expect(VIEWS).not.toContain("missingFolderNote");
@@ -10850,7 +10926,7 @@ describe("the file mark after a task's title", () => {
     expect(VIEWS).toContain("{taskFile_ ? (");
     expect(VIEWS).not.toContain('aria-label={`This task is about the folder ');
     // The glyph really is gone from inside the chip: its body is the name alone.
-    expect(VIEWS).toContain('const body = <span className="schedule-tv-id-name">{name}</span>;');
+    expect(VIEWS).toContain('const body = <span className="schedule-tv-id-name"><Highlight text={name} /></span>;');
   });
 
   it("sits above the row's stretched link, like every other hoverable", () => {

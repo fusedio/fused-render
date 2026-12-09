@@ -29,6 +29,7 @@ import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "
 import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, workspaceOwnsKey } from "@shell/task-peek-store";
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
+import { Highlight } from "./search-highlight";
 import {
   type FilingIntent,
   basename,
@@ -400,7 +401,7 @@ function WorkspaceCard({
           <IdChip id={task.task_id} kind="task" />
           {file ? <FileAct file={file} onPress={() => onFile(file)} /> : null}
         </span>
-        <span className={"ws-title" + (task.unread > 0 ? " is-unread" : "")}>{task.title || "(untitled)"}</span>
+        <span className={"ws-title" + (task.unread > 0 ? " is-unread" : "")}><Highlight text={task.title || "(untitled)"} /></span>
         {task.status !== "archived" && !isDraftTask(task) && (
           <button
             type="button"
@@ -430,10 +431,10 @@ function WorkspaceCard({
       {hasContext && (
         <div className="ws-card-ctx">
           {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />}
-          {preview && <span className="ws-preview">{preview}</span>}
+          {preview && <span className="ws-preview"><Highlight text={preview} /></span>}
           {ask && (
             <span className="ws-preview ws-ask" title={ask}>
-              {ask}
+              <Highlight text={ask} />
             </span>
           )}
         </div>
@@ -445,7 +446,7 @@ function WorkspaceCard({
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="6" y1="3" x2="6" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" />
               </svg>
-              <span className="ws-branch-name">{branch.name}</span>
+              <span className="ws-branch-name"><Highlight text={branch.name} /></span>
             </span>
           )}
           <PrChips task={task} states={states} />
@@ -515,7 +516,7 @@ export function TaskWorkspace({
   tasks: Task[];
   /** Every task, archived included: the palette's corpus. */
   allTasks: Task[];
-  emptyLabel: string;
+  emptyLabel: React.ReactNode;
   onReload: () => void;
   onNewTask: () => void;
   /** A draft row's press: reopens the New task form it was saved from (the

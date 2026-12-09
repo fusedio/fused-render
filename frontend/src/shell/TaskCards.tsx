@@ -28,6 +28,8 @@
 // Everything about WHICH tasks and in WHAT ORDER is tasks-lib.cardsForTasks —
 // pure, tested, and out of here, because a wall of iframes is the last place
 // anybody can test a sort.
+import { Highlight } from "./search-highlight";
+import { idNumber } from "@platform/lib/search-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { archiveTask, statPath, unarchiveTask } from "@platform/lib/api";
 import type { Task } from "@platform/lib/api";
@@ -258,7 +260,7 @@ export function TaskCards({
 }: {
   /** The page's sentence for an empty set (Scheduled `emptyLabel`) — the same
    * one the List, Board and Calendar print, so the four views agree. */
-  emptyLabel?: string;
+  emptyLabel?: React.ReactNode;
   /** Already filtered, in the SERVER's order — `cardsForTasks` orders it by
    * lane (every lane, Archive last), which is the one thing this view does to
    * the set it is handed and the one place it is decided. */
@@ -732,7 +734,7 @@ function TaskCard({
               per tile. No button where the filing cannot change (a run in
               flight): the number stays. */}
           <span className="tasks-idslot">
-            <span className="tasks-id tasks-id--task">{shortTaskId(task.task_id)}</span>
+            <span className="tasks-id tasks-id--task"><Highlight text={shortTaskId(task.task_id)} id={{ kind: "task", n: idNumber(task.task_id) }} /></span>
             {filing ? <FileAct file={filing} disabled={acting} onPress={refile} /> : null}
           </span>
           {/* The same relative unit every task row on this page prints, from the
@@ -790,7 +792,7 @@ function TaskCard({
           // where the rest of a long sentence is.
           data-hint={line.hint}
         >
-          {title}
+          <Highlight text={title} />
         </span>
         {/* THE PLAN'S PAUSE, under the title — the List row's and the Board
             card's own sentence, from the same function (`usageLimitCaption`), so
@@ -799,15 +801,15 @@ function TaskCard({
             true; this is the clause that says the run did not BREAK, it is
             waiting for a clock, and names the clock. Nothing at all on every
             other card. */}
-        {limit && <span className="task-card-limit">{limit}</span>}
+        {limit && <span className="task-card-limit"><Highlight text={limit} /></span>}
         {jobs && (
           <span className="task-card-limit tasks-job-badge" data-hint={jobs.hint}>
-            {jobs.text}
+            <Highlight text={jobs.text} />
           </span>
         )}
         {/* …and what a waiting card is waiting on, in the same line's skin
             (`attentionCaption`): the List row's and the Board card's words. */}
-        {asking && <span className="task-card-limit">{asking}</span>}
+        {asking && <span className="task-card-limit"><Highlight text={asking} /></span>}
         {/* Inside the head (so hovering them keeps the head hovered) but not OF
             it: a press here stops before the head's onClick, so a door never
             also opens the popup. Keys are already the head's concern only when
@@ -1073,11 +1075,11 @@ function TaskPeek({
           <StatusIcon status={taskColumn(task)} failed={ringFailed(task)} background={liveJobRow(task)} icon={task.icon_slot} />
           <TaskAgentMark backend={task.backend} />
           <TaskStar task={task} />
-          <span className="tasks-id tasks-id--task">{shortTaskId(task.task_id)}</span>
+          <span className="tasks-id tasks-id--task"><Highlight text={shortTaskId(task.task_id)} id={{ kind: "task", n: idNumber(task.task_id) }} /></span>
           {/* Shrink-to-fit, so the hint rides the WORDS and not the empty run
               of head to their right (Akshil, 2026-09-05). */}
           <span className="task-peek-name" data-hint={task.last_message?.text || task.title}>
-            {title}
+            <Highlight text={title} />
           </span>
         </span>
       }

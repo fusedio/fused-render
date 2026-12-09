@@ -4894,6 +4894,10 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         "last_reply": _last_reply(rec, status, said),
         # Every PR this session touched, oldest first (`_row_prs`).
         "prs": prs,
+        # The branches this task's work sits on (`_row_branches`): what the
+        # Detailed view's branch chip prints, here so the search can find a
+        # task by it in every view.
+        "branches": _row_branches(rec, prs),
         # Deferred by §12 — Claude Code stores no summary, so filling this needs
         # an LLM call. Read from the entry so a store that grows the field later
         # starts working without a change here.
@@ -6495,6 +6499,62 @@ def _row_prs(sid: str, rec: dict | None, settings: dict | None) -> list[dict]:
     return merged
 
 
+_BRANCH_CACHE: dict[str, tuple[int, str]] = {}
+
+
+def _worktree_branch(path: str) -> str:
+    """The branch checked out in a worktree folder, read off its HEAD file
+    (no `git` process), cached on that file's mtime; "" when the folder is
+    gone, is not a checkout, or HEAD is detached."""
+    dot_git = os.path.join(path, ".git")
+    try:
+        if os.path.isfile(dot_git):
+            # A linked worktree: `.git` is a file naming the real git dir.
+            with open(dot_git, encoding="utf-8", errors="replace") as fh:
+                line = fh.read(4096).strip()
+            if not line.startswith("gitdir:"):
+                return ""
+            git_dir = line[len("gitdir:"):].strip()
+            if not os.path.isabs(git_dir):
+                git_dir = os.path.normpath(os.path.join(path, git_dir))
+        else:
+            git_dir = dot_git
+        head = os.path.join(git_dir, "HEAD")
+        mtime = os.stat(head).st_mtime_ns
+        hit = _BRANCH_CACHE.get(head)
+        if hit is not None and hit[0] == mtime:
+            return hit[1]
+        with open(head, encoding="utf-8", errors="replace") as fh:
+            ref = fh.read(4096).strip()
+    except OSError:
+        return ""
+    branch = ref[len("ref: refs/heads/"):] if ref.startswith("ref: refs/heads/") else ""
+    if len(_BRANCH_CACHE) > 4000:
+        _BRANCH_CACHE.clear()
+    _BRANCH_CACHE[head] = (mtime, branch)
+    return branch
+
+
+def _row_branches(rec: dict | None, prs: list[dict]) -> list[str]:
+    """The branches a row names, deduped in order: the worktrees the session
+    made (their checked-out branch), then its PRs' head branches as far as
+    `pr_status` has heard them — the Detailed view's `pickBranch` order. `[]`
+    for none, which is nearly every row."""
+    out: list[str] = []
+    for path in (rec or {}).get("worktrees") or []:
+        branch = _worktree_branch(str(path))
+        if branch and branch not in out:
+            out.append(branch)
+    refs = [f"{p.get('repo')}#{p.get('number')}" for p in prs if p.get("repo")]
+    if refs:
+        heads = pr_status.head_refs(refs)
+        for ref in refs:
+            branch = heads.get(ref)
+            if branch and branch not in out:
+                out.append(branch)
+    return out
+
+
 def _row_hash(row: dict) -> str:
     """A short digest of a row's content, for the page's "is this the row I
     already hold" test. Field order is the build's own and stable, so the plain
@@ -7470,12 +7530,13 @@ def _collect_for_holds() -> dict[str, dict]:
 
 @router.get("/api/tasks/search")
 async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000)):
-    """`{"hits": [{key, snippet}], "building", "error", "refreshing", "indexed",
-    "total"}` — the tasks
-    whose CONVERSATION (typed prose and Claude's text, `tasks_search`) contains
-    `q`, case-insensitive substring. The Tasks page unions the keys with its own
-    filter of the fields a row shows, so this answers only what the listing
-    cannot: words deeper in a thread than the three newest messages.
+    """`{"tokens", "hits": [{key, snippet, count, tokens}], "building", "error",
+    "refreshing", "indexed", "total"}` — the tasks whose CONVERSATION (typed
+    prose and Claude's text, `tasks_search`) holds any of `q`'s tokens (words,
+    or a `"quoted phrase"`, three characters or more; folded substring). Each
+    hit names which tokens (indexes into `tokens`) its conversation holds: the
+    Tasks page ANDs every token across a row's own fields and this answer, so
+    one word may be in the title and the next only in the thread.
 
     Keys are the listing's: a transcript counts only as the file `_collect`
     filed its task on (a session's stub twin answers nothing), and archived
@@ -7489,9 +7550,10 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
     def work() -> dict:
         tasks_search.ensure_fresh()
         status = tasks_search.status()
-        query = q.strip()
-        if len(query) < tasks_search.MIN_QUERY:
-            return {"hits": [], **status}
+        query = q.strip()[:tasks_search.MAX_QUERY]
+        tokens = tasks_search.lookup_tokens(query)
+        if not tokens:
+            return {"tokens": [], "hits": [], **status}
         # SINGLE-FLIGHT on a cache miss: a burst of searches (keystrokes, and
         # building re-polls) would otherwise each pay a full `_collect()`; the
         # first one fills the shared cache and the rest read it.
@@ -7504,7 +7566,7 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
         if failed:
             status["error"] = True
             status["building"] = False
-        return {"hits": hits, **status}
+        return {"tokens": tokens, "hits": hits, **status}
 
     return await run_in_threadpool(work)
 

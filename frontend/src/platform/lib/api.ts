@@ -4421,6 +4421,10 @@ export interface Task {
   /** Every GitHub PR this session touched, oldest first (the server collects
    *  them from the transcript). `prRefsOf` merges it with what the words name. */
   prs?: { repo: string; number: number; url: string }[];
+  /** The branches the task's work sits on — its worktrees' checked-out
+   *  branches, then its PRs' heads as far as the server has heard them
+   *  (`routers/tasks._row_branches`). Absent from an older server. */
+  branches?: string[];
   /** "summary" when prefs `task_summary_titles.enabled` is on: the row is
    *  titled by `title` alone. ABSENT otherwise. */
   title_mode?: "summary";
@@ -4655,7 +4659,13 @@ export function getTasks(): Promise<{ tasks: Task[]; generation?: number }> {
  *  until the index's first pass in this server ends (either way); `indexed` / `total` are
  *  that pass's progress in transcripts. */
 export interface TaskSearchResult {
-  hits: { key: string; snippet: string }[];
+  /** The tokens the server looked up (folded words, or a quoted phrase; three
+   *  characters or more). Absent from an older server. */
+  tokens?: string[];
+  /** One per task whose conversation holds any token: `tokens` indexes into
+   *  the list above (which ones it holds), `count` how many of its messages
+   *  hold any, `snippet` a line from the newest message holding the most. */
+  hits: { key: string; snippet: string; count?: number; tokens?: number[] }[];
   building: boolean;
   /** A failed index pass or query: `building` is then false, and the page
    *  stops asking. Absent from a server that predates it. */
@@ -4668,8 +4678,8 @@ export interface TaskSearchResult {
   total: number;
 }
 
-/** Search every task's transcript. Under three characters the server answers
- *  no hits (its index is trigram). */
+/** Search every task's transcript for the tokens of `q` (words, `"phrases"`).
+ *  Tokens under three characters are not looked up (the index is trigram). */
 export function searchTaskTranscripts(
   q: string,
   signal?: AbortSignal,

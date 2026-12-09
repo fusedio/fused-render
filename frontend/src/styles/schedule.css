@@ -3205,6 +3205,66 @@ input.schedule-when-field {
   font-size: 12px;
 }
 
+/* THE SEARCH'S STATUS, pinned inside the field's right edge like the
+   Explorer's match count (`.listing-search-count`): "12 tasks", and a spinner
+   while conversations are still being searched. The field makes room only
+   while there is something to show, so a resting toolbar is unchanged. The
+   native cancel × is hidden (it would sit under the count); Esc clears. */
+.schedule-tv-search .schedule-tv-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.schedule-tv-search.has-status .schedule-tv-search-input {
+  padding-right: 78px;
+}
+.schedule-tv-search-status {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.schedule-tv-search-spin {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  animation: schedule-search-spin 0.9s linear infinite;
+}
+.schedule-tv-search-spin svg {
+  width: 12px;
+  height: 12px;
+}
+@keyframes schedule-search-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .schedule-tv-search-spin { animation: none; }
+}
+
+/* The empty sentence's one press: clear the search. A quiet text button in
+   the sentence's own register. */
+.schedule-tv-empty-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.schedule-tv-empty-clear:hover,
+.schedule-tv-empty-clear:focus-visible {
+  color: var(--accent-soft, var(--fg));
+}
+
 .schedule-tv-pop-wrap {
   position: relative;
   flex: 0 0 auto;

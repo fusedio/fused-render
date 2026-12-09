@@ -291,3 +291,79 @@ def test_endpoint_maps_hits_to_listing_keys(projects_dir, tmp_path):
     assert client.get("/api/tasks/search", params={"q": "november"}).json()["hits"] == []
     assert client.get("/api/tasks/search", params={"q": "li"}).json()["hits"] == []
     assert {str(a), str(b)} <= set(tasks_store.transcripts())
+
+
+def test_tokens_parse_like_the_page():
+    assert tasks_search.parse_query('  Deploy  "the CAFÉ   menu" deploy ab') == [
+        "deploy", "the cafe menu", "ab"]
+    assert tasks_search.parse_query('"half typed') == ["half typed"]
+    assert tasks_search.lookup_tokens("ab deploy xyz") == ["deploy", "xyz"]
+    assert tasks_search.lookup_tokens("x" * 500) == ["x" * tasks_search.MAX_QUERY]
+    assert tasks_search.lookup_tokens("") == []
+
+
+def test_each_token_is_answered_anywhere_in_the_thread(projects_dir):
+    # Two words in two DIFFERENT messages of one conversation: each token is
+    # held, so the page can AND them; a third task holds only one.
+    a = _write(projects_dir, "a", [
+        _user("please deploy it", i=0),
+        _assistant({"type": "text", "text": "rolled back the canary"}, i=1),
+        _user("deploy again", i=2)])
+    b = _write(projects_dir, "b", [_user("only a deploy here")])
+    tasks_search.sync()
+    hits, ready, failed = tasks_search.query("deploy canary", _keys(a, b))
+    assert ready and not failed
+    by = {h["key"]: h for h in hits}
+    assert by["a"]["tokens"] == [0, 1] and by["b"]["tokens"] == [0]
+    # Three messages hold one of the two each; the snippet quotes the one
+    # holding the most, the newest among equals.
+    assert by["a"]["count"] == 3 and by["b"]["count"] == 1
+    assert by["a"]["snippet"] == "deploy again"
+    p = _write(projects_dir, "c", [_user("deploy the canary now"), _user("deploy later", i=1)])
+    tasks_search.sync()
+    [c] = tasks_search.search("deploy canary", _keys(p))
+    assert c["snippet"] == "deploy the canary now" and c["tokens"] == [0, 1]
+
+
+def test_a_quoted_phrase_is_exact_and_accents_fold(projects_dir):
+    p = _write(projects_dir, "s", [_user("the Café menu is ready"),
+                                   _user("menu, then café", i=1)])
+    tasks_search.sync()
+    keys = _keys(p)
+    assert [h["key"] for h in tasks_search.search('"cafe menu"', keys)] == ["s"]
+    assert tasks_search.search('"menu cafe"', keys) == []
+    [hit] = tasks_search.search("CAFE", keys)
+    assert hit["key"] == "s" and "café" in hit["snippet"].lower()
+    # Regex and FTS syntax are just characters.
+    assert tasks_search.search('menu* OR "(x)" NEAR', keys) == []
+
+
+def test_endpoint_reports_its_tokens(projects_dir, tmp_path):
+    p = _write(projects_dir, "sess-a", [_user("oscar papa quebec")])
+    tasks_search.sync()
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    body = client.get("/api/tasks/search", params={"q": 'ab oscar "papa quebec"'}).json()
+    assert body["tokens"] == ["oscar", "papa quebec"]
+    assert body["hits"] == [{"key": "sess-a", "snippet": body["hits"][0]["snippet"],
+                             "count": 1, "tokens": [0, 1]}]
+    # Nothing long enough to look up: no collect, no hits.
+    assert client.get("/api/tasks/search", params={"q": "ab c"}).json()["hits"] == []
+    assert str(p) in tasks_store.transcripts()
+
+
+def test_row_branches_read_head_and_pr_heads(tmp_path, monkeypatch):
+    main = tmp_path / "repo"
+    (main / ".git" / "worktrees" / "wt").mkdir(parents=True)
+    (main / ".git" / "worktrees" / "wt" / "HEAD").write_text("ref: refs/heads/agent/fix-rail-2\n")
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {main / '.git' / 'worktrees' / 'wt'}\n")
+    detached = tmp_path / "detached"
+    (detached / ".git").mkdir(parents=True)
+    (detached / ".git" / "HEAD").write_text("0123abcd\n")
+    monkeypatch.setattr(tasks_mod.pr_status, "head_refs",
+                        lambda refs: {"o/r#7": "feature/x"} if "o/r#7" in refs else {})
+    rec = {"worktrees": [str(wt), str(detached), str(tmp_path / "gone")]}
+    assert tasks_mod._row_branches(rec, [{"repo": "o/r", "number": 7}]) == [
+        "agent/fix-rail-2", "feature/x"]
+    assert tasks_mod._row_branches(None, []) == []
