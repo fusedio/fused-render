@@ -58,8 +58,8 @@ function portOf(ring: HTMLElement, rail: HTMLElement): DOMRect | null {
 }
 
 interface Measured {
-  /** The ring's row in the rail: 2px over and under the ring's seat (the
-   *  wash's reach, `.claude-rail-chat::after`). */
+  /** The ring's row in the rail: the room round the ring, 2–10px over and
+   *  under it (`useRingRow`). */
   top: number;
   height: number;
   width: number;
@@ -97,17 +97,29 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured 
     }
     const r = ring.getBoundingClientRect();
     const b = rail.getBoundingClientRect();
-    // THE RING'S SEAT, 2px past it (the wash's reach): the list pads the
-    // attached ring's seat to the panel's row 2 height (claude-rail.css "THE
-    // TAB IS ROW 2'S HEIGHT"), a favourite's seat is the ring itself.
-    const seat = ring.parentElement?.getBoundingClientRect() ?? r;
+    // THE TAB TAKES THE ROOM ROUND ITS RING, NOTHING MOVES (owner,
+    // 2026-12-09: "the height of it should be bigger so there is no odd
+    // spacing", then "occupy available height, don't shift it"): 2px past
+    // the ring (the wash's reach) at least, up to row 2's 48px (10px past)
+    // at most, stopping 2px short of the seat above and below. The list's
+    // first ring has nothing over it but the header rule: its tab starts
+    // there, where the panel's row 2 begins.
+    const seat = ring.parentElement;
+    const above = seat?.previousElementSibling;
+    const below = seat?.nextElementSibling;
+    const headH = parseFloat(getComputedStyle(rail).getPropertyValue("--chrome-head-h"));
+    const firstInList = !above && !!ring.closest(".claude-rail-chats") && Number.isFinite(headH);
+    const upTo = above ? above.getBoundingClientRect().bottom + 2 : firstInList ? b.top + headH : r.top - 2;
+    const downTo = below ? below.getBoundingClientRect().top - 2 : r.bottom + 2;
+    const rowTop = Math.min(r.top - 2, Math.max(r.top - 10, upTo));
+    const rowBottom = Math.max(r.bottom + 2, Math.min(r.bottom + 10, downTo));
     // Cut to what its scrollport shows — only while the ring itself is cut
-    // (a whole ring's tab may reach past the list's top into the gap under
-    // the header rule, where row 2 begins); none when it shows none of it.
+    // (a whole first ring's tab reaches past the list's top, into the gap
+    // under the header rule); none when it shows none of it.
     const port = portOf(ring, rail);
     const cut = !!port && (r.top < port.top || r.bottom > port.bottom);
-    const top = Math.max(seat.top - 2, cut ? port.top : -Infinity);
-    const bottom = Math.min(seat.bottom + 2, cut ? port.bottom : Infinity);
+    const top = Math.max(rowTop, cut ? port.top : -Infinity);
+    const bottom = Math.min(rowBottom, cut ? port.bottom : Infinity);
     if (bottom <= top) {
       if (was.current) {
         was.current = null;
