@@ -380,6 +380,7 @@
      Declared here and NOT under the tight rule below, for the reason
      styles/task-peek.css gives: the frozen baseline's gutter must not move. */
   --tasks-page-gutter: 48px;
+  --tasks-list-bleed: 0px;
 }
 
 .app-page-tasks .prefs-page.schedule-page > *,

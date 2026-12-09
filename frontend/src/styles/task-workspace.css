@@ -29,6 +29,16 @@
   padding-left: 24px;
   margin-left: -24px;
 }
+/* The scroller runs out to the frame's edges (the reason, and `--tasks-column-max`
+   and `--tasks-list-bleed`, are in styles/tasks.css), and its children are held
+   at the column there. The checkbox gutter stays: the left side reaches at least
+   24px out, so a narrow frame's cards still clear the scroll box's clip. */
+.schedule-page .schedule-main > .ws-root > .ws-list {
+  margin-left: calc(-1 * max(var(--tasks-list-bleed, 0px), 24px));
+  padding-left: max(var(--tasks-list-bleed, 0px), 24px);
+  margin-right: calc(-1 * var(--tasks-list-bleed, 0px));
+  padding-right: var(--tasks-list-bleed, 0px);
+}
 .ws-list {
   list-style: none;
   margin: 0;

@@ -3481,13 +3481,48 @@ button.tasks-draft-pill.is-on:focus-visible {
 
 /* ---- the grouped lists (Time / Project / PR, 2026-10-16) ---------------------
    The scroller loses its one border and each section draws its own frame under
-   a small heading — the Board's lane headers, laid down a column. */
+   a small heading — the Board's lane headers, laid down a column.
+
+   WITH NO BORDER, THE SCROLLER RUNS TO THE PANE'S EDGES. A borderless scroller
+   the width of the 1050px column put its bar in bare page beside the sections,
+   mid-window, drawn against their right-hand borders. The Detailed view
+   (`.ws-root > .ws-list`, styles/task-workspace.css) has the same scroller and
+   gets the same treatment. So in these views the section stops being the
+   column: it takes the page's full width, the toolbar and the scroller's
+   children are held at the column's measure instead, and the scroller bleeds
+   out through the page's side padding (`--tasks-list-bleed`, declared beside
+   the padding it cancels in schedule.css, task-peek.css and app-page.css). Its
+   bar lands at the Tasks pane's right edge — the frame's, which ends where the
+   chat peek begins, so the peek's own scroller is untouched.
+   `--tasks-column-max` keeps the peek's arithmetic reading 1050 while the
+   section's rendered `max-width` is `none`
+   (shell/task-peek-store.ts `measureTasksBaseline`). */
+.prefs-page.schedule-page > .schedule-main:has(> .tasks-list.is-grouped),
+.prefs-page.schedule-page > .schedule-main:has(> .ws-root) {
+  max-width: none;
+  --tasks-column-max: 1050px;
+}
+.schedule-page .schedule-main:has(> .tasks-list.is-grouped) > :not(.tasks-list),
+.schedule-page .schedule-main:has(> .ws-root) > :not(.ws-root),
+.schedule-page .schedule-main > .tasks-list.is-grouped > *,
+.schedule-page .schedule-main > .ws-root > :is(.tasks-bulk-bar, .schedule-tv-empty),
+.schedule-page .schedule-main > .ws-root > .ws-list > * {
+  width: 100%;
+  max-width: var(--tasks-column-max);
+  margin-inline: auto;
+}
+.schedule-page .schedule-main > .ws-root > :is(.tasks-bulk-bar, .schedule-tv-empty),
+.schedule-page .schedule-main > .ws-root > .ws-list > * {
+  box-sizing: border-box;
+}
 .schedule-page .schedule-main > .tasks-list.is-grouped {
   border: 0;
   border-radius: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
+  margin-inline: calc(-1 * var(--tasks-list-bleed, 0px));
+  padding-inline: var(--tasks-list-bleed, 0px);
 }
 .tasks-group {
   display: flex;
