@@ -46,27 +46,37 @@ export function canvasMenuRows(dir: string, home: string | undefined): { open: M
 }
 
 // <fused_dir>, read once per document (/api/config) — what canvasCloneOf
-// needs to tell a clone by its path.
+// needs to tell a clone by its path. A failed read is retried a few times,
+// spaced out, by a mounted reader (a request in flight is shared).
 let cachedFusedDir: string | undefined;
 let fusedDirRead: Promise<void> | null = null;
+const FUSED_DIR_RETRIES = 3;
+const FUSED_DIR_RETRY_MS = 2000;
 export function useFusedDir(): string | undefined {
   const [dir, setDir] = useState(cachedFusedDir);
   useEffect(() => {
     if (cachedFusedDir !== undefined) return;
     let alive = true;
-    fusedDirRead ??= getConfig().then(
-      (c) => {
-        if (typeof c.fused_dir === "string") cachedFusedDir = canonFsPath(c.fused_dir);
-      },
-      () => {
-        fusedDirRead = null;
-      },
-    );
-    void fusedDirRead.then(() => {
-      if (alive) setDir(cachedFusedDir);
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = (left: number) => {
+      fusedDirRead ??= getConfig().then(
+        (c) => {
+          if (typeof c.fused_dir === "string") cachedFusedDir = canonFsPath(c.fused_dir);
+        },
+        () => {
+          fusedDirRead = null;
+        },
+      );
+      void fusedDirRead.then(() => {
+        if (!alive) return;
+        if (cachedFusedDir !== undefined) setDir(cachedFusedDir);
+        else if (left > 0) timer = setTimeout(() => read(left - 1), FUSED_DIR_RETRY_MS);
+      });
+    };
+    read(FUSED_DIR_RETRIES);
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, []);
   return dir;

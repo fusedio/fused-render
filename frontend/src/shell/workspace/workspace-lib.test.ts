@@ -1667,12 +1667,17 @@ describe("samePinnedPage: a pin on the retired split view", () => {
 });
 
 describe("panelPinMigration: the stored `_panel` pin takes its landing's spelling", () => {
-  test("the sentinel out, the landing in at its seat", async () => {
-    const { panelPinMigration } = await import("./workspace-lib");
+  test("the landing in at its seat, then the sentinel out (a full list: out first)", async () => {
+    const { panelPinMigration, MAX_SHARED_PINS } = await import("./workspace-lib");
     const panel = "/explorer/view/_panel";
     expect(panelPinMigration(["/explorer/view/a", panel], [panel], panel, "/explorer/view/home/me")).toEqual([
-      { op: "remove", urls: [panel] },
       { op: "add", url: "/explorer/view/home/me", index: 1 },
+      { op: "remove", urls: [panel] },
+    ]);
+    const full = [...Array.from({ length: MAX_SHARED_PINS - 1 }, (_, i) => "/explorer/view/p" + i), panel];
+    expect(panelPinMigration(full, [], panel, "/explorer/view/home/me")).toEqual([
+      { op: "remove", urls: [panel] },
+      { op: "add", url: "/explorer/view/home/me", index: MAX_SHARED_PINS - 1 },
     ]);
   });
   test("just out when the landing is pinned already; nothing when the list lacks it or it is no sentinel", async () => {

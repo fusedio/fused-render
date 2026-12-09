@@ -22,11 +22,12 @@ const PULSE_SETTLE_MS = 2500;
 export function useGitModeDot(path: string | null, refreshKey?: string): GitModeDot | null {
   const [repo, setRepo] = useState<RailGitRepo | null>(null);
   const seq = useRef(0);
-  const reloadRef = useRef<(fresh?: boolean) => void>(() => {});
-  reloadRef.current = (fresh = false) => {
+  // "fresh": skip any shared read; "live": join one in flight, never a settled one.
+  const reloadRef = useRef<(how?: "fresh" | "live") => void>(() => {});
+  reloadRef.current = (how) => {
     if (!path) return;
     const mine = ++seq.current;
-    readRailGit(path, 1, { fresh }).then(
+    readRailGit(path, 1, { fresh: how === "fresh", live: how === "live" }).then(
       (r) => {
         if (mine === seq.current) setRepo(r.repo);
       },
@@ -50,7 +51,7 @@ export function useGitModeDot(path: string | null, refreshKey?: string): GitMode
     }
     // Fresh: leaving the Git view may follow a commit made inside it, which
     // a read shared from a moment ago would not have seen.
-    reloadRef.current(true);
+    reloadRef.current("fresh");
   }, [refreshKey]);
   const rows = useTasksPulseRows();
   const root = repo?.root ?? null;
@@ -76,7 +77,7 @@ export function useGitModeDot(path: string | null, refreshKey?: string): GitMode
   }, [statusKey, root]);
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") reloadRef.current();
+      if (document.visibilityState === "visible") reloadRef.current("live");
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);

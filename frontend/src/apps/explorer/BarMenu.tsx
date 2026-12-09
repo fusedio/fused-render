@@ -897,6 +897,10 @@ export function OverflowMenu({
   // with the right edges aligned; it owns Escape / blur / outside presses, and
   // the scrim (a press on it, the trigger included) closes on its click.
   const { pos, rootRef, toggle, close, backdrop, backdropRef } = useMenuAnchor("right", false);
+  // Opened from the keyboard (a click with no pointer, `detail` 0): the first
+  // row takes the focus and the trigger gets it back when the menu goes.
+  const [kbd, setKbd] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   if (items.length === 0) return null;
   return (
     <div className="bar-overflow" ref={rootRef}>
@@ -913,7 +917,11 @@ export function OverflowMenu({
         // somewhere else — the button would be unclickable for as long as the
         // field is open. Keyboard focus is unaffected.
         onMouseDown={(e) => e.preventDefault()}
-        onClick={toggle}
+        ref={triggerRef}
+        onClick={(e) => {
+          setKbd(e.detail === 0);
+          toggle(e);
+        }}
       >
         <EllipsisIcon />
         {badge && <span className="bar-overflow-badge">{badge}</span>}
@@ -926,7 +934,11 @@ export function OverflowMenu({
           anchor="right"
           ownerRef={backdropRef}
           items={items}
-          onClose={close}
+          autoFocus={kbd}
+          onClose={() => {
+            close();
+            if (kbd) triggerRef.current?.focus({ preventScroll: true });
+          }}
         />
       )}
     </div>

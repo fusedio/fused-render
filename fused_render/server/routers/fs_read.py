@@ -520,7 +520,8 @@ def api_fs_reveal(body: dict = Body(...), x_fused: str | None = Header(default=N
     elif sys.platform == "darwin":
         cmd = ["open", path] if is_dir else ["open", "-R", path]
     else:
-        cmd = ["xdg-open", path if is_dir else os.path.dirname(path)]
+        # Trailing slash stripped first: dirname("/a/b/") is "/a/b" itself.
+        cmd = ["xdg-open", path if is_dir else os.path.dirname(os.path.normpath(path))]
     # posix-spawn-exempt: `cmd` is assembled above as "open"/"xdg-open"/
     # "explorer" — the OS's file-manager launcher, never git. The static sweep in
     # tests/test_git_posix_spawn.py cannot see through the variable to know

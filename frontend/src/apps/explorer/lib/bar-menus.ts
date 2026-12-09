@@ -217,6 +217,17 @@ function underCanvasRoot(path: string, fusedDir: string | undefined): string | n
   return p.startsWith(root) ? p.slice(root.length) : null;
 }
 
+// Open as App's query from a preview: the current one carried over BYTE FOR
+// BYTE (no URLSearchParams round trip, which re-encodes every value), with
+// `_mode` set to the app's render mode — replaced when the view is on another
+// mode (Code), added when the URL omits it (the default mode).
+export function appOpenSearch(search: string, mode: string): string {
+  const stamp = "_mode=" + encodeURIComponent(mode);
+  const parts = search.replace(/^\?/, "").split("&").filter((p) => p !== "");
+  const kept = parts.filter((p) => p !== "_mode" && !p.startsWith("_mode="));
+  return "?" + [...kept, stamp].join("&");
+}
+
 // App settings' destination: the app's page (`/apps/<folder>`, spelled by
 // hand — an app may not import shell/current-apps-lib), on its Doctor tab
 // when the App Doctor has a warning or worse to show, else on the default

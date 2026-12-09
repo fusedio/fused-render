@@ -134,6 +134,13 @@ function CachedDoctorDot({ dir }: { dir: string }) {
   return <AppDoctorStatusDot checks={useCachedAppDoctorChecks(dir)} />;
 }
 
+// The cache's dot with no read of its own: the hook's row, whose folder the
+// hook already reads. A menu stores its rows, so a dot drawn from the hook's
+// state would stay as it was when the menu opened.
+function KnownDoctorDot({ dir }: { dir: string }) {
+  return <AppDoctorStatusDot checks={useCachedAppDoctorChecks(dir)} />;
+}
+
 // THE APP SETTINGS ROW, the app menu's last. `trailing` is the Doctor's dot;
 // a listing row's menu (no hook for that folder) omits it and gets the
 // cache's dot (`CachedDoctorDot`).
@@ -268,7 +275,7 @@ export function useAppActionRows({
     : [];
 
   const settings: MenuEntry[] = isEntry
-    ? [appSettingsRow({ dir, name, checks: doctorChecks, trailing: <AppDoctorStatusDot checks={doctorChecks} /> })]
+    ? [appSettingsRow({ dir, name, trailing: <KnownDoctorDot dir={dir} /> })]
     : [];
 
   const openAs: MenuEntry[] =

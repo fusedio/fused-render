@@ -2189,11 +2189,14 @@ export function pinSpelling(list: readonly string[] | null, url: string): string
 }
 
 /** The shared-list ops that MIGRATE a retired `_panel` pin (`from`) to where
- *  its frame redirected (`to`, a landing `panelPinLanding` let stand): its
- *  stored spellings out, the landing in at its seat — just out when the list
- *  pins that page already. None when the list does not hold it. The start
- *  folder of an unreadable layout matches no pin strictly (`samePinnedPage`),
- *  so left as stored, the next reconcile would put the sentinel back. */
+ *  its frame redirected (`to`, a landing `panelPinLanding` let stand): the
+ *  landing in at its seat, then its stored spellings out — just out when the
+ *  list pins that page already. None when the list does not hold it. The
+ *  start folder of an unreadable layout matches no pin strictly
+ *  (`samePinnedPage`), so left as stored, the next reconcile would put the
+ *  sentinel back. The add goes first, so the server never holds neither
+ *  spelling between the two; a FULL list has no seat for it, so there the
+ *  sentinel goes first. */
 export function panelPinMigration(
   list: readonly string[] | null,
   spellings: readonly string[],
@@ -2205,7 +2208,8 @@ export function panelPinMigration(
   if (at < 0) return [];
   const remove: SharedPinOp = { op: "remove", urls: [...new Set([list[at], from, ...spellings])] };
   if (list.some((u, i) => i !== at && samePinnedPage(u, to))) return [remove];
-  return [remove, { op: "add", url: to, index: at }];
+  const add: SharedPinOp = { op: "add", url: to, index: at };
+  return list.length < MAX_SHARED_PINS ? [add, remove] : [remove, add];
 }
 
 /** `list` as a shared pin list: pinnable urls only (`isPinnableUrl`), one per

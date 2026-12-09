@@ -33,7 +33,16 @@ import {
   trashEntry,
   friendlyFsError,
 } from "@apps/explorer/lib/fs-actions";
-import { canvasCloneOf, canvasTopSlot, crumbMenu, entryMenu, revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import {
+  appOpenSearch,
+  canRenameBase,
+  canvasCloneOf,
+  canvasTopSlot,
+  crumbMenu,
+  entryMenu,
+  revealRow,
+  type EntryMenuRows,
+} from "@apps/explorer/lib/bar-menus";
 import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
 import { useHome } from "@platform/lib/home-path";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
@@ -270,6 +279,7 @@ function usePreviewFileMenu(
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
   const [dialog, setDialog] = useState<PreviewDialog | null>(null);
   const canRun = useCanRunInTerminal();
+  const home = useHome();
   // Publish this header menu's overlay state to the shared registry (lib/
   // ui-overlay). A directory opened in Preview embeds a Listing whose own
   // document-level keyboard handlers would otherwise fire (Cmd+Backspace,
@@ -291,7 +301,9 @@ function usePreviewFileMenu(
   // In-flight guard (same as Listing's): a rapid double-invoke would race both
   // calls to the same free "… copy" name and 409 the second.
   const duplicateInFlight = useRef(false);
-  const doDuplicate = (src = fsPath, name = stat.name, isDir = stat.is_dir) => {
+  // `openAsApp`: Duplicate app — the copy opens as an app in a new tab, as
+  // the listing's does (useFileOps.doDuplicate).
+  const doDuplicate = (src = fsPath, name = stat.name, isDir = stat.is_dir, openAsApp = false) => {
     if (duplicateInFlight.current) return;
     duplicateInFlight.current = true;
     (async () => {
@@ -299,6 +311,16 @@ function usePreviewFileMenu(
         const dst = await freeDuplicatePath(dirname(src), name, isDir);
         await copyEntry(src, dst);
         notify({ title: `Duplicated as ${basename(dst)}`, tone: "info" });
+        if (openAsApp) {
+          void getAppEntry(dst).then(
+            (r) => {
+              if (r.entry) openNewTab(embedUrlForFsPath(canonFsPath(r.entry)));
+            },
+            () => {
+              /* the copy is made; opening it is a convenience */
+            },
+          );
+        }
       } catch (e) {
         notify({ title: friendlyFsError(e, { verb: "duplicate", name }), tone: "error" });
       } finally {
@@ -409,8 +431,12 @@ function usePreviewFileMenu(
   // (bar-menus' entryMenu, "file") — so the destructive and clipboard verbs
   // the bar/kebab leave out are here. No Open (already viewing it), no Paste
   // (nothing to paste INTO a file).
-  const buildMenu = (): MenuEntry[] =>
-    entryMenu(stat.is_dir ? "plain" : "file", {
+  // An app's entry page or a canvas's canvas.toml wears its folder's menu
+  // here too — the view's composed list, the one its kebab shows.
+  const buildMenu = (): MenuEntry[] => {
+    const viewMenu = !actionsInTopbar && !stat.is_dir ? (fileMenuRef?.current?.() ?? []) : [];
+    if (viewMenu.length) return viewMenu;
+    return entryMenu(stat.is_dir ? "plain" : "file", {
       ...barRows(),
       duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate() }],
       clipboard: [
@@ -419,6 +445,7 @@ function usePreviewFileMenu(
       ],
       remove: [{ label: "Delete", icon: MenuIcons.trash, onClick: doTrash }],
     });
+  };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -525,9 +552,11 @@ function usePreviewFileMenu(
     copyPath: [{ label: "Copy path", icon: MenuIcons.copyPath, onClick: doCopyPath }],
   });
 
-  // An app's entry page: the app menu's own rows act on its FOLDER.
+  // An app's entry page: the app menu's own rows act on its FOLDER — and,
+  // as in the listing (canRenameBase), never on the root or home folder.
   const appDirRows = (): EntryMenuRows => {
     const name = basename(parent);
+    const movable = canRenameBase(parent, { home });
     return {
       reveal: revealRow(() => doReveal(parent, true)),
       bot: shareBotRow({
@@ -535,8 +564,10 @@ function usePreviewFileMenu(
         isDir: true,
         onClick: () => openShareBot({ path: parent, name, isDir: true }),
       }),
-      duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate(parent, name, true) }],
-      rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(parent, name) }],
+      duplicate: movable
+        ? [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => doDuplicate(parent, name, true, true) }]
+        : [],
+      rename: movable ? [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename(parent, name) }] : [],
     };
   };
 
@@ -1494,11 +1525,9 @@ function TemplatePreview({
       // round trip, which would re-encode every value on the way. Only the
       // `_mode` stamp is appended, and only when the URL omits it (the
       // default mode; setMode deletes the param for clean URLs).
-      const search = location.search;
-      const stamped = new URLSearchParams(search).has("_mode")
-        ? search
-        : (search ? search + "&" : "?") + "_mode=" + encodeURIComponent(entry.mode);
-      window.open(embedUrlForFsPath(fsPath, stamped), "_blank", "noopener");
+      // Always the app's RENDER mode: from Code view, Open as App still
+      // opens the app (as the listing row's does), not its source.
+      window.open(embedUrlForFsPath(fsPath, appOpenSearch(location.search, defaultEntry.mode)), "_blank", "noopener");
     },
   });
 

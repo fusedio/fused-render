@@ -797,29 +797,30 @@ export default function Listing({
   // known already (`appEntryPath`) and gets the folder's own app rows.
   // `needsEntry`: the rows whose kind waits on that answer.
   // One level under canvas/ the question is "does it hold a canvas.toml?"
-  // (an old-layout canvas, or an environment folder) — answered CANVAS_MARK.
+  // (an old-layout canvas, or an environment folder) — answered CANVAS_MARK;
+  // without one it is asked the app question, as its own folder view asks.
   const fusedDirRef = useRef(fusedDir);
   fusedDirRef.current = fusedDir;
   const entryCacheRef = useRef(
-    makeEntryCache((path) =>
-      canvasTopSlot(path, fusedDirRef.current)
-        ? statPath(join(path, CANVAS_ENTRY)).then(
-            (s) => (s.is_dir ? null : CANVAS_MARK),
-            () => null,
-          )
-        : getAppEntry(path).then((r) => r.entry),
-    ),
+    makeEntryCache((path) => {
+      const appEntry = () => getAppEntry(path).then((r) => r.entry);
+      return canvasTopSlot(path, fusedDirRef.current)
+        ? statPath(join(path, CANVAS_ENTRY)).then((s) => (s.is_dir ? appEntry() : CANVAS_MARK), appEntry)
+        : appEntry();
+    }),
   );
   // A folder's app-ness is only as fresh as the listing that shows it: a new
   // listing (navigation, refresh, a dir-watch update) asks again.
   // An answer asked of an OLD listing (`listingGen` moved since the press)
   // is not trusted: the menu opens as a plain folder's, and a late upgrade is
   // dropped — the folder may have changed since. The menu itself still opens.
+  // `fusedDir` landing changes which question a row is asked (canvasTopSlot),
+  // so an answer cached before it is dropped too.
   const listingGen = useRef(0);
   useEffect(() => {
     entryCacheRef.current.clear();
     listingGen.current++;
-  }, [fsPath, state]);
+  }, [fsPath, state, fusedDir]);
   const needsEntry = (row: { path: string; isDir: boolean }) =>
     !remote && appRowsEnabled && row.isDir && !canvasCloneOf(row.path, fusedDir);
   const rowKindFor = (row: RowCtx, entry: string | null): RowKind | undefined => {

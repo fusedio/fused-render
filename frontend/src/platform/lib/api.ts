@@ -7036,15 +7036,21 @@ export function resetRailGitReadsForTests(): void {
 }
 
 /** `getRailGit`, shared as above. `fresh` skips any earlier read (a caller
- *  that knows the repository just moved) and leaves its own for the next. */
-export function readRailGit(path: string, limit: number, opts: { fresh?: boolean } = {}): Promise<RailGit> {
+ *  that knows the repository just moved) and leaves its own for the next.
+ *  `live` joins a read still in flight but never reuses an answered one (a
+ *  tab back in view: the repository may have moved while it was away). */
+export function readRailGit(
+  path: string,
+  limit: number,
+  opts: { fresh?: boolean; live?: boolean } = {},
+): Promise<RailGit> {
   const key = railGitKey(path);
   const hit = railGitReads.get(key);
   if (
     !opts.fresh &&
     hit &&
     hit.limit >= limit &&
-    (hit.at === null || performance.now() - hit.at < RAIL_GIT_SHARE_MS)
+    (hit.at === null || (!opts.live && performance.now() - hit.at < RAIL_GIT_SHARE_MS))
   ) {
     return hit.p;
   }

@@ -74,3 +74,10 @@ def test_select_reveals_a_directory_in_its_parent(monkeypatch, spy, tmp_path):
         ["explorer", f"/select,{os.path.normpath(str(tmp_path))}"],
     ]
     assert spy["startfile"] == []
+
+
+def test_linux_select_with_a_trailing_slash_opens_the_parent(monkeypatch, spy, tmp_path):
+    monkeypatch.setattr(sys, "platform", "linux")
+    body = {"path": str(tmp_path) + "/", "select": True}
+    assert fs_read.api_fs_reveal(body=body, x_fused="1").status_code == 200
+    assert spy["popen"] == [["xdg-open", os.path.dirname(str(tmp_path))]]

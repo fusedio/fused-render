@@ -507,8 +507,9 @@ export default function AppPage({
     !m.pending && m.entry && m.entry.path !== null ? folderModeSrc(m.entry.path, dir) : null;
   const mcpSrc = modeSrc(folderMcp);
   const gitSrc = modeSrc(folderGit);
-  // The Git tab wears the explorer's Git-mode dot (red > yellow > green).
-  const gitDot = useGitModeDot(gitSrc ? dir : null);
+  // The Git tab wears the explorer's Git-mode dot (red > yellow > green),
+  // re-read fresh on a tab switch (leaving Git after a stage or a commit).
+  const gitDot = useGitModeDot(gitSrc ? dir : null, urlTab);
   const modeOffered = (m: typeof folderMcp, id: AppPageTab) =>
     (!m.pending && !!m.entry && m.entry.path !== null) || (m.pending && urlTab === id);
   const offered = (id: AppPageTab) =>
@@ -794,14 +795,19 @@ export default function AppPage({
     },
     [],
   );
+  // Bumped to remount the Doctor panel (a fresh report) when the reader came
+  // back to it by hand while the save was still out: that panel read the
+  // report from before the file existed.
+  const [doctorGen, setDoctorGen] = useState(0);
   const setPreview = useCallback<RunPreviewShot>(
     async (confirmReplace) => {
       if (shooting.current) return false;
       shooting.current = true;
       const gen = shotGen.current;
       let left = false;
+      let saved = false;
       try {
-        return await captureAndSaveAppPreview(
+        saved = await captureAndSaveAppPreview(
           dir,
           async () => {
             // Still this page, on this app's Doctor tab: a first save's stat
@@ -828,6 +834,7 @@ export default function AppPage({
           },
           { confirmReplace },
         );
+        return saved;
       } finally {
         shooting.current = false;
         // Back to the Doctor tab — unless the reader went somewhere else
@@ -839,6 +846,14 @@ export default function AppPage({
           appPageTabFromSearch(location.search) === APP_PAGE_TABS[0]
         ) {
           void navigateUrl(appPageUrl(dir, "doctor", peekSearch(location.search, null)), { replace: true });
+        } else if (
+          saved &&
+          left &&
+          gen === shotGen.current &&
+          appPathFromPath(location.pathname) === dir &&
+          appPageTabFromSearch(location.search) === "doctor"
+        ) {
+          setDoctorGen((g) => g + 1);
         }
       }
     },
@@ -1197,7 +1212,7 @@ export default function AppPage({
                 if (!active && !kept) return null;
                 return (
                   <section
-                    key={id}
+                    key={id === "doctor" ? id + doctorGen : id}
                     className={
                       "app-page-panel app-page-" + id + (active ? "" : " is-hidden")
                     }

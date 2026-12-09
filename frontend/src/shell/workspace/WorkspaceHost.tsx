@@ -729,7 +729,10 @@ export default function WorkspaceHost({
     // hands such a hop up before it is made (`takeHop`); this is the net
     // under what bypassed it (Back / Forward inside the tab, a plain anchor,
     // a location.assign). Two frames on one canvas would both write its clone.
-    if (loc) {
+    // Not a retired `_panel` pin's redirect: going back would restore the
+    // sentinel, which redirects again — it lands (an explorer folder view,
+    // no clone) and its pin migrates below.
+    if (loc && !(t.pinned && panelPinLanding(t.url, loc))) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.indexOf(id);
       const hit = tabAlreadyOn(urls, self, loc);
@@ -1346,9 +1349,19 @@ export default function WorkspaceHost({
     if (list?.some((u) => samePinnedPage(u, url))) return;
     void changeSharedPins({ op: "add", url, index: Math.max(0, at) });
   };
+  // `_panel` pin moves held until the list is read (`migratePanelPin`).
+  const panelMoves = useRef(new Map<string, string>()).current;
   const unshare = (url: string) => {
-    const urls = [...new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)])];
-    void changeSharedPins({ op: "remove", urls });
+    const urls = new Set([pinSpelling(sharedPins(), url), url, ...pinSpellingsOf(url)]);
+    // A `_panel` pin whose move to this landing still waits on the list
+    // (`panelMoves`) goes with it, sentinel spelling and all — or the move
+    // would pin the landing again once the list is read.
+    for (const [from, to] of panelMoves) {
+      if (!samePinnedPage(to, url)) continue;
+      panelMoves.delete(from);
+      for (const u of [from, ...pinSpellingsOf(from)]) urls.add(u);
+    }
+    void changeSharedPins({ op: "remove", urls: [...urls] });
   };
   // The order names each pin by the list's STORED spelling (`pinSpellingsOf`:
   // a stored `#hash` the shown list drops), else the shown one.
@@ -1362,7 +1375,6 @@ export default function WorkspaceHost({
   // A RETIRED `_panel` PIN'S REDIRECT LET STAND (`readTab`): the list takes
   // the landing in its place (`panelPinMigration`), so every window keeps
   // that tab as the pin. Before the list is read, held until it is.
-  const panelMoves = useRef(new Map<string, string>()).current;
   const migratePanelPin = (from: string, to: string) => {
     const list = sharedPins();
     if (list === null) {

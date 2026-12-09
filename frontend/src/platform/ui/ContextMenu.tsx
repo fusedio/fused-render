@@ -7,8 +7,8 @@
 // Items are a flat list; a bare "separator" string draws a divider. An item can
 // be disabled, `dimmed` (a cut entry, still actionable but visually faded),
 // `active` (radio semantics, for a menu of alternatives rather than actions), or
-// carry a `submenu` — a lazy loader called when the row is hovered (Open With
-// fetches the entry's template modes only on open). One level of submenu only.
+// carry a `submenu` — a lazy loader called when the row is hovered, or on
+// Enter / Space / → from the keyboard (← returns to the row). One level only.
 //
 // It is also the app's ONE dropdown for a button-triggered menu of choices: open
 // it at the trigger's rect (`{x: r.left, y: r.bottom + 4}`) and the clamp below
@@ -94,12 +94,16 @@ function Row({
   showIcon,
   onEnter,
   onActivate,
+  onOpenKey,
 }: {
   item: MenuItem;
   open: boolean;
   showIcon: boolean;
   onEnter: () => void;
   onActivate: () => void;
+  // The keyboard's way into a submenu row (Enter / Space / →), which the
+  // pointer opens by hovering.
+  onOpenKey?: () => void;
 }) {
   return (
     <div
@@ -127,6 +131,12 @@ function Row({
         onActivate();
       }}
       onKeyDown={(e) => {
+        if (item.submenu && onOpenKey && (e.key === "Enter" || e.key === " " || e.key === "ArrowRight")) {
+          e.preventDefault();
+          e.stopPropagation();
+          onOpenKey();
+          return;
+        }
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
         e.stopPropagation();
@@ -238,8 +248,21 @@ export default function ContextMenu({
   useEffect(() => {
     if (autoFocus && placed) rows()[0]?.focus({ preventScroll: true });
   }, [autoFocus, placed]);
+  // Focus inside the open submenu walks ITS rows; ← hands it back to the parent.
+  const subRows = () =>
+    Array.from(rootRef.current?.querySelectorAll<HTMLElement>(".context-submenu > .context-menu-item:not(.disabled)") ?? []);
   const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const list = rows();
+    const inSub = (document.activeElement as HTMLElement | null)?.closest(".context-submenu") != null;
+    if (inSub && e.key === "ArrowLeft") {
+      e.preventDefault();
+      const parent = rows().find((r) => r.classList.contains("open"));
+      loadToken.current++;
+      setOpenSub(null);
+      setSubItems(null);
+      parent?.focus({ preventScroll: true });
+      return;
+    }
+    const list = inSub ? subRows() : rows();
     if (list.length === 0) return;
     const at = list.indexOf(document.activeElement as HTMLElement);
     const to =
@@ -282,6 +305,26 @@ export default function ContextMenu({
         if (loadToken.current === token) setSubItems([{ label: "Failed to load", disabled: true }]);
       }
     );
+  };
+
+  // Opened from the keyboard: its first enabled row takes the focus once the
+  // loader has resolved.
+  const focusSub = useRef(false);
+  useEffect(() => {
+    if (subItems === null || !focusSub.current) return;
+    focusSub.current = false;
+    subRows()[0]?.focus({ preventScroll: true });
+  }, [subItems]);
+  const openSubKey = (idx: number, item: MenuItem) => {
+    if (item.disabled) return;
+    cancelHover();
+    focusSub.current = true;
+    if (openSub === idx && subItems !== null) {
+      focusSub.current = false;
+      subRows()[0]?.focus({ preventScroll: true });
+      return;
+    }
+    openSubmenu(idx, item);
   };
 
   const enterItem = (idx: number, item: MenuItem) => {
@@ -346,6 +389,7 @@ export default function ContextMenu({
               showIcon={topHasIcon}
               onEnter={() => enterItem(i, it)}
               onActivate={() => activate(it)}
+              onOpenKey={() => openSubKey(i, it)}
             />
             {it.submenu && openSub === i && (
               <div

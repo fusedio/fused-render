@@ -17,7 +17,7 @@ const realLocation = (globalThis as { location?: unknown }).location;
 afterAll(() => {
   (globalThis as { location?: unknown }).location = realLocation;
 });
-const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasTopSlot, appSettingsUrl, canRenameBase } = await import(
+const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasTopSlot, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
   "@apps/explorer/lib/bar-menus"
 );
 
@@ -369,4 +369,13 @@ test("canRenameBase fails closed while config hasn't loaded (home undefined)", (
   expect(canRenameBase("/Users/x", {})).toBe(false);
   expect(canRenameBase("/Users/x/Projects", {})).toBe(false);
   expect(canRenameBase("/Users/x/Projects", { home: "/Users/x" })).toBe(true);
+});
+
+// -- appOpenSearch -------------------------------------------------------------
+
+test("appOpenSearch opens the render mode from Code, keeping the rest byte for byte", () => {
+  expect(appOpenSearch("?_mode=code&q=a%20b", "html")).toBe("?q=a%20b&_mode=html");
+  expect(appOpenSearch("?q=a%20b", "html")).toBe("?q=a%20b&_mode=html");
+  expect(appOpenSearch("", "html")).toBe("?_mode=html");
+  expect(appOpenSearch("?_mode=html", "html")).toBe("?_mode=html");
 });
