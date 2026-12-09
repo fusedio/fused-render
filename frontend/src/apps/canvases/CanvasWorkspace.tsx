@@ -2934,7 +2934,12 @@ export default function CanvasWorkspace({
                  subsystem's "xo" layout over it: point notes only, the overlay
                  in this tab's document over the frame's box. */
               data-fused-annotate-target={WS_ROLE === "tab" ? "" : undefined}
-              style={{ width: "100%", height: "100%", border: 0 }}
+              // A BLOCK, NOT INLINE (owner, 2026-12-09: "the canvas tab is
+              // scrollable … don't clip workbench make it fit"): an inline
+              // frame sits on a line box, whose descender ran ~4px past the
+              // pane and scrolled the whole tab page, its scrollbar cutting
+              // the strip's line.
+              style={{ display: "block", width: "100%", height: "100%", border: 0 }}
             />
           ) : (
             !error &&
