@@ -1,6 +1,6 @@
 """Full-text search over every task's CONVERSATION, kept across restarts.
 
-WHY THIS EXISTS (2026-12-09, task-search). The Tasks page's search box filters
+WHY THIS EXISTS (2026-12-09, task-search, D1608). The Tasks page's search box filters
 the listing it already holds: title, id, folder, target and the three newest
 message bodies. A word said forty turns ago, or anything Claude answered, was
 never findable. The listing cannot carry whole threads (it is ~1.7 MB already),

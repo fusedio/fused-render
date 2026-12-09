@@ -3753,6 +3753,7 @@ export function tokenOnTask(task: Task, token: SearchToken): boolean {
  * in what it prints (`tokenOnTask`)? The transcript is the other half
  * (`taskMatches`).
  */
+// Only text the view prints matches, so every kept row can show why (D1608).
 export function taskTextMatches(task: Task, query: string | SearchQuery): boolean {
   const q = typeof query === "string" ? parseSearch(query) : query;
   return q.tokens.every((t) => tokenOnTask(task, t));
