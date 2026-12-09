@@ -1432,12 +1432,7 @@
    well … the first row should be black bg like we have tabbar bg"): the
    ground the tab strip, the rails' heads and the side panel's row 1 stand on
    (workspace.css `--ws-strip-bg`), in place of the hover row's grey. */
-/* …AND EVERY WINDOW'S, PINNED OR NOT (owner, 2026-12-09: "window a/b and
-   pinned windows and expanded sidebar all colors should be same as expanded
-   sidebar"): a preview window's two-line head wears the panel's colours too —
-   black row 1, the panel's line, grey row 2 — at its own size (row 2 33px). */
-.task-head:has(.rail-pin-btn.is-pinned) .task-head-row,
-.task-head.is-window.is-two-line .task-head-row {
+.task-head:has(.rail-pin-btn.is-pinned) .task-head-row {
   margin: 0 -10px;
   padding: 0 10px;
   background: var(--ws-strip-bg);
@@ -1453,13 +1448,11 @@
    header line's rule under row 1, and row 2 on the panel's ground (the chat
    column's `--c-panel`, `--bg-alt`), as workspace.css draws the panel's own
    two-line head. Only a head of two rows: a one-row head's row is all of it. */
-.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow),
-.task-head.is-window.is-two-line:has(.task-head-titlerow) {
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
   background: var(--bg-alt);
   --pinned-rule: color-mix(in srgb, var(--fg) 22%, var(--ws-strip-bg));
 }
-.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) .task-head-row,
-.task-head.is-window.is-two-line:has(.task-head-titlerow) .task-head-row {
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) .task-head-row {
   box-shadow: inset 0 -1px 0 var(--pinned-rule);
 }
 /* …AND ITS RULE IS THE PANEL HEAD'S (owner, 2026-12-08: "pin header and
@@ -1467,8 +1460,7 @@
    inconsistencies are not there"): the header line's colour (workspace.css
    "The panel's heads' rule"). Its rows' measure is every two-line head's
    ("EVERY TWO-LINE HEAD", below). */
-.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow),
-.task-head.is-window.is-two-line:has(.task-head-titlerow) {
+.task-head:has(.rail-pin-btn.is-pinned):has(.task-head-titlerow) {
   /* The explorer bar's line, every task head's (workspace.css, 2026-12-09). */
   border-bottom-color: var(--border);
 }
@@ -1622,11 +1614,6 @@
      `--chrome-rule` is see-through; the panel's (workspace.css `::before`)
      lies on the black band, this one fell on row 2's grey and read
      brighter. Mixed onto the band's black here, it is the panel's pixel. */
-  box-shadow: 0 1px 0 var(--pinned-rule);
-}
-/* A preview window's row 1 (not pinned): the same line under it, at its own
-   measure (2026-12-09, above). */
-.task-head.task-head.is-two-line.is-window:has(.task-head-titlerow) .task-head-row {
   box-shadow: 0 1px 0 var(--pinned-rule);
 }
 
