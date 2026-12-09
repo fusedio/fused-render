@@ -123,3 +123,71 @@ def test_an_unknown_uuid_or_run_is_refused(agent):
     assert agent._unqueue(run_id, "") == {"error": "missing message uuid"}
     assert agent._unqueue("no-such-run", "line-uuid-1") == {
         "error": "no such run"}
+
+
+def _load_host():
+    path = os.path.join(AGENT_DIR, "session_host.py")
+    spec = importlib.util.spec_from_file_location("claude_session_host_unq", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class _Stdin:
+    def __init__(self, on_write=None):
+        self.data = b""
+        self.on_write = on_write
+
+    def write(self, data):
+        if self.on_write:
+            self.on_write()
+        self.data += data
+
+    def flush(self):
+        pass
+
+
+def test_a_line_taken_back_before_the_drain_never_reaches_the_cli(agent):
+    host = _load_host()
+    run_id, run_dir = _run(agent)
+    agent._write_inbox_entry(run_dir, "later", "line-uuid-1")
+
+    assert agent._unqueue(run_id, "line-uuid-1")["cancelled"] is True
+    stdin = _Stdin()
+    host._drain_inbox(agent, run_dir, stdin)
+    assert stdin.data == b""
+
+
+def test_a_drain_mid_write_owns_the_line_so_unqueue_asks_the_cli(
+        agent, monkeypatch):
+    """The host claims the entry (renames it into `done/`) before writing it,
+    so an unqueue that lands while the bytes are going out finds it drained
+    and asks the CLI instead of reporting a line the CLI is about to read as
+    taken back."""
+    host = _load_host()
+    run_id, run_dir = _run(agent)
+    agent._write_inbox_entry(run_dir, "later", "line-uuid-1")
+    sent = _live_claude(agent, monkeypatch, {"cancelled": False})
+    seen = []
+    stdin = _Stdin(on_write=lambda: seen.append(
+        agent._unqueue(run_id, "line-uuid-1")))
+
+    host._drain_inbox(agent, run_dir, stdin)
+    assert b"later" in stdin.data
+    assert seen == [{"cancelled": False}]
+    assert [s["subtype"] for s in sent] == ["cancel_async_message"]
+
+
+def test_a_taken_back_line_stops_holding_the_echo_gate(agent):
+    run_id, run_dir = _run(agent)
+    agent._write_inbox_entry(run_dir, "one", "line-uuid-1")
+    agent._write_inbox_entry(run_dir, "two", "line-uuid-2")
+    gate = os.path.join(run_dir, "pending_echo")
+    with open(gate, "w", encoding="utf-8") as fh:
+        fh.write("10\n20\n")
+
+    agent._unqueue(run_id, "line-uuid-2")
+    with open(gate, encoding="utf-8") as fh:
+        assert fh.read().split() == ["10"]
+    agent._unqueue(run_id, "line-uuid-1")
+    assert not os.path.exists(gate)

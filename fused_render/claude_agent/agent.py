@@ -9420,8 +9420,11 @@ def _unqueue(run_id: str, message_uuid: str) -> dict:
     inbox = _inbox_dir(run_dir)
     pending = find(inbox)
     if pending:
+        # The host claims an entry by renaming it into `done/` before reading
+        # it, so this remove succeeding means the CLI never gets the line.
         try:
             os.remove(pending[0])
+            _drop_pending_echo(run_dir)
             return {"cancelled": True, "text": words(pending[1])}
         except OSError:
             pass  # drained out from under us: the CLI has it now
@@ -9447,7 +9450,31 @@ def _unqueue(run_id: str, message_uuid: str) -> dict:
         os.remove(drained[0])
     except OSError:
         pass
+    _drop_pending_echo(run_dir)
     return {"cancelled": True, "text": words(drained[1])}
+
+
+def _drop_pending_echo(run_dir: str) -> None:
+    """A taken-back line will never echo, so `pending_echo` stops waiting for
+    it: one offset line goes (the newest; `_poll` counts lines and scans from
+    the oldest), and the file with it once none are left."""
+    path = os.path.join(run_dir, "pending_echo")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().split()
+    except OSError:
+        return
+    lines = lines[:-1]
+    try:
+        if lines:
+            tmp = f"{path}.tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write("".join(f"{t}\n" for t in lines))
+            os.replace(tmp, path)
+        else:
+            os.remove(path)
+    except OSError:
+        pass
 
 
 def _send_now_abort_end(run_dir: str) -> int:

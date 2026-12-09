@@ -3564,9 +3564,21 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   }
 
+  /** One take-back at a time: a second ↑ while the first is still asking would
+   *  target the same newest line, and after it is gone, the next one down. */
+  let unqueueing = false;
   async function unqueueNewest(): Promise<string | null> {
     const runId = activeRun;
-    if (disposed || !runId) return null;
+    if (disposed || !runId || unqueueing) return null;
+    unqueueing = true;
+    try {
+      return await unqueueTarget(runId);
+    } finally {
+      unqueueing = false;
+    }
+  }
+
+  async function unqueueTarget(runId: string): Promise<string | null> {
     // The newest line this page sent and the inbox confirmed; else, after a
     // reload or from another tab, the newest line the run reports holding.
     const mine = [...queued].reverse().find((q) => q.landed && q.opts.clientId && !q.handedBack);

@@ -4808,8 +4808,16 @@ function ChatBody(props: ChatBodyProps) {
   );
   /** The composer's ↑: newest line back into the box. */
   const onPullQueued = useCallback((): string | null => pullOutbox(), [pullOutbox]);
-  /** …and past the outbox, the newest line the run itself holds. */
-  const onUnqueue = useCallback(() => controller.unqueueNewest(), [controller]);
+  /** …and past the outbox, the newest line the run itself holds. Its words
+   *  arrive after a round trip, so they go through the restore seat: into an
+   *  empty box, or appended under whatever was typed meanwhile. */
+  const onUnqueue = useCallback(() => {
+    void controller.unqueueNewest().then((text) => {
+      if (text === null) return;
+      strandSeq.current += 1;
+      setStranded({ text, seq: strandSeq.current });
+    });
+  }, [controller]);
   /** A click on a queued / not-sent bubble (Transcript `onPullPending`): the
    *  line goes back through the restore seat — into an empty box, or appended
    *  under live typing on this one deliberate press. */

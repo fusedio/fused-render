@@ -624,29 +624,16 @@ test("↑ does nothing when nothing is parked, or when the seat is not wired", (
   expect(empty.press("ArrowUp")).toBe(false);
 });
 
-test("↑ in an EMPTY box takes a line the RUN holds back out of its queue", async () => {
+test("↑ in an EMPTY box asks the run for a line it holds; typed text or nothing held leaves ↑ to history", () => {
   let asked = 0;
-  const c = mount({ hasQueued: true, onUnqueue: async () => (asked++, "held line") });
+  const c = mount({ hasQueued: true, onUnqueue: () => void asked++ });
   expect(c.press("ArrowUp")).toBe(true);
-  await act(async () => {
-    await Promise.resolve();
-  });
   expect(asked).toBe(1);
-  expect(c.box().props.value).toBe("held line");
-});
-
-test("↑ leaves the box alone when the run already read the line", async () => {
-  const c = mount({ hasQueued: true, onUnqueue: async () => null });
-  expect(c.press("ArrowUp")).toBe(true);
-  await act(async () => {
-    await Promise.resolve();
-  });
+  // The words come back through the restore seat, not straight into the box.
   expect(c.box().props.value).toBe("");
-  // Nothing held by the run: ↑ is history's, and the run is never asked.
-  let asked = 0;
-  const idle = mount({ hasQueued: false, onUnqueue: async () => (asked++, "x") });
+  const idle = mount({ hasQueued: false, onUnqueue: () => void asked++ });
   expect(idle.press("ArrowUp")).toBe(false);
-  expect(asked).toBe(0);
+  expect(asked).toBe(1);
 });
 
 test("the outbox hint names the parked lines under the box, and not-sent rows apart", () => {

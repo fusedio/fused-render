@@ -491,9 +491,10 @@ export interface ComposerCardProps {
    *  nothing is parked. */
   onPullQueued?(): string | null;
   /** ↑ in an EMPTY box with nothing parked here but a line the RUN holds
-   *  (`hasQueued`): take the newest back out of the run's queue. Answers its
-   *  words, or null when the run already read it. */
-  onUnqueue?(): Promise<string | null>;
+   *  (`hasQueued`): take the newest back out of the run's queue. The words come
+   *  back through the restore seat (`restore`), so typing that started while
+   *  the run was asked keeps them too. */
+  onUnqueue?(): void;
   /** THIS SESSION'S OWN PROMPTS, oldest first — Claude Code's prompt history.
    *  ↑ on the first line of the box recalls the newest, ↑ again the one
    *  before; ↓ walks forward and, past the newest, hands the draft back. */
@@ -2791,16 +2792,11 @@ export function ComposerCard({
           }
         }
         // …AND A LINE THE RUN ALREADY HOLDS comes back the same way, once the
-        // run confirms it had not read it yet. The words land only in a box
-        // still empty when the answer arrives; a refusal leaves the line queued.
+        // run confirms it had not read it yet, through the restore seat. A
+        // refusal leaves the line queued.
         if (onUnqueue && hasQueued && !text.trim()) {
           ev.preventDefault();
-          void onUnqueue().then((back) => {
-            if (back === null || boxRef.current?.value.trim()) return;
-            spent.current = null;
-            setText(back);
-            grow();
-          });
+          onUnqueue();
           return;
         }
         // ↑ WALKS BACK THROUGH THIS SESSION'S OWN PROMPTS — Claude Code's

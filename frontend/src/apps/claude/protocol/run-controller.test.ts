@@ -6337,6 +6337,7 @@ describe("queued lines follow the server's inbox", () => {
   test("↑ takes the newest held line back: its bubble and queue entry go", async () => {
     let controller!: ChatController;
     let back = null as string | null;
+    let twice = "unset" as string | null;
     let after = null as { queued: number; bubble: boolean; inbox: number } | null;
     const made = makeController({
       start: () => ({ run_id: "r1" }),
@@ -6347,7 +6348,9 @@ describe("queued lines follow the server's inbox", () => {
           await controller.sendFollowUp("first", { clientId: "u1" });
           await controller.sendFollowUp("later", { clientId: "u2" });
           await settle();
-          back = await controller.unqueueNewest();
+          // A second ↑ while the first is still asking does nothing: it would
+          // otherwise take "first" too once "later" is gone.
+          [back, twice] = await Promise.all([controller.unqueueNewest(), controller.unqueueNewest()]);
           const s = controller.getState();
           after = {
             queued: s.queued.length,
@@ -6361,7 +6364,9 @@ describe("queued lines follow the server's inbox", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(made.agent.of("unqueue")[0]?.fields).toMatchObject({ run_id: "r1", client_uuid: "u2" });
+    expect(made.agent.of("unqueue")).toHaveLength(1);
     expect(back).toBe("later");
+    expect(twice).toBeNull();
     expect(after).toEqual({ queued: 1, bubble: false, inbox: 0 });
     controller.dispose();
   });
