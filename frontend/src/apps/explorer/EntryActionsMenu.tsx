@@ -36,6 +36,7 @@ import {
   useCachedAppDoctorChecks,
 } from "@platform/ui/useAppDoctorChecks";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
+import { embedUrlForFsPath } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
 import { useAppVersionLabel } from "@platform/lib/appVersionLabel";
 import type { ResolvedSnapshot } from "@platform/lib/snapshot-param";
@@ -189,6 +190,37 @@ export function appShareRows(args: {
     onClick: args.onDownload,
   });
   return rows;
+}
+
+// AN APP FOLDER'S OWN ROWS where no hook reads it — a listing row that is an
+// app, and the sidebar rail's app icon: Open as App (its entry page in the
+// embed; none without one), Share… / Download app of the live folder, and
+// App settings with the cache's dot.
+export function appMenuRows(args: {
+  dir: string;
+  name: string;
+  entry: string | null;
+  sharing: boolean;
+}): { open: MenuEntry[]; share: MenuEntry[]; settings: MenuEntry[] } {
+  const { dir, name, entry } = args;
+  const app = { path: dir, name };
+  return {
+    open: entry
+      ? [
+          {
+            label: "Open as App",
+            icon: MenuIcons.open,
+            onClick: () => void window.open(embedUrlForFsPath(canonFsPath(entry)), "_blank", "noopener"),
+          },
+        ]
+      : [],
+    share: appShareRows({
+      sharing: args.sharing,
+      onShare: () => openShareApp(app),
+      onDownload: () => void exportAppFileOnly(app),
+    }),
+    settings: [appSettingsRow({ dir, name })],
+  };
 }
 
 export function useAppActionRows({

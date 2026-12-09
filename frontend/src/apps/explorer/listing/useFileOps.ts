@@ -6,7 +6,7 @@
 // survive this component's per-folder remount, which a move can cause mid-flight
 // by spring-loading a crumb.
 import { useEffect, useRef, useState } from "react";
-import { embedUrlForFsPath, navigateUrl, urlForFsPath } from "@platform/lib/router";
+import { navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import {
   writeFile,
@@ -17,9 +17,7 @@ import {
   compressEntry,
   gitRepoInfo,
   statPath,
-  revealPath,
   getConfig,
-  getAppEntry,
 } from "@platform/lib/api";
 import type { ArchiveFormat } from "@platform/lib/api";
 import { canonFsPath } from "@platform/lib/path-url";
@@ -76,6 +74,7 @@ import { MenuIcons } from "@platform/ui/MenuIcons";
 import { nameError } from "@apps/explorer/FsDialogs";
 import type { DialogState, RowCtx } from "@apps/explorer/listing/types";
 import { pruneDescendantRows, targetDirOf, batchLabel } from "@apps/explorer/listing/row-utils";
+import { openAppTab, renameFolder, revealInFinder } from "@apps/explorer/lib/app-folder-actions";
 
 // What a single right-clicked row IS beyond file-or-folder, as the listing
 // worked it out (Listing.openRowMenu): an app folder, a canvas clone, an
@@ -527,19 +526,7 @@ export function useFileOps({
       // where it went instead; a row's copy is a row here and gets selected.
       if (opts?.announce) notify({ title: `Duplicated as ${basename(last)}`, tone: "info" });
       else pendingSelectRef.current = last;
-      if (opts?.openAsApp) {
-        const copy = last;
-        void getAppEntry(copy).then(
-          (r) => {
-            if (!r.entry) return;
-            const url = embedUrlForFsPath(canonFsPath(r.entry));
-            if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
-          },
-          () => {
-            /* the copy is made and shown; opening it is a convenience */
-          },
-        );
-      }
+      if (opts?.openAsApp) openAppTab(last);
     }, { verb: "duplicate", name: batchLabel(rows) }).finally(() => {
       duplicateInFlight.current = false;
     });
@@ -576,11 +563,7 @@ export function useFileOps({
     return buildCompressItems(isRepoRoot, (format, ext) => doCompress(row, format, ext));
   };
 
-  const doReveal = (path: string, select = false) => {
-    revealPath(path, { select }).catch((e) =>
-      notify({ title: friendlyFsError(e, { verb: "reveal", name: basename(path) }), tone: "error" })
-    );
-  };
+  const doReveal = revealInFinder;
 
   const doCopyPath = (path: string) => {
     // Confirm with a non-error "info" toast; a failure (clipboard unavailable
@@ -680,16 +663,11 @@ export function useFileOps({
       onConfirm: (name) => {
         if (name === basename(dir)) return;
         if (rejectName(name)) return;
-        const dst = join(dirname(dir), name);
         // Not through `run`: its refetch would re-read the OLD path after the
         // navigation below has already left it — a fetch of a folder that no
         // longer exists, landing on a view that is being unmounted.
-        void renameEntry(dir, dst).then(
-          () => {
-            recordFsOp({ kind: "rename", pairs: [{ from: dir, to: dst }] });
-            remapClipboardPath(dir, dst);
-            navigateUrl(urlForFsPath(dst, location.search));
-          },
+        void renameFolder(dir, name).then(
+          (dst) => navigateUrl(urlForFsPath(dst, location.search)),
           (e: unknown) =>
             notify({ title: friendlyFsError(e, { verb: "rename", name: basename(dir) }), tone: "error" }),
         );
