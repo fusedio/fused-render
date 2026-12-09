@@ -3,7 +3,7 @@
 // kind of app, workspace or linked, and the canvas clones (a row's `canvas`
 // stamp). Read here for the sidebar rail's Recent (GlobalSidebar) and the
 // workspace host's + menu (shell/workspace/newtab-rows), with the verbs they
-// share: a canvas's right-click menu, its door, and the New-app composer.
+// share: a Recent icon's right-click menu, a canvas's door, and the New-app composer.
 //
 // The ORDER is the server's: `apps` arrives BY RECENCY — newest task activity
 // under each folder first, a row with no tasks by when it was added — and is
@@ -18,10 +18,11 @@ import {
   removeCurrentApp,
   type CurrentAppEntry,
 } from "@platform/lib/api";
-import { navigateUrl } from "@platform/lib/router";
-import { workspaceHost } from "@platform/lib/workspace-bridge";
-import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
+import ContextMenu from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { notify } from "@platform/lib/notifications";
+import { openShareBot } from "@platform/lib/share-bot";
+import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { Modal } from "@platform/ui/modal/Modal";
 import { HeroComposer } from "@apps/builder/HomeHero";
 import { pokeTasks } from "@shell/tasksPulse";
@@ -39,6 +40,14 @@ import {
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { RenameCanvasDialog } from "@apps/canvases/RenameCanvasDialog";
+import { appMenuRows } from "@apps/explorer/EntryActionsMenu";
+import { PromptDialog } from "@apps/explorer/FsDialogs";
+import { revealRow, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
+import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
+import { friendlyFsError } from "@apps/explorer/lib/fs-actions";
+import { duplicateApp, renameFolder, revealInFinder } from "@apps/explorer/lib/app-folder-actions";
+import { railRowMenu } from "@shell/rail-menu-lib";
 
 // A cross-window nudge, not a store: set to the stamp after POST
 // /api/current-apps/open lands, so the other windows refetch the
@@ -140,96 +149,83 @@ export function useDeskAppsOrdered(enabled: boolean, nonce = 0): CurrentApp[] {
   return currentApps(entries);
 }
 
-// A canvas's verbs: Open (the canvas editor, the two panes with Claude),
-// Open in new tab (the workspace host's), Rename (server + clone together, owner 2026-11-13),
-// the task verbs, and the cross by name. No Share / Export / Uninstall: a
-// canvas is the workbench's to share and delete; the clone is a window
-// onto it.
-function canvasRowMenuItems(
-  app: CurrentApp,
-  on: { onRename: (env: WorkbenchEnv, name: string) => void; onHidden: () => void },
-): MenuEntry[] {
-  return [
-    // OPEN, the canvas itself, here; then OPEN IN NEW TAB (owner,
-    // 2026-11-29: "first option should be open, second open in new
-    // tab … remove the open from explorer thing").
-    {
-      label: "Open",
-      icon: MenuIcons.open,
-      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
-      onClick: () => {
-        if (app.canvas && isWorkbenchEnv(app.canvas.env)) navigateUrl(canvasPagePath(app.canvas.env, app.canvas.name));
-      },
-    },
-    {
-      label: "Open in new tab",
-      icon: MenuIcons.open,
-      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
-      onClick: () => {
-        if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
-          workspaceHost()?.openPage(canvasPagePath(app.canvas.env, app.canvas.name), { newTab: true });
-        }
-      },
-    },
-    {
-      label: "Rename…",
-      icon: MenuIcons.rename,
-      disabled: !app.canvas || !isWorkbenchEnv(app.canvas.env),
-      onClick: () => {
-        if (app.canvas && isWorkbenchEnv(app.canvas.env)) {
-          on.onRename(app.canvas.env, app.canvas.name);
-        }
-      },
-    },
-    "separator",
-    {
-      label: "Mark all tasks as read",
-      icon: MenuIcons.unread,
-      onClick: () => {
-        readCurrentAppTasks(app.path)
-          .catch(() => {})
-          .finally(() => pokeTasks());
-      },
-    },
-    {
-      label: "Archive all tasks",
-      icon: MenuIcons.compress,
-      onClick: () => {
-        archiveCurrentAppTasks(app.path)
-          .catch(() => {})
-          .finally(() => pokeTasks());
-      },
-    },
-    "separator",
-    {
-      label: "Hide from canvases",
-      icon: MenuIcons.trash,
-      onClick: () => {
-        removeCurrentApp(app.path)
-          .catch(() => {})
-          .finally(() => {
-            pokeTasks();
-            on.onHidden();
-          });
-      },
-    },
-  ];
-}
-
-/** A CANVAS'S RIGHT-CLICK MENU (owner, 2026-11-29): the menu and the rename
- *  dialog it opens, for the rail's canvas icons (GlobalSidebar). */
-export function CanvasRowMenu({ x, y, app, onClose }: { x: number; y: number; app: CurrentApp; onClose: () => void }) {
-  const [renaming, setRenaming] = useState<{ env: WorkbenchEnv; name: string } | null>(null);
+/** A RECENT ICON'S RIGHT-CLICK MENU on the sidebar rail (GlobalSidebar): the
+ *  explorer's menu for the app or canvas plus the rail's own group
+ *  (rail-menu-lib `railRowMenu`), and the dialog its Rename opens — the
+ *  canvas's own (server + clone together, owner 2026-11-13), or the
+ *  explorer's prompt for an app's folder. No Delete: hiding is the rail's
+ *  gesture; a canvas is the workbench's to delete. */
+export function RailRowMenu({
+  x,
+  y,
+  app,
+  home,
+  bots,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  app: CurrentApp;
+  home: string | undefined;
+  bots: boolean;
+  onClose: () => void;
+}) {
+  const [renaming, setRenaming] = useState<{ env: WorkbenchEnv; name: string } | "app" | null>(null);
   const [menuUp, setMenuUp] = useState(true);
   // Set by Rename's pick.
   const renamingRef = useRef(false);
-  const items = canvasRowMenuItems(app, {
-    onRename: (env, name) => {
-      renamingRef.current = true;
-      setRenaming({ env, name });
+  const sharing = useAppShareOffered();
+  const dir = app.path;
+  const startRename = (r: { env: WorkbenchEnv; name: string } | "app") => {
+    renamingRef.current = true;
+    setRenaming(r);
+  };
+  const folder: EntryMenuRows = {
+    reveal: revealRow(() => revealInFinder(dir, true)),
+    bot: shareBotRow({
+      botsAvailable: bots,
+      isDir: true,
+      onClick: () => openShareBot({ path: dir, name: app.name, isDir: true }),
+    }),
+  };
+  const rows: EntryMenuRows = app.canvas
+    ? { ...canvasMenuRows(dir, home), ...folder }
+    : {
+        ...appMenuRows({ dir, name: app.name, entry: app.entry, sharing }),
+        duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => void duplicateApp(dir) }],
+        rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename("app") }],
+        ...folder,
+      };
+  const canvas = app.canvas && isWorkbenchEnv(app.canvas.env) ? { env: app.canvas.env, name: app.canvas.name } : null;
+  const items = railRowMenu({ canvas: !!app.canvas, exists: app.exists }, rows, {
+    onRenameCanvas: canvas ? () => startRename(canvas) : undefined,
+    onRead: () => {
+      readCurrentAppTasks(dir)
+        .catch(() => {})
+        .finally(() => pokeTasks());
     },
-    onHidden: announceCurrentAppsChanged,
+    onArchive: () => {
+      archiveCurrentAppTasks(dir)
+        .catch(() => {})
+        .finally(() => pokeTasks());
+    },
+    onHide: () => {
+      removeCurrentApp(dir)
+        .catch(() => {})
+        .finally(() => {
+          pokeTasks();
+          announceCurrentAppsChanged();
+        });
+    },
   });
+  const renamed = () => {
+    pokeTasks();
+    announceCurrentAppsChanged();
+  };
+  const closeDialog = () => {
+    setRenaming(null);
+    onClose();
+  };
   return (
     <>
       {menuUp && (
@@ -247,19 +243,23 @@ export function CanvasRowMenu({ x, y, app, onClose }: { x: number; y: number; ap
           }}
         />
       )}
-      {renaming && (
-        <RenameCanvasDialog
-          env={renaming.env}
-          name={renaming.name}
-          onClose={() => {
-            setRenaming(null);
-            onClose();
-          }}
-          onRenamed={() => {
-            pokeTasks();
-            announceCurrentAppsChanged();
+      {renaming === "app" && (
+        <PromptDialog
+          title="Rename"
+          initialValue={app.name}
+          confirmLabel="Rename"
+          onCancel={closeDialog}
+          onConfirm={(name) => {
+            closeDialog();
+            if (name === app.name) return;
+            renameFolder(dir, name).then(renamed, (e: unknown) =>
+              notify({ title: friendlyFsError(e, { verb: "rename", name: app.name }), tone: "error" }),
+            );
           }}
         />
+      )}
+      {renaming && renaming !== "app" && (
+        <RenameCanvasDialog env={renaming.env} name={renaming.name} onClose={closeDialog} onRenamed={renamed} />
       )}
     </>
   );

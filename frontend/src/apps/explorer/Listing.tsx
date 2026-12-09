@@ -88,8 +88,7 @@ import {
   measureScrollAnchor,
 } from "@apps/explorer/listing/bits";
 import { gitRowClass } from "@apps/explorer/listing/git-mark";
-import { appSettingsRow, appShareRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
-import { exportAppFileOnly, openShareApp } from "@platform/lib/share-app";
+import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
@@ -851,23 +850,7 @@ export default function Listing({
     }
     if (canvasCloneOf(row.path, fusedDir) || entry === CANVAS_MARK) return { kind: "canvas", ...canvasRows(row.path) };
     if (!entry) return undefined;
-    const app = { path: row.path, name: row.name };
-    return {
-      kind: "app",
-      open: [
-        {
-          label: "Open as App",
-          icon: MenuIcons.open,
-          onClick: () => void window.open(embedUrlForFsPath(canonFsPath(entry)), "_blank", "noopener"),
-        },
-      ],
-      share: appShareRows({
-        sharing: appSharing,
-        onShare: () => openShareApp(app),
-        onDownload: () => void exportAppFileOnly(app),
-      }),
-      settings: [appSettingsRow({ dir: row.path, name: row.name })],
-    };
+    return { kind: "app", ...appMenuRows({ dir: row.path, name: row.name, entry, sharing: appSharing }) };
   };
 
   // A HABITUAL DOUBLE-CLICK NOW DOUBLE-OPENS, and this is the guard against it.
