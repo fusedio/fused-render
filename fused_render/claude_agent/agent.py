@@ -13342,7 +13342,7 @@ def _result_error(row: dict, cli_name: str) -> str:
     mode could not check some tool calls, so they did not run. There `result`
     is the model's whole reply, which the chat already draws; the failure is
     in `errors`, each entry ending in a `[tag]` that is the CLI's, not the
-    reader's."""
+    reader's (D1607)."""
     if row.get("terminal_reason") == "completed":
         notes = [re.sub(r"\s*\[[a-z_]+\]\s*$", "", str(e)).strip()
                  for e in row.get("errors") or []]
