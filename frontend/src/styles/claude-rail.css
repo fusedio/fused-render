@@ -1971,19 +1971,6 @@ a.claude-rail-peek-scope:focus-visible {
   border-left: 0;
   border-radius: 0 8px 8px 0;
 }
-/* THE TAB IS ROW 2'S HEIGHT (owner, 2026-12-09: "making the rail item part
-   of the task, the height of it should be bigger so there is no odd
-   spacing"): the list pads the attached ring's seat 8px over and under, so
-   its tab (the seat, 2px past) is 48px — the panel head's row 2
-   (task-head.css "ROW 2 IS THE PATH BAR'S HEIGHT"). The list's first ring
-   is lifted to row 2's own line: its tab runs from the header rule to the
-   head's foot, one band with the title row beside it. */
-.claude-rail-chats > .claude-rail-seat:has(> .claude-rail-chat[data-attached]) {
-  padding-block: 8px;
-}
-.claude-rail-chats > .claude-rail-seat:first-child:has(> .claude-rail-chat[data-attached]) {
-  margin-top: -7px;
-}
 /* The tab's ring: its own wash steps aside, the tab is its look. */
 .claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
   background: none;
