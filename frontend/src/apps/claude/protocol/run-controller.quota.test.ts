@@ -1086,3 +1086,54 @@ describe("a history refresh after the limit", () => {
     expect(cancelled).toEqual([]);
   });
 });
+
+describe("a reply with no new user line after the limit", () => {
+  // A background task's wake (or the CLI carrying on by itself) answers with no
+  // user bubble, so the limit row sits AFTER the last user line. It used to
+  // stay over the resumed reply until that turn ended; the reply opening is
+  // proof the window is open, so it goes then.
+  function rig(errorText: string, reply: Partial<PollResponse>) {
+    let polls = 0;
+    const c = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: ((action: string) =>
+        Promise.resolve(
+          action === "history"
+            ? {
+                turns: [
+                  { role: "user" as const, text: "go", uuid: "u1" },
+                  { role: "error" as const, text: errorText },
+                ],
+                transcript: { path: "/p", mtime: 1, size: 1 },
+                live_run: "wake-1",
+              }
+            : action === "live_run"
+              ? { run_id: "wake-1" }
+              : action === "poll"
+                ? poll({ ...reply, done: ++polls > 2 })
+                : {},
+        )) as unknown as typeof runAgent,
+      sleep: () => Promise.resolve(),
+      now: () => 1_000,
+      hasPane: () => true,
+    });
+    return c;
+  }
+
+  test("the limit row goes once the wake's reply opens", async () => {
+    const c = rig(LIMIT_TEXT, { done: true, text: "Picked it back up.", message: "" });
+    await c.openSession("s1");
+    await flush();
+    const roles = c.getState().turns.map((t) => t.role);
+    expect(roles).toContain("assistant");
+    expect(roles).not.toContain("error");
+  });
+
+  test("an ordinary failure with no reply words after it stays", async () => {
+    const c = rig("API Error: 529 Overloaded", { done: true, text: "", message: "" });
+    await c.openSession("s1");
+    await flush();
+    expect(c.getState().turns.map((t) => t.role)).toContain("error");
+  });
+});

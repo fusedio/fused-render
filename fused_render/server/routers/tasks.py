@@ -445,9 +445,9 @@ _API_ERROR_HINTS = ('"isApiErrorMessage":true', '"isApiErrorMessage": true')
 # window reopens (PR #1107). Nothing is broken and there is nothing to retry:
 # the run is waiting on a clock. Matched by substring on the same screened line,
 # lowercased, for the same reason every other hint here is — see `_reply_fate`.
-# "hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
+# "5-hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
 # 5-hour limit · resets 9pm", "…your weekly limit…").
-_LIMIT_HINTS = ("usage limit", "session limit", "hour limit", "weekly limit")
+_LIMIT_HINTS = ("usage limit", "session limit", "5-hour limit", "weekly limit")
 _ASSISTANT_HINTS = ('"type":"assistant"', '"type": "assistant"')
 _TEXT_HINTS = ('"type":"text"', '"type": "text"')
 _USER_HINTS = ('"type":"user"', '"type": "user"')

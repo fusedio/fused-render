@@ -174,7 +174,7 @@ def test_the_error_markers_and_labels_mirror_agent_backends(agent):
     # Claude's limit markers are the two `_account_error` matched before a
     # second backend existed, byte for byte.
     assert agent._LIMIT_ERROR_MARKERS["claude"] == (
-        "usage limit reached", "session limit", "hour limit", "weekly limit")
+        "usage limit reached", "session limit", "5-hour limit", "weekly limit")
     assert agent._LIMIT_ERROR_MARKERS["claude"] == backend_claude.CLAUDE.limit_error_markers
     assert agent._ACCOUNT_ERROR_MARKERS["copilot"] == backend_copilot.COPILOT.account_error_markers
     assert agent._LIMIT_ERROR_MARKERS["copilot"] == backend_copilot.COPILOT.limit_error_markers

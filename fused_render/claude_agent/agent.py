@@ -387,7 +387,7 @@ _LIMIT_ERROR_MARKERS = {
     # Claude's are the two this function matched before a second backend
     # existed, byte for byte: a looser "usage limit" would rewrite errors
     # that were never rewritten.
-    "claude": ("usage limit reached", "session limit", "hour limit", "weekly limit"),
+    "claude": ("usage limit reached", "session limit", "5-hour limit", "weekly limit"),
     "copilot": ("ai credits", "premium request", "rate limit", "quota"),
     "codex": ("rate limit", "usage limit", "quota", "insufficient_quota",
               "spend control", "too many requests", "429"),
@@ -10421,7 +10421,7 @@ def _account_error(error: str, backend: str = "") -> str:
 #: The plan limit's words in Claude Code's own sentences: "Claude usage limit
 #: reached", "You've hit your session limit", and the newer "You've hit your
 #: 5-hour limit" / "…weekly limit…" (CLI 2.1.3xx).
-_CLAUDE_LIMIT_WORDS = ("usage limit", "session limit", "hour limit", "weekly limit")
+_CLAUDE_LIMIT_WORDS = ("usage limit", "session limit", "5-hour limit", "weekly limit")
 
 
 def _is_limit_error(text: str) -> bool:
