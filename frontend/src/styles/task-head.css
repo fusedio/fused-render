@@ -1490,18 +1490,24 @@
      2026-12-08: every window's head the side panel's, so a pin moves
      nothing and a pinned window reads as the panel): 42px, the band's rule
      under it — the panel's own (workspace.css "THE PANEL'S TWO-LINE TASK
-     HEAD"). The head is 76px. */
+     HEAD"). The head is 91px (row 2, below). */
   min-height: calc(var(--chrome-head-h) - 1px);
   padding-top: 0;
 }
 .task-head.task-head.is-two-line .task-head-titlerow {
   box-sizing: border-box;
-  min-height: 33px;
+  /* ROW 2 IS THE PATH BAR'S HEIGHT (owner, 2026-12-09: "2nd row in universal
+     header should be bigger so it matches the path height"): a tab page's
+     own 48px bar (`--topbar-h`). Row 1's rule is drawn over this row's top
+     pixel and the head's own rule falls under it, so the head ends at the
+     strip's 43px plus 48 — the line under the explorer's path bar beside it.
+     The head is 91px. Its marks centre in the row. */
+  min-height: var(--topbar-h, 48px);
   /* The chat's line height, the side panel's (2026-12-08): a window's head
      reads as the panel's, and its title does not shift when it is pinned. */
   line-height: 1.65;
   /* No left inset: the ring centres under row 1's × (user, 2026-12-07). */
-  padding: 4px 4px 7px 0;
+  padding: 0 4px 0 0;
 }
 /* ONE GAP BETWEEN EVERY MARK, ONE WASH ROUND EACH (Akshil, 2026-11-22/23:
    "uniform spacing … padding inside and outside the Open button and

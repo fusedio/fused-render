@@ -858,6 +858,16 @@
   background-size: 100% var(--chrome-head-h);
   background-repeat: no-repeat;
 }
+/* …AND THE RIGHT RAIL IS THE BAND'S BLACK ALL THE WAY DOWN (owner, 2026-12-09:
+   "make right rail, tabbar, universal header, all same block color"): its
+   column was the page's `--bg`, a step lighter than the strip beside it. The
+   rail's dots keep a halo of the rail's own ground. */
+:root.ws-host .claude-rail {
+  background-color: var(--ws-strip-bg);
+}
+:root.ws-host .claude-rail .sidebar-rail-dot {
+  border-color: var(--ws-strip-bg);
+}
 
 /* The views' heads: the task head's own height and paddings, so a switch
    between views does not jump. */
