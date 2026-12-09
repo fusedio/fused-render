@@ -727,6 +727,24 @@ def test_one_failed_model_call_is_retried(server, fake_cli, monkeypatch):
     assert fake_cli("user")[1]["user"].startswith("The last model call failed.")
 
 
+def test_completed_turn_flagged_is_error_is_done_with_a_notice(server, fake_cli, monkeypatch):
+    bot = FakeBot()
+    note = "Auto mode could not check some actions Claude tried, so they did not run: Bash"
+    run_task(bot, [{"flagged": "All finished.", "errors": [note + " [auto_mode_unchecked]"]}], monkeypatch)
+    assert [e["role"] for e in bot.events] == ["system", "note", "done"]
+    assert bot.events[1]["text"] == note
+    assert bot.events[-1]["text"] == "All finished."
+    assert not fake_cli("user")[1:]  # no "last model call failed" retry write
+    assert bot.meta.get("status") != "error"
+
+
+def test_api_error_flagged_is_still_retried(server, fake_cli, monkeypatch):
+    bot = FakeBot()
+    run_task(bot, [{"flagged": "Not logged in", "terminal_reason": "api_error"}, {"result": "Recovered."}], monkeypatch)
+    assert [e["role"] for e in bot.events] == ["system", "error", "done"]
+    assert fake_cli("user")[1]["user"].startswith("The last model call failed.")
+
+
 def test_process_death_is_an_error(server, fake_cli, monkeypatch):
     bot = FakeBot()
     run_task(bot, [{"exit": 3}], monkeypatch)
