@@ -809,6 +809,11 @@
       /* private mode / blocked storage — fall through to the OS preference */
     }
     if (pref === "light" || pref === "dark") return pref;
+    // Nothing saved (first launch, or storage blocked): a TOP-LEVEL document
+    // starts Dark, like the shell's loadThemePref(). A framed one keeps
+    // inheriting below, so it always matches whatever framed it. Only an
+    // explicit System choice follows the OS.
+    if (pref !== "system" && window.parent === window) return "dark";
     var inherited = inheritedTheme();
     if (inherited) return inherited.theme;
     try {

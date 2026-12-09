@@ -3,7 +3,7 @@
 // task/sort dropdowns too. ONE table, because a glyph is a word: a funnel that
 // means "narrow this down" in one menu and something else in another is a
 // vocabulary with two dialects. Same house
-// style as FileIcons/SplitIcons but tuned to match macOS Finder's menu icons:
+// style as FileIcons but tuned to match macOS Finder's menu icons:
 // 16x16, viewBox 0 0 24 24, fill none, stroke currentColor at a lighter 1.5px
 // weight, round caps/joins. Hand-written Lucide-geometry paths — no npm
 // dependency. The glyphs are colourless and inherit the row's colour via

@@ -7,9 +7,9 @@ import {
 } from "./task-actions";
 
 test("the terminal hand-off names the agent only when there is more than one", () => {
-  expect(terminalActionLabel(null, true)).toBe("Continue in terminal");
+  expect(terminalActionLabel(null, true)).toBe("Open in terminal");
   expect(terminalActionLabel(null, false)).toBe("New session in terminal");
-  expect(terminalActionLabel("Copilot", true)).toBe("Continue with Copilot in terminal");
+  expect(terminalActionLabel("Copilot", true)).toBe("Open Copilot in terminal");
   expect(terminalActionLabel("Copilot", false)).toBe("New Copilot session in terminal");
 });
 

@@ -95,8 +95,7 @@ html.ws-framed #breadcrumb {
 /* Optical, not geometric: the star box centres on the crumb row's centre
    line, but a five-pointed star carries its visual mass below its own box
    centre, so it read as sitting low beside the crumb text. Half a pixel up
-   lands its perceived centre on the text's. Applies at both scales the star
-   renders at (this bar and the 24px panel pane bars). */
+   lands its perceived centre on the text's. */
 .bookmark-star-btn svg {
   position: relative;
   top: -0.5px;
@@ -137,14 +136,9 @@ html.ws-framed #breadcrumb {
   background: rgba(var(--tint), 0.08);
 }
 
-/* Shared with the panel path bar (.panel-crumbs/.panel-crumb*, Panel.tsx):
-   same monospace, tight slash-separated segment styling, muted with the last
-   segment emphasized. Only the hover affordance differs per surface — this
-   bar avoids the accent-yellow the panel pane hover uses (see
-   #breadcrumb .path-crumb:hover below); the panel's own hover rule further
-   down is untouched. */
-#breadcrumb .crumbs,
-.panel-crumbs {
+/* Monospace, tight slash-separated segments, muted with the last segment
+   emphasized. */
+#breadcrumb .crumbs {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -154,8 +148,7 @@ html.ws-framed #breadcrumb {
   font-size: 12px;
 }
 
-/* GNOME-path-bar behaviour, main bar only (the panel pane does the same at
-   .panel-crumbs below). The scrollbar is hidden (scrollbar-width +
+/* GNOME-path-bar behaviour. The scrollbar is hidden (scrollbar-width +
    ::-webkit-scrollbar) so the wheel-scrollable strip carries no chrome; the tail
    is pinned into view from JS on every path change. */
 /* Shrink-to-fit, not grow-to-fill: the strip stops at the width of the path it
@@ -254,8 +247,7 @@ html.ws-framed #breadcrumb {
    4px of horizontal padding, not 1px: it gives the hover pill something to
    hug (at 1px it clamped the glyphs), and it is half of the crumb rhythm —
    see the separator rule below. */
-.path-crumb,
-.panel-crumb {
+.path-crumb {
   color: color-mix(in srgb, var(--fg) 60%, var(--fg-muted));
   text-decoration: none;
   cursor: pointer;
@@ -263,8 +255,7 @@ html.ws-framed #breadcrumb {
   border-radius: 6px;
 }
 
-/* GNOME-style compress-then-scroll truncation, main bar only (the panel pane
-   keeps its crumbs untruncated). Crumbs never shrink by default; ones marked
+/* GNOME-style compress-then-scroll truncation. Crumbs never shrink by default; ones marked
    .shrink (names longer than 1.5x their floor, Breadcrumb.tsx) may compress
    under space pressure down to a min-width floor, ellipsizing as they go.
    The floors are load-bearing twice over: overflow:hidden zeroes a flex
@@ -383,7 +374,6 @@ html.ws-framed #breadcrumb {
 }
 
 .path-crumb.last,
-.panel-crumb.last,
 #breadcrumb .current {
   color: var(--fg);
   font-weight: 600;
@@ -399,17 +389,13 @@ html.ws-framed #breadcrumb {
    gap it opens is root-padding + next-crumb-padding = the same 8px. Splitting
    the rhythm between the two elements is deliberate; putting it all on the
    separator's margin is what made "/home / iamsdas" read as jammed-then-airy. */
-.path-crumb-sep,
-.panel-crumb-sep {
+.path-crumb-sep {
   color: var(--fg-muted);
   margin: 0 4px;
 }
 
-/* Crumb hover, both bars — fg brighten + underline, no accent yellow. The
-   panel pane used to hover accent-yellow; unified here so a path behaves the
-   same wherever it appears. */
-#breadcrumb .path-crumb:hover,
-.panel-crumb:hover {
+/* Crumb hover — fg brighten + underline, no accent yellow. */
+#breadcrumb .path-crumb:hover {
   color: var(--fg);
   text-decoration: underline;
 }
@@ -456,31 +442,17 @@ html.ws-framed #breadcrumb {
 
 /* It used to have to take a zone divider with it, so a static page (or a view
    still resolving its stat) showed no stray hairline floating in the bar. The
-   crumb bar has no layout zone left to divide from — the splits are items in the
-   path `⋮` now (Breadcrumb.tsx) — so that pair, and the `.bar-rule` margin reset
-   that went with it, are gone. The panel bar below still needs both. */
-
-/* Same pair for the panel pane bar, whose mode menu (PaneModeMenu) renders
-   nothing on a single-mode path and while the pane is still statting — the
-   hairline used to stay behind either way, dividing the crumbs from nothing.
-   `display: contents` so the wrapper is invisible to the bar's flex layout. */
-.panel-mode-slot {
-  display: contents;
-}
-
-.panel-mode-slot:empty + .bar-rule {
-  display: none;
-}
+   crumb bar has no layout zone left to divide from, so that pair, and the `.bar-rule` margin reset
+   that went with it, are gone. */
 
 
 /* ---- One control recipe for the explorer's bars --------------------------
-   The title bar, the listing search row, the preview-pane header and the
-   panel pane bars used to be four dialects of the same idea: three button
+   The title bar, the listing search row and the preview-pane header used to
+   be dialects of the same idea: three button
    shapes, radii of 3/4/5/6/8/999px, and 14-18px icons mixed inside a single
    row. Everything in those bars is now built from these classes instead —
    28px tall, 6px radius, 16px icons, ghost by default, bordered only for the
-   mode control. `.panel-bar` re-scales the
-   whole set to 24px/14px in preview.css; nothing else overrides it.
+   mode control. Nothing overrides it.
 
    Ghost is deliberately a background wash rather than a border-on-hover: a
    border appearing under the cursor moves the glyph, and these rows are dense
@@ -580,25 +552,6 @@ html.ws-framed #breadcrumb {
   right: 3px;
   display: inline-flex;
   pointer-events: none;
-}
-
-.bar-menu-item-trailing {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-}
-
-/* The MCP dialog's document (McpDialog.tsx): fills the dialog's second grid
-   row, which the dialog sizes explicitly — a replaced element has no height
-   of its own to give. */
-.mcp-dialog-frame {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
 }
 
 /* ---- The mode control ---------------------------------------------------
@@ -738,6 +691,23 @@ html.ws-framed #breadcrumb {
   border-width: 1.5px;
 }
 
+/* THE GIT MODE'S STATUS DOT (BarMenu `ModeDot`; owner, 2026-12-08): the
+   rail's `.sidebar-rail-dot` — its hues and its 1px ring — sized like the
+   task head's git dot (task-head.css) and hung on the glyph's top-right
+   corner, out of flow so no control changes width when it comes and goes. */
+.mode-menu-icon,
+.bar-menu-item-icon,
+.mode-tab-caret {
+  position: relative;
+}
+
+.mode-dot.sidebar-rail-dot {
+  top: -2px;
+  right: -2px;
+  width: 5px;
+  height: 5px;
+}
+
 /* The two strips' natural widths, measured while either may be hidden: out of
    flow, invisible, hanging leftwards from the control so they can never widen
    the page. `align-items: flex-start` keeps each at its own width. */
@@ -765,9 +735,9 @@ html.ws-framed #breadcrumb {
 }
 
 /* ---- Bar dropdowns ------------------------------------------------------
-   position:fixed off the trigger's rect (inline top/left): .panel-pane and
-   the tab bar clip their overflow, so an absolutely positioned popup would
-   work in the title bar and be invisible in the pane bars. */
+   position:fixed off the trigger's rect (inline top/left): the tab bar clips
+   its overflow, so an absolutely positioned popup would work in the title bar
+   and be invisible in the tab bar. */
 /* The scrim a bar dropdown opens over (useMenuAnchor): one layer under the
    popup, transparent, covering the viewport — so a press that would otherwise
    land inside a content iframe (where this document never hears it) still
@@ -791,17 +761,6 @@ html.ws-framed #breadcrumb {
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 8px 24px var(--shadow-md);
-}
-
-/* No fixed floor: the popup hugs its content, and the mode menu floors itself
-   to its trigger's width (inline min-width from useMenuAnchor) so the menu
-   never reads wider than the control that opened it. The overflow menu keeps
-   a small floor so a one-item menu stays a comfortable click target. */
-/* Keyed on the popup's OWN modifier, not `.bar-overflow` as an ancestor: the
-   popup is portaled to <body> (BarMenu.tsx), so it has no `.bar-overflow`
-   ancestor any more. */
-.bar-menu-popup.bar-overflow-popup {
-  min-width: 120px;
 }
 
 .bar-menu-item {
@@ -1529,7 +1488,7 @@ table.listing-table tr.skel-row:hover {
    this file — several exist for a sibling strip that does not exist once a
    folder is claimed — can match this element by accident. This rule
    declares everything it needs on its own name instead: the same monospace
-   face AND the same 12px size `#breadcrumb .crumbs`/`.panel-crumbs` wear,
+   face AND the same 12px size `#breadcrumb .crumbs` wears,
    left-aligned with no packing, visible for exactly as long as the JSX
    above renders it and no longer.
 

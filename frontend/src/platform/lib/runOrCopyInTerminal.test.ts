@@ -1,5 +1,5 @@
 // The one "run it if there's somewhere to run it, otherwise copy it" fork
-// every "Open in Claude"/"Continue in terminal" affordance shares. See the
+// every "Open in Claude"/"Open in terminal" affordance shares. See the
 // doc comment on runOrCopyInTerminal.ts for which callers this is (and is
 // not) for.
 import { afterEach, beforeEach, expect, test } from "bun:test";

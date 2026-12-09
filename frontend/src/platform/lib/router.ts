@@ -365,7 +365,7 @@ export const IS_SNAPSHOT =
 // explorer or the Clone button (D397). EmbedStrip (apps/explorer/EmbedStrip)
 // renders exactly there.
 //
-// `IS_EMBED` alone is far too wide — it is every panel pane, tab, bookmark
+// `IS_EMBED` alone is far too wide — it is every tab, bookmark
 // card peek and foreign-page component, all of which have a host that owns
 // their chrome and none of which want a strip. `window === window.top` is the
 // whole test for "no host"; a thumbnail/snapshot can never be top-level in
@@ -384,80 +384,18 @@ export const IS_NATIVE_WINDOW =
   window === window.top && /\bFused(?:Render|Bot)\/\S+/.test(navigator.userAgent) &&
   !/\bLauncher\b/.test(navigator.userAgent);
 
-// Is this pathname panel mode's sentinel route? Both prefixes, because panel
-// mode lives under the page's own one (Panel.tsx's PANEL_PATH) so that
-// entering/refreshing/exiting stays in the active mode — which means the shell
-// has to recognise either spelling. Exported so the two readers (App's route
-// dispatch, and IS_PANEL_PANE below, which asks it of a HOST document) cannot
-// drift into two spellings of one route.
+// Is this pathname the retired split view's (panel mode) sentinel route? Both
+// prefixes: the split lived under the page's own one. The feature is gone; App
+// recognises the route only to send an old link or bookmark to its first pane.
 export function isPanelPath(pathname: string): boolean {
   return pathname === VIEW_PREFIX + "_panel" || pathname === EMBED_PREFIX + "_panel";
 }
 
-// AM I A PANE OF A SPLIT? — the third framing flag, and the only one that is
-// not a fact about this document's own URL.
+// AM I AN EMBED FRAMED BY A NON-EXPLORER PAGE? — ask the host, climb the whole
+// chain, read once at module init (a document cannot be re-parented).
 //
-// A panel pane is a whole shell loaded at `/explorer/embed/<path>`, so from the
-// inside it looks exactly like a top-level window: it owns its bar chrome
-// (`barChrome && !embedded` is true in there), it reflects its sort into its
-// own address bar, it registers document-level keys. That is all deliberate —
-// a pane IS a browsing context, and everything in it should behave. The one
-// thing it must not do is grow the listing's own preview pane: the user already
-// answered the layout question by splitting, and half of a window is not two
-// readable columns.
-//
-// So why not `IS_EMBED`? Because it is too coarse for THIS surface: it is also
-// every TAB (Tabs.tsx frames the same /embed shells), and a tab is
-// full-window — there is no split, nothing was answered, and its folder
-// listing should keep the pane it has always had. It is also bookmark cards
-// and any external embed.
-//
-// And the panes themselves carry NOTHING to tell the two apart: Panel and Tabs
-// both build their iframe src through layout-codec's `embedSrc`, byte for byte
-// identical. A marker param would be the obvious fix and is a trap — `navigate`
-// deliberately drops the query on every hop (see there), so `?_pane=1` would
-// survive exactly until the user clicked a folder inside the pane, and keeping
-// it would mean adding a second exception beside `snapshot=1` to carry a bit
-// the host already knows.
-//
-// So ASK THE HOST. Climbing to an ancestor's URL is the shell's existing
-// same-origin idiom, not a new one: the template runtime reads its params off
-// ancestor URLs the same way (D3/D4/D46), and panel/tab shells already reach
-// down the other direction (readEmbedLoc reads a pane iframe's live location).
-// The host's pathname is the route sentinel itself, so there is no flag for
-// anyone to write, forget to write, or write inconsistently — one producer, and
-// it is the route.
-//
-// Climbs the whole chain rather than checking `parent` alone: a listing can sit
-// two frames deep inside a split (a pane showing the bookmarks page, whose
-// cards are embeds of their own), and being three levels down in a pane is
-// still being in a pane. `top` terminates it; the try/catch is for a
-// cross-origin ancestor (an external embed), where the answer is "not a pane" —
-// the same safe direction the flag's other cases point.
-//
-// Read ONCE at module init, like the two above, and for a stronger reason than
-// theirs: a document cannot be re-parented into or out of a frame, so the fact
-// physically cannot change without a fresh load of this document.
-export const IS_PANEL_PANE = (function inPanelHost(): boolean {
-  try {
-    let win: Window = window;
-    while (win !== win.parent) {
-      win = win.parent;
-      if (isWorkspaceHostWin(win)) break;
-      if (isPanelPath(win.location.pathname)) return true;
-    }
-  } catch {
-    // Cross-origin ancestor: not our panel.
-  }
-  return false;
-})();
-
-// AM I AN EMBED FRAMED BY A NON-EXPLORER PAGE? — the fourth framing flag,
-// same idiom as IS_PANEL_PANE above (ask the host, climb the whole chain,
-// read once at module init — a document cannot be re-parented).
-//
-// An embed's host is either one of the explorer's own surfaces (a panel pane,
-// a tab, a bookmark card peek — every ancestor pathname under /explorer) or a
+// An embed's host is either one of the explorer's own surfaces (a tab, a
+// bookmark card peek — every ancestor pathname under /explorer) or a
 // FOREIGN page that borrowed the embed as a component (the canvases workspace
 // framing a clone folder's chat). The distinction matters to exactly one
 // control so far: the "Browse contents" chip, whose in-place `_mode` switch is

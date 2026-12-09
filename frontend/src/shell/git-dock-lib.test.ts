@@ -2,7 +2,7 @@
 // dot we have for git should still pop up no matter what") and its words.
 import { describe, expect, test } from "bun:test";
 import type { RailGitRepo } from "@platform/lib/api";
-import { gitBranch, gitChipDot, gitCounts, gitDoorTitle, gitPullCount, gitPushCount, gitSyncWords } from "./git-dock-lib";
+import { gitBranch, gitChipDot, gitCounts, gitDoorTitle, gitModeDot, gitPullCount, gitPushCount, gitSyncWords } from "./git-dock-lib";
 
 function repo(over: Partial<RailGitRepo> = {}): RailGitRepo {
   return {
@@ -81,5 +81,35 @@ describe("the Git door's push / pull (owner, 2026-11-10)", () => {
     expect(gitSyncWords(repo({ upstream: { ahead: 0, behind: 0 }, behind: 0 }))).toEqual([]);
     expect(gitDoorTitle(repo({ upstream: { ahead: 2, behind: 0 } }))).toBe("Git — on feature · 1 ahead · 2 behind main · 2 to push · 2 to pull");
     expect(gitDoorTitle(repo({ has_remote: false, ahead: null, behind: null }))).toBe("Git — on feature · No remote");
+  });
+});
+
+describe("gitModeDot: the explorer Git mode's dot, red > yellow > green", () => {
+  const clean = { upstream: { ahead: 0, behind: 0 }, behind: 0, index: { staged: 0, conflicts: 0 } };
+  test("clean, unread or an older server's clean read: no dot", () => {
+    expect(gitModeDot(repo(clean))).toBeNull();
+    expect(gitModeDot(undefined)).toBeNull();
+    expect(gitModeDot(null)).toBeNull();
+    expect(gitModeDot(repo({ ...clean, index: undefined }))).toBeNull();
+  });
+  test("a status read that timed out: no dot, not red — whatever else is pending", () => {
+    expect(gitModeDot(repo({ ...clean, index: { unknown: true } }))).toBeNull();
+    expect(gitModeDot(repo({ ...clean, upstream: { ahead: 2, behind: 3 }, index: { unknown: true } }))).toBeNull();
+  });
+  test("pushable or staged: green", () => {
+    expect(gitModeDot(repo({ ...clean, upstream: { ahead: 2, behind: 0 } }))).toEqual({ dot: "green", label: "Git: 2 to push" });
+    expect(gitModeDot(repo({ ...clean, index: { staged: 3, conflicts: 0 } }))).toEqual({ dot: "green", label: "Git: 3 staged" });
+  });
+  test("something to pull: yellow, over green", () => {
+    expect(
+      gitModeDot(repo({ ...clean, upstream: { ahead: 2, behind: 3 }, index: { staged: 1, conflicts: 0 } })),
+    ).toEqual({ dot: "yellow", label: "Git: 3 to pull" });
+  });
+  test("a conflict or a status git could not read: red, over everything", () => {
+    expect(
+      gitModeDot(repo({ ...clean, upstream: { ahead: 0, behind: 3 }, index: { staged: 0, conflicts: 1 } })),
+    ).toEqual({ dot: "red", label: "Git: conflict" });
+    expect(gitModeDot(repo({ ...clean, index: { staged: 0, conflicts: 2 } }))?.label).toBe("Git: 2 conflicts");
+    expect(gitModeDot(repo({ ...clean, index: null }))?.dot).toBe("red");
   });
 });

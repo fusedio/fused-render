@@ -1355,8 +1355,12 @@ def doctor_prompt_all(entry_html: str, checks: list[dict]) -> str:
     only when there was at least one failing row to maybe act on."""
     entry_name = os.path.basename(entry_html)
     # A `contrib` row (`_contrib_git_row`) is resolved on the app page, never
-    # by a fix session running git in the folder.
-    failing = [c for c in checks if c["state"] == FAIL and not c.get("contrib")]
+    # by a fix session running git in the folder; the `preview` row is a
+    # screenshot the Doctor's Set preview takes, never a Claude session's.
+    failing = [
+        c for c in checks
+        if c["state"] == FAIL and not c.get("contrib") and c.get("id") != "preview"
+    ]
     if not failing:
         return (
             f"{DOCTOR_PROMPT_PREFIX} — check `{ALL}` (`{entry_name}` is its entry page, "

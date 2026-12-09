@@ -37,8 +37,8 @@ export const RUN_BLOCKED_HINT = "Stop the run first";
  *  there is more than one to name (D18), else null; `hasSession` picks
  *  "continue" (a `--resume`) over "new session" (the folder only). */
 export function terminalActionLabel(agent: string | null, hasSession: boolean): string {
-  if (agent) return hasSession ? `Continue with ${agent} in terminal` : `New ${agent} session in terminal`;
-  return hasSession ? "Continue in terminal" : "New session in terminal";
+  if (agent) return hasSession ? `Open ${agent} in terminal` : `New ${agent} session in terminal`;
+  return hasSession ? "Open in terminal" : "New session in terminal";
 }
 
 /** A refused row's label: `Delete task — stop the run first`. No reason, no

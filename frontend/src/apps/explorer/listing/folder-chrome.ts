@@ -4,7 +4,7 @@
 //
 // Over a FOLDER the bar's `···` sits at the far end of a bar whose other end
 // is the path, three hundred pixels from the search box that is the folder's
-// actual control. So a folder view CLAIMS the bar: the splits go away and the
+// actual control. So a folder view CLAIMS the bar: the
 // `···` re-renders inside the listing's search row, next to the thing it acts
 // on (Listing.tsx). A plain FILE claims the bar too (FileSearchField.tsx), for
 // the same reason the star and the click-to-edit path give way to the field's

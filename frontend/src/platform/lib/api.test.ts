@@ -20,7 +20,8 @@ import { installDomShim } from "@platform/lib/testDomShim";
 // in the file). `await import(...)` defers the import past `installDomShim()`.
 installDomShim();
 
-const { getConfig, getJson, postJson, saveAppFileToDisk, actionErrorMessage } = await import("@platform/lib/api");
+const { getConfig, getJson, postJson, saveAppFileToDisk, actionErrorMessage, readRailGit, resetRailGitReadsForTests } =
+  await import("@platform/lib/api");
 import type { HttpError } from "@platform/lib/api";
 
 function recordFetch(): {
@@ -186,4 +187,21 @@ test("getConfig hands out home in forward-slash form once, at the source", async
   expect(win.fused_dir).toBe("C:/Users/me/Fused");
   serve("/Users/me");
   expect((await getConfig()).home).toBe("/Users/me");
+});
+
+test("readRailGit: a live read joins one in flight but never reuses an answered one", async () => {
+  resetRailGitReadsForTests();
+  let calls = 0;
+  globalThis.fetch = mock(async () => {
+    calls++;
+    return new Response(JSON.stringify({ ok: true, repo: null }), { status: 200 });
+  }) as unknown as typeof fetch;
+  const first = readRailGit("/r", 1);
+  expect(readRailGit("/r", 1, { live: true })).toBe(first); // in flight: joined
+  await first;
+  await readRailGit("/r", 1); // answered moments ago: shared
+  expect(calls).toBe(1);
+  await readRailGit("/r", 1, { live: true }); // answered: read again
+  expect(calls).toBe(2);
+  resetRailGitReadsForTests();
 });

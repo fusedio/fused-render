@@ -241,7 +241,7 @@ claude_enabled(), copilot_enabled(), default_backend() -> "claude" unless stored
   agent is on, a session-bound card included — it opens on the session's agent
   and a different pick, or that agent being off, starts a fresh session on the
   resolved one; with one agent on, that one, never an off agent); notifications keep the task title and say "Copilot finished" on the detail line; terminal
-  item "Continue with Copilot in terminal". Copilot mark = fused-drawn glyph +
+  item "Open Copilot in terminal". Copilot mark = fused-drawn glyph +
   word, **never the GitHub Copilot logo**.
 
 ## 3. Copilot host: spawn

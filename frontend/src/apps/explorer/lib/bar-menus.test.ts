@@ -1,9 +1,10 @@
-// The crumb bar's right-click menus (lib/bar-menus). No DOM and no React
+// The explorer's menus (lib/bar-menus): one arrangement per kind. No DOM and no React
 // renderer in this suite — the builders return plain data, which is the reason
 // they are builders (see the module header).
 import { afterAll, expect, test } from "bun:test";
 
 import type { MenuEntry, MenuItem } from "@platform/ui/ContextMenu";
+import type { AppCheck } from "@platform/lib/api";
 
 // bar-menus now reaches the router (via fs-actions, for dirname/normDir),
 // which reads `location` at module scope, so the stub has to precede the
@@ -16,13 +17,9 @@ const realLocation = (globalThis as { location?: unknown }).location;
 afterAll(() => {
   (globalThis as { location?: unknown }).location = realLocation;
 });
-const {
-  crumbMenu,
-  fileMenu,
-  folderMenu,
-  splitItems,
-  canRenameBase,
-} = await import("@apps/explorer/lib/bar-menus");
+const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasTopSlot, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
+  "@apps/explorer/lib/bar-menus"
+);
 
 // Labels in order, with separators spelled out — the whole point of these tests
 // is the SHAPE of the list, so a divider is part of the expectation.
@@ -35,170 +32,311 @@ const item = (items: MenuEntry[], label: string): MenuItem => {
   return found;
 };
 
-test("splitItems maps right/down onto the row/col directions", () => {
-  const seen: string[] = [];
-  const items = splitItems((dir) => seen.push(dir));
-  expect(labels(items)).toEqual(["Split right", "Split down"]);
-  item(items, "Split right").onClick?.();
-  item(items, "Split down").onClick?.();
-  expect(seen).toEqual(["row", "col"]);
+const row = (label: string): MenuItem => ({ label, icon: null });
+const rows = (...ls: string[]): MenuItem[] => ls.map(row);
+
+// Every row a surface may hand the builder, as the listing's row menu fills
+// them — so each kind's test is "the same input, that kind's arrangement".
+const full = () => ({
+  open: rows("Open"),
+  openIn: rows("New Tab", "Finder", "Terminal"),
+  bot: rows("Send to bot…"),
+  share: rows("Share…", "Download app"),
+  rename: rows("Rename…"),
+  duplicate: rows("Duplicate"),
+  create: rows("New Folder…", "New File…"),
+  clipboard: rows("Cut", "Copy", "Paste"),
+  copyPath: rows("Copy path"),
+  refresh: rows("Refresh"),
+  compress: rows("Compress"),
+  remove: rows("Delete"),
+  settings: rows("App settings"),
 });
 
-test("splitItems rows carry a glyph, so the menu is not half-iconed", () => {
-  for (const i of splitItems(() => {})) {
-    expect(i === "separator" ? null : i.icon).not.toBeNull();
+test("openInRow folds the elsewheres into ONE submenu row", async () => {
+  const [r] = openInRow(rows("New Tab", "Finder", "Terminal"));
+  expect(r).not.toBe("separator");
+  const it = r as MenuItem;
+  expect(it.label).toBe("Open in");
+  expect(labels(await it.submenu!())).toEqual(["New Tab", "Finder", "Terminal"]);
+});
+
+test("openInRow flattens a single elsewhere and draws nothing for none", () => {
+  const called: string[] = [];
+  const one = openInRow([{ label: "New Tab", onClick: () => called.push("tab") }]);
+  expect(labels(one)).toEqual(["Open in New Tab"]);
+  item(one, "Open in New Tab").onClick?.();
+  expect(called).toEqual(["tab"]);
+  expect(openInRow([])).toEqual([]);
+  expect(openInRow(undefined)).toEqual([]);
+});
+
+test("plain folder: open rows, Send to bot, then edit, create/clipboard, tools, Delete", () => {
+  const { share: _s, settings: _t, ...plain } = full();
+  expect(labels(entryMenu("plain", plain))).toEqual([
+    "Open",
+    "Open in",
+    "Send to bot…",
+    "—",
+    "Rename…",
+    "Duplicate",
+    "—",
+    "New Folder…",
+    "New File…",
+    "Cut",
+    "Copy",
+    "Paste",
+    "—",
+    "Copy path",
+    "Refresh",
+    "Compress",
+    "—",
+    "Delete",
+  ]);
+});
+
+test("plain folder ignores app-only rows a surface might pass", () => {
+  // settings is the app's; share has no group on a plain folder.
+  expect(labels(entryMenu("plain", { share: rows("Share…"), settings: rows("App settings") }))).toEqual([]);
+});
+
+// The app menu's eight rows (owner, 2026-12-08), as the kebab and crumb bar
+// show them: no Open in ▸, Copy path, create, clipboard or Refresh.
+const APP_ROWS = [
+  "Open as App",
+  "Share…",
+  "—",
+  "Download app",
+  "Duplicate app",
+  "Rename app…",
+  "Reveal in Finder",
+  "Send to bot…",
+];
+const appBar = () => ({
+  open: rows("Open as App"),
+  openIn: rows("New Tab", "Finder", "Terminal"),
+  reveal: rows("Reveal in Finder"),
+  bot: rows("Send to bot…"),
+  share: rows("Share…", "Download app"),
+  rename: rows("Rename…"),
+  duplicate: rows("Duplicate"),
+  copyPath: rows("Copy path"),
+  refresh: rows("Refresh"),
+  settings: rows("App settings"),
+});
+
+test("app kebab / crumb: Open as App · Share… | Download … Reveal | Send to bot… · App settings", () => {
+  for (const kind of ["app", "appFile"] as const) {
+    expect(labels(entryMenu(kind, appBar()))).toEqual([
+      "Open as App",
+      "Share…",
+      "—",
+      "Download app",
+      "Duplicate app",
+      "Rename app…",
+      "Reveal in Finder",
+      "—",
+      "Send to bot…",
+      "App settings",
+    ]);
   }
 });
 
-test("folderMenu shows the groups in a fixed order with one separator between", () => {
-  // Stand-ins for what the surfaces fill in — the rows are NOT restated here,
-  // they are passed in, and this test is what pins that contract.
-  const items = folderMenu({
-    copy: [{ label: "Copy path" }],
-    embed: [{ label: "Open in embed" }],
-    app: [{ label: "App Doctor" }, { label: "Share…" }],
-    open: [{ label: "Open in New Tab" }, { label: "Split right" }],
-    create: [{ label: "New Folder…" }, { label: "Paste", disabled: true }],
-    folder: [{ label: "Rename…" }, { label: "Refresh" }],
+test("app background: the eight plus New Folder… · New File… · Paste before App settings", () => {
+  const items = entryMenu("app", { ...appBar(), create: rows("New Folder…", "New File…"), clipboard: rows("Paste") });
+  expect(labels(items)).toEqual([...APP_ROWS, "—", "New Folder…", "New File…", "Paste", "—", "App settings"]);
+});
+
+test("app row: the eight plus Cut · Copy · Paste · Compress | Delete before App settings", () => {
+  for (const kind of ["app", "appFile"] as const) {
+    const items = entryMenu(kind, {
+      ...appBar(),
+      clipboard: rows("Cut", "Copy", "Paste"),
+      compress: rows("Compress"),
+      remove: rows("Delete"),
+    });
+    expect(labels(items)).toEqual([
+      ...APP_ROWS,
+      "—",
+      "Cut",
+      "Copy",
+      "Paste",
+      "Compress",
+      "—",
+      "Delete",
+      "App settings",
+    ]);
+  }
+});
+
+test("app folder relabels keep the row's own action", () => {
+  const called: string[] = [];
+  const items = entryMenu("app", {
+    rename: [{ label: "Rename…", onClick: () => called.push("rename") }],
+    duplicate: [{ label: "Duplicate", onClick: () => called.push("dup") }],
   });
+  item(items, "Rename app…").onClick?.();
+  item(items, "Duplicate app").onClick?.();
+  expect(called).toEqual(["rename", "dup"]);
+});
+
+test("canvas: Open as Canvas | Download canvas | Reveal · Send to bot, then the surface's groups", () => {
+  const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
+  const head = ["Open as Canvas", "—", "Download canvas", "Reveal in Finder", "Send to bot…"];
+  expect(labels(entryMenu("canvas", bar))).toEqual([
+    "Open as Canvas",
+    "—",
+    "Download canvas",
+    "Reveal in Finder",
+    "—",
+    "Send to bot…",
+  ]);
+  expect(
+    labels(entryMenu("canvas", { ...bar, create: rows("New Folder…", "New File…"), clipboard: rows("Paste") })),
+  ).toEqual([...head, "—", "New Folder…", "New File…", "Paste"]);
+  expect(
+    labels(
+      entryMenu("canvas", {
+        ...bar,
+        clipboard: rows("Cut", "Copy", "Paste"),
+        compress: rows("Compress"),
+        remove: rows("Delete"),
+      }),
+    ),
+  ).toEqual([...head, "—", "Cut", "Copy", "Paste", "Compress", "—", "Delete"]);
+});
+
+test("canvas.toml wears its canvas's menu, as index.html wears the app's", () => {
+  const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
+  expect(labels(entryMenu("canvasFile", bar))).toEqual(labels(entryMenu("canvas", bar)));
+  expect(labels(entryMenu("canvasFile", bar))).not.toContain("App settings");
+});
+
+test("no menu shows Open in ▸ next to a flat Reveal in Finder", () => {
+  const both = { ...full(), reveal: rows("Reveal in Finder") };
+  for (const kind of ["plain", "app", "canvas", "file", "appFile"] as const) {
+    const l = labels(entryMenu(kind, both));
+    expect(l.includes("Open in") && l.includes("Reveal in Finder")).toBe(false);
+  }
+});
+
+test("file: open rows, Send to bot, Share…, edit, clipboard + Copy path, Delete", () => {
+  const { create: _c, refresh: _r, compress: _x, settings: _t, ...rest } = full();
+  const items = entryMenu("file", { ...rest, open: rows("Open", "Open With"), share: rows("Share…") });
   expect(labels(items)).toEqual([
-    "App Doctor",
+    "Open",
+    "Open With",
+    "Open in",
+    "Send to bot…",
+    "—",
     "Share…",
     "—",
-    "New Folder…",
+    "Rename…",
+    "Duplicate",
+    "—",
+    "Cut",
+    "Copy",
+    "Paste",
+    "Copy path",
+    "—",
+    "Delete",
+  ]);
+});
+
+test("S3 (read-only): Open in New Tab flattened, then Copy path / Refresh", () => {
+  expect(
+    labels(entryMenu("plain", { openIn: rows("New Tab"), copyPath: rows("Copy path"), refresh: rows("Refresh") })),
+  ).toEqual(["Open in New Tab", "—", "Copy path", "Refresh"]);
+  expect(labels(entryMenu("file", { open: rows("Open"), openIn: rows("New Tab"), copyPath: rows("Copy path") }))).toEqual(
+    ["Open", "Open in New Tab", "—", "Copy path"],
+  );
+});
+
+test("multi-select: batch rows only, Delete last, no open rows", () => {
+  const items = entryMenu("plain", {
+    duplicate: rows("Duplicate 3 items"),
+    clipboard: rows("Cut 3 items", "Copy 3 items", "Paste"),
+    copyPath: rows("Copy 3 paths"),
+    remove: rows("Delete 3 items"),
+  });
+  expect(labels(items)).toEqual([
+    "Duplicate 3 items",
+    "—",
+    "Cut 3 items",
+    "Copy 3 items",
     "Paste",
     "—",
-    "Rename…",
-    "Refresh",
+    "Copy 3 paths",
     "—",
-    "Open in New Tab",
-    "Split right",
-    "—",
-    "Copy path",
-    "—",
-    "Open in embed",
+    "Delete 3 items",
   ]);
-  // Passed through untouched, disabled state included (Paste with an empty
-  // clipboard is a listed-but-dead row, not a missing one).
-  expect(item(items, "Paste").disabled).toBe(true);
 });
 
-test("folderMenu draws no rule for an empty or absent group, at either end or between", () => {
-  // A plain folder (no app rows) in a panel pane (nothing extra to open).
-  expect(labels(folderMenu({ app: [], create: [{ label: "New File…" }], copy: [{ label: "Copy path" }] }))).toEqual([
-    "New File…",
-    "—",
-    "Copy path",
-  ]);
-  expect(labels(folderMenu({ folder: [{ label: "Refresh" }] }))).toEqual(["Refresh"]);
-  expect(folderMenu({})).toEqual([]);
+test("entryMenu never starts or ends on a divider, and is empty for nothing", () => {
+  for (const kind of ["plain", "app", "canvas", "file", "appFile"] as const) {
+    const items = entryMenu(kind, full());
+    expect(items[0]).not.toBe("separator");
+    expect(items[items.length - 1]).not.toBe("separator");
+    expect(entryMenu(kind, {})).toEqual([]);
+  }
 });
 
-test("crumbMenu is exactly the two ancestor items, in the row menu's order", () => {
+test("crumbMenu is one Open in ▸ row holding New Tab and Finder", async () => {
   const called: string[] = [];
   const items = crumbMenu({
     onReveal: () => called.push("reveal"),
     onOpenInNewTab: () => called.push("newtab"),
   });
-  // Two items and NOTHING else — no New File/Paste/Refresh (they act on the
-  // current folder, not the crumb) and no splits.
-  expect(labels(items)).toEqual(["Reveal in Finder", "Open in New Tab"]);
-  item(items, "Reveal in Finder").onClick?.();
-  item(items, "Open in New Tab").onClick?.();
-  expect(called).toEqual(["reveal", "newtab"]);
-  for (const i of items) expect(i === "separator" ? null : i.icon).not.toBeNull();
+  expect(labels(items)).toEqual(["Open in"]);
+  const sub = (await item(items, "Open in").submenu?.()) ?? [];
+  expect(labels(sub)).toEqual(["New Tab", "Finder"]);
+  item(sub, "New Tab").onClick?.();
+  item(sub, "Finder").onClick?.();
+  expect(called).toEqual(["newtab", "reveal"]);
 });
 
-// -- fileMenu ------------------------------------------------------------------
-// The file preview's kebab and the crumb bar's right-click over the open file
-// show ONE list, composed by Preview.tsx from useAppActionRows' groups and
-// usePreviewFileMenu's. These pin the builder's arrangement: the folder menu's
-// groups minus `create`, in the folder menu's order.
+// -- canvasCloneOf -------------------------------------------------------------
 
-const row = (label: string, onClick?: () => void): MenuItem => ({ label, icon: null, onClick });
-
-test("fileMenu lays the groups out app → file → open → copy → embed with one divider between", () => {
-  const called: string[] = [];
-  const items = fileMenu({
-    app: [row("App Doctor"), row("Share…"), row("Set Current View as Preview", () => called.push("shot"))],
-    file: [row("Rename…", () => called.push("rename"))],
-    open: [
-      row("Reveal in Finder", () => called.push("reveal")),
-      row("Open in New Tab", () => called.push("newtab")),
-      ...splitItems((dir) => called.push("split:" + dir)),
-    ],
-    copy: [row("Copy Path", () => called.push("copy")), row("Copy Claude session command", () => called.push("claude"))],
-    embed: [row("Open in embed")],
-  });
-  // The shared rows sit in the FOLDER menu's order (useFileOps.folderGroups):
-  // Reveal → Open in New Tab → the splits, then the copy pair, and Open in
-  // embed closes the list on its own. Two bars, one surface.
-  expect(labels(items)).toEqual([
-    "App Doctor",
-    "Share…",
-    "Set Current View as Preview",
-    "—",
-    "Rename…",
-    "—",
-    "Reveal in Finder",
-    "Open in New Tab",
-    "Split right",
-    "Split down",
-    "—",
-    "Copy Path",
-    "Copy Claude session command",
-    "—",
-    "Open in embed",
-  ]);
-  for (const label of [
-    "Set Current View as Preview",
-    "Rename…",
-    "Reveal in Finder",
-    "Open in New Tab",
-    "Copy Path",
-    "Copy Claude session command",
-  ]) {
-    item(items, label).onClick?.();
-  }
-  item(items, "Split down").onClick?.();
-  expect(called).toEqual(["shot", "rename", "reveal", "newtab", "copy", "claude", "split:col"]);
+test("canvasCloneOf knows a clone by its path's shape only", () => {
+  const fused = "/Users/x/Fused";
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha", fused)).toEqual({ env: "prod", name: "alpha" });
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha/", fused + "/")).toEqual({ env: "prod", name: "alpha" });
+  // A file inside it, a reference copy's scope folder, the env root: none is the clone.
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha/canvas.toml", fused)).toBeNull();
+  // Reference copies are canvases too.
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/team/alpha", fused)).toEqual({ env: "prod", name: "alpha" });
+  expect(canvasCloneOf("/Users/x/Fused/canvas/unstable/public/Beta-1", fused)).toEqual({ env: "unstable", name: "Beta-1" });
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/other/alpha", fused)).toBeNull();
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user", fused)).toBeNull();
+  expect(canvasCloneOf("/Users/x/Other/canvas/prod/user/alpha", fused)).toBeNull();
+  // Not known yet: no canvas.
+  expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha", undefined)).toBeNull();
 });
 
-test("fileMenu draws no divider for an empty or absent group and never ends in one", () => {
-  // A plain file (no app rows, nothing to photograph) in a pane (no splits):
-  // what usePreviewFileMenu's groups alone produce.
-  const items = fileMenu({
-    app: [],
-    file: [row("Rename…")],
-    open: [row("Reveal in Finder"), row("Open in New Tab")],
-    copy: [row("Copy Path"), row("Copy Claude session command")],
-  });
-  expect(labels(items)).toEqual([
-    "Rename…",
-    "—",
-    "Reveal in Finder",
-    "Open in New Tab",
-    "—",
-    "Copy Path",
-    "Copy Claude session command",
-  ]);
-  // No trailing divider: a menu that ends in a separator reads as a menu with
-  // something missing.
-  expect(items[items.length - 1]).not.toBe("separator");
-  // The kebab over a directory previewed in a non-listing mode, or over a file
-  // in a pane: the app rows alone, no file groups at all.
-  expect(labels(fileMenu({ app: [row("App Doctor")], embed: [row("Open in embed")] }))).toEqual([
-    "App Doctor",
-    "—",
-    "Open in embed",
-  ]);
-  expect(fileMenu({})).toEqual([]);
+test("canvasTopSlot: one level under canvas/, a canvas.toml decides", () => {
+  const fused = "/Users/x/Fused";
+  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", fused)).toBe(true);
+  expect(canvasTopSlot("/Users/x/Fused/canvas/prod/user", fused)).toBe(false);
+  expect(canvasTopSlot("/Users/x/Fused/canvas", fused)).toBe(false);
+  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", undefined)).toBe(false);
+});
+
+// -- appSettingsUrl ------------------------------------------------------------
+
+const check = (severity: "critical" | "warning" | "info", state: "fail" | "pass" = "fail") =>
+  ({ id: "c", title: "c", state, severity }) as unknown as AppCheck;
+
+test("appSettingsUrl opens the Doctor tab on a warning or worse, else Overview", () => {
+  expect(appSettingsUrl("/Users/x/my app", null)).toBe("/apps/Users/x/my%20app");
+  expect(appSettingsUrl("/a/b", [check("info")])).toBe("/apps/a/b");
+  expect(appSettingsUrl("/a/b", [check("critical", "pass")])).toBe("/apps/a/b");
+  expect(appSettingsUrl("/a/b", [check("warning")])).toBe("/apps/a/b?_tab=doctor");
+  expect(appSettingsUrl("/a/b", [check("critical")])).toBe("/apps/a/b?_tab=doctor");
 });
 
 // -- canRenameBase -------------------------------------------------------------
-// The folder menu (kebab, background right-click, and the crumb bar over
-// the current folder) gains a "Rename…" item — this pins the guard that
-// decides when, and the shape it produces.
+// The folder menu's Rename… and Duplicate on the folder on screen — this pins
+// the guard that decides when.
 
 test("canRenameBase allows an ordinary folder anywhere", () => {
   const guard = { home: "/Users/x" };
@@ -231,4 +369,13 @@ test("canRenameBase fails closed while config hasn't loaded (home undefined)", (
   expect(canRenameBase("/Users/x", {})).toBe(false);
   expect(canRenameBase("/Users/x/Projects", {})).toBe(false);
   expect(canRenameBase("/Users/x/Projects", { home: "/Users/x" })).toBe(true);
+});
+
+// -- appOpenSearch -------------------------------------------------------------
+
+test("appOpenSearch opens the render mode from Code, keeping the rest byte for byte", () => {
+  expect(appOpenSearch("?_mode=code&q=a%20b", "html")).toBe("?q=a%20b&_mode=html");
+  expect(appOpenSearch("?q=a%20b", "html")).toBe("?q=a%20b&_mode=html");
+  expect(appOpenSearch("", "html")).toBe("?_mode=html");
+  expect(appOpenSearch("?_mode=html", "html")).toBe("?_mode=html");
 });
