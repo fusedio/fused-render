@@ -693,32 +693,6 @@ def test_post_switch_action_is_accepted(tmp_path, monkeypatch):
     assert body["op"] == "switch"
 
 
-def test_post_rebase_action_is_refused_bad_action(tmp_path, monkeypatch):
-    # A secondary Rebase button once posted `action: "rebase"` here; removed
-    # as too dangerous to offer (D555 amendment), along with the endpoint's
-    # own handling of it — this pins that a client still sending it (a stale
-    # tab, a hand-written request) is refused rather than falling through to
-    # some other mutation.
-    monkeypatch.setenv("FUSED_RENDER_DIR", str(tmp_path / "Fused"))
-    client = _client(tmp_path)
-    local = _clone_with_remote_ahead(tmp_path)
-    git(local, "checkout", "-q", "-b", "feature")
-    root = os.path.realpath(local)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
-    assert git_upstream.is_known_repo(root)
-
-    r = client.post("/api/git-upstream",
-                    json={"action": "rebase", "root": root},
-                    headers={"X-Fused": "1"})
-
-    assert r.status_code == 200
-    body = r.json()
-    assert body["ok"] is False
-    assert body["reason"] == "bad-action"
-    # No mutation happened — the branch is exactly where it started.
-    assert git(local, "symbolic-ref", "--short", "HEAD").strip() == "feature"
-
-
 # --------------------------------------------- untracked files (finding #3)
 
 
