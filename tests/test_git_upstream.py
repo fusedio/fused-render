@@ -12,7 +12,8 @@ import pytest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
-from _git_repo import bare_repo, git, git_available, with_remote, write  # noqa: E402
+from _git_repo import (  # noqa: E402
+    bare_repo, git, git_available, note_opened_sync, with_remote, write)
 
 from fused_render import git_upstream
 
@@ -21,6 +22,7 @@ def _sync(fn):
     """A `_runner` that runs the check inline instead of on a thread, so a
     test can call `known_repos()` immediately after `note_app_opened`."""
     fn()
+
 
 
 @pytest.fixture(autouse=True)
@@ -113,7 +115,7 @@ pytestmark = pytest.mark.skipif(not git_available(), reason="git not installed")
 def test_behind_count_is_correct(tmp_path):
     local = _clone_with_remote_ahead(tmp_path)
 
-    started = git_upstream.note_app_opened(local, _runner=_sync)
+    started = note_opened_sync(local)
 
     assert started
     repos = git_upstream.known_repos()
@@ -132,7 +134,7 @@ def test_ahead_count_is_correct_for_a_branch_with_unpushed_commits(tmp_path):
     git(local, "add", "-A")
     git(local, "commit", "-q", "-m", "unpushed")
 
-    started = git_upstream.note_app_opened(local, _runner=_sync)
+    started = note_opened_sync(local)
 
     assert started
     repos = git_upstream.known_repos()
@@ -154,7 +156,7 @@ def test_a_second_app_in_the_same_repo_does_not_refetch_inside_the_window(tmp_pa
 
     sub = os.path.join(local, "sub")
     os.makedirs(sub)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     # A second app, elsewhere in the SAME repo, opened right after — well
     # inside CHECK_TTL_S. A background attempt is still DISPATCHED (the
     # slot is free again by the time this runs, since `_sync` already ran
@@ -164,7 +166,7 @@ def test_a_second_app_in_the_same_repo_does_not_refetch_inside_the_window(tmp_pa
     # docstring). What actually proves the throttle is `calls` staying at 1:
     # the dispatched check itself finds the root not due and returns
     # without ever calling `check_repo` a second time.
-    assert git_upstream.note_app_opened(sub, _runner=_sync)
+    assert note_opened_sync(sub)
 
     assert len(calls) == 1
 
@@ -190,7 +192,7 @@ def test_force_check_bypasses_the_throttle(tmp_path, monkeypatch):
     # Warm the cache once, well inside CHECK_TTL_S — a plain `note_app_opened`
     # right after this would find the root not due and skip the fetch
     # entirely (the test above proves that).
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     assert len(calls) == 1
 
     # An explicit Doctor-modal open asks again immediately — unlike
@@ -204,7 +206,7 @@ def test_force_check_bypasses_the_throttle(tmp_path, monkeypatch):
 
 def test_force_check_falls_back_to_cache_when_the_slot_is_already_held(tmp_path):
     local = _clone_with_remote_ahead(tmp_path)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     cached = git_upstream.repo_state_for(os.path.realpath(local))
     assert cached is not None
 
@@ -320,7 +322,7 @@ def test_an_app_not_in_a_repo_triggers_nothing(tmp_path):
     # the dispatched call (finding #10: the request thread must do none of
     # it). What "triggers nothing" actually asserts is the visible effect:
     # no repo ever gets recorded.
-    started = git_upstream.note_app_opened(str(plain), _runner=_sync)
+    started = note_opened_sync(str(plain))
 
     assert started
     assert git_upstream.known_repos() == []
@@ -337,7 +339,7 @@ def test_an_unreachable_remote_records_nothing_and_raises_nothing(tmp_path):
     # in for "offline" without an actual network dependency in the suite.
     git(local, "remote", "add", "origin", str(tmp_path / "does-not-exist.git"))
 
-    started = git_upstream.note_app_opened(local, _runner=_sync)
+    started = note_opened_sync(local)
 
     assert started  # a check DID run — it just found nothing to report
     assert git_upstream.known_repos() == []
@@ -574,7 +576,7 @@ def test_is_known_repo_is_false_for_a_root_never_checked(tmp_path):
 
 def test_is_known_repo_is_true_once_a_check_has_recorded_it(tmp_path):
     local = _clone_with_remote_ahead(tmp_path)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     assert git_upstream.is_known_repo(os.path.realpath(local))
 
 
@@ -600,7 +602,7 @@ def test_repo_state_for_is_none_for_a_root_never_checked(tmp_path):
 
 def test_repo_state_for_returns_the_recorded_result(tmp_path):
     local = _clone_with_remote_ahead(tmp_path)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     root = os.path.realpath(local)
     state = git_upstream.repo_state_for(root)
     assert state is not None
@@ -662,7 +664,7 @@ def test_post_for_a_recorded_root_is_accepted(tmp_path, monkeypatch):
     client = _client(tmp_path)
     local = _clone_with_remote_ahead(tmp_path)
     root = os.path.realpath(local)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     assert git_upstream.is_known_repo(root)
 
     r = client.post("/api/git-upstream",
@@ -680,7 +682,7 @@ def test_post_switch_action_is_accepted(tmp_path, monkeypatch):
     local = _clone_with_remote_ahead(tmp_path)
     git(local, "checkout", "-q", "-b", "feature")
     root = os.path.realpath(local)
-    assert git_upstream.note_app_opened(local, _runner=_sync)
+    assert note_opened_sync(local)
     assert git_upstream.is_known_repo(root)
 
     r = client.post("/api/git-upstream",
@@ -893,7 +895,7 @@ def test_a_busy_slot_does_not_stamp_the_throttle_for_a_different_repo(tmp_path):
     root_b = os.path.realpath(b)
 
     # Hold the slot as repo A's check would, mid-flight.
-    assert git_upstream._check_slot.acquire(blocking=False)
+    assert git_upstream._check_slot.acquire(timeout=git_upstream.TIMEOUT_S + 5)
     try:
         started = git_upstream.note_app_opened(b, _runner=_sync)
         assert not started  # the slot refused the dispatch outright
