@@ -16,13 +16,19 @@
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   // Every start (create and resume): dev server on 8777 in the background.
   "postStartCommand": "bash .devcontainer/start-server.sh",
-  "forwardPorts": [8777],
+  "forwardPorts": [8777, 8778],
   "portsAttributes": {
-    "8777": { "label": "fused-render (scripts/dev.sh --port 8777)", "onAutoForward": "silent" }
+    "8777": { "label": "fused-render (scripts/dev.sh --port 8777)", "onAutoForward": "silent" },
+    "8778": { "label": "fused-render (spare port)", "onAutoForward": "silent" }
   },
   "containerEnv": {
     // Where dev.sh serves from instead of ~/Fused; created by post-create.sh.
-    "FUSED_RENDER_DIR": "/workspaces/Fused"
+    "FUSED_RENDER_DIR": "/workspaces/Fused",
+    // PyPI is intermittently slow from Codespaces: be patient instead of failing setup.
+    "UV_HTTP_TIMEOUT": "60",
+    "UV_HTTP_RETRIES": "10",
+    "PIP_DEFAULT_TIMEOUT": "30",
+    "PIP_RETRIES": "15"
   },
   "customizations": {
     "vscode": {
