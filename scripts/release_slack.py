@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -49,6 +50,13 @@ RELEASE_PARTS = [
 _TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _GENERIC_ERROR = re.compile(r"^Process completed with exit code \d+\.?$")
+# A job that hit its timeout ends cancelled (or timed_out) while the run goes on.
+FAILED = ("failure", "cancelled", "timed_out")
+
+
+def esc(text: str) -> str:
+    """Slack mrkdwn reads <...> as links and mentions (<!channel> would ping)."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -89,19 +97,25 @@ def run_jobs(repo: str, run_id: str, attempt: str, token: str) -> list[dict]:
         page += 1
 
 
-def job_log(repo: str, job_id: int, token: str) -> str:
+def job_log(repo: str, job_id: int, token: str, tries: int = 6) -> str:
     """The job's plain-text log. The API answers with a redirect to signed
-    blob storage, which must be fetched WITHOUT our Authorization header."""
+    blob storage, which must be fetched WITHOUT our Authorization header.
+    The notifier starts seconds after its parent job ends, possibly before
+    the log is ready (404), so that is retried for about a minute."""
     opener = urllib.request.build_opener(_NoRedirect)
-    try:
-        opener.open(_gh(f"/repos/{repo}/actions/jobs/{job_id}/logs", token), timeout=30)
-        return ""  # a 200 here would be unexpected; treat as no log
-    except urllib.error.HTTPError as err:
-        location = err.headers.get("Location") if err.code in (301, 302, 303, 307, 308) else None
-        if not location:
-            raise
-    with urllib.request.urlopen(location, timeout=60) as resp:
-        return resp.read().decode("utf-8", "replace")
+    for attempt in range(tries):
+        try:
+            opener.open(_gh(f"/repos/{repo}/actions/jobs/{job_id}/logs", token), timeout=30)
+            return ""  # a 200 here would be unexpected; treat as no log
+        except urllib.error.HTTPError as err:
+            location = err.headers.get("Location")
+            if err.code in (301, 302, 303, 307, 308) and location:
+                with urllib.request.urlopen(location, timeout=60) as resp:
+                    return resp.read().decode("utf-8", "replace")
+            if err.code != 404 or attempt == tries - 1:
+                raise
+        time.sleep(10)
+    return ""
 
 
 def error_excerpt(log: str) -> str:
@@ -133,10 +147,15 @@ def error_excerpt(log: str) -> str:
         (i for i, line in enumerate(body) if "short test summary info" in line), None
     )
     if summary_at is not None:
-        detail = [
-            line for line in body[summary_at + 1:]
-            if line.strip() and not line.startswith("##[")
-        ][:CONTEXT_LINES]
+        # The summary ends where the step does (its ##[error] line); the
+        # lines after that belong to later `if: always()` steps.
+        detail = []
+        for line in body[summary_at + 1:]:
+            if line.startswith("##["):
+                break
+            if line.strip():
+                detail.append(line)
+        detail = detail[:CONTEXT_LINES]
     else:
         # Stop at the generic exit-code line: what precedes it is the output
         # of the command that failed.
@@ -150,7 +169,8 @@ def error_excerpt(log: str) -> str:
             if line.strip() and not line.startswith("##[")
         ][-CONTEXT_LINES:]
 
-    text = "\n".join(errors + ([""] if errors and detail else []) + detail).strip()
+    text = esc("\n".join(errors + ([""] if errors and detail else []) + detail).strip())
+    text = text.replace("```", "'''")  # would close the code fence early
     if len(text) > EXCERPT_CHARS:
         text = "…" + text[-(EXCERPT_CHARS - 1):]
     return text or "(no error output found in the log)"
@@ -192,40 +212,42 @@ def _belongs_to(job_name: str, key: str) -> bool:
     return job_name == key or job_name.startswith(key + " / ")
 
 
-def failure_payload(ctx: dict, keys: list[str]) -> dict | None:
+def failure_payload(ctx: dict, keys: list[str]) -> dict:
     jobs = [
         j for j in run_jobs(ctx["repo"], ctx["run_id"], ctx["attempt"], ctx["token"])
-        if j.get("conclusion") == "failure" and any(_belongs_to(j["name"], k) for k in keys)
+        if j.get("conclusion") in FAILED and any(_belongs_to(j["name"], k) for k in keys)
     ]
     # test.yml's "Test Status" gate fails whenever another test job did; it
     # adds nothing next to the job that actually failed.
     real = [j for j in jobs if not j["name"].endswith("/ Test Status")]
     jobs = real or jobs
+    header = f":x: *fused-render {esc(ctx['tag'])} release failed*"
+    started = f" · started by {esc(ctx['actor'])}" if ctx["actor"] else ""
     if not jobs:
-        return None
+        # `needs` says it failed but the jobs API shows no failed job (yet):
+        # still say so, with the run link, rather than stay silent.
+        return {
+            "text": f"fused-render {ctx['tag']} release failed: {', '.join(keys)}",
+            "blocks": [_section(
+                f"{header} — {esc(', '.join(keys))}\n<{ctx['run_url']}|Open the run>{started}"
+            )],
+        }
 
-    names = ", ".join(j["name"] for j in jobs[:MAX_JOBS])
-    blocks = [
-        _section(
-            f":x: *fused-render {ctx['tag']} release failed* — {names}\n"
-            f"<{ctx['run_url']}|Open the run>"
-            + (f" · started by {ctx['actor']}" if ctx["actor"] else "")
-        )
-    ]
+    names = esc(", ".join(j["name"] for j in jobs[:MAX_JOBS]))
+    blocks = [_section(f"{header} — {names}\n<{ctx['run_url']}|Open the run>{started}")]
     for job in jobs[:MAX_JOBS]:
         step = next(
-            (s["name"] for s in job.get("steps") or [] if s.get("conclusion") == "failure"),
+            (s["name"] for s in job.get("steps") or [] if s.get("conclusion") in FAILED),
             None,
         )
         try:
             excerpt = error_excerpt(job_log(ctx["repo"], job["id"], ctx["token"]))
         except (urllib.error.URLError, TimeoutError) as err:
-            excerpt = f"(could not read the job log: {err})"
-        excerpt = excerpt.replace("```", "'''")
+            excerpt = esc(f"(could not read the job log: {err})")
         blocks.append({"type": "divider"})
         blocks.append(_section(
-            f"*<{job['html_url']}|{job['name']}>*"
-            + (f"\nFailed step: *{step}*" if step else "")
+            f"*<{job['html_url']}|{esc(job['name'])}>*"
+            + (f"\nFailed step: *{esc(step)}*" if step else "")
             + f"\n```{excerpt}```"
         ))
     if len(jobs) > MAX_JOBS:
@@ -255,7 +277,7 @@ def released_payload(ctx: dict, needs: dict) -> dict:
     links.append(f"<{ctx['run_url']}|Run>")
 
     lines = [
-        f":white_check_mark: *fused-render {ctx['tag']} released*",
+        f":white_check_mark: *fused-render {esc(ctx['tag'])} released*",
         "Shipped: " + (", ".join(shipped) or "nothing"),
     ]
     if skipped:
@@ -299,11 +321,11 @@ def main() -> int:
     ctx = _context(args)
     needs = _needs()
     if args.event == "failure":
-        keys = args.jobs or [k for k, v in needs.items() if (v or {}).get("result") == "failure"]
-        payload = failure_payload(ctx, keys) if keys else None
-        if payload is None:
-            print(f"no failed job found for {keys}; nothing to send")
+        keys = args.jobs or [k for k, v in needs.items() if (v or {}).get("result") in FAILED]
+        if not keys:
+            print("no failed job among needs; nothing to send")
             return 0
+        payload = failure_payload(ctx, keys)
     else:
         payload = released_payload(ctx, needs)
 

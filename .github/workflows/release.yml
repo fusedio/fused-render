@@ -932,11 +932,13 @@ jobs:
   # Each one names the failed job, its failed step and the error from its
   # log, linked to the job. `!cancelled() && needs.X.result == 'failure'`:
   # without a status function GitHub skips the job once its parent failed.
+  # `cancelled` too: a job that hits its timeout ends cancelled while the run
+  # goes on (a manual cancel of the run is excluded by !cancelled()).
   # continue-on-error so a Slack outage never marks a release failed; with
   # no SLACK_RELEASES_WEBHOOK_URL secret the script only warns.
   notify-failed-gate:
     needs: [verify, prepare-release]
-    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -956,7 +958,7 @@ jobs:
 
   notify-failed-tests-nonblocking:
     needs: verify-nonblocking
-    if: ${{ !cancelled() && needs.verify-nonblocking.result == 'failure' }}
+    if: ${{ !cancelled() && (needs.verify-nonblocking.result == 'failure' || needs.verify-nonblocking.result == 'cancelled') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -976,7 +978,7 @@ jobs:
 
   notify-failed-pypi:
     needs: [build-pypi, publish-pypi]
-    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -996,7 +998,7 @@ jobs:
 
   notify-failed-macos:
     needs: build-sign-notarize-release
-    if: ${{ !cancelled() && needs.build-sign-notarize-release.result == 'failure' }}
+    if: ${{ !cancelled() && (needs.build-sign-notarize-release.result == 'failure' || needs.build-sign-notarize-release.result == 'cancelled') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -1016,7 +1018,7 @@ jobs:
 
   notify-failed-macos-intel:
     needs: build-sign-notarize-release-intel
-    if: ${{ !cancelled() && needs.build-sign-notarize-release-intel.result == 'failure' }}
+    if: ${{ !cancelled() && (needs.build-sign-notarize-release-intel.result == 'failure' || needs.build-sign-notarize-release-intel.result == 'cancelled') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -1036,7 +1038,7 @@ jobs:
 
   notify-failed-linux:
     needs: build-linux-release
-    if: ${{ !cancelled() && needs.build-linux-release.result == 'failure' }}
+    if: ${{ !cancelled() && (needs.build-linux-release.result == 'failure' || needs.build-linux-release.result == 'cancelled') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -1056,7 +1058,7 @@ jobs:
 
   notify-failed-publish:
     needs: [publish-download-page, bump-homebrew]
-    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
