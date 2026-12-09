@@ -4610,6 +4610,10 @@ export interface TaskSearchResult {
   /** A failed index pass or query: `building` is then false, and the page
    *  stops asking. Absent from a server that predates it. */
   error?: boolean;
+  /** A pass is running (an incremental one after the first, too): these hits
+   *  may miss what it adds, so the page asks again. Absent from an older
+   *  server. */
+  refreshing?: boolean;
   indexed: number;
   total: number;
 }

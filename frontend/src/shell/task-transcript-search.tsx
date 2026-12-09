@@ -29,7 +29,8 @@ import { isPrNumberQuery, taskTextMatches } from "./tasks-lib";
 export const TRANSCRIPT_MIN_CHARS = 3;
 /** Typing pauses this long before a request goes out. */
 const DEBOUNCE_MS = 250;
-/** While the server's first pass is still running, ask again this often… */
+/** While the server's index is still being built or refreshed, ask again
+ *  this often… */
 const BUILDING_POLL_MS = 2000;
 /** …for at most this long per query: a pass that never ends must not mean a
  *  request every two seconds for as long as the page stays open. */
@@ -66,7 +67,8 @@ function sameHits(a: ReadonlyMap<string, string> | null, b: ReadonlyMap<string, 
 /**
  * The server's hits for `search`, or `NONE`. Debounced, the request in flight
  * aborted when the words change, and re-asked every 2 s (for up to a minute)
- * while the index is still building — never after the server reports an
+ * while the index is still building or a pass is refreshing it (an answer read
+ * mid-pass may miss what the pass adds) — never after the server reports an
  * error.
  *
  * NO FLICKER WHILE TYPING: the previous answer stays until the next one lands,
@@ -99,12 +101,13 @@ export function useTranscriptSearch(search: string): TranscriptSearch {
       if (ctrl.signal.aborted) return;
       const hits = new Map(res.hits.map((h) => [h.key, h.snippet]));
       const building = res.building && !res.error;
+      const again = building || (!!res.refreshing && !res.error);
       setState((cur) =>
         cur.query === query && cur.building === building && sameHits(cur.hits, hits)
           ? cur
           : { query, hits, building },
       );
-      if (building && Date.now() - started < BUILDING_POLL_CAP_MS) {
+      if (again && Date.now() - started < BUILDING_POLL_CAP_MS) {
         timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
       }
     };
@@ -224,11 +227,14 @@ export function SearchWhyLine({ query, snippet, className }: {
   snippet: string;
   className: string;
 }) {
+  // The server collapses whitespace in a snippet, so the words are marked the
+  // same way: `a  b` typed still finds `a b` in the line.
+  const shown = query.replace(/\s+/g, " ");
   return (
     // A span, not a <p>: the Board card that draws it is a <button>, which
     // holds phrasing content only. The stylesheet makes it a line.
     <span className={className}>
-      {markRuns(leadTrim(snippet, query), query).map((r, i) =>
+      {markRuns(leadTrim(snippet, shown), shown).map((r, i) =>
         r.hit ? <mark key={i} className="search-mark">{r.text}</mark> : r.text,
       )}
     </span>

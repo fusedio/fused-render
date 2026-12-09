@@ -174,6 +174,50 @@ def test_a_rewrite_reindexes_the_file(projects_dir):
     assert _rows() == 2
 
 
+def test_a_long_tool_result_is_skipped_without_buffering_it(projects_dir, monkeypatch):
+    # Reads of 64 bytes: the tool result spans many of them, and is dropped
+    # from its head, not held until its newline.
+    monkeypatch.setattr(tasks_search, "_CHUNK", 64)
+    p = _write(projects_dir, "s1", [_user("before kilo"), _tool_result("y" * 2000, i=1),
+                                    _user("after lima", i=2)])
+    seen = []
+    real = tasks_search.line_text
+    monkeypatch.setattr(tasks_search, "line_text", lambda b: seen.append(len(b)) or real(b))
+    tasks_search.sync()
+    assert max(seen) < 1000
+    assert tasks_search.search("kilo", _keys(p)) and tasks_search.search("lima", _keys(p))
+    assert _rows() == 2
+    # Unfinished at the end of the file: the offset waits at its start, so the
+    # line's tail is never read as a line of its own.
+    with open(p, "a") as fh:
+        fh.write(_line(_tool_result("z" * 2000, i=3))[:-5])
+    tasks_search.sync()
+    with open(p, "a") as fh:
+        fh.write(_line(_tool_result("z" * 2000, i=3))[-5:] + _line(_user("then mike", i=4)))
+    tasks_search.sync()
+    assert tasks_search.search("mike", _keys(p))
+    assert _rows() == 3
+
+
+def test_a_running_pass_reports_refreshing():
+    assert tasks_search.status()["refreshing"] is False
+    tasks_search._thread = object()  # what `ensure_fresh` holds while a pass runs
+    try:
+        assert tasks_search.status()["refreshing"] is True
+    finally:
+        tasks_search._thread = None
+
+
+def test_the_reader_opens_a_path_that_needs_quoting(projects_dir, tmp_path, monkeypatch):
+    d = tmp_path / "state dir #1?"
+    d.mkdir()
+    monkeypatch.setattr(tasks_store, "STATE_DIR", str(d))
+    p = _write(projects_dir, "s1", [_user("november words")])
+    tasks_search.sync()
+    hits, ready, failed = tasks_search.query("november", _keys(p))
+    assert [h["key"] for h in hits] == ["s1"] and ready and not failed
+
+
 def test_a_deleted_transcript_takes_its_rows(projects_dir):
     p = _write(projects_dir, "s1", [_user("india words")])
     tasks_search.sync()

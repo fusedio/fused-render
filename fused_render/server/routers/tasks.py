@@ -7470,7 +7470,8 @@ def _collect_for_holds() -> dict[str, dict]:
 
 @router.get("/api/tasks/search")
 async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000)):
-    """`{"hits": [{key, snippet}], "building", "error", "indexed", "total"}` — the tasks
+    """`{"hits": [{key, snippet}], "building", "error", "refreshing", "indexed",
+    "total"}` — the tasks
     whose CONVERSATION (typed prose and Claude's text, `tasks_search`) contains
     `q`, case-insensitive substring. The Tasks page unions the keys with its own
     filter of the fields a row shows, so this answers only what the listing
@@ -7481,8 +7482,10 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
     tasks are included — the page's Status facet decides. Below three
     characters there is no trigram to look up, so no hits. The first call
     starts the index's background build; `building` stays true until this
-    process's first pass ends and the page re-asks meanwhile. `error` is a
-    failed pass or query; `building` is then false, so nobody polls forever."""
+    process's first pass ends and the page re-asks meanwhile; `refreshing`
+    (any pass running, a later incremental one too) earns one more ask after
+    it. `error` is a failed pass or query; `building` is then false, so nobody
+    polls forever."""
     def work() -> dict:
         tasks_search.ensure_fresh()
         status = tasks_search.status()

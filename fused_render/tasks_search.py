@@ -20,8 +20,11 @@ line is parsed only when it can be a user row or an assistant row with a text
 block. Each file is read incrementally: its row remembers the byte offset just
 past the last complete line, the size and the mtime, plus the 64 bytes before
 that offset. A file that grew and still holds those bytes there is read from
-the offset only; anything else (shrunk, or rewritten under the same offset) is
-re-indexed whole, which costs one file.
+the offset only; anything else (shrunk, or rewritten so those bytes differ) is
+re-indexed whole, which costs one file. Only those bytes are checked: a rewrite
+that keeps them and does not shrink the file reads as an append, and its
+earlier rows stay. Claude Code only appends to a transcript, so that is the
+trade for never re-reading a whole file to compare it.
 
 THE FILE IS A CACHE, like `tasks_index`: per-stamp name in the global state
 dir (`tasks-search-<stamp>.sqlite`), the stamp hashing the package version, this
@@ -50,7 +53,7 @@ import sqlite3
 import sys
 import threading
 import time
-import urllib.parse
+from pathlib import Path
 
 from fused_render import __version__, tasks_store
 
@@ -75,6 +78,9 @@ _SNIPPET_LEAD = 20  # the client's line ellipsises its end: keep the match early
 _GUARD = 64
 #: Read size for one transcript; a file is never read whole into memory.
 _CHUNK = 8 * 1024 * 1024
+#: A line still unfinished past this many bytes is dropped unread, like a
+#: tool result: nobody typed or was answered that much prose in one message.
+_MAX_LINE = 4 * _CHUNK
 #: Rows written before a commit during a pass: big enough that a cold build
 #: is not one fsync per file, small enough that a search sees progress.
 _COMMIT_EVERY = 40
@@ -206,7 +212,9 @@ def _reader() -> sqlite3.Connection | None:
     p = path()
     if not os.path.exists(p):
         return None
-    con = sqlite3.connect(f"file:{urllib.parse.quote(p)}?mode=ro", uri=True,
+    # `as_uri` spells the path the way SQLite's URI parser reads it on every
+    # platform (`file:///C:/…` on Windows; a quoted drive colon is not).
+    con = sqlite3.connect(f"{Path(os.path.abspath(p)).as_uri()}?mode=ro", uri=True,
                           timeout=5.0, check_same_thread=False)
     try:
         row = con.execute("SELECT value FROM meta WHERE key='version'").fetchone()
@@ -293,14 +301,34 @@ def _file_texts(p: str, start: int) -> tuple[list[str], int, bytes] | None:
         with open(p, "rb") as fh:
             fh.seek(start)
             rest = b""
+            skip = False  # inside a long line already known to hold no prose
             while True:
+                at = fh.tell()
                 block = fh.read(_CHUNK)
                 if not block:
                     break
+                if skip:
+                    nl = block.find(b"\n")
+                    if nl < 0:
+                        continue
+                    # `offset` moves only past a whole line: a dropped line
+                    # still being written is read again by the next pass.
+                    skip = False
+                    offset = at + nl + 1
+                    block = block[nl + 1:]
                 data = rest + block
                 cut = data.rfind(b"\n")
                 if cut < 0:
-                    rest = data
+                    # One line longer than a read. A tool result says so in
+                    # its head (where the record's type is written), and
+                    # `line_text` would drop it anyway: stop holding it, and
+                    # anything past `_MAX_LINE`, instead of buffering it whole.
+                    if _has(data, _TOOL_RESULT) or _has(data, _SIDECHAIN) \
+                            or len(data) >= _MAX_LINE:
+                        rest = b""
+                        skip = True
+                    else:
+                        rest = data
                     continue
                 for line in data[:cut].split(b"\n"):
                     if line:
@@ -449,10 +477,13 @@ def ensure_fresh() -> None:
 def status() -> dict:
     """`building` until this process's first pass ends, either way; `error`
     when the last pass failed, so a caller polling on `building` stops.
-    `indexed` / `total` are that pass's progress (files)."""
+    `refreshing` while any pass runs (a later, incremental one included): an
+    answer read meanwhile may miss what that pass adds, so the caller asks
+    once more after it. `indexed` / `total` are that pass's progress (files)."""
     with _STATE:
         done, seen = _progress
         return {"building": not (_built or _failed), "error": _failed,
+                "refreshing": _thread is not None,
                 "indexed": done, "total": seen}
 
 
@@ -499,6 +530,11 @@ def query(q: str, keys_by_path: dict[str, str],
         if con is None:
             return [], False, False
         try:
+            # One read transaction: the rowids the first SELECT picks and the
+            # snippets the second reads them by come from the same snapshot,
+            # so a pass committing between them cannot hand one task's
+            # snippet to a reused rowid saved for another.
+            con.execute("BEGIN")
             return _query(con, _phrase(q), keys_by_path, limit), True, False
         finally:
             con.close()
