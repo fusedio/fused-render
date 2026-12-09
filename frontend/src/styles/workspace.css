@@ -773,8 +773,8 @@
 }
 
 /* A ROW TOO NARROW FOR THE TABS' 320px AND THE PANEL'S FLOOR (WS-17): the
-   panel is a drawer over the tabs' right part, at its floor (or the room
-   there is), the tabs keeping the whole row under it. Width and the rail's
+   panel covers the whole row up to the rail, the tabs keeping the whole
+   row under it. Width and the rail's
    offset come from WorkspacePanel's measure. */
 .ws-panel.is-overlay {
   position: absolute;
@@ -783,8 +783,6 @@
   z-index: 3;
   min-width: 0;
   max-width: none;
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 24px var(--shadow-md);
 }
 
 /* A frame swallows a captured pointer stream: every frame in the row is

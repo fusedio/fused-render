@@ -980,8 +980,8 @@ describe("panelLayout (WS-17)", () => {
     expect(panelLayout(1200, 48, 320, 380)).toEqual({ overlay: false, width: 380 });
     expect(panelLayout(748, 48, 320, 380).overlay).toBe(false);
   });
-  test("a narrower row makes it a drawer at its floor, or the room there is", () => {
-    expect(panelLayout(747, 48, 320, 380)).toEqual({ overlay: true, width: 380 });
+  test("a narrower row makes it a drawer over the whole row, less the rail", () => {
+    expect(panelLayout(747, 48, 320, 380)).toEqual({ overlay: true, width: 699 });
     expect(panelLayout(300, 48, 320, 380)).toEqual({ overlay: true, width: 252 });
   });
 });
