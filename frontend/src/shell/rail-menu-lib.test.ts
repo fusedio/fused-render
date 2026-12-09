@@ -39,16 +39,10 @@ const canvasRows = () => ({
 });
 const noop = { onRead: () => {}, onArchive: () => {}, onHide: () => {} };
 
-test("app: the explorer's app kebab, then the task verbs | Hide from recents", () => {
+test("app: the explorer's app kebab and nothing more", () => {
   const items = railRowMenu({ canvas: false, exists: true }, appRows(), noop);
-  expect(labels(items)).toEqual([
-    ...labels(entryMenu("app", appRows())),
-    "—",
-    "Mark all tasks as read",
-    "Archive all tasks",
-    "—",
-    "Hide from recents",
-  ]);
+  expect(labels(items)).toEqual(labels(entryMenu("app", appRows())));
+  expect(labels(items)).not.toContain("Hide from recents");
   expect(labels(items).slice(0, 10)).toEqual([
     "Open as App",
     "Share…",
@@ -97,12 +91,13 @@ test("a canvas with no editor route keeps Rename… disabled", () => {
   expect(item(items, "Rename…").disabled).toBe(true);
 });
 
-test("a folder that is gone: the explorer rows disabled, the rail group live", () => {
+test("a folder that is gone: the explorer rows disabled, a canvas's rail group live", () => {
   const items = railRowMenu({ canvas: false, exists: false }, appRows(), noop);
   for (const l of ["Open as App", "Download app", "Duplicate app", "Rename app…", "Reveal in Finder", "App settings"]) {
     expect(item(items, l).disabled).toBe(true);
   }
-  for (const l of ["Mark all tasks as read", "Archive all tasks", "Hide from recents"]) {
-    expect(item(items, l).disabled).toBeFalsy();
+  const canvas = railRowMenu({ canvas: true, exists: false }, canvasRows(), noop);
+  for (const l of ["Mark all tasks as read", "Archive all tasks", "Hide from canvases"]) {
+    expect(item(canvas, l).disabled).toBeFalsy();
   }
 });
