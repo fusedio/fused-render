@@ -13239,6 +13239,25 @@ def _run_workdir(run_dir: str, file: str = "") -> str:
     return _workdir(target) if target else ""
 
 
+def _result_error(row: dict, cli_name: str) -> str:
+    """The error text of an `is_error` result row.
+
+    Usually the row's `result` is the failure itself ("You've hit your session
+    limit", "Prompt too long"). A turn the model finished normally
+    (`terminal_reason: "completed"`) can still be flagged `is_error` — auto
+    mode could not check some tool calls, so they did not run. There `result`
+    is the model's whole reply, which the chat already draws; the failure is
+    in `errors`, each entry ending in a `[tag]` that is the CLI's, not the
+    reader's."""
+    if row.get("terminal_reason") == "completed":
+        notes = [re.sub(r"\s*\[[a-z_]+\]\s*$", "", str(e)).strip()
+                 for e in row.get("errors") or []]
+        notes = [n for n in notes if n]
+        if notes:
+            return "\n".join(notes)
+    return str(row.get("result") or f"{cli_name} exited with an error")
+
+
 def _poll(run_id: str, file: str = "", app_reads: bool = False,
           inbox: bool = True) -> dict:
     run_dir = os.path.join(RUNS, run_id)
@@ -13631,7 +13650,7 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             result_text = row.get("result")
             if row.get("is_error") and not (
                     send_now_abort and ends[row_at] == send_now_abort):
-                error = str(result_text or f"{cli_name} exited with an error")
+                error = _result_error(row, cli_name)
                 # Only if the failure arrived DURING a retry. A retry earlier in
                 # the turn that then succeeded says nothing about why this ended.
                 gave_up = was_retrying
