@@ -135,6 +135,8 @@ _IMPORT_TO_DIST = {
     "pikepdf": "pikepdf",
     "drain3": "drain3",
     "botocore": "botocore",
+    # FastAPI >= 0.165 pulls opentelemetry-api in (pyproject pins it below 1.46).
+    "opentelemetry": "opentelemetry-api",
     # `google` is a namespace package shared with every other google library, so
     # the top-level name doesn't identify google-auth on its own — but it is the
     # only `google` distribution the app ships, so here the mapping is exact.

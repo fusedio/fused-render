@@ -288,8 +288,10 @@ def test_the_selection_is_not_a_param(source):
     key = key[:key.index(";")]
     assert '"pages"' in key and '"panel"' in key and '"ask"' in key
     assert "rev" not in key and "wt" not in key
-    # `_side`/`panel` deep links still work, so the boundary trick is NOT used.
-    assert "_fusedParamBoundary" not in source
+    # `_side`/`panel` deep links still work, so the boundary trick is NOT used:
+    # the template never SETS the boundary. It may READ one (`shellTarget`,
+    # mirroring runtime.js's climb, #2782) to find the window to navigate.
+    assert not re.search(r"_fusedParamBoundary\s*=(?!=)", source)
 
 
 def test_the_commit_draft_replaces_and_never_pushes(source):

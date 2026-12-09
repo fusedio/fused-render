@@ -2275,6 +2275,11 @@ describe("showsRowActions", () => {
 
 const SHELL = import.meta.dir;
 const VIEWS = readFileSync(join(SHELL, "ScheduleTaskViews.tsx"), "utf8");
+/** VIEWS without the Open door's hand-off of a started thread to the side panel
+ *  (#2770) — the one `taskHref(` call the file makes, and not a row's open arm. */
+const VIEWS_BUT_OPEN_DOOR = VIEWS.split(
+  "openPlaceAndChat(task, task.session_id ? taskHref(task) : null)",
+).join("");
 /** The third view. It renders the SAME StatusIcon, which is the only reason the
  *  three can be held to one vocabulary at all. */
 const CALENDAR = readFileSync(join(SHELL, "ScheduleCalendar.tsx"), "utf8");
@@ -3859,8 +3864,10 @@ describe("a row with no message at all", () => {
       /const openChat = \(intent: OpenThreadIntent\) => \{[\s\S]*?performOpen\(/,
     );
     // taskHref stays the only place a thread's address is built — this file still
-    // never calls it, so the arm cannot have grown its own href.
-    expect(VIEWS).not.toContain("taskHref(");
+    // never calls it, so the arm cannot have grown its own href. The one call it
+    // does make is the Open door's hand-off of a STARTED thread to the side panel
+    // (`openPlaceAndChat`, #2770), which is not the row's arm.
+    expect(VIEWS_BUT_OPEN_DOOR).not.toContain("taskHref(");
     // And where it lands is the thread, top of the chat, with no per-turn anchor.
     expect(openThreadIntent(ran)!.href).toBe(taskHref(ran)!);
   });
@@ -6647,7 +6654,7 @@ describe("opening a thread, from either view", () => {
     // ⌘-click, middle click and "Open in new tab" work at all. Its href is the
     // intent's, so this file still builds no address of its own.
     expect(VIEWS).toContain("const href = chatVariant ? chatHref : (chat?.href ?? null);");
-    expect(VIEWS).not.toContain("taskHref(");
+    expect(VIEWS_BUT_OPEN_DOOR).not.toContain("taskHref(");
     const linkAt = ROW.indexOf('className="tasks-rowlink"');
     expect(linkAt).toBeGreaterThan(-1);
     const link = ROW.slice(linkAt, ROW.indexOf("/>", linkAt));
