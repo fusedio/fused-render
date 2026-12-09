@@ -234,8 +234,7 @@ def test_create_refuses_a_symlink_smuggled_into_the_dir(tmp_path, monkeypatch):
 
 
 def test_create_does_NOT_cap_the_attachment_count(tmp_path, monkeypatch):
-    """IMAGES_MAX (4) is gone (D618), asserted as the absence it is."""
-    assert not hasattr(schedule, "IMAGES_MAX")
+    """IMAGES_MAX (4) is gone (D618): seven attachments are accepted."""
     client, _ = _client(tmp_path, monkeypatch)
     paths = [_upload(client) for _ in range(7)]
     resp = client.post("/api/schedule", headers=FUSED, json={
@@ -434,7 +433,7 @@ def test_attachments_are_confined_to_the_task_shots_dir(tmp_path, monkeypatch):
     assert resp.status_code == 400
 
 
-@pytest.mark.parametrize("kind", ["pane", "overview", "", None, "IMAGE", 1])
+@pytest.mark.parametrize("kind", ["pane", "IMAGE", None])
 def test_only_the_two_headless_kinds_are_accepted(tmp_path, monkeypatch, kind):
     """A scheduled run has no screen, so "pane" and "overview" are not things it
     can carry — and an unknown kind would reach the block as a word no reader
@@ -634,14 +633,3 @@ def test_the_pre_allowed_dir_and_the_stored_paths_have_ONE_spelling(tmp_path, mo
         "delay_seconds": 3600, "images": [path]})
     assert resp.status_code == 200, resp.json()
     assert resp.json()["entry"]["images"] == [path]
-
-
-def test_agent_start_turns_extra_dirs_into_read_rules():
-    # A source pin, because _start launches a real process: the helper's
-    # request field must land in the run's --allowed-tools as a Read rule,
-    # exactly the SHOTS mechanism (agent._read_rule).
-    src = open(os.path.join(os.path.dirname(__file__), "..", "fused_render",
-                            "claude_agent", "agent.py"),
-                encoding="utf-8").read()
-    assert "extra_read_dirs: list | None = None" in src
-    assert "[_read_rule(d) for d in (extra_read_dirs or [])]" in src

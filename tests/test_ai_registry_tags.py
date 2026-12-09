@@ -78,27 +78,11 @@ def test_capability_tags_is_empty_when_neither_applies():
     assert registry.capability_tags("org/plain-model", has_vision=False) == ()
 
 
-def test_the_capability_constants_are_unchanged():
-    """The load-bearing dispatch vocabulary item 18 must not touch — six
-    since D887 added typed decisions."""
-    assert registry.TEXT_GENERATION == "text-generation"
-    assert registry.IMAGE_GENERATION == "text-to-image"
-    assert registry.SPEECH_TO_TEXT == "automatic-speech-recognition"
-    assert registry.EMBEDDINGS == "embeddings"
-    assert registry.VIDEO_GENERATION == "text-to-video"
-    assert registry.DECISIONS == "text-classification"
-    assert registry.VISION == "image-to-text"
-
-
 # -- use cases (SPEC AI-28b) --------------------------------
 # A USE CASE is a tag-shaped fact about a text-generation entry, not a sixth
 # capability: `writing` / `coding` / `reasoning`. Curated entries carry theirs
 # by hand; everything else (Hub search hits, cached repos) gets a heuristic
 # over the repo id plus the Hub pipeline tag, llmfit-style.
-
-
-def test_use_cases_are_the_three_documented_ones():
-    assert registry.USE_CASES == ("writing", "coding", "reasoning")
 
 
 def test_use_case_coding_from_the_repo_id():

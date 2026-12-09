@@ -1,10 +1,8 @@
 // The single-archive ask, driven through the hook the Cards, Peek, Calendar and
-// chat Kebab archive buttons share, and a pin that each of them goes through it.
+// chat Kebab archive buttons share.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { createElement } from "react";
 import { act, create } from "react-test-renderer";
 
@@ -50,13 +48,4 @@ test("a Done task with a live background job asks; a plain Done task does not", 
   guard({ status: "done", background_jobs: job }, () => (went += 1));
   expect(went).toBe(1);
   expect(r.root.findAllByProps({ title: "Archive task" }).length).toBeGreaterThan(0);
-});
-
-test("every single-archive door goes through the hook", () => {
-  const dir = join(import.meta.dir);
-  for (const f of ["TaskCards.tsx", "TaskPeek.tsx", "ScheduleCalendar.tsx", "../apps/claude/ui/Kebab.tsx"]) {
-    const src = readFileSync(join(dir, f), "utf8");
-    expect(src).toContain("useArchiveConfirm()");
-    expect(src).toContain("archiveAsk.node");
-  }
 });

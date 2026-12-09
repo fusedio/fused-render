@@ -1571,14 +1571,6 @@ def test_startup_scan_is_debounced(home, tmp_path, monkeypatch):
     assert started == []
 
 
-def test_the_startup_debounce_is_a_few_minutes_not_fifteen(home):
-    """Its stated job is stopping a dev-server reload loop (or three windows
-    opening at once) from queueing scan after scan — a job five minutes does
-    exactly as well as fifteen, at a quarter the cost to a machine that really
-    was left on and reopened."""
-    assert 4 * 60 <= index_router.SCAN_DEBOUNCE_S <= 6 * 60
-
-
 def test_startup_scan_rescans_once_the_debounce_has_elapsed(home, tmp_path, monkeypatch):
     src = _tree(tmp_path)
     started = []

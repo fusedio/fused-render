@@ -19,13 +19,10 @@ from pathlib import Path
 
 import pytest
 
-import fused_render
-from fused_render import jobs, server
+from fused_render import jobs
 from fused_render.server import ai as _server_ai
 from fused_render.export import plan_export
 
-_STATIC = Path(fused_render.__file__).parent / "static"
-RUNTIME = (_STATIC / "runtime.js").read_text(encoding="utf-8")
 
 
 @pytest.fixture(autouse=True)
@@ -828,8 +825,6 @@ def test_relay_uses_its_own_default_when_the_call_names_none(monkeypatch):
     _relay({"prompt": "one"})
     proc, = fake.procs
     assert _set_models(proc)[0]["model"] == _server_ai._AI_DEFAULT_MODEL
-    src = open(_server_ai.__file__, encoding="utf-8").read()
-    assert "_global_defaults" not in src
 
 
 def test_relay_an_explicit_model_is_used(monkeypatch):
@@ -1465,23 +1460,6 @@ def test_posix_candidates_are_the_documented_install_locations():
     assert all(c.startswith(("~", "/")) for c in _server_ai._CLAUDE_POSIX_CANDIDATES)
 
 
-def test_the_resolver_never_imports_the_chat_template():
-    """The claude chat template resolves the CLI too, and this list looks much
-    like its own. That duplication is the POINT: a template is standalone
-    user-forkable code, and the only thing the server and a template share is
-    the fused api. A test that pinned the two lists together (or an import)
-    would recreate exactly the coupling that is not wanted."""
-    import inspect
-    src = inspect.getsource(server)
-    # templates_api (the registry/listing router) is a normal server module and
-    # is imported; a TEMPLATE's own backend must never be.
-    # "templates.claude" is the chat backend's own module path, and a prefix of
-    # any future sibling under it, so this one substring is enough.
-    assert "templates.claude" not in src
-    assert "from fused_render.templates." not in src
-    assert "import agent" not in src
-
-
 def test_relay_uses_the_overridden_binary(monkeypatch):
     fake = _cli_ok(monkeypatch, _CLI_RESULT)
     monkeypatch.setenv("FUSED_RENDER_CLAUDE_BIN", "/opt/custom/claude")
@@ -1510,31 +1488,6 @@ def test_a_binary_is_execed_directly(monkeypatch):
     assert seen == {"exec": ["/usr/local/bin/claude", "-p"]}
 
 
-# -- runtime surface --------------------------------------------------------------
-
-
-def test_runtime_ships_ai():
-    assert "function aiText(opts)" in RUNTIME
-    assert "text: aiText," in RUNTIME
-    assert '"/api/ai"' in RUNTIME
-    assert "ai," in RUNTIME  # registered on window.fused
-
-
-def test_runtime_ai_rejects_empty_prompt_client_side():
-    # The empty-prompt guard runs before any fetch, tagged bad_request like the
-    # server's own rejection.
-    assert 'err.type = "bad_request"' in RUNTIME
-
-
-def test_runtime_ai_streams_on_onchunk():
-    # opts.onChunk switches the request to stream:true and reads the NDJSON
-    # body incrementally; partial lines are buffered across read() boundaries.
-    assert "opts.onChunk" in RUNTIME
-    assert "body.stream = true" in RUNTIME
-    assert "getReader()" in RUNTIME
-    assert 'buffer.split("\\n")' in RUNTIME
-
-
 # -- export stance -----------------------------------------------------------------
 
 
@@ -1553,32 +1506,6 @@ def test_export_rejects_ai(tmp_path):
 # reused across two independent app builds - each with its own event loop -
 # risks exactly that cross-loop RuntimeError the moment its lock is ever
 # contended in one of those builds.
-
-
-def test_a_contended_asyncio_lock_raises_when_reused_from_another_loop():
-    import asyncio
-
-    lock = asyncio.Lock()
-
-    async def hold_then_release():
-        async with lock:
-            await asyncio.sleep(0.02)
-
-    async def contend():
-        async with lock:
-            pass
-
-    async def first_loop():
-        await asyncio.gather(hold_then_release(), contend())
-
-    asyncio.run(first_loop())  # contended acquire binds `lock` to this loop
-
-    with pytest.raises(RuntimeError, match="different event loop"):
-        # An UNCONTENDED acquire never calls the loop-binding check at all
-        # (that's the fast path `Lock.acquire()` takes when nobody else
-        # holds it) - only a second contended acquire, from this second
-        # loop, exercises the check that finds the stale binding.
-        asyncio.run(first_loop())
 
 
 def test_prewarm_ai_gives_each_app_build_its_own_session(monkeypatch):

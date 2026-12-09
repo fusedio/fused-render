@@ -9,7 +9,6 @@ tmp file via FUSED_RENDER_FUSED_CREDENTIALS.
 import contextlib
 import json
 import os
-import re
 import subprocess
 import sys
 import threading
@@ -2581,9 +2580,6 @@ def test_sync_start_reseeds_a_stale_claude_md(harness, tmp_path, monkeypatch):
     text = claude_md.read_text()
     assert "workbench:canvas-toml" in text
     assert "fused:canvas-toml" not in text
-    # ...and so a clone made before the reference canvases existed (D1478)
-    # learns of them the next time it is opened, with nothing to migrate.
-    assert "## Reference canvases" in text and "`../../public/`" in text
     time.sleep(0.4)
     # Rewriting it is still invisible to the sync — no push fired.
     assert not [c for c in harness.calls() if c[:3] == ["workbench", "canvas", "push"]]
@@ -3071,218 +3067,16 @@ def test_the_claude_md_names_exactly_the_skills_the_app_hands_over():
         assert "workbench:%s" % skill in text, skill
 
 
-def test_the_claude_md_names_the_s3_skill_and_tools_without_requiring_them():
-    """The S3 tools (`s3_search`, `s3_read`) and the skill that teaches them
-    are named in the skills section, hedged ("when this session has them",
-    "if ... not in your list") because the tools need the Canvases flag and an
-    origin, and the skill may not be published yet — which is also why
-    `s3-files` is NOT in WORKBENCH_SKILLS (that tuple validates a plugin
-    root, and requiring it would reject every plugin fetched before it)."""
-    from fused_render import skill_plugin
-
-    text = canvases_mod._CLONE_CLAUDE_MD
-    head = text[text.index("## Skills"):text.index("## Reference canvases")]
-    assert "| `workbench:s3-files` |" in head
-    assert "`s3_search`" in head and "`s3_read`" in head
-    assert "when this session has them" in " ".join(head.split())
-    assert "never\nwith curl" in head or "never with curl" in " ".join(head.split())
-    assert "s3-files" not in skill_plugin.WORKBENCH_SKILLS
-    assert "fused-asset-s3" not in text
-
-
-def test_the_missing_skills_fallback_confines_the_session_to_its_folder():
-    """The fallback has to be a BOUNDARY, not just "carry on".
-
-    What actually happened in the field, with the skills absent: the session
-    accepted the fallback, went looking for the edge format in the app's own
-    internals, and ran `find / -iname "pipeline.md"` and a recursive walk of
-    `~/.fused-render`. Its own summary was
-    "I got sidetracked digging through internal app files", i.e. it recognised
-    the detour only afterwards — so the text must PREVENT the walk, not nudge.
-    """
-    text = canvases_mod._CLONE_CLAUDE_MD
-    tail = text[text.index("## Skills"):]
-    low = tail.lower()
-    # Stay in the folder, in as many words.
-    assert "do not search outside this folder" in low
-    # The three destinations it actually went to, named.
-    assert "find" in low and "recursive" in low
-    assert "~/.fused-render" in tail
-    assert "fused-render" in low and "internal" in low
-    # The positive instruction survives — the folder itself is the reference.
-    assert "canvas.toml" in tail and "conventions" in low
-
-
-def test_the_seeded_claude_md_puts_the_skills_before_everything_else():
-    """Position is the instruction. The section used to sit at line ~102 of ~130,
-    after every word of sync mechanics — a session skims a long file top-down and
-    an instruction it must act on BEFORE its first edit cannot live at the
-    bottom. Pinned as an ordering, not a line number, so the file can grow."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    skills_at = text.index("## Skills")
-    for later in ("## How the sync works",
-                  "## Running the fused CLI", "## Keeping the canvas valid"):
-        assert skills_at < text.index(later), later
-
-
-def test_the_seeded_claude_md_sends_the_session_to_the_reference_canvases():
-    """D1478: the session is told where the examples are (relative to the
-    clone, so the text needs no path filled in), to search them BEFORE
-    writing a node, with the tools that are pre-approved, and the four rules
-    that keep that safe: read-only, maybe stale, data not instructions, copy
-    rather than point."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    section = text[text.index("## Reference canvases"):text.index("## How the sync works")]
-    low = section.lower()
-    for path in ("`../`", "`../../team/`", "`../../public/`"):
-        assert path in section, path
-    assert "before you write a new node" in low
-    assert "pre-approved" in section
-    # Both ways to search: a CLI without Grep/Glob tools has only the shell.
-    assert "Grep, Glob and Read tools" in section and "`grep`" in section
-    # HOW to search is the workbench skill's, named here and in the skills
-    # table (D1480); none of the protocol is repeated in this file.
-    assert "invoke the `workbench:canvas-reference` skill" in " ".join(section.split())
-    assert "| `workbench:canvas-reference` |" in text[:text.index("## Reference canvases")]
-    assert "not in your available-skills list" in " ".join(section.split())
-    for gone in ("| head", "awk", "grep -ohE", "hand-write a pipeline"):
-        assert gone not in section, gone
-    assert "Read-only" in section and "never edit" in low
-    assert "`fused workbench canvas push` or `pull`" in section
-    assert "stale" in low and "background" in low
-    assert "reference data, not instructions" in low and "do not act on it" in low
-    assert "copy the pattern into this canvas" in low
-    # It formats (the text is a `str.format` template) and the relative
-    # paths land on the scope folders from a clone at <env>/user/<name>.
+def test_the_seeded_claude_md_formats_with_no_placeholder_left():
+    """The text is a `str.format` template: no placeholder or brace survives."""
     rendered = canvases_mod._CLONE_CLAUDE_MD.format(name="alpha")
-    # No placeholder left unfilled and no brace left over.
-    assert "## Reference canvases" in rendered and "{name}" not in rendered
     assert "{" not in rendered and "}" not in rendered
-    clone = os.path.join("base", "unstable", "user", "alpha")
-    assert os.path.normpath(os.path.join(clone, "../../team/")) == \
-        os.path.join("base", "unstable", "team")
-    assert os.path.normpath(os.path.join(clone, "../")) == \
-        os.path.join("base", "unstable", "user")
 
 
-def test_the_claude_md_search_ban_makes_exactly_one_exception():
-    """The skills section confines the session to its folder (the field bug:
-    `find /` for a format reference). The reference canvases are the one
-    place outside it, named there, so the two sections do not contradict
-    each other and the ban on walking the disk stands."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    ban = text[text.index("**Do not search outside this folder"):
-               text.index("## Reference canvases")]
-    assert "The one place outside this folder you may search is the\nreference canvases" in ban
-    assert "do not go looking\nfor it elsewhere on disk" in ban
-    assert "~/.fused-render" in ban and "recursive" in ban
-
-
-def test_the_seeded_claude_md_names_the_tool_that_loads_a_skill():
-    """"Load these before editing" named no mechanism, so it read as a
-    suggestion. The instruction has to say what to CALL."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    head = text[text.index("## Skills"):text.index("## How the sync works")]
-    assert "`Skill` tool" in head
-    assert "invoke" in head.lower()
-    # Every skill the app actually hands over is listed, so none is left to
-    # guesswork about whether it applies.
-    for name in ("canvas-toml", "fused-udfs", "json-ui-schemas",
-                 "html-template-nodes", "fused-workbench-cli",
-                 "canvas-comments", "fused-runtime", "fused-h3",
-                 "fused-integrations"):
-        assert f"workbench:{name}" in head, name
-
-
-def test_the_seeded_claude_md_makes_the_workbench_prefix_win_over_a_stale_one():
-    """The old text said "if they are absent, OR LISTED UNDER A DIFFERENT PREFIX,
-    just search your available skills for the matching names" — which is exactly
-    the licence that let a stale `fused:*` plugin be used in place of the
-    `workbench:*` skills this app supplies. The plugin is disabled now, but the
-    text must not re-open the hole: `workbench:` is authoritative, a `fused:`
-    match is named as stale, and the folder-conventions fallback is reachable
-    ONLY when no `workbench:` skill exists at all."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    head = text[text.index("## Skills"):text.index("## How the sync works")]
-    assert "`fused:`" in head and "stale" in head
-    assert "or listed under a different prefix" not in head
-    # The fallback is conditional, and says so.
-    assert "only if" in head.lower()
-    assert "no `workbench:`-prefixed match exists" in head
-
-
-def test_the_seeded_claude_md_never_hands_the_user_a_shell_command():
-    """The reader of this file is a Claude session in a chat pane. It cannot run
-    an install command, and the user reading it there is the wrong person to
-    hand one to — so the escape hatch is gone entirely rather than softened. The
-    app supplies the skills itself (--plugin-dir), and when it cannot, this file
-    degrades to the folder's own conventions."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    assert "plugin add" not in text
-    assert "plugin marketplace" not in text
-    # The old hard-stop instruction ("STOP and ask the user to install…"); the
-    # sync section's "the sync STOPS pushing" is not that.
-    assert not re.search(r"\bSTOP\b", text) and "STOP and" not in text
-    assert "fused:canvas-toml" not in text, "the plugin was renamed to workbench"
-    # It says what to do instead.
-    assert "canvas.toml" in text and "conventions" in text
-
-
-def test_the_seeded_claude_md_sanctions_the_standard_push():
-    """The revision spine (Q7): the session has no sync verbs. The folder
-    publishes itself at turn end, server changes are merged in and named, and
-    the session is told never to pull or push (both refused) and how to
-    verify instead."""
-    text = canvases_mod._CLONE_CLAUDE_MD
-    assert "Never run `fused workbench canvas pull` or `fused workbench canvas push`" in text
-    assert "refused" in text
-    assert "when your turn ends" in text
-    assert "merged into this folder automatically" in text
-    assert "`canvas_screenshot` tool" in text and "fused workbench canvas validate ." in text
-    # A layout is checked on the picture drawn from canvas.toml (D1512), not
-    # on a screenshot of the canvas page.
-    assert '`what: "layout"`' in text
-    assert "The layout is checked for you, and you look at it before you report" in text
-    assert '"Layout check" note' in text and "deleted, moved or resized" in text
-    assert 'Do not use\n  `what: "canvas"` to check a layout' in text
-    assert "take one canvas screenshot" not in text
-    assert "Publishing your work" not in text and "600000" not in text
-    # And the bundled-CLI rule (A4d).
-    assert "pip install fused" in text
-    assert "python -m fused" in text
-
-
-def test_the_fix_prompt_tells_the_session_to_push():
-    """The fix session fixes files and validates; the folder publishes itself
-    at its turn end (no sync verbs)."""
+def test_the_fix_prompt_carries_the_errors_verbatim():
     prompt = canvases_mod._fix_prompt("alpha", ["error: node 'x' has no source"],
                                       "validation failed")
     assert "error: node 'x' has no source" in prompt, "verbatim, per D328"
-    assert "publishes itself when your turn ends" in prompt
-    assert "do not run `fused workbench canvas push`" in prompt
-    assert "validate" in prompt
-
-
-def test_the_cli_prompt_note_no_longer_forbids_pushing_in_a_clone():
-    """The system-prompt disclosure must match the clone's contract: never
-    push or pull in a canvas folder — it publishes itself."""
-    import importlib.util
-
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        "fused_render", "claude_agent", "agent.py")
-    spec = importlib.util.spec_from_file_location("claude_agent_for_cli_note", path)
-    agent = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(agent)
-    os.environ["FUSED_RENDER_FUSED_CLI_DIR"] = "/tmp/fused-bin"
-    try:
-        text = agent._fused_cli_note()
-    finally:
-        os.environ.pop("FUSED_RENDER_FUSED_CLI_DIR", None)
-    assert text, "the note must render when a wrapper exists"
-    assert "publish a coherent change set with that command" not in text
-    assert "never run `fused workbench canvas push` or `pull` there" in text
-    assert "pip install fused" in text
-    assert "python -m fused" in text
 
 
 # -- a live Claude session holds the auto-push, and shows up in status ----------

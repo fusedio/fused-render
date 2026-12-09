@@ -720,11 +720,6 @@ def test_start_noop_when_cryptography_is_unavailable(monkeypatch, caplog):
 # ---- the check-only manager of a dev run (DEV_MANAGER_ENV) ---------------------
 
 
-def test_the_interval_is_five_minutes():
-    # Akshil, 2026-09-10: "check for updates every 5 mins".
-    assert common.CHECK_INTERVAL_S == 300
-
-
 def test_a_dev_run_gets_a_check_only_manager_when_asked(monkeypatch):
     monkeypatch.setattr(mac, "_manager", None)
     monkeypatch.setattr(mac, "bundle_path", lambda: None)

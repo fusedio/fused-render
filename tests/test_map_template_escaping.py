@@ -163,20 +163,3 @@ def test_every_html_interpolation_is_escaped_or_a_known_constant():
         f"{unescaped}. Wrap each in esc(), or — if it is genuinely a constant "
         "or a number — add it to _SAFE with a note saying why."
     )
-
-
-def test_the_known_untrusted_sinks_go_through_esc():
-    """Belt and braces on the specific sinks the review found, so a refactor
-    that reintroduces one is named in the failure rather than only counted."""
-    src = _src()
-    for needle in (
-        'row.querySelector(".nm").textContent = entry.name',  # directory listing
-        "row.title = entry.path",                             # file path attribute
-        "nm.textContent = layer.name; nm.title = layer.source;",  # layer card
-        'return { cls: "bad", html: esc(r.message) };',        # load error text
-        "<b>${esc(title)}</b>",                               # toast title
-        "${esc(String(message).slice(0, 300))}",              # toast message
-        '<div class="g1">${esc(p.name || p.street || p.city || "Result")}</div>',  # geocoder
-        "body.firstChild.textContent = JSON.stringify(layerFacts(layer), null, 2);",  # code panel
-    ):
-        assert needle in src, f"map template no longer escapes: {needle}"

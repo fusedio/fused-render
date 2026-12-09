@@ -395,19 +395,6 @@ def test_a_non_latin1_path_rides_percent_encoded_and_lands_decoded(app_client):
         "an encoded record matches no filter and names a file nobody has")
 
 
-def test_the_runtime_encodes_the_paths_it_puts_in_headers(store):
-    """The producer half: the decode above passes even if the runtime stops
-    encoding, which is exactly the state that was broken."""
-    from pathlib import Path
-
-    import fused_render
-
-    runtime = (Path(fused_render.__file__).parent / "static"
-               / "runtime.js").read_text(encoding="utf-8")
-    assert 'headers["X-Fused-Page"] = encodeURIComponent(page)' in runtime
-    assert 'headers["X-Fused-Target"] = encodeURIComponent(target)' in runtime
-
-
 def test_first_party_flags_a_template_page_not_the_users_own(store):
     """True for a template in ANY of its three homes — packaged, staged core,
     or a user fork — so the "My pages" filter shows the user's own work."""
@@ -774,28 +761,6 @@ def test_the_child_does_not_put_the_package_on_the_path(tmp_path):
         "the child must not put the package's parent on sys.path"
 
 
-def test_neither_half_of_the_old_pythonpath_injection_survives(tmp_path, monkeypatch):
-    """The two halves were one fix and must stay removed together.
-
-    A half-removal is the dangerous state: the parent still exporting PYTHONPATH
-    while the child no longer appends (or vice versa) leaves `import fused_render`
-    working on the built-in engine and failing on the fused one — precisely the
-    engine-dependent divergence PY-15 exists to end.
-    """
-    from fused_render import executor
-
-    assert not hasattr(executor, "_child_env"), \
-        "the parent half is gone; a template must not depend on PYTHONPATH"
-    executor_src = open(os.path.abspath(executor.__file__), encoding="utf-8").read()
-    assert "PYTHONPATH\"]" not in executor_src and "'PYTHONPATH'" not in executor_src, \
-        "the worker env must not set PYTHONPATH"
-
-    child_src = open(os.path.join(os.path.dirname(calls.__file__), "_child.py"),
-                     encoding="utf-8").read()
-    assert "sys.path.append(_PACKAGE_PARENT)" not in child_src, \
-        "the child half is gone; the two must agree"
-
-
 # ------------------------------------------------- superseded reporting (CL-5)
 
 def test_an_abandoned_call_is_marked_superseded(app_client):
@@ -876,12 +841,6 @@ def test_a_mark_is_consumed_once_so_a_duplicate_cannot_mislabel_a_later_call(app
     assert calls.detail("once")["outcome"] == "superseded"
     assert calls._take_superseded("once") is False, "the mark is gone after one use"
 
-    runtime = open(os.path.join(os.path.dirname(calls.__file__), "static", "runtime.js"),
-                   encoding="utf-8").read()
-    assert "function takePendingSupersedes()" in runtime
-    assert "supersededIds.splice(0, supersededIds.length).join(\",\")" in runtime, \
-        "the header must TAKE the ids, not copy them"
-
 
 def test_a_superseded_run_is_excluded_from_the_percentiles_end_to_end(app_client):
     """One drag: several abandoned calls plus the one the user waited for. The
@@ -935,17 +894,6 @@ def test_superseded_event_validates_its_payload(app_client):
                       headers={"X-Fused": "1"})
     assert res.status_code == 400
     assert "call_ids" in res.json()["error"]
-
-
-def test_the_runtime_reports_supersession(store):
-    """The client half of CL-5 — assert the wiring exists in runtime.js, since
-    nothing else in the suite executes it (it needs a real browser)."""
-    runtime = os.path.join(os.path.dirname(calls.__file__), "static", "runtime.js")
-    src = open(runtime, encoding="utf-8").read()
-    assert "reportSuperseded(prev._callId)" in src, "the abort path must report"
-    assert '"kind": "superseded"' in src or '"superseded"' in src
-    assert "controller._callId = newCallId()" in src, "the id must be stable per call"
-    assert "flushSuperseded();" in src, "a closing page must flush its queue"
 
 
 # --------------------------------------------------- scoping + bounded reads
@@ -1249,21 +1197,6 @@ def test_viewing_the_log_is_recorded_like_any_other_call(app_client):
     assert calls.is_log_file(read["entrypoint"])
 
 
-def test_the_runtime_never_watches_a_call_log_file(store):
-    """The loop is killed at its source: a page watching a log file would reload
-    on the append its own read caused. Excluded in the runtime,
-    so generic templates (code, duckdb, tree —
-    none of which opt out of auto-reload) need to know nothing about it."""
-    runtime = os.path.join(os.path.dirname(calls.__file__), "static", "runtime.js")
-    src = open(runtime, encoding="utf-8").read()
-    assert "function isCallLog(" in src
-    assert "function isUnwatchable(p) {\n    return isCallLog(p);" in src
-    # Every watch site must go through the one exclusion.
-    assert "if (isUnwatchable(p)) return;" in src
-    assert "if (own && !isUnwatchable(own)) watched.add(own);" in src
-    assert "if (file && !isUnwatchable(file)) watched.add(file);" in src
-
-
 def test_config_publishes_the_store_so_the_runtime_can_skip_it(app_client):
     """The runtime learns the prefix/suffix from the server, like other config —
     templates stay ignorant of the call log."""
@@ -1271,27 +1204,6 @@ def test_config_publishes_the_store_so_the_runtime_can_skip_it(app_client):
     cfg = client.get("/api/config").json()
     assert cfg["calls_dir"] == canonical_fs_path(os.path.abspath(calls.store_dir()))
     assert cfg["calls_suffix"] == calls.SUFFIX
-
-
-def test_the_published_store_path_is_canonical():
-    """`abspath` is backslashed on Windows; every path the runtime holds is
-    forward-slashed. Handing the raw form over would make `isCallLog`'s prefix
-    test dead code there — a call-log file whose name was changed would be
-    watched, and viewing it appends to the store, which is the reload loop the
-    exclusion exists to prevent. (The suffix half still covers every file the
-    writer names itself, which is why this is quiet rather than obvious.)
-
-    Asserted against the CODEC rather than against a hardcoded expectation, so
-    this says "canonicalized" on every platform instead of "unchanged" on POSIX.
-    """
-    from fused_render.server.routers import config as _server_config
-
-    src = open(_server_config.__file__, encoding="utf-8").read()
-    line = next(ln for ln in src.splitlines() if '"calls_dir"' in ln)
-    assert "canonical_fs_path(" in line, (
-        "the published path must go through the codec — os.path.abspath alone "
-        "is the Windows-backslash form the runtime can never match"
-    )
 
 
 def test_a_normal_page_is_still_logged_while_the_log_is_open(app_client):

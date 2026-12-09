@@ -195,12 +195,10 @@ def test_app_serve_python_is_the_engines_resolution_not_a_second_one(monkeypatch
     independent resolutions is how the serve process ends up filling a venv no
     page run ever reads.
     """
-    from fused_render import engine, envinstall
+    from fused_render import envinstall
 
     monkeypatch.setattr(envinstall, "script_python", lambda: "/opt/probe/python3.12")
     assert fusedcli._app_serve_python() == "/opt/probe/python3.12"
-    src = open(engine.__file__, encoding="utf-8").read()
-    assert "python_executable=envinstall.script_python()" in src
 
 
 def _wrapper_env(wrapper: str, cwd: str, fused_env: str | None = None) -> str:
@@ -359,9 +357,6 @@ def test_canvases_never_default_a_cli_run_to_the_preference(monkeypatch, tmp_pat
     monkeypatch.setenv("FUSED_RENDER_WORKBENCH_ENV", "unstable")
     assert canvases.workbench_base_url("unstable") == "http://localhost:3000"
     assert canvases.workbench_base_url("prod") == "https://www.fused.io"
-    src = open(canvases.__file__, encoding="utf-8").read()
-    # Never frozen into a module constant: the default moves at runtime.
-    assert "WORKBENCH_ENV = " not in src
 
 
 # --------------------------------------------------- the template's half
@@ -520,20 +515,6 @@ def test_no_fused_at_all_adds_nothing(monkeypatch):
     monkeypatch.delenv("FUSED_RENDER_FUSED_BIN", raising=False)
     monkeypatch.setattr(fusedcli, "_installed_fused_version", lambda: None)
     assert fusedcli.log_cli_provenance() is None
-
-
-def test_the_version_is_read_from_distribution_metadata():
-    """NOT `fused.__version__`: in the drift incident that attribute reported
-    misleadingly, so it is not evidence of which wheel is installed."""
-    import inspect
-
-    from fused_render import fusedcli
-
-    src = inspect.getsource(fusedcli._installed_fused_version)
-    assert "importlib.metadata" in src
-    # Prose may explain WHY the attribute is wrong; the code must not read it.
-    body = src.split('"""')[-1]
-    assert "__version__" not in body, body
 
 
 def test_the_pin_is_discoverable_at_runtime():

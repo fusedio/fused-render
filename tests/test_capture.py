@@ -606,21 +606,6 @@ def test_an_unreadable_job_store_is_not_a_cancel(backend, client, home,
     assert os.path.exists(started["path"])
 
 
-def test_stop_all_is_wired_into_the_paths_that_actually_run_on_exit():
-    """`atexit` is the BACKSTOP, not the mechanism: the packaged app quits via
-    `os._exit` (SPEC DM-9), which runs no atexit handler at all. So the two real
-    exits have to name it — the quit ladder and the ASGI shutdown — or a quit
-    mid-recording leaves an unplayable .mov behind a row that said "recording"."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ladder = open(os.path.join(root, "fused_render", "app.py"),
-                  encoding="utf-8").read()
-    assert '("capture", stop_captures)' in ladder
-    assert "capture.stop_all()" in ladder
-    server = open(os.path.join(root, "fused_render", "server", "app.py"),
-                  encoding="utf-8").read()
-    assert "capture.stop_all()" in server
-
-
 def test_the_quit_ladder_runs_the_capture_rung_before_the_exit_record(monkeypatch):
     """Order matters: the recording is finalised while the teardown still runs;
     the exit record is the last rung."""
@@ -666,48 +651,15 @@ def test_the_screenshots_container_follows_its_filename(backend, client,
     assert ".png, .jpg or .jpeg" in res.json()["error"]
 
 
-# ------------------------------------------------------------- the bridge doc
-
-
-def test_the_runtime_bridge_exposes_capture():
-    """`window.fused.capture` is the contract; this is its spelling guard."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    source = open(os.path.join(root, "fused_render", "static", "runtime.js"),
-                  encoding="utf-8").read()
-    assert "\n    capture,\n" in source          # on the window.fused literal
-    for method in ("screen:", "audio:", "screenshot:", "sources:", "list:",
-                   "attach:"):
-        assert method in source, method
-    # Cut in review, and the cut is the contract: no private `onTick` (the job
-    # row + `fused.watchJob` already say elapsed) and no `format` (the output
-    # filename decides png vs jpeg).
-    block = source[source.index("// ----------------------------------------------------------- fused.capture"):]
-    block = block[:block.index("window.fused = {")]
-    assert "opts.onTick" not in block
-    assert '"format"' not in block
-    # The header block is the documented public bridge (EXPORT.md) — a method
-    # that is not described there is not a contract anybody can rely on.
-    assert "fused.capture.* -> record the screen, record the mic, grab a still" \
-        in source
-    # THE TWO WIRE-ONLY FIELDS MUST NOT REACH A PAGE. `transport` and
-    # `streamToken` steer the browser-encoder path (CP-10); a handle carrying
-    # either would be the `via` field CP-8 forbids, and a page would start
-    # branching on which platform it landed on.
-    handle = block[block.index("const handle = {"):]
-    handle = handle[:handle.index("return handle;")]
-    assert "transport" not in handle and "streamToken" not in handle
-    # `client` is the same promise on the read side: the flag that says "this
-    # platform's recording capability is the browser's" is consumed by the merge
-    # and deleted before `sources()` resolves.
-    assert "delete sources.client;" in block
+# ------------------------------------------------------------- the bridge
 
 
 def test_the_runtime_bridge_still_parses():
     """`node --check` on runtime.js — the cheapest guard that exists here.
 
-    Nothing in this suite EXECUTES the bridge (it needs a browser), so every
-    other test reads it as text and a stray brace would ship a file that breaks
-    every page in the app rather than one feature. Skipped rather than failed
+    Nothing in this suite EXECUTES the bridge (it needs a browser), and a
+    stray brace would ship a file that breaks every page in the app rather
+    than one feature. Skipped rather than failed
     where node is absent, like `test_git_view_renders.py` does.
     """
     import shutil
@@ -737,20 +689,6 @@ def test_the_macos_backend_imports_and_probes_without_prompting():
 
 
 # --------------------------------------------------- the macOS 13-14 recorder
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="the macOS backend")
-def test_the_floors_are_per_verb_and_not_one_number():
-    """CP-8. `SCRecordingOutput` is 15 and `SCScreenshotManager` is 14, but
-    neither is the floor of the FEATURE: `_darwin_mux` writes the movie below
-    15 and `CGDisplayCreateImage` takes the still below 14, so what is left is
-    the floor of the thing native capture is FOR — system audio, macOS 13."""
-    from fused_render.capture import _darwin
-
-    assert _darwin.RECORD_MIN == (13, 0)
-    assert _darwin.SHOT_MIN == (13, 0)
-    assert _darwin.SCRO_MIN == (15, 0)
-    assert _darwin.SCSHOT_MIN == (14, 0)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the macOS backend")

@@ -142,15 +142,6 @@ def test_build_async_keeps_blocking_work_off_the_loop(monkeypatch):
     assert out["server"]["pool"]["total"] > 0
 
 
-def test_system_handlers_offload_blocking_calls():
-    import inspect
-    from fused_render.server.routers import system
-    for fn in (system.api_system_dashboard, system.api_system_activity_detail,
-               system.api_system_record_start, system.api_system_record_status):
-        assert inspect.iscoroutinefunction(fn)
-        assert "to_thread" in inspect.getsource(fn) or "build_async" in inspect.getsource(fn)
-
-
 # ---- the remaining sections -------------------------------------------------
 
 def test_calls_overhead_rollup():

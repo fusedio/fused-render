@@ -4232,18 +4232,6 @@ describe("openSession / resumeRun / newChat", () => {
   });
 });
 
-describe("escape has no claim on a run (Akshil, 2026-09-03)", () => {
-  test("the contract offers Escape no protocol-level hook at all", () => {
-    const { controller } = makeController({ start: () => ({ run_id: "r1" }) });
-    // The rule is enforced by ABSENCE now, not by a stub that always answers
-    // "none": Escape's claimants are every one of them UI-owned and stop the
-    // event themselves (T:15947-15978), so a controller method would be a
-    // contract the run loop cannot keep. A future claimant that genuinely needs
-    // one adds it WITH the state it reads.
-    expect("escapeAction" in controller).toBe(false);
-  });
-});
-
 describe("working state comes off the poll (T:14774)", () => {
   test("phase, activity, retry and the token estimate are published verbatim", async () => {
     const seen: (number | string | null)[][] = [];

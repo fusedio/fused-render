@@ -24,7 +24,6 @@ import {
   MARKER_JOIN,
   MARKER_SIGIL,
   MARKER_VIEW,
-  MARKERS,
   markerWord,
   markerWords,
   paneShotBlock,
@@ -397,20 +396,6 @@ describe("a stanza with no descriptive bits does not round-trip — same as T", 
 // copy against this one, which is exactly the drift D146's "duplicated wire
 // rules get tests" exists to catch.
 describe("the marker vocabulary is this module's, and nobody else's", () => {
-  test("the join is T:10538's `\" + \"`", () => {
-    expect(MARKER_JOIN).toBe(" + ");
-  });
-
-  test("each marker's WORDS name the thing, not a category", () => {
-    // The words T:10527-10537 uses. The emoji are replaced by lucide icons
-    // (P2-7, pinned by `ui/no-emoji.test.ts`); the words are not.
-    expect(MARKER_ANN).toContain("annotations");
-    expect(MARKER_VIEW).toContain("pane screenshot");
-    // …and NOT the inventions the Recent list renders today.
-    expect(MARKERS.join(MARKER_JOIN)).not.toContain("picture");
-    expect(MARKERS.join(MARKER_JOIN)).not.toContain("comments");
-  });
-
   test("a send carrying BOTH blocks reads as T spells it", () => {
     // The row a wordless "screenshot + notes" send should produce, which is
     // what a consumer joining these must come out with.

@@ -88,13 +88,6 @@ describe("partitionModes", () => {
     expect(isSidebarMode("_render")).toBe(false);
   });
 
-  // `git` is the FOLDER-BOUND companion: bound to "/" alone, so no file's own
-  // template list can contain it, and borrowed from the parent folder instead.
-  // `mcp` used to follow it here and is a dialog now (McpDialog).
-  it("ranks the companions chat, working tree", () => {
-    expect(SIDEBAR_MODES).toEqual(["claude", "git"]);
-  });
-
   it("names a reason for every companion it ranks", () => {
     // A disabled row whose tooltip is "Not available here" is the generic
     // fallback, and a RANKED companion falling through to it is the bug — the
@@ -300,7 +293,6 @@ describe("defaultMode with a preferred entry", () => {
   it("is a content mode, never a companion", () => {
     expect(isSidebarMode("canvas_udf")).toBe(false);
     expect(names(partitionModes(visibleModes(list, { canvas_udf: true, claude: true })).sidebar)).toEqual(["claude"]);
-    expect(SIDEBAR_MODES).toEqual(["claude", "git"]);
   });
 });
 

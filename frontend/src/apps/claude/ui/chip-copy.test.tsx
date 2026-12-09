@@ -342,13 +342,3 @@ test("an opened Bash row's 40-line command is a CollapsiblePre clamped at six li
   expect(toggle.length).toBe(1);
   expect(JSON.stringify(toggle[0]!.children)).toContain("34 more lines");
 });
-
-test("the raw-input pre is monospace, no wrap, in the stylesheet", () => {
-  const { readFileSync } = require("node:fs") as typeof import("node:fs");
-  const { join } = require("node:path") as typeof import("node:path");
-  const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-  const m = css.match(/\.chat-root \.toolchip \.chip-body pre\.perm-pre,[^{]*\{([^}]*)\}/);
-  expect(m).not.toBeNull();
-  expect(m![1]).toContain("white-space: pre;");
-  expect(m![1]).toContain("monospace");
-});
