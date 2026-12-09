@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   pull_request: {}
+  # release.yml calls this with full: true before it publishes anything: every
+  # test, every install leg, the fused-engine suite, coverage. PRs and main
+  # pushes run only what their change can affect (scripts/ci_affected_tests.py).
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: false
 
 concurrency:
   # PR number is unique repo-wide, unlike head_ref — two fork PRs that happen
@@ -21,14 +29,69 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      app: ${{ steps.filter.outputs.app }}
-      linux_desktop: ${{ steps.filter.outputs.linux_desktop }}
-      macos_desktop: ${{ steps.filter.outputs.macos_desktop }}
+      # On a full (release) run every job runs (path filters skipped). The DMG
+      # smoke build stays off: release.yml builds the real ones.
+      full: ${{ steps.select.outputs.full == 'true' }}
+      app: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.app }}
+      linux_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.linux_desktop }}
+      macos_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.macos_desktop }}
+      wheel: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.wheel }}
+      bundle: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.bundle }}
       macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
+      # minimal-install legs: ubuntu on a PR, all three on a full run.
+      install_os: ${{ steps.select.outputs.full == 'true' && '["ubuntu-latest","macos-15","windows-latest"]' || '["ubuntu-latest"]' }}
+      # What the test jobs run: `ALL`, nothing (empty), or one path per line.
+      py_tests: ${{ steps.select.outputs.py_tests }}
+      bun_tests: ${{ steps.select.outputs.bun_tests }}
+      # JSON list of FUSED_RENDER_TEST_SHARD values for the two pytest jobs.
+      py_shards: ${{ steps.select.outputs.py_shards }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The selection diffs against the PR base / the previous main commit.
+          fetch-depth: 0
+
+      # Best effort, errs toward MORE: a test runs when it imports a changed
+      # module (module-level imports, followed transitively), names a changed
+      # file in its text, or changed itself; shared setup or an unknown base
+      # runs everything. See the script's docstring.
+      - name: Select the affected tests
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          FULL: ${{ inputs.full }}
+        run: |
+          if [[ "$FULL" == true || "$REF" == refs/tags/* ]]; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            py=ALL; bun=ALL
+          else
+            base=$([ "$EVENT" = pull_request ] && echo "$PR_BASE" || echo "$PUSH_BEFORE")
+            py=$(python3 scripts/ci_affected_tests.py --base "$base" --kind python)
+            bun=$(python3 scripts/ci_affected_tests.py --base "$base" --kind bun)
+          fi
+          { echo "py_tests<<EOF"; echo "$py"; echo "EOF"; echo "bun_tests<<EOF"; echo "$bun"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          count() { if [ "$1" = ALL ]; then echo all; else printf '%s' "$1" | grep -c . || true; fi; }
+          # A PR's CI stays under 10 min: the whole suite is ~14 min of pytest
+          # on one runner, so a big selection is split four ways (~4 min each).
+          # Small ones stay one job (a shard costs ~1 min of setup).
+          n=$(count "$py")
+          if [ "$n" = all ] || [ "$n" -gt 120 ]; then
+            echo 'py_shards=["1/4","2/4","3/4","4/4"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'py_shards=["1/1"]' >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "### Tests selected for this change"
+            echo "- Python test files: $(count "$py")"
+            echo "- bun test files: $(count "$bun")"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: dorny/paths-filter@v3
         id: filter
+        if: steps.select.outputs.full != 'true'
         with:
           filters: |
             # Each platform's packaging paths live in a YAML anchor (must precede
@@ -65,6 +128,19 @@ jobs:
               - '.github/workflows/test.yml'
               - *linux_packaging
               - *macos_packaging
+            # What the built wheel carries (wheel job): pins, the build hook,
+            # and the skills it packs.
+            wheel:
+              - 'pyproject.toml'
+              - 'scripts/hatch_build.py'
+              - 'skills/**'
+              - '.github/workflows/test.yml'
+            # `[bundled]` vs the DMG (bundle-contents job).
+            bundle:
+              - 'pyproject.toml'
+              - 'scripts/setup_py2app.py'
+              - 'tests/test_bundle_contents.py'
+              - '.github/workflows/test.yml'
             # Each *_desktop filter gates its platform's test job; the matching
             # *_packaging filter gates only that job's expensive build smoke
             # (minutes of toolchain downloads), pointless on a server-only PR.
@@ -162,17 +238,27 @@ jobs:
 
       - name: Run shell unit tests (bun test, isolated + parallel)
         working-directory: frontend
-        run: bun test --parallel
+        env:
+          SELECTED: ${{ needs.detect-changes.outputs.bun_tests }}
+        run: |
+          if [ "$SELECTED" = ALL ]; then
+            bun test --parallel
+          elif [ -z "$SELECTED" ]; then
+            echo "No bun test is affected by this change."
+          else
+            # `./` makes each argument a path, not a substring filter.
+            mapfile -t files < <(printf '%s\n' "$SELECTED" | sed 's|^|./|')
+            bun test --parallel "${files[@]}"
+          fi
 
   test-python:
+    name: test-python (${{ matrix.shard }})
     needs: [detect-changes, frontend]
     if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
-    # Job-level permissions override (not merge with) the workflow-level
-    # block above — restated here because the coverage-comment step below
-    # needs pull-requests: write, which the other jobs must not have.
-    permissions:
-      contents: read
-      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect-changes.outputs.py_shards) }}
     # One version: 3.12 is the interpreter every shipped build bundles (DMG,
     # Intel DMG, AppImage). 3.11 and 3.13 legs were dropped 2026-12-09: in
     # the prior week no failure was deterministic on only one version, and the
@@ -206,10 +292,28 @@ jobs:
       # `tests/x.py: N warnings` attribution for the 19 `@app.on_event`
       # deprecations in server/app.py — fixed by migrating those to a lifespan
       # handler, not by a pytest flag.
+      # Coverage only on the full (release) run: the whole suite took 999 s
+      # with it and 861 s without, and on a PR it would measure only the
+      # selected tests. Each shard writes its own data; `coverage` combines.
       - name: Run tests
-        run: >
-          python -m pytest tests/ -q
-          --cov=fused_render --cov-report=term-missing --cov-report=xml --cov-report=html
+        env:
+          SELECTED: ${{ needs.detect-changes.outputs.py_tests }}
+          FULL: ${{ needs.detect-changes.outputs.full }}
+          FUSED_RENDER_TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          if [ "$SELECTED" = ALL ]; then
+            targets=(tests/)
+          elif [ -z "$SELECTED" ]; then
+            echo "No Python test is affected by this change."
+            exit 0
+          else
+            mapfile -t targets < <(printf '%s\n' "$SELECTED")
+          fi
+          cov=()
+          if [ "$FULL" = true ]; then
+            cov=(--cov=fused_render --cov-report=)
+          fi
+          python -m pytest "${targets[@]}" -q "${cov[@]}"
 
       # An xdist worker that dies with no Python traceback (`[gwN] node down:
       # Not properly terminated`) was killed from outside Python. The kernel log
@@ -220,38 +324,58 @@ jobs:
         if: failure() && runner.os == 'Linux'
         run: sudo dmesg -T | grep -iE 'oom|killed process|segfault|python' | tail -n 40 || true
 
-      - name: Coverage summary
-        run: |
-          echo "## Coverage Report (Python 3.12)" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          python -m coverage report -m >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          TOTAL=$(python -m coverage report --format=total)
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "**Total coverage: ${TOTAL}%**" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep this shard's coverage data
+        if: needs.detect-changes.outputs.full == 'true'
+        run: mv .coverage ".coverage.shard-${MATRIX_SHARD/\//-of-}"
+        env:
+          MATRIX_SHARD: ${{ matrix.shard }}
 
-      - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
+        if: needs.detect-changes.outputs.full == 'true'
+        with:
+          name: coverage-data-${{ strategy.job-index }}
+          path: .coverage.shard-*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # The shards' coverage, combined into one report (full runs only).
+  coverage:
+    needs: [detect-changes, test-python]
+    if: needs.detect-changes.outputs.full == 'true' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-data-*
+          merge-multiple: true
+      - name: Combine and report
+        run: |
+          pip install coverage
+          python -m coverage combine .coverage.shard-*
+          python -m coverage xml
+          python -m coverage html
+          {
+            echo "## Coverage Report (Python 3.12)"
+            echo '```'
+            python -m coverage report -m
+            echo '```'
+            echo ""
+            echo "**Total coverage: $(python -m coverage report --format=total)%**"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
           name: coverage-html-${{ github.sha }}
           path: |
             htmlcov/
             coverage.xml
           retention-days: 30
-          # Default "warn" would let this step succeed even if pytest's --cov
-          # never wrote htmlcov/coverage.xml — fail loudly instead of quietly
-          # shipping an empty coverage artifact.
           if-no-files-found: error
-
-      # Same action + pin as the `fused` and `application/fused-py` CI (org
-      # convention). Reads the .coverage data file pytest-cov just wrote in
-      # this same job/workspace; PR-only (no badge-storage branch on push to
-      # main, unlike some setups — this repo doesn't maintain one).
-      - name: Post coverage comment
-        if: github.event_name == 'pull_request'
-        uses: py-cov-action/python-coverage-comment-action@53ff7553078bad69030786e486677315346c2dd2
-        with:
-          GITHUB_TOKEN: ${{ github.token }}
 
   # The optional fused execution engine (D69) — the engine the migration plan
   # promotes to default, after which the built-in executor goes away. Until this
@@ -266,9 +390,18 @@ jobs:
   # is marked `python_version >= "3.11"`, so it installed nothing on the 3.10
   # matrix entry — and that entry is gone. The first reason is on its own
   # sufficient, so the job stays separate.
+  #
+  # On a PR it runs only the three engine files (~20 s): in a month of runs the
+  # whole suite rerun here found one failure test-python had not. The whole
+  # suite with the extra installed runs on the full (release) run, sharded.
   fused-engine:
+    name: fused-engine (${{ matrix.shard }})
     needs: [detect-changes, frontend]
     if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect-changes.outputs.full == 'true' && '["1/4","2/4","3/4","4/4"]' || '["1/1"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -314,6 +447,8 @@ jobs:
         run: pip install -e ".[dev,fused]"
 
       - name: Prove the engine tests run rather than skip
+        # Once per run, not once per shard: these three files are unsharded.
+        if: startsWith(matrix.shard, '1/')
         # The failure mode this job exists to avoid is looking like coverage
         # while providing none, so it is asserted twice over:
         #   * FUSED_RENDER_REQUIRE_FUSED_ENGINE turns engine.available() from a
@@ -344,13 +479,14 @@ jobs:
             exit 1
           fi
 
-      - name: Run the full suite with the fused engine installed
+      - name: Run the whole suite with the fused engine installed
         # Not just the engine files: `fused` being importable changes what
         # server.py resolves (engine selection, /api/config) and what the
-        # deploy/pinned-wheel tests can see, so the whole suite is the honest
-        # check that installing the extra doesn't break anything else.
+        # deploy/pinned-wheel tests can see. Full (release) runs only.
+        if: needs.detect-changes.outputs.full == 'true'
         env:
           FUSED_RENDER_REQUIRE_FUSED_ENGINE: "1"
+          FUSED_RENDER_TEST_SHARD: ${{ matrix.shard }}
         run: python -m pytest tests/ -q
 
   # Does the base install (`pip install fused-render`, no extras) actually
@@ -376,6 +512,8 @@ jobs:
   # DO NOT DELETE THE MACOS LEG AS "REDUNDANT WITH ubuntu-latest" — it is the
   # only leg in this whole workflow that exercises update/mac.py's import
   # chain against a lean, no-extras install; ubuntu-latest cannot cover it.
+  # It and the Windows leg run on the full (release) run, which gates
+  # publishing; a PR runs the ubuntu leg (none of the three failed in a month).
   #
   # Pinned, not macos-latest: this repo's macos-desktop job (below) carries
   # its own scar from a floating image — D468 pinned it to macos-14 after a
@@ -398,7 +536,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: ${{ fromJSON(needs.detect-changes.outputs.install_os) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -543,7 +681,7 @@ jobs:
   # nothing.
   wheel:
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.app == 'true'
+    if: needs.detect-changes.outputs.wheel == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -624,7 +762,7 @@ jobs:
   # place for it, but that build is gated on `macos_packaging` — which does NOT
   # include pyproject.toml. Adding a distribution to `[bundled]` is exactly the
   # change this test polices and exactly the change that would not have built a
-  # DMG, so this job exists to catch it: `app` fires on pyproject.toml.
+  # DMG, so this job exists to catch it: its `bundle` filter fires on pyproject.toml.
   #
   # ubuntu, not macos: the reconciliation reads pyproject.toml and imports
   # setup_py2app.py (stdlib + fused_render only, its build work behind a
@@ -632,7 +770,7 @@ jobs:
   # of a real `[bundled]` install. One install on one cheap runner.
   bundle-contents:
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.app == 'true'
+    if: needs.detect-changes.outputs.bundle == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -665,7 +803,7 @@ jobs:
   # manual checklist in the spec: a headless runner cannot see them.
   linux-desktop:
     needs: [detect-changes, frontend]
-    if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
+    if: needs.detect-changes.outputs.linux_desktop == 'true' && needs.frontend.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -820,51 +958,11 @@ jobs:
         if: needs.detect-changes.outputs.macos_packaging == 'true'
         run: bash scripts/build_dmg.sh
 
-  # The Intel DMG (release.yml's build-sign-notarize-release-intel), smoke-built
-  # on the same packaging changes as the arm64 one above. Native Intel runner:
-  # build_dmg.sh cannot cross-compile. No Xcode step: the x86_64 build ships no
-  # Apple helper. Ad-hoc signed, not notarized, like the arm64 smoke.
-  macos-intel-dmg:
-    needs: [detect-changes, frontend]
-    if: needs.detect-changes.outputs.macos_packaging == 'true' && needs.frontend.result == 'success'
-    runs-on: macos-15-intel
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: shell-dist
-          path: fused_render/static/shell-dist
-
-      - uses: astral-sh/setup-uv@v9.0.0
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-
-      # Same fallback as release.yml's Intel job: build_dmg.sh step 1 needs a
-      # python.org framework python under /Library/Frameworks.
-      - name: Ensure a python.org framework Python 3.12
-        run: |
-          set -euo pipefail
-          FW=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12
-          if [[ ! -x "$FW" ]] || [[ -z "$("$FW" -c 'import sysconfig; print(sysconfig.get_config_var("PYTHONFRAMEWORK") or "")')" ]]; then
-            curl -fsSL "https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg" -o "$RUNNER_TEMP/python.pkg"
-            sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
-          fi
-          "$FW" -c 'import platform, sys; print(sys.version, platform.machine())'
-
-      - name: Build the Intel DMG (smoke)
-        env:
-          FUSED_RENDER_ARCH: x86_64
-        run: bash scripts/build_dmg.sh
-
   test-status:
     name: Test Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [detect-changes, frontend, frontend-unit, test-python, fused-engine, minimal-install, wheel, bundle-contents, linux-desktop, macos-desktop, macos-intel-dmg]
+    needs: [detect-changes, frontend, frontend-unit, test-python, coverage, fused-engine, minimal-install, wheel, bundle-contents, linux-desktop, macos-desktop]
     if: always()
     steps:
       - name: Check test status
@@ -884,20 +982,20 @@ jobs:
             echo "No relevant changes; skipped."
             exit 0
           fi
-          # app fired ⇒ these eight always run (they gate on app only), so
+          # app fired ⇒ these five always run (they gate on app only), so
           # anything other than success is a failure.
-          for result in "${{ needs.frontend.result }}" "${{ needs.frontend-unit.result }}" "${{ needs.test-python.result }}" "${{ needs.fused-engine.result }}" "${{ needs.minimal-install.result }}" "${{ needs.wheel.result }}" "${{ needs.linux-desktop.result }}" "${{ needs.bundle-contents.result }}"; do
+          for result in "${{ needs.frontend.result }}" "${{ needs.frontend-unit.result }}" "${{ needs.test-python.result }}" "${{ needs.fused-engine.result }}" "${{ needs.minimal-install.result }}"; do
             if [[ "$result" != "success" ]]; then
               echo "Job did not succeed: $result"
               exit 1
             fi
           done
-          # macos-desktop gates on its OWN filter, so a "skipped" (filter did
-          # not fire) is a legitimate pass. Truth table: success → pass,
+          # These gate on their OWN filter (coverage: full runs only), so a
+          # "skipped" is a legitimate pass. Truth table: success → pass,
           # skipped → pass, failure → fail, cancelled → fail.
-          for result in "${{ needs.macos-desktop.result }}" "${{ needs.macos-intel-dmg.result }}"; do
+          for result in "${{ needs.wheel.result }}" "${{ needs.bundle-contents.result }}" "${{ needs.linux-desktop.result }}" "${{ needs.macos-desktop.result }}" "${{ needs.coverage.result }}"; do
             if [[ "$result" != "success" && "$result" != "skipped" ]]; then
-              echo "Platform desktop job did not succeed or skip: $result"
+              echo "Path-gated job did not succeed or skip: $result"
               exit 1
             fi
           done
