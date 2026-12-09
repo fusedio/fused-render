@@ -14,6 +14,8 @@
   },
   "hostRequirements": { "cpus": 2, "memory": "8gb" },
   "postCreateCommand": "bash .devcontainer/post-create.sh",
+  // Every start (create and resume): dev server on 8777 in the background.
+  "postStartCommand": "bash .devcontainer/start-server.sh",
   "forwardPorts": [8777],
   "portsAttributes": {
     "8777": { "label": "fused-render (scripts/dev.sh --port 8777)", "onAutoForward": "silent" }

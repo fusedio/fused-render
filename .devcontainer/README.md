@@ -9,15 +9,20 @@ GitHub → the repo → **Code → Codespaces → Create codespace** on your bra
 First build takes a few minutes (`post-create.sh`: Python 3.12 venv, npm
 install, shell build, bun).
 
-## Start the server
+## The server starts by itself
 
-In the codespace terminal:
+`postStartCommand` runs `.devcontainer/start-server.sh` on every start, which
+launches `scripts/dev.sh --no-browser --port 8777` in the background. Watch it
+with `tail -f /tmp/fused-render-dev.log` and wait for
+`==> ready: http://127.0.0.1:8777/`. Restart by running the script again; stop
+with `scripts/dev.sh --cleanup`.
 
-```bash
-scripts/dev.sh --no-browser --port 8777
-```
+## Let Claude test the same server
 
-Wait for `==> ready: http://127.0.0.1:8777/`.
+Claude Code and Playwright (headless Chromium) are preinstalled. In a codespace
+terminal run `claude remote-control` (sign in once). A Claude session can then
+attach to this codespace and drive http://127.0.0.1:8777 itself while you use
+the same server through the forward below.
 
 ## Open it in your browser — via localhost
 

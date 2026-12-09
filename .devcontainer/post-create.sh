@@ -18,5 +18,12 @@ npm install --no-audit --no-fund
 npm run build
 cd ..
 
+# Claude Code (for `claude remote-control`) plus headless Chromium + Playwright,
+# so an agent attached to this codespace can drive the same 127.0.0.1:8777
+# server you use.
+npm install -g --no-audit --no-fund playwright @anthropic-ai/claude-code
+sudo "$(npm root -g)/playwright/cli.js" install-deps chromium >/dev/null || true
+playwright install chromium
+
 mkdir -p "${FUSED_RENDER_DIR:-/workspaces/Fused}"
-echo "==> fused-render dev box ready. Start it with: scripts/dev.sh --no-browser --port 8777"
+echo "==> fused-render dev box ready. The server starts on its own (.devcontainer/start-server.sh)."
