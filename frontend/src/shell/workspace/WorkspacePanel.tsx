@@ -320,7 +320,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       aria-hidden={closed ? true : undefined}
       role="complementary"
     >
-      {/* Over the tabs it does not resize (it stands at its floor). */}
+      {/* Over the tabs it does not resize (it covers the row). */}
       {!overlay && <div
         ref={seamRef}
         className={"preview-side-divider" + (dragging ? " dragging" : "")}

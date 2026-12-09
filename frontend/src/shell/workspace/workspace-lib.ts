@@ -1643,13 +1643,12 @@ export function panelChatOf(view: RightView | null): { sessionId: string | null;
 /**
  * THE PANEL BESIDE THE TABS OR OVER THEM (WS-17): side by side while the row,
  * less the rail, holds the tabs' floor and the panel's; else the panel is a
- * drawer over the tabs' right part, at its floor or the room there is when
- * that is less — never squeezed under its floor beside them.
+ * drawer over the whole row (less the rail), since it has no seam there.
  */
 export function panelLayout(rowW: number, railW: number, leftMin: number, panelMin: number): { overlay: boolean; width: number } {
   const room = Math.max(0, rowW - railW);
   if (room >= leftMin + panelMin) return { overlay: false, width: panelMin };
-  return { overlay: true, width: Math.min(panelMin, room) };
+  return { overlay: true, width: room };
 }
 
 /**

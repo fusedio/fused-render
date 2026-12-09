@@ -13746,8 +13746,8 @@ off side.
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
-  380 makes it a drawer over the tabs' right part, at 380px or the room
-  there is, the tabs keeping the whole row under it and no seam drawn. Its
+  380 makes it a drawer over the whole row up to the rail (full width,
+  since no seam is drawn there), the tabs keeping the whole row under it. Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its
