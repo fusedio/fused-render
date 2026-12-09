@@ -115,6 +115,17 @@
      `padding-right` and nothing else — never touches it. Update together with
      `.prefs-page`'s padding if that ever changes. */
   --tasks-page-gutter: 44px;
+  /* How far the grouped list's scroller reaches out past the section to the
+     frame's edges (styles/tasks.css): ONE side of the live padding, so it
+     follows every rule that changes that padding. */
+  --tasks-list-bleed: 22px;
+}
+
+/* `.prefs-page`'s compact padding (styles/preferences.css). */
+@media (max-width: 560px) {
+  .schedule-page {
+    --tasks-list-bleed: 14px;
+  }
 }
 
 /* FRAMED (`/tasks?embed=1`, an app page's iframe; main.tsx stamps body.embed):
@@ -126,6 +137,7 @@
 body.embed .schedule-page {
   padding-inline: 0;
   --tasks-page-gutter: 16px;
+  --tasks-list-bleed: 0px;
 }
 
 .schedule-page > .schedule-header h1 {

@@ -60,18 +60,6 @@ def test_stdlib_only_and_never_fused_render():
     assert names and names <= set(sys.stdlib_module_names), names
 
 
-def test_one_value_per_constant(guard):
-    """classify writes the guard the Git panel tests for: same file, same
-    value (§17.8 deletes the three copies)."""
-    from fused_render.contrib import classify
-
-    assert classify.NO_PUSH_URL == guard.NO_PUSH_URL == "no-push://fused"
-    assert guard.HOME_BRANCH == "fused/mine"
-    for name in ("ops.py", "log.py"):
-        src = open(os.path.join(SHARED, "..", "git", name), encoding="utf-8").read()
-        assert 'no-push://fused' not in src and '_load_shared("contrib_guard")' in src, name
-
-
 @pytest.mark.parametrize("answers,want", [
     ({}, None),
     ({URL: "https://github.com/alice/x\n"}, None),

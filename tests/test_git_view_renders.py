@@ -260,7 +260,7 @@ def test_a_conflicted_repo_paints(reader, tmp_path):
 
 def test_the_view_reads_the_reader_on_distinct_channels(reader, tmp_path):
     """Both reads happen, which is what proves the render got real data rather
-    than painting an empty state (see test_git_view.py for the channel rule)."""
+    than painting an empty state."""
     out = render(reader, clean_repo(str(tmp_path / "chan")), tmp_path)
     # `out["calls"]` is no longer uniformly `{py, op}`: boot now also fires
     # `probeAppFolder()` unconditionally (D742/B4's app-folder gate), which

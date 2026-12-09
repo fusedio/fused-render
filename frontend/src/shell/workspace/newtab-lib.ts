@@ -36,6 +36,13 @@ export interface NewTabRow {
   bookmark?: { id: string; url: string };
 }
 
+/** A canvas page's name for its row's initials tile, else nothing (the
+ *  row keeps its kind's glyph). */
+function canvasOf(url: string): { canvas?: string } {
+  const canvas = tabCanvasName(url);
+  return canvas ? { canvas } : {};
+}
+
 export type NewTabSectionId = "projects" | "canvases" | "favourites" | "recent";
 
 /** The canvas catalog: where a canvas is made or cloned (the sidebar's
@@ -203,7 +210,9 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
           ? { emoji: b.icon }
           : app
             ? { kind: "app", src: app.iconUrl }
-            : { kind: tabKindOf(b.url, null), src: null },
+            : // A favourite canvas wears its initials tile, as its tab and
+              // the left rail's row do (owner, 2026-12-08).
+              { kind: tabKindOf(b.url, null), src: null, ...canvasOf(b.url) },
         bookmark: { id: b.id, url: b.url },
       };
     });

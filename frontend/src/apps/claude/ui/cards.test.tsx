@@ -554,6 +554,36 @@ test("a multi-question card walks the reader through it: Next, then Send (R2-5)"
   expect(sent).toEqual([["req-1", { "A?": ["a1"], "B?": ["b1"] }, {}]]);
 });
 
+test("a multi-select answer goes in OPTION order, whatever order the boxes were ticked in", async () => {
+  // The server matches a multi-select answer as the ", "-join of the labels in
+  // the order the question lists them, and refuses anything else as "could not
+  // be matched to the question that was asked".
+  const sent: unknown[] = [];
+  const input = {
+    questions: [
+      { question: "Which?", options: [{ label: "x" }, { label: "y" }, { label: "z" }], multiSelect: true },
+    ],
+  };
+  const r = mount(
+    <QuestionCard
+      row={row({ tool: ASK, input })}
+      onAnswer={async (...args) => {
+        sent.push(args);
+      }}
+      onDismiss={() => {}}
+    />,
+  );
+  act(() => {
+    instances(r, Checkbox)[2].props.onCheckedChange(true);
+  });
+  act(() => {
+    instances(r, Checkbox)[0].props.onCheckedChange(true);
+  });
+  press(r, "Send answer");
+  await act(async () => {});
+  expect(sent).toEqual([["req-1", { "Which?": ["x", "z"] }, {}]]);
+});
+
 test("leaving and coming back keeps the answers so far and the open question", () => {
   const card = () => (
     <QuestionCard row={row({ tool: ASK, input: twoQ })} onAnswer={async () => {}} onDismiss={() => {}} />

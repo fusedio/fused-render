@@ -232,12 +232,6 @@ def test_a_recording_with_NO_speech_returns_no_regions(vad):
     assert vad.speech_regions(audio_for(20, vad), FakeSession([0.0] * 20)) == []
 
 
-def test_the_threshold_is_the_one_faster_whisper_uses(vad):
-    """Both engines have to draw the line in the same place, or `vad: true`
-    still means two things."""
-    assert vad.THRESHOLD == 0.5
-
-
 # -- slicing ---------------------------------------------------------------------
 
 

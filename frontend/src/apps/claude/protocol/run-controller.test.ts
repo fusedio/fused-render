@@ -4232,18 +4232,6 @@ describe("openSession / resumeRun / newChat", () => {
   });
 });
 
-describe("escape has no claim on a run (Akshil, 2026-09-03)", () => {
-  test("the contract offers Escape no protocol-level hook at all", () => {
-    const { controller } = makeController({ start: () => ({ run_id: "r1" }) });
-    // The rule is enforced by ABSENCE now, not by a stub that always answers
-    // "none": Escape's claimants are every one of them UI-owned and stop the
-    // event themselves (T:15947-15978), so a controller method would be a
-    // contract the run loop cannot keep. A future claimant that genuinely needs
-    // one adds it WITH the state it reads.
-    expect("escapeAction" in controller).toBe(false);
-  });
-});
-
 describe("working state comes off the poll (T:14774)", () => {
   test("phase, activity, retry and the token estimate are published verbatim", async () => {
     const seen: (number | string | null)[][] = [];
@@ -6344,6 +6332,70 @@ describe("queued lines follow the server's inbox", () => {
     controller = made.controller;
     await controller.sendMessage("go");
     expect(said).toBe(true);
+  });
+
+  test("↑ takes the newest held line back: its bubble and queue entry go", async () => {
+    let controller!: ChatController;
+    let back = null as string | null;
+    let twice = "unset" as string | null;
+    let after = null as { queued: number; bubble: boolean; inbox: number } | null;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      send: () => ({ sent: true as const }),
+      unqueue: () => ({ cancelled: true, text: "later typed" }),
+      poll: async (_f, n) => {
+        if (n === 0) {
+          await controller.sendFollowUp("first", { clientId: "u1" });
+          await controller.sendFollowUp("later", { clientId: "u2" });
+          await settle();
+          // A second ↑ while the first is still asking does nothing: it would
+          // otherwise take "first" too once "later" is gone.
+          [back, twice] = await Promise.all([controller.unqueueNewest(), controller.unqueueNewest()]);
+          const s = controller.getState();
+          after = {
+            queued: s.queued.length,
+            bubble: s.turns.some((t) => t.role === "user" && t.text === "later"),
+            inbox: s.inbox.length,
+          };
+        }
+        return poll({ done: n > 0 });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    expect(made.agent.of("unqueue")[0]?.fields).toMatchObject({ run_id: "r1", client_uuid: "u2" });
+    expect(made.agent.of("unqueue")).toHaveLength(1);
+    expect(back).toBe("later");
+    expect(twice).toBeNull();
+    expect(after).toEqual({ queued: 1, bubble: false, inbox: 0 });
+    controller.dispose();
+  });
+
+  test("a line the run already read stays queued", async () => {
+    let controller!: ChatController;
+    let back = "unset" as string | null;
+    let kept = null as string[] | null;
+    const made = makeController({
+      start: () => ({ run_id: "r1" }),
+      send: () => ({ sent: true as const }),
+      unqueue: () => ({ cancelled: false }),
+      poll: async (_f, n) => {
+        if (n === 0) {
+          await controller.sendFollowUp("later", { clientId: "u1" });
+          await settle();
+          back = await controller.unqueueNewest();
+          // Captured here, asserted below: a throw inside the poll handler
+          // becomes controller error state, not a failed test.
+          kept = [...controller.getState().queued];
+        }
+        return poll({ done: n > 0 });
+      },
+    });
+    controller = made.controller;
+    await controller.sendMessage("go");
+    expect(back).toBeNull();
+    expect(kept).toEqual(["later"]);
+    controller.dispose();
   });
 });
 

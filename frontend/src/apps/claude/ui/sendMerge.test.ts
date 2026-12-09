@@ -74,7 +74,6 @@ describe("composeBlocks owns §D's order", () => {
   });
 
   test("blockRank reads the opening tag, and only the opening tag", () => {
-    expect(BLOCK_ORDER).toEqual([APP_STATE_TAG, PANE_SHOT_TAG, BREAKOUT_CTX_TAG, ANN_TAG]);
     expect(blockRank(state)).toBe(0);
     expect(blockRank(shots)).toBe(1);
     expect(blockRank("<" + BREAKOUT_CTX_TAG + ">x</" + BREAKOUT_CTX_TAG + ">")).toBe(2);

@@ -148,8 +148,6 @@ test("the placeholder names who is being replied to, per variant (T:4156/4227)",
   expect(mount({ variant: "home" }).box().props.placeholder).toBe(
     HOME_PLACEHOLDER,
   );
-  expect(CHAT_PLACEHOLDER).toBe("Reply to Claude…");
-  expect(HOME_PLACEHOLDER).toBe("Ask Claude…");
 });
 
 test("Enter sends and clears; Shift+Enter is a newline (T:17916)", () => {
@@ -624,6 +622,18 @@ test("↑ does nothing when nothing is parked, or when the seat is not wired", (
   expect(bare.press("ArrowUp")).toBe(false);
   const empty = mount({ queuedCount: 0, onPullQueued: () => null });
   expect(empty.press("ArrowUp")).toBe(false);
+});
+
+test("↑ in an EMPTY box asks the run for a line it holds; typed text or nothing held leaves ↑ to history", () => {
+  let asked = 0;
+  const c = mount({ hasQueued: true, onUnqueue: () => void asked++ });
+  expect(c.press("ArrowUp")).toBe(true);
+  expect(asked).toBe(1);
+  // The words come back through the restore seat, not straight into the box.
+  expect(c.box().props.value).toBe("");
+  const idle = mount({ hasQueued: false, onUnqueue: () => void asked++ });
+  expect(idle.press("ArrowUp")).toBe(false);
+  expect(asked).toBe(1);
 });
 
 test("the outbox hint names the parked lines under the box, and not-sent rows apart", () => {

@@ -9385,6 +9385,94 @@ def _send_now_queued(run_id: str, message_uuid: str) -> dict:
     return {"sent": True}
 
 
+def _unqueue(run_id: str, message_uuid: str) -> dict:
+    """↑ on a queued line: take ONE follow-up back before the run reads it.
+
+    Still in `inbox/` (the host has not drained it): the file is removed and the
+    CLI never sees it — any backend. Already drained to a live Claude CLI: a
+    `cancel_async_message` control request names it, and the CLI drops it from
+    its command queue without touching the turn in flight. On success its
+    `inbox/done/` entry goes too, so `_drained_unechoed` stops listing a line
+    that will never echo.
+
+    `{"cancelled": True, "text": <the words as typed>}` when the line is gone;
+    `{"cancelled": False}` when the run already took it (or cannot be asked)."""
+    run_dir = os.path.join(RUNS, run_id)
+    if _bad_id(run_id) or not os.path.isdir(run_dir):
+        return {"error": "no such run"}
+    if not _CLIENT_UUID_RE.match(message_uuid or ""):
+        return {"error": "missing message uuid"}
+
+    def find(folder: str):
+        try:
+            names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+        except OSError:
+            return None
+        for name in reversed(names[-_DRAINED_WALK_MAX:]):
+            entry = _inbox_entry(os.path.join(folder, name), name)
+            if entry and entry["uuid"] == message_uuid:
+                return os.path.join(folder, name), entry
+        return None
+
+    def words(entry: dict) -> str:
+        return _inbox_typed_read(run_dir, message_uuid) or entry["text"]
+
+    inbox = _inbox_dir(run_dir)
+    pending = find(inbox)
+    if pending:
+        # The host claims an entry by renaming it into `done/` before reading
+        # it, so this remove succeeding means the CLI never gets the line.
+        try:
+            os.remove(pending[0])
+            _drop_pending_echo(run_dir)
+            return {"cancelled": True, "text": words(pending[1])}
+        except OSError:
+            pass  # drained out from under us: the CLI has it now
+    drained = find(os.path.join(inbox, "done"))
+    if not drained:
+        return {"cancelled": False}
+    if _non_claude(_run_backend(run_dir)) or not _host_alive(run_dir):
+        return {"cancelled": False}
+    try:
+        start_offset = os.path.getsize(os.path.join(run_dir, "out.jsonl"))
+    except OSError:
+        start_offset = 0
+    try:
+        request_id = _write_control_request(run_dir, "cancel_async_message",
+                                            message_uuid=message_uuid)
+    except OSError:
+        return {"cancelled": False}
+    resp = _await_control_response(run_dir, request_id, timeout=5.0,
+                                   start_offset=start_offset)
+    if not resp or resp.get("cancelled") is not True:
+        return {"cancelled": False}
+    try:
+        os.remove(drained[0])
+    except OSError:
+        pass
+    _drop_pending_echo(run_dir)
+    return {"cancelled": True, "text": words(drained[1])}
+
+
+#: A `pending_echo` line that cancels one send (`_drop_pending_echo`).
+_ECHO_CANCELLED = "x"
+
+
+def _drop_pending_echo(run_dir: str) -> None:
+    """A taken-back line will never echo, so `pending_echo` stops waiting for
+    it. The file is APPENDED to, never rewritten: `_send` appends its offsets
+    from another request, and a read-modify-write here could drop one. A
+    cancel token tells `_poll` to wait for one echo fewer."""
+    path = os.path.join(run_dir, "pending_echo")
+    if not os.path.exists(path):
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{_ECHO_CANCELLED}\n")
+    except OSError:
+        pass
+
+
 def _send_now_abort_end(run_dir: str) -> int:
     """Where the abort `result` of the last send-now ends in `out.jsonl`, or 0
     when there is none (no send-now, the interrupt has not been answered yet, or
@@ -13239,6 +13327,25 @@ def _run_workdir(run_dir: str, file: str = "") -> str:
     return _workdir(target) if target else ""
 
 
+def _result_error(row: dict, cli_name: str) -> str:
+    """The error text of an `is_error` result row.
+
+    Usually the row's `result` is the failure itself ("You've hit your session
+    limit", "Prompt too long"). A turn the model finished normally
+    (`terminal_reason: "completed"`) can still be flagged `is_error` — auto
+    mode could not check some tool calls, so they did not run. There `result`
+    is the model's whole reply, which the chat already draws; the failure is
+    in `errors`, each entry ending in a `[tag]` that is the CLI's, not the
+    reader's."""
+    if row.get("terminal_reason") == "completed":
+        notes = [re.sub(r"\s*\[[a-z_]+\]\s*$", "", str(e)).strip()
+                 for e in row.get("errors") or []]
+        notes = [n for n in notes if n]
+        if notes:
+            return "\n".join(notes)
+    return str(row.get("result") or f"{cli_name} exited with an error")
+
+
 def _poll(run_id: str, file: str = "", app_reads: bool = False,
           inbox: bool = True) -> dict:
     run_dir = os.path.join(RUNS, run_id)
@@ -13631,7 +13738,7 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
             result_text = row.get("result")
             if row.get("is_error") and not (
                     send_now_abort and ends[row_at] == send_now_abort):
-                error = str(result_text or f"{cli_name} exited with an error")
+                error = _result_error(row, cli_name)
                 # Only if the failure arrived DURING a retry. A retry earlier in
                 # the turn that then succeeded says nothing about why this ended.
                 gave_up = was_retrying
@@ -13720,19 +13827,23 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
     if os.path.exists(pending_echo_path):
         try:
             with open(pending_echo_path, encoding="utf-8") as fh:
-                offsets = [int(t) for t in fh.read().split()]
+                tokens = fh.read().split()
+            cancelled = tokens.count(_ECHO_CANCELLED)
+            offsets = [int(t) for t in tokens if t != _ECHO_CANCELLED]
         except (OSError, ValueError):
-            offsets = []
+            cancelled, offsets = 0, []
         pending_offset = min(offsets) if offsets else 0
-        sends_outstanding = max(1, len(offsets))
-        saw_echo_since_send = False
+        # Sends taken back by ↑ will never echo (`_drop_pending_echo`); when
+        # every send was taken back there is nothing left to wait for.
+        sends_outstanding = len(offsets) - cancelled if cancelled else max(1, len(offsets))
+        saw_echo_since_send = sends_outstanding <= 0
         # Where the echo's line ENDS in `out.jsonl` — the same absolute
         # offsets `ends` records for the window's rows, so the two compare.
         echo_end = 0
         try:
             with open(os.path.join(run_dir, "out.jsonl"), "rb") as fh:
                 fh.seek(pending_offset)
-                tail = fh.read()
+                tail = b"" if saw_echo_since_send else fh.read()
         except OSError:
             tail = b""
         line_off = pending_offset
@@ -16930,6 +17041,8 @@ def main(action: str = "start", file: str = "", message: str = "",
                     permission_mode, terminal_hint, client_uuid, typed)
     if action == "send_now":
         return _send_now_queued(run_id, client_uuid)
+    if action == "unqueue":
+        return _unqueue(run_id, client_uuid)
     if action == "set_mode":
         # The Approvals pill changed on a live chat: apply it now, with no
         # message and no turn (`_send` only applies it piggybacked on a send).

@@ -633,7 +633,7 @@ def test_history_hides_the_state_block_from_the_restored_transcript(agent,
                      "fix the header"}]}}) + "\n")
     turns = agent._history(str(project), "sid")["turns"]
     # `uuid` is the transcript record's own id, carried so the chat can scroll
-    # to one turn (`?msg=`, see test_claude_message_anchor.py); "" on a row that
+    # to one turn (`?msg=`); "" on a row that
     # has none, as this fixture does.
     assert turns == [{"role": "user", "text": "fix the header", "uuid": ""}]
 

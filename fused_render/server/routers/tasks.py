@@ -6994,11 +6994,26 @@ async def _changes(since: int, wait: float, scope_dir: str) -> dict:
     GET above and the WebSocket feed below both end here."""
     gen, keys = await tasks_watch.wait_async(since, wait)
     if keys is None:
-        return {"generation": gen, "full": True}
-    if not keys:
-        return {"generation": gen, "rows": [], "gone": [],
-                "drafts": {"changed": [], "gone": []}}
-    return await run_in_threadpool(_changes_answer, since, gen, keys, scope_dir)
+        # `full` too (Bugbot/CodeRabbit, PR #2780): a restart, a `notify_all` or a
+        # ring gap is exactly when a dismissal can be folded into the window the
+        # client is told to reload, and the listing it reloads carries no map.
+        answer = {"generation": gen, "full": True}
+    elif not keys:
+        answer = {"generation": gen, "rows": [], "gone": [],
+                  "drafts": {"changed": [], "gone": []}}
+    else:
+        answer = await run_in_threadpool(_changes_answer, since, gen, keys,
+                                         scope_dir)
+    # THE SEEN MAP RIDES EVERY ANSWER (sync test, 2026-12-08). It used to reach
+    # a window only on `/api/tasks/pulse`, and a window whose listing feed is
+    # running never polls the pulse again (`fedElsewhere`), so a dot dismissed
+    # in one window stayed green in every other until a reload. One small json
+    # read, off the event loop like the rest of the answer. Unscoped feeds
+    # only: a scoped one (`?under=`/`?scope=app`, a page's `fused.tasks.watch`)
+    # never adopts it, so it is not worth a read per answer there.
+    if not scope_dir:
+        answer["seen"] = await run_in_threadpool(tasks_store.seen_done)
+    return answer
 
 
 def _changes_answer(since: int, gen: int, keys, scope_dir: str) -> dict:
@@ -7357,9 +7372,13 @@ def api_tasks_seen(body: Any = Body(default=None),
     it is given — merging would revive the keys just pruned. Two windows racing
     is last-write-wins, which is the right answer for "what I have seen".
 
-    No `tasks_watch.notify`: nothing on a ROW changed (`unread` is per-message
-    and lives in the same file under other keys), and the other windows learn
-    through the client's own storage-event nudge (D1386 Q4)."""
+    A CHANGED map rings `tasks_watch.notify()` with no keys: nothing on a ROW
+    changed (`unread` is per-message and lives in the same file under other
+    keys), but every `/api/tasks/changes` answer carries the map (`_changes`),
+    so the bump is what wakes the other windows' long-polls to hear it now.
+    The storage-event nudge D1386 Q4 counted on was never sent, and could not
+    cross the desktop app's per-port origins anyway; an unchanged map stays
+    silent, so the Tasks page re-stamping on every pulse costs nobody a wake."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -7369,7 +7388,10 @@ def api_tasks_seen(body: Any = Body(default=None),
             status_code=400,
             detail="expected {seen: {key: number}} with non-empty string keys "
                    "and finite numbers")
-    return {"ok": True, "seen": tasks_store.set_seen_done(seen)}
+    stored, changed = tasks_store.replace_seen_done(seen)
+    if changed:
+        tasks_watch.notify()
+    return {"ok": True, "seen": stored}
 
 
 class PrStatusBody(BaseModel):

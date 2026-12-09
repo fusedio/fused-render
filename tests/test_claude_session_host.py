@@ -440,13 +440,6 @@ def test_turn_end_does_not_create_missing_cmd_log_dir(tmp_path, monkeypatch):
     assert list(logs.iterdir()) == []
 
 
-def test_turn_ended_marker_name_matches_claude_cmd_log():
-    from fused_render import claude_cmd_log
-    assert claude_cmd_log.TURN_ENDED == ".turn_ended"
-    import inspect
-    assert '".turn_ended"' in inspect.getsource(_load_host()._mark_cmd_log_turn_ended)
-
-
 def test_breakout_resume_host_runs_in_the_breakouts_own_session(
         agent, monkeypatch, stub_cli, target):
     """A `breakout: resume` start mints no new id; the host's session is the

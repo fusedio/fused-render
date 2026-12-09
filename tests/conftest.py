@@ -158,6 +158,26 @@ def pytest_sessionfinish(session, exitstatus):
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
+def pytest_collection_modifyitems(config, items):
+    """CI sharding: FUSED_RENDER_TEST_SHARD=i/N keeps the tests whose node id
+    hashes to shard i, so N jobs split one selection without a durations file.
+    Per test, not per file: the three slowest files are ~23% of the suite, so a
+    file split cannot balance. crc32 so every xdist worker picks the same set."""
+    shard = os.environ.get("FUSED_RENDER_TEST_SHARD", "")
+    if not shard or shard == "1/1":
+        return
+    import zlib
+
+    index, total = (int(x) for x in shard.split("/"))
+    keep, drop = [], []
+    for item in items:
+        mine = zlib.crc32(item.nodeid.encode()) % total == index - 1
+        (keep if mine else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep
+
+
 for _var, _prefix in (("FUSED_RENDER_HOME", "fused-render-tests-"),
                        ("FUSED_RENDER_DIR", "fused-render-tests-dir-"),
                        # SPEC §50: the log home is persistent (~/Library/Logs on

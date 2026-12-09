@@ -105,15 +105,20 @@ def _drain_inbox(agent, run_dir: str, cli_stdin) -> None:
         # collision.
         agent._private_dir(done)
     for name in names:
-        src = os.path.join(inbox, name)
+        # CLAIM BEFORE READING: the rename into `done/` is the one atomic step
+        # that decides who owns the entry. `_unqueue` removes an undrained entry
+        # from `inbox/`; if that remove wins, the rename fails here and the CLI
+        # never sees the line. If the rename wins, the remove fails there and
+        # the line is cancelled in the CLI instead.
+        claimed = os.path.join(done, name)
         try:
-            with open(src, "rb") as f:
-                data = f.read()
+            os.replace(os.path.join(inbox, name), claimed)
         except FileNotFoundError:
-            continue  # raced with something else draining it; not our job
+            continue  # taken back (or drained) by someone else
+        with open(claimed, "rb") as f:
+            data = f.read()
         cli_stdin.write(data)
         cli_stdin.flush()
-        os.replace(src, os.path.join(done, name))
 
 
 def _turn_state_if_grown(agent, run_dir: str, cache: dict) -> tuple:

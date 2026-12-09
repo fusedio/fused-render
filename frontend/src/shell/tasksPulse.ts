@@ -681,6 +681,9 @@ interface ChangesResponse {
   gone?: string[];
   full?: boolean;
   drafts?: DraftsDelta;
+  /** The server's seen map (`_changes`): rides every non-`full` answer so a
+   *  dot dismissed in another window clears here without a pulse poll. */
+  seen?: TasksSeen;
 }
 
 /**
@@ -932,6 +935,9 @@ function startFeed(env: ListingEnv) {
       const ctl = new AbortController();
       abort = ctl;
       let r: ChangesResponse;
+      // The seen map this answer may carry is adopted against the epoch it
+      // LEFT at, exactly as a pulse answer is (`adoptServerSeen`).
+      const departedSeen = seenEpoch;
       try {
         const since = gen;
         const viaGet = async () => {
@@ -955,6 +961,12 @@ function startFeed(env: ListingEnv) {
         if (abort === ctl) abort = null;
       }
       if (stopped) return;
+      // THE SEEN MAP FIRST, handshake included, and before any `continue`
+      // below: an answer with no rows is exactly how another window's dismissal
+      // arrives (`/api/tasks/seen` rings a keyless bump). While this feed runs
+      // the pulse is never polled (`fedElsewhere`), so without this the map was
+      // read once per document and a dot dismissed elsewhere stayed lit here.
+      adoptServerSeen(r.seen, departedSeen);
       // The first call is a handshake that only learns the current generation
       // (T:18387-18389); the floor refresh covers what moved inside it.
       const handshake = gen < 0;
@@ -1288,6 +1300,11 @@ export function refreshListing() {
 /** Whether the listing feed is the one polling `/api/tasks` right now. */
 export function listingFeedLive(): boolean {
   return listingSubs.size > 0;
+}
+
+/** Test seam: the seen map this document currently holds. */
+export function readTasksSeenForTests(): TasksSeen {
+  return seen;
 }
 
 /** Test seam: the feed is module state that outlives a `bun test` case, and a

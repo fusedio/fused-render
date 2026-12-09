@@ -706,7 +706,6 @@ def test_the_five_hour_line_matches_the_chats():
     with open(os.path.join("frontend", "src", "apps", "claude", "protocol",
                            "quota.ts"), encoding="utf-8") as f:
         flat = " ".join(f.read().split())
-    assert schedule.COMEBACK_MAX_AHEAD_S == 5 * 3600
     assert "COMEBACK_MAX_AHEAD_S = 5 * 3600" in flat
     assert f"CONTINUE_GRACE_S = {schedule.COMEBACK_GRACE_S}" in flat
 

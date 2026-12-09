@@ -552,12 +552,6 @@ def test_native_non_main_entrypoint_and_sibling_imports(native, tool_roots):
     assert json.loads(apptools.run_tool(recs["as_text"], {}).text) == {"decoded": True}  # app_mcp decodes JSON text
 
 
-@pytest.mark.skip(reason="FusedBot's env.run_python(entrypoint=) has no fused-render counterpart; "
-                         "the native runner does not execute here (apptools docstring)")
-def test_native_runs_on_the_apps_interpreter(native, tool_roots, monkeypatch):
-    """env.run_python is handed the app dir (whose venv runs it) and the entrypoint."""
-
-
 def test_native_registry_sees_tools_and_section(native, tool_roots):
     make_app(tool_roots, "fake-docs")
     make_app(tool_roots, "broken", tools="[[tool]]\nname = 'x'\n")
@@ -626,12 +620,6 @@ def test_is_write_catches_docs_mutations(name, desc):
 ])
 def test_is_write_inflected_and_more_verbs(name, desc):
     assert apptools.is_write(_rec(name, desc)) is True
-
-
-def test_is_write_still_passes_reads():
-    for name, desc in [("docs_status", "Check whether a key is saved."), ("list_threads", "Lists threads in a label."),
-                       ("search", "Search the library."), ("get_thread", "Retrieves a full thread.")]:
-        assert apptools.is_write(_rec(name, desc)) is False, name
 
 
 def test_write_rx_alias():

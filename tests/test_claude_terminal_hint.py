@@ -200,9 +200,3 @@ def test_root_path_prose_is_not_a_command(agent):
 def test_bare_command_tolerated_by_readers(agent):
     assert agent._pane_file("/compact") == ""
     assert agent._strip_terminal_hint("/compact") == "/compact"
-
-
-def test_send_and_start_use_compose_turn(agent):
-    src = inspect.getsource(agent)
-    assert src.count("_compose_turn(message, terminal_hint)") == 2
-    assert "_write_inbox_entry(run_dir, _with_terminal_hint(" not in src

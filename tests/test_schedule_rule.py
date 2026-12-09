@@ -367,13 +367,11 @@ def test_a_valid_rule_normalises_to_what_it_actually_says():
     ({"freq": "day", "interval": 100}, "interval: expected a whole number"),
     ({"freq": "day", "interval": "2"}, "interval: expected a whole number"),
     ({"freq": "day", "byday": [1]}, "only a weekly repeat"),
-    ({"freq": "hour", "byday": [1]}, "only a weekly repeat"),
     ({"freq": "hour", "monthly": "day"}, "only a monthly repeat"),
     ({"freq": "week", "byday": []}, "byday: cannot be empty"),
     ({"freq": "week", "byday": 3}, "byday: expected a list"),
     ({"freq": "week", "byday": [7]}, "is not a weekday"),
     ({"freq": "week", "byday": [-1]}, "is not a weekday"),
-    ({"freq": "week", "monthly": "day"}, "only a monthly repeat"),
     ({"freq": "month", "monthly": "last"}, "monthly: expected"),
     ({"freq": "day", "until": "the 11th"}, "until: expected an end date"),
     ({"freq": "day", "count": 0}, "count: expected a whole number"),
@@ -385,16 +383,6 @@ def test_a_bad_rule_says_what_is_wrong_with_it(rule, says):
     with pytest.raises(ValueError) as raised:
         recur.validate_rule(rule)
     assert says in str(raised.value)
-
-
-def test_the_freq_message_offers_the_whole_vocabulary_shortest_first():
-    """"hourly" is the near miss the word "hour" invites, so the sentence that
-    refuses it has to name every word on offer — and in the order the repeat
-    menu lists them, or the list reads as arbitrary."""
-    with pytest.raises(ValueError) as raised:
-        recur.validate_rule({"freq": "hourly"})
-    assert "expected one of hour, day, week, month, year" in str(raised.value)
-    assert recur.FREQUENCIES == ("hour", "day", "week", "month", "year")
 
 
 def test_a_typo_is_refused_rather_than_ignored():

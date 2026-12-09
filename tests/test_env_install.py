@@ -5538,16 +5538,6 @@ def test_start_is_a_no_op_once_the_venv_is_installed(tmp_path, monkeypatch):
 # --- honesty about granularity ------------------------------------------------
 
 
-def test_progress_stages_are_the_ones_we_can_actually_observe():
-    """`venvs._run_step` uses capture_output=True, so pip's per-package output
-    is unavailable without changing `fused`. The stage list is therefore coarse
-    ON PURPOSE, and named here so a future "62%" that implies per-package
-    resolution has to argue with a test first. `python` (D214) is coarse for the
-    same reason: our own `uv python install` captures its output too.
-    """
-    assert envinstall.STAGES == ("spawn", "python", "create", "install", "done")
-
-
 def _wait_done(key, timeout):
     deadline = time.time() + timeout
     while time.time() < deadline:

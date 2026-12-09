@@ -1,24 +1,7 @@
-"""Source-contract tests for the annotate template's anchor strategies (§17).
-
-The template picks a strategy per framed view — code-editor views anchor on a
-LINE NUMBER, everything else on element paths and quoted text — and picking the
-wrong one is silent: the gesture handlers `preventDefault()` first and bail on an
-unresolvable anchor, so a mis-detected view swallows every click and drops every
-selection with no error anywhere. That is exactly what happened to the markdown
-notes view, a CodeMirror editor whose lineNumbers gutter is present but
-**hidden**, so these pin the detection rule and the container rule that keep it
-working.
-
-It also covers what is left of the **Send to Claude** leg (§17). The handoff
-itself is gone — both halves, see the note further down where their tests used
-to be — and `annotate` is bound to no registry key. What stays is the `sent`
-stamp a stored review may still carry: how its card reads, and how the URL
-budget evicts it. That pins annotate's own source, which still holds the review
-model worth keeping.
-
-The comment store those tests also covered is gone outright (D359): comments
-live in the URL and nowhere else, so annotate.py's behavioural tests are the
-revert ones next door (tests/test_annotate_revert.py).
+"""The annotate template's stored-review model: how a card's `resolved` /
+`sent` stamps dim it (the real CSS cascade), how the URL budget evicts
+comments (the template's own `evictTarget`, run under node), and that the mode
+is bound to no registry key.
 """
 import json
 import os
@@ -79,39 +62,6 @@ def _node(script, tmp_path):
     return json.loads(out.stdout)
 
 
-def test_the_line_strategy_needs_a_gutter_that_is_actually_laid_out(source):
-    # `.cm-editor` alone was the probe, and the markdown notes view matched it:
-    # cmVisibleLines() was then always empty, so clicks were swallowed by the
-    # `!hit` bail after preventDefault, selections dropped, and stored comments
-    # never painted. Testing for `.cm-lineNumbers` is NOT enough either — that
-    # view ships basicSetup, so the gutter element EXISTS; it is `display:none`
-    # (prose, MD-18a), which is exactly why cmVisibleLines pairs only gutter
-    # elements with real height. The probe has to make the same measurement, or
-    # it disagrees with the code that consumes it.
-    body = source[source.index("const isCmDoc = (doc) => {"):]
-    body = body[:body.index("\n    };")]
-    assert '.cm-editor' in body
-    assert '.cm-lineNumbers' in body
-    assert "getBoundingClientRect().height > 0" in body
-    # And the gutter query the strategy itself reads is the same one, filtered
-    # the same way.
-    assert '.cm-lineNumbers .cm-gutterElement' in source
-    assert "gr.height > 0" in source
-
-
-def test_a_quote_in_a_gutterless_editor_anchors_on_the_stable_content_element(
-        source):
-    # A gutterless editor falls through to element/quote anchors, where the
-    # natural container is a `.cm-line` div — whose nth-of-type index shifts as
-    # lines mount and unmount on scroll, so the path drifts onto another line.
-    # `.cm-content` is structurally stable; the quote and its occurrence index do
-    # the locating inside it.
-    body = source[source.index('doc.addEventListener("mouseup"'):]
-    body = body[:body.index('doc.addEventListener("click"')]
-    assert 'cont.closest(".cm-content")' in body
-    assert "if (content) cont = content;" in body
-
-
 # --- a stored review's `sent` stamps (left by the removed handoff) ----------
 
 
@@ -130,28 +80,6 @@ def test_resolved_outranks_sent_on_a_card_that_is_both(source):
     assert _card_opacity(source, both, reverse_order=True) == 0.6
     # An open card is undimmed by any of these rules.
     assert _card_opacity(source, {"card"}) is None
-
-
-def test_a_resolved_card_does_not_also_claim_to_be_sent(source):
-    # One state, one signal: resolved is the terminal state (and owns the dim),
-    # so the "sent ↗" chip would be a second, weaker one stacked on it. Reopen
-    # clears `sent`, so the chip can never reappear stale on a reopened card.
-    assert 'const sentTag = c.sent && !c.resolved ? chip("sent ↗") : "";' in source
-
-
-def test_reopen_clears_sent(source):
-    # A reopened comment is an open one again: it loses the stamp, and with it
-    # its place in the budget's sent tier.
-    body = _block(source, "card.querySelector('[data-a=\"resolve\"]').onclick",
-                  "save(comments);")
-    assert "c.resolved = !c.resolved;" in body
-    assert "if (!c.resolved) delete c.sent;" in body
-
-
-def test_a_sent_card_says_so(source):
-    assert 'chip("sent ↗")' in source
-    assert '(c.sent ? " sent" : "")' in source
-    assert ".card.sent {" in source
 
 
 # --- URL budget eviction order ---------------------------------------------
@@ -178,37 +106,6 @@ def test_eviction_drops_resolved_before_sent_and_never_an_open_comment(
     # unsent comment survives even though it is the oldest thing in the list.
     assert got["order"] == ["resolved-old", "resolved-new", "sent-old", "sent-new"]
     assert got["left"] == ["open-oldest"]
-
-
-def test_the_budget_loop_uses_that_order_and_still_stops(source):
-    body = _block(source, "function save(arr) {", "URL size limit")
-    assert "const oldest = evictTarget(arr);" in body
-    assert "if (!oldest) break;" in body  # an all-open list must not spin forever
-    assert "resolved/sent" in body  # the bar note names both tiers now
-
-
-# --- the return trip (annotate → claude → annotate) -------------------------
-#
-# GONE. Six tests lived here. They extracted HANDOFF_PARAMS,
-# clearTopClaudeComments, returnToMode, composeAndSend, pollLoop, sendMessage and
-# resumeRun from the deleted plain chat template's `template.html` and ran them
-# under node — the
-# RECEIVING half of the handoff, whose contract was annotate's. That template is
-# deleted, so there is no shipping code left for them to execute. Deleted rather
-# than retargeted at the surviving `claude` template: it never grew the receiving
-# half either, and retargeting a test whose subject does not exist in the new
-# module means writing an assertion against nothing.
-#
-# The SENDING half is gone too: annotate's "Send to Claude" rewrote the shell
-# URL (`window.top.location`) to `_mode=claude` with the comments attached, a
-# write no surface ever received. Pinned so it does not come back half-built.
-
-
-def test_annotate_no_longer_hands_off_to_the_chat_by_url(source):
-    assert 'id="toclaude"' not in source
-    assert "window.top.location" not in source
-    assert 'params.set("_mode"' not in source
-    assert "claudeComments" not in source and "claudeReturn" not in source
 
 
 # ---------------------------------------------------- the binding that is not

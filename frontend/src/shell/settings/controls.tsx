@@ -68,6 +68,7 @@ import {
   IndexQueryControl,
 } from "./advanced";
 import { CanvasScreenshotsControl, CanvasScreenshotsFallbackControl } from "./screenshots";
+import { RollbackControl } from "./rollback";
 
 export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   appearance: AppearanceControl,
@@ -78,6 +79,7 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "launcher-hotkey": LauncherHotkeyControl,
   "launcher-row": LauncherRowControl,
   "auto-update": AutoUpdateControl,
+  rollback: RollbackControl,
   "agent-claude": ClaudeAgentControl,
   "agent-copilot": CopilotAgentControl,
   "agent-codex": CodexAgentControl,

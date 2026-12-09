@@ -4,8 +4,6 @@
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 import type { TaskRecord } from "../protocol/types";
@@ -231,22 +229,6 @@ describe("running row background button", () => {
 });
 
 describe("the background hint is always visible", () => {
-  const css = readFileSync(join(import.meta.dir, "../styles/transcript.css"), "utf8");
-  const ruleOf = (sel: string) => {
-    const i = css.indexOf(sel + " {");
-    return i < 0 ? "" : css.slice(css.indexOf("{", i) + 1, css.indexOf("}", i));
-  };
-  test("no rule hides it at rest (no opacity 0, visibility, display none); hover only restyles", () => {
-    for (const sel of [".chat-root .bg-hint", ".chat-root .live-tail > .live-tail-bg"]) {
-      const rule = ruleOf(sel);
-      expect(rule).not.toBe("");
-      expect(rule).not.toMatch(/opacity:\s*0\s*;|visibility:\s*hidden|display:\s*none/);
-    }
-    expect(css).not.toMatch(/\.live-tail:hover\s*>\s*\.live-tail-bg/);
-    expect(ruleOf(".chat-root .bg-hint")).toContain("var(--c-faint)");
-    expect(css).not.toMatch(/bg-pill|agent-card-bg/);
-    expect(ruleOf(".chat-root .bg-hint")).toMatch(/border:\s*0/);
-  });
   test("a running subagent card with the matching id draws the hint inside its top-line meta; a finished or other one does not", () => {
     const { AgentCard } = require("./AgentCard");
     const seg = (o: Record<string, unknown> = {}) => ({ kind: "tool", id: "toolu_a", name: "Agent", input: { description: "dig" }, status: "running", output: null, images: [], ...o });

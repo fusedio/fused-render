@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   MAX_SCANNING_POLLS,
   UNCOVERED_GRACE,
@@ -87,26 +85,6 @@ describe("what to do with a ranked answer", () => {
 
 // -- the one rule that is genuinely about the SOURCE ---------------------------
 //
-// Everything else this describe used to assert — the epoch tag, the poll
-// counting its ticks, the in-flight guard, the memo predicate, which rows are
-// rendered — is driven in useListingSearch.render.test.ts, where a wrong
-// condition fails instead of a renamed one. What stays is the rule that has no
-// runtime shadow: WHERE the policy lives. A hook that starts switching on
-// reasons itself would pass every behavioural test in this directory and still
-// be the bug this phase set out to remove, because the drift only shows up
-// when the server's rules change.
-
-const HOOK = readFileSync(join(import.meta.dir, "useListingSearch.ts"), "utf8");
-
-describe("who decides which source answers", () => {
-  test("the hook never spells out which reasons are permanently uncoverable", () => {
-    for (const literal of ['"mount"', '"package"', '"ignored"', '"uncovered"']) {
-      expect(HOOK).not.toContain("=== " + literal);
-    }
-    expect(HOOK).toContain("nextStep(");
-  });
-});
-
 // -- what the box is allowed to remember ---------------------------------------
 
 describe("remembersAnswer", () => {

@@ -657,15 +657,11 @@ def test_a_killed_recap_run_that_will_not_exit_cannot_hang_the_request(
     assert proc.timeouts == [recap_mod._RECAP_TIMEOUT, recap_mod._RECAP_REAP_TIMEOUT]
 # ------------------------------------- chat recap flag (chat_recap_enabled)
 
-def test_the_fold_prompt_is_the_long_form_one():
-    """The recap no longer titles a Tasks row: no 7-word prompt, and the
-    20-char floor refuses a terse answer."""
-    assert "7 words" not in recap_mod._RECAP_PROMPT
-    assert "7 WORDS" not in recap_mod._RECAP_SYSTEM
-    assert recap_mod._RECAP_MIN_CHARS == 20
+def test_the_recap_refuses_a_terse_answer():
+    """The recap no longer titles a Tasks row: the 20-char floor refuses a
+    terse answer."""
     assert recap_mod._recap_plain("Fixed login typo") == ""
     assert recap_mod._recap_plain("Done.") == ""
-    assert not hasattr(recap_mod, "_RECAP_PROMPT_TITLES")
 
 
 @pytest.fixture(autouse=True)

@@ -81,8 +81,6 @@ def test_the_environment_is_declared_in_the_folder_and_nothing_tiles():
 
 
 def test_the_page_renders_from_the_vendored_bundle_not_a_tile_server():
-    html = _template()
-    assert 'import("/template-assets/map.bundle.mjs")' in html
     assert (VENDOR / "map.bundle.mjs").exists()
     assert (VENDOR / "map.worker.bundle.mjs").exists(), (
         "the GeoTIFF decoder worker the bundle points at is missing")
@@ -93,9 +91,6 @@ def test_the_page_renders_from_the_vendored_bundle_not_a_tile_server():
     assert (VENDOR / "laz-perf.wasm").exists(), "the LAZ decoder the bundle points at is missing"
     assert 'new URL("./laz-perf.wasm",import.meta.url)' in bundle
     assert "unpkg.com/laz-perf" not in bundle
-    # The engine-host proxy and its tile URLs belonged to the old daemon.
-    for stale in ("api/engines", "map_render.py", "vtile_url", "tile_url"):
-        assert stale not in html, f"template still references the tile server: {stale}"
 
 
 def test_python_runs_only_for_what_the_browser_cannot_read():
@@ -249,18 +244,6 @@ def test_the_bundle_stylesheet_carries_the_vector_librarys_own():
     css = (VENDOR / "map.bundle.css").read_text(encoding="utf-8")
     for selector in (".vector-control-panel {", ".vector-control-popup {", ".vector-control-popup-table td {"):
         assert selector in css, selector
-    build = (ROOT / "scripts" / "vendor-map" / "build.sh").read_text(encoding="utf-8")
-    assert "maplibre-gl-vector/dist/maplibre-gl-vector.css" in build
-
-
-def test_a_big_geoparquet_is_read_by_row_group_in_a_worker_the_build_makes():
-    html = _template()
-    assert 'new Worker("/template-assets/parquet.worker.bundle.mjs", { type: "module" })' in html
-    assert (VENDOR / "parquet.worker.bundle.mjs").exists()
-    build = (ROOT / "scripts" / "vendor-map" / "build.sh").read_text(encoding="utf-8")
-    assert "parquet-worker.mjs" in build and "$VENDOR/parquet.worker.bundle.mjs" in build
-    package = (ROOT / "scripts" / "vendor-map" / "package.json").read_text(encoding="utf-8")
-    assert '"hyparquet":' in package and '"hyparquet-compressors":' in package
 
 
 def _geoparquet(path: Path, crs=None, encoding="WKB"):

@@ -3564,6 +3564,49 @@ export function createChatController(deps: ControllerDeps): ChatController {
     }
   }
 
+  /** One take-back at a time: a second ↑ while the first is still asking would
+   *  target the same newest line, and after it is gone, the next one down. */
+  let unqueueing = false;
+  async function unqueueNewest(): Promise<string | null> {
+    const runId = activeRun;
+    if (disposed || !runId || unqueueing) return null;
+    unqueueing = true;
+    try {
+      return await unqueueTarget(runId);
+    } finally {
+      unqueueing = false;
+    }
+  }
+
+  async function unqueueTarget(runId: string): Promise<string | null> {
+    // The newest line this page sent and the inbox confirmed; else, after a
+    // reload or from another tab, the newest line the run reports holding.
+    const mine = [...queued].reverse().find((q) => q.landed && q.opts.clientId && !q.handedBack);
+    const row = [...state.inbox].reverse().find((m) => m.uuid);
+    const target = mine?.opts.clientId || row?.uuid;
+    if (!target) return null;
+    // Held before asking: a poll landing while the server cancels drops the
+    // queue entry (`reconcileQueued`) but not its bubble.
+    const bubble = mine?.bubble;
+    const typed = mine?.typed;
+    let res: { cancelled: boolean; text?: string } | { error: string };
+    try {
+      res = await run("unqueue", { run_id: runId, client_uuid: target });
+    } catch {
+      return null;
+    }
+    if (disposed || !("cancelled" in res) || !res.cancelled) return null;
+    const entry = queued.find((q) => q.opts.clientId === target);
+    if (bubble) dropTurn(bubble);
+    if (entry) {
+      queued.splice(queued.indexOf(entry), 1);
+      publishQueued();
+    }
+    const inboxRow = state.inbox.find((m) => m.uuid === target);
+    publishInbox(state.inbox.filter((m) => m.uuid !== target));
+    return typed || res.text || inboxRow?.text || entry?.wire || null;
+  }
+
   async function stopRun(): Promise<void> {
     if (disposed) return;
     const runId = activeRun;
@@ -5316,6 +5359,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     cancelFork,
     stopRun,
     sendQueuedNow,
+    unqueueNewest,
     applyPermission,
     allowDenied,
     decidePermission,

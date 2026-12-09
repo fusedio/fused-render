@@ -2,8 +2,6 @@
 // handler, the reconcile) needs a DOM and a React renderer, neither of which
 // the frontend test setup has — see shortcut-chord.test.ts.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   EMPTY_SELECTION,
   firstEntryPath,
@@ -20,7 +18,6 @@ import {
 } from "./selection";
 // The whole module, to assert what it no longer offers (see the folder
 // auto-select block below).
-import * as selectionModule from "./selection";
 
 // Rows as the listing hands them over: the rendered (sorted) path order plus
 // the path→row map the table builds anyway.
@@ -71,44 +68,6 @@ describe("firstEntryPath", () => {
   });
 });
 
-// OPENING A FOLDER SELECTS NOTHING (FS-16, D278 — superseding D263's answer
-// and, with it, D240's). The rule is now an ABSENCE, so there is no function
-// left to test and the whole `autoSelectPath` suite is gone with the decision it
-// pinned: a folder's pane opens on its self target and its `Select a file to
-// preview.` hint, which is what FS-11 already describes.
-//
-// What is left to defend is that the behaviour does not creep back, and that
-// takes both halves below. A re-added helper with no caller would pass a
-// "Listing does not call it" check while re-inviting the behaviour; a caller
-// re-added under another name would pass an "export is gone" check.
-describe("a freshly opened folder selects nothing", () => {
-  test("no folder auto-select decision is exported at all", () => {
-    const exported = Object.keys(selectionModule);
-    expect(exported).not.toContain("autoSelectPath");
-    // Its "has something already claimed the selection?" guard existed only to
-    // hold that shot back, so it goes with it.
-    expect(exported).not.toContain("selectionClaimed");
-    // SEARCH auto-selection is a DIFFERENT surface and is untouched: typing a
-    // query still lands on the top hit, so the pane and Enter have a target.
-    expect(exported).toContain("searchAutoSelectPath");
-    // …and its shared "first row that is actually on screen" helper stays too.
-    expect(exported).toContain("firstEntryPath");
-  });
-
-  test("the listing runs no auto-select over a folder's rows", () => {
-    // The effect needs a DOM and a React renderer this setup does not have (see
-    // the file header), so the absence is pinned at the source. The lookbehind
-    // keeps `searchAutoSelectPath` from matching.
-    const src = readFileSync(join(import.meta.dir, "../Listing.tsx"), "utf8");
-    expect(src).not.toMatch(/(?<![A-Za-z])autoSelectPath/);
-    expect(src).not.toContain("selectionClaimed");
-    expect(src).not.toContain("autoSelectedRef");
-    // Deep links and the cross-remount stash are NOT part of this removal: a
-    // `?sel=` and a click in the pre-stat scaffold still seed the selection.
-    expect(src).toContain("nextSearchSelection(");
-  });
-});
-
 // What happens when the LEAD's row is not among the rendered rows — the one
 // remaining way a row the user never chose could end up selected (D279).
 //
@@ -145,13 +104,6 @@ describe("selectionAfterVanish", () => {
     expect(selectionAfterVanish([], -1)).toEqual(EMPTY_SELECTION);
   });
 
-  // The reconcile effect needs a DOM and a React renderer this setup does not
-  // have, so the wiring is pinned at the source: the decision must not be
-  // re-inlined as a bare clamp, which is the shape the bug had.
-  test("the reconcile's vanished-lead path defers to this decision", () => {
-    const src = readFileSync(join(import.meta.dir, "./useListingSelection.ts"), "utf8");
-    expect(src).toContain("selectionAfterVanish(rows, lastSelIndexRef.current)");
-  });
 });
 
 describe("rangeBetween", () => {
@@ -314,77 +266,6 @@ describe("cameFromSelParam", () => {
   });
 });
 
-// The unified model, pinned at the source: neither half may be conditioned on
-// the preview pane again. A single click used to OPEN when the pane was off
-// and merely SELECT when it was on — two click models in one view, decided by
-// a layout state the user did not even control. D460
-// deleted double-click entirely: a plain click both selects (on the press)
-// and opens (on the release), unconditionally, in every listing.
-describe("the listing rows wire both halves of the model", () => {
-  const src = readFileSync(join(import.meta.dir, "../Listing.tsx"), "utf8");
-
-  test("a press selects and never navigates", () => {
-    const press = src.slice(
-      src.indexOf("const onRowPointerDown ="),
-      src.indexOf("const onRowPointerUp ="),
-    );
-    expect(press).toContain("rowPressAction");
-    expect(press).not.toContain("navigate(");
-  });
-
-  test("the release opens a plain click, unconditionally — no double-click left", () => {
-    const release = src.slice(
-      src.indexOf("const onRowPointerUp ="),
-      src.indexOf("// Kill the browser's own text selection"),
-    );
-    expect(release).toContain("navigate(row.path");
-    // The double-click detour is gone outright, not merely unconditional.
-    expect(src).not.toContain("onRowDoubleClick");
-    expect(src).not.toContain("onDoubleClick");
-  });
-
-  // A habitual double-click now double-opens (the second press lands on
-  // whatever row the newly-opened folder painted under the cursor) unless
-  // something swallows it — pinned as source wiring since a headless test
-  // cannot drive two real pointer events through React in sequence.
-  test("a press right after an open is swallowed, not read as an action", () => {
-    const down = src.slice(
-      src.indexOf("const onRowPointerDown ="),
-      src.indexOf("const onRowPointerUp ="),
-    );
-    // The guard is the FIRST thing a press does — before rowPressAction is
-    // even asked, so a suppressed press builds no selection either.
-    expect(down).toMatch(/if \(Date\.now\(\) < suppressPressUntilRef\.current\) return;/);
-    expect(down.indexOf("suppressPressUntilRef")).toBeLessThan(down.indexOf("rowPressAction"));
-    const up = src.slice(
-      src.indexOf("const onRowPointerUp ="),
-      src.indexOf("// Kill the browser's own text selection"),
-    );
-    // Armed only on the branch that actually navigates, and before the
-    // navigate call — the second press can arrive before this call returns.
-    expect(up).toMatch(/suppressPressUntilRef\.current = Date\.now\(\) \+ OPEN_SUPPRESS_MS;\s*\n\s*navigate\(row\.path/);
-  });
-
-  // The failure this whole model exists to rule out: rows are drag sources, and
-  // a draggable element does not reliably deliver the click after the press. A
-  // selection path hung off `click` is one that can silently stop working.
-  //
-  // Checked over BOTH row shapes — the plain listing's and the search hits' —
-  // because they are written out separately and only one of them was ever
-  // wrong at a time.
-  test("neither row shape selects on a click event", () => {
-    expect(src).not.toContain("onRowClick");
-    const rows = src.split("data-flip-key={childPath}").slice(1);
-    expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      const props = row.slice(0, row.indexOf("onContextMenu"));
-      expect(props).toContain("onPointerDown={(e) => onRowPointerDown(e, childPath, entry.is_dir)}");
-      expect(props).not.toContain("onClick=");
-      expect(props).not.toContain("onMouseDown=");
-    }
-  });
-});
-
 describe("searchAutoSelectPath", () => {
   const sel = (lead: string) => oneSelected(lead);
 
@@ -543,20 +424,6 @@ describe("nextSearchSelection", () => {
     const out = nextSearchSelection(claimed, paths, byPath, oneSelected("/d/a.ts"), true);
     expect(out.select).toBeNull();
     expect(out.state.userClaimed).toBe(true);
-  });
-
-  test("the effect never resets its state per query", () => {
-    // The regression this whole module move fixes: Listing kept the record in
-    // a ref cleared by a `[q]` effect, so every keystroke told the next
-    // re-rank that the user's selection was the app's own guess — and it was
-    // duly overwritten with the new top hit. The state must be threaded, not
-    // reset; a query change is not a reason to forget who chose the row.
-    const src = readFileSync(join(import.meta.dir, "../Listing.tsx"), "utf8");
-    expect(src).toContain("nextSearchSelection(");
-    expect(src).not.toMatch(/searchSelectRef\.current\s*=\s*INITIAL_SEARCH_SELECT/);
-    // the ref is only ever assigned the state the decision hands back
-    const writes = src.match(/searchSelectRef\.current\s*=\s*[^;]+/g) ?? [];
-    expect(writes).toEqual(["searchSelectRef.current = state"]);
   });
 
   test("an empty selection before anything was placed is still filled", () => {

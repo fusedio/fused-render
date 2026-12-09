@@ -114,6 +114,27 @@ def staged_bundle_path(bundle: str) -> str:
     return os.path.join(parent, "." + stem + _STAGED_SUFFIX)
 
 
+def rollback_marker_path(bundle: str) -> str:
+    """The file that marks the staged copy beside `bundle` as a ROLLBACK: an
+    older version the user chose (update/rollback.py). A sibling of the staged
+    bundle, never a file inside it (that would break its code signature), and
+    not named `.app`, so Launch Services never looks at it. Two lines: the
+    version rolled back TO, then the version rolled back FROM."""
+    return staged_bundle_path(bundle) + ".rollback"
+
+
+def rollback_marker(bundle: str) -> tuple[str, str] | None:
+    """(to, from) from the rollback marker beside `bundle`, or None."""
+    try:
+        with open(rollback_marker_path(bundle), "r", encoding="utf-8") as f:
+            lines = [line.strip() for line in f.read().splitlines()]
+    except OSError:
+        return None
+    if len(lines) < 2 or not lines[0] or not lines[1]:
+        return None
+    return lines[0], lines[1]
+
+
 def bundle_version(bundle: str) -> str | None:
     """CFBundleShortVersionString of a .app bundle, None when unreadable."""
     try:
@@ -125,12 +146,22 @@ def bundle_version(bundle: str) -> str | None:
 
 def staged_version(bundle: str) -> str | None:
     """The version staged beside `bundle`, ONLY when it is newer than the
-    bundle itself; None otherwise. The "newer" test is the rule every
-    reader shares (this module, the update manager's `_disk_version`, and
-    the quit-time apply): a staged copy that is not newer — the user dragged
-    a newer DMG over the app while an older download sat staged — must never
-    win, or the quit would downgrade the app and the restart dialog would
-    relaunch into it."""
+    bundle itself, or is the exact version a rollback marker names; None
+    otherwise. The "newer" test is the rule every reader shares (this module,
+    the update manager's `_disk_version`, and the quit-time apply): a staged
+    copy that is not newer — the user dragged a newer DMG over the app while
+    an older download sat staged — must never win, or the quit would
+    downgrade the app and the restart dialog would relaunch into it.
+
+    The rollback marker (to, from) changes that both ways:
+    * an OLDER staged copy counts when it is the marker's `to` AND the bundle
+      is still the marker's `from`. A brew upgrade or DMG drag since then
+      makes the bundle something else, and the rollback no longer applies
+      over it;
+    * a NEWER staged copy does NOT count when the bundle already IS the
+      marker's `to`: that copy is the bundle the rollback displaced, left
+      under the staged name by a quit killed between the exchange and the
+      park. Applying it would undo the rollback."""
     staged = staged_bundle_path(bundle)
     if not os.path.isdir(staged):
         return None
@@ -148,10 +179,15 @@ def staged_version(bundle: str) -> str | None:
         return None
     from fused_render.update.common import is_newer  # leaf module, no cycle
 
+    marker = rollback_marker(bundle)
     try:
         if not is_newer(version, current):
+            if marker is not None and marker == (version, current) and version != current:
+                return version
             return None
     except ValueError:
+        return None
+    if marker is not None and marker[0] == current:
         return None
     return version
 
