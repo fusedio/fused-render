@@ -624,6 +624,18 @@ test("↑ does nothing when nothing is parked, or when the seat is not wired", (
   expect(empty.press("ArrowUp")).toBe(false);
 });
 
+test("↑ in an EMPTY box asks the run for a line it holds; typed text or nothing held leaves ↑ to history", () => {
+  let asked = 0;
+  const c = mount({ hasQueued: true, onUnqueue: () => void asked++ });
+  expect(c.press("ArrowUp")).toBe(true);
+  expect(asked).toBe(1);
+  // The words come back through the restore seat, not straight into the box.
+  expect(c.box().props.value).toBe("");
+  const idle = mount({ hasQueued: false, onUnqueue: () => void asked++ });
+  expect(idle.press("ArrowUp")).toBe(false);
+  expect(asked).toBe(1);
+});
+
 test("the outbox hint names the parked lines under the box, and not-sent rows apart", () => {
   const hint = (c: ReturnType<typeof mount>) =>
     c.root.findAllByProps({ className: "c-queued c-outbox" }).map((n) => n.props.children);

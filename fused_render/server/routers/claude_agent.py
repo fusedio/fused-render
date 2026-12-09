@@ -99,6 +99,7 @@ ACTIONS: dict[str, str] = {
     "live_host": "_live_host",
     "send": "_send",
     "send_now": "_send_now_queued",
+    "unqueue": "_unqueue",
     "set_mode": "_set_mode",
     "commands": "_commands",
     "task_output": "_task_output",

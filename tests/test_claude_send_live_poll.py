@@ -430,3 +430,23 @@ def test_a_result_after_the_first_echo_keeps_the_gate_while_a_line_is_undrained(
     polled = agent._poll("run")
     assert polled["done"] is False
     assert (run_dir / "pending_echo").exists()
+
+
+def test_a_send_taken_back_by_unqueue_no_longer_holds_the_turn_open(
+        agent, run_dir):
+    """↑ takes a follow-up back before the CLI reads it, so its echo never
+    comes. The take-back appends a cancel token (never rewriting the file a
+    concurrent `_send` appends to), and the poll then waits for one echo
+    fewer: none here, so the finished turn reads done again."""
+    _write(run_dir, [_user_row("turn one"), _text_row("Turn one answer."),
+                      _result_row("Turn one answer.")])
+    _setup(agent, run_dir)
+    agent._send("run", "second message", "", client_uuid="take-back-1")
+    assert agent._poll("run")["done"] is False
+
+    assert agent._unqueue("run", "take-back-1")["cancelled"] is True
+    marker = (run_dir / "pending_echo").read_text(encoding="utf-8").split()
+    assert len(marker) == 2 and marker[-1] == agent._ECHO_CANCELLED
+    poll = agent._poll("run")
+    assert poll["done"] is True
+    assert not (run_dir / "pending_echo").exists()
