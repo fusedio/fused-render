@@ -427,6 +427,28 @@ def test_the_turn_carries_across_an_incremental_read(projects_dir):
     assert m["anchor"] == "u0"
 
 
+def test_claude_text_after_a_line_typed_mid_run_lands_on_that_line(projects_dir):
+    # A line typed into a running turn is a `queued_command` attachment, drawn
+    # by the chat as its own bubble (keyed by `source_uuid`): Claude's text
+    # after it answers THAT bubble. Machinery in the same record moves nothing.
+    def queued(text, uuid, **extra):
+        return {"type": "attachment", "uuid": f"r-{uuid}", "timestamp": "2026-12-09T10:00:03Z",
+                "attachment": {"type": "queued_command", "source_uuid": uuid,
+                               "prompt": [{"type": "text", "text": text}], **extra}}
+    p = _write(projects_dir, "s", [
+        _user("start the long job", i=0),
+        _assistant({"type": "text", "text": "working on the walrus"}, i=1),
+        queued("also check the logs", "q1"),
+        _assistant({"type": "text", "text": "the walrus logs are clean"}, i=2),
+        queued("<task-notification>done</task-notification>", "q2",
+               commandMode="task-notification"),
+        _assistant({"type": "text", "text": "a walrus notification arrived"}, i=3)])
+    tasks_search.sync()
+    got = {m["snippet"]: m["anchor"] for m in tasks_search.task_messages("walrus", str(p))[0]}
+    assert got == {"working on the walrus": "u0", "the walrus logs are clean": "q1",
+                   "a walrus notification arrived": "q1"}
+
+
 def test_snippets_read_as_words_not_markdown():
     md = ("## OpenVPN now\n- **Your Mac's VPN is connected again**\n"
           "| a | b |\n|---|---|\n| **OpenVPN server** | `openvpn` |\n"

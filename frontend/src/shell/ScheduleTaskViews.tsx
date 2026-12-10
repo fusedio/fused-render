@@ -3905,6 +3905,22 @@ function TaskNode({
   // fallback cannot drift between views.
   const line = cardTitleLine(task);
   const label = line.text || "(untitled)";
+  // A RESULT'S TITLE IS HELD OPEN at min(140px, 30%) beside its chips — but
+  // never wider than its own words (tasks.css `--title-fit`): a short title
+  // kept at 140px read as a hole before the chips.
+  const titleRef = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el?.style) return;
+    if (!searching || typeof document.createRange !== "function") {
+      el.style.removeProperty("--title-fit");
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const w = Math.ceil(range.getBoundingClientRect().width);
+    if (w > 0) el.style.setProperty("--title-fit", `${w}px`);
+  }, [searching, label]);
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
   // (the lane, and whether its next run has already gone by).
@@ -4900,6 +4916,7 @@ function TaskNode({
             is `position: fixed` on <body>, so this element's own clipping has no
             say in whether the caption is readable. */}
         <span
+          ref={titleRef}
           className={"tasks-title" + (ahead ? " is-upcoming" : "") + (unread > 0 ? " is-unread" : "")}
           /* The caption is the WHOLE of whatever this line is one line of — the
              untruncated message when the row is showing one, the title when it

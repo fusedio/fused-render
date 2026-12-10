@@ -803,7 +803,9 @@ export const Transcript = memo(function Transcript({
     let timer = 0;
     const seek = () => {
       const turn = findTurn(log.current, uuid);
-      const hit = turn ? findWords(turn, words) : null;
+      // The exchange alone first: the fold just opened may not have drawn yet,
+      // and a later mention below it must not win the race.
+      const hit = turn ? findWords(turn, words, tries >= 6) : null;
       if (hit) land(hit);
       else if (++tries < 12) timer = window.setTimeout(seek, 120);
     };
@@ -1643,15 +1645,34 @@ function findTurn(log: HTMLElement | null, uuid: string): HTMLElement | null {
 }
 
 /** The element in `turn`'s exchange — the turn and the turns after it, up to
- *  the next anchored (typed) turn — that holds the first place `words` are
+ *  the next anchored (user) turn — that holds the first place `words` are
  *  said. Matched over the exchange's text as ONE string, whitespace collapsed
  *  and case folded, so words that rendered markdown split across elements
  *  (a code span, bold) still match; mapped back to the text node it starts
- *  in. Then the first word alone. Null when nothing says them. */
-function findWords(turn: HTMLElement, words: string): HTMLElement | null {
+ *  in. Then the rest of the log below it (an anchor indexed before a bubble
+ *  the chat draws between them still names the right words), then the first
+ *  word alone in the exchange — those two only when `wide`, once the opened
+ *  fold has had its time to draw. Null when nothing says them. */
+function findWords(turn: HTMLElement, words: string, wide: boolean): HTMLElement | null {
+  const want = words.toLowerCase().replace(/\s+/g, " ").trim();
+  const exchange = flatText(turn, true);
+  const tries: [() => ReturnType<typeof flatText>, string][] = [[() => exchange, want]];
+  if (wide) tries.push([() => flatText(turn, false), want], [() => exchange, want.split(" ")[0] ?? ""]);
+  for (const [text, w] of tries) {
+    if (w.length < 2) continue;
+    const { flat, owner, nodes } = text();
+    const at = flat.indexOf(w);
+    if (at >= 0) return nodes[owner[at]!]?.parentElement ?? null;
+  }
+  return null;
+}
+
+/** The text from `turn` on — to the next anchored turn when `exchange`, else
+ *  to the end of the log — as one folded string, with each character's node. */
+function flatText(turn: HTMLElement, exchange: boolean): { flat: string; owner: number[]; nodes: Text[] } {
   const nodes: Text[] = [];
   for (let el: Element | null = turn; el; el = el.nextElementSibling) {
-    if (el !== turn && el.matches(".turn[data-msg]")) break;
+    if (exchange && el !== turn && el.matches(".turn[data-msg]")) break;
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n as Text);
   }
@@ -1666,13 +1687,7 @@ function findWords(turn: HTMLElement, words: string): HTMLElement | null {
       owner.push(i);
     }
   });
-  const want = words.toLowerCase().replace(/\s+/g, " ").trim();
-  for (const w of [want, want.split(" ")[0] ?? ""]) {
-    if (w.length < 2) continue;
-    const at = flat.indexOf(w);
-    if (at >= 0) return nodes[owner[at]!]?.parentElement ?? null;
-  }
-  return null;
+  return { flat, owner, nodes };
 }
 
 function scrollToAnchor(el: HTMLElement, still: boolean): void {

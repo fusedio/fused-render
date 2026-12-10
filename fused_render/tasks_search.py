@@ -109,6 +109,7 @@ _SIDECHAIN = (b'"isSidechain":true', b'"isSidechain": true')
 _USER = (b'"type":"user"', b'"type": "user"')
 _ASSISTANT = (b'"type":"assistant"', b'"type": "assistant"')
 _TEXT = (b'"type":"text"', b'"type": "text"')
+_QUEUED = (b'"type":"queued_command"', b'"type": "queued_command"')
 
 _WS = re.compile(r"\s+")
 # C0 controls but tab and newlines: never prose, and \x02/\x03 are the
@@ -325,6 +326,37 @@ def line_message(line: bytes) -> tuple[str, float, str, str] | None:
             uuid if isinstance(uuid, str) else "", text)
 
 
+def steered_uuid(line: bytes) -> str:
+    """The uuid the chat draws a line the person typed INTO A RUNNING TURN
+    under, or "" for any other line. Claude Code persists such a line as an
+    `attachment` of type `queued_command`, never as a `user` record, and the
+    chat draws it as its own user bubble (`agent._steered_prompt`: human
+    origin only, keyed by `source_uuid`). Claude's text after it answers THAT
+    bubble, so it is the anchor a match line must land on: anchored to the
+    typed message before it, the chat looked for the words in an exchange
+    that ends at this bubble and never found them (D1608)."""
+    if not _has(line, _QUEUED) or _has(line, _SIDECHAIN):
+        return ""
+    try:
+        obj = json.loads(line)
+    except ValueError:
+        return ""
+    att = obj.get("attachment") if isinstance(obj, dict) else None
+    if obj.get("type") != "attachment" or not isinstance(att, dict) \
+            or att.get("type") != "queued_command" or att.get("isMeta") \
+            or att.get("commandMode") == "task-notification":
+        return ""
+    origin = att.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return ""
+    text = tasks_store.first_text(att.get("prompt")).strip()
+    if not text or tasks_store.is_machinery(text) or tasks_store.is_interrupt_mark(text) \
+            or not (tasks_store.strip_machinery(text) or tasks_store.ann_notes(text)):
+        return ""
+    uuid = att.get("source_uuid") or obj.get("uuid")
+    return uuid if isinstance(uuid, str) else ""
+
+
 def line_text(line: bytes) -> str:
     """One raw JSONL line's conversation text, or "" (`line_message`'s text)."""
     msg = line_message(line)
@@ -341,7 +373,8 @@ def _file_texts(p: str, start: int, turn: str = "") -> tuple[list[tuple[str, flo
 
     `anchor` is what the chat can land on (`msg=`): a typed message's own uuid,
     and for Claude's text the uuid of the turn it answers (the newest typed
-    message before it) — `turn` carries that across incremental reads."""
+    message before it, a line typed into a running turn included:
+    `steered_uuid`) — `turn` carries that across incremental reads."""
     texts: list[tuple[str, float, str, str]] = []
     offset = start
     try:
@@ -385,6 +418,8 @@ def _file_texts(p: str, start: int, turn: str = "") -> tuple[list[tuple[str, flo
                             if role == "user" and uuid:
                                 turn = uuid
                             texts.append((role, when, uuid if role == "user" and uuid else turn, text))
+                        else:
+                            turn = steered_uuid(line) or turn
                 offset += cut + 1
                 rest = data[cut + 1:]
             fh.seek(max(0, offset - _GUARD))

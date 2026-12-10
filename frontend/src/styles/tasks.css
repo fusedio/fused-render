@@ -3763,7 +3763,9 @@ button.tasks-draft-pill.is-on:focus-visible {
   flex: 0 0 auto;
 }
 .tasks-row:has(.tasks-match-chips) .tasks-title {
-  min-width: min(140px, 30%);
+  /* Never past the title's own words (`--title-fit`, measured by the row):
+     a short title held at 140px left a hole before the chips. */
+  min-width: min(140px, 30%, var(--title-fit, 140px));
 }
 /* …AND A SEARCH RESULT'S REPLY, the first to give way, is hidden outright
    once its room is a stub ("P…", 1px): `is-stub`, set by the row's own
@@ -3771,6 +3773,12 @@ button.tasks-draft-pill.is-on:focus-visible {
    the width it was measured at stands. */
 .tasks-title-reply.is-stub {
   visibility: hidden;
+}
+/* …and its words leave the layout: the box's width is flex's (`1 1 0`, no
+   minimum), never its content's, so nothing measured moves — but a hidden
+   stub no longer keeps a sliver of text box for anything to find. */
+.tasks-title-reply.is-stub .tasks-title-reply-text {
+  display: none;
 }
 .tasks-title-reply-text {
   /* The clamp the reply box had, kept on the words inside it. */
