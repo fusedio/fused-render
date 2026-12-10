@@ -112,7 +112,6 @@ def test_the_one_pass_screen_answers_as_the_two_spelling_screen_did():
             # (`_note_served` leaves first), and the old screen answered it
             # the same way all the same.
             _old_assistant_row(line)), line
-        assert tasks_mod._reply_fate(line) == _old_reply_fate(line)
         assert tasks_mod._assistant_row(line) == _old_assistant_row(line)
 
 

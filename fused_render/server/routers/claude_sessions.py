@@ -250,10 +250,8 @@ STATUSES = ("in_progress", "done", "archived")
 # app.py -> routers is the cycle). Aliased here rather than renamed at every use
 # site so this module — and the Tasks router next door, which reads these names
 # off it — keeps reading exactly as it did. See that module for the rule itself.
-_HOUSEKEEPING_TYPES = session_liveness.HOUSEKEEPING_TYPES
 _RUNNING_WINDOW_SEC = session_liveness.RUNNING_WINDOW_SEC
 _STALE_TAIL_SEC = session_liveness.STALE_TAIL_SEC
-_TAIL_BYTES = session_liveness.TAIL_BYTES
 
 
 def _load_state(filename: str) -> dict:
@@ -940,8 +938,6 @@ def _recap_reap(proc) -> None:
 #: asking it to read a file got "I don't have a tool available").
 _COPILOT_RECAP_NO_TOOLS = agent_oneshot.COPILOT_NO_TOOLS
 
-_COPILOT_SESSION_ID_RE = agent_oneshot.COPILOT_SESSION_ID_RE
-
 
 def _recap_oneshot(agent, backend: str, tail: str,
                    prompts: tuple[str, str] | None, raw: bool) -> str:
@@ -1000,13 +996,6 @@ def _recap_cursor(agent, tail: str,
     workspace, the prompt on stdin (docs/CURSOR_BACKEND.md D12/D16) —
     `agent_oneshot._prepare_cursor`."""
     return _recap_oneshot(agent, "cursor", tail, prompts, raw)
-
-
-# Kept as names for readers that import them; the facts live in agent_oneshot.
-_GEMINI_RECAP_POINTER = agent_oneshot.GEMINI_POINTER
-_GEMINI_RECAP_POLICY = agent_oneshot.GEMINI_POLICY
-_GEMINI_RECAP_POLICY_NAME = agent_oneshot.GEMINI_POLICY_NAME
-_gemini_recap_policy_path = agent_oneshot.gemini_policy_path
 
 
 def _chat_recap_on() -> bool:

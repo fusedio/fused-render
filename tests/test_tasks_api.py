@@ -1267,7 +1267,7 @@ def test_the_last_message_survives_an_incremental_re_read(
 
 
 def test_a_tool_only_turn_still_clears_a_failed_mark(client, projects_dir):
-    # A tool_use row whose INPUT carries text blocks passes `_reply_fate`'s
+    # A tool_use row whose INPUT carries text blocks passes `_line_verdict`'s
     # substring screen as an ordinary assistant reply, and an ordinary reply
     # after an API error means the turn was retried and answered: `failed`
     # clears. This is the one thing an assistant line still contributes to the
