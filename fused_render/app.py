@@ -2071,6 +2071,9 @@ def main() -> None:
     # openurls_target_path tells the two apart.
     def application_openURLs_(self, _app, urls):
         from fused_render.deeplink import (
+            ADD_DEPLOYMENT_PARAM,
+            DEPLOYMENT_PREFS_PAGE,
+            deployment_payload_from,
             is_fda_relaunch_url,
             is_launch_url,
             is_relaunch_url,
@@ -2112,6 +2115,17 @@ def main() -> None:
                 # …and no session restore either (WS-57): the page that
                 # linked here is the surface.
                 state["launch_only"] = True
+                continue
+            setup = deployment_payload_from(raw)
+            if setup and state["ready"] and state["windows"] is not None:
+                # A workbench's setup link comes back to the window the
+                # person left for the browser (its Add dialog reopens on the
+                # link there), not a new one.
+                from PyObjCTools import AppHelper
+
+                AppHelper.callAfter(
+                    state["windows"].open_in_last_used,
+                    f"http://127.0.0.1:{port}{DEPLOYMENT_PREFS_PAGE}&{ADD_DEPLOYMENT_PARAM}={setup}")
                 continue
             app_dir = openurls_app_folder(raw)
             if app_dir is not None:
