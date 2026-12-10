@@ -300,11 +300,15 @@ def _assistant_text(obj: dict) -> str:
 
 def line_message(line: bytes) -> tuple[str, float, str, str] | None:
     """One raw JSONL line as `(role, at, uuid, text)` — role "user" or
-    "assistant", `at` epoch seconds (0 when unstamped), the record's own uuid —
+    "assistant", `at` epoch seconds (0 when unstamped), the uuid the chat draws
+    it under (the record's own; a mid-run line's `source_uuid`: `_steered`) —
     or None for a line that is no conversation. Screened before parsing: see
     the module docstring."""
     if _has(line, _TOOL_RESULT) or _has(line, _SIDECHAIN):
         return None
+    steered = _steered(line)
+    if steered is not None:
+        return ("user", *steered)
     if _has(line, _USER):
         kind = "user"
     elif _has(line, _ASSISTANT) and _has(line, _TEXT):
@@ -326,35 +330,38 @@ def line_message(line: bytes) -> tuple[str, float, str, str] | None:
             uuid if isinstance(uuid, str) else "", text)
 
 
-def steered_uuid(line: bytes) -> str:
-    """The uuid the chat draws a line the person typed INTO A RUNNING TURN
-    under, or "" for any other line. Claude Code persists such a line as an
+def _steered(line: bytes) -> tuple[float, str, str] | None:
+    """A line the person typed INTO A RUNNING TURN as `(at, uuid, text)`, or
+    None for any other line. Claude Code persists such a line as an
     `attachment` of type `queued_command`, never as a `user` record, and the
     chat draws it as its own user bubble (`agent._steered_prompt`: human
-    origin only, keyed by `source_uuid`). Claude's text after it answers THAT
-    bubble, so it is the anchor a match line must land on: anchored to the
+    origin only — no task-notification, meta, peer or coordinator line —
+    keyed by `source_uuid`). So it is indexed as a user message that lands on
+    itself, and Claude's text after it answers THAT bubble: anchored to the
     typed message before it, the chat looked for the words in an exchange
     that ends at this bubble and never found them (D1608)."""
     if not _has(line, _QUEUED) or _has(line, _SIDECHAIN):
-        return ""
+        return None
     try:
         obj = json.loads(line)
     except ValueError:
-        return ""
+        return None
     att = obj.get("attachment") if isinstance(obj, dict) else None
     if obj.get("type") != "attachment" or not isinstance(att, dict) \
             or att.get("type") != "queued_command" or att.get("isMeta") \
             or att.get("commandMode") == "task-notification":
-        return ""
+        return None
     origin = att.get("origin")
     if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
-        return ""
+        return None
     text = tasks_store.first_text(att.get("prompt")).strip()
-    if not text or tasks_store.is_machinery(text) or tasks_store.is_interrupt_mark(text) \
-            or not (tasks_store.strip_machinery(text) or tasks_store.ann_notes(text)):
-        return ""
+    if not text or tasks_store.is_machinery(text) or tasks_store.is_interrupt_mark(text):
+        return None
+    text = _CONTROL.sub("", tasks_store.strip_machinery(text) or tasks_store.ann_notes(text)).strip()
     uuid = att.get("source_uuid") or obj.get("uuid")
-    return uuid if isinstance(uuid, str) else ""
+    if not text or not isinstance(uuid, str) or not uuid:
+        return None
+    return tasks_store.epoch(obj.get("timestamp")) or 0.0, uuid, text
 
 
 def line_text(line: bytes) -> str:
@@ -374,7 +381,7 @@ def _file_texts(p: str, start: int, turn: str = "") -> tuple[list[tuple[str, flo
     `anchor` is what the chat can land on (`msg=`): a typed message's own uuid,
     and for Claude's text the uuid of the turn it answers (the newest typed
     message before it, a line typed into a running turn included:
-    `steered_uuid`) — `turn` carries that across incremental reads."""
+    `_steered`) — `turn` carries that across incremental reads."""
     texts: list[tuple[str, float, str, str]] = []
     offset = start
     try:
@@ -418,8 +425,6 @@ def _file_texts(p: str, start: int, turn: str = "") -> tuple[list[tuple[str, flo
                             if role == "user" and uuid:
                                 turn = uuid
                             texts.append((role, when, uuid if role == "user" and uuid else turn, text))
-                        else:
-                            turn = steered_uuid(line) or turn
                 offset += cut + 1
                 rest = data[cut + 1:]
             fh.seek(max(0, offset - _GUARD))

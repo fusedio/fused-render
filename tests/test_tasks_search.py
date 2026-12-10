@@ -427,10 +427,11 @@ def test_the_turn_carries_across_an_incremental_read(projects_dir):
     assert m["anchor"] == "u0"
 
 
-def test_claude_text_after_a_line_typed_mid_run_lands_on_that_line(projects_dir):
+def test_a_line_typed_mid_run_is_a_user_message_that_lands_on_itself(projects_dir):
     # A line typed into a running turn is a `queued_command` attachment, drawn
-    # by the chat as its own bubble (keyed by `source_uuid`): Claude's text
-    # after it answers THAT bubble. Machinery in the same record moves nothing.
+    # by the chat as its own bubble (keyed by `source_uuid`): it is found as
+    # the reader's message, lands on itself, and Claude's text after it answers
+    # THAT bubble. Machine-queued commands are nobody's words and move nothing.
     def queued(text, uuid, **extra):
         return {"type": "attachment", "uuid": f"r-{uuid}", "timestamp": "2026-12-09T10:00:03Z",
                 "attachment": {"type": "queued_command", "source_uuid": uuid,
@@ -438,15 +439,19 @@ def test_claude_text_after_a_line_typed_mid_run_lands_on_that_line(projects_dir)
     p = _write(projects_dir, "s", [
         _user("start the long job", i=0),
         _assistant({"type": "text", "text": "working on the walrus"}, i=1),
-        queued("also check the logs", "q1"),
+        queued("<terminal-hint>meta</terminal-hint>\n\nalso check the walrus logs", "q1"),
         _assistant({"type": "text", "text": "the walrus logs are clean"}, i=2),
-        queued("<task-notification>done</task-notification>", "q2",
-               commandMode="task-notification"),
+        queued("walrus task-notification done", "q2", commandMode="task-notification"),
+        queued("walrus peer note", "q3", origin={"kind": "peer"}),
+        queued("walrus meta note", "q4", isMeta=True),
         _assistant({"type": "text", "text": "a walrus notification arrived"}, i=3)])
     tasks_search.sync()
-    got = {m["snippet"]: m["anchor"] for m in tasks_search.task_messages("walrus", str(p))[0]}
-    assert got == {"working on the walrus": "u0", "the walrus logs are clean": "q1",
-                   "a walrus notification arrived": "q1"}
+    got = {m["snippet"]: (m["role"], m["anchor"])
+           for m in tasks_search.task_messages("walrus", str(p))[0]}
+    assert got == {"working on the walrus": ("assistant", "u0"),
+                   "also check the walrus logs": ("user", "q1"),
+                   "the walrus logs are clean": ("assistant", "q1"),
+                   "a walrus notification arrived": ("assistant", "q1")}
 
 
 def test_snippets_read_as_words_not_markdown():
