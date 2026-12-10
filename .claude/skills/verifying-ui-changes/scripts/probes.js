@@ -22,8 +22,15 @@
   const INPUT_MS = 600; // focus moving this long after the last input = nobody asked
   let state;
   let lastInput = -1e9;
+  // Flash bookkeeping (see the watcher below); reset() clears it too, so
+  // nothing from before a reset can count against the next window.
+  let addedAt = new WeakMap();
+  const removedByName = new Map();
   const reset = () => {
-    state = { shifts: [], flashes: [], focus: [], errors: [], since: performance.now() };
+    state = { shifts: [], shiftTotal: 0, flashes: [], focus: [], errors: [], since: performance.now() };
+    lastInput = -1e9;
+    addedAt = new WeakMap();
+    removedByName.clear();
   };
   reset();
   const push = (list, entry) => {
@@ -67,55 +74,65 @@
     }, 0);
   }, true);
 
-  // Layout shifts. Chromium only: WebKit has no layout-shift entries.
-  let shiftsSupported = true;
-  try {
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) {
-        if (e.hadRecentInput || e.startTime < state.since) continue;
-        push(state.shifts, {
-          t: t(e.startTime),
-          value: +e.value.toFixed(4),
-          moved: (e.sources || []).map((s) => label(s.node)).filter(Boolean).slice(0, 3),
-        });
-      }
-    }).observe({ type: "layout-shift", buffered: true });
-  } catch {
-    shiftsSupported = false;
+  // Layout shifts. Chromium only: WebKit has no layout-shift entries, and its
+  // observe() ignores an unknown type without throwing, so ask first.
+  let shiftsSupported = typeof PerformanceObserver === "function"
+    && (PerformanceObserver.supportedEntryTypes || []).includes("layout-shift");
+  if (shiftsSupported) {
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) {
+          if (e.hadRecentInput || e.startTime < state.since) continue;
+          // The total counts every shift; only the entry list is capped.
+          state.shiftTotal += e.value;
+          push(state.shifts, {
+            t: t(e.startTime),
+            value: +e.value.toFixed(4),
+            moved: (e.sources || []).map((s) => label(s.node)).filter(Boolean).slice(0, 3),
+          });
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+    } catch {
+      shiftsSupported = false;
+    }
   }
 
   // Flashes: an element that is on screen for less than FLASH_MS, or one that
   // is torn down and drawn again (same name) within FLASH_MS: a remount blink.
-  const addedAt = new WeakMap();
-  const removedByName = new Map();
-  const watch = () => {
-    new MutationObserver((records) => {
-      const now = performance.now();
-      for (const r of records) {
-        for (const n of r.addedNodes) {
-          if (n.nodeType !== 1) continue;
-          const name = label(n);
-          addedAt.set(n, { at: now, visible: hasSize(n), name });
-          const gone = removedByName.get(name);
-          if (name && gone !== undefined && now - gone < FLASH_MS) {
-            push(state.flashes, { t: t(now), kind: "redrawn", el: name, ms: Math.round(now - gone) });
-          }
-        }
-        for (const n of r.removedNodes) {
-          if (n.nodeType !== 1) continue;
-          const a = addedAt.get(n);
-          const name = a ? a.name : label(n);
-          if (a && a.visible && now - a.at < FLASH_MS) {
-            push(state.flashes, { t: t(now), kind: "appeared then vanished", el: name, ms: Math.round(now - a.at) });
-          }
-          if (name) removedByName.set(name, now);
-        }
+  // Each callback is judged on where nodes END UP: a node removed and put back
+  // (a move or reorder) is neither a vanish nor a redraw, one added and
+  // removed again inside the callback was never painted, and every removal
+  // is booked before any addition so a replace inside one record still counts.
+  new MutationObserver((records) => {
+    const now = performance.now();
+    const added = new Set();
+    const removed = new Set();
+    for (const r of records) {
+      for (const n of r.addedNodes) if (n.nodeType === 1) added.add(n);
+      for (const n of r.removedNodes) if (n.nodeType === 1) removed.add(n);
+    }
+    for (const n of removed) {
+      if (n.isConnected || added.has(n)) continue; // moved, or never painted
+      const a = addedAt.get(n);
+      const name = a ? a.name : label(n);
+      if (a && a.visible && now - a.at < FLASH_MS) {
+        push(state.flashes, { t: t(now), kind: "appeared then vanished", el: name, ms: Math.round(now - a.at) });
       }
-      if (removedByName.size > 2000) removedByName.clear();
-    }).observe(document.documentElement, { childList: true, subtree: true });
-  };
-  if (document.documentElement) watch();
-  else document.addEventListener("DOMContentLoaded", watch, { once: true });
+      if (name) removedByName.set(name, now);
+    }
+    for (const n of added) {
+      if (!n.isConnected || removed.has(n)) continue; // gone again, or moved
+      const name = label(n);
+      addedAt.set(n, { at: now, visible: hasSize(n), name });
+      const gone = removedByName.get(name);
+      if (name && gone !== undefined && now - gone < FLASH_MS) {
+        push(state.flashes, { t: t(now), kind: "redrawn", el: name, ms: Math.round(now - gone) });
+      }
+    }
+    if (removedByName.size > 2000) removedByName.clear();
+  // `document` itself, not its root: an init script can run before <html>
+  // exists, and parse-time nodes must count too.
+  }).observe(document, { childList: true, subtree: true });
 
   // Errors the page threw or logged.
   addEventListener("error", (e) => push(state.errors, { t: t(performance.now()), error: String(e.message || e) }));
@@ -129,7 +146,7 @@
   const report = () => ({
     ms: t(performance.now()),
     layoutShift: shiftsSupported
-      ? { total: +state.shifts.reduce((a, s) => a + s.value, 0).toFixed(4), entries: state.shifts }
+      ? { total: +state.shiftTotal.toFixed(4), entries: state.shifts }
       : "not available in this engine (WebKit); compare screenshots instead",
     flashes: state.flashes,
     unpromptedFocus: state.focus.filter((f) => f.unprompted),
@@ -140,7 +157,7 @@
 
   // Controls you cannot click because something sits on top of them, text cut
   // off by its box, and a page that scrolls sideways. Checks what is on screen
-  // now; iframes are not entered.
+  // now, in this document only: run it in each frame (sweep.mjs does).
   const covered = (root = document) => {
     const coveredControls = [];
     const sel = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="checkbox"], [tabindex]:not([tabindex="-1"])';
@@ -157,16 +174,33 @@
         push(coveredControls, { control: label(el), coveredBy: label(hit) });
       }
     }
-    const cutOff = [];
-    const spills = [];
+    // Every box wider inside than out, then only the innermost of each
+    // nested chain: one wide child makes all its ancestors overflow too, and
+    // in document order they would fill the list before the real culprit.
+    const found = [];
     for (const el of root.querySelectorAll("body *")) {
       if (!el.clientWidth || el.scrollWidth <= el.clientWidth + 1) continue;
       if (!(el.textContent || "").trim()) continue;
       const r = el.getBoundingClientRect();
       if (r.bottom <= 0 || r.top >= innerHeight) continue;
       const cs = getComputedStyle(el);
-      // Only leaf-ish boxes: a scroll container is supposed to be wider inside.
+      // A horizontal scroll container is supposed to be wider inside.
       if (cs.overflowX === "auto" || cs.overflowX === "scroll") continue;
+      // A vertical scroller's scrollbar narrows clientWidth by its gutter;
+      // an excess no wider than that gutter is the scrollbar, not lost text.
+      const gutter = el.offsetWidth - el.clientWidth
+        - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
+      if (gutter > 0 && el.scrollWidth - el.clientWidth <= gutter + 1) continue;
+      found.push({ el, cs });
+    }
+    const hasInner = new Set();
+    for (const { el } of found) {
+      for (let p = el.parentElement; p && !hasInner.has(p); p = p.parentElement) hasInner.add(p);
+    }
+    const cutOff = [];
+    const spills = [];
+    for (const { el, cs } of found) {
+      if (hasInner.has(el)) continue;
       const entry = { el: label(el), box: el.clientWidth, content: el.scrollWidth };
       if (cs.overflowX === "visible") push(spills, entry);
       else push(cutOff, { ...entry, ellipsis: cs.textOverflow === "ellipsis" });

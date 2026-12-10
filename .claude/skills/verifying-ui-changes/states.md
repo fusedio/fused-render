@@ -1,0 +1,20 @@
+# States where fused-render UI bugs actually happened. Test the ones your change can reach, not just the happy path.
+# Format: - <state>: <what broke> (<how to get there>). impact.py prints the part before the colon.
+
+- Reload with pins, a card or the panel open: position wiped, flash (reload mid-hover)
+- Page hop or tab switch with a card open: card closes or jumps (click a place tag, switch tab)
+- Both rail windows open: one closes first, the other shifts (click outside)
+- Pinned and resized window: overlap, height cap, jump on door swap (door within 200 ms of a ring)
+- Content swap while pinned: window jumps or loses its place (hover a ring, then the Tasks door)
+- Narrow window / 380 px panel: head folds wrong, tags cut (long branch + PR + folder)
+- Long title or long folder/branch name: pills squeeze to icons (rename to 80 chars)
+- Menu open in a head (branch chip, kebab): head shifts under the pointer (move into the popover)
+- Text selection drag overshooting onto the rail (hold mouse, drag to rail)
+- Chat running when reopened: stale NEW, no Stop, ghost reply (reopen mid-run)
+- After a usage-limit pause or retry: red ring, stuck In progress (hit limit, Retry now)
+- Light theme, icons off, favourites off (toggle theme and prefs)
+- Canvas page vs explorer file vs folder rail rows (open a node, a file, a parent folder)
+- Question/approval card open: composer disappears (a task asks a question)
+- New tab, panel closed vs open, native window vs browser (+ menu, Open from a card)
+- Two tabs on one server: unread dot, task state, draft or pref not synced (act in tab A, watch tab B)
+- Many items (1,000+ tasks), empty list, loading, server error (seeded home, stop the server)

@@ -1,68 +1,175 @@
 ---
 name: verifying-ui-changes
-description: Use after changing anything a fused-render user sees (frontend/src, CSS, a shell view, or server code that changes what a page shows) and before calling the work done or opening the PR. Start an isolated copy of the app, open it with whatever browser tool you have, and use the changed screen like a person would. Check it with the probes (flashes, layout shifts, focus moving by itself, controls covered by something else, cut-off text), and check two tabs, narrow widths, light/dark and WebKit. Fix what you find and say what you checked in the PR.
+description: Use for any change a fused-render user sees (frontend/src, CSS, a shell view, or server code that changes what a page shows), at three points. Before writing code, map every surface, twin and state the change reaches (scripts/impact.py) and put Affects / Twins / States in the plan. While building, follow rules.md and change twins together. Before calling it done or opening the PR, start an isolated copy of the app; smoke-check it; run the tests beside the touched code; get the test matrix from impact.py --diff; have a UX tester and a scope reviewer run in parallel, using the probes, the width/theme/engine sweep and two tabs; fix; and add a "UI check" section to the PR.
 ---
 
-# Verifying UI changes
+# Building and verifying UI changes
 
-Agents get the logic right and miss what the screen does: a dot that stays lit in a second window, a button covered by an overlay, a flash on tab switch, the caret jumping while you type. Of 64 user-visible UI fixes merged between 2026-10-14 and 2026-12-09, about three in four would have been caught by someone opening the app and looking. Unit tests and `tsc` see none of this. So before you say a UI change works, use it.
+Agents get the logic right and miss what the screen does: a dot that stays lit in a second window, a button covered by an overlay, a flash on tab switch, a head that looks different in one of its five hosts. Of 64 user-visible UI fixes merged between 2026-10-14 and 2026-12-09, about three in four would have been caught by someone opening the app and looking. Most of the rest were parity misses: the change reached one surface and not its twin. Unit tests and `tsc` catch none of this.
 
-**Skip this** only when nothing renders differently (refactor, tests, docs), or when the user says they are checking the change live themselves. In that case write "not browser-checked: <reason>" in the PR.
+So this skill runs before you write code (find everything the change reaches), while you build (one set of rules), and before you say it works (use it, and have someone else use it).
 
-## 1. Start your own copy of the app
+```mermaid
+flowchart TD
+  A[Ask] --> B["impact.py &lt;files&gt;<br/>surfaces, coupling, twins, states"]
+  B --> C["Plan: Affects / Twins / States<br/>user OK"]
+  C --> D["Build: rules.md<br/>twins change together"]
+  D --> E["Own server<br/>isolated home + TMPDIR"]
+  E --> F["Smoke: loads, no errors,<br/>change visible"]
+  F --> G["Tests beside touched code<br/>+ typecheck"]
+  G --> H["impact.py --diff<br/>= test matrix"]
+  H --> I["UX tester<br/>click-paths, twins, states,<br/>probes, feel, sweep, two tabs"]
+  H --> J["Scope reviewer<br/>unasked changes, missed twins"]
+  I --> K{All pass?}
+  J --> K
+  K -- "no (max 2 loops)" --> D
+  K -- yes --> L["PR with UI check section"]
+  L -. "bug found later" .-> M["+1 line in twins / states / rules"]
+```
 
-Never test against the user's running app (port 1777, `~/.fused-render`) or another worktree's server. Start one for this worktree with its own home and workspace, and clear the `FUSED_RENDER_*` variables the chat passes down. An inherited `FUSED_RENDER_CANVASES_DIR` otherwise points your server at the user's canvases. See `setting-up-dev-env` for dev.sh itself.
+**Skip it** only when nothing renders differently (refactor, tests, docs), or when the user says they will check the change live themselves. Then write "not browser-checked: <reason>" in the PR.
+
+Files here:
+- `rules.md`: what good UI means in this app. Read it before building.
+- `twins.md`: surfaces the user sees as one thing. `states.md`: states where bugs have happened.
+- `testers.md`: briefs for the two tester agents.
+- `scripts/impact.py`: the impact map. `scripts/probes.js` and `scripts/feel.js`: in-page checks. `scripts/sweep.mjs`: screenshots across widths, themes and engines.
+
+## Before code
+
+### 1. Map what the change reaches
+
+Name the files or components you are about to touch, then run this from the repo or worktree:
 
 ```bash
+python3 .claude/skills/verifying-ui-changes/scripts/impact.py TaskHead shell/claude-rail/RailPeek.tsx
+```
+
+It prints:
+- TOUCHED: the files it resolved;
+- SURFACES: what renders them;
+- COUPLING: files sharing a storage key, event, CSS class or flag with no import link;
+- TWINS: groups from `twins.md` that must stay identical;
+- STATES: the checklist from `states.md`.
+
+For each line, decide: change it too, or leave it on purpose. Twins change together unless the user said otherwise or the twin's `exceptions` say so.
+
+### 2. Put three lines in the plan
+
+```
+Affects: <surfaces and coupled files you will change or must re-check>
+Twins:   <groups, and what must stay identical>
+States:  <the 3-6 states this change can break>
+```
+
+Get the user's OK on the plan before building. These three lines become the test matrix in step 6.
+
+## While building
+
+- Follow `rules.md`. Reuse the existing component and class; new CSS for an existing kind of element is a defect.
+- Apply the change to every twin from step 1 in the same PR.
+- Change only what was asked. Note other UI ideas in the PR instead of shipping them.
+
+## Before done
+
+### 3. Start your own copy of the app
+
+Never test against the user's running app (port 1777, `~/.fused-render`) or another worktree's server. Three things must be your own:
+- **Server:** `dev.sh` on startup stops the dev.sh already recorded for this worktree. If one is running here (a developer may be using it), don't start yours: ask, or use another worktree.
+- **Home:** a fresh `FUSED_RENDER_HOME` keeps prefs, task numbers, stars and drafts away from the user's.
+- **`TMPDIR`:** Claude run folders live under the system temp folder. Without your own `TMPDIR`, your server sees the user's live runs, and its watchers act on them.
+
+Also clear the `FUSED_RENDER_*` variables the chat passes down. An inherited `FUSED_RENDER_CANVASES_DIR` points your server at the user's canvases. See `setting-up-dev-env` for dev.sh itself.
+
+```bash
+P=.dev-pids/dev.sh.pid
+if [ -f $P ] && kill -0 "$(head -1 $P)" 2>/dev/null; then echo "dev.sh already runs in this worktree: ask before replacing it"; exit 1; fi
 S=<your scratchpad>/ui-check
-mkdir -p $S/home $S/ws/canvas
+mkdir -p $S/home $S/ws/canvas $S/tmp
 nohup env -u FUSED_RENDER_WORKBENCH_PLUGIN_DIR -u FUSED_RENDER_FUSED_CLI_DIR -u FUSED_RENDER_CANVASES_DIR \
   -u FUSED_RENDER_DESKTOP_INSTANCE_ID -u FUSED_RENDER_DESKTOP_INSTANCE_TOKEN -u FUSED_RENDER_ORIGIN \
   -u FUSED_RENDER_WORKSPACE_DIR -u FUSED_RENDER_HOME_DIR -u FUSED_RENDER_SKILL_PLUGIN_DIR \
-  FUSED_RENDER_HOME=$S/home FUSED_RENDER_DIR=$S/ws FUSED_RENDER_CANVASES_DIR=$S/ws/canvas \
+  TMPDIR=$S/tmp FUSED_RENDER_HOME=$S/home FUSED_RENDER_DIR=$S/ws FUSED_RENDER_CANVASES_DIR=$S/ws/canvas \
   scripts/dev.sh --no-browser > $S/dev.log 2>&1 &
-until grep -qE '==> (ready|NOT ready):' $S/dev.log; do sleep 2; done; grep -E '==> (dev port|ready|NOT ready)' $S/dev.log
+for i in $(seq 1 120); do grep -qE '==> (ready|NOT ready):' $S/dev.log && break; sleep 2; done
+grep -q '==> ready:' $S/dev.log || { tail -40 $S/dev.log; echo "server not ready: stop here, nothing below may run"; exit 1; }
+grep -E '==> (dev port|ready)' $S/dev.log
 ```
 
-Then put the app in the state your change needs. Skip onboarding, and turn on any pref your change sits behind:
+Continue only after `==> ready:`. On `NOT ready`, or no marker within 4 minutes, read the log and stop. The next steps send requests, and they must never reach the user's app.
+
+Then set up the state your change needs. Skip onboarding, and turn on only the prefs your change sits behind. Check that each call returns 200:
 
 ```bash
 O=http://127.0.0.1:<port>; H='-H X-Fused:1 -H Content-Type:application/json'
-curl -s $H -X POST $O/api/onboarding/complete
-curl -s $H -X PUT  $O/api/prefs -d '{"workspace_tabs_enabled":true}'   # only the flags you need
+curl -s -o /dev/null -w '%{http_code}\n' $H -X POST $O/api/onboarding/complete
+curl -s -o /dev/null -w '%{http_code}\n' $H -X PUT $O/api/prefs -d '{"canvases_enabled":true}'   # example; 400 = unknown or retired key
 ```
 
-- The app runs in a plain browser tab at `$O/<route>`. Native-only bridges turn into no-ops there.
-- A frontend save rebuilds in about 5 s. Pages return 500 ("React shell not built") until it finishes, so wait and reload.
+A fresh home is empty, so it can't show "many items", long names or a running task. When your states need those, copy a realistic `claude-sessions` folder into `$S/home` before starting, or create the items through the UI.
+
+- The app runs in a plain browser tab at `$O/<route>`. Native-only bridges do nothing there.
+- A frontend save rebuilds in about 5 s. Until then pages return 500 ("React shell not built"): wait and reload.
 - Never run `vite build` or `npm run build` while dev.sh is up, and never `pkill` dev servers.
 - When you are done, run `scripts/dev.sh --cleanup`.
 
-## 2. Use any browser tool you have
+### 4. Smoke check (you, about 2 minutes)
 
-You need to open a URL, click and type, take a screenshot, run JavaScript in the page, open a second tab, and change the window size. Any of these will do. Use whichever is already set up, and don't install a new MCP server without asking the user.
+- Confirm the server runs this worktree's code: a string you changed is in the served bundle.
+- Open the changed route. No console or page errors; the server log is clean; the change is visible in a screenshot you have looked at.
+- Fix any failure here before going on.
+
+Use any browser tool you have. You need to open a URL, click and type, take a screenshot, run JavaScript in the page, open a second tab, and resize the window. Use whichever is already set up; don't install a new MCP server without asking the user. Stay headless and muted, never take focus from the user's windows, and close the session when you are done.
 
 | Tool | Notes |
 |---|---|
 | Playwright MCP | Run JS with `browser_evaluate`, tabs with `browser_tabs`, size with `browser_resize`. `--browser webkit` gives the Mac window's engine. |
 | Chrome DevTools MCP | Run JS with `evaluate_script`. Also has `emulate` (theme, throttling) and performance traces for jank. |
-| agent-browser, Claude in Chrome, argent (Chromium), others | Any tool that can run JS in the page works. |
-| None | Use `scripts/sweep.mjs` (below) for screenshots and probes. For clicks, write a short `playwright-core` script next to it. |
+| agent-browser, Claude in Chrome, others | Any tool that can run JS in the page works. In headless Chrome, a bare Escape with nothing open flips `document.hidden` and stops animations: close things with their own trigger. |
+| None | `scripts/sweep.mjs` (step 10) gives screenshots and probes. For clicks, write a short `playwright-core` script next to it. |
 
-## 3. Use the changed screen like a person
+### 5. Run the tests beside the touched code
 
-First write two lines: what the change should do, and what must stay the same. Then go through the list below, looking at a screenshot after each step.
+- Run only the test files next to what you changed, plus `npm run typecheck` in `frontend/`. Example: `cd frontend && bun test src/shell/TaskHead.test.tsx`.
+- Never run a bare `bun test` over the whole tree. It runs 600+ files in one process and can hang. The full suite is CI's job; if you really need it, `npm test` runs it in parallel, in the background.
 
-- **The main action**, then the same action twice quickly, then reload (does it persist?), then cancel, Esc or undo.
-- **The states around it**: empty, loading (throttle the network if your tool can), error (bad input, server stopped), very long text, many items.
-- **Keyboard**: Tab through the changed area, then Enter and Esc. After a menu or dialog closes, focus should return to where it was.
-- **Anything that updates while you are doing something else**: a streaming reply, a running task, a background chat. Keep typing while it runs.
+### 6. Get the test matrix
 
-## 4. Run the probes
+```bash
+python3 .claude/skills/verifying-ui-changes/scripts/impact.py --diff        # base: origin/main
+```
 
-`scripts/probes.js` finds what a screenshot misses.
+Start from the plan's Affects / Twins / States lines, and add any surface, coupling or twin the diff shows that the plan missed. The result has:
+- the click-paths, one per surface;
+- the twin pairs to compare side by side;
+- the 3–6 states to run.
+
+### 7. Two testers, in parallel
+
+Start both in one message, from the briefs in `testers.md`, with every blank filled in:
+- **UX tester**: walks the matrix in the browser using steps 8–11 and grades every item PASS/FAIL with a screenshot.
+- **Scope reviewer**: reads the diff for changes nobody asked for, twins left out, new CSS where a component exists, and broken rules.
+
+A fresh agent judges the screen, not what you meant it to do. For a one-line style fix you can run steps 8–11 yourself, but still compare the twins.
+
+### 8. Use the changed screen like a person
+
+First write two lines: what the change should do, and what must stay the same. Then, looking at a screenshot after each step:
+- **The main action**, then the same action twice quickly, then reload (does it persist?), then cancel or undo.
+- **The states around it**: the plan's states, plus empty, loading (throttle the network if the tool can), error (bad input, server stopped), very long text and many items.
+- **Twins**: do the same in each twin and compare screenshots side by side. "Same as X" means open X, not remember X.
+- **Keyboard**: Tab through the changed area, then Enter. After a menu or dialog closes, focus should go back to where it was.
+- **Anything that updates while you do something else**: a streaming reply, a running task, a background chat. Keep typing while it runs.
+
+### 9. Run the probes
+
+`scripts/probes.js` finds what a screenshot misses. `scripts/feel.js` adds hover and switch checks for windows, popovers and menus.
 1. Pass the whole file to your tool's run-JS call. If the tool takes an expression, paste the file as it is. If it takes a function (Playwright MCP `browser_evaluate`, DevTools MCP `evaluate_script`), wrap it: `() => { <file> ; return typeof __uiProbe }`.
 2. Do the action and wait about a second.
 3. Run `__uiProbe.report()` and `__uiProbe.covered()`. Use `__uiProbe.reset()` between actions.
+4. For a hover/open/switch change, follow the steps at the top of `feel.js`. It fails on any close-then-reopen flicker, any jump over 4 px, and any frame over 100 ms.
+
+Pages under workspace tabs draw the route inside `iframe.ws-frame`. A probe in the top page does not see inside it. Run the probes inside that frame too (your tool's frame selector, or `sweep.mjs`, which covers frames).
 
 | Field | What it means |
 |---|---|
@@ -73,11 +180,11 @@ First write two lines: what the change should do, and what must stay the same. T
 | `cutOffText`, `spillsOutOfBox`, `pageScrollsSideways` | Text cut off, text drawn outside its box, or a horizontal scrollbar on the page |
 | `errors` | Thrown errors, unhandled rejections and `console.error` |
 
-Treat every entry as a candidate. Spinners and tooltips are meant to come and go, so look at the ones near your change. A probe injected after load misses load-time flashes; `sweep.mjs` installs it before the page runs.
+Every entry is a candidate, not a verdict. Spinners and tooltips are meant to come and go, so look at the ones near your change. A probe injected after load misses load-time flashes; `sweep.mjs` installs it before the page runs.
 
-## 5. Sweep widths, themes and engines
+### 10. Sweep widths, themes and engines
 
-The Mac app window is WebKit. Some bugs only happen there (#1748, the chat jumping to the top, never showed in Chrome). Check the changed routes at 390, 900 and 1440 px, in light and dark, in Chromium and WebKit:
+The Mac app window is WebKit, and some bugs only happen there (#1748, the chat jumping to the top, never showed in Chrome). Check the changed routes at 390, 900 and 1440 px, in light and dark, in Chromium and WebKit:
 
 ```bash
 npm install --prefix .claude/skills/verifying-ui-changes/scripts            # once
@@ -85,9 +192,9 @@ npx --prefix .claude/skills/verifying-ui-changes/scripts playwright-core install
 node .claude/skills/verifying-ui-changes/scripts/sweep.mjs --url $O/tasks --url $O/bots
 ```
 
-It prints one line per page with anything worth a look. It saves the screenshots and a `report.json` under `scripts/out/` (gitignored). Open the screenshots. Your browser tool's resize, theme emulation and WebKit mode do the same job if you prefer.
+It sets the app's own theme for each pass, because the app ignores the browser's colour scheme. It prints one line per page with anything worth a look, and saves the screenshots and a `report.json` under `scripts/out/` (gitignored). Open the screenshots. Your browser tool's resize and WebKit mode can do the same job, but then set the app's theme yourself.
 
-## 6. Two tabs, one server
+### 11. Two tabs, one server
 
 Do this if the change touches anything shown in more than one place: unread dots, task or chat state, lists, drafts, prefs.
 1. Open the same route in two tabs.
@@ -96,15 +203,26 @@ Do this if the change touches anything shown in more than one place: unread dots
 
 #2780 (a stuck "finished" dot) and #2605 (a lost form line) were both this.
 
-## 7. Fix, then report
+### 12. Fix, then report
 
-- Fix what you found in this change, and re-run only the check that failed.
-- Add a short **UI check** section to the PR body:
-  - the routes and states you used;
+- Fix every FAIL, every unasked change (revert it) and every missed twin. Re-run only the checks that failed. After two rounds, report what is still open instead of looping.
+- A tester's "maybe" (for example "could be a headless quirk") is not a result: re-check it until it is fixed or confirmed real.
+- Add a short **UI check** section to the PR body. It is required for every PR that changes what a user sees:
+  - the Affects / Twins / States lines;
+  - the routes, states and twins checked;
   - the sweep matrix;
-  - what the probes flagged and what you fixed;
-  - what you could not check.
+  - what the probes and testers flagged, and what you fixed;
+  - what you could not check, with 1–3 manual steps for the reviewer.
 - Show the user the screenshots that matter in the chat.
+
+### 13. Teach the next change
+
+When a UI bug gets past this (in review, from QA, from a user), add one line where it would have been caught:
+- a twin → `twins.md`;
+- a state → `states.md`;
+- a rule someone stated → `rules.md`.
+
+Replace stale lines instead of appending, and keep each file under about 50 lines. This is how the next agent avoids the same miss.
 
 ## What this cannot see
 
@@ -114,4 +232,4 @@ The native window itself is out of reach of all of this:
 - dock, menu bar, Mission Control;
 - Linux GTK windows.
 
-If your change touches those, say so in the PR so the user checks it in the app.
+If your change touches those, say so in the PR so the reviewer checks it in the app.
