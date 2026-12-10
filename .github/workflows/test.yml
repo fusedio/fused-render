@@ -304,8 +304,9 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      # `serve` refuses the bare install; [cli] is the least it runs on.
       - name: Install fused-render
-        run: pip install -e .
+        run: pip install -e ".[cli]"
 
       - uses: actions/setup-node@v4
         with:
