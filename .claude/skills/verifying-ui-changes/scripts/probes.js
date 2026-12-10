@@ -65,8 +65,11 @@
     push(state.focus, { t: t(now), to: label(e.target), unprompted: now - lastInput > INPUT_MS });
   }, true);
   addEventListener("focusout", (e) => {
-    // Focus dropping to <body> because the focused node was removed.
+    // Focus dropping to <body> because the focused node was removed. The
+    // window this was queued in owns the result: a reset() in between drops it.
+    const owner = state;
     setTimeout(() => {
+      if (owner !== state) return;
       const now = performance.now();
       if (document.activeElement === document.body && now - lastInput > INPUT_MS) {
         push(state.focus, { t: t(now), to: "body (focus lost)", from: label(e.target), unprompted: true });
@@ -107,12 +110,16 @@
     const now = performance.now();
     const added = new Set();
     const removed = new Set();
+    // The first thing that happened to a node in this callback says whether it
+    // was on screen before: removed first = it was; added first = it is new.
+    const first = new Map();
     for (const r of records) {
-      for (const n of r.addedNodes) if (n.nodeType === 1) added.add(n);
-      for (const n of r.removedNodes) if (n.nodeType === 1) removed.add(n);
+      for (const n of r.removedNodes) if (n.nodeType === 1) { removed.add(n); if (!first.has(n)) first.set(n, "removed"); }
+      for (const n of r.addedNodes) if (n.nodeType === 1) { added.add(n); if (!first.has(n)) first.set(n, "added"); }
     }
     for (const n of removed) {
-      if (n.isConnected || added.has(n)) continue; // moved, or never painted
+      // Still connected = moved. New in this callback and gone again = never painted.
+      if (n.isConnected || first.get(n) === "added") continue;
       const a = addedAt.get(n);
       const name = a ? a.name : label(n);
       if (a && a.visible && now - a.at < FLASH_MS) {
@@ -121,7 +128,7 @@
       if (name) removedByName.set(name, now);
     }
     for (const n of added) {
-      if (!n.isConnected || removed.has(n)) continue; // gone again, or moved
+      if (!n.isConnected || first.get(n) === "removed") continue; // gone again, or moved
       const name = label(n);
       addedAt.set(n, { at: now, visible: hasSize(n), name });
       const gone = removedByName.get(name);

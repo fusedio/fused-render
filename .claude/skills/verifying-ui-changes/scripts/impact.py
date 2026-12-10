@@ -121,14 +121,38 @@ def locate(arg, src, root):
 
 
 def diff_files(base, root):
+    """Changed source files under root since the merge base with `base`: committed, staged, unstaged,
+    untracked, and deleted (kept so they still select their twins). Returns (files, deleted, other)."""
     repo = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
-    out = set()
-    for cmd in (["git", "-C", repo, "diff", "--name-only", base + "...HEAD"],
-                ["git", "-C", repo, "diff", "--name-only", "HEAD"],
+    mb = subprocess.run(["git", "-C", repo, "merge-base", base, "HEAD"], capture_output=True, text=True)
+    if mb.returncode:
+        sys.exit(f"impact: cannot compare with {base}: {mb.stderr.strip() or 'no merge base'} (git fetch, or pass another base)")
+    mb = mb.stdout.strip()
+    out, deleted = set(), set()
+    for cmd in (["git", "-C", repo, "diff", "--name-status", "--no-renames", mb],  # merge base -> working tree
                 ["git", "-C", repo, "ls-files", "--others", "--exclude-standard"]):
         r = subprocess.run(cmd, capture_output=True, text=True)
-        out |= {os.path.join(repo, l) for l in r.stdout.split() if l}
-    return sorted(f for f in out if f.startswith(root) and f.endswith(EXTS) and os.path.isfile(f) and not IS_TEST.search(f))
+        if r.returncode:
+            sys.exit("impact: " + " ".join(cmd[3:]) + " failed: " + r.stderr.strip())
+        for line in r.stdout.splitlines():
+            parts = line.split("\t") if "\t" in line else ["?", line]
+            if not parts[-1]:
+                continue
+            path = os.path.join(repo, parts[-1])
+            out.add(path)
+            if parts[0] == "D":
+                deleted.add(path)
+    def keep(f):
+        return f.startswith(root) and f.endswith(EXTS) and not IS_TEST.search(f) and (f in deleted or os.path.isfile(f))
+    files = sorted(f for f in out if keep(f))
+    server_dir = os.path.join(repo, "fused_render") + os.sep  # server code that can change what a page shows
+    other = sorted(os.path.relpath(f, repo) for f in out if f.startswith(server_dir) and f.endswith(".py"))
+    return files, {f: (repo, mb) for f in files if f in deleted}, other
+
+
+def base_text(f, repo, rev):
+    r = subprocess.run(["git", "-C", repo, "show", f"{rev}:{os.path.relpath(f, repo)}"], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else ""
 
 
 def rel(f, root):
@@ -241,13 +265,18 @@ def main():
     src, deps, rdeps = build(root)
     if a and a[0] == "--diff":
         base = a[1] if len(a) > 1 else "origin/main"
-        targets = diff_files(base, root)
+        targets, deleted, server = diff_files(base, root)
+        for f, (repo, rev) in deleted.items():
+            src[f] = base_text(f, repo, rev)  # deleted: read it from the base so its keys/classes still couple
+        if not targets and server:
+            sys.exit("impact: no frontend files changed, only server files (" + ", ".join(server[:5]) + ").\n"
+                     "  Name the components that show this data and run impact.py <Component> ... for the matrix.")
     else:
         targets = sorted({f for x in a for f in locate(x, src, root)})
     if not targets:
         sys.exit("impact: no frontend files changed" if a and a[0] == "--diff" else "impact: nothing matched " + " ".join(a))
     found, reach = surfaces(targets, rdeps, root)
-    print("TOUCHED: " + ", ".join(rel(t, root) for t in targets))
+    print("TOUCHED: " + ", ".join(rel(t, root) + ("" if os.path.isfile(t) else " (deleted)") for t in targets))
 
     comps = []
     for d, f in sorted(found):

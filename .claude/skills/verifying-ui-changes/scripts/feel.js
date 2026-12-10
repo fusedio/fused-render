@@ -2,15 +2,17 @@
 // Use it for any change to a hover card, popover, window, menu or view switch. Pair it with probes.js.
 //   1. Run this file in the page with your browser tool's run-JS call (re-run after every page load).
 //   2. __feel.start('.claude-rail-peek-card, [role=dialog]')  // what to watch: the windows/popovers you changed
-//   3. __feel.sweep('.sidebar-rail-ring', {dwell: 250})      // hover across items like a user; returns at once
+//   3. __feel.sweep('.claude-rail-chat', {dwell: 250})       // hover across items like a user; returns at once
 //   4. Wait (items x dwell + 500 ms) outside the page, then do the real step you changed (click, switch).
 //   5. __feel.report()  // -> {verdict, flickers, jumps, slowFrames, notes}
 // Most run-JS calls don't await promises: never await inside the call; wait in the shell instead.
+// sweep() sends pointer/mouse events, which run JS hover handlers but cannot turn on CSS :hover.
+// For hover that is CSS only, move the real mouse over each item with your browser tool instead of sweep().
 // Rules it checks (rules.md, Continuity and motion): moving between items keeps the window open and swaps
 // content (no close then reopen), nothing jumps while hovering, no frame over 100 ms.
 (() => {
   if (window.__feel) return 'feel: already loaded';
-  const S = { sel: null, on: false, frames: [], gaps: [], jumps: [], slow: [], removed: [], added: [], mo: null, last: null };
+  const S = { swept: null, sel: null, on: false, frames: [], gaps: [], jumps: [], slow: [], removed: [], added: [], mo: null, last: null };
   const vis = (el) => {
     if (!el || !el.isConnected) return false;
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
@@ -46,7 +48,7 @@
   const fire = (el, type, C) => el.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, pointerType: 'mouse', clientX: el.getBoundingClientRect().x + 4, clientY: el.getBoundingClientRect().y + 4 }));
   window.__feel = {
     start(sel) {
-      S.sel = sel; S.on = true; S.gaps = []; S.jumps = []; S.slow = []; S.removed = []; S.added = [];
+      S.sel = sel; S.on = true; S.swept = null; S.gaps = []; S.jumps = []; S.slow = []; S.removed = []; S.added = [];
       wasOpen = snap().length > 0; closedAt = 0; lastT = 0; prev = new Map();
       S.mo?.disconnect();
       S.mo = new MutationObserver((ms) => {
@@ -61,6 +63,8 @@
     },
     async sweep(itemSel, { dwell = 250, leave = true } = {}) {
       const items = [...document.querySelectorAll(itemSel)].filter(vis);
+      S.swept = items.length;
+      if (!items.length) return `feel: swept 0 items: ${itemSel} matched nothing visible (report() will say INCOMPLETE)`;
       let prevEl = null;
       for (const el of items) {
         if (prevEl) { fire(prevEl, 'pointerout', PointerEvent); fire(prevEl, 'pointerleave', PointerEvent); fire(prevEl, 'mouseout', MouseEvent); fire(prevEl, 'mouseleave', MouseEvent); }
@@ -69,14 +73,15 @@
         await new Promise((r) => setTimeout(r, dwell));
       }
       if (leave && prevEl) { fire(prevEl, 'pointerleave', PointerEvent); fire(prevEl, 'mouseleave', MouseEvent); }
-      return `feel: swept ${items.length} items`;
+      return `feel: swept ${items.length} items (JS hover events only, not CSS :hover)`;
     },
     report() {
       S.on = false; S.mo?.disconnect();
       // remount = removed then re-added within 400 ms (window torn down instead of reused)
-      const remounts = S.removed.filter((t) => S.added.some((a) => a > t && a - t < 400)).length;
+      const remounts = S.removed.filter((t) => S.added.some((a) => a >= t && a - t < 400)).length;
       const flickers = S.gaps.length + remounts;
-      const verdict = flickers || S.jumps.length || S.slow.length > 2 ? 'FAIL' : 'PASS';
+      // any frame over 100 ms fails, as the header says
+      const verdict = S.swept === 0 ? 'INCOMPLETE' : flickers || S.jumps.length || S.slow.length ? 'FAIL' : 'PASS';
       return JSON.stringify({ verdict, flickers: { closeReopen: S.gaps, remounts }, jumps: S.jumps.slice(0, 8), slowFrames: S.slow.slice(0, 8),
         notes: 'remount = element destroyed+recreated (should swap content in place); jump = moved >4px or resized >24px with no drag' });
     },

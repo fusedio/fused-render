@@ -1,6 +1,6 @@
 ---
 name: verifying-ui-changes
-description: Use for any change a fused-render user sees (frontend/src, CSS, a shell view, or server code that changes what a page shows), at three points. Before writing code, map every surface, twin and state the change reaches (scripts/impact.py) and put Affects / Twins / States in the plan. While building, follow rules.md and change twins together. Before calling it done or opening the PR, start an isolated copy of the app; smoke-check it; run the tests beside the touched code; get the test matrix from impact.py --diff; have a UX tester and a scope reviewer run in parallel, using the probes, the width/theme/engine sweep and two tabs; fix; and add a "UI check" section to the PR.
+description: Use for any change a fused-render user sees (frontend/src, CSS, a shell view, or server code that changes what a page shows), at three points. Before writing code, map every surface, twin and state the change reaches (scripts/impact.py) and put Affects / Twins / States in the plan. While building, follow rules.md and change twins together. Before calling it done or opening the PR, start an isolated copy of the app; smoke-check it; typecheck (CI runs the tests); get the test matrix from impact.py --diff; have a UX tester and a scope reviewer run in parallel, using the probes, the width/theme/engine sweep and two tabs; fix; and add a "UI check" section to the PR.
 ---
 
 # Building and verifying UI changes
@@ -16,7 +16,7 @@ flowchart TD
   C --> D["Build: rules.md<br/>twins change together"]
   D --> E["Own server<br/>isolated home + TMPDIR"]
   E --> F["Smoke: loads, no errors,<br/>change visible"]
-  F --> G["Tests beside touched code<br/>+ typecheck"]
+  F --> G["Typecheck<br/>(tests run in CI)"]
   G --> H["impact.py --diff<br/>= test matrix"]
   H --> I["UX tester<br/>click-paths, twins, states,<br/>probes, feel, sweep, two tabs"]
   H --> J["Scope reviewer<br/>unasked changes, missed twins"]
@@ -91,17 +91,28 @@ nohup env -u FUSED_RENDER_WORKBENCH_PLUGIN_DIR -u FUSED_RENDER_FUSED_CLI_DIR -u 
   -u FUSED_RENDER_WORKSPACE_DIR -u FUSED_RENDER_HOME_DIR -u FUSED_RENDER_SKILL_PLUGIN_DIR \
   TMPDIR=$S/tmp FUSED_RENDER_HOME=$S/home FUSED_RENDER_DIR=$S/ws FUSED_RENDER_CANVASES_DIR=$S/ws/canvas \
   scripts/dev.sh --no-browser > $S/dev.log 2>&1 &
-for i in $(seq 1 120); do grep -qE '==> (ready|NOT ready):' $S/dev.log && break; sleep 2; done
-grep -q '==> ready:' $S/dev.log || { tail -40 $S/dev.log; echo "server not ready: stop here, nothing below may run"; exit 1; }
-grep -E '==> (dev port|ready)' $S/dev.log
+DEV=$!
+# Ready = the port answers. Works for the reload path and the single-launch path (FUSED_RENDER_NO_RELOAD, no watchfiles).
+# Wait for our own server's start line first, so a port someone else already holds never counts as ready.
+until PORT=$(grep -oE '==> dev port: [0-9]+' $S/dev.log | grep -oE '[0-9]+$'); do kill -0 $DEV 2>/dev/null || break; sleep 1; done
+ok=; [ "$PORT" = 1777 ] && PORT=   # the user's app port: never ours (run from a branch, or pass --port)
+for i in $(seq 1 120); do
+  [ -n "$PORT" ] || break
+  kill -0 $DEV 2>/dev/null || break                                   # dev.sh died (e.g. port taken)
+  grep -q '==> NOT ready:' $S/dev.log && break
+  grep -qE '==> ready:|serving at' $S/dev.log && curl -sf -o /dev/null http://127.0.0.1:$PORT/ && { ok=1; break; }
+  sleep 2
+done
+if [ -z "$ok" ]; then tail -40 $S/dev.log; scripts/dev.sh --cleanup; echo "server not ready: stopped it; nothing below may run"; exit 1; fi
+echo "ready on $PORT"
 ```
 
-Continue only after `==> ready:`. On `NOT ready`, or no marker within 4 minutes, read the log and stop. The next steps send requests, and they must never reach the user's app.
+Continue only after `ready on <port>`. If dev.sh dies, prints `NOT ready`, or the port doesn't answer within 4 minutes, the block shows the log, stops the server it started, and exits. The next steps send requests, and they must never reach the user's app.
 
 Then set up the state your change needs. Skip onboarding, and turn on only the prefs your change sits behind. Check that each call returns 200:
 
 ```bash
-O=http://127.0.0.1:<port>; H='-H X-Fused:1 -H Content-Type:application/json'
+O=http://127.0.0.1:$PORT; H='-H X-Fused:1 -H Content-Type:application/json'
 curl -s -o /dev/null -w '%{http_code}\n' $H -X POST $O/api/onboarding/complete
 curl -s -o /dev/null -w '%{http_code}\n' $H -X PUT $O/api/prefs -d '{"canvases_enabled":true}'   # example; 400 = unknown or retired key
 ```
@@ -128,16 +139,18 @@ Use any browser tool you have. You need to open a URL, click and type, take a sc
 | agent-browser, Claude in Chrome, others | Any tool that can run JS in the page works. In headless Chrome, a bare Escape with nothing open flips `document.hidden` and stops animations: close things with their own trigger. |
 | None | `scripts/sweep.mjs` (step 10) gives screenshots and probes. For clicks, write a short `playwright-core` script next to it. |
 
-### 5. Run the tests beside the touched code
+### 5. Typecheck; leave the test suite to CI
 
-- Run only the test files next to what you changed, plus `npm run typecheck` in `frontend/`. Example: `cd frontend && bun test src/shell/TaskHead.test.tsx`.
-- Never run a bare `bun test` over the whole tree. It runs 600+ files in one process and can hang. The full suite is CI's job; if you really need it, `npm test` runs it in parallel, in the background.
+- Run `npm run typecheck` in `frontend/`. Unit tests don't see the screen and CI runs them on every push, so don't run `bun test` locally as part of this flow.
+- Write or update a test when you change logic that has one (see `writing-tests-that-dont-flake`), and let CI run it.
 
 ### 6. Get the test matrix
 
 ```bash
 python3 .claude/skills/verifying-ui-changes/scripts/impact.py --diff        # base: origin/main
 ```
+
+It reads frontend files only. For a server-only change that alters a page (it prints "no frontend files changed"), name the components that render that data and run `impact.py <Component> …` instead.
 
 Start from the plan's Affects / Twins / States lines, and add any surface, coupling or twin the diff shows that the plan missed. The result has:
 - the click-paths, one per surface;
@@ -184,7 +197,7 @@ Every entry is a candidate, not a verdict. Spinners and tooltips are meant to co
 
 ### 10. Sweep widths, themes and engines
 
-The Mac app window is WebKit, and some bugs only happen there (#1748, the chat jumping to the top, never showed in Chrome). Check the changed routes at 390, 900 and 1440 px, in light and dark, in Chromium and WebKit:
+The Mac app window is WebKit, and some bugs only happen there (#1748, the chat jumping to the top, never showed in Chrome). Check the changed routes at 390, 900, 1100 and 1440 px (the widths in `rules.md`), in light and dark, in Chromium and WebKit:
 
 ```bash
 npm install --prefix .claude/skills/verifying-ui-changes/scripts            # once

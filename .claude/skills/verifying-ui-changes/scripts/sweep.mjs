@@ -6,7 +6,7 @@
 //   npm install --prefix .claude/skills/verifying-ui-changes/scripts   # once
 //   node .claude/skills/verifying-ui-changes/scripts/sweep.mjs \
 //     --url http://127.0.0.1:PORT/tasks [--url …] \
-//     [--widths 390,900,1440] [--themes light,dark] [--engines chromium,webkit] \
+//     [--widths 390,900,1100,1440] [--themes light,dark] [--engines chromium,webkit] \
 //     [--wait 2500] [--out <dir>]
 //
 // Probes run in every frame (workspace tabs draw the route in an iframe);
@@ -33,7 +33,7 @@ if (!urls.length) {
   console.error("usage: sweep.mjs --url http://127.0.0.1:PORT/<route> [--url …] [--widths …] [--themes …] [--engines …] [--wait ms] [--out dir]");
   process.exit(2);
 }
-const widths = list("widths", "390,900,1440").map(Number);
+const widths = list("widths", "390,900,1100,1440").map(Number);
 const themes = list("themes", "light,dark");
 const engines = list("engines", "chromium,webkit");
 const wait = Number(opt("wait", ["2500"])[0]);
@@ -145,7 +145,8 @@ save();
 // in report.json.
 const frameNotes = (f) => {
   const notes = [];
-  if (f.probeError) notes.push(`probe failed: ${f.probeError}`);
+  if (f.probeError) notes.push(`INCOMPLETE: probe failed: ${f.probeError}`);
+  if (f.probe === "not installed") notes.push("INCOMPLETE: probe not installed, nothing measured");
   if (typeof f.layoutShift === "object" && f.layoutShift.total > 0.05) notes.push(`layout shift ${f.layoutShift.total}`);
   if (f.flashes?.length) notes.push(`${f.flashes.length} flash candidates`);
   if (f.unpromptedFocus?.length) notes.push(`${f.unpromptedFocus.length} unprompted focus moves`);
