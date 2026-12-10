@@ -1999,3 +1999,8 @@ a.claude-rail-peek-scope:focus-visible {
   height: 16px;
   border-radius: 50%;
 }
+.claude-rail-ghost-face {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}

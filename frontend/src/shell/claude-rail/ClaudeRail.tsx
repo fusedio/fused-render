@@ -336,7 +336,7 @@ import { PLUS_DOOR, PlusPopIntent } from "./plus-pop-lib";
 import { installRailZone, railPace } from "./rail-zone";
 import { publishPlusRender, registerPlusDoor, usePlusCard, usePlusHosted, withdrawPlusRender } from "./plus-card-store";
 import { RailPeek, storedPeekSize, type RailPeekHandle, type RailPeekProps } from "./RailPeek";
-import { botHasUnread, useBotsRows } from "@platform/lib/botsPulse";
+import { botHasUnread, botsPulseAnswered, useBotsRows } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
@@ -546,6 +546,16 @@ const SCHEDULE_WAIT_MS = 8000;
 
 /** THE COUNT ITEM'S LIST (ClaudeRail `moreOf`, RailMoreList): its one id. */
 const MORE_LIST_ID = "claude-rail-more-list";
+
+/** Three ghost seats in a rail section while its answer is on its way (owner,
+ *  2026-12-10): a chat ring's round 16px glyph, or a bot face's 28px tile. */
+function ghostSeats(kind: "ring" | "face") {
+  return [0, 1, 2].map((i) => (
+    <span key={i} className="claude-rail-ghost" aria-hidden="true">
+      <span className={`skel-bar claude-rail-ghost-${kind}`} />
+    </span>
+  ));
+}
 
 /** A count item's key to window A's hover machine (`intent`): never a task's
  *  (a control character no task key holds). */
@@ -856,6 +866,7 @@ export function ClaudeRail({
   // The first read came back failed: nothing is on its way, so the ghost
   // rings below stand down rather than shimmer for ever.
   const [listFailed, setListFailed] = useState(false);
+  const listLoading = listing === null && !listFailed;
   useEffect(
     () =>
       subscribeListing((ev) => {
@@ -914,6 +925,9 @@ export function ClaudeRail({
   // module, not the mount, so a view switch keeps it too;
   // dropped while the foot is off (no Bots offered), so it seeds afresh
   // (`holdBotOrder`).
+  // No answer yet and nothing remembered from the last session: the foot's
+  // bot seats are still on their way (`botsPulseAnswered`).
+  const botsLoading = botsOffered && botRows.length === 0 && !botsPulseAnswered();
   const bots = useMemo(() => {
     const sorted = pinnedBots(botRows, { footOrder: true });
     const held = holdBotOrder(heldBotOrder, sorted, botsOffered);
@@ -3886,13 +3900,9 @@ export function ClaudeRail({
             rail drew nothing and its rings popped in. Ghost rings stand in
             their seats, the shell's own `.skel-bar` shimmer, as the Tasks
             page's ghost does (TasksSkeleton). A failed read shows none. */}
-        {!anyRing && listing === null && !listFailed && (
+        {!anyRing && listLoading && (
           <div className="claude-rail-chats claude-rail-ghosts" role="status" aria-busy="true" aria-label="Loading chats">
-            {[0, 1, 2].map((i) => (
-              <span key={i} className="claude-rail-ghost" aria-hidden="true">
-                <span className="skel-bar claude-rail-ghost-ring" />
-              </span>
-            ))}
+            {ghostSeats("ring")}
           </div>
         )}
         {anyRing && (
@@ -3934,6 +3944,16 @@ export function ClaudeRail({
         {/* WINDOW A AS THE COUNT ITEM'S LIST (`moreOf`): a portal. */}
         {moreList}
         <div ref={roomRef} className="claude-rail-room" aria-hidden="true" />
+        {/* …and the foot's two sections, the favourites and the pinned bots,
+            hold their seats the same way until their own answers land. */}
+        {favs.length === 0 && listLoading && (
+          <>
+            <span className="sidebar-rail-sep is-tight" aria-hidden="true" />
+            <div className="claude-rail-favs claude-rail-ghosts" role="status" aria-busy="true" aria-label="Loading favourite chats">
+              {ghostSeats("ring")}
+            </div>
+          </>
+        )}
         {favs.length > 0 && facesReady && (
           // THE FAVOURITES, LAST (owner, 2026-11-03: "favourite should be
           // below git"): past their own hairline, one ring per starred chat
@@ -3952,6 +3972,14 @@ export function ClaudeRail({
               style={{ "--fav-floor": Math.min(favs.length, 3) } as CSSProperties}
             >
               {favs.map((seat) => ringOf(seat, true))}
+            </div>
+          </>
+        )}
+        {bots.length === 0 && botsLoading && (
+          <>
+            <span className="sidebar-rail-sep is-tight is-over-faces" aria-hidden="true" />
+            <div className="claude-rail-bots claude-rail-ghosts" role="status" aria-busy="true" aria-label="Loading pinned bots">
+              {ghostSeats("face")}
             </div>
           </>
         )}
