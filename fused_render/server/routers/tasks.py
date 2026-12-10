@@ -7619,6 +7619,7 @@ async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, 
 
 
 _SEARCH_COLLECT_LOCK = threading.Lock()
+_SEARCH_COLLECT_STATE = threading.Lock()
 _SEARCH_KEYS: tuple[float, dict[str, str]] | None = None
 _SEARCH_KEYS_TTL_S = 15.0
 
@@ -7634,19 +7635,53 @@ def _search_keys() -> dict[str, str]:
     re-filed, so it is held `_SEARCH_KEYS_TTL_S` regardless of the generation:
     a brand-new task can be searched by its conversation that much later (its
     row still matches on what it prints at once). SINGLE-FLIGHT: a burst of
-    searches on a miss pays one collect."""
+    searches on a miss pays one collect.
+
+    STALE WHILE IT REFRESHES (D1608): an expired map is still answered from,
+    and a background thread re-collects it. Waiting on it put a 1.2-3 s
+    collect (more beside an index pass) inside every fifteenth second's
+    search — the Detailed view sat on the last query's results that long.
+    Only the very first search of a process waits."""
     global _SEARCH_KEYS
     hit = _SEARCH_KEYS
-    if hit is not None and time.monotonic() - hit[0] < _SEARCH_KEYS_TTL_S:
+    if hit is not None:
+        if time.monotonic() - hit[0] >= _SEARCH_KEYS_TTL_S:
+            _refresh_search_keys_soon()
         return hit[1]
     with _SEARCH_COLLECT_LOCK:
         hit = _SEARCH_KEYS
-        if hit is not None and time.monotonic() - hit[0] < _SEARCH_KEYS_TTL_S:
-            return hit[1]
-        tasks = _collect_for_holds()
-        keys = {task["path"]: key for key, task in tasks.items() if task.get("path")}
-        _SEARCH_KEYS = (time.monotonic(), keys)
-        return keys
+        return hit[1] if hit is not None else _collect_search_keys()
+
+
+def _collect_search_keys() -> dict[str, str]:
+    """Collect the map now and keep it (the caller holds the collect lock)."""
+    global _SEARCH_KEYS
+    tasks = _collect_for_holds()
+    keys = {task["path"]: key for key, task in tasks.items() if task.get("path")}
+    _SEARCH_KEYS = (time.monotonic(), keys)
+    return keys
+
+
+_SEARCH_KEYS_REFRESHING = threading.Event()
+
+
+def _refresh_search_keys_soon() -> None:
+    """Re-collect the map in the background, one refresh at a time."""
+    with _SEARCH_COLLECT_STATE:
+        if _SEARCH_KEYS_REFRESHING.is_set():
+            return
+        _SEARCH_KEYS_REFRESHING.set()
+
+    def run() -> None:
+        try:
+            with _SEARCH_COLLECT_LOCK:
+                _collect_search_keys()
+        except Exception:  # noqa: BLE001 - the stale map keeps answering
+            logger.warning("tasks search: key map refresh failed", exc_info=True)
+        finally:
+            _SEARCH_KEYS_REFRESHING.clear()
+
+    threading.Thread(target=run, name="tasks-search-keys", daemon=True).start()
 
 
 @router.post("/api/tasks/holds")

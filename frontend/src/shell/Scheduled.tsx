@@ -52,7 +52,6 @@
 import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
 import {
   startTransition,
-  useDeferredValue,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -1607,12 +1606,12 @@ export default function Scheduled({
   // into tokens — every one must match somewhere a view prints, or in the
   // conversation — and the same tokens handed to every view's marks
   // (`SearchQueryContext`). Memoised on the query's MEANING (`queryKey`), so a
-  // trailing space re-renders nothing; the marks read a deferred copy, so a
-  // keystroke never waits on them. The transcript half is the server's index
-  // of every conversation (task-transcript-search.tsx). The facets still apply.
+  // trailing space re-renders nothing; while the conversations are asked the
+  // marks stay on the held rows' query (below), so a keystroke re-marks
+  // nothing. The transcript half is the server's index of every conversation
+  // (task-transcript-search.tsx). The facets still apply.
   const searchKey = queryKey(parseSearch(filters.search));
   const searchQuery = useMemo(() => parseSearch(searchKey), [searchKey]);
-  const markQuery = useDeferredValue(searchQuery);
   const transcript = useTranscriptSearch(searchQuery);
   const { statuses, projects: pickedProjects, draft: draftOnly } = filters;
   const computed = useMemo(
@@ -1636,16 +1635,27 @@ export default function Scheduled({
   // empty sentence itself waits for the answer (`emptyLabel` below).
   const pending = transcriptPending(searchQuery, transcript);
   const lastShown = useRef<Task[]>(computed);
-  if (!pending) lastShown.current = computed;
-  const held = pending && lastShown.current.length > 0 ? lastShown.current : computed;
+  // …AND THE QUERY THEY WERE FOUND WITH: a held row's marks, chips and
+  // preview are that query's (its answer is the one the store still holds),
+  // never the new tokens' over the old answer — a card showing only "Reply"
+  // and no reason was that half-state. Swapped in the same commit as the
+  // rows, so the marks are not deferred either.
+  const lastQuery = useRef(searchQuery);
+  if (!pending) {
+    lastShown.current = computed;
+    lastQuery.current = searchQuery;
+  }
+  const holding = pending && lastShown.current.length > 0;
+  const held = holding ? lastShown.current : computed;
+  const markQuery = holding ? lastQuery.current : searchQuery;
   // BEST MATCH FIRST, while searching only (D1608): a token in the id or title
   // before one in another printed field, before the conversation alone; the
   // existing order breaks ties (a stable sort). The List re-applies it after
   // its own sort (`SearchRankContext`).
   const searchRank = useMemo(() => {
-    if (searchQuery.tokens.length === 0) return null;
-    return new Map(held.map((t) => [t.key, matchRank(t, searchQuery)]));
-  }, [held, searchQuery]);
+    if (markQuery.tokens.length === 0) return null;
+    return new Map(held.map((t) => [t.key, matchRank(t, markQuery)]));
+  }, [held, markQuery]);
   const shown = useMemo(
     () => (searchRank ? [...held].sort((a, b) => searchRank.get(a.key)! - searchRank.get(b.key)!) : held),
     [held, searchRank],

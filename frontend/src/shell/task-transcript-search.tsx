@@ -319,7 +319,9 @@ export function matchChips(task: Task, q: SearchQuery, hit: TranscriptHit | null
       if (seen.has(label)) continue;
       seen.add(label);
       out.push({ kind, label });
-      if (kind === "title" || kind === "reply" || kind === "draft") break;
+      // One chip per kind but PRs: a task's second matching branch says
+      // nothing the first did not, and two overflowed a narrow card.
+      if (kind === "title" || kind === "reply" || kind === "draft" || kind === "branch") break;
     }
   }
   return out;

@@ -29,7 +29,7 @@ import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "
 import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, workspaceOwnsKey } from "@shell/task-peek-store";
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
-import { Highlight } from "./search-highlight";
+import { Highlight, useSearchQuery } from "./search-highlight";
 import { SearchSummary } from "./task-transcript-search";
 import {
   type FilingIntent,
@@ -531,6 +531,15 @@ export function TaskWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
+  // WHILE THE PAGE SEARCHES, EVERY GROUP HOLDING A MATCH IS OPEN (D1608): a
+  // folded "Archived" hid most of a search's answers. The reader's folds in
+  // the meantime live here, never in the stored ones, so clearing the search
+  // brings their own layout back exactly.
+  const pageSearch = useSearchQuery().tokens.length > 0;
+  const [searchFolds, setSearchFolds] = useState<Readonly<Record<string, boolean>>>({});
+  useEffect(() => {
+    if (!pageSearch) setSearchFolds({});
+  }, [pageSearch]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<{ key: string; text: string } | null>(null);
@@ -630,10 +639,10 @@ export function TaskWorkspace({
     () =>
       groups.map((g) => {
         const { shown, more } = visibleGroupTasks(g.tasks, expanded.has(g.key));
-        const folded = groupCollapsed(g.key, collapsed);
+        const folded = pageSearch ? !!searchFolds[g.key] : groupCollapsed(g.key, collapsed);
         return { ...g, folded, shown: folded ? [] : shown, more: folded ? 0 : more };
       }),
-    [groups, expanded, collapsed],
+    [groups, expanded, collapsed, pageSearch, searchFolds],
   );
   const rows = useMemo(() => shownGroups.flatMap((g) => g.shown), [shownGroups]);
   const ports = useRowPorts(useMemo(() => rows.map((t) => t.key), [rows]));
@@ -641,8 +650,8 @@ export function TaskWorkspace({
   const showProject = useMemo(() => spansProjects(rows), [rows]);
 
   // What the key handler reads, kept current without re-binding it.
-  const live = useRef({ rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected });
-  live.current = { rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected };
+  const live = useRef({ rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected, pageSearch });
+  live.current = { rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected, pageSearch };
 
   // Writes run one at a time (across every Workspace — module header) and
   // each sends the list as it is when it starts, so the last PUT always
@@ -699,6 +708,10 @@ export function TaskWorkspace({
   dropPinsRef.current = dropPins;
 
   const toggleGroup = useCallback((key: WorkspaceGroupKey): void => {
+    if (live.current.pageSearch) {
+      setSearchFolds((f) => ({ ...f, [key]: !f[key] }));
+      return;
+    }
     const next = { ...live.current.collapsed, [key]: !groupCollapsed(key, live.current.collapsed) };
     writeCollapsed(next);
     setCollapsed(next);
@@ -865,7 +878,8 @@ export function TaskWorkspace({
               const hit = st.groups.find((x) => x.key === key)?.tasks.find(needsYou);
               if (!hit) continue;
               to = hit.key;
-              if (groupCollapsed(key, st.collapsed)) {
+              if (st.pageSearch) setSearchFolds((f) => ({ ...f, [key]: false }));
+              else if (groupCollapsed(key, st.collapsed)) {
                 const next = { ...st.collapsed, [key]: false };
                 writeCollapsed(next);
                 setCollapsed(next);

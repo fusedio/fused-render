@@ -1742,6 +1742,29 @@ export function TaskFilterControls({
   const fieldBox = useRef<{ w: number; pad: number; font: string; small: string } | null>(null);
   const tasksText = searchCount === null ? "" : `${searchCount} ${searchCount === 1 ? "task" : "tasks"}`;
   const msgsText = searchMessages > 0 ? ` · ${searchMessages} ${searchMessages === 1 ? "message" : "messages"}` : "";
+  const measureCount = useRef<() => void>(() => {});
+  measureCount.current = () => {
+    const m = fieldBox.current;
+    const ctx = textMeasurer();
+    if (!m || !m.w || !tasksText || !ctx) return;
+    ctx.font = m.font;
+    const typed = ctx.measureText(filters.search).width;
+    ctx.font = m.small;
+    const full = ctx.measureText(tasksText + msgsText).width;
+    const short = ctx.measureText(tasksText).width;
+    // What else the trail holds, as drawn (schedule.css): the spinner and its
+    // 4px gap, the clear (26px with the page's button skin) and its gap, the
+    // trail's 4px inset — plus 8px between the words and the count. The old
+    // sums ran 4-8px short, so a long query met the count ("brokn" drawn
+    // "brokr").
+    const seat = (searching ? 20 : 0) + (filters.search ? 30 : 0) + 4 + 8;
+    const room = m.w - m.pad - seat - typed;
+    const next = full <= room ? "full" : short <= room ? "tasks" : "none";
+    setCountFit((cur) => (cur === next ? cur : next));
+  };
+  // The field's box, read once and then on every RESIZE (one observer for
+  // the page's life — remade per keystroke, its first report re-read the
+  // field's style after every results render).
   useLayoutEffect(() => {
     const box = searchBox.current;
     const field = searchInput.current;
@@ -1755,29 +1778,20 @@ export function TaskFilterControls({
         small: `${cs.fontStyle} 400 11px ${cs.fontFamily}`,
       };
     };
-    const measure = () => {
-      const m = fieldBox.current;
-      const ctx = textMeasurer();
-      if (!m || !m.w || !tasksText || !ctx) return;
-      ctx.font = m.font;
-      const typed = ctx.measureText(filters.search).width;
-      ctx.font = m.small;
-      const full = ctx.measureText(tasksText + msgsText).width;
-      const short = ctx.measureText(tasksText).width;
-      const seat = (searching ? 16 : 0) + (filters.search ? 24 : 0) + 14;
-      const room = m.w - m.pad - seat - typed;
-      const next = full <= room ? "full" : short <= room ? "tasks" : "none";
-      setCountFit((cur) => (cur === next ? cur : next));
-    };
-    if (!fieldBox.current) read();
-    measure();
+    read();
+    measureCount.current();
     if (typeof ResizeObserver === "undefined") return undefined;
     const ro = new ResizeObserver(() => {
       read();
-      measure();
+      measureCount.current();
     });
     ro.observe(box);
     return () => ro.disconnect();
+  }, []);
+  // …and the count re-fitted whenever the words, the count or the spinner
+  // change: arithmetic on the box above, no layout read.
+  useLayoutEffect(() => {
+    measureCount.current();
   }, [filters.search, tasksText, msgsText, searching]);
   // By LANE, like taskMatches: a tick is on when any stored status draws in
   // this lane, and turning it off removes every status of that lane — so a
@@ -1909,7 +1923,7 @@ export function TaskFilterControls({
             (the native one is hidden). The input's right padding is this
             seat's MEASURED width, so nothing in it overlaps another or the
             words (`useTrailingSeat`). */}
-        <span className="schedule-tv-search-trail" ref={trail}>
+        <span className="schedule-tv-search-trail" ref={trail} data-fit-quiet="">
           <span className="schedule-tv-search-status" role="status" aria-live="polite">
             {searching && (
               <span className="schedule-tv-search-spin" aria-label="Searching conversations">

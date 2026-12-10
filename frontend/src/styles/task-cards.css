@@ -326,6 +326,14 @@
   pointer-events: none;
 }
 
+/* A SEARCH CARD'S DOORS RIDE THE TITLE'S ROW, as on every other card: its
+   match line (`.task-card-why`, one 11px line under the title) is the head's
+   last line while searching, and the strip at the head's foot covered that
+   line's end ("…orktree" under Open). Lifted by exactly that line. */
+.task-card-head:has(.task-card-why) .task-card-doors {
+  bottom: calc(6px + 11px * 1.4 + 4px);
+}
+
 .task-card-head:hover .task-card-doors,
 .task-card-head:focus-visible .task-card-doors,
 .task-card-head:has(:focus-visible) .task-card-doors {

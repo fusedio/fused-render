@@ -179,7 +179,7 @@ import {
 } from "./tasks-lib";
 import type { TaskRunIntent } from "./tasks-lib";
 import { shortTaskId } from "@platform/lib/task-id";
-import { Highlight } from "./search-highlight";
+import { Highlight, useSearchQuery } from "./search-highlight";
 import { idNumber } from "@platform/lib/search-query";
 import { TaskStar } from "@platform/ui/TaskStar";
 // The Board's own status ring, reused rather than re-drawn: one vocabulary means
@@ -1127,6 +1127,11 @@ export default function ScheduleCalendar({
   // a hook between two renders and React throws (ScheduleTaskViews' own note).
   const openKey = usePeekedKey();
   const peekedKey = peekOn ? openKey : null;
+  // A SEARCH WHOSE MATCHES ALL FALL OUTSIDE THESE DAYS (D1608): the field
+  // counts them, the grid draws none — say so, in the page's empty voice. A
+  // quiet range with no search is the grid's own answer and says nothing.
+  const searchOn = useSearchQuery().tokens.length > 0;
+  const noneHere = searchOn && windowed !== null && ![...chipsByDay.values()].some((c) => c.length > 0);
 
   // The grid below unmounts while the set is empty, and with it the scroll box
   // the placement effect aims. Forget the aim with it, or the effect on remount
@@ -1189,6 +1194,12 @@ export default function ScheduleCalendar({
           <span className="schedule-cal-range">{label}</span>
         </div>
       </div>
+
+      {noneHere && (
+        <p className="schedule-tv-empty schedule-cal-nomatch" role="status">
+          No scheduled tasks match in {range === "week" ? "this week" : "these 4 days"}.
+        </p>
+      )}
 
       <div className="schedule-cal-head">
         <div className="schedule-cal-gutter" aria-hidden="true" />

@@ -3893,6 +3893,10 @@ button.tasks-draft-pill.is-on:focus-visible {
   margin-left: 0;
   margin-right: 6px;
   vertical-align: middle;
+  /* Never wider than the card: the List's whole-chip fold (`SearchChips`
+     hides what no longer fits, right to left) then works here too, where an
+     inline box only ever grew and its last chip was cut ("Branch w…"). */
+  max-width: 100%;
 }
 .tasks-match-preview {
   overflow: hidden;

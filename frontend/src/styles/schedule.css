@@ -3591,6 +3591,13 @@ input.schedule-when-field {
   color: var(--error);
 }
 
+/* The calendar's "no match in these days" line (D1608): the empty voice, one
+   short line between the bar and the grid rather than a page-sized gap. */
+.schedule-tv-empty.schedule-cal-nomatch {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 .schedule-tv-empty {
   margin: 0;
   padding: 40px 12px;
