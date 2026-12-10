@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>side</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+</style>
+<script>
+// One side of the comparison. Served BY THE SERVER IT SHOWS (its /render route),
+// so it is same-origin with the app and can look into the page it opens. The
+// parent (compare.html) says what to do; this says when the result is painted.
+//
+// Commands in (postMessage):
+//   {cmd:"open",  url, ready, notReady}            open a page, wait for it
+//   {cmd:"click", selector, index, within, ready, notReady}   click, wait for the result
+//   {cmd:"close"}                                  drop the page
+// `ready`: a selector that must match at least once. `notReady`: a selector that
+// must NOT match (a skeleton, a spinner). Both are looked up in the page (and in
+// its own frames, one level down), or inside `within` (closest ancestor of the
+// clicked element) for a click.
+// Events out: {from:"side", event:"ready"|"shown"|"none"|"timeout", ms, count}
+const up = (event, extra) => parent.postMessage({ from: "side", event, ...(extra || {}) }, "*");
+let frame = null;
+
+function docs(d) {
+  const out = [d];
+  for (const f of d.querySelectorAll("iframe")) {
+    try { if (f.contentDocument) out.push(f.contentDocument); } catch {}
+  }
+  return out;
+}
+function count(roots, ready, notReady) {
+  let n = 0;
+  for (const r of roots) {
+    if (notReady && r.querySelector(notReady)) return 0;
+    n += r.querySelectorAll(ready).length;
+  }
+  return n;
+}
+/** Poll every frame; report on the frame AFTER the result first matched, when
+ *  it has been painted. */
+function watch(roots, m, t0) {
+  let seen = false;
+  const tick = () => {
+    if (!frame || !frame.isConnected) return;
+    const r = roots();
+    const n = r ? count(r, m.ready, m.notReady) : 0;
+    if (seen && n > 0) return up("shown", { ms: performance.now() - t0, count: n });
+    seen = n > 0;
+    if (performance.now() - t0 > (m.timeout || 120000)) return up("timeout");
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function page() {
+  let d = null;
+  try { d = frame && frame.contentDocument; } catch {}
+  return d && d.location && d.location.href !== "about:blank" ? d : null;
+}
+
+addEventListener("message", (e) => {
+  const m = e.data || {};
+  if (m.cmd === "close") { if (frame) frame.remove(); frame = null; return; }
+  if (m.cmd === "open") {
+    if (frame) frame.remove();
+    frame = document.createElement("iframe");
+    const t0 = performance.now();
+    frame.src = m.url;
+    document.body.appendChild(frame);
+    watch(() => { const d = page(); return d && docs(d); }, m, t0);
+    return;
+  }
+  if (m.cmd === "click") {
+    const d = page();
+    const hits = d ? docs(d).flatMap((x) => [...x.querySelectorAll(m.selector)]) : [];
+    const el = hits[Number(m.index || 0)] || hits[0];
+    if (!el) return up("none");
+    const scope = m.within ? el.closest(m.within) : null;
+    const t0 = performance.now();
+    el.click();
+    watch(() => (scope ? [scope] : page() && docs(page())), m, t0);
+  }
+});
+up("ready");
+</script>

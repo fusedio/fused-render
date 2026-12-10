@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>cards</title>
+<style>
+  :root { --bg:#0f0f0f; --panel:#191919; --line:#2e2e2e; --fg:#efefef; --dim:#9c9c9c; --before:#1757ac; --after:#519ced; --ok:#37c24c; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; overflow: hidden; }
+  .card { display: none; height: 100%; padding: 0 150px; flex-direction: column; justify-content: center; }
+  body[data-card="intro"] #intro, body[data-card="outro"] #outro, body[data-card="badge"] #badge { display: flex; }
+  h1 { font-size: 46px; line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 14px; font-weight: 680; }
+  h2 { font-size: 30px; letter-spacing: -0.015em; margin: 0 0 22px; font-weight: 650; }
+  p { color: var(--dim); font-size: 20px; margin: 0 0 8px; }
+  p.lead { font-size: 24px; color: var(--fg); }
+  .lg { display: flex; gap: 26px; margin-top: 26px; font-size: 18px; color: var(--dim); }
+  .lg i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 9px; vertical-align: -1px; }
+  table { border-collapse: collapse; font-size: 21px; width: 100%; }
+  th, td { text-align: left; padding: 11px 24px 11px 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-weight: 600; font-size: 15px; }
+  td.n { font: 600 21px ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.a { color: var(--ok); }
+  .foot { margin-top: 22px; font-size: 16.5px; color: var(--dim); }
+  #badge { padding: 0; }
+  #badge span { position: absolute; left: 0; top: 0; width: 220px; height: 44px; box-sizing: border-box; display: grid; place-items: center; background: #2a2a2a; border: 1px solid #444; border-radius: 10px; font: 600 17px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg); }
+</style></head>
+<body>
+<!-- The video's words, as pages to photograph (shoot_cards.py): ffmpeg builds
+     without drawtext are common, and a card shot from HTML is typeset properly
+     anyway. Text comes from cards.json (?data=), never from this file. -->
+<div class="card" id="intro"><h1></h1><div class="lines"></div><div class="lg"><span><i style="background:var(--before)"></i><b class="l"></b></span><span><i style="background:var(--after)"></i><b class="r"></b></span></div></div>
+<div class="card" id="outro"><h2></h2><table></table><p class="foot"></p></div>
+<div class="card" id="badge"><span></span></div>
+<script>
+const Q = new URLSearchParams(location.search);
+document.body.dataset.card = Q.get("card") || "intro";
+const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+fetch(Q.get("data") || "cards.json").then((r) => r.json()).then((d) => {
+  const intro = document.getElementById("intro");
+  intro.querySelector("h1").textContent = d.intro.title;
+  (d.intro.lines || []).forEach((line, i) => intro.querySelector(".lines").append(el("p", line, i === 0 ? "lead" : "")));
+  intro.querySelector(".l").textContent = "left: " + d.left;
+  intro.querySelector(".r").textContent = "right: " + d.right;
+  const outro = document.getElementById("outro");
+  outro.querySelector("h2").textContent = d.outro.heading;
+  const head = document.createElement("tr");
+  head.append(el("th", ""), el("th", d.left), el("th", d.right));
+  outro.querySelector("table").append(head);
+  for (const [what, before, after] of d.outro.rows || []) {
+    const tr = document.createElement("tr");
+    tr.append(el("td", what), el("td", before, "n"), el("td", after, "n a"));
+    outro.querySelector("table").append(tr);
+  }
+  outro.querySelector(".foot").textContent = d.outro.foot || "";
+  document.querySelector("#badge span").textContent = d.badge || "8× speed";
+  document.body.dataset.ready = "1";
+});
+</script>
+</body></html>
