@@ -4,14 +4,14 @@
 // looks the same in its group and in search results — where it also carries
 // the path back to its group and, for a synonym match, the word that matched.
 import { Children, createContext, useContext, useState, type ReactNode } from "react";
-import { Ban, ChevronRight, Info } from "lucide-react";
+import { Ban, ChevronRight } from "lucide-react";
 import { Badge } from "@platform/shadcn/ui/badge";
-import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { Switch } from "@platform/shadcn/ui/switch";
 import { Dropdown } from "@shell/Dropdown";
 import { cn } from "@platform/lib/utils";
 import type { Prefs } from "@platform/lib/api";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
+import { SettingHelp } from "@platform/ui/SettingHelp";
 import { groupOf, parentOff, settingById, unavailableReason, type SettingEntry, type SettingId } from "./registry";
 import { matchedVia, splitLabel } from "./search";
 
@@ -137,31 +137,6 @@ export function SettingRow({
         </div>
       )}
     </div>
-  );
-}
-
-/** A row's description, behind an ⓘ beside its label: the page shows what
- *  each setting is called and where it stands, and says what it does only to
- *  the reader who asks (2026-11-20: a line of help under every row was too
- *  much at once). Opens on hover AND on click, tap or Enter — a hover-only
- *  ⓘ "looked disabled and said nothing" (Akshil, 2026-10-20) — and the icon
- *  brightens under the pointer so it reads as something to press. */
-export function SettingHelp({ label, text }: { label: string; text: ReactNode }) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={250}
-        closeDelay={100}
-        className="settings-help"
-        aria-label={`About ${label}`}
-      >
-        <Info aria-hidden="true" />
-      </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="settings-help-pop">
-        {text}
-      </PopoverContent>
-    </Popover>
   );
 }
 

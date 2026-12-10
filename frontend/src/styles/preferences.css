@@ -1777,7 +1777,7 @@
 }
 
 /* The ⓘ beside a row's label: its description, on hover or press
-   (SettingRow's SettingHelp). Muted at rest so twenty of them do not shout,
+   (platform/ui/SettingHelp). Muted at rest so twenty of them do not shout,
    the accent under the pointer or focus so it reads as a thing to press. */
 .settings-help {
   display: inline-flex;

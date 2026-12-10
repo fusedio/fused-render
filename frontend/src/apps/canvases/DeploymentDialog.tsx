@@ -35,6 +35,7 @@ import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
 import { Textarea } from "@platform/shadcn/ui/textarea";
 import { cn } from "@platform/lib/utils";
+import { SettingHelp } from "@platform/ui/SettingHelp";
 import {
   checkDeployment,
   deploymentKeyError,
@@ -436,11 +437,16 @@ export function DeploymentDialog({
 
   // ── The same deployment, as fields (Edit, and editing one) ─────────────
   const lbl = "text-[12px] font-normal text-[var(--fg-muted)]";
-  const fieldBox = (id: string, text: string, input: ReactNode) => (
+  // The ⓘ sits beside the label, not inside it: a press on it must open the
+  // help, not focus the field.
+  const fieldBox = (id: string, text: string, input: ReactNode, help?: ReactNode) => (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className={lbl}>
-        {text}
-      </label>
+      <div className="flex items-center gap-1">
+        <label htmlFor={id} className={lbl}>
+          {text}
+        </label>
+        {help && <SettingHelp label={text} text={help} />}
+      </div>
       {input}
     </div>
   );
@@ -468,7 +474,12 @@ export function DeploymentDialog({
   const cardFields = (c: Card) => (
     <div className="flex flex-col gap-4 px-4 py-4">
       <div className="grid grid-cols-2 gap-3">
-        {fieldBox("deployment-label", "Name", input("deployment-label", c.label, (v) => setOne({ label: v }), { placeholder: labelOf(c) }))}
+        {fieldBox(
+          "deployment-label",
+          "Name",
+          input("deployment-label", c.label, (v) => setOne({ label: v }), { placeholder: labelOf(c) }),
+          "Display name shown in the app. Change it any time.",
+        )}
         {fieldBox(
           "deployment-key",
           "Key",
@@ -477,6 +488,7 @@ export function DeploymentDialog({
             readOnly: editing,
             invalid: !!keyErrors[0],
           }),
+          "Short id used in folder names and the fused CLI. Can't be changed later.",
         )}
       </div>
       {fieldBox("deployment-url", "Address", input("deployment-url", c.url, (v) => setOne({ url: v }), { placeholder: "https://fused.yourcompany.com" }))}
