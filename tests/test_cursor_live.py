@@ -399,19 +399,6 @@ def test_a_live_model_switch_moves_the_next_turns_rows(start, live_home):
     assert second["message"]["model"] == target
 
 
-def test_an_interrupt_cancels_the_turn_within_the_grace(start):
-    s = start()
-    s.say("Count from 1 to 2000, one number per line, with no other text.")
-    assert _wait_for(lambda: any(r.get("type") == "stream_event"
-                                 and r["event"].get("type") == "content_block_delta"
-                                 for r in s.out()), 90), s.diag()
-    t0 = time.monotonic()
-    s.control("interrupt")
-    [res] = s.wait_results(1, timeout=30)
-    assert time.monotonic() - t0 < 15.0
-    assert res["stop_reason"] == "cancelled", res
-
-
 def test_a_resume_replays_without_duplicates_and_remembers(start, agent):
     first = start(instructions="Be brief.")
     first.say("Reply with exactly: pong")

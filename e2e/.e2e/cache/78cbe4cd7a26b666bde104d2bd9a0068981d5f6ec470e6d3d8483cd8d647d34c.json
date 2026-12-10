@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:32:16.076Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Customize\"",
+        "target": {
+          "role": "button",
+          "name": "Customize"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Remove Bots\" in \"Bots\"",
+        "target": {
+          "role": "button",
+          "name": "Remove Bots",
+          "within": "Bots"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Done\"",
+        "target": {
+          "role": "button",
+          "name": "Done"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/home.e2e.ts::Home%20page::a%20card%20removed%20in%20Customize%20stays%20removed%20after%20a%20reload",
+      "targetId": "chromium",
+      "instructionDigest": "726e0c2344aee68265fa107ac2db7a3fadb4aa7a2a6bff024dcc9cdd4f0696f0",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Customize, removed the Bots widget (its region and heading disappeared), then pressed Done. The Home page is back in normal view with the Customize button, and the Bots section is gone. Fused Apps and Tasks remain.",
+    "startPath": "/home",
+    "endPath": "/home",
+    "goneAnchors": [
+      {
+        "text": "Super Bot"
+      },
+      {
+        "text": "Idle"
+      },
+      {
+        "text": "idle"
+      },
+      {
+        "role": "heading",
+        "name": "Bots"
+      },
+      {
+        "role": "listitem",
+        "name": "Super Bot Idle idle"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot Idle idle"
+      }
+    ],
+    "endWaitMs": 12961,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

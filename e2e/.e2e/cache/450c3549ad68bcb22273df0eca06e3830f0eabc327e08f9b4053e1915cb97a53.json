@@ -1,0 +1,90 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:32:25.930Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap tab \"Models\"",
+        "target": {
+          "role": "tab",
+          "name": "Models"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/ai-models.e2e.ts::AI%20Models%20page::the%20Models%20tab%20shows%20its%20own%20content",
+      "targetId": "chromium",
+      "instructionDigest": "f3f0ed1321a8dcd26c8e31ef7ae3c91c1885775a91f2fb2adb304c0f0b64186d",
+      "paramsDigest": "b1fc9fd0018d64357a1f376de5eaea35c6585f66a9aa89fa0d20d77346c91f13",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"Models\" tab in the AI Models page; it is now selected and the path is /ai-models/local. The catalog is still showing \"Reading the model catalog…\".",
+    "startPath": "/ai-models/playground?_tabs=%2Fhome,.",
+    "endPath": "/ai-models/local?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "tab",
+        "name": "Playground"
+      },
+      {
+        "role": "tab",
+        "name": "Models",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "heading",
+        "name": "What this Mac can do"
+      },
+      {
+        "text": "Text generation"
+      },
+      {
+        "text": "Image generation"
+      },
+      {
+        "text": "Speech to text"
+      },
+      {
+        "text": "Text to speech"
+      },
+      {
+        "text": "Search & similarity"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "tab",
+        "name": "Playground",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "tab",
+        "name": "Models"
+      },
+      {
+        "text": "Reading the model catalog…"
+      }
+    ],
+    "endWaitMs": 12906,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

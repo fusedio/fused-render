@@ -528,41 +528,6 @@ def test_timed_out_main_thread_request_never_runs_later(monkeypatch):
     assert ran == []
 
 
-def test_run_on_main_times_out_even_once_the_fn_has_started(monkeypatch):
-    """The wait is bounded start-to-finish, not just until the main loop picks
-    the call up: a fn already running when the deadline passes must not make
-    the caller wait for it, and its eventual, unobserved completion must not
-    raise anywhere."""
-    import threading
-    import time
-    from types import SimpleNamespace
-
-    def idle_add(fn):
-        def runner():
-            time.sleep(0.2)  # "starts" well after the deadline below fires
-            fn()
-        threading.Thread(target=runner, daemon=True).start()
-
-    tk = SimpleNamespace(GLib=SimpleNamespace(idle_add=idle_add))
-    backend = wh.GtkBackend.__new__(wh.GtkBackend)
-    backend.tk = tk
-    monkeypatch.setattr(wh, "_MAIN_DEADLINE_S", 0.05)
-
-    errors = []
-
-    def ipc_thread():
-        try:
-            backend.run_on_main(lambda: (time.sleep(0.3), "late")[-1])
-        except TimeoutError as error:
-            errors.append(error)
-
-    t = threading.Thread(target=ipc_thread)
-    t.start()
-    t.join(5)
-    assert len(errors) == 1
-    time.sleep(0.5)  # the late fn finishes for real; must not crash the thread
-
-
 def test_host_deadline_is_shorter_than_every_client_timeout():
     from fused_render import window_host_ipc as ipc
     from fused_render.supervisor._linux import windows

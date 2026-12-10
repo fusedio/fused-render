@@ -422,6 +422,21 @@ def fused_settings_embed_proxy() -> bool | None:
     return value if isinstance(value, bool) else None
 
 
+def fused_settings_sig() -> tuple:
+    """`(mtime_ns, size)` of each fused settings file, None for one that is
+    absent: any edit to what a custom-environment run loads changes it. For
+    the holders that outlive one read — the CLI cache (`_creds_sig`) and the
+    warm UDF worker, whose SDK read the file once at import (udf/runner.py)."""
+    sig = []
+    for raw in _FUSED_SETTINGS_FILES:
+        try:
+            st = os.stat(os.path.expanduser(raw))
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    return tuple(sig)
+
+
 def fused_settings_present() -> bool:
     """Whether there is a `~/.fused/settings.toml` (or `settings.json`) for
     the custom environment to follow."""
@@ -547,10 +562,13 @@ def log_url_override_without_pin() -> None:
 
 def _embed_proxy_wanted() -> bool:
     """The custom env's embed goes through the loopback proxy
-    (canvas_embed_proxy.py) when the preference is on and custom is usable."""
+    (canvas_embed_proxy.py) when the preference is on and custom is usable:
+    configured, not merely present. A file mid-edit that does not parse (or
+    names no `base_url`) reads as prod's origin, and the proxy must not hand
+    the custom deployment's token to that."""
     from fused_render.shell.prefs import canvases_embed_proxy_enabled
 
-    return canvases_embed_proxy_enabled() and fused_settings_present()
+    return canvases_embed_proxy_enabled() and fused_settings_configured()
 
 
 def _custom_token() -> str:
@@ -889,11 +907,16 @@ def _logged_in(env: str | None = None) -> bool:
 def _creds_sig(env: str | None = None) -> tuple | None:
     """`(mtime_ns, size)` of the credentials store, None when absent. A login,
     logout or on-disk token refresh changes it, which invalidates cached CLI
-    results by construction."""
+    results by construction. The custom env's adds `fused_settings_sig()`:
+    its runs follow `~/.fused/settings.toml`, so an edit there (the app's
+    editor or any other) is a new target too — the whoami cached for an hour
+    and the embed proxy's token must not outlive the old endpoint."""
     try:
         st = os.stat(credentials_file(env))
     except OSError:
         return None
+    if (env or _auth_env()) == CUSTOM_WORKBENCH_ENV:
+        return (st.st_mtime_ns, st.st_size, fused_settings_sig())
     return (st.st_mtime_ns, st.st_size)
 
 

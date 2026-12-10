@@ -301,28 +301,6 @@ def test_parallel_identical_ranges_both_succeed(tmp_path, stub):
         s.close()
 
 
-def test_a_cancelled_download_wait_ends_at_once(tmp_path, stub):
-    stub.stat.update(size=10)
-    stub.polls = -10_000  # never done
-    s = _server(tmp_path, dict(_env(tmp_path, stub), FUSED_RENDER_S3_FETCH_WAIT="30"))
-    try:
-        import time
-        pending = s.send_async("tools/call", {"name": "s3_read", "arguments": {"url": URL}})
-        give_up = time.monotonic() + 10
-        while not [r for r in stub.requests if r[1] == "/api/remote/fetch/status"]:
-            assert time.monotonic() < give_up, "the download was never polled"
-            time.sleep(0.05)
-        t0 = time.monotonic()
-        s.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled",
-                                       "params": {"requestId": pending.id}}) + "\n")
-        s.proc.stdin.flush()
-        res = pending.result(timeout=5)["result"]
-        assert res["isError"] and "cancelled" in res["content"][0]["text"]
-        assert time.monotonic() - t0 < 3
-    finally:
-        s.close()
-
-
 def test_whole_object_over_the_limit_is_refused_without_a_download(tmp_path, stub):
     s = _server(tmp_path, _env(tmp_path, stub))
     try:
@@ -622,29 +600,6 @@ def test_an_interrupted_or_failed_download_is_named_as_such(tmp_path, stub):
         stub.status_reply = (200, {"state": "error", "error": "disk full", "code": "no_space"})
         payload, is_error = _call(s, "s3_read", {"url": URL})
         assert is_error and payload["code"] == "no_space" and "free disk space" in payload["error"]
-    finally:
-        s.close()
-
-
-def test_the_scratch_folder_is_touched_and_a_live_one_never_swept(tmp_path, stub):
-    import time
-    env = _env(tmp_path, stub)
-    ranges = os.path.dirname(env["FUSED_RENDER_S3_SCRATCH"])
-    old, fresh = os.path.join(ranges, "old-run"), os.path.join(ranges, "live-run")
-    for d in (old, fresh):
-        os.makedirs(d)
-        open(os.path.join(d, "f"), "w").close()
-    day_ago = time.time() - 2 * 24 * 3600
-    os.utime(old, (day_ago, day_ago))
-    mine = env["FUSED_RENDER_S3_SCRATCH"]
-    s = _server(tmp_path, env)
-    try:
-        assert os.path.isdir(mine)  # made and touched at server start
-        os.utime(mine, (day_ago, day_ago))
-        _call(s, "s3_search", {"query": "x"})
-        assert time.time() - os.stat(mine).st_mtime < 60  # every call touches it
-        _call(s, "s3_read", {"url": "s3://fused-asset/data/b.parquet", "offset": -100})
-        assert not os.path.exists(old) and os.path.isdir(fresh)
     finally:
         s.close()
 

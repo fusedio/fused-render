@@ -1,0 +1,107 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:22:56.020Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Chats & tasks 9\" in \"Coding agents\"",
+        "target": {
+          "role": "button",
+          "name": "Chats & tasks 9",
+          "within": "Coding agents"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/preferences.e2e.ts::Preferences::picking%20a%20preference%20group%20shows%20that%20group",
+      "targetId": "chromium",
+      "instructionDigest": "3b43b01b2b1208a959a520e50d1f9438be6bdb76f03994c52a2738650fb68cbb",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped \"Chats & tasks\" in the Preferences group nav. The main pane now shows the \"Chats & tasks\" heading with Running, Summaries & notifications, and Canvas screenshots sections; URL is /preferences?tab=tasks.",
+    "startPath": "/preferences?_tabs=%2Fhome,.",
+    "endPath": "/preferences?tab=tasks&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Chats & tasks"
+      },
+      {
+        "role": "heading",
+        "name": "Running"
+      },
+      {
+        "text": "One task at a time per folder"
+      },
+      {
+        "role": "button",
+        "name": "About One task at a time per folder"
+      },
+      {
+        "text": "Beta"
+      },
+      {
+        "text": "Lean Claude sessions"
+      },
+      {
+        "role": "button",
+        "name": "About Lean Claude sessions"
+      },
+      {
+        "text": "Default approvals for new chats"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "heading",
+        "name": "General"
+      },
+      {
+        "role": "heading",
+        "name": "Appearance"
+      },
+      {
+        "text": "Appearance"
+      },
+      {
+        "role": "button",
+        "name": "System"
+      },
+      {
+        "role": "button",
+        "name": "Light"
+      },
+      {
+        "role": "button",
+        "name": "Dark",
+        "states": [
+          "pressed"
+        ]
+      },
+      {
+        "text": "Colour theme"
+      },
+      {
+        "text": "Default"
+      }
+    ],
+    "endWaitMs": 12982,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

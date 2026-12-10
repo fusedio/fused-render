@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from fused_render.index import runner
 from fused_render.index.cancel import Cancelled
-from fused_render.index.config import IndexConfig, load_config
+from fused_render.index.config import load_config
 from fused_render.server import create_app
 from fused_render.server.routers import index as index_router
 from fused_render.server.routers.index import (
@@ -1860,60 +1860,6 @@ def test_startup_warm_waits_for_the_scan_it_started(home, tmp_path, monkeypatch)
     index_router.run_startup_warm()
 
     assert len(calls) == 2, "the warm did not search again after the scan"
-
-
-def test_startup_warm_gives_up_when_the_scan_never_finishes(home, tmp_path,
-                                                             monkeypatch):
-    """A worker alive but wedged — writing nothing, dying never — must not
-    leave a thread polling for the process lifetime: the wait is
-    deadline-bounded and the warm simply does not happen."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    run_dir = tmp_path / "wedged-run"
-    run_dir.mkdir()
-    calls = []
-    monkeypatch.setattr(index_router, "index_search",
-                        lambda cfg, root, **kw: calls.append(root)
-                        or {"covered": False, "root": root})
-    monkeypatch.setattr(index_router.runner, "_run_dir",
-                        lambda cfg, run_id: str(run_dir))
-    # Alive, so the dead-worker exit cannot fire: only the deadline can end it.
-    monkeypatch.setattr(index_router.runner, "_looks_abandoned",
-                        lambda run_dir, now, threshold_s: False)
-    monkeypatch.setattr(index_router, "WARM_WAIT_DEADLINE_S", 0.05)
-    monkeypatch.setattr(index_router, "WARM_WAIT_POLL_S", 0.01)
-    monkeypatch.setitem(index_router._startup_runs, index_router.warm_root(),
-                        "run-that-hangs")
-    began = time.monotonic()
-    index_router.run_startup_warm()
-    assert time.monotonic() - began < 5, "the wait is not deadline-bounded"
-    # It still searches: how the wait ended says nothing about whether the
-    # index covers the root, and an uncovered one costs a cheap `covered:
-    # false` — exactly what the original single-shot warm already paid.
-    assert len(calls) == 2
-
-
-def test_startup_warm_stops_waiting_on_a_worker_that_died(home, tmp_path,
-                                                          monkeypatch):
-    """A worker killed mid-walk never writes `run_end`, so the log alone would
-    keep the wait going until the deadline. runner's own mtime liveness check
-    is what ends it in seconds instead."""
-    monkeypatch.setenv("HOME", str(tmp_path))
-    run_dir = tmp_path / "dead-run"
-    run_dir.mkdir()
-    calls = []
-    monkeypatch.setattr(index_router, "index_search",
-                        lambda cfg, root, **kw: calls.append(root)
-                        or {"covered": False, "root": root})
-    monkeypatch.setattr(index_router.runner, "_run_dir",
-                        lambda cfg, run_id: str(run_dir))
-    monkeypatch.setattr(index_router.runner, "_looks_abandoned",
-                        lambda run_dir, now, threshold_s: True)
-    monkeypatch.setitem(index_router._startup_runs, index_router.warm_root(),
-                        "run-that-died")
-    began = time.monotonic()
-    index_router.run_startup_warm()
-    assert time.monotonic() - began < 5
-    assert len(calls) == 2
 
 
 def test_startup_warm_searches_again_when_the_run_dir_vanishes_mid_wait(

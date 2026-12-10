@@ -49,6 +49,7 @@ import {
   WS_BOOKMARKS_EVENT,
   WS_PANEL_CHAT_EVENT,
   WS_SELECT_NODE_EVENT,
+  WS_SEAM_DRAG_CLASS,
   type WsPublishedPlace,
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
@@ -2237,6 +2238,14 @@ export default function WorkspaceHost({
     if (typeof ResizeObserver === "undefined") return;
     const follow = () => {
       hold.step = 0;
+      // NOT WHILE THE PANEL'S SEAM IS HELD: a drag that pauses past the settle
+      // is not over, and a catch-up then is a whole page's layout (the Tasks
+      // tab's ~25 ms) in the frame the drag resumes on. Look again after the
+      // settle; the release itself resizes nothing, so this is what follows it.
+      if (box.closest("." + WS_SEAM_DRAG_CLASS)) {
+        hold.settle = window.setTimeout(follow, FRAME_HOLD_SETTLE_MS);
+        return;
+      }
       const size = hold.size;
       const live = S.current;
       if (!size || !live) return;

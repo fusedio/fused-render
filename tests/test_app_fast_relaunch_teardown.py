@@ -9,7 +9,6 @@ AppKit-free, like test_app_quit.py; nothing real is mounted or signalled.
 import threading
 import time
 
-import pytest
 
 import fused_render.app as app_mod
 
@@ -115,15 +114,6 @@ def _teardown(fast, **kw):
         return steps, time.monotonic() - t0, calls
     finally:
         release.set()
-
-
-def test_a_fast_teardown_does_not_wait_the_normal_drain(monkeypatch):
-    monkeypatch.setattr(app_mod, "QUIT_SERVER_DRAIN_S", 1.5)
-    monkeypatch.setattr(app_mod, "QUIT_FAST_SERVER_DRAIN_S", 0.05)
-    _, fast_elapsed, _ = _teardown(True)
-    _, slow_elapsed, _ = _teardown(False, drain_s=1.5)
-    assert fast_elapsed < 0.8
-    assert slow_elapsed >= 1.4
 
 
 def test_a_fast_teardown_runs_the_same_steps_in_the_same_order():

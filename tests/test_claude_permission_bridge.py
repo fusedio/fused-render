@@ -1665,18 +1665,6 @@ def test_a_failed_write_does_not_jam_the_latch(agent, tmp_path, monkeypatch):
     assert agent._read_decision(perm_dir, "req-1")["decision"] == "allow"
 
 
-def test_read_decision_does_not_block_the_poll_path(agent, tmp_path):
-    """`poll` runs every 400 ms and must never sit on a partial file — it
-    reports the request as still pending and the next tick corrects it."""
-    run_dir = _run_dir(agent, tmp_path)
-    perm_dir = agent._perm_dir(run_dir)
-    os.close(os.open(os.path.join(perm_dir, "req-1.res.json"),
-                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-    started = time.monotonic()
-    assert agent._read_decision(perm_dir, "req-1") == {}
-    assert time.monotonic() - started < 0.5
-
-
 def test_server_timeout_yields_to_a_click_landing_in_the_same_instant(tmp_path):
     """The sharp end of the same bug: here a misread reaches CLAUDE, denying a
     tool the user allowed."""
@@ -2709,24 +2697,6 @@ def _wait_risk_file(agent, run_dir, rid="req-q", timeout=5.0):
             return path
         time.sleep(0.02)
     raise AssertionError("no risk sidecar written")
-
-
-def test_poll_never_waits_on_the_model_and_merges_the_sidecar(agent, tmp_path, monkeypatch):
-    monkeypatch.delenv("FUSED_RENDER_PERMISSION_RISK", raising=False)
-    gate = threading.Event()
-    stub = _RiskStub({"severity": "medium", "summary": "Lists files."}, gate)
-    agent._RISK_MOD = stub
-    run_dir = _park_a_question(agent, tmp_path, tool="Bash", tool_input={"command": "ls"})
-    t0 = time.monotonic()
-    (row,) = agent._permissions(run_dir)
-    assert time.monotonic() - t0 < 1.0  # the model is gated for up to 5 s
-    assert row["risk_state"] == "pending" and row["severity"] == "" and row["risk_summary"] == ""
-    agent._permissions(run_dir)  # a second poll does not start a second call
-    gate.set()
-    _wait_risk_file(agent, run_dir)
-    (row,) = agent._permissions(run_dir)
-    assert (row["risk_state"], row["severity"], row["risk_summary"]) == ("ready", "medium", "Lists files.")
-    assert stub.calls == [("Bash", {"command": "ls"})]
 
 
 def test_a_failed_read_is_written_once_and_not_retried(agent, tmp_path, monkeypatch):

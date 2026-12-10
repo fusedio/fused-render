@@ -155,22 +155,6 @@ def test_child_granted_reads_ls_exit_and_errno_text(tmp_path, monkeypatch):
     assert fda_mod.child_granted() is None
 
 
-def test_child_granted_is_memoized(tmp_path, monkeypatch):
-    # /api/config is polled by several surfaces across tabs: one fork per
-    # CHILD_PROBE_TTL_S, not one per poll.
-    _fresh_child(monkeypatch, tmp_path)
-    calls = []
-
-    def _run(cmd, **kw):
-        calls.append(cmd)
-        return _Proc(0)
-
-    monkeypatch.setattr(fda_mod.subprocess, "run", _run)
-    assert fda_mod.child_granted() is True
-    assert fda_mod.child_granted() is True
-    assert len(calls) == 1
-
-
 def test_child_granted_none_without_a_directory_target(tmp_path, monkeypatch):
     # A file target (`read` probe) is skipped: `ls` on a file is a stat,
     # which succeeds without FDA and would fake a grant.

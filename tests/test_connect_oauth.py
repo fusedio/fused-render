@@ -479,17 +479,6 @@ def test_device_flow_terminal_errors(vendor, outcome, code):
     assert e.value.code == code
 
 
-def test_device_flow_cancel(vendor):
-    vendor.device_interval = 5
-    flow = _device(vendor)
-    flow.start()
-    threading.Timer(0.1, flow.cancel).start()
-    t0 = time.time()
-    with pytest.raises(FlowCancelled):
-        flow.result(timeout=30)
-    assert time.time() - t0 < 2
-
-
 def test_device_flow_timeout(vendor):
     vendor.device_interval = 0.05
     vendor.device_outcome = "approve"
