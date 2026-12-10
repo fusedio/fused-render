@@ -381,13 +381,13 @@
    of tab should be length of tab icon + word" — said on seeing equal 240px
    tabs, which this replaces; 2026-12-02's "just have fit name thing and a max
    width" stands, and what Chrome's tab bar adds is that nothing scrolls): a
-   tab is its icon and its whole label, 320px at most (an ellipsis past it,
-   the label's own cap); when the strip runs out of room the tabs share it
+   tab is its icon and its whole label, 320px at most (the label's own cap,
+   the name cut there); when the strip runs out of room the tabs share it
    EQUALLY, as Chrome's do — a zero basis that grows, stopped at each tab's
    own name (`max-width: max-content`), so the widest give way first and a
    short name keeps showing whole; shrinking each by its share of its own
    width left one long name at 313px beside a row of bare icons. The label
-   ellipsizes. An inactive tab may
+   is cut at the tab's edge, no "…" (`.ws-tab-label`). An inactive tab may
    shrink to 28px, its icon alone (`[data-icon-only]` below); the shown one
    never below 56px, its icon and its ×. Closed by a ×, the rest are held at
    the width each had (an inline `max-width`, TabStrip) until the pointer
@@ -469,8 +469,10 @@
 }
 
 /* DOWN TO ITS ICON (owner, 2026-12-04, Chrome's; TabStrip `markFit`,
-   workspace-lib `tabFit`): a tab shrunk to 62px or less (40px inside its
-   padding and border) whose label no longer fits drops the label. HIDDEN,
+   workspace-lib `tabFit`): a tab shrunk to 48px or less (26px inside its
+   padding and border: its icon, the gap and less than one letter) whose
+   label no longer fits drops the label — with room for one letter it shows
+   (owner, 2026-12-10: "even if it has space it should show 1 character"). HIDDEN,
    NOT REMOVED (`visibility`): the label keeps giving the tab its natural
    width, so the tab grows back when the room returns. An inactive tab is then
    its icon alone, centred — MOVED, NOT RE-FLOWED (`position: relative`; a
@@ -608,14 +610,17 @@
 }
 
 .ws-tab-label {
-  /* Shrinks (an ellipsis: at the cap, or when the bar is full), never grows:
-     the tab is the label. THE CAP: a 320px tab, less its icon, the gap, its
-     padding and its border. */
+  /* Shrinks (cut: at the cap, or when the bar is full), never grows: the tab
+     is the label. THE CAP: a 320px tab, less its icon, the gap, its padding
+     and its border. CUT, NO "…" (owner, 2026-12-10, on a full bar's tabs
+     reading "P…", "s…": "just show characters available, rest all drop it"):
+     the letters that fit, the rest clipped at the tab's edge — an ellipsis
+     spent a narrow tab's room on itself and left one letter beside it. */
   flex: 0 1 auto;
   max-width: 278px;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 
