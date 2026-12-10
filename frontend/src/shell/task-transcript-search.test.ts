@@ -9,10 +9,12 @@ import {
   MAX_QUERY_CHARS,
 } from "@platform/lib/search-query";
 import { highlightRuns } from "./search-highlight";
+import { joinAnchor, splitAnchor } from "@platform/lib/msg-anchor";
 import {
-  matchChips,
+  landingAnchor,
   matchRank,
-  messageCountLabel,
+  matchReason,
+  previewRepeatsTitle,
   roleWord,
   transcriptPending,
   TranscriptStore,
@@ -93,21 +95,38 @@ describe("the marks", () => {
 });
 
 describe("what a result matched", () => {
-  const labels = (task: Task, q: string, h: TranscriptHit | null = null) =>
-    matchChips(task, parseSearch(q), h).map((c) => c.label);
+  const why = (task: Task, q: string, h: TranscriptHit | null = null, compact = false) =>
+    matchReason(task, parseSearch(q), h, task.title ?? "", compact ? {} : undefined);
 
-  it("names every field a token was found in, the conversation first", () => {
-    expect(labels(row({ title: "Fix the rail" }), "rail")).toEqual(["Title"]);
-    expect(labels(row({ last_reply: "Deployed to staging" }), "staging")).toEqual(["Reply"]);
-    expect(labels(row({ branches: ["fix/rail-2"] }), "rail-2")).toEqual(["Branch fix/rail-2"]);
-    expect(labels(row({ prs: [{ repo: "o/r", number: 2797, url: "" }] }), "#2797")).toEqual(["PR #2797"]);
-    expect(labels(row({ draft: { preview: "half a thought", updated_at: 1 } }), "thought")).toEqual(["Draft"]);
-    expect(labels(row({ session_id: "3f2a9c1e-77aa" }), "3f2a9c1e")).toEqual(["Session"]);
-    expect(labels(row({ title: "rail" }), "rail encryption", hit("…encryption…", ["encryption"], 3)))
-      .toEqual(["3 messages", "Title"]);
-    // The id and the folder are chips already: marked in place, no chip.
-    expect(labels(row({}), "T808")).toEqual([]);
-    expect(labels(row({ title: "x" }), "")).toEqual([]);
+  it("quotes the conversation, and labels a field no row prints", () => {
+    expect(why(row({ title: "Fix the rail" }), "rail")).toEqual({ hit: null, field: null });
+    const h = hit("…the encryption is off…", ["encryption"], 3);
+    expect(why(row({ title: "rail" }), "rail encryption", h).hit).toBe(h);
+    expect(why(row({ branches: ["fix/rail-2"] }), "rail-2").field).toEqual({ label: "Branch", text: "fix/rail-2" });
+    expect(why(row({ session_id: "3f2a9c1e-77aa" }), "3f2a9c1e").field?.label).toBe("Session");
+    // A printed field is marked in place: no line.
+    expect(why(row({ last_reply: "Deployed to staging" }), "staging")).toEqual({ hit: null, field: null });
+    expect(why(row({}), "T808")).toEqual({ hit: null, field: null });
+  });
+
+  it("skips a preview that only repeats the title", () => {
+    expect(previewRepeatsTitle("helo", "helo")).toBe(true);
+    expect(previewRepeatsTitle("…of cartography in markdown.", "Write about cartography in markdown.")).toBe(true);
+    expect(previewRepeatsTitle("helo there", "helo")).toBe(false);
+    expect(why(row({ title: "helo" }), "helo", hit("helo", ["helo"], 2)).hit).toBeNull();
+  });
+
+  it("on a card, quotes the conversation only when the title says nothing", () => {
+    const h = hit("…the rail fix…", ["rail"], 2);
+    expect(why(row({ title: "rail" }), "rail", h, true).hit).toBeNull();
+    expect(why(row({ title: "Untold" }), "rail", h, true).hit).toBe(h);
+  });
+
+  it("lands a chat on the matched words, with the tokens to mark", () => {
+    const anchor = landingAnchor("u1", "…so the worktree was removed", parseSearch("worktree removed"));
+    expect(splitAnchor(anchor)).toEqual({ uuid: "u1", words: "worktree was removed", marks: ["worktree", "removed"] });
+    expect(splitAnchor("u1")).toEqual({ uuid: "u1", words: "", marks: [] });
+    expect(splitAnchor(joinAnchor("u1", "a ~ b"))).toEqual({ uuid: "u1", words: "a ~ b", marks: [] });
   });
 
   it("ranks id and title matches before other fields, before the conversation", () => {
@@ -118,9 +137,7 @@ describe("what a result matched", () => {
     expect(matchRank(row({}), parseSearch("T808"))).toBe(0);
   });
 
-  it("speaks of messages and speakers plainly", () => {
-    expect(messageCountLabel(1)).toBe("1 message");
-    expect(messageCountLabel(4)).toBe("4 messages");
+  it("speaks of speakers plainly", () => {
     expect(roleWord("assistant")).toBe("Claude");
     expect(roleWord("user")).toBe("You");
   });

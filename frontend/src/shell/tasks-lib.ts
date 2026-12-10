@@ -3671,7 +3671,8 @@ export function parsedSearch(search: string): SearchQuery {
  * WHERE A SEARCH CAN FIND A TASK — only text a view PRINTS (owner, 2026-12-09:
  * "when they match it should show up highlighted"; every kept row must show
  * why). Each field is named, so a view can tell which of them it draws and
- * name the rest as match chips (shell/task-transcript-search `matchChips`).
+ * name the rest on the result's reason line (shell/task-transcript-search
+ * `matchReason`).
  *
  *   id        the printed id, `T001` (and its number, for id-shaped tokens)
  *   title     the row's title line (`cardTitleLine`: the title, else the

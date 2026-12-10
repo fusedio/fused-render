@@ -75,6 +75,7 @@ import type {
 } from "@platform/lib/api";
 import { useRefreshOnReturn } from "@platform/lib/hooks";
 import { draftChatUrl } from "@apps/claude";
+import { announceSearchCleared } from "@platform/lib/msg-anchor";
 import {
   chatKeySession,
   fetchDrafts,
@@ -1679,6 +1680,13 @@ export default function Scheduled({
   // background refresh: over a live history one is nearly always running.
   const searching = useDelayedFlag(transcript.inFlight || transcript.building);
   const searchOn = searchQuery.tokens.length > 0;
+  // The box emptied: every chat drops the marks it drew for the search
+  // (apps/claude/ui/search-marks.ts), here and in the window's panel.
+  const wasSearching = useRef(false);
+  useEffect(() => {
+    if (wasSearching.current && !searchOn) announceSearchCleared();
+    wasSearching.current = searchOn;
+  }, [searchOn]);
   // Which of the shown tasks' folders the disk no longer has, so a row can say
   // "Folder missing" instead of opening an Explorer that can only answer with
   // a stat error. READ OFF THE ROWS (2026-10-09): the server stats every

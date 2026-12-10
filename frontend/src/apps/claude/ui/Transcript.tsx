@@ -22,6 +22,7 @@
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
 import { splitAnchor } from "@platform/lib/msg-anchor";
+import { clearMarks, markExchange, SEARCH_CLEARED } from "./search-marks";
 import {
   Fragment,
   memo,
@@ -742,9 +743,29 @@ export const Transcript = memo(function Transcript({
   // timer while `anchorSpent` blocked ever rescheduling it — so the halo never
   // faded.
   const anchorSeek = useRef<(() => void) | null>(null);
+  /** This transcript's own entry in the search marks (search-marks.ts). */
+  const marksOwner = useRef({});
   const exchangeOfRef = useRef<Map<string, string>>(new Map());
   const spend = useRef(onAnchorSpent);
   spend.current = onAnchorSpent;
+  // THE MARKS GO with the conversation they were drawn on, and when the page
+  // that searched clears its box (it says so on its window and the top one).
+  useEffect(() => {
+    const marker = marksOwner.current;
+    clearMarks(marker);
+    const off = () => clearMarks(marker);
+    const wins = new Set<Window>([window]);
+    try {
+      if (window.top) wins.add(window.top);
+    } catch {
+      // a foreign top: only this window's own search can clear
+    }
+    for (const w of wins) w.addEventListener(SEARCH_CLEARED, off);
+    return () => {
+      for (const w of wins) w.removeEventListener(SEARCH_CLEARED, off);
+      clearMarks(marker);
+    };
+  }, [state.transcriptGen]);
   useEffect(() => {
     // AN EMPTY LOG THAT HAS NOT LOADED YET IS NOT A TRANSCRIPT TO SPEND ON.
     // `transcriptGen === 0` with no turns is the first render, before the
@@ -773,7 +794,9 @@ export const Transcript = memo(function Transcript({
     // uuid, then the first place in that exchange that says the words is the
     // target — Claude's matching text can sit far down a long reply, and the
     // turn's top was the "unrelated content" a match line used to land on.
-    const { uuid, words } = splitAnchor(msgAnchor);
+    const { uuid, words, marks } = splitAnchor(msgAnchor);
+    const marker = marksOwner.current;
+    clearMarks(marker);
     const turnEl = findTurn(log.current, uuid);
     spend.current?.();
     if (!turnEl || !wrap) return;
@@ -807,15 +830,32 @@ export const Transcript = memo(function Transcript({
       // The exchange alone first: a fold just opened may not have drawn yet,
       // and a later mention below it must not win the race.
       const hit = turn ? findWords(turn, words, tries >= 6) : null;
-      if (hit) return land(hit);
+      if (hit && turn) {
+        land(hit);
+        // …AND THE SEARCH'S WORDS MARKED in that exchange (search-marks.ts),
+        // drawn again as it settles: a late markdown pass replaces the text
+        // the first ranges sat on.
+        if (marks.length === 0) return;
+        const mark = () => {
+          const at = findTurn(log.current, uuid);
+          if (at) markExchange(marker, at, marks);
+        };
+        mark();
+        for (const ms of [400, 1200]) remark.push(window.setTimeout(mark, ms));
+        return;
+      }
       if (tries === 0 && ex && !openFolds.current.has(ex)) {
         openFolds.current.add(ex);
         bumpFold((n) => n + 1);
       }
       if (++tries < 12) timer = window.setTimeout(seek, 120);
     };
+    const remark: number[] = [];
     seek();
-    anchorSeek.current = () => window.clearTimeout(timer);
+    anchorSeek.current = () => {
+      window.clearTimeout(timer);
+      for (const t of remark) window.clearTimeout(t);
+    };
   }, [msgAnchor, state.historyLoading, state.transcriptGen, state.turns.length]);
   // The flare's own effect, keyed on the flare: one timer per halo, torn down
   // only when the halo it belongs to goes.

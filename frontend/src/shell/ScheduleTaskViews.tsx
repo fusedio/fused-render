@@ -30,12 +30,14 @@ import { MenuIcons } from "@platform/ui/MenuIcons";
 import {
   landingAnchor,
   MATCHES_SHOWN,
-  matchChips,
-  SearchChips,
+  matchReason,
+  SearchFieldRow,
   SearchRankContext,
   SearchMatchRow,
   SearchMatchRows,
-  SearchSummary,
+  SearchSnippet,
+  searchLanding,
+  TranscriptContext,
   useTranscriptHit,
 } from "./task-transcript-search";
 import { measureSoon } from "./measure-batch";
@@ -85,7 +87,7 @@ import {
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
-import { taskHref } from "./tasks-lib";
+import { MESSAGE_ANCHOR_PARAM, taskHref } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { Task, TaskMessage } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
@@ -2364,6 +2366,8 @@ function performOpen(
   intent: OpenThreadIntent,
   marks: ReadMarks,
   held: TaskMessage[],
+  /** A search result's landing (task-transcript-search `searchLanding`). */
+  anchor: string | null = null,
 ): void {
   if (intent.markRead) {
     marks.clearAll(task, held);
@@ -2380,8 +2384,8 @@ function performOpen(
   // Here rather than at the two call sites because THIS is the one place either
   // view turns an OpenThreadIntent into a hop, and a second copy of the
   // question is how the List and the Board start disagreeing again.
-  if (openPeek(task.key)) return;
-  navigateUrl(intent.href);
+  if (openPeek(task.key, anchor ? { anchor } : undefined)) return;
+  navigateUrl(anchor ? `${intent.href}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : intent.href);
 }
 
 // ---- List view: one accordion per task ---------------------------------------
@@ -3824,20 +3828,17 @@ function TaskNode({
   // a chevron there would be a control whose only possible answer is an empty
   // accordion.
   const chatVariant = variant === "chat";
-  // THE ROW AS A SEARCH RESULT (D1608): while the page's search is on, chips
-  // after the title say what matched, one preview line under the row quotes
-  // the best matching message, and the chevron opens the accordion of every
-  // matching message instead of the thread — so the row is expandable exactly
-  // when its conversation answered. Off (box empty, or a borrowed row) the row
-  // is the List's own, unchanged.
+  // THE ROW AS A SEARCH RESULT (D1608): while the page's search is on, its
+  // marks say what matched, one line under the row quotes the best matching
+  // message (or a field the row does not print), and the chevron opens every
+  // matching message — only when there are two or more: one is the line
+  // already. Off (box empty, or a borrowed row) the row is the List's own.
   const searchQ = useSearchQuery();
   const searching = searchQ.tokens.length > 0 && !chatVariant;
   const hit = useTranscriptHit(task.key);
-  const chips = useMemo(
-    () => (searching ? matchChips(task, searchQ, hit) : []),
-    [searching, task, searchQ, hit],
-  );
-  const expandable = searching ? !!hit : isExpandable(task) && !task.provisional && !chatVariant;
+  const expandable = searching
+    ? !!hit && hit.count >= 2
+    : isExpandable(task) && !task.provisional && !chatVariant;
   const open = expandable && requested;
   // A RESULT'S ITALIC REPLY, squeezed to a stub ("P…", 1 px), is hidden —
   // measured, like the chips: its box keeps the width flex gave it (only
@@ -3948,26 +3949,11 @@ function TaskNode({
   // fallback cannot drift between views.
   const line = cardTitleLine(task);
   const label = line.text || "(untitled)";
-  // A RESULT'S TITLE IS HELD OPEN at min(140px, 30%) beside its chips — but
-  // never wider than its own words (tasks.css `--title-fit`): a short title
-  // kept at 140px read as a hole before the chips.
-  const titleRef = useRef<HTMLSpanElement | null>(null);
-  useLayoutEffect(() => {
-    const el = titleRef.current;
-    if (!el?.style) return undefined;
-    if (!searching || typeof document.createRange !== "function") {
-      el.style.removeProperty("--title-fit");
-      return undefined;
-    }
-    // First stage of the frame's batch (`measureSoon`): what it writes moves
-    // the chips and the reply, which the next stage reads.
-    return measureSoon(el, () => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const w = Math.ceil(range.getBoundingClientRect().width);
-      return w > 0 ? () => el.style.setProperty("--title-fit", `${w}px`) : undefined;
-    }, 0);
-  }, [searching, label]);
+  // WHY THIS ROW IS A RESULT, under it (task-transcript-search `matchReason`).
+  const why = useMemo(
+    () => (searching ? matchReason(task, searchQ, hit, label) : { hit: null, field: null }),
+    [searching, task, searchQ, hit, label],
+  );
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
   // (the lane, and whether its next run has already gone by).
@@ -4417,6 +4403,8 @@ function TaskNode({
         settleAll: onSettleAll,
       },
       held,
+      // A search result opens on its best match, the words marked (D1608).
+      searching && hit && hit.anchor && hit.snippet ? landingAnchor(hit.anchor, hit.snippet, searchQ) || null : null,
     );
   };
 
@@ -4963,7 +4951,6 @@ function TaskNode({
             is `position: fixed` on <body>, so this element's own clipping has no
             say in whether the caption is readable. */}
         <span
-          ref={titleRef}
           className={"tasks-title" + (ahead ? " is-upcoming" : "") + (unread > 0 ? " is-unread" : "")}
           /* The caption is the WHOLE of whatever this line is one line of — the
              untruncated message when the row is showing one, the title when it
@@ -4977,12 +4964,6 @@ function TaskNode({
         >
           <Highlight text={label} />
         </span>
-        {/* WHAT THE SEARCH MATCHED, after the title (D1608): "N messages" (the
-            accordion's door) and the fields that held a token. One line that
-            folds from its end before the title gives up its room. */}
-        {searching && (
-          <SearchChips chips={chips} open={open} onMessages={hit ? () => onToggle(task) : undefined} />
-        )}
         {task.last_reply ? (
           <span
             ref={replyRef}
@@ -5630,16 +5611,19 @@ function TaskNode({
       {/* THE BEST MATCHING MESSAGE, one line under the row while searching,
           drawn as the thread's own message rows are (D1608). The accordion
           replaces it when the row is opened. */}
-      {searching && hit && hit.snippet && !open && (
+      {searching && (why.hit || why.field) && !open && (
         <div className="tasks-thread tasks-thread--search">
-          <SearchMatchRow
-            role={hit.role}
-            backend={task.backend}
-            at={hit.at}
-            snippet={hit.snippet}
-            href={turnLink(landingAnchor(hit.anchor, hit.snippet, searchQ))}
-            onOpen={() => openTurn(landingAnchor(hit.anchor, hit.snippet, searchQ))}
-          />
+          {why.hit && (
+            <SearchMatchRow
+              role={why.hit.role}
+              backend={task.backend}
+              at={why.hit.at}
+              snippet={why.hit.snippet}
+              href={turnLink(landingAnchor(why.hit.anchor, why.hit.snippet, searchQ))}
+              onOpen={() => why.hit && openTurn(landingAnchor(why.hit.anchor, why.hit.snippet, searchQ))}
+            />
+          )}
+          {why.field && <SearchFieldRow field={why.field} />}
         </div>
       )}
 
@@ -6517,8 +6501,16 @@ export function TaskBoard({
   // Show more, so heldMessages(task) is the whole of it. Passed explicitly all the
   // same: the shared performer used to read this off `task.messages` itself, which
   // is exactly why the List's expanded thread got marked three messages deep.
+  const transcripts = useContext(TranscriptContext);
+  const boardQ = useSearchQuery();
   const openCard = (task: Task, intent: OpenThreadIntent) => {
-    performOpen(task, intent, { clearAll, restoreAll, settleAll }, heldMessages(task));
+    performOpen(
+      task,
+      intent,
+      { clearAll, restoreAll, settleAll },
+      heldMessages(task),
+      searchLanding(transcripts, task.key, boardQ),
+    );
   };
   // Which card's conversation is open in the side peek right now — the halo,
   // the List row's own mark drawn on a card (styles/task-peek.css).
@@ -7280,9 +7272,10 @@ function TaskCard({
         )}
         {/* …and the waiting card's ask, the List row's words (`attentionCaption`). */}
         {asking && <span className="tasks-card-queue"><Highlight text={asking} /></span>}
-        {/* Why the card matched the search, when nothing on it says so — the
-            List row's line (task-transcript-search.tsx). */}
-        <SearchSummary task={task} className="tasks-card-why" />
+        {/* Why the card matched the search, when its title does not say so —
+            the conversation's best message, two lines at most
+            (task-transcript-search `SearchSnippet`). */}
+        <SearchSnippet task={task} title={line.text || ""} className="tasks-card-why" />
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
             project repeats it — and a card with no run coming) the whole line

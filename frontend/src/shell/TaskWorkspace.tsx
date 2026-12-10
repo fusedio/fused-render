@@ -3,7 +3,7 @@
 // close button, an Undo toast and a keyboard map. Its rules live in
 // workspace-lib; this file draws them and runs the two polls the rows need
 // (ports and holds), asked for the visible rows only.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveTask,
   fetchTaskHolds,
@@ -30,7 +30,11 @@ import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, work
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
 import { Highlight, useSearchQuery } from "./search-highlight";
-import { SearchSummary } from "./task-transcript-search";
+import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
+import { MESSAGE_ANCHOR_PARAM, type SearchField } from "./tasks-lib";
+
+/** What a Detailed card prints beyond its title, id and folder. */
+const WS_PRINTS: readonly SearchField[] = ["preview", "branch", "pr", "reply"];
 import {
   type FilingIntent,
   basename,
@@ -496,8 +500,9 @@ function WorkspaceCard({
       )}
         </div>
       )}
-      {/* What the search matched (D1608): chips and one preview line. */}
-      <SearchSummary task={task} className="ws-why" />
+      {/* Why the card matched, when its title does not say so (D1608): the
+          conversation's best message, or a field it does not print. */}
+      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} />
     </li>
   );
 }
@@ -535,7 +540,9 @@ export function TaskWorkspace({
   // folded "Archived" hid most of a search's answers. The reader's folds in
   // the meantime live here, never in the stored ones, so clearing the search
   // brings their own layout back exactly.
-  const pageSearch = useSearchQuery().tokens.length > 0;
+  const pageQuery = useSearchQuery();
+  const pageSearch = pageQuery.tokens.length > 0;
+  const transcripts = useContext(TranscriptContext);
   const [searchFolds, setSearchFolds] = useState<Readonly<Record<string, boolean>>>({});
   useEffect(() => {
     if (!pageSearch) setSearchFolds({});
@@ -743,10 +750,12 @@ export function TaskWorkspace({
       return;
     }
     if (!peekOpenable(task)) return;
-    if (openPeek(task.key)) return;
+    // A search result opens on its best match, the words marked (D1608).
+    const anchor = searchLanding(transcripts, task.key, pageQuery);
+    if (openPeek(task.key, anchor ? { anchor } : undefined)) return;
     const intent = openThreadIntent(task);
-    if (intent) navigateUrl(intent.href);
-  }, [onOpenDraft]);
+    if (intent) navigateUrl(anchor ? `${intent.href}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : intent.href);
+  }, [onOpenDraft, transcripts, pageQuery]);
 
   const archiveAsk = useArchiveConfirm();
   const doClose = useCallback(

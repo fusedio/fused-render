@@ -29,9 +29,10 @@
 // pure, tested, and out of here, because a wall of iframes is the last place
 // anybody can test a sort.
 import { Highlight } from "./search-highlight";
-import { SearchSummary } from "./task-transcript-search";
+import { landingAnchor, searchLanding, TranscriptContext, useTranscriptHit } from "./task-transcript-search";
+import { useSearchQuery } from "./search-highlight";
 import { idNumber } from "@platform/lib/search-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { archiveTask, statPath, unarchiveTask } from "@platform/lib/api";
 import type { Task } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
@@ -368,9 +369,13 @@ export function TaskCards({
     const key = cardKey(task);
     setSelected(key);
     writeSelectedCard(key);
-    if (openPeek(key)) return;
+    // A search result opens on its best match, the words marked (D1608).
+    const anchor = searchLanding(transcripts, key, wallQuery);
+    if (openPeek(key, anchor ? { anchor } : undefined)) return;
     setPeek(task);
   };
+  const transcripts = useContext(TranscriptContext);
+  const wallQuery = useSearchQuery();
   const { cards, hidden } = useMemo(() => cardsForTasks(tasks, pages * CARD_PAGE), [tasks, pages]);
   // The List's rule for whether the chip is worth its pixels: only when the
   // cards span more than one folder — or the page is pinned to one, in which
@@ -490,6 +495,15 @@ export function TaskCards({
   );
 }
 
+/** Where a card's chat lands while the page searches: the newest message
+ *  holding every token its conversation holds (task-transcript-search
+ *  `landingAnchor`), or null. */
+function useSearchLanding(key: string): string | null {
+  const q = useSearchQuery();
+  const hit = useTranscriptHit(key);
+  return q.tokens.length > 0 && hit && hit.anchor && hit.snippet ? landingAnchor(hit.anchor, hit.snippet, q) || null : null;
+}
+
 function TaskCard({
   task,
   bulk,
@@ -556,6 +570,8 @@ function TaskCard({
   // (Bugbot, #1023): the cache is module-level and outlives the page, so a
   // folder deleted between two visits would still have a path here.
   const chatHere = !!(task.session_id && template && !folderMissing);
+  // The search's landing for this card's chat (D1608), or null.
+  const landing = useSearchLanding(task.key);
   // THE DOORS ON THE HEAD (Akshil, 2026-09-06): the popup's two, Archive (or
   // Unarchive) and the folder, shown on hover over the title's right end so a
   // reader can file a card or step into its folder without opening the popup
@@ -811,9 +827,6 @@ function TaskCard({
         {/* …and what a waiting card is waiting on, in the same line's skin
             (`attentionCaption`): the List row's and the Board card's words. */}
         {asking && <span className="task-card-limit"><Highlight text={asking} /></span>}
-        {/* What the search matched (D1608): its chips and one preview line —
-            the body below is the chat's own frame, which the page cannot mark. */}
-        <SearchSummary task={task} className="task-card-limit task-card-why" />
         {/* Inside the head (so hovering them keeps the head hovered) but not OF
             it: a press here stops before the head's onClick, so a door never
             also opens the popup. Keys are already the head's concern only when
@@ -937,6 +950,10 @@ function TaskCard({
             file={taskChatTarget(task)}
             sessionId={task.session_id}
             backend={task.backend}
+            // WHILE SEARCHING, THE CARD'S CHAT IS THE REASON (D1608): it lands
+            // on the newest matching message with the words marked inside it,
+            // and lands again when the query changes.
+            {...(landing ? { msgAnchor: landing } : {})}
             chatOnly
             compact
             paramsSource="memory"
@@ -1014,6 +1031,8 @@ function TaskPeek({
   // The same line the card and every other task header print (TaskPeekWho).
   const title = useTaskHeadline(task);
   const chatHere = !!(task.session_id && template && !folderMissing);
+  // The search's landing for this card's chat (D1608), or null.
+  const landing = useSearchLanding(task.key);
   // The card's third and fourth states, for the card's reasons (TaskCard, above).
   const resolving = !chatHere && !folderMissing && !!task.session_id && template === undefined;
   const gone = folderMissing;
@@ -1307,6 +1326,7 @@ function TaskPeek({
           model={task.model}
           effort={task.effort}
           backend={task.backend}
+          {...(landing ? { msgAnchor: landing } : {})}
           chatOnly
           peek
           // The shared head seats the chat's git menu (`headGitHost`).

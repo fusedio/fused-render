@@ -764,9 +764,9 @@
   outline-offset: -2px;
 }
 
-/* WHAT THE SEARCH MATCHED ON THIS CARD (task-transcript-search
-   `SearchSummary`: its chips and one preview line): one muted line under the
-   card, in the preview's register. Drawn only while a search is on. */
+/* WHY THE SEARCH KEPT THIS CARD when its title does not say (task-transcript-
+   search `SearchSnippet`): one muted line under the card, in the preview's
+   register. Drawn only while a search is on. */
 .ws-why {
   display: block;
   margin-top: 4px;

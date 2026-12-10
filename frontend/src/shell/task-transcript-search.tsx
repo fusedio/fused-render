@@ -11,13 +11,14 @@
 // conversation holds; `taskMatches` lets a token be satisfied by the row or by
 // that answer, and every token must be.
 //
-// EVERY RESULT SAYS WHAT MATCHED: chips after its title (`matchChips`: Title,
-// Reply, Branch x, PR #n, Draft, N messages), one preview line under it — the
-// best matching message, drawn like the thread's own message rows — and, on
-// the List, an accordion of every matching message (`SearchMatchRows`, fetched
-// on expand from `GET /api/tasks/{key}/search`). The server's answers live in
-// a small store the page owns (`TranscriptStore`); each row subscribes to ITS
-// OWN answer only.
+// EVERY RESULT SAYS WHAT MATCHED (D1608): its marks in what the row prints,
+// and one line under it (`matchReason`) — the conversation's best message, or
+// a field the row does not print, labelled ("Branch: feat/x"). On the List the
+// chevron opens every matching message when there are two or more
+// (`SearchMatchRows`, fetched from `GET /api/tasks/{key}/search`); a chat
+// opened from a result lands on its best message with the words marked
+// inside it (`landingAnchor`). The server's answers live in a small store the
+// page owns (`TranscriptStore`); each row subscribes to ITS OWN answer only.
 import {
   createContext,
   useCallback,
@@ -44,9 +45,9 @@ import {
   serverQuery,
   serverTokens,
   type SearchQuery,
+  type SearchToken,
 } from "@platform/lib/search-query";
 import { fieldMatches, relativeWhen, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
-import { measureSoon } from "./measure-batch";
 import { Highlight, useSearchQuery } from "./search-highlight";
 
 /** Typing pauses this long before a request goes out. */
@@ -270,61 +271,91 @@ export function useTranscriptHit(key: string): TranscriptHit | null {
 
 // ---- what matched ------------------------------------------------------------
 
-export type ChipKind = "messages" | "title" | "reply" | "branch" | "pr" | "draft" | "message" | "session";
+/** The fields a List row prints, and so marks where a token is found. */
+const LIST_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>([
+  "id", "title", "reply", "folder", "draftchip", "pr", "caption",
+]);
+/** …the compact views' (Board, Detailed): the title, the id, the folder. */
+const CARD_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>(["id", "title", "folder", "draftchip", "caption"]);
 
-export interface MatchChip {
-  kind: ChipKind;
+/** How a field no row prints is named on its reason line. */
+const FIELD_LABEL: Partial<Record<SearchField, string>> = {
+  branch: "Branch",
+  session: "Session",
+  message: "Message",
+  preview: "Message",
+  draft: "Draft",
+  reply: "Reply",
+  pr: "PR",
+};
+
+/** A field that holds a match but is not printed: its line under the row. */
+export interface FieldReason {
   label: string;
+  text: string;
 }
 
-/** The fields a chip names, and their order after the conversation's. The
- *  folder, id and captions are printed AS chips or marked words already. */
-const CHIP_FIELDS: readonly [SearchField, ChipKind][] = [
-  ["title", "title"],
-  ["reply", "reply"],
-  ["branch", "branch"],
-  ["pr", "pr"],
-  ["draft", "draft"],
-  ["draftchip", "draft"],
-  ["message", "message"],
-  ["session", "session"],
-];
+/** The match's reason under a row or card (D1608): the conversation's best
+ *  message (`hit`), and/or a field the row does not print, labelled. */
+export interface MatchReason {
+  hit: TranscriptHit | null;
+  field: FieldReason | null;
+}
+
+function fold(s: string): string {
+  return s.toLowerCase().replace(/…/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Does the preview just say the title again (the first prompt that titled the
+ *  task: title "helo", preview "helo")? */
+export function previewRepeatsTitle(snippet: string, title: string): boolean {
+  const s = fold(snippet);
+  const t = fold(title);
+  return !!s && !!t && (t.includes(s) || s === t);
+}
 
 /**
- * WHAT A RESULT MATCHED, as chips (D1608): "N messages" first (it is the one
- * that survives a narrow row, and the accordion's door), then the fields the
- * tokens were found in — Title, Reply, "Branch x", "PR #n", Draft, Message (a
- * held message, when the conversation did not answer), Session.
+ * WHY A KEPT ROW IS HERE, beyond its marks (D1608). Every token must be seen:
+ * in a field the view prints (marked there), in the conversation's best
+ * message (the preview line — skipped when it only repeats the title, its
+ * words then being marked in the title itself), or else in a field the view
+ * does not print, which gets one labelled line ("Branch: feat/x"). A `card`
+ * (Board, Detailed) quotes the conversation only when its title says nothing.
  */
-export function matchChips(task: Task, q: SearchQuery, hit: TranscriptHit | null): MatchChip[] {
-  if (q.tokens.length === 0) return [];
-  const out: MatchChip[] = [];
-  if (hit && hit.tokens.size > 0) {
-    out.push({ kind: "messages", label: messageCountLabel(Math.max(1, hit.count)) });
-  }
+export function matchReason(
+  task: Task,
+  q: SearchQuery,
+  hit: TranscriptHit | null,
+  title: string,
+  /** A compact view's card (Board, Detailed), and what else it prints. */
+  card?: { also?: readonly SearchField[] },
+): MatchReason {
+  if (q.tokens.length === 0) return { hit: null, field: null };
+  const compact = !!card;
+  const prints = card ? new Set([...CARD_PRINTS, ...(card.also ?? [])]) : LIST_PRINTS;
   const fields = searchFields(task);
-  const seen = new Set<string>();
-  for (const [field, kind] of CHIP_FIELDS) {
-    if (kind === "message" && hit) continue;
-    for (const f of fields) {
-      if (f.field !== field || !q.tokens.some((t) => fieldMatches(f, t))) continue;
-      const label =
-        kind === "title" ? "Title"
-        : kind === "reply" ? "Reply"
-        : kind === "branch" ? `Branch ${f.text}`
-        : kind === "pr" ? `PR ${f.text}`
-        : kind === "draft" ? "Draft"
-        : kind === "message" ? "Message"
-        : "Session";
-      if (seen.has(label)) continue;
-      seen.add(label);
-      out.push({ kind, label });
-      // One chip per kind but PRs: a task's second matching branch says
-      // nothing the first did not, and two overflowed a narrow card.
-      if (kind === "title" || kind === "reply" || kind === "draft" || kind === "branch") break;
+  const printed = (t: SearchToken) => fields.some((f) => prints.has(f.field) && fieldMatches(f, t));
+  let shown = hit && hit.snippet ? hit : null;
+  // The compact views quote the conversation only when the title says nothing.
+  if (shown && compact && q.tokens.some((t) => fields.some((f) => f.field === "title" && fieldMatches(f, t)))) {
+    shown = null;
+  }
+  if (shown && previewRepeatsTitle(shown.snippet, title) && [...shown.tokens].every((t) => fold(title).includes(t))) {
+    shown = null;
+  }
+  const unseen = q.tokens.filter((t) => !printed(t) && !(shown && shown.tokens.has(t.text)));
+  let field: FieldReason | null = null;
+  for (const t of unseen) {
+    // A token the conversation holds is that line's (a skipped repeat of the
+    // title still marks it there); only a field nothing shows gets a line.
+    if (hit && hit.tokens.has(t.text)) continue;
+    const f = fields.find((x) => !prints.has(x.field) && FIELD_LABEL[x.field] && fieldMatches(x, t));
+    if (f) {
+      field = { label: FIELD_LABEL[f.field]!, text: f.text };
+      break;
     }
   }
-  return out;
+  return { hit: shown, field };
 }
 
 /**
@@ -348,11 +379,6 @@ export function matchRank(task: Task, q: SearchQuery): number {
  *  re-orders by it (stable) after its own sort. */
 export const SearchRankContext = createContext<ReadonlyMap<string, number> | null>(null);
 
-/** "1 message" / "12 messages". */
-export function messageCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "message" : "messages"}`;
-}
-
 /** "You" / "Claude" for a message's role. */
 export function roleWord(role: string, backend?: string | null): string {
   return role === "assistant" ? agentLabel(backend ?? "claude") : "You";
@@ -373,79 +399,6 @@ export function RoleMark({ role, backend }: { role: string; backend?: string | n
           <circle cx="12" cy="8" r="4" />
           <path d="M4 21a8 8 0 0 1 16 0" />
         </svg>
-      )}
-    </span>
-  );
-}
-
-/** THE MATCH CHIPS: the page's pill (`.tasks-outcome-pill`, the Draft chip's
- *  own shape), one line, folding from the end — the row's title keeps its
- *  room (tasks.css `.tasks-match-chips`). "N messages" is a button when the
- *  host gives it a press (the List's accordion). */
-export function SearchChips({ chips, onMessages, open = false }: {
-  chips: readonly MatchChip[];
-  onMessages?: (() => void) | undefined;
-  open?: boolean;
-}) {
-  const box = useRef<HTMLSpanElement | null>(null);
-  const labels = chips.map((c) => c.label).join("\u0001");
-  // FOLD BY THE ROOM THE ROW GIVES, MEASURED: the chips keep their natural
-  // widths in one line and the box shrinks before the title does; a chip that
-  // no longer fits WHOLE is hidden (never "2 m…"), right to left, and the
-  // first — "N messages", or the only chip — is the box's floor. Visibility
-  // only, so a pass never changes the layout it measured (no loop).
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el || typeof el.getBoundingClientRect !== "function" || typeof ResizeObserver === "undefined") {
-      return undefined;
-    }
-    // Read here, written after every row's reads (`measureSoon`): one layout
-    // for the whole list, not one per row.
-    const read = () => {
-      const kids = Array.from(el.children) as HTMLElement[];
-      if (kids.length === 0) return undefined;
-      const floor = kids[0]!.offsetWidth;
-      const right = el.getBoundingClientRect().right + 0.5;
-      const hide = kids.map((k) => k.getBoundingClientRect().right > right);
-      return () => {
-        el.style.minWidth = `${floor}px`;
-        kids.forEach((k, i) => {
-          if ((k.style.visibility === "hidden") !== hide[i]) k.style.visibility = hide[i] ? "hidden" : "";
-        });
-      };
-    };
-    let cancel = measureSoon(el, read);
-    const ro = new ResizeObserver(() => {
-      cancel = measureSoon(el, read);
-    });
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      cancel();
-    };
-  }, [labels]);
-  if (chips.length === 0) return null;
-  return (
-    <span className="tasks-match-chips" ref={box}>
-      {chips.map((c) =>
-        c.kind === "messages" && onMessages ? (
-          <button
-            key={c.label}
-            type="button"
-            className="tasks-outcome-pill tasks-match-chip tasks-match-chip--door"
-            aria-expanded={open}
-            data-hint={open ? "Hide the matching messages" : "Show the matching messages"}
-            onClick={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              onMessages();
-            }}
-          >
-            {c.label}
-          </button>
-        ) : (
-          <span key={c.label} className="tasks-outcome-pill tasks-match-chip">{c.label}</span>
-        ),
       )}
     </span>
   );
@@ -499,7 +452,8 @@ export function SearchMatchRow({ role, at, snippet, href, onOpen, backend }: {
  * The `msg=` anchor a match line opens its chat with: the turn's uuid plus
  * the snippet's words from its first mark on (up to ~40 characters, cut at a
  * word), so the chat centres the matching text itself, not the top of a long
- * turn (platform/lib/msg-anchor). The uuid alone when nothing is marked.
+ * turn (platform/lib/msg-anchor) — and the search's tokens, which the chat
+ * marks in that exchange. The uuid alone when nothing is marked.
  */
 export function landingAnchor(anchor: string, snippet: string, q: SearchQuery): string {
   const first = matchRanges(snippet, q)[0];
@@ -510,7 +464,19 @@ export function landingAnchor(anchor: string, snippet: string, q: SearchQuery): 
   // Only the snippet's own cut comes off: an ellipsis INSIDE is the message's
   // own words ("openvpn: … via SSM"), and dropping it left words the chat
   // never says.
-  return joinAnchor(anchor, snippet.slice(first[0], end).replace(/\s*…$/, ""));
+  return joinAnchor(
+    anchor,
+    snippet.slice(first[0], end).replace(/\s*…$/, ""),
+    q.tokens.map((t) => t.text),
+  );
+}
+
+/** WHERE A RESULT'S CHAT OPENS while searching (D1608): its newest message
+ *  holding every token it holds, the words marked; null without a
+ *  conversation match (the chat opens where it always does). */
+export function searchLanding(store: TranscriptStore | null, key: string, q: SearchQuery): string | null {
+  const hit = q.tokens.length > 0 ? store?.all().get(key) : undefined;
+  return hit && hit.anchor && hit.snippet ? landingAnchor(hit.anchor, hit.snippet, q) || null : null;
 }
 
 /** How many matching messages the accordion shows before "Show N more". */
@@ -642,22 +608,51 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
   );
 }
 
-/** THE COMPACT SUMMARY (Board, Cards, Detailed): the chips and one preview
- *  line, plain — the card itself is the press. Nothing while not searching. */
-export function SearchSummary({ task, className }: { task: Task; className: string }) {
+/** A FIELD NO ROW PRINTS, as the line a matching message would be: its name
+ *  in the speaker's seat, its words marked. */
+export function SearchFieldRow({ field }: { field: FieldReason }) {
+  return (
+    <div className="tasks-msg tasks-msg--match">
+      <span className="tasks-match-role tasks-match-field">{field.label}:</span>
+      <span className="tasks-msg-body">
+        <Highlight text={field.text} />
+      </span>
+    </div>
+  );
+}
+
+/** THE COMPACT VIEWS' REASON (Board, Detailed): nothing when the title says
+ *  it; else the conversation's best message with its speaker, or a field's
+ *  labelled words — at most two lines (the card's own clamp). Nothing while
+ *  not searching. */
+export function SearchSnippet({ task, title, className, also }: {
+  task: Task;
+  title: string;
+  className: string;
+  /** Fields this card prints beyond the title, id and folder. */
+  also?: readonly SearchField[];
+}) {
   const q = useSearchQuery();
   const hit = useTranscriptHit(task.key);
-  const chips = useMemo(() => matchChips(task, q, hit), [task, q, hit]);
-  if (chips.length === 0) return null;
-  return (
-    <span className={className}>
-      <SearchChips chips={chips} />
-      {hit && hit.snippet ? (
-        <span className="tasks-match-preview">
-          <RoleMark role={hit.role} backend={task.backend} />{" "}
-          <Highlight text={leadTrim(hit.snippet, q)} />
-        </span>
-      ) : null}
-    </span>
+  const alsoKey = (also ?? []).join(",");
+  const why = useMemo(
+    () => matchReason(task, q, hit, title, { also: alsoKey ? (alsoKey.split(",") as SearchField[]) : [] }),
+    [task, q, hit, title, alsoKey],
   );
+  if (why.hit) {
+    return (
+      <span className={className}>
+        <RoleMark role={why.hit.role} backend={task.backend} />{" "}
+        <Highlight text={leadTrim(why.hit.snippet, q)} />
+      </span>
+    );
+  }
+  if (why.field) {
+    return (
+      <span className={className}>
+        <span className="tasks-match-field">{why.field.label}:</span> <Highlight text={why.field.text} />
+      </span>
+    );
+  }
+  return null;
 }

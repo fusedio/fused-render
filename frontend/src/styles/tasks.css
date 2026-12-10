@@ -2771,7 +2771,7 @@ button.tasks-caret,
   overflow-wrap: anywhere;
 }
 
-/* The Board card's match summary (task-transcript-search `SearchSummary`), on
+/* The Board card's match snippet (task-transcript-search `SearchSnippet`), on
    a line of its own like the waiting card's ask, but capped at two lines — it is a quote, and
    a card that grew a paragraph per search would reshuffle the lane. */
 .tasks-card-why {
@@ -3743,31 +3743,7 @@ button.tasks-draft-pill.is-on:focus-visible {
 /* -- the search's result rows (D1608, task-transcript-search.tsx) -------------
    Drawn only while a search is on: a resting page has none of this. */
 
-/* WHAT MATCHED, after the title: the page's own pill (`.tasks-outcome-pill`),
-   one line, never wrapped. The box shrinks before the title (its shrink is
-   far heavier) and the italic reply, whose basis is 0, gives way before both;
-   the title keeps at least 140px. Chips that no longer fit whole are hidden
-   right to left (`SearchChips` measures), down to the first. */
-.tasks-match-chips {
-  display: inline-flex;
-  flex: 0 50 auto;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  margin-left: var(--tasks-row-gap);
-}
-.tasks-match-chips > * {
-  flex: 0 0 auto;
-}
-.tasks-row:has(.tasks-match-chips) .tasks-title {
-  /* Never past the title's own words (`--title-fit`, measured by the row):
-     a short title held at 140px left a hole before the chips. */
-  min-width: min(140px, 30%, var(--title-fit, 140px));
-}
-/* …AND A SEARCH RESULT'S REPLY, the first to give way, is hidden outright
+/* A SEARCH RESULT'S REPLY, the first to give way, is hidden outright
    once its room is a stub ("P…", 1px): `is-stub`, set by the row's own
    measurement (ScheduleTaskViews `replyRef`) under 60px. Visibility only, so
    the width it was measured at stands. */
@@ -3786,51 +3762,6 @@ button.tasks-draft-pill.is-on:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tasks-match-chip {
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* "N messages" is the accordion's door: a real button, reset to exactly the
-   span chips' pill, over the row's stretched link. Each rule is doubled with
-   `.prefs-section`: the Tasks page borrows the settings vocabulary, and
-   `.prefs-section button` (padding, 13px, border, background, hover) outranks
-   a lone class (schedule.css's note on the same fight). */
-.tasks-match-chip--door,
-.prefs-section .tasks-match-chip--door {
-  all: unset;
-  box-sizing: border-box;
-  position: relative;
-  z-index: 2;
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  height: 14px;
-  padding: 0 6px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  color: var(--fg-muted);
-  font-family: inherit;
-  font-size: 10px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-/* Hover and focus only: an opened row's door stays grey like its siblings
-   (the chevron says it is open). */
-.tasks-match-chip--door:hover,
-.prefs-section .tasks-match-chip--door:hover:not(:disabled) {
-  background: transparent;
-  color: var(--fg);
-  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
-}
-.tasks-match-chip--door:focus-visible,
-.prefs-section .tasks-match-chip--door:focus-visible {
-  color: var(--fg);
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 /* The preview line and the accordion are the thread's own message rows
    (`.tasks-msg`); the preview tucks under its row like the first line of a
    thread. The seat stands where a message row's ring does, so the columns
@@ -3855,7 +3786,20 @@ button.tasks-draft-pill.is-on:focus-visible {
 .tasks-match-role .c-claudemark:not([class*="c-agentmark-"]) {
   color: var(--nt-mark);
 }
-.tasks-match-preview .tasks-match-role {
+/* A FIELD'S NAME in the speaker's seat ("Branch:"), as wide as it needs:
+   the List's line, and the cards' snippet. */
+.tasks-match-role.tasks-match-field {
+  width: auto;
+  font-size: 12px;
+  padding-right: 4px;
+}
+.tasks-card-why .tasks-match-field,
+.ws-why .tasks-match-field {
+  color: var(--fg);
+}
+/* The cards' snippet speaker, inline at the text's size. */
+.tasks-card-why .tasks-match-role,
+.ws-why .tasks-match-role {
   width: auto;
   height: auto;
   font-size: 12px;
@@ -3885,20 +3829,3 @@ button.tasks-draft-pill.is-on:focus-visible {
   outline-offset: 2px;
 }
 
-/* THE COMPACT SUMMARY (Board, Cards, Detailed): chips, then the preview on
-   one line beside them. */
-.tasks-card-why .tasks-match-chips,
-.task-card-why .tasks-match-chips,
-.ws-why .tasks-match-chips {
-  margin-left: 0;
-  margin-right: 6px;
-  vertical-align: middle;
-  /* Never wider than the card: the List's whole-chip fold (`SearchChips`
-     hides what no longer fits, right to left) then works here too, where an
-     inline box only ever grew and its last chip was cut ("Branch w…"). */
-  max-width: 100%;
-}
-.tasks-match-preview {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
