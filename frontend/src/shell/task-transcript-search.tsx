@@ -476,7 +476,8 @@ export function SearchMatchRow({ role, at, snippet, href, onOpen, backend }: {
           }}
         />
       )}
-      <span className="tasks-match-seat" aria-hidden />
+      {/* The speaker stands in the ring's seat, so the snippet starts where an
+          opened thread's message text does. */}
       <RoleMark role={role} backend={backend} />
       {/* No caption: it only repeated the line, over the row below. */}
       <span className="tasks-msg-body">
