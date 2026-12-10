@@ -410,8 +410,18 @@
   max-height: 32px;
   overflow: hidden;
 }
+/* THE COLUMN IS THE CARD'S WIDTH, NEVER THE ROW'S (Akshil, 2026-12-10: the
+   mic past the card's edge and no Send in a min-width side panel). An implicit
+   grid column is `auto`, whose floor is its item's min-content — and a
+   `nowrap` row's min-content is every seat laid end to end. So below the full
+   row's width the track grew to hold it, the row overflowed the card, and its
+   `clientWidth` (the fit ladder's box) came out exactly the full row's need:
+   `full` always "fit" and no rung ever dropped a seat. `minmax(0, 1fr)` takes
+   that floor away, the row is the card's width, and the ladder measures the
+   room there really is. */
 .c-composer-tools {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   transition: grid-template-rows 0.24s cubic-bezier(0.2, 0, 0, 1);
 }
