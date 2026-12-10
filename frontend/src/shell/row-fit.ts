@@ -666,7 +666,16 @@ export function moreListLevel(list: HTMLElement): number {
     for (const row of rows) {
       const el = row.querySelector<HTMLElement>(selector);
       if (!el) continue;
-      w = Math.max(w, text ? Math.min(el.scrollWidth, FIT_TEXT_FLOOR) : el.getBoundingClientRect().width);
+      if (text) {
+        w = Math.max(w, Math.min(el.scrollWidth, FIT_TEXT_FLOOR));
+        continue;
+      }
+      // What the cell costs the track is its MARGIN box: the count/time cells
+      // widen their hit area by `padding-inline` and give it back as a
+      // negative `margin-inline` (tasks.css), so the border box overstates.
+      const m = getComputedStyle(el);
+      const margin = (Number.parseFloat(m.marginLeft) || 0) + (Number.parseFloat(m.marginRight) || 0);
+      w = Math.max(w, el.getBoundingClientRect().width + margin);
     }
     return w;
   };

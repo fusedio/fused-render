@@ -697,7 +697,14 @@ function fakeMoreList(
   rows: readonly { title: number; place: number; count: number; time: number }[],
 ): HTMLElement {
   const style = { columnGap: "8px", paddingLeft: "14px", paddingRight: "14px" };
-  const cell = (w: number, scroll = w) => ({ scrollWidth: scroll, getBoundingClientRect: () => ({ width: w }) });
+  const cell = (w: number, scroll = w) => ({
+    scrollWidth: scroll,
+    __style: { marginLeft: "0px", marginRight: "0px" },
+    getBoundingClientRect: () => ({ width: w }),
+  });
+  // The count/time cells draw 5px wider each side (padding-inline) and give it
+  // back as margin-inline: -5px, so their border box is 10 over their cost.
+  const padded = (w: number) => ({ ...cell(w + 10), __style: { marginLeft: "-5px", marginRight: "-5px" } });
   const fake = rows.map((r) => ({
     clientWidth: width,
     __style: style,
@@ -709,9 +716,9 @@ function fakeMoreList(
           : sel === MORE_LIST_DROP_SELECTOR.project
             ? cell(r.place)
             : sel === MORE_LIST_DROP_SELECTOR.age
-              ? cell(r.time)
+              ? padded(r.time)
               : sel === MORE_LIST_DROP_SELECTOR.count
-                ? cell(r.count)
+                ? padded(r.count)
                 : null,
   }));
   (globalThis as { getComputedStyle?: unknown }).getComputedStyle = (node: { __style: unknown }) => node.__style;

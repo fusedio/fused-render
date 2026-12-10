@@ -36,6 +36,8 @@ function set(next: boolean) {
 const answer = (p: Prefs) => p.task_row_place_end?.enabled === true;
 
 function onReread(fresh: Promise<Prefs>) {
+  // A newer read supersedes the one still in flight (the initial GET).
+  generation += 1;
   const departed = generation;
   fresh
     .then((p) => {
