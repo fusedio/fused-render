@@ -118,7 +118,7 @@ import { ToolsStep } from "./ToolsStep";
 
 // The Workbench track's own steps, off the main bundle: App.tsx imports
 // this file eagerly, and they bring the Fused sign-in rows and the
-// settings.toml editor with them — code most installs never run.
+// deployment dialog with them — code most installs never run.
 //
 // LOADED BEFORE THEY ARE SHOWN, and then rendered directly. A plain `lazy()`
 // suspends on its first render even when its chunk is already in, and the
@@ -557,7 +557,7 @@ export function OnboardingWizard({ config }: { config: Config }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
-      // A dialog over the wizard (the settings.toml editor) owns
+      // A dialog over the wizard (the deployment dialog) owns
       // both keys while it is up: its Escape closes IT, not the wizard.
       if (document.querySelector('[role="dialog"]')) return;
       const { onEnter, onEscape } = stepKeys.current;

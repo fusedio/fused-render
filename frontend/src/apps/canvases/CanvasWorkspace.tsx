@@ -16,7 +16,7 @@
 //   iframe → { type: "fused-embed-auth-ready" }   (also -refresh on a 401)
 //   parent → { type: "fused-embed-auth-token", accessToken, publicOrigin }
 //            publicOrigin is the workbench's real origin, for the links it
-//            builds (share URLs): under the custom env's loopback proxy its
+//            builds (share URLs): under a deployment's loopback proxy its
 //            own origin is 127.0.0.1:<port>.
 // The token is the CLI's own `fused login` JWT (GET /api/canvases/token) and
 // is posted with an EXACT targetOrigin — never "*" — so it cannot leak to a
@@ -229,6 +229,7 @@ import {
   getAccessToken,
   getCanvasesStatus,
   getSyncState,
+  HOSTED_ENVS,
   getWhoami,
   applyBody,
   postAiToolResult,
@@ -1146,7 +1147,7 @@ export default function CanvasWorkspace({
         if (cancelled) return;
         // THIS canvas's environment's origin and handle, not the default's:
         // the token is posted only to this exact origin. `embed_url` is the
-        // origin to frame — the custom env's loopback proxy when that is on
+        // origin to frame — a deployment's loopback proxy when that is on
         // (canvas_embed_proxy.py); otherwise the workbench itself.
         const base = status.envs[env].embed_url ?? status.envs[env].base_url;
         setBaseUrl(base);
@@ -1263,11 +1264,11 @@ export default function CanvasWorkspace({
     const origin = baseOriginRef.current;
     if (!frame?.contentWindow || !origin) return;
     try {
-      // THIS canvas's env's login, as the origin is its env's: a custom
-      // deployment has its own `[auth]` tenant (D1412).
+      // THIS canvas's env's login, as the origin is its env's: a
+      // deployment has its own tenant.
       const { access_token } = await getAccessToken(env);
-      // `publicOrigin`: the workbench's REAL origin. Framed through the custom
-      // env's loopback proxy (canvas_embed_proxy.py) the workbench's own
+      // `publicOrigin`: the workbench's REAL origin. Framed through a
+      // deployment's loopback proxy (canvas_embed_proxy.py) the workbench's own
       // `window.location.origin` is `http://127.0.0.1:<port>`, and every link
       // it builds from that — the Share dialog's canvas URL above all — would
       // name a port on this machine that nobody else can open. The workbench
@@ -1492,11 +1493,10 @@ export default function CanvasWorkspace({
     };
   }, [env, name, owned]);
 
-  // THE FRAME'S ORIGIN CAN MOVE UNDER AN OPEN CANVAS — the custom env's only:
-  // the embed proxy switch (Preferences, often in another window or tab)
-  // starts or stops the loopback listener, and an edit to
-  // ~/.fused/settings.toml retargets it (a new port) or moves the workbench
-  // origin itself. The boot read above was the only one, so an open canvas
+  // THE FRAME'S ORIGIN CAN MOVE UNDER AN OPEN CANVAS — a deployment's only:
+  // an edit to its table (Preferences, often in another window or tab)
+  // starts or stops its loopback proxy, retargets it (a new port) or moves
+  // the workbench origin itself. The boot read above was the only one, so an open canvas
   // kept framing the old origin — a stopped port, or the gateway's login
   // redirect — until the app restarted. Status is read again when a
   // preference is written elsewhere and when the canvas is looked at again
@@ -1504,7 +1504,7 @@ export default function CanvasWorkspace({
   // when the origin really changed: a reload drops the AI runs in flight.
   const lastEmbedCheckRef = useRef(0);
   useEffect(() => {
-    if (env !== "custom") return;
+    if (HOSTED_ENVS.includes(env)) return;
     let cancelled = false;
     // Only the newest read may move the frame: a focus read and a
     // preference read can overlap, and the older answer landing last would
@@ -3006,7 +3006,7 @@ export default function CanvasWorkspace({
               // Cross-origin frame: without this the workbench's
               // navigator.clipboard calls (Copy link, copy/paste UDFs) reject.
               allow="clipboard-read; clipboard-write"
-              // The custom env's embed proxy admits this frame's load only
+              // A deployment's embed proxy admits this frame's load only
               // with the app's origin as its Referer (canvas_embed_proxy.py),
               // so the policy is spelled out here rather than inherited.
               referrerPolicy="origin"

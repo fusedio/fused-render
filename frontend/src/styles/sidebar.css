@@ -115,8 +115,22 @@ a.sidebar-rail-btn {
 }
 /* A canvas's tile (CanvasTile, 24px — the app icons' size above). */
 .sidebar-rail-canvas-glyph {
+  position: relative;
   display: flex;
   line-height: 1;
+}
+/* A named deployment's chip on its canvas's icon (EnvChip.tsx). */
+.sidebar-rail-canvas-glyph .env-chip-corner {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  min-width: 0;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 3px;
+  font-size: 7.5px;
+  line-height: 12px;
+  box-shadow: 0 0 0 1.5px var(--bg-alt);
 }
 /* Group boundary inside the rail. Its own colour, not --border: against
    --bg-alt the panel border is ~1.3:1 and the line vanished (owner,

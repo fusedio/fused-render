@@ -203,13 +203,59 @@ WORKBENCH_ENV_VAR = "FUSED_RENDER_WORKBENCH_ENV"
 # DEFAULT preference may name. The env var still accepts the CLI's full table
 # (stg, dev, a PR number) — but canvases.py refuses every canvas call under a
 # pin outside this tuple (`_require_env`).
-WORKBENCH_ENV_CHOICES = ("unstable", "staging", "prod", "custom")
-# The choice that names no Fused of its own: its runs get FUSED_ENV UNSET, so
-# the fused SDK keeps the `base_url` / `shared_udf_base_url` it loaded from
-# `~/.fused/settings.toml` — `fused._env("prod")` would overwrite them with
-# the hosted defaults (owner, 2026-10-21). Use `set_fused_env`, never
-# `child["FUSED_ENV"] = env`, wherever a run is pointed at an environment.
+WORKBENCH_ENV_CHOICES = ("unstable", "staging", "prod")
+# The key the settings file's old top-level on-prem setup is moved to
+# (canvases.name_custom_once): an ordinary `[envs.custom]` deployment, kept
+# under the env id it had before named deployments so its clones, chats and
+# links never move.
 CUSTOM_WORKBENCH_ENV = "custom"
+
+
+def _settings() -> dict:
+    """fused's settings file as canvases.py reads it (one reader, which the
+    tests repoint). Lazy: canvases imports this module."""
+    from fused_render.canvases import _fused_settings
+
+    return _fused_settings()
+
+
+def deployment_keys() -> tuple[str, ...]:
+    """Every named on-prem deployment that can be an env id: the `[envs.<key>]`
+    tables of the settings file whose key is a valid slug, usable or not
+    (fused_envs.py). Read at call time: a table added in Preferences is an
+    environment on the next call."""
+    from fused_render import fused_envs
+
+    try:
+        return fused_envs.all_keys(_settings())
+    except Exception:  # noqa: BLE001 — a settings read never takes a caller down
+        logger.warning("could not read the named Fused deployments", exc_info=True)
+        return ()
+
+
+def user_workbench_envs() -> tuple[str, ...]:
+    """The environments anyone may turn on: Fused prod and every named
+    deployment (USER_WORKBENCH_ENVS is defined further down)."""
+    return USER_WORKBENCH_ENVS + tuple(k for k in deployment_keys()
+                                       if k not in USER_WORKBENCH_ENVS)
+
+
+def workbench_env_choices() -> tuple[str, ...]:
+    """Every environment a canvas can belong to right now: the built-in ones
+    (WORKBENCH_ENV_CHOICES) then each named deployment in file order."""
+    return WORKBENCH_ENV_CHOICES + tuple(k for k in deployment_keys()
+                                         if k not in WORKBENCH_ENV_CHOICES)
+
+
+def is_known_env(env: object) -> bool:
+    return isinstance(env, str) and env in workbench_env_choices()
+
+
+def is_deployment_env(env: object) -> bool:
+    """A named deployment's key: an `[envs]` table, never a built-in env."""
+    return isinstance(env, str) and env in deployment_keys()
+
+
 # Owner, 2026-10-17: unstable while embed v3 landed on the unstable workbench
 # first; owner, 2026-10-22: prod now that it is live there. Only the default
 # moves — a stored `workbench_env` preference and every clone's own env are
@@ -255,12 +301,12 @@ def workbench_env() -> str:
     return enabled[0]
 
 
-# The environments ANYONE turns on (Preferences > Integrations > Fused Workbench: "Fused
-# hosted" is prod, "On-prem" is custom). The internal ones are not among them
+# The hosted environment ANYONE turns on (Preferences > Integrations > Fused
+# Workbench), beside every named deployment. The internal ones are not among them
 # (owner, 2026-11-26): they exist only for a Fused employee signed in to
 # hosted Fused (`is_staff`), who alone is shown their switches and may store
 # them. A stored `workbench_envs_enabled` naming one simply loses it on read.
-USER_WORKBENCH_ENVS = ("prod", "custom")
+USER_WORKBENCH_ENVS = ("prod",)
 # Fused's internal hosted environments (owner, 2026-11-27: staging joins
 # unstable, each with its own switch). All share prod's sign-in.
 STAFF_WORKBENCH_ENVS = ("unstable", "staging")
@@ -321,17 +367,18 @@ def _enabled_envs_from(stored_prefs: dict) -> tuple[str, ...]:
     keeps the environment it was using), plus the internal ones a staff
     member has on (`_staff_envs_from`)."""
     raw = stored_prefs.get("workbench_envs_enabled")
+    deployments = deployment_keys()
     if isinstance(raw, list):
-        picked = {e for e in raw if e in USER_WORKBENCH_ENVS}
+        picked = {e for e in raw if e in USER_WORKBENCH_ENVS or e in deployments}
     else:
         picked = {DEFAULT_WORKBENCH_ENV}
-        if stored_prefs.get("workbench_env") in USER_WORKBENCH_ENVS:
+        if stored_prefs.get("workbench_env") in USER_WORKBENCH_ENVS + deployments:
             picked.add(stored_prefs["workbench_env"])
     if not picked:
         # Only unstable was on (Q6, 2026-11-26): hosted takes its place.
         picked = {DEFAULT_WORKBENCH_ENV}
     picked.update(_staff_envs_from(stored_prefs))
-    return tuple(e for e in WORKBENCH_ENV_CHOICES if e in picked)
+    return tuple(e for e in workbench_env_choices() if e in picked)
 
 
 def enabled_workbench_envs() -> tuple[str, ...]:
@@ -344,21 +391,15 @@ def enabled_workbench_envs() -> tuple[str, ...]:
     anyone, as a developer's escape hatch."""
     pinned = os.environ.get(WORKBENCH_ENV_VAR)
     if pinned:
-        return (pinned,) if pinned in WORKBENCH_ENV_CHOICES else ()
+        return (pinned,) if is_known_env(pinned) else ()
     from fused_render.shell import prefs
 
     return _enabled_envs_from(prefs.read_prefs())
 
 
 def set_fused_env(child: dict[str, str], env: str) -> None:
-    """Point the child environment `child` at `env`: FUSED_ENV=<env>, or
-    FUSED_ENV REMOVED for CUSTOM_WORKBENCH_ENV — removed rather than left as
-    inherited, so an ambient value in the server's own environment cannot
-    retarget a run meant to follow `~/.fused/settings.toml`."""
-    if env == CUSTOM_WORKBENCH_ENV:
-        child.pop("FUSED_ENV", None)
-    else:
-        child["FUSED_ENV"] = env
+    """Point the child environment `child` at `env` (FUSED_ENV=<env>)."""
+    child["FUSED_ENV"] = env
 
 
 def workbench_env_locked() -> bool:
@@ -440,9 +481,6 @@ def _wrapper_text(cli: FusedCli) -> str:
         the base as given and its realpath, so a symlinked path (macOS
         `/var` → `/private/var`, a symlinked home) still matches. Outside a
         clone it defaults to workbench_env(), the DEFAULT environment.
-        CUSTOM_WORKBENCH_ENV is the exception at both steps: a custom clone,
-        or a custom default, leaves FUSED_ENV unset (and unexported), so the
-        CLI keeps the endpoint `~/.fused/settings.toml` names.
       * OPENFUSED_APP_SERVE_PYTHON defaults to `_app_serve_python()`, so the
         `fused app serve` the MCP panel registers globally (SPEC MC-5) computes
         its tools on the interpreter page runs use — see that helper. Baked at
@@ -461,12 +499,8 @@ def _wrapper_text(cli: FusedCli) -> str:
              "# generated by fused-render (fusedcli.export_fused_cli_env);",
              "# rewritten on every server start — do not edit.",
              *_clone_env_lines()]
-    if env_name != CUSTOM_WORKBENCH_ENV:
-        lines.append('[ -n "${FUSED_ENV:-}" ] || [ -n "${_fused_custom:-}" ] || '
-                     f"FUSED_ENV={shlex.quote(env_name)}")
-    # Exported only when set: an unset FUSED_ENV is how a custom run keeps
-    # the settings.toml endpoint.
-    lines += ['[ -z "${FUSED_ENV:-}" ] || export FUSED_ENV',
+    lines += [f'[ -n "${{FUSED_ENV:-}}" ] || FUSED_ENV={shlex.quote(env_name)}',
+             "export FUSED_ENV",
              f'[ -n "${{{APP_SERVE_PYTHON_ENV}:-}}" ] || '
              f"{APP_SERVE_PYTHON_ENV}={shlex.quote(serve_python)}",
              f"export {APP_SERVE_PYTHON_ENV}"]
@@ -479,9 +513,7 @@ def _wrapper_text(cli: FusedCli) -> str:
 
 def _clone_env_lines() -> list[str]:
     """The wrapper's cwd rule: FUSED_ENV from a canvas clone's path segment
-    when unset (see `_wrapper_text`) — or, for a custom clone, the
-    `_fused_custom` marker that stops the default from filling it in, since
-    unset IS that clone's target. canvases is imported lazily: it imports
+    when unset (see `_wrapper_text`). canvases is imported lazily: it imports
     this module at its top. Best-effort like the whole wrapper: without the
     rule a session in a clone falls back to the default env, which the push
     interception still refuses for a clone of the other env."""
@@ -494,10 +526,8 @@ def _clone_env_lines() -> list[str]:
                        "wrapper's clone rule", exc_info=True)
         return []
     bases = list(dict.fromkeys((os.path.realpath(raw), raw)))
-    arms = [f"      {shlex.quote(base)}/{env}/*) "
-            + ("_fused_custom=1" if env == CUSTOM_WORKBENCH_ENV else f"FUSED_ENV={env}")
-            + "; break ;;"
-            for base in bases for env in WORKBENCH_ENV_CHOICES]
+    arms = [f"      {shlex.quote(base)}/{env}/*) FUSED_ENV={env}; break ;;"
+            for base in bases for env in workbench_env_choices()]
     return ['if [ -z "${FUSED_ENV:-}" ]; then',
             '  for _fused_cwd in "$PWD/" "$(pwd -P 2>/dev/null)/"; do',
             '    case "$_fused_cwd" in',

@@ -8,7 +8,8 @@
 // re-render the whole workspace (and its two iframes' parents) every second.
 import { ArrowLeftIcon } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { ENV_NAMES, type WorkbenchEnv } from "./api";
+import { FIXED_WORKBENCH_ENVS, envInfo, type WorkbenchEnv } from "./api";
+import { EnvChip, useWorkbenchEnvs } from "./EnvChip";
 import { CanvasBookmarkStar } from "./CanvasBookmarkStar";
 import {
   LEG_LABEL,
@@ -137,6 +138,8 @@ export function SyncStrip({
   pushErrors?: { count: number; open: boolean; onToggle: () => void } | null;
 }) {
   const now = useNow(tickFor(queue, server, true));
+  useWorkbenchEnvs(!FIXED_WORKBENCH_ENVS.includes(env));
+  const envName = envInfo(env);
   const merged: MergedSyncState = mergeEmbedLeg(server, name, queue, failure, now);
   const level: SyncLevel = owned ? "error" : merged.worst.level;
   const text = owned ? ownedText(owned) : server ? stripText(merged, now) : "Connecting…";
@@ -214,8 +217,15 @@ export function SyncStrip({
       >
         <ArrowLeftIcon size={14} />
       </button>
-      <span className="canvases-env-chip" title={`${name} syncs with ${ENV_NAMES[env].label}`}>
-        {ENV_NAMES[env].tag}
+      {/* A named deployment wears its coloured chip too: two deployments'
+          same-named canvases must never look like one. */}
+      <span
+        className="canvases-env-chip"
+        title={`${name} syncs with ${envName.label}${envName.host ? ` (${envName.host})` : ""}`}
+        style={envName.hue !== null ? { display: "inline-flex", alignItems: "center", gap: 5, paddingLeft: 3 } : undefined}
+      >
+        {envName.hue !== null && <EnvChip env={env} />}
+        {envName.tag}
       </span>
       <Dot level={level} />
       <span

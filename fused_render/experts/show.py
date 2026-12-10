@@ -93,7 +93,7 @@ def envs() -> tuple[list, str]:
     read at call time."""
     from fused_render import fusedcli
     default = fusedcli.workbench_env()
-    return sorted({*fusedcli.WORKBENCH_ENV_CHOICES, default}), default
+    return sorted({*fusedcli.workbench_env_choices(), default}), default
 
 
 def skills() -> bool:

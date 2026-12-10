@@ -640,7 +640,7 @@ describe("a tab that has not loaded yet", () => {
     expect(tabLabel("/canvases/prod/sales", "", "Fused")).toBe("sales");
     // A title, once read, still wins.
     expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");    // A canvas's title loses its "Canvas: " — the glyph says it.
-    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused hosted – Fused", "Fused")).toBe("sales · Fused hosted");
+    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused prod – Fused", "Fused")).toBe("sales · Fused prod");
     expect(tabLabel("/apps/x", "Canvas: notes", "Fused")).toBe("Canvas: notes");
   });
   test("its icon is its kind's", () => {
@@ -810,7 +810,11 @@ describe("placeOfUrl (an unloaded tab's rail place, WS-27)", () => {
   });
   test("a canvas page is its canvas, its clone not known", () => {
     expect(placeOfUrl("/canvases/prod/demo_1?node=x")).toEqual({ kind: "canvas", env: "prod", name: "demo_1", dir: null });
-    expect(placeOfUrl("/canvases/nope/demo")).toBeNull();
+    // A named deployment's key is an env segment like any other.
+    expect(placeOfUrl("/canvases/acme/demo")).toEqual({ kind: "canvas", env: "acme", name: "demo", dir: null });
+    // Not a key's shape (one letter, upper case): no canvas page.
+    expect(placeOfUrl("/canvases/x/demo")).toBeNull();
+    expect(placeOfUrl("/canvases/Nope/demo")).toBeNull();
   });
   test("an explorer folder, or a file in its parent folder", () => {
     expect(placeOfUrl(FOLDER + "?sort=name")).toEqual({ kind: "folder", dir: "/Users/me/dir" });
@@ -1160,9 +1164,11 @@ describe("the tab strip: what a tab shows at its width", () => {
     expect(tabFit(30, false)).toEqual({ iconOnly: false, tight: false });
   });
   test("the label goes only when it is cut AND the tab is down to its icon", () => {
-    expect(TAB_LABEL_MIN).toBe(40);
-    expect(tabFit(40, true).iconOnly).toBe(true);
-    expect(tabFit(40.5, true).iconOnly).toBe(false);
+    // Icon + gap + less than a letter: one letter's room keeps the label.
+    expect(TAB_LABEL_MIN).toBe(26);
+    expect(tabFit(26, true).iconOnly).toBe(true);
+    expect(tabFit(27, true).iconOnly).toBe(false);
+    expect(tabFit(40, true).iconOnly).toBe(false);
     // A short name that fits keeps showing, however narrow its tab.
     expect(tabFit(20, false).iconOnly).toBe(false);
     expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });

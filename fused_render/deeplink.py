@@ -63,6 +63,12 @@ _OPEN_GIT_PREFIXES = (f"{_SCHEME}://open?git=", f"{_SCHEME}://open/?git=")
 _OPEN_FILE_PREFIXES = (f"{_SCHEME}://open?file=", f"{_SCHEME}://open/?file=")
 _OPEN_URL_PREFIXES = (f"{_SCHEME}://open?url=", f"{_SCHEME}://open/?url=")
 _OPEN_MARKET_PREFIXES = (f"{_SCHEME}://open?marketplace=", f"{_SCHEME}://open/?marketplace=")
+# A workbench's Connect Fused Render setup (canvases.setup_from_text): one
+# on-prem Fused deployment's address and sign-in settings, base64url JSON.
+_OPEN_DEPLOYMENT_PREFIXES = (f"{_SCHEME}://open?deployment=", f"{_SCHEME}://open/?deployment=")
+# Where it lands: Preferences' deployments, the Add dialog open on it.
+DEPLOYMENT_PREFS_PAGE = "/preferences?tab=integrations&s=workbench-deployments"
+ADD_DEPLOYMENT_PARAM = "add-deployment"
 
 # The launch action (D128) is payload-free by definition: any query or extra
 # path makes the link NOT a launch link (strictness keeps the grammar clean —
@@ -155,6 +161,21 @@ def git_payload_from(src: str) -> str | None:
     return raw.strip()
 
 
+def deployment_payload_from(src: str) -> str | None:
+    """The ``deployment=`` value of a setup link (still base64url, at most
+    16 KiB of the alphabet), or None when ``src`` is not one."""
+    raw = _payload(src, _OPEN_DEPLOYMENT_PREFIXES)
+    if raw is None:
+        return None
+    raw = unquote(raw).strip()
+    if not raw or len(raw) > 16 * 1024 or any(c not in _B64URL for c in raw):
+        return ""
+    return raw
+
+
+_B64URL = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=")
+
+
 def market_payload_from(src: str) -> str | None:
     """The ``marketplace=`` value of a Marketplace link, percent-decoded once
     and stripped (unvalidated), or None when ``src`` is not one."""
@@ -238,6 +259,12 @@ def open_link(src: str = ""):
     git = git_payload_from(src)
     if git is not None:
         return _install_with(FETCH_APPGIT_PARAM, git)
+    setup = deployment_payload_from(src)
+    if setup:
+        # Nothing is written here (D3): the Add dialog shows what the link
+        # carries and the person confirms.
+        return RedirectResponse(f"{DEPLOYMENT_PREFS_PAGE}&{ADD_DEPLOYMENT_PARAM}={setup}",
+                                status_code=303)
     slug = market_payload_from(src)
     if slug is not None:
         from fused_render.marketplace import is_slug
@@ -247,7 +274,7 @@ def open_link(src: str = ""):
     return HTMLResponse(
         "<!doctype html><meta charset=utf-8><title>Unsupported link</title>"
         "<p>Unsupported link. fused-render opens <code>open?file=</code>, "
-        "<code>open?url=</code>, <code>open?git=</code> and "
-        "<code>open?marketplace=</code> links.</p>",
+        "<code>open?url=</code>, <code>open?git=</code>, "
+        "<code>open?marketplace=</code> and <code>open?deployment=</code> links.</p>",
         status_code=400,
     )

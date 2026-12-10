@@ -69,7 +69,7 @@ export function parentPath(p: string): string {
 
 // @apps/canvases/api ENV_NAMES labels, copied: the launcher entry must not pull the canvases app into its bundle
 // for two strings.
-const ENV_LABELS: Record<string, string> = { unstable: "Unstable", staging: "Staging", prod: "Fused hosted", custom: "On-prem" };
+const ENV_LABELS: Record<string, string> = { unstable: "Unstable", staging: "Staging", prod: "Fused prod", custom: "On-prem" };
 
 /** The grey line beside a row's name. */
 export function rowSubtitle(app: LauncherRow, home?: string | null): string {

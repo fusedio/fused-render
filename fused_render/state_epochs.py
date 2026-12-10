@@ -48,6 +48,8 @@ EPOCHS: list[tuple[str, str]] = [
     ("bots-store-v3", "Bots use a new storage format"),
     ("canvas-user-layout", "Canvas clones moved under a user/ folder"),
     ("experts-rename", "Specialists were renamed to experts"),
+    ("envs-custom", "An on-prem Fused set at the top of ~/.fused/settings.toml "
+                    "moved into its [envs.custom] table"),
 ]
 
 CURRENT = len(EPOCHS)

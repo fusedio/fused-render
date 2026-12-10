@@ -74,6 +74,11 @@ class Marker:
     revision: int | None
     last_updated: str | None
     pulled_at: str | None
+    # The API base_url of the Fused the folder was pulled from (optional, an
+    # additive v1 field shared with the CLI): a named deployment or the custom
+    # env can be repointed at another deployment by editing the settings file,
+    # and a clone must not then push into a same-named canvas there.
+    base_url: str | None = None
 
 
 def marker_path(folder: str) -> str:
@@ -125,7 +130,7 @@ def read(folder: str) -> Marker | None:
     if revision is not None and not _is_int(revision):
         return None
     fields = {}
-    for key in ("id", "name", "owner", "last_updated", "pulled_at"):
+    for key in ("id", "name", "owner", "last_updated", "pulled_at", "base_url"):
         ok, fields[key] = _opt_str(data.get(key))
         if not ok:
             return None
@@ -154,7 +159,7 @@ def _now_iso() -> str:
 
 def write_live(folder: str, *, name: str, collection_id: str, scope: str = "user",
                owner: str | None = None, revision: int | None = None,
-               last_updated: str | None = None) -> bool:
+               last_updated: str | None = None, base_url: str | None = None) -> bool:
     """Mark `folder` as fused-render's live clone of collection
     `collection_id`. True when the marker on disk says so afterwards.
 
@@ -172,13 +177,21 @@ def write_live(folder: str, *, name: str, collection_id: str, scope: str = "user
     if revision is not None and not _is_int(revision):
         revision = None
     current = read(folder)
+    # A recorded origin is never rewritten here: it is what tells a repointed
+    # env from the one the clone came from (canvases._repointed). Only a
+    # marker without one gains it.
+    if current is not None and current.base_url:
+        base_url = current.base_url
     wanted = Marker(version=VERSION, sync=SYNC_LIVE, scope=scope, id=collection_id,
                     name=name, owner=owner, revision=revision,
                     last_updated=last_updated,
-                    pulled_at=current.pulled_at if current is not None else None)
+                    pulled_at=current.pulled_at if current is not None else None,
+                    base_url=base_url or None)
     if current is not None and current == wanted and current.pulled_at:
         return True
     record = dataclasses.asdict(dataclasses.replace(wanted, pulled_at=_now_iso()))
+    if record.get("base_url") is None:
+        record.pop("base_url", None)
     path = marker_path(folder)
     # Unique per writer: a watcher thread and a route can mark one clone at
     # the same moment, and must not share a staging file.

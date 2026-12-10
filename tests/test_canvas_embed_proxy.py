@@ -215,15 +215,20 @@ def test_a_foreign_host_header_is_refused(proxy):
     assert r.status_code == 403
 
 
-def test_status_frames_the_proxy_only_for_custom_while_it_runs(upstream, monkeypatch):
-    """`embed_url` is what the workspace frames: the proxy's origin for the
-    custom env while the proxy is up, the workbench origin otherwise and for
+def test_status_frames_the_proxy_only_for_a_deployment_while_it_runs(upstream, monkeypatch,
+                                                                       tmp_path):
+    """`embed_url` is what the workspace frames: the proxy's origin for a
+    deployment while its proxy is up, the workbench origin otherwise and for
     the hosted envs always; `base_url` stays the real origin (the accounts
     page prints it)."""
     from fused_render import canvases
 
+    toml = tmp_path / "settings.toml"
+    toml.write_text('[envs.custom]\nbase_url = "https://fused.acme.example.com/server/v1"\n',
+                    encoding="utf-8")
+    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES", (str(toml),))
     ctl = mod.Controller()
-    monkeypatch.setattr(mod, "controller", ctl)
+    monkeypatch.setitem(mod.controllers, "custom", ctl)
     monkeypatch.setattr(canvases, "_apply_embed_proxy", lambda: None)
     assert canvases.embed_base_url("custom") == canvases.workbench_base_url("custom")
     ctl.apply(upstream.origin, lambda: "t")
@@ -238,7 +243,6 @@ def test_status_frames_the_proxy_only_for_custom_while_it_runs(upstream, monkeyp
     finally:
         ctl.apply(None, None)
     assert canvases.embed_base_url("custom") == canvases.workbench_base_url("custom")
-
 
 def test_apply_restarts_on_a_new_upstream_and_stops_on_none(upstream):
     ctl = mod.Controller()

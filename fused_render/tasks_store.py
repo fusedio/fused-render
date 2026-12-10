@@ -725,8 +725,11 @@ def ensure_ids(items, rekeys=(), reproject=False) -> dict[str, str]:
                 store.pop(key, None)
                 changed = True
 
-        high = _next_numbers(store)
         missing = [it for it in items if _record(store, it[0]) is None]
+        # The counters are read only when there is a number to hand out: the
+        # listing calls this on every build with nothing missing, and the walk
+        # is one `_record` per number ever allocated.
+        high = _next_numbers(store) if missing else {}
         # Sorted by first-timestamp so a backfill numbers a project's history in
         # the order it happened; the key breaks ties so two sessions that start
         # in the same millisecond still number deterministically.
@@ -1869,6 +1872,11 @@ def forget_session(session_id: str) -> dict:
 _HEAD_CACHE: dict[str, tuple[int, str | None, float | None, str, str,
                              str | None, bool]] = {}
 
+# Held for the instant a cached head is carried over to a new size (`head`)
+# or swapped for a re-derived one (`routers/tasks._reindex`), never across a
+# parse.
+_HEAD_LOCK = threading.Lock()
+
 _HEAD_CHARS = 256 * 1024
 _HEAD_LINES = 2000
 
@@ -2436,7 +2444,7 @@ def pane_file(text: str) -> str:
     return ""
 
 
-def _parse_head(path: str,
+def _parse_head(path: str, strict: bool = False,
                  ) -> tuple[str | None, float | None, str, str, str | None, bool]:
     cwd: str | None = None
     first_ts: float | None = None
@@ -2531,6 +2539,10 @@ def _parse_head(path: str,
                 if cwd is not None and first_ts is not None and prompt:
                     break
     except OSError:
+        if strict:
+            # A caller that would BANK the answer (`routers/tasks._reindex`)
+            # has to be able to tell "could not read" from "read, and empty".
+            raise
         return None, None, "", "", None, False
     # THE SIXTH VALUE IS "IS THIS PROMPT SETTLED" (Bugbot, PR #1213). A marker is
     # what the head shows when nothing in it has said anything YET — and a
@@ -2577,8 +2589,19 @@ def head(path: str, size: int | None = None,
         complete = settled and first_ts is not None and cwd is not None
         if cached_size == size or (size > cached_size and complete):
             if size != cached_size:
-                _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, pane,
-                                      entrypoint, settled)
+                # CARRIED OVER ONLY IF IT IS STILL THE HEAD THAT WAS READ
+                # (D1610; CodeRabbit, PR #2827). `_reindex` swaps a re-derived
+                # head in on its own thread, and an unlocked reader that had
+                # already taken the adopted one would write it back over the
+                # fresh one at the new size — settled, so it could be stored
+                # under this stamp. Overtaken, the answer is read again.
+                with _HEAD_LOCK:
+                    current = _HEAD_CACHE.get(path) is cached
+                    if current:
+                        _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, pane,
+                                              entrypoint, settled)
+                if not current:
+                    return head(path, size)
             return cwd, first_ts, prompt, pane, entrypoint
     if len(_HEAD_CACHE) > 20000:  # unbounded only if the user has 20k sessions
         _HEAD_CACHE.clear()
@@ -2700,7 +2723,20 @@ def user_row_after(path: str, at: float) -> bool:
     Cached per (path, size, mtime_ns, question), read off the OPEN handle so
     the key describes the bytes actually walked. A rewrite that shrinks the
     file misses the key and is read again.
+
+    ASKED OF THE CACHE BEFORE THE FILE IS OPENED (D1610): the listing asks
+    this of every deleted task on every build, and an answer already held for
+    these exact bytes costs one `stat` instead of an open, an `fstat` and a
+    close. A miss takes the walk below, whose key is still the open handle's.
     """
+    try:
+        seen = os.stat(path)
+    except OSError:
+        return False
+    cached = _USER_ROW_CACHE.get(
+        (str(path), seen.st_size, seen.st_mtime_ns, float(at)))
+    if cached is not None:
+        return cached
     try:
         fh = open(path, "rb")
     except OSError:
