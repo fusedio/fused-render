@@ -3258,19 +3258,8 @@ input.schedule-when-field {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* A field under 200px keeps the spinner and the clear, not the count: the
-   words being typed need the room more. */
-@container tasks-search (max-width: 199px) {
-  .schedule-tv-search-count {
-    display: none;
-  }
-}
-/* "· 118 messages" only when the field has the room for it. */
-@container tasks-search (max-width: 249px) {
-  .schedule-tv-search-msgs {
-    display: none;
-  }
-}
+
+
 .schedule-tv-search-clear {
   pointer-events: auto;
   flex: none;

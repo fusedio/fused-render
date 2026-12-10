@@ -45,7 +45,7 @@ import { fieldMatches, relativeWhen, searchFields, type SearchField, type Transc
 import { Highlight, useSearchQuery } from "./search-highlight";
 
 /** Typing pauses this long before a request goes out. */
-const DEBOUNCE_MS = 250;
+const DEBOUNCE_MS = 150;
 /** While the server's index is still being built, ask again this often… */
 const BUILDING_POLL_MS = 2000;
 /** …for at most this long per query: a pass that never ends must not mean a
@@ -361,9 +361,36 @@ export function SearchChips({ chips, onMessages, open = false }: {
   onMessages?: (() => void) | undefined;
   open?: boolean;
 }) {
+  const box = useRef<HTMLSpanElement | null>(null);
+  const labels = chips.map((c) => c.label).join("\u0001");
+  // FOLD BY THE ROOM THE ROW GIVES, MEASURED: the chips keep their natural
+  // widths in one line and the box shrinks before the title does; a chip that
+  // no longer fits WHOLE is hidden (never "2 m…"), right to left, and the
+  // first — "N messages", or the only chip — is the box's floor. Visibility
+  // only, so a pass never changes the layout it measured (no loop).
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof el.getBoundingClientRect !== "function" || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const fit = () => {
+      const kids = Array.from(el.children) as HTMLElement[];
+      if (kids.length === 0) return;
+      el.style.minWidth = `${kids[0]!.offsetWidth}px`;
+      const right = el.getBoundingClientRect().right + 0.5;
+      for (const k of kids) {
+        const hide = k.getBoundingClientRect().right > right;
+        if ((k.style.visibility === "hidden") !== hide) k.style.visibility = hide ? "hidden" : "";
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [labels]);
   if (chips.length === 0) return null;
   return (
-    <span className="tasks-match-chips">
+    <span className="tasks-match-chips" ref={box}>
       {chips.map((c) =>
         c.kind === "messages" && onMessages ? (
           <button
@@ -493,17 +520,18 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
         />
       ))}
       {rest > 0 && (
-        <button
-          type="button"
-          className="tasks-msg tasks-msg--more"
-          onClick={(e) => {
-            e.stopPropagation();
-            setShown((n) => n + 20);
-          }}
-        >
-          <span className="tasks-match-seat" aria-hidden />
-          <span className="tasks-msg-body">Show {Math.min(rest, 20)} more</span>
-        </button>
+        <div className="tasks-match-more-row">
+          <button
+            type="button"
+            className="tasks-match-more"
+            onClick={(e) => {
+              e.stopPropagation();
+              setShown((n) => n + 20);
+            }}
+          >
+            Show {Math.min(rest, 20)} more
+          </button>
+        </div>
       )}
     </>
   );

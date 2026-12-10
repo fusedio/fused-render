@@ -1635,6 +1635,21 @@ function ProjectFacet({
 }
 
 
+let measurer: CanvasRenderingContext2D | null | undefined;
+
+/** One shared 2D context for measuring text, or null where there is none
+ *  (a test renderer). */
+function textMeasurer(): CanvasRenderingContext2D | null {
+  if (measurer === undefined) {
+    try {
+      measurer = typeof document !== "undefined" ? document.createElement("canvas").getContext?.("2d") ?? null : null;
+    } catch {
+      measurer = null;
+    }
+  }
+  return measurer;
+}
+
 export function TaskFilterControls({
   filters,
   projects,
@@ -1710,6 +1725,39 @@ export function TaskFilterControls({
     ro.observe(seat);
     return () => ro.disconnect();
   }, []);
+  // THE COUNT NEVER EATS THE WORDS: it is drawn only in the room LEFT after
+  // the typed text, measured — "N tasks · M messages", else "N tasks", else
+  // nothing. The room is reckoned from the field's own width less the
+  // spinner and the clear, never from the padding the count itself causes,
+  // so showing or hiding it cannot feed back into the measure.
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const [countFit, setCountFit] = useState<"full" | "tasks" | "none">("full");
+  const tasksText = searchCount === null ? "" : `${searchCount} ${searchCount === 1 ? "task" : "tasks"}`;
+  const msgsText = searchMessages > 0 ? ` · ${searchMessages} ${searchMessages === 1 ? "message" : "messages"}` : "";
+  useLayoutEffect(() => {
+    const box = searchBox.current;
+    const field = searchInput.current;
+    if (!box || !field || !tasksText || typeof getComputedStyle !== "function" || !field.clientWidth) return;
+    const measure = () => {
+      const ctx = textMeasurer();
+      if (!ctx) return;
+      const cs = getComputedStyle(field);
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const typed = ctx.measureText(filters.search).width;
+      ctx.font = `${cs.fontStyle} 400 11px ${cs.fontFamily}`;
+      const full = ctx.measureText(tasksText + msgsText).width;
+      const short = ctx.measureText(tasksText).width;
+      const seat = (searching ? 16 : 0) + (filters.search ? 24 : 0) + 14;
+      const room = field.clientWidth - (Number.parseFloat(cs.paddingLeft) || 0) - seat - typed;
+      const next = full <= room ? "full" : short <= room ? "tasks" : "none";
+      setCountFit((cur) => (cur === next ? cur : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [filters.search, tasksText, msgsText, searching]);
   // By LANE, like taskMatches: a tick is on when any stored status draws in
   // this lane, and turning it off removes every status of that lane — so a
   // stray `needs_attention` can never leave a filter applied that no checkbox
@@ -1811,6 +1859,7 @@ export function TaskFilterControls({
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
         <input
           type="search"
+          ref={searchInput}
           className="field-control schedule-tv-search-input"
           value={filters.search}
           placeholder="Search tasks…"
@@ -1835,7 +1884,7 @@ export function TaskFilterControls({
         {/* THE FIELD'S TRAILING SEAT, one flex row pinned inside its right
             edge: the spinner while conversations are still being searched,
             how many tasks the words found (a live region, read out as it
-            moves; dropped when the field is under 200px), and the clear ×
+            moves; drawn only in the room the typed words leave), and the clear ×
             (the native one is hidden). The input's right padding is this
             seat's MEASURED width, so nothing in it overlaps another or the
             words (`useTrailingSeat`). */}
@@ -1846,14 +1895,10 @@ export function TaskFilterControls({
                 {MenuIcons.spinner}
               </span>
             )}
-            {searchCount !== null && (
+            {tasksText && countFit !== "none" && (
               <span className="schedule-tv-search-count">
-                {searchCount} {searchCount === 1 ? "task" : "tasks"}
-                {searchMessages > 0 && (
-                  <span className="schedule-tv-search-msgs">
-                    {" · "}{searchMessages} {searchMessages === 1 ? "message" : "messages"}
-                  </span>
-                )}
+                {tasksText}
+                {countFit === "full" && msgsText}
               </span>
             )}
           </span>
