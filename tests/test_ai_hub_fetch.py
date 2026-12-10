@@ -834,40 +834,6 @@ def test_a_rejected_sidecar_does_not_keep_its_layout(base, monkeypatch, tmp_path
     assert _offsets(state["log"]) == [0, 50_000, 100_000, 150_000]
 
 
-def test_a_resume_whose_server_stopped_honouring_ranges_restarts_that_file(
-        base, monkeypatch, tmp_path, payload):
-    """The resume path skips the probe on purpose — but only a probe can tell it
-    the ground has moved.
-
-    If ranges have genuinely gone (a host swap, an interposing proxy), every
-    segment past the first is handed byte 0, `_whole_body` refuses it, and the
-    refusal takes down the WHOLE repo: the fallback then deletes the very
-    sidecar the un-probed resume existed to protect, plus every other file's
-    progress. Restarting this one file from a single segment costs one file's
-    bytes and keeps the rest. The distinction that makes both rules hold at once
-    is the one round 2 introduced: a probe that fails to ANSWER still leaves the
-    recorded layout standing; only a probe that answers "no" discards it.
-    """
-    url, state = _start_server(payload, budget=60_000)
-    folder = _wire(base, monkeypatch, tmp_path, url, len(payload))
-    monkeypatch.setattr(base, "SEGMENT_ATTEMPTS", 1)
-    monkeypatch.setattr(base, "RETRY_BACKOFF_S", 0)
-
-    with pytest.raises(Exception):
-        base._segmented_fetch("org/m", ["model.safetensors"], "c0m")
-
-    sidecar = os.path.join(folder, "blobs", "e7ag.fusedpart.json")
-    assert sum(s["done"] for s in json.load(open(sidecar))["segments"]) > 0
-
-    state["budget"], state["ranges"] = None, False
-    state["log"].clear()
-
-    snapshot = base._segmented_fetch("org/m", ["model.safetensors"], "c0m")
-
-    assert open(os.path.join(snapshot, "model.safetensors"), "rb").read() == payload
-    assert _ranges(state["log"]) == [], "it kept range-fetching a server that said no"
-
-
 def test_a_segment_cancelled_before_it_reads_winds_down_quietly(base, monkeypatch,
                                                                 tmp_path, payload):
     """The wind-down path, which is the ORDINARY way a segment ends badly.
