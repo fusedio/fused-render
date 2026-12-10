@@ -131,8 +131,12 @@ export interface UseScheduleOptions {
 export interface ScheduleApi {
   getSchedule(): Promise<{ entries?: SchedEntry[] }>;
   /** The tasks listing — the document's held one (tasksPulse
-   *  `readListingOnce`), and with `fresh` a read that starts now. */
-  getTasks(opts?: { fresh?: boolean }): Promise<{ tasks?: SchedTask[] }>;
+   *  `readListingOnce`); with `fresh`, or when `needs` says the held rows lack
+   *  what is looked for, a read that starts now. */
+  getTasks(opts?: {
+    fresh?: boolean;
+    needs?: (rows: SchedTask[]) => boolean;
+  }): Promise<{ tasks?: SchedTask[] }>;
   cancelScheduledMessage(id: string): Promise<unknown>;
 }
 
@@ -160,8 +164,13 @@ const REC_REFRESH_MS = 5000;
 
 const PLATFORM_API: ScheduleApi = {
   getSchedule: () => getSchedule() as Promise<{ entries?: SchedEntry[] }>,
-  getTasks: (opts) =>
-    readListingOnce(opts).then((tasks) => ({ tasks: tasks as unknown as SchedTask[] })),
+  getTasks: (opts) => {
+    const needs = opts?.needs;
+    return readListingOnce({
+      fresh: opts?.fresh,
+      needs: needs && ((rows) => needs(rows as unknown as SchedTask[])),
+    }).then((tasks) => ({ tasks: tasks as unknown as SchedTask[] }));
+  },
   cancelScheduledMessage: (id) => cancelScheduledMessage(id),
 };
 
@@ -793,11 +802,14 @@ export function useSchedule(opts: UseScheduleOptions): ScheduleState {
     // has just started blocking may name a row the held listing has not heard
     // of yet, and with the flag off that first read is the only one it gets.
     // The re-reads are the floor under the live row below, which follows the
-    // very feed that keeps the held rows current.
+    // very feed that keeps the held rows current — and held rows with no row
+    // for this message are no answer: those re-reads start a read, as before.
     const fresh = recRow.id !== nextId;
+    const needs = (rows: SchedTask[]) =>
+      !!schedFindTask(rows, nextRef.current, live.current.sessionId, live.current.leaderId);
     void (async () => {
       try {
-        const data = await hooks.current.api.getTasks({ fresh });
+        const data = await hooks.current.api.getTasks({ fresh, needs });
         // The entry may have been stopped while this was in flight. T's
         // `schedTaskRec` throws that answer away by comparing ids at READ time;
         // storing the id beside the row does the same job here.

@@ -4198,9 +4198,10 @@ export default function NewJobModal({
     if (!titleLookup) return;
     let alive = true;
     // The document's held listing, not a download of its own: a title is
-    // looked up once as the form opens, and the rows the feed holds already
-    // carry it (tasksPulse `readListingOnce`).
-    readListingOnce()
+    // looked up once as the form opens, and the rows the feed holds usually
+    // carry it — when they do not, a read that starts now (tasksPulse
+    // `readListingOnce`).
+    readListingOnce({ needs: (rows) => !!sessionTitleOf(rows, titleLookup) })
       .then((tasks) => {
         const resolved = sessionTitleOf(tasks, titleLookup);
         if (!alive || !resolved) return;

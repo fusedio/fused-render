@@ -157,11 +157,13 @@ export function useTaskId(sessionId: string): string {
     /** One read, shared with any other mount asking for the same session in the
      *  same window. Resolves when the answer (or the failure) has landed.
      *
-     *  THE DOCUMENT'S HELD LISTING, not a download of its own (tasksPulse
-     *  `readListingOnce`). The first ask takes the rows as held: a number never
-     *  changes once allocated, so any listing that has it is right. Asking
+     *  THE DOCUMENT'S HELD LISTING when it has the answer (tasksPulse
+     *  `readListingOnce`): a number never changes once allocated, so any
+     *  listing that has it is right. Held rows WITHOUT this session's number —
+     *  a chat that has only just started — are no answer, and the first ask
+     *  waits for a read that starts now, as the old direct read did. Asking
      *  AGAIN means the rows did not have it, so the retries and the pushes ask
-     *  for a read that starts now. */
+     *  for a read that starts now too. */
     const ask = (fresh: boolean): Promise<void> => {
       // Someone else is already asking: join their wake-up list rather than
       // firing a second identical read (and rather than silently going without
@@ -173,7 +175,10 @@ export function useTaskId(sessionId: string): string {
       }
       const waiters = new Set<() => void>([wake]);
       inflight.set(sessionId, waiters);
-      return readListingOnce({ fresh })
+      return readListingOnce({
+        fresh,
+        needs: (rows) => rows.some((t) => t && t.key === sessionId && !!t.task_id),
+      })
         .then((tasks) => {
           const task = tasks.find((t) => t && t.key === sessionId);
           // Recorded BEFORE the number check, and the order matters: a task with
@@ -436,12 +441,17 @@ export function Kebab({
    *  boundary, an announcement, the menu opening, a failed press — so it waits
    *  for a listing read that starts now rather than taking the document's held
    *  rows (tasksPulse `readListingOnce`), which may not have heard yet. Entering
-   *  a session takes the held rows. */
+   *  a session takes the held rows when they have this session's row; a chat
+   *  so new that they do not waits for a read that starts now, or its Archive
+   *  and Delete would stay hidden for the whole first turn. */
   const refresh = useCallback(async (fresh = true) => {
     if (!sessionId) return;
     const id = sessionId;
     try {
-      const tasks = await readListingOnce({ fresh });
+      const tasks = await readListingOnce({
+        fresh,
+        needs: (rows) => rows.some((t) => t && t.key === id),
+      });
       const task = tasks.find((t) => t && t.key === id);
       // The session can change while this is in flight (the reader clicked a
       // recent chat as the menu opened); a stale answer must not label the item

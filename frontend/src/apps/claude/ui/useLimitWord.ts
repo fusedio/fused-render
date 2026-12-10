@@ -15,7 +15,8 @@
 // that can produce one both ring the announcement.
 //
 // THE LISTING IS THE DOCUMENT'S HELD ONE (shell/tasksPulse `readListingOnce`),
-// not a download of this hook's own: on mount the rows as held, and after the
+// not a download of this hook's own: on mount the rows as held when they have
+// this chat's row (a read that starts now when they do not), and after the
 // announcement a read that starts now, since that is news the held rows may
 // not have heard yet.
 import { useEffect, useState } from "react";
@@ -32,7 +33,10 @@ export const LIMIT_REFRESH_MS = 5000;
 /** Injectable for the suite's sake, so a test proving the floor does not sleep
  *  five real seconds per assertion. */
 export interface LimitWordDeps {
-  getTasks?: (opts: { fresh: boolean }) => Promise<{ tasks?: UsageLimitFactsRow[] }>;
+  getTasks?: (opts: {
+    fresh: boolean;
+    needs: (rows: UsageLimitFactsRow[]) => boolean;
+  }) => Promise<{ tasks?: UsageLimitFactsRow[] }>;
   now?: () => number;
   floorMs?: number;
 }
@@ -67,15 +71,16 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
     const gap = floor ?? LIMIT_REFRESH_MS;
     const api =
       fetchTasks ??
-      ((opts: { fresh: boolean }) =>
+      ((opts: { fresh: boolean; needs: (rows: UsageLimitFactsRow[]) => boolean }) =>
         readListingOnce(opts).then((tasks) => ({ tasks: tasks as UsageLimitFactsRow[] })));
+    const hasRow = (rows: UsageLimitFactsRow[]) => rows.some((t) => t && t.key === taskKey);
     const read = (fresh: boolean) => {
       // NEVER TWO AT ONCE: the announcement is rung by several things and a
       // second listing started over the first buys nothing but load.
       if (busy) return;
       busy = true;
       last = now();
-      void api({ fresh })
+      void api({ fresh, needs: hasRow })
         .then((data) => {
           if (!live) return;
           const row = (data.tasks || []).find((t) => t && t.key === taskKey);

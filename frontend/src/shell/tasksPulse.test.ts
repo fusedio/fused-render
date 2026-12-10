@@ -471,6 +471,60 @@ describe("subscribeListing", () => {
 describe("readListingOnce", () => {
   const keys = (rows: Task[]) => rows.map((t) => t.key);
 
+  interface Gate<T> {
+    promise: Promise<T>;
+    open(value: T): void;
+  }
+  function gate<T>(): Gate<T> {
+    let open!: (value: T) => void;
+    const promise = new Promise<T>((r) => {
+      open = r;
+    });
+    return { promise, open };
+  }
+
+  /** A live feed whose listing reads are held open until the test lets each
+   *  one land, so "a read in flight" is a state the test can stand in. */
+  function slowEnv(script: unknown[] = [{ generation: 1 }]) {
+    const reads: Gate<{ tasks: Task[] }>[] = [];
+    const e = env(script, []);
+    return {
+      env: { ...e, tasks: () => {
+        const g = gate<{ tasks: Task[] }>();
+        reads.push(g);
+        return g.promise;
+      } } as ListingEnv,
+      reads,
+      async land(i: number, ...keysToServe: string[]) {
+        reads[i].open({ tasks: keysToServe.map((k) => row(k)) });
+        await settle();
+      },
+    };
+  }
+
+  test("NO FEED HERE: one plain read, and nothing is left running", async () => {
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      return { tasks: [row("a"), null, { title: "no key" }] as unknown as Task[] };
+    };
+    for (const fresh of [false, true]) {
+      const answer = readListingOnce({ fresh }, read);
+      // Started nothing: no feed, so no `/api/tasks/changes`, no socket.
+      expect(listingFeedLive()).toBe(false);
+      expect(keys(await answer)).toEqual(["a"]); // the feed's own row filter
+    }
+    expect(reads).toBe(2);
+    await settle();
+    expect(listingFeedLive()).toBe(false);
+  });
+
+  test("no feed: a failed read rejects with its error", async () => {
+    const read = () => Promise.reject(new Error("no such folder"));
+    await expect(readListingOnce({}, read)).rejects.toThrow("no such folder");
+    expect(listingFeedLive()).toBe(false);
+  });
+
   test("the held rows, with no read of its own, while the feed is live", async () => {
     const e = env([{ generation: 1 }], [{ tasks: [row("a")] }]);
     const off = subscribeListing(() => {}, e);
@@ -478,26 +532,6 @@ describe("readListingOnce", () => {
     expect(keys(await readListingOnce())).toEqual(["a"]);
     expect(e.readCount()).toBe(1);
     off();
-  });
-
-  test("with no feed running it starts one for this answer, and stops it after", async () => {
-    const e = env([], [{ tasks: [row("a")] }]);
-    const answer = readListingOnce({}, e);
-    expect(listingFeedLive()).toBe(true);
-    expect(keys(await answer)).toEqual(["a"]);
-    expect(e.readCount()).toBe(1);
-    expect(listingFeedLive()).toBe(false);
-  });
-
-  test("rows a STOPPED feed left behind are not trusted: they may be any age", async () => {
-    const first = env([], [{ tasks: [row("a")] }]);
-    const off = subscribeListing(() => {}, first);
-    await settle();
-    off();
-    expect(keys(readListing() ?? [])).toEqual(["a"]);
-    const second = env([], [{ tasks: [row("b")] }]);
-    expect(keys(await readListingOnce({}, second))).toEqual(["b"]);
-    expect(second.readCount()).toBe(1);
   });
 
   test("a read already on its way answers an unforced caller, at no extra cost", async () => {
@@ -509,38 +543,130 @@ describe("readListingOnce", () => {
     off();
   });
 
-  test("`fresh` is a read that starts now, shared by every fresh caller in the tick", async () => {
-    const e = env([{ generation: 1 }], [{ tasks: [row("a")] }, { tasks: [row("b")] }]);
-    const off = subscribeListing(() => {}, e);
+  test("`fresh` during a read: that read still lands, then ONE follow-up answers every caller", async () => {
+    const f = slowEnv();
+    const seen: ListingEvent[] = [];
+    const off = subscribeListing((ev) => seen.push(ev), f.env);
+    await f.land(0, "a");
+    refreshListing(); // the feed's own read, now in flight
     await settle();
-    const [one, two] = await Promise.all([
-      readListingOnce({ fresh: true }),
-      readListingOnce({ fresh: true }),
-    ]);
-    expect(e.readCount()).toBe(2);
-    expect(keys(one)).toEqual(["b"]);
-    expect(keys(two)).toEqual(["b"]);
-    // The feed's own subscriber is still following: the read was the feed's.
-    expect(listingFeedLive()).toBe(true);
-    expect(keys(readListing() ?? [])).toEqual(["b"]);
+    expect(f.reads.length).toBe(2);
+    const answers = [1, 2, 3].map(() => readListingOnce({ fresh: true }));
+    await settle();
+    expect(f.reads.length).toBe(2); // nobody threw the read in flight away
+    await f.land(1, "b");
+    // It landed and every listener heard it…
+    expect(keys(seen[seen.length - 1].rows)).toEqual(["b"]);
+    // …and it started before the callers asked, so one more read answers them.
+    expect(f.reads.length).toBe(3);
+    await f.land(2, "c");
+    for (const rows of await Promise.all(answers)) expect(keys(rows)).toEqual(["c"]);
+    expect(f.reads.length).toBe(3);
     off();
   });
 
-  test("after a hidden spell the held rows are not trusted until the long-poll catches up", async () => {
-    // The long-poll sits a hidden tab out, so what moved meanwhile is not in
-    // the held rows yet.
-    const e = env([], [{ tasks: [row("a")] }, { tasks: [row("b")] }]);
-    const off = subscribeListing(() => {}, { ...e, hidden: () => true });
+  test("retries spaced under a slow read: every read lands, back to back", async () => {
+    // useTaskId's retries are 0.9 s apart; a cold listing here takes 2 s.
+    const f = slowEnv();
+    const seen: ListingEvent[] = [];
+    const off = subscribeListing((ev) => seen.push(ev), f.env);
+    await f.land(0, "a");
+    const first = readListingOnce({ fresh: true }); // t = 0: starts a read
+    await settle();
+    const second = readListingOnce({ fresh: true }); // t = 0.9 s: waits
+    const third = readListingOnce({ fresh: true }); // t = 1.8 s: waits
+    await settle();
+    expect(f.reads.length).toBe(2);
+    await f.land(1, "b"); // t = 2 s
+    expect(keys(await first)).toEqual(["b"]);
+    expect(f.reads.length).toBe(3);
+    await f.land(2, "c");
+    expect(keys(await second)).toEqual(["c"]);
+    expect(keys(await third)).toEqual(["c"]);
+    // Three reads started, three listings published: none thrown away.
+    expect(seen.filter((ev) => ev.delta === null && !ev.failed).length).toBe(3);
+    off();
+  });
+
+  test("`needs`: held rows that have it are the answer; rows that do not buy a read", async () => {
+    const e = env([{ generation: 1 }], [{ tasks: [row("a")] }, { tasks: [row("a"), row("new")] }]);
+    const off = subscribeListing(() => {}, e);
+    await settle();
+    const has = (key: string) => (rows: Task[]) => rows.some((t) => t.key === key);
+    expect(keys(await readListingOnce({ needs: has("a") }))).toEqual(["a"]);
+    expect(e.readCount()).toBe(1);
+    expect(keys(await readListingOnce({ needs: has("new") }))).toEqual(["a", "new"]);
+    expect(e.readCount()).toBe(2);
+    off();
+  });
+
+  test("after a hidden spell, a read started after waking makes the held rows current again", async () => {
+    let hidden = false;
+    let wake: () => void = () => {};
+    const second = gate<unknown>();
+    const e = env([{ generation: 1 }], [{ tasks: [row("a")] }, { tasks: [row("b")] }, { tasks: [row("c")] }]);
+    let polls = 0;
+    const off = subscribeListing(() => {}, {
+      ...e,
+      fetch: (url, init) =>
+        polls++ === 1
+          ? second.promise.then((body) => ({ ok: true, status: 200, json: async () => body }))
+          : e.fetch(url, init),
+      hidden: () => hidden,
+      whenVisible: () => ({
+        promise: new Promise<void>((r) => {
+          wake = r;
+        }),
+        cancel: () => {},
+      }),
+    });
+    await settle();
+    // The tab hides; the long-poll answers once more and then sits it out.
+    hidden = true;
+    second.open({ generation: 1 });
+    await settle();
+    expect(keys(await readListingOnce())).toEqual(["b"]); // behind: a read
+    expect(e.readCount()).toBe(2);
+    // Back: the long-poll's next wait has nothing to say for a while…
+    hidden = false;
+    wake();
+    await settle();
+    // …so the first unforced caller still reads, and that read, started after
+    // waking, makes the rows current: the next caller takes them as held.
+    expect(keys(await readListingOnce())).toEqual(["c"]);
+    expect(e.readCount()).toBe(3);
+    expect(keys(await readListingOnce())).toEqual(["c"]);
+    expect(e.readCount()).toBe(3);
+    off();
+  });
+
+  test("held rows are not current before the long-poll's first answer", async () => {
+    const e = env([], [{ tasks: [row("a")] }, { tasks: [row("b")] }]); // the poll never answers
+    const off = subscribeListing(() => {}, e);
     await settle();
     expect(keys(await readListingOnce())).toEqual(["b"]);
     expect(e.readCount()).toBe(2);
     off();
   });
 
-  test("a failed read rejects with its error", async () => {
-    const e = env([], ["boom"]);
-    await expect(readListingOnce({}, e)).rejects.toThrow("no such folder");
-    expect(listingFeedLive()).toBe(false);
+  test("…nor while it backs off after an error", async () => {
+    const e = env([{ generation: 1 }, "boom"], [{ tasks: [row("a")] }, { tasks: [row("b")] }]);
+    const off = subscribeListing(() => {}, {
+      ...e,
+      sleep: () => new Promise<void>(() => {}), // stays in the backoff
+    });
+    await settle();
+    expect(keys(await readListingOnce())).toEqual(["b"]);
+    expect(e.readCount()).toBe(2);
+    off();
+  });
+
+  test("a failed read rejects every caller waiting on it", async () => {
+    const e = env([{ generation: 1 }], [{ tasks: [row("a")] }, "boom"]);
+    const off = subscribeListing(() => {}, e);
+    await settle();
+    await expect(readListingOnce({ fresh: true })).rejects.toThrow("no such folder");
+    off();
   });
 
   test("a read the generation guard drops answers with the newer rows held", async () => {

@@ -4,28 +4,32 @@
 // session hash until something unrelated re-rendered it.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-const { Kebab, useTaskId, forgetTaskCaches, ASK_AGAIN_MS } = await import("./Kebab");
+const { Kebab, useTaskId, forgetTaskCaches, knownTaskId, ASK_AGAIN_MS } = await import("./Kebab");
 const { TASKS_CHANGED_EVENT } = await import("@platform/lib/tasksChanged");
-const { resetListingFeedForTests, setListingEnvForTests, subscribeListing } = await import(
+const { listingFeedLive, resetListingFeedForTests, subscribeListing } = await import(
   "@shell/tasksPulse"
 );
 
-/** The hook reads the document's listing feed (`readListingOnce`), which here
- *  starts for each answer and stops after it. Its listing read is the real
- *  `GET /api/tasks` through the `fetch` stub below, so `calls` still counts
- *  listing reads; its long-poll parks forever instead of reaching for bun's
- *  real WebSocket, and is never counted. */
-setListingEnvForTests({
-  fetch: () => new Promise(() => {}),
-  hidden: () => false,
-  whenVisible: () => ({ promise: new Promise<void>(() => {}), cancel: () => {} }),
-  sleep: () => new Promise<void>(() => {}),
-  every: () => () => {},
-});
-afterAll(() => setListingEnvForTests(null));
+/** A listing feed for the tests that need one live (another surface on the
+ *  page following the rows). Its listing read is the real `GET /api/tasks`
+ *  through the `fetch` stub below, so `calls` counts it; its long-poll answers
+ *  the handshake once and then parks, never counted, never a real socket. */
+function followTheListing(): () => void {
+  let polls = 0;
+  return subscribeListing(() => {}, {
+    fetch: () =>
+      polls++ === 0
+        ? Promise.resolve({ ok: true, status: 200, json: async () => ({ generation: 1 }) })
+        : new Promise(() => {}),
+    hidden: () => false,
+    whenVisible: () => ({ promise: new Promise<void>(() => {}), cancel: () => {} }),
+    sleep: () => new Promise<void>(() => {}),
+    every: () => () => {},
+  });
+}
 
 const SESSION = "abcdef0123456789";
 let calls = 0;
@@ -115,6 +119,9 @@ test("a second mount on the same session gets the number too, off ONE read", asy
   expect(first[0]).toBe("abcdef01"); // the hash paints first
   await settle();
   expect(calls).toBe(1); // still one `/api/tasks` read for the pair
+  // No feed on this page, and a one-off read does not start one: it would
+  // leave its long-poll running for the life of the document.
+  expect(listingFeedLive()).toBe(false);
   expect(first[first.length - 1]).toBe("42");
   expect(second[second.length - 1]).toBe("42"); // …and NOT the hash
 });
@@ -267,7 +274,7 @@ test("WITH THE FEED LIVE the number and the menu come off the held rows; news st
     answer = async () => ({
       tasks: [{ key: SESSION, task_id: 42, status: "in_progress" }],
     });
-    const off = subscribeListing(() => {});
+    const off = followTheListing();
     try {
       await settle();
       expect(calls).toBe(1);
@@ -286,6 +293,37 @@ test("WITH THE FEED LIVE the number and the menu come off the held rows; news st
         await new Promise((done) => setTimeout(done, 0));
       });
       expect(calls).toBe(2);
+    } finally {
+      off();
+    }
+  } finally {
+    restore();
+  }
+});
+
+test("A CHAT TOO NEW FOR THE HELD ROWS gets its number and its menu state from a read at once", async () => {
+  const restore = liveWindowEvents();
+  try {
+    // The page's feed holds a listing from before this chat existed.
+    answer = async () => ({ tasks: [{ key: "someone-else", task_id: 1, status: "done" }] });
+    const off = followTheListing();
+    try {
+      await settle();
+      expect(calls).toBe(1);
+
+      // The chat's first turn has just made its row.
+      answer = async () => ({
+        tasks: [{ key: SESSION, task_id: 7, status: "in_progress" }],
+      });
+      const labels = probe();
+      kebab(true);
+      await settle();
+      // Neither waited for a retry or a push: one read, shared, right away.
+      expect(calls).toBe(2);
+      expect(String(labels[labels.length - 1])).toBe("7");
+      // The menu's own read recorded the row too — the same read that decides
+      // whether Archive and Delete are offered.
+      expect(String(knownTaskId(SESSION))).toBe("7");
     } finally {
       off();
     }
