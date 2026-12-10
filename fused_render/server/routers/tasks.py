@@ -8713,6 +8713,12 @@ def api_task_settings(patch: SettingsPatch,
 
 class ArchivePatch(BaseModel):
     key: str
+    # False files the task away and leaves its session and worktree alone —
+    # the folder archive's way (`current_apps._archive_folder`), which the
+    # right rail's "Archive all tasks" shares (owner, 2026-12-10: consistent
+    # with the left rail canvas menu). The ⋮'s single archive keeps the
+    # teardown.
+    teardown: bool = True
 
 
 @router.post("/api/tasks/archive")
@@ -8736,7 +8742,8 @@ def api_task_archive(patch: ArchivePatch,
     task = _collect().get(key)
     if task is None:
         raise HTTPException(status_code=404, detail=f"no task with key {key!r}")
-    cancelled, filed, stopped = archive_task(task, _parked_runs())
+    cancelled, filed, stopped = archive_task(task, _parked_runs(),
+                                             teardown=patch.teardown)
     # THE UNSENT TEXT IS NOT TOUCHED (Akshil, 2026-09-15; design.md, PR C:
     # "Archive/unarchive touch NO drafts").
     #

@@ -5215,8 +5215,13 @@ export function onTaskArchived(fn: ArchiveListener): () => void {
   };
 }
 
-export async function archiveTask(key: string): Promise<ArchiveResult> {
-  const res = await postJson<ArchiveResult>("/api/tasks/archive", { key });
+export async function archiveTask(key: string, opts?: { teardown?: false }): Promise<ArchiveResult> {
+  // `teardown: false` — file it away and leave its session and worktree be,
+  // as the folder archive does (rail-menu-lib `archiveAllTasks`).
+  const res = await postJson<ArchiveResult>(
+    "/api/tasks/archive",
+    opts?.teardown === false ? { key, teardown: false } : { key },
+  );
   for (const fn of [...archiveListeners]) {
     try {
       fn(key, res);

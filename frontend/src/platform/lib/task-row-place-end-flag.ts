@@ -35,7 +35,15 @@ function set(next: boolean) {
 /** `=== true`: opt-in, so a server that predates the field reads as off. */
 const answer = (p: Prefs) => p.task_row_place_end?.enabled === true;
 
+/** The re-read already taken in. prefs-reread hands a focus that lands while
+ *  its GET is still in flight the SAME promise again; counting it as new
+ *  would re-stamp it after a publish made meanwhile and let its stale answer
+ *  through (CodeRabbit, PR #2850). */
+let lastReread: Promise<Prefs> | null = null;
+
 function onReread(fresh: Promise<Prefs>) {
+  if (fresh === lastReread) return;
+  lastReread = fresh;
   // A newer read supersedes the one still in flight (the initial GET).
   generation += 1;
   const departed = generation;

@@ -3183,10 +3183,9 @@ export function ClaudeRail({
           for (const st of hidden) if (st.pulse.unread > 0) clearUnread(st.pulse);
         },
         // The left rail canvas menu's own Archive all (rail-menu-lib
-        // `archiveAllTasks`), over the hidden chats, by session id as the ⋮
-        // files them.
-        onArchive: () =>
-          archiveAllTasks({ sessions: hidden.map((st) => st.pulse.session_id).filter((sid) => !!sid) }),
+        // `archiveAllTasks`), over the hidden tasks by key — never-run
+        // scheduled ones included, as the folder archive includes them.
+        onArchive: () => archiveAllTasks({ keys: hidden.map((st) => st.pulse.key).filter((k) => !!k) }),
       });
       return (
         <ContextMenu

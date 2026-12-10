@@ -3361,6 +3361,31 @@ def test_archiving_cancels_the_work_and_files_the_session(client, projects_dir,
     assert _by_key(client)["sess-a"]["status"] == "archived"
 
 
+def test_archive_with_teardown_false_passes_it_through(client, projects_dir,
+                                                       monkeypatch):
+    """The right rail's "Archive all tasks" files each hidden task with
+    `teardown: false`, the folder archive's way (`_archive_folder`): no live
+    session stopped, no worktree removed. The single archive keeps it."""
+    import fused_render.server.routers.tasks as tasks_router
+    _write_transcript(projects_dir, "sess-a", "/p", [_user("hi", T9)])
+    seen = []
+    real = tasks_router.archive_task
+
+    def spy(task, parked, teardown=True):
+        seen.append(teardown)
+        return real(task, parked, teardown=teardown)
+
+    monkeypatch.setattr(tasks_router, "archive_task", spy)
+    r = client.post("/api/tasks/archive", headers={"X-Fused": "1"},
+                    json={"key": "sess-a", "teardown": False})
+    assert r.status_code == 200, r.text
+    assert r.json()["filed"] is True
+    r = client.post("/api/tasks/archive", headers={"X-Fused": "1"},
+                    json={"key": "sess-a"})
+    assert r.status_code == 200, r.text
+    assert seen == [False, True]
+
+
 def test_archiving_stops_the_rule_behind_the_next_occurrence(client,
                                                              projects_dir):
     """A recurring rule that keeps materialising occurrences is a rule that

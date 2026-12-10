@@ -34,15 +34,17 @@ export function railTasksRows(on: { onRead: () => void; onArchive: () => void })
 /** "ARCHIVE ALL TASKS", ONE DOOR for both rails (owner, 2026-12-10: the
  *  right rail's count item "consistent with the left rail canvas menu"): a
  *  canvas's folder in one call (`/api/current-apps/archive`), or the count
- *  item's hidden chats one by one through the ⋮'s own archive (by session id,
- *  as the ⋮ files them; a few at a time, the Tasks page's bulk pace). The
- *  left rail's behaviour for both: everything asked for is archived, quietly,
- *  and the listing is read again. */
-export function archiveAllTasks(what: { folder: string } | { sessions: readonly string[] }): void {
+ *  item's hidden tasks one by one through `/api/tasks/archive` by task key
+ *  (a never-run scheduled task has a key and no session; a few at a time,
+ *  the Tasks page's bulk pace). The left rail's behaviour for both:
+ *  everything asked for is archived, quietly, with NO teardown — no live
+ *  session stopped, no worktree removed (`_archive_folder`'s
+ *  `teardown=False`) — and the listing is read again. */
+export function archiveAllTasks(what: { folder: string } | { keys: readonly string[] }): void {
   const run: Promise<unknown> =
     "folder" in what
       ? archiveCurrentAppTasks(what.folder)
-      : runPool([...what.sessions], BULK_CONCURRENCY, (sid) => archiveTask(sid));
+      : runPool([...what.keys], BULK_CONCURRENCY, (key) => archiveTask(key, { teardown: false }));
   void run.catch(() => {}).finally(() => pokeTasks());
 }
 
