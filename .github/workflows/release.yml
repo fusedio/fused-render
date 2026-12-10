@@ -37,6 +37,11 @@ jobs:
     uses: ./.github/workflows/test.yml
     with:
       full: true
+    # The e2e job's model keys (test.yml declares them optional).
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     permissions:
       contents: read
       pull-requests: read
@@ -48,6 +53,11 @@ jobs:
     uses: ./.github/workflows/test.yml
     with:
       full: true
+    # The e2e job's model keys (test.yml declares them optional).
+    secrets:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     permissions:
       contents: read
       pull-requests: read

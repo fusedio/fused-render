@@ -12,6 +12,15 @@ on:
       full:
         type: boolean
         default: false
+    # For the e2e job only. A called workflow sees no secrets unless the caller
+    # passes them (release.yml does, by name).
+    secrets:
+      OPENROUTER_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
   # The release gate's full run on any branch, to measure flakiness before a
   # tag finds it: `gh workflow run test.yml --ref <branch>`, several at once.
   workflow_dispatch:
@@ -40,7 +49,6 @@ jobs:
       # smoke build stays off: release.yml builds the real ones.
       full: ${{ steps.select.outputs.full == 'true' }}
       app: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.app }}
-      e2e: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.e2e }}
       linux_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.linux_desktop }}
       macos_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.macos_desktop }}
       wheel: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.wheel }}
@@ -136,13 +144,6 @@ jobs:
               - '.github/workflows/test.yml'
               - *linux_packaging
               - *macos_packaging
-            # The scenario suite (e2e job): the app it drives, and itself.
-            e2e:
-              - 'fused_render/**'
-              - 'frontend/**'
-              - 'e2e/**'
-              - 'pyproject.toml'
-              - '.github/workflows/test.yml'
             # What the built wheel carries (wheel job): pins, the build hook,
             # and the skills it packs.
             wheel:
@@ -183,9 +184,7 @@ jobs:
   # and the output is never committed, so tests always need a fresh build.
   frontend:
     needs: detect-changes
-    # e2e too: the scenario job needs the shell build, and a PR that only
-    # re-records e2e/.e2e/cache must still run it.
-    if: needs.detect-changes.outputs.app == 'true' || needs.detect-changes.outputs.e2e == 'true'
+    if: needs.detect-changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -281,7 +280,9 @@ jobs:
   # Fork PRs get neither secret.
   e2e:
     needs: [detect-changes, frontend]
-    if: needs.detect-changes.outputs.e2e == 'true' && needs.frontend.result == 'success'
+    # RELEASE ONLY for now: full runs (release.yml's verify, or a manual
+    # `gh workflow run test.yml`), never on a PR or a push to main.
+    if: needs.detect-changes.outputs.full == 'true' && needs.frontend.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true

@@ -22,6 +22,13 @@ The config starts `python -m fused_render.cli serve` from the repo's `.venv`
 and Claude config each run. The app log is in `.e2e/logs/app.log`; a failed
 test's trace is in `.e2e/results/<test>/trace.md`.
 
+## When CI runs it
+
+Only on release: `release.yml`'s test gate runs `test.yml` with `full: true`,
+and the `e2e` job runs on full runs only (also `gh workflow run test.yml
+--ref <branch>` by hand). It does not run on PRs or pushes to main, and it is
+report-only: a failure does not block the release.
+
 ## Two models
 
 | | Locally | CI |
