@@ -741,6 +741,8 @@ export const Transcript = memo(function Transcript({
   // by the host, and re-running this effect for it tore down the flare's own
   // timer while `anchorSpent` blocked ever rescheduling it — so the halo never
   // faded.
+  const anchorSeek = useRef<(() => void) | null>(null);
+  const exchangeOfRef = useRef<Map<string, string>>(new Map());
   const spend = useRef(onAnchorSpent);
   spend.current = onAnchorSpent;
   useEffect(() => {
@@ -769,9 +771,8 @@ export const Transcript = memo(function Transcript({
     // turn's top was the "unrelated content" a match line used to land on.
     const { uuid, words } = splitAnchor(msgAnchor);
     const turnEl = findTurn(log.current, uuid);
-    const el = turnEl && words ? findWords(turnEl, words) ?? turnEl : turnEl;
     spend.current?.();
-    if (!el || !wrap) return;
+    if (!turnEl || !wrap) return;
     // AND THE FOLLOW GOES OFF. The reader has asked to be somewhere that is not
     // the tail, and the flag's other writer is a ResizeObserver — a picture
     // loading above the anchor would otherwise pull them straight back down,
@@ -779,9 +780,40 @@ export const Transcript = memo(function Transcript({
     followTail.current = false;
     const still =
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    scrollToAnchor(el, still);
-    stopSettle.current = settleAnchor(wrap, el, still);
+    const land = (el: HTMLElement) => {
+      scrollToAnchor(el, still);
+      stopSettle.current?.();
+      stopSettle.current = settleAnchor(wrap, el, still);
+    };
+    land(turnEl);
     setFlare(uuid);
+    if (!words) return;
+    // THE WORDS LIVE IN THE EXCHANGE'S "WORKED FOR" FOLD more often than not:
+    // a long run's intermediate replies are hidden behind it, not rendered, so
+    // nothing there could be found or measured — the misses deep in long
+    // replies. Open that one fold, then look for the words once it has drawn
+    // (a few short retries while markdown settles), and centre THEM: the
+    // settle timers then hold the words, never the turn's top.
+    const ex = exchangeOfRef.current.get(uuid);
+    if (ex && !openFolds.current.has(ex)) {
+      openFolds.current.add(ex);
+      bumpFold((n) => n + 1);
+    }
+    let tries = 0;
+    let timer = 0;
+    const seek = () => {
+      const turn = findTurn(log.current, uuid);
+      const hit = turn ? findWords(turn, words) : null;
+      if (hit) land(hit);
+      else if (++tries < 12) timer = window.setTimeout(seek, 120);
+    };
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(seek, 0);
+    });
+    anchorSeek.current = () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
   }, [msgAnchor, state.historyLoading, state.transcriptGen, state.turns.length]);
   // The flare's own effect, keyed on the flare: one timer per halo, torn down
   // only when the halo it belongs to goes.
@@ -790,7 +822,10 @@ export const Transcript = memo(function Transcript({
     const off = window.setTimeout(() => setFlare(null), ANCHOR_FLARE_MS);
     return () => window.clearTimeout(off);
   }, [flare]);
-  useEffect(() => () => stopSettle.current?.(), []);
+  useEffect(() => () => {
+    stopSettle.current?.();
+    anchorSeek.current?.();
+  }, []);
 
 
   const onStop = useCallback(() => void actions.stopRun(), [actions]);
@@ -959,6 +994,8 @@ export const Transcript = memo(function Transcript({
     }
     return m;
   }, [state.turns]);
+  // The anchor effect (above) reads it after render.
+  exchangeOfRef.current = exchangeOf;
   const onToggleFold = useCallback((exchange: string) => {
     const set = openFolds.current;
     if (!set.delete(exchange)) set.add(exchange);
@@ -1606,19 +1643,34 @@ function findTurn(log: HTMLElement | null, uuid: string): HTMLElement | null {
 }
 
 /** The element in `turn`'s exchange — the turn and the turns after it, up to
- *  the next anchored (typed) turn — whose text first says `words`, case
- *  folded; the words' first one alone when the whole phrase is split across
- *  formatting. Null when nothing says them (a folded exchange). */
+ *  the next anchored (typed) turn — that holds the first place `words` are
+ *  said. Matched over the exchange's text as ONE string, whitespace collapsed
+ *  and case folded, so words that rendered markdown split across elements
+ *  (a code span, bold) still match; mapped back to the text node it starts
+ *  in. Then the first word alone. Null when nothing says them. */
 function findWords(turn: HTMLElement, words: string): HTMLElement | null {
-  const tries = [words.toLowerCase(), words.toLowerCase().split(/\s+/)[0] ?? ""].filter((w) => w.length >= 2);
-  for (const want of tries) {
-    for (let el: Element | null = turn; el; el = el.nextElementSibling) {
-      if (el !== turn && el.matches(".turn[data-msg]")) break;
-      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-        if ((n.nodeValue ?? "").toLowerCase().includes(want) && n.parentElement) return n.parentElement;
-      }
+  const nodes: Text[] = [];
+  for (let el: Element | null = turn; el; el = el.nextElementSibling) {
+    if (el !== turn && el.matches(".turn[data-msg]")) break;
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n as Text);
+  }
+  let flat = "";
+  const owner: number[] = [];
+  nodes.forEach((n, i) => {
+    const text = (n.nodeValue ?? "").toLowerCase();
+    for (let k = 0; k < text.length; k++) {
+      const c = /\s/.test(text[k]!) ? " " : text[k]!;
+      if (c === " " && flat.endsWith(" ")) continue;
+      flat += c;
+      owner.push(i);
     }
+  });
+  const want = words.toLowerCase().replace(/\s+/g, " ").trim();
+  for (const w of [want, want.split(" ")[0] ?? ""]) {
+    if (w.length < 2) continue;
+    const at = flat.indexOf(w);
+    if (at >= 0) return nodes[owner[at]!]?.parentElement ?? null;
   }
   return null;
 }

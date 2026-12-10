@@ -39,7 +39,7 @@ import {
   useTranscriptHit,
 } from "./task-transcript-search";
 import { Highlight, useSearchQuery } from "./search-highlight";
-import { idNumber } from "@platform/lib/search-query";
+import { idNumber, queryKey } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
 import {
   Fragment,
@@ -2564,13 +2564,18 @@ export function TaskList({
   // THE SEARCH'S OWN ACCORDION STATE (D1608): which results show their
   // matching messages. Every result opens when there are five or fewer;
   // clearing the box forgets it all, and the threads' state was never touched.
-  const searching = useSearchQuery().tokens.length > 0;
-  const [searchOpen, setSearchOpen] = useState<Set<string>>(() => new Set());
-  const resultKeys = searching && tasks.length <= MATCHES_SHOWN ? tasks.map((t) => t.key).join("\n") : "";
-  useEffect(() => {
-    setSearchOpen(resultKeys ? new Set(resultKeys.split("\n")) : new Set());
-  }, [searching, resultKeys]);
-  const isOpen = (key: string) => (searching ? searchOpen.has(key) : expanded.has(key));
+  // The reader's own toggles OVERRIDE the auto-open (five or fewer results
+  // open by themselves) and last until the query changes.
+  const listQuery = useSearchQuery();
+  const searching = listQuery.tokens.length > 0;
+  const searchKey = queryKey(listQuery);
+  const [searchToggled, setSearchToggled] = useState<{ query: string; open: ReadonlyMap<string, boolean> }>(
+    () => ({ query: "", open: new Map() }),
+  );
+  const toggledNow = searchToggled.query === searchKey ? searchToggled.open : null;
+  const autoOpen = searching && tasks.length <= MATCHES_SHOWN;
+  const isOpen = (key: string) =>
+    searching ? (toggledNow?.get(key) ?? autoOpen) : expanded.has(key);
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(memory.current.expanded),
   );
@@ -2897,7 +2902,12 @@ export function TaskList({
     // While searching the chevron opens a result's matching messages, in an
     // expansion of its own (D1608); the thread's stays as the reader left it.
     if (searching) {
-      setSearchOpen((cur) => toggleExpanded(cur, task.key));
+      const now = isOpen(task.key);
+      setSearchToggled((cur) => {
+        const open = new Map(cur.query === searchKey ? cur.open : []);
+        open.set(task.key, !now);
+        return { query: searchKey, open };
+      });
       return;
     }
     const opening = !expanded.has(task.key);
@@ -3795,6 +3805,25 @@ function TaskNode({
   );
   const expandable = searching ? !!hit : isExpandable(task) && !task.provisional && !chatVariant;
   const open = expandable && requested;
+  // A RESULT'S ITALIC REPLY, squeezed to a stub ("P…", 1 px), is hidden —
+  // measured, like the chips: its box keeps the width flex gave it (only
+  // visibility changes), so hiding it cannot change what was measured.
+  // Resting rows never measure.
+  const replyRef = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => {
+    const el = replyRef.current;
+    if (!el || typeof el.getBoundingClientRect !== "function") return undefined;
+    if (!searching) {
+      el.classList?.remove("is-stub");
+      return undefined;
+    }
+    const fit = () => el.classList.toggle("is-stub", el.getBoundingClientRect().width < 60);
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [searching, task.last_reply]);
   const view = threadView(task, loaded);
   // Everything this thread holds, one list: the listing window before Show more,
   // the whole fetched thread after it, and either way the listing's fresher copy
@@ -4892,6 +4921,7 @@ function TaskNode({
         )}
         {task.last_reply ? (
           <span
+            ref={replyRef}
             className="tasks-title-reply"
             data-hint={task.last_reply}
             data-hint-title={line.hint}

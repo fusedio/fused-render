@@ -3765,17 +3765,12 @@ button.tasks-draft-pill.is-on:focus-visible {
 .tasks-row:has(.tasks-match-chips) .tasks-title {
   min-width: min(140px, 30%);
 }
-/* …AND A SEARCH RESULT'S REPLY, the first to give way, is dropped outright
-   once its room is a stub ("P.", "F"): under 60px it shows nothing. A size
-   container on the reply, so the question is its own width; only on result
-   rows (`.is-search-result`) — a resting row's reply is untouched. */
-.tasks-row.is-search-result .tasks-title-reply {
-  container: tasks-reply / inline-size;
-}
-@container tasks-reply (max-width: 59px) {
-  .tasks-title-reply-text {
-    display: none;
-  }
+/* …AND A SEARCH RESULT'S REPLY, the first to give way, is hidden outright
+   once its room is a stub ("P…", 1px): `is-stub`, set by the row's own
+   measurement (ScheduleTaskViews `replyRef`) under 60px. Visibility only, so
+   the width it was measured at stands. */
+.tasks-title-reply.is-stub {
+  visibility: hidden;
 }
 .tasks-title-reply-text {
   /* The clamp the reply box had, kept on the words inside it. */
@@ -3813,10 +3808,10 @@ button.tasks-draft-pill.is-on:focus-visible {
   white-space: nowrap;
   cursor: pointer;
 }
+/* Hover and focus only: an opened row's door stays grey like its siblings
+   (the chevron says it is open). */
 .tasks-match-chip--door:hover,
-.tasks-match-chip--door[aria-expanded="true"],
-.prefs-section .tasks-match-chip--door:hover:not(:disabled),
-.prefs-section .tasks-match-chip--door[aria-expanded="true"] {
+.prefs-section .tasks-match-chip--door:hover:not(:disabled) {
   background: transparent;
   color: var(--fg);
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
