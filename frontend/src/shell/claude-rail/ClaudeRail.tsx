@@ -3362,7 +3362,9 @@ export function ClaudeRail({
                     if (e.detail >= 2 && !draft && !pinnedRing) {
                       hideHint();
                       if (!openInPanel(t, row ?? null)) return;
-                      intent.dismiss();
+                      // Only this ring's own card: another window A (the
+                      // count item's list, another ring's card) stays.
+                      if (intent.current === t.key) intent.dismiss();
                       if (favOpen() === t.key) clearFavOpen(t.key);
                       dismissFavHover();
                       return;
