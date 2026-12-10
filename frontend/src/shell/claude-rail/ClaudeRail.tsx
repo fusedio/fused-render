@@ -2936,6 +2936,17 @@ export function ClaudeRail({
       }),
     [],
   );
+  /** A task's chat in the right panel, the panel opened when it is closed
+   *  (`panel.openChat`). False when the panel cannot take it. The chat's
+   *  place in the left tab comes with it (owner, 2026-12-07: "click from
+   *  dropdown +9 one doesn't open the active tab"; `showPlaceTab`). */
+  const openInPanel = (t: TaskPulseTask, row: Task | null): boolean => {
+    if (panel.open && panelShowsTask(panel.shows, t)) {
+      showPlaceTab(t);
+      return true;
+    }
+    return panel.openChat(t, row, () => showPlaceTab(t));
+  };
   /** A row pressed: its chat in the right panel. */
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
@@ -2946,16 +2957,7 @@ export function ClaudeRail({
     hideHint();
     clearUnread(t);
     setLastChat(lastChatId(t));
-    if (!(row && isDraftTask(row))) {
-      // The chat's place in the left tab once the panel takes it (owner,
-      // 2026-12-07: "click from dropdown +9 one doesn't open the active
-      // tab"; `showPlaceTab`).
-      if (panel.open && panelShowsTask(panel.shows, t)) {
-        showPlaceTab(t);
-        return;
-      }
-      if (panel.openChat(t, row, () => showPlaceTab(t))) return;
-    }
+    if (!(row && isDraftTask(row)) && openInPanel(t, row)) return;
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
   };
@@ -3349,6 +3351,22 @@ export function ClaudeRail({
                     clearUnread(t);
                     if (foot || favRing) setLastFav(lastChatId(t));
                     else setLastChat(lastChatId(t));
+                    // A DOUBLE-CLICK OPENS THE EXPANDED SIDEBAR (owner,
+                    // 2026-12-10, as a row's double-click on the Tasks page):
+                    // its first click opened the ring's card; the second —
+                    // the OS's own double-click threshold, the click's
+                    // `detail` — takes the chat into the right panel and the
+                    // card goes, where it would otherwise close it. Not a
+                    // draft (no chat) and not a pinned task (its chat stands
+                    // in its pinned window: one chat, one composer).
+                    if (e.detail >= 2 && !draft && !pinnedRing) {
+                      hideHint();
+                      if (!openInPanel(t, row ?? null)) return;
+                      intent.dismiss();
+                      if (favOpen() === t.key) clearFavOpen(t.key);
+                      dismissFavHover();
+                      return;
+                    }
                     // A FAVOURITE'S PRESS — its ring in the section, the
                     // only ring it has — opens the shell's favourite card in
                     // this window (header), not this rail's, and lets this
