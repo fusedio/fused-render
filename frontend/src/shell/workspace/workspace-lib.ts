@@ -2086,8 +2086,12 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 // ---- the tab strip (TabStrip) ---------------------------------------------------
 
 /** A tab's content box (px, its padding and border aside) at or under which
- *  its label is hidden once it no longer fits: the tab is its icon alone. */
-export const TAB_LABEL_MIN = 40;
+ *  its label is hidden once it no longer fits: the tab is its icon alone.
+ *  The icon (14px), the gap (6px) and room for less than one letter (owner,
+ *  2026-12-10: "it doesn't show text when it has less than 3 characters'
+ *  space … even if it has space it should show 1 character"; it was 40px,
+ *  which hid two or three letters that fit). */
+export const TAB_LABEL_MIN = 26;
 /** Chrome's own cutoff (`Tab::kMinimumContentsWidthForCloseButtons = 68`,
  *  chrome/browser/ui/views/tabs/tab.h: "when the content's width of the tab
  *  shrinks to below this size we should hide the close button on inactive

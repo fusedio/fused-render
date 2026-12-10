@@ -13590,8 +13590,8 @@ off side.
   down to its icon alone (28px at least), the shown one never under 56px;
   past that the strip clips, and the tab search still reaches every tab. A
   tab's title is cut at its edge with no "…" — the letters that fit, the
-  rest dropped (owner, 2026-12-10). A tab shrunk to 40px of content or less
-  hides its label; a shrunk INACTIVE
+  rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
+  title fits (26px of content or less) hides its label; a shrunk INACTIVE
   tab with under 68px of content shows no close under the pointer (Chrome's
   cutoff) — the shown tab always has its close, and a short title standing
   whole in its own small tab keeps it. Closed by its ×, a tab leaves the

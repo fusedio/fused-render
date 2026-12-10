@@ -469,8 +469,10 @@
 }
 
 /* DOWN TO ITS ICON (owner, 2026-12-04, Chrome's; TabStrip `markFit`,
-   workspace-lib `tabFit`): a tab shrunk to 62px or less (40px inside its
-   padding and border) whose label no longer fits drops the label. HIDDEN,
+   workspace-lib `tabFit`): a tab shrunk to 48px or less (26px inside its
+   padding and border: its icon, the gap and less than one letter) whose
+   label no longer fits drops the label — with room for one letter it shows
+   (owner, 2026-12-10: "even if it has space it should show 1 character"). HIDDEN,
    NOT REMOVED (`visibility`): the label keeps giving the tab its natural
    width, so the tab grows back when the room returns. An inactive tab is then
    its icon alone, centred — MOVED, NOT RE-FLOWED (`position: relative`; a

@@ -1164,9 +1164,11 @@ describe("the tab strip: what a tab shows at its width", () => {
     expect(tabFit(30, false)).toEqual({ iconOnly: false, tight: false });
   });
   test("the label goes only when it is cut AND the tab is down to its icon", () => {
-    expect(TAB_LABEL_MIN).toBe(40);
-    expect(tabFit(40, true).iconOnly).toBe(true);
-    expect(tabFit(40.5, true).iconOnly).toBe(false);
+    // Icon + gap + less than a letter: one letter's room keeps the label.
+    expect(TAB_LABEL_MIN).toBe(26);
+    expect(tabFit(26, true).iconOnly).toBe(true);
+    expect(tabFit(27, true).iconOnly).toBe(false);
+    expect(tabFit(40, true).iconOnly).toBe(false);
     // A short name that fits keeps showing, however narrow its tab.
     expect(tabFit(20, false).iconOnly).toBe(false);
     expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });
