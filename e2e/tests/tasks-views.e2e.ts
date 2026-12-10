@@ -53,9 +53,13 @@ describe('Calendar view', () => {
     await app.open('/tasks?view=list');
     await page.getByRole('checkbox', 'Select Tomorrow review').waitFor();
 
-    await agent.act('add a Calendar view to the tasks page and switch to it');
+    await agent.act('add a Calendar view to the tasks page');
+    // A plain click, not part of the goal: the calendar shows the current
+    // month and weekdays, so a recording that ends on it goes stale.
+    const calendarTab = page.getByRole('radiogroup', 'View').getByRole('button', /^Calendar/);
+    await calendarTab.click();
 
-    await expect(page.getByRole('radiogroup', 'View').getByRole('button', /^Calendar/)).toHaveAttribute(
+    await expect(calendarTab).toHaveAttribute(
       'aria-pressed',
       'true',
     );

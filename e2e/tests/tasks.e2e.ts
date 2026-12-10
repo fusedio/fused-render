@@ -86,12 +86,15 @@ describe('Running a task', { tags: ['claude'] }, () => {
       const row = page.getByRole('checkbox', `Select ${title}`);
       await app.open('/tasks?view=list');
       await page.getByRole('button', 'New task').click();
-      await screen.getByRole('dialog', 'New task').waitFor();
+      const dialog = screen.getByRole('dialog', 'New task');
+      await dialog.waitFor();
 
-      await agent.act(
-        'name the task {title}, ask Claude to reply with only the word pong, and create it to run now',
-        { params: { title } },
-      );
+      // The goal stops before Create: a recording's end screen must not depend
+      // on how fast the task runs, and right after Create it soon shows Done.
+      await agent.act('name the task {title} and ask Claude to reply with only the word pong', {
+        params: { title },
+      });
+      await dialog.getByRole('button', 'Create').click();
 
       await expect(screen.getByRole('dialog', 'New task')).toBeHidden();
       await expect(row).toBeVisible();

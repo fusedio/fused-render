@@ -9,6 +9,10 @@ records it again.
 
 ## Run
 
+The suite starts the app from this checkout, so build it first (Python env and
+`cd frontend && npm install && npm run build`; see
+[CONTRIBUTING.md](../CONTRIBUTING.md#building-from-source)).
+
 ```sh
 cd e2e
 npm ci
