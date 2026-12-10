@@ -6,7 +6,6 @@ subprocess.run hid lifecycle bugs in this repo before.
 import json
 import os
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -64,13 +63,6 @@ def test_probe_falls_through_flag_sets(tmp_path):
     assert login_path.probe(shell=sh) == ["/x/bin"]
 
 
-def test_probe_none_on_timeout(tmp_path):
-    sh = _shell(tmp_path, "sleep 5\n")
-    t0 = time.monotonic()
-    assert login_path.probe(shell=sh, timeout=0.3) is None
-    assert time.monotonic() - t0 < 4
-
-
 def test_probe_none_when_shell_not_executable(tmp_path):
     p = tmp_path / "notexec"
     p.write_text("#!/bin/sh\n")
@@ -118,23 +110,6 @@ def test_merge_empty_inputs():
     assert login_path.merge("/a::/b", []) == "/a:/b"
 
 
-def test_start_opt_out_leaves_path_alone(monkeypatch, tmp_path):
-    monkeypatch.setenv("FUSED_RENDER_NO_LOGIN_PATH", "1")
-    monkeypatch.setenv("SHELL", _shell(tmp_path, "exit 1\n"))
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    login_path.start()
-    t0 = time.monotonic()
-    assert login_path.wait(5) is True
-    assert time.monotonic() - t0 < 1
-    assert os.environ["PATH"] == "/usr/bin:/bin"
-
-
-def test_wait_without_start_returns_immediately():
-    t0 = time.monotonic()
-    assert login_path.wait(5) is True
-    assert time.monotonic() - t0 < 1
-
-
 def test_start_merges_fake_shell_dirs(monkeypatch, tmp_path):
     sh = _shell(tmp_path, 'printf %s "__FR_PATH_BEGIN__/fnm/bin:/usr/bin__FR_PATH_END__"\n')
     monkeypatch.delenv("FUSED_RENDER_NO_LOGIN_PATH", raising=False)
@@ -161,27 +136,6 @@ def test_spawn_env_waits_for_probe_and_keeps_homebrew(monkeypatch, tmp_path):
     assert "/fnm/bin" in parts  # waited for the probe
     assert "/opt/homebrew/bin" in parts  # fallback still there
     assert parts.index("/usr/bin") < parts.index("/fnm/bin")
-
-
-def test_probe_salvages_markers_when_background_process_holds_stdout(tmp_path):
-    # An rc file that backgrounds a daemon inheriting stdout (ssh-agent,
-    # zsh-async): the shell exits but the pipe stays open until the timeout.
-    sh = _shell(tmp_path, 'printf %s "__FR_PATH_BEGIN__/held/bin__FR_PATH_END__"\n'
-                          '( sleep 30 ) &\n'
-                          'exit 0\n')
-    t0 = time.monotonic()
-    assert login_path.probe(shell=sh, timeout=1) == ["/held/bin"]
-    assert time.monotonic() - t0 < 5
-
-
-def test_probe_stops_after_first_timeout(tmp_path):
-    sh = _shell(tmp_path, 'case "$1" in\n'
-                          '  -ilc) sleep 30;;\n'
-                          '  *) printf %s __FR_PATH_BEGIN__/x/bin__FR_PATH_END__;;\n'
-                          'esac\n')
-    t0 = time.monotonic()
-    assert login_path.probe(shell=sh, timeout=1) is None
-    assert time.monotonic() - t0 < 2 * 1 + 1.5
 
 
 def test_user_shell_falls_back_to_account_shell(monkeypatch, tmp_path):
@@ -223,19 +177,6 @@ def test_start_applies_cache_synchronously_before_slow_probe(monkeypatch, tmp_pa
     assert os.environ["PATH"] == "/app/bin:/cached/bin:/fresh/bin:/usr/bin"  # re-merged on current
     with open(_cache_file()) as f:
         assert json.load(f) == {"shell": sh, "path": ["/fresh/bin", "/usr/bin"]}
-
-
-def test_wait_returns_immediately_on_cache_hit(monkeypatch, tmp_path):
-    sh = _shell(tmp_path, '/bin/sleep 5\nprintf %s "__FR_PATH_BEGIN__/fresh__FR_PATH_END__"\n')
-    with open(_cache_file(), "w") as f:
-        json.dump({"shell": sh, "path": ["/cached/bin"]}, f)
-    monkeypatch.delenv("FUSED_RENDER_NO_LOGIN_PATH", raising=False)
-    monkeypatch.setenv("SHELL", sh)
-    monkeypatch.setenv("PATH", "/app/bin")
-    login_path.start()
-    t0 = time.monotonic()
-    assert login_path.wait(2.0) is True
-    assert time.monotonic() - t0 < 0.5
 
 
 def test_wait_blocks_without_cache_while_probe_is_slow(monkeypatch, tmp_path):

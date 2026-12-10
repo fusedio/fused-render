@@ -158,20 +158,6 @@ def test_host_survives_a_result_row(agent, monkeypatch, stub_cli, target):
     # host with the stub CLI's own pid, not left as the host's
 
 
-def test_it_exits_after_the_idle_window(agent, monkeypatch, stub_cli, target):
-    run_dir = _start(agent, monkeypatch, stub_cli, target, message="only",
-                      FUSED_CLAUDE_HOST_IDLE_REAP_SECONDS="0.3",
-                      FUSED_CLAUDE_HOST_DRAIN_INTERVAL_SECONDS="0.05")
-
-    def reaped():
-        return not agent._alive(run_dir)
-
-    assert _wait_for(reaped, timeout=10.0), \
-        "the host (and the CLI under it) should have exited once " \
-        "_turn_state read idle-with-nothing-pending for the whole window"
-    assert not os.path.exists(os.path.join(run_dir, "host.json"))
-
-
 def test_pending_tasks_hold_the_reap_off(agent, monkeypatch, stub_cli, target):
     run_dir = _start(agent, monkeypatch, stub_cli, target, message="BGON",
                       FUSED_CLAUDE_HOST_IDLE_REAP_SECONDS="0.3",

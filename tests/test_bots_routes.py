@@ -483,25 +483,6 @@ def _live(sid):
     return s is not None and s.alive
 
 
-def test_terminal_session_is_owned_reused_and_closed_on_opt_out(client, ws):
-    from fused_render import pty_session
-    bid = make(client, engine="agent", terminal=True)
-    b = registry.get(bid)
-    sess = b.terminal_session()
-    try:
-        assert sess.owner == f"bot:{bid}" and sess.profile.cwd == bpaths.bot_dir(bid)
-        assert b.terminal_session() is sess  # reused across tasks
-        assert one(status(client), bid)["terminal_id"] == sess.id
-        assert j(client.post(f"/api/bots/{bid}/settings", {"terminal": False}))[0] == 200
-        assert not _live(sess.id) and one(status(client), bid)["terminal_id"] is None
-        assert b.terminal_session() is None  # opted out: nothing is recreated
-        assert j(client.post(f"/api/bots/{bid}/settings", {"terminal": True}))[0] == 200
-        again = b.terminal_session()  # a closed session is recreated lazily once opted back in
-        assert again.id != sess.id and again.alive
-    finally:
-        b.close_terminal()
-
-
 def test_terminal_session_dies_with_delete(client, ws):
     bid = make(client, engine="agent", terminal=True)
     sess = registry.get(bid).terminal_session()

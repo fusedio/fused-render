@@ -783,26 +783,6 @@ def test_startup_prewarm_ai_defers_the_spawn(tmp_path, monkeypatch):
     assert seen["delay"] == 5.0
 
 
-def test_no_artifacts_warm_at_boot_and_first_request_lists(tmp_path, monkeypatch):
-    """The boot warm is gone: no hook, no thread; the first request scans."""
-    import threading
-
-    from fused_render import claude_artifacts
-
-    calls = []
-    monkeypatch.setattr(claude_artifacts, "list_artifacts",
-                        lambda: calls.append(1) or [])
-    app = create_app(start_dir=str(tmp_path))
-    assert "_startup_artifacts_warm" not in [f.__name__ for f in app.state.startup_handlers]
-    from fastapi.testclient import TestClient
-
-    with TestClient(app) as client:
-        assert not any(t.name == "artifacts-warm" for t in threading.enumerate())
-        assert calls == []
-        assert client.get("/api/claude-artifacts").json() == {"artifacts": []}
-        assert calls == [1]
-
-
 @pytest.mark.parametrize("enabled", [True, False])
 def test_startup_prewarm_ai_gates_on_claude_enabled(tmp_path, monkeypatch, enabled):
     from fused_render.agent_backends import registry

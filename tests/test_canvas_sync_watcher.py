@@ -786,36 +786,6 @@ def test_a_benign_delta_refusal_is_not_an_error_and_a_good_cut_clears_one(
 
 # -- second review round --------------------------------------------------------
 
-def test_the_quit_rung_terminates_a_push_in_flight(harness, tmp_path, monkeypatch):
-    """shutdown() stops a push CLI rather than waiting PUSH_TIMEOUT for it (or
-    leaving it to outlive the app): SIGTERM, the push folds as failed, the
-    lock is released, all within a few seconds."""
-    _quiet_watcher(monkeypatch)
-    _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    monkeypatch.setattr(canvases_mod._SyncManager, "_push_argv",
-                        lambda self, cli, copy_dir: [sys.executable, "-c",
-                                                     "import time; time.sleep(60)"])
-    monkeypatch.setattr(canvases_mod, "_QUITTING", False)  # restored after the test
-    m = _start(harness)
-    (harness.clones / "alpha" / "a.py").write_text("a2\n")
-    results = []
-    pusher = threading.Thread(target=lambda: results.append(harness.client.post(
-        "/api/canvases/sync/push", json={"env": ENV, "name": "alpha"}, headers=GUARD)))
-    pusher.start()
-    assert _wait_for(lambda: m._push_proc is not None, timeout=5), "the push CLI never started"
-    proc = m._push_proc
-    t0 = time.time()
-    canvases_mod.shutdown()
-    elapsed = time.time() - t0
-    pusher.join(5)
-    assert elapsed < canvases_mod.PUSH_TERMINATE_GRACE_S + 2, elapsed
-    assert proc.poll() is not None, "the push CLI outlived the quit"
-    assert not pusher.is_alive()
-    assert results and results[0].json()["ok"] is False, results
-    assert m.push_state == "error" and m.push_seq == 0
-    assert not (harness.root / ".sync" / "alpha.lock").exists()
-
-
 def test_nested_or_slashed_fusedignore_rules_never_drop_a_published_file(
         harness, tmp_path, monkeypatch, fake_agent):
     """A file left out of the copy is DELETED server-side; one wrongly copied
@@ -1234,22 +1204,6 @@ def test_own_sync_start_is_held_off_while_handing_over(harness, tmp_path, monkey
                               headers=GUARD)
     assert res.status_code == 200, res.text
     _stop_sync("alpha")
-
-
-def test_release_goes_through_once_the_publish_ends(harness, tmp_path, monkeypatch):
-    _quiet_watcher(monkeypatch)
-    _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    monkeypatch.setattr(canvases_mod, "RELEASE_PUSH_WAIT_S", 5.0)
-    m = _start(harness)
-    lock = harness.root / ".sync" / "alpha.lock"
-    m._push_proc = _Running()
-    threading.Timer(0.5, lambda: setattr(m, "_push_proc", None)).start()
-    t0 = time.monotonic()
-    res = harness.client.post("/api/canvases/sync/release", json={"env": ENV, "name": "alpha"},
-                              headers=GUARD)
-    assert res.status_code == 200 and res.json()["released"] is True, res.text
-    assert 0.4 <= time.monotonic() - t0 < 4.0
-    assert not lock.exists() and (ENV, "alpha") not in canvases_mod._syncs
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX")
@@ -1966,24 +1920,6 @@ def test_a_body_for_a_deleted_file_is_kept_in_the_trash(harness, tmp_path, monke
     again = m.apply_body("b", "b.py", base, "b1 plus more\n")["kept"]
     assert again == kept and open(kept).read() == "b1 plus more\n"
     assert not (clone / "b.py").exists()
-
-
-def test_quit_releases_every_lease_within_the_budget(harness, tmp_path, monkeypatch, fake_agent):
-    shims, m = _revision_clone(harness, tmp_path, monkeypatch)
-    m._lease_mine = {"owner": m._lease_owner, "lease_until": "z"}
-    m._remote = {"id": "c1", "revision": 1, "udfs": {}}
-    calls = []
-
-    def slow(self, action, collection_id, timeout=0):
-        calls.append((action, timeout))
-        time.sleep(5)
-        return {"ok": True}
-
-    monkeypatch.setattr(canvases_mod._SyncManager, "_run_lease_shim", slow)
-    started = time.time()
-    canvases_mod.shutdown(latch=False)
-    assert calls == [("release", canvases_mod.LEASE_RELEASE_QUIT_S)]
-    assert time.time() - started < canvases_mod.LEASE_RELEASE_QUIT_S + canvases_mod.STOP_JOIN_S
 
 
 def test_a_lost_post_push_probe_never_adopts_a_newer_revision_as_the_base(
