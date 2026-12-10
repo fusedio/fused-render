@@ -38,6 +38,7 @@ import {
   SearchSummary,
   useTranscriptHit,
 } from "./task-transcript-search";
+import { measureSoon } from "./measure-batch";
 import { Highlight, useSearchQuery } from "./search-highlight";
 import { idNumber, queryKey } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
@@ -1732,30 +1733,49 @@ export function TaskFilterControls({
   // spinner and the clear, never from the padding the count itself causes,
   // so showing or hiding it cannot feed back into the measure.
   const searchInput = useRef<HTMLInputElement | null>(null);
-  const [countFit, setCountFit] = useState<"full" | "tasks" | "none">("full");
+  // Hidden until measured: a count drawn "full" before the field has a width
+  // would overlap the words for a frame.
+  const [countFit, setCountFit] = useState<"full" | "tasks" | "none">("none");
+  // The field's width, padding and fonts, read when it RESIZES (a clean
+  // layout) — never on a keystroke, where reading them forced a layout of the
+  // whole page before the results could paint.
+  const fieldBox = useRef<{ w: number; pad: number; font: string; small: string } | null>(null);
   const tasksText = searchCount === null ? "" : `${searchCount} ${searchCount === 1 ? "task" : "tasks"}`;
   const msgsText = searchMessages > 0 ? ` · ${searchMessages} ${searchMessages === 1 ? "message" : "messages"}` : "";
   useLayoutEffect(() => {
     const box = searchBox.current;
     const field = searchInput.current;
-    if (!box || !field || !tasksText || typeof getComputedStyle !== "function" || !field.clientWidth) return;
-    const measure = () => {
-      const ctx = textMeasurer();
-      if (!ctx) return;
+    if (!box || !field || typeof getComputedStyle !== "function") return undefined;
+    const read = () => {
       const cs = getComputedStyle(field);
-      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      fieldBox.current = {
+        w: field.clientWidth,
+        pad: Number.parseFloat(cs.paddingLeft) || 0,
+        font: `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`,
+        small: `${cs.fontStyle} 400 11px ${cs.fontFamily}`,
+      };
+    };
+    const measure = () => {
+      const m = fieldBox.current;
+      const ctx = textMeasurer();
+      if (!m || !m.w || !tasksText || !ctx) return;
+      ctx.font = m.font;
       const typed = ctx.measureText(filters.search).width;
-      ctx.font = `${cs.fontStyle} 400 11px ${cs.fontFamily}`;
+      ctx.font = m.small;
       const full = ctx.measureText(tasksText + msgsText).width;
       const short = ctx.measureText(tasksText).width;
       const seat = (searching ? 16 : 0) + (filters.search ? 24 : 0) + 14;
-      const room = field.clientWidth - (Number.parseFloat(cs.paddingLeft) || 0) - seat - typed;
+      const room = m.w - m.pad - seat - typed;
       const next = full <= room ? "full" : short <= room ? "tasks" : "none";
       setCountFit((cur) => (cur === next ? cur : next));
     };
+    if (!fieldBox.current) read();
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => {
+      read();
+      measure();
+    });
     ro.observe(box);
     return () => ro.disconnect();
   }, [filters.search, tasksText, msgsText, searching]);
@@ -3817,12 +3837,21 @@ function TaskNode({
       el.classList?.remove("is-stub");
       return undefined;
     }
-    const fit = () => el.classList.toggle("is-stub", el.getBoundingClientRect().width < 60);
-    fit();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(fit);
+    // Read with every other row's reads, written after them (`measureSoon`).
+    const read = () => {
+      const stub = el.getBoundingClientRect().width < 60;
+      return () => el.classList.toggle("is-stub", stub);
+    };
+    let cancel = measureSoon(el, read);
+    if (typeof ResizeObserver === "undefined") return cancel;
+    const ro = new ResizeObserver(() => {
+      cancel = measureSoon(el, read);
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      cancel();
+    };
   }, [searching, task.last_reply]);
   const view = threadView(task, loaded);
   // Everything this thread holds, one list: the listing window before Show more,
@@ -3911,15 +3940,19 @@ function TaskNode({
   const titleRef = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => {
     const el = titleRef.current;
-    if (!el?.style) return;
+    if (!el?.style) return undefined;
     if (!searching || typeof document.createRange !== "function") {
       el.style.removeProperty("--title-fit");
-      return;
+      return undefined;
     }
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const w = Math.ceil(range.getBoundingClientRect().width);
-    if (w > 0) el.style.setProperty("--title-fit", `${w}px`);
+    // First stage of the frame's batch (`measureSoon`): what it writes moves
+    // the chips and the reply, which the next stage reads.
+    return measureSoon(el, () => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const w = Math.ceil(range.getBoundingClientRect().width);
+      return w > 0 ? () => el.style.setProperty("--title-fit", `${w}px`) : undefined;
+    }, 0);
   }, [searching, label]);
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
@@ -4944,11 +4977,16 @@ function TaskNode({
             data-hint-title={line.hint}
             data-hint-reply={task.last_reply}
           >
-            {/* Its own box, so a search result's row can drop a reply squeezed
-                to a stub ("P.") rather than show it (tasks.css). */}
-            <span className="tasks-title-reply-text">
-              <Highlight text={task.last_reply} />
-            </span>
+            {/* A search result's words get their own box, so its row can drop
+                a reply squeezed to a stub ("P.") rather than show it
+                (tasks.css). A resting row prints the words as it always has. */}
+            {searching ? (
+              <span className="tasks-title-reply-text">
+                <Highlight text={task.last_reply} />
+              </span>
+            ) : (
+              task.last_reply
+            )}
           </span>
         ) : null}
         {/* The one thing that follows the title (Akshil, 2026-08-23): a file

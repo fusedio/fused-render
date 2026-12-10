@@ -710,7 +710,8 @@ def query(q: str, keys_by_path: dict[str, str],
     """`(hits, ready, error)`. `hits` is `[{key, snippet, count, tokens}]`, one
     per task whose conversation holds at least one of `lookup_tokens(q)`:
     `tokens` the indexes of those it holds, `count` how many of its messages
-    hold ALL of those (0 when they never meet in one message), `snippet` from
+    hold ALL of those (when they never meet in one message, how many hold
+    any: what `task_messages` lists), `snippet` from
     the newest such message, else the newest holding any. Ordered by tokens
     held, then newest, so `limit` cuts the weakest. `ready` is
     False when the file cannot be read yet (absent, schema not there); `error`
@@ -785,6 +786,16 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
             if f in files:
                 count[f] = n
                 best[f] = last
+    # …and a task whose tokens never meet in one message counts every message
+    # holding any of them: what its accordion lists (`task_messages`).
+    for idx, files in groups.items():
+        if len(idx) < 2 or all(f in count for f in files):
+            continue
+        match = " OR ".join(phrases[i] for i in idx)
+        for f, n in con.execute(
+                "SELECT file_id, COUNT(*) FROM docs WHERE docs MATCH ? GROUP BY file_id", (match,)):
+            if f in files and f not in count:
+                count[f] = n
     # Most tokens held first (a task whose conversation holds every token is
     # the likeliest answer, and `limit` must never cut it for one holding a
     # single common word), then newest.
@@ -814,9 +825,11 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
 
 def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int, bool, bool]:
     """`(messages, total, ready, error)`: ONE task's messages (its transcript
-    at `path`) holding at least one of `q`'s tokens, most tokens first, then
-    newest — `[{role, at, snippet, anchor, tokens}]`, at most `limit`, and how
-    many there are in all. The Tasks page's search accordion asks it when a
+    at `path`) holding every token its conversation holds — or, when no one
+    message holds them all, every message holding any, most tokens first —
+    newest first among equals: `[{role, at, snippet, anchor, tokens}]`, at
+    most `limit`, and how many there are in all (the same number as the
+    task's hit `count`). The Tasks page's search accordion asks it when a
     result row is expanded (D1608)."""
     if not lookup_tokens(q) or not path:
         return [], 0, True, False
@@ -838,7 +851,12 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
                         " AND rowid IN (SELECT id FROM msgs WHERE file_id=?)",
                         (_phrase(token), found[0])):
                     held.setdefault(rowid, []).append(i)
-            order = sorted(held, key=lambda r: (-len(held[r]), -r))
+            # The messages holding EVERY token this conversation holds (the
+            # hit's `count`); when those never meet in one message, every
+            # message holding any, most tokens first (`_query` counts the same).
+            have = len({i for idx in held.values() for i in idx})
+            full = [r for r in held if len(held[r]) == have]
+            order = sorted(full or held, key=lambda r: (-len(held[r]), -r))
             page = order[:limit]
             out: list[dict] = []
             for i in range(0, len(page), 500):

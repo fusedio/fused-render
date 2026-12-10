@@ -763,6 +763,10 @@ export const Transcript = memo(function Transcript({
     // uuid that matched nothing here would flare whichever turn of a DIFFERENT
     // conversation happened to carry that id.
     anchorSpent.current = msgAnchor;
+    // A NEW ANCHOR ON THE CHAT ALREADY OPEN (a second match line of the same
+    // task) takes over: the last one's retries must not land on its words.
+    anchorSeek.current?.();
+    anchorSeek.current = null;
     const wrap = port.current;
     // An anchor may name the WORDS to land on after its uuid (the Tasks
     // search's match lines, platform/lib/msg-anchor): the turn is found by its
@@ -788,34 +792,30 @@ export const Transcript = memo(function Transcript({
     land(turnEl);
     setFlare(uuid);
     if (!words) return;
-    // THE WORDS LIVE IN THE EXCHANGE'S "WORKED FOR" FOLD more often than not:
-    // a long run's intermediate replies are hidden behind it, not rendered, so
-    // nothing there could be found or measured — the misses deep in long
-    // replies. Open that one fold, then look for the words once it has drawn
-    // (a few short retries while markdown settles), and centre THEM: the
-    // settle timers then hold the words, never the turn's top.
+    // THE WORDS OFTEN LIVE IN THE EXCHANGE'S "WORKED FOR" FOLD: a long run's
+    // intermediate replies are hidden behind it, not rendered, so nothing
+    // there could be found or measured — the misses deep in long replies.
+    // Look first; open that one fold only when the words are not on screen
+    // already, then look again once it has drawn (a few short retries while
+    // markdown settles), and centre THEM: the settle timers then hold the
+    // words, never the turn's top.
     const ex = exchangeOfRef.current.get(uuid);
-    if (ex && !openFolds.current.has(ex)) {
-      openFolds.current.add(ex);
-      bumpFold((n) => n + 1);
-    }
     let tries = 0;
     let timer = 0;
     const seek = () => {
       const turn = findTurn(log.current, uuid);
-      // The exchange alone first: the fold just opened may not have drawn yet,
+      // The exchange alone first: a fold just opened may not have drawn yet,
       // and a later mention below it must not win the race.
       const hit = turn ? findWords(turn, words, tries >= 6) : null;
-      if (hit) land(hit);
-      else if (++tries < 12) timer = window.setTimeout(seek, 120);
+      if (hit) return land(hit);
+      if (tries === 0 && ex && !openFolds.current.has(ex)) {
+        openFolds.current.add(ex);
+        bumpFold((n) => n + 1);
+      }
+      if (++tries < 12) timer = window.setTimeout(seek, 120);
     };
-    const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(seek, 0);
-    });
-    anchorSeek.current = () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
+    seek();
+    anchorSeek.current = () => window.clearTimeout(timer);
   }, [msgAnchor, state.historyLoading, state.transcriptGen, state.turns.length]);
   // The flare's own effect, keyed on the flare: one timer per halo, torn down
   // only when the halo it belongs to goes.
@@ -1660,34 +1660,53 @@ function findWords(turn: HTMLElement, words: string, wide: boolean): HTMLElement
   if (wide) tries.push([() => flatText(turn, false), want], [() => exchange, want.split(" ")[0] ?? ""]);
   for (const [text, w] of tries) {
     if (w.length < 2) continue;
-    const { flat, owner, nodes } = text();
-    const at = flat.indexOf(w);
-    if (at >= 0) return nodes[owner[at]!]?.parentElement ?? null;
+    const { flat, at } = text();
+    const i = flat.indexOf(w);
+    if (i >= 0) return at(i)?.parentElement ?? null;
   }
   return null;
 }
 
+/** The longest stretch the wide pass folds (characters): past it, a huge
+ *  log's tail is not worth a frame. */
+const WIDE_SCAN_CAP = 400_000;
+
 /** The text from `turn` on — to the next anchored turn when `exchange`, else
- *  to the end of the log — as one folded string, with each character's node. */
-function flatText(turn: HTMLElement, exchange: boolean): { flat: string; owner: number[]; nodes: Text[] } {
+ *  to the end of the log (at most `WIDE_SCAN_CAP` characters) — as one folded
+ *  string (whitespace runs collapsed, case folded), and where each text node
+ *  starts in it. One pass per node, joined once: no per-character work. */
+function flatText(turn: HTMLElement, exchange: boolean): { flat: string; at: (i: number) => Text | null } {
   const nodes: Text[] = [];
-  for (let el: Element | null = turn; el; el = el.nextElementSibling) {
+  const starts: number[] = [];
+  const parts: string[] = [];
+  let len = 0;
+  let space = true;
+  for (let el: Element | null = turn; el && (exchange || len < WIDE_SCAN_CAP); el = el.nextElementSibling) {
     if (exchange && el !== turn && el.matches(".turn[data-msg]")) break;
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n as Text);
-  }
-  let flat = "";
-  const owner: number[] = [];
-  nodes.forEach((n, i) => {
-    const text = (n.nodeValue ?? "").toLowerCase();
-    for (let k = 0; k < text.length; k++) {
-      const c = /\s/.test(text[k]!) ? " " : text[k]!;
-      if (c === " " && flat.endsWith(" ")) continue;
-      flat += c;
-      owner.push(i);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      let t = (n.nodeValue ?? "").toLowerCase().replace(/\s+/g, " ");
+      if (space && t.startsWith(" ")) t = t.slice(1);
+      if (!t) continue;
+      nodes.push(n as Text);
+      starts.push(len);
+      parts.push(t);
+      len += t.length;
+      space = t.endsWith(" ");
     }
-  });
-  return { flat, owner, nodes };
+  }
+  const flat = parts.join("");
+  const at = (i: number): Text | null => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid]! <= i) lo = mid;
+      else hi = mid - 1;
+    }
+    return nodes[lo] ?? null;
+  };
+  return { flat, at };
 }
 
 function scrollToAnchor(el: HTMLElement, still: boolean): void {

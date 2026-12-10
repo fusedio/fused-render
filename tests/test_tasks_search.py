@@ -317,9 +317,12 @@ def test_each_token_is_answered_anywhere_in_the_thread(projects_dir):
     assert ready and not failed
     by = {h["key"]: h for h in hits}
     assert by["a"]["tokens"] == [0, 1] and by["b"]["tokens"] == [0]
-    # In a the two never meet in one message: no message holds both (count
-    # 0) and the snippet is its newest message holding either.
-    assert by["a"]["count"] == 0 and by["b"]["count"] == 1
+    # In a the two never meet in one message: the count is every message
+    # holding either (what its accordion lists), and the snippet is its
+    # newest message holding either.
+    assert by["a"]["count"] == 3 and by["b"]["count"] == 1
+    msgs, total, _, _ = tasks_search.task_messages("deploy canary", str(a))
+    assert total == 3 and len(msgs) == 3
     assert by["a"]["snippet"] == "deploy again"
     p = _write(projects_dir, "c", [_user("deploy the canary now"), _user("deploy later", i=1),
                                    _user("canary and deploy again", i=2)])
@@ -401,19 +404,22 @@ def test_task_messages_lists_one_tasks_matching_messages(projects_dir, tmp_path)
         _user("rail again", i=3)])
     tasks_search.sync()
     msgs, total, ready, failed = tasks_search.task_messages("rail deploy", str(p))
-    assert ready and not failed and total == 3
-    # Most tokens first (both: the first two), newest first among equals.
-    assert [m["snippet"] for m in msgs] == ["the rail is deployed", "deploy the rail", "rail again"]
+    # Only the messages holding BOTH (some do), newest first — the hit's count.
+    assert ready and not failed and total == 2
+    assert [m["snippet"] for m in msgs] == ["the rail is deployed", "deploy the rail"]
+    [hit] = tasks_search.search("rail deploy", _keys(p))
+    assert hit["count"] == total
     # Claude's text lands on the turn it answers: the typed message before it.
     assert msgs[0]["role"] == "assistant" and msgs[0]["anchor"] == "u0"
     assert msgs[1]["role"] == "user" and msgs[1]["anchor"] == "u0"
-    assert msgs[2]["anchor"] == "u3"
+    rail = tasks_search.task_messages("rail", str(p))[0]
+    assert rail[0]["snippet"] == "rail again" and rail[0]["anchor"] == "u3"
     assert tasks_search.task_messages("rail", str(p), limit=1)[0][0]["snippet"] == "rail again"
     assert tasks_search.task_messages("ab", str(p))[1] == 0
 
     client = TestClient(create_app(start_dir=str(tmp_path)))
     body = client.get("/api/tasks/sess-a/search", params={"q": "rail deploy"}).json()
-    assert body["total"] == 3 and len(body["messages"]) == 3 and body["error"] is False
+    assert body["total"] == 2 and len(body["messages"]) == 2 and body["error"] is False
     assert client.get("/api/tasks/nope/search", params={"q": "rail"}).status_code == 404
 
 

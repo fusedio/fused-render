@@ -2771,8 +2771,8 @@ button.tasks-caret,
   overflow-wrap: anywhere;
 }
 
-/* The card's why line: the List row's (`.tasks-row-why`), on a line of its
-   own like the waiting card's ask, but capped at two lines — it is a quote, and
+/* The Board card's match summary (task-transcript-search `SearchSummary`), on
+   a line of its own like the waiting card's ask, but capped at two lines — it is a quote, and
    a card that grew a paragraph per search would reshuffle the lane. */
 .tasks-card-why {
   margin-top: 3px;

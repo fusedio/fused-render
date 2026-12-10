@@ -7594,8 +7594,9 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
 @router.get("/api/tasks/{key}/search")
 async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, ge=1, le=2000)):
     """`{"messages": [{role, at, snippet, anchor, tokens}], "total", "building",
-    "error"}` — the messages of ONE task's conversation that hold any of `q`'s
-    tokens (`tasks_search.task_messages`): most tokens first, then newest. The
+    "error"}` — the messages of ONE task's conversation that hold every token
+    it holds, else any (`tasks_search.task_messages`): most tokens first, then
+    newest. The
     Tasks page's search accordion fetches it when a result row is expanded;
     `anchor` is the turn its chat lands on (`msg=`). 404 for a key the listing
     does not file on a transcript (D1608)."""

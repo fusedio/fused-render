@@ -44,6 +44,7 @@ import {
   type SearchQuery,
 } from "@platform/lib/search-query";
 import { fieldMatches, relativeWhen, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
+import { measureSoon } from "./measure-batch";
 import { Highlight, useSearchQuery } from "./search-highlight";
 
 /** Typing pauses this long before a request goes out. */
@@ -278,7 +279,6 @@ export interface MatchChip {
  *  folder, id and captions are printed AS chips or marked words already. */
 const CHIP_FIELDS: readonly [SearchField, ChipKind][] = [
   ["title", "title"],
-  ["preview", "title"],
   ["reply", "reply"],
   ["branch", "branch"],
   ["pr", "pr"],
@@ -334,7 +334,7 @@ export function matchRank(task: Task, q: SearchQuery): number {
   let best = 2;
   for (const f of searchFields(task)) {
     if (!q.tokens.some((t) => fieldMatches(f, t))) continue;
-    if (f.field === "id" || f.field === "title" || f.field === "preview") return 0;
+    if (f.field === "id" || f.field === "title") return 0;
     best = 1;
   }
   return best;
@@ -375,20 +375,30 @@ export function SearchChips({ chips, onMessages, open = false }: {
     if (!el || typeof el.getBoundingClientRect !== "function" || typeof ResizeObserver === "undefined") {
       return undefined;
     }
-    const fit = () => {
+    // Read here, written after every row's reads (`measureSoon`): one layout
+    // for the whole list, not one per row.
+    const read = () => {
       const kids = Array.from(el.children) as HTMLElement[];
-      if (kids.length === 0) return;
-      el.style.minWidth = `${kids[0]!.offsetWidth}px`;
+      if (kids.length === 0) return undefined;
+      const floor = kids[0]!.offsetWidth;
       const right = el.getBoundingClientRect().right + 0.5;
-      for (const k of kids) {
-        const hide = k.getBoundingClientRect().right > right;
-        if ((k.style.visibility === "hidden") !== hide) k.style.visibility = hide ? "hidden" : "";
-      }
+      const hide = kids.map((k) => k.getBoundingClientRect().right > right);
+      return () => {
+        el.style.minWidth = `${floor}px`;
+        kids.forEach((k, i) => {
+          if ((k.style.visibility === "hidden") !== hide[i]) k.style.visibility = hide[i] ? "hidden" : "";
+        });
+      };
     };
-    fit();
-    const ro = new ResizeObserver(fit);
+    let cancel = measureSoon(el, read);
+    const ro = new ResizeObserver(() => {
+      cancel = measureSoon(el, read);
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      cancel();
+    };
   }, [labels]);
   if (chips.length === 0) return null;
   return (
@@ -445,7 +455,8 @@ export function SearchMatchRow({ role, at, snippet, href, onOpen }: {
       )}
       <span className="tasks-match-seat" aria-hidden />
       <span className="tasks-msg-state tasks-match-role">{roleWord(role)}</span>
-      <span className="tasks-msg-body" data-hint={snippet}>
+      {/* No caption: it only repeated the line, over the row below. */}
+      <span className="tasks-msg-body">
         <Highlight text={leadTrim(snippet, q)} />
       </span>
       <span className="tasks-grow" />
@@ -470,20 +481,47 @@ export function landingAnchor(anchor: string, snippet: string, q: SearchQuery): 
   let end = Math.min(snippet.length, first[0] + 40);
   const space = snippet.lastIndexOf(" ", end);
   if (end < snippet.length && space > first[1]) end = space;
-  return joinAnchor(anchor, snippet.slice(first[0], end).replace(/…/g, ""));
+  // Only the snippet's own cut comes off: an ellipsis INSIDE is the message's
+  // own words ("openvpn: … via SSM"), and dropping it left words the chat
+  // never says.
+  return joinAnchor(anchor, snippet.slice(first[0], end).replace(/\s*…$/, ""));
 }
 
 /** How many matching messages the accordion shows before "Show N more". */
 export const MATCHES_SHOWN = 5;
 
 type MatchList = TaskSearchMessages["messages"];
-const MATCH_CACHE = new Map<string, { messages: MatchList; total: number }>();
+/** A settled answer is reused this long: the conversation can grow. */
+const MATCH_TTL_MS = 30_000;
+const MATCH_CACHE = new Map<string, { messages: MatchList; total: number; at: number }>();
+
+/** A settled answer for `key` still young enough to show, or null. */
+function cachedMatches(key: string): { messages: MatchList; total: number } | null {
+  const held = MATCH_CACHE.get(key);
+  if (!held) return null;
+  if (Date.now() - held.at > MATCH_TTL_MS) {
+    MATCH_CACHE.delete(key);
+    return null;
+  }
+  return held;
+}
+
+interface MatchAnswer {
+  messages: MatchList;
+  total: number;
+  /** The server's index is still being built: the list may grow. */
+  building: boolean;
+  /** The server could not search this conversation. */
+  error: boolean;
+}
 
 /**
- * THE ACCORDION'S BODY (List, while searching): every message of this task
- * that holds a token, newest-best first, as `SearchMatchRow`s — five, then a
- * "Show N more" row. Fetched once per (task, query) and cached; a query that
- * changes mid-fetch aborts it.
+ * THE ACCORDION'S BODY (List, while searching): the messages of this task that
+ * hold every token its conversation holds (else every one holding any), as
+ * `SearchMatchRow`s — five, then a "Show N more" row. Fetched per (task,
+ * query); only a SETTLED answer is cached (30 s) — one given while the index
+ * is still building is asked again until it settles. A query that changes
+ * mid-fetch aborts it.
  */
 export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
   taskKey: string;
@@ -493,36 +531,57 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
   const q = useSearchQuery();
   const sent = serverQuery(q);
   const cacheKey = `${taskKey}\u0000${sent}`;
-  const [got, setGot] = useState(() => MATCH_CACHE.get(cacheKey) ?? null);
+  const [got, setGot] = useState<MatchAnswer | null>(() => {
+    const held = cachedMatches(cacheKey);
+    return held ? { ...held, building: false, error: false } : null;
+  });
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(MATCHES_SHOWN);
   useEffect(() => {
     setShown(MATCHES_SHOWN);
     setFailed(false);
-    const held = MATCH_CACHE.get(cacheKey);
+    const held = cachedMatches(cacheKey);
     if (held) {
-      setGot(held);
+      setGot({ ...held, building: false, error: false });
       return undefined;
     }
     setGot(null);
     if (!sent) return undefined;
     const ctrl = new AbortController();
-    searchTaskMessages(taskKey, sent, ctrl.signal)
-      .then((r) => {
-        if (ctrl.signal.aborted) return;
-        const answer = { messages: r.messages, total: r.total };
-        if (MATCH_CACHE.size > 200) MATCH_CACHE.clear();
-        MATCH_CACHE.set(cacheKey, answer);
-        setGot(answer);
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setFailed(true);
-      });
-    return () => ctrl.abort();
+    const started = Date.now();
+    let timer = 0;
+    const ask = () => {
+      searchTaskMessages(taskKey, sent, ctrl.signal)
+        .then((r) => {
+          if (ctrl.signal.aborted) return;
+          const answer = { messages: r.messages, total: r.total, building: !!r.building, error: !!r.error };
+          setGot(answer);
+          if (!answer.building && !answer.error) {
+            if (MATCH_CACHE.size > 200) MATCH_CACHE.clear();
+            MATCH_CACHE.set(cacheKey, { messages: r.messages, total: r.total, at: Date.now() });
+          } else if (answer.building && Date.now() - started < BUILDING_POLL_CAP_MS) {
+            timer = window.setTimeout(ask, BUILDING_POLL_MS);
+          }
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setFailed(true);
+        });
+    };
+    ask();
+    return () => {
+      ctrl.abort();
+      window.clearTimeout(timer);
+    };
   }, [cacheKey, sent, taskKey]);
   if (failed) return <p className="tasks-msg-error">Could not load the matching messages.</p>;
   if (!got) return <p className="tasks-thread-loading">Loading matching messages…</p>;
-  if (got.messages.length === 0) return <p className="tasks-thread-loading">No message holds these words.</p>;
+  if (got.messages.length === 0) {
+    return got.error && !got.building ? (
+      <p className="tasks-msg-error">Couldn't search this conversation.</p>
+    ) : (
+      <p className="tasks-thread-loading">{got.building ? "Searching…" : "No message holds these words."}</p>
+    );
+  }
   const rest = got.messages.length - shown;
   return (
     <>
@@ -536,6 +595,7 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
           onOpen={() => onOpen(landingAnchor(m.anchor, m.snippet, q))}
         />
       ))}
+      {got.building && <p className="tasks-thread-loading">Searching…</p>}
       {rest > 0 && (
         <div className="tasks-match-more-row">
           <button

@@ -1560,7 +1560,21 @@ export default function WorkspaceHost({
   // THIS document). Null closes the panel.
   const openRightView = (view: RightView | null, how: "push" | "replace" = "push"): Promise<boolean> => {
     const cur = parseRight(st.right);
-    if (view && cur && sameRight(cur, view, (run) => runSessions.current.get(run))) return Promise.resolve(true);
+    if (view && cur && sameRight(cur, view, (run) => runSessions.current.get(run))) {
+      // THE CHAT ON SCREEN, ASKED FOR AT A TURN (a second search match line
+      // of the same task): no new mount — the turn goes into its own query,
+      // as its own write would, and its params store re-reads (D1608).
+      const msg = view.kind === "chat" ? new URLSearchParams(view.query).get("msg") : null;
+      if (msg && cur.kind === "chat") {
+        const q = new URLSearchParams(cur.query);
+        if (q.get("msg") !== msg) {
+          q.set("msg", msg);
+          chatHost.current?.write(q.toString(), "replace");
+          R.chatEvents.dispatchEvent(new Event("fused:urlchange"));
+        }
+      }
+      return Promise.resolve(true);
+    }
     if (!view && !cur) return Promise.resolve(true);
     const go = () => {
       // A rail chat's place tab opened a moment ago (`joinNextRight`): this
