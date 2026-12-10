@@ -505,6 +505,9 @@ export const Transcript = memo(function Transcript({
   const lastTurnKey = state.turns.length ? state.turns[state.turns.length - 1].key : "";
   const userTurns = state.turns.filter((t) => t.role === "user").length;
   useLayoutEffect(() => {
+    // A chat landed on a search match stays there (until the reader scrolls):
+    // a live history re-read changes the user-turn count without anyone sending.
+    if (landed.current) return;
     followTail.current = true;
     // …and the gesture that turned it off is spent (CodeRabbit, PR #1748): a
     // send inside a flick's window would otherwise see this write's own scroll
@@ -745,15 +748,30 @@ export const Transcript = memo(function Transcript({
   const anchorSeek = useRef<(() => void) | null>(null);
   /** This transcript's own entry in the search marks (search-marks.ts). */
   const marksOwner = useRef({});
+  /** The search landing this chat last made, while the reader has not
+   *  scrolled away: what a reload lands on again and a re-render re-marks. */
+  const landed = useRef<{ anchor: string; session: string | null | undefined; uuid: string; marks: string[] } | null>(null);
+  const [reland, setReland] = useState<string | null>(null);
   const exchangeOfRef = useRef<Map<string, string>>(new Map());
   const spend = useRef(onAnchorSpent);
   spend.current = onAnchorSpent;
   // THE MARKS GO with the conversation they were drawn on, and when the page
   // that searched clears its box (it says so on its window and the top one).
+  // …EXCEPT A RELOAD OF THE SAME CONVERSATION (a live chat's history is
+  // re-read, a card's chat remounts its log): the words are found and marked
+  // again, unless the reader has scrolled away since (`landed`).
   useEffect(() => {
     const marker = marksOwner.current;
     clearMarks(marker);
-    const off = () => clearMarks(marker);
+    const was = landed.current;
+    if (was && was.session === state.sessionId) {
+      anchorSpent.current = null;
+      setReland(was.anchor);
+    } else landed.current = null;
+    const off = () => {
+      landed.current = null;
+      clearMarks(marker);
+    };
     const wins = new Set<Window>([window]);
     try {
       if (window.top) wins.add(window.top);
@@ -773,9 +791,10 @@ export const Transcript = memo(function Transcript({
     // landed it on an empty log every time a task page opened from a message
     // link (owner E2E R1, F2). A conversation started with Send never bumps
     // the generation but HAS turns, so it is not held back (Bugbot #1099).
+    const anchor = msgAnchor || reland;
     if (
-      !msgAnchor ||
-      anchorSpent.current === msgAnchor ||
+      !anchor ||
+      anchorSpent.current === anchor ||
       state.historyLoading ||
       (state.transcriptGen === 0 && state.turns.length === 0)
     )
@@ -783,7 +802,9 @@ export const Transcript = memo(function Transcript({
     // Spent on the first transcript it is offered, landed or not: left armed, a
     // uuid that matched nothing here would flare whichever turn of a DIFFERENT
     // conversation happened to carry that id.
-    anchorSpent.current = msgAnchor;
+    anchorSpent.current = anchor;
+    const again = !msgAnchor;
+    if (again) setReland(null);
     // A NEW ANCHOR ON THE CHAT ALREADY OPEN (a second match line of the same
     // task) takes over: the last one's retries must not land on its words.
     anchorSeek.current?.();
@@ -794,12 +815,18 @@ export const Transcript = memo(function Transcript({
     // uuid, then the first place in that exchange that says the words is the
     // target — Claude's matching text can sit far down a long reply, and the
     // turn's top was the "unrelated content" a match line used to land on.
-    const { uuid, words, marks } = splitAnchor(msgAnchor);
+    const { uuid, words, marks } = splitAnchor(anchor);
+    const search = marks.length > 0;
     const marker = marksOwner.current;
     clearMarks(marker);
     const turnEl = findTurn(log.current, uuid);
-    spend.current?.();
-    if (!turnEl || !wrap) return;
+    if (!again) spend.current?.();
+    if (!turnEl || !wrap) {
+      // A turn that is not drawn YET (a live chat's history arrives in steps)
+      // keeps the anchor armed: it lands when the turn shows up.
+      if (!turnEl && search) anchorSpent.current = null;
+      return;
+    }
     // AND THE FOLLOW GOES OFF. The reader has asked to be somewhere that is not
     // the tail, and the flag's other writer is a ResizeObserver — a picture
     // loading above the anchor would otherwise pull them straight back down,
@@ -836,6 +863,15 @@ export const Transcript = memo(function Transcript({
         // drawn again as it settles: a late markdown pass replaces the text
         // the first ranges sat on.
         if (marks.length === 0) return;
+        // Remembered, so a reload of this conversation lands again and a
+        // re-render marks again — until the reader takes the wheel.
+        landed.current = { anchor, session: state.sessionId, uuid, marks };
+        const forget = () => {
+          landed.current = null;
+          for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"]) wrap.removeEventListener(ev, forget);
+        };
+        for (const ev of ["wheel", "touchstart", "pointerdown", "keydown"])
+          wrap.addEventListener(ev, forget, { passive: true });
         const mark = () => {
           const at = findTurn(log.current, uuid);
           if (at) markExchange(marker, at, marks);
@@ -856,7 +892,7 @@ export const Transcript = memo(function Transcript({
       window.clearTimeout(timer);
       for (const t of remark) window.clearTimeout(t);
     };
-  }, [msgAnchor, state.historyLoading, state.transcriptGen, state.turns.length]);
+  }, [msgAnchor, reland, state.historyLoading, state.transcriptGen, state.turns.length]);
   // The flare's own effect, keyed on the flare: one timer per halo, torn down
   // only when the halo it belongs to goes.
   useEffect(() => {
@@ -953,6 +989,17 @@ export const Transcript = memo(function Transcript({
   // (`transcriptGen`: this component is not remounted between conversations).
   const openFolds = useRef(new Set<string>());
   const [foldGen, bumpFold] = useState(0);
+  // A RE-RENDER THAT REBUILT THE TEXT (a live reply growing, a fold drawn)
+  // leaves the marks on dead ranges: drawn again on the next frame.
+  useEffect(() => {
+    const at = landed.current;
+    if (!at) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const turn = findTurn(log.current, at.uuid);
+      if (turn && landed.current === at) markExchange(marksOwner.current, turn, at.marks);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [state.turns, foldGen]);
   const foldsGen = useRef(state.transcriptGen);
   // THE READER'S WHOLE-EXCHANGE FOLDS (avatar / message click), the same shape
   // and the same lifetime as `openFolds`. Empty by default and only ever

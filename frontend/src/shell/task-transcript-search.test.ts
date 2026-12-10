@@ -14,7 +14,7 @@ import {
   landingAnchor,
   matchRank,
   matchReason,
-  previewRepeatsTitle,
+  previewRepeats,
   roleWord,
   transcriptPending,
   TranscriptStore,
@@ -96,7 +96,7 @@ describe("the marks", () => {
 
 describe("what a result matched", () => {
   const why = (task: Task, q: string, h: TranscriptHit | null = null, compact = false) =>
-    matchReason(task, parseSearch(q), h, task.title ?? "", compact ? {} : undefined);
+    matchReason(task, parseSearch(q), h, [task.title ?? "", task.last_reply ?? ""], { compact });
 
   it("quotes the conversation, and labels a field no row prints", () => {
     expect(why(row({ title: "Fix the rail" }), "rail")).toEqual({ hit: null, field: null });
@@ -110,10 +110,20 @@ describe("what a result matched", () => {
   });
 
   it("skips a preview that only repeats the title", () => {
-    expect(previewRepeatsTitle("helo", "helo")).toBe(true);
-    expect(previewRepeatsTitle("…of cartography in markdown.", "Write about cartography in markdown.")).toBe(true);
-    expect(previewRepeatsTitle("helo there", "helo")).toBe(false);
+    expect(previewRepeats("helo", "helo")).toBe(true);
+    expect(previewRepeats("…of cartography in markdown.", "Write about cartography in markdown.")).toBe(true);
+    expect(previewRepeats("helo there", "helo")).toBe(false);
     expect(why(row({ title: "helo" }), "helo", hit("helo", ["helo"], 2)).hit).toBeNull();
+    // …or the printed reply, markdown and all.
+    const reply = 'Message garbled ("helo wuankjsd") — I read it as hello.';
+    expect(why(row({ title: "x", last_reply: reply }), "helo", hit('Message garbled ("helo wuankjsd")…', ["helo"])).hit)
+      .toBeNull();
+  });
+
+  it("labels a PR the row does not print", () => {
+    const pr = row({ prs: [{ repo: "o/r", number: 2797, url: "" }] });
+    expect(why(pr, "#2797").field).toEqual({ label: "PR", text: "#2797" });
+    expect(matchReason(pr, parseSearch("#2797"), null, ["Untold"], { also: ["pr"] }).field).toBeNull();
   });
 
   it("on a card, quotes the conversation only when the title says nothing", () => {

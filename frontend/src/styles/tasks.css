@@ -3793,6 +3793,11 @@ button.tasks-draft-pill.is-on:focus-visible {
   font-size: 12px;
   padding-right: 4px;
 }
+/* A field's words are not a quote: no quotation marks. */
+.tasks-msg-body--field::before,
+.tasks-msg-body--field::after {
+  content: none;
+}
 .tasks-card-why .tasks-match-field,
 .ws-why .tasks-match-field {
   color: var(--fg);

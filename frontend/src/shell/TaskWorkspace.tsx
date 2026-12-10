@@ -502,7 +502,7 @@ function WorkspaceCard({
       )}
       {/* Why the card matched, when its title does not say so (D1608): the
           conversation's best message, or a field it does not print. */}
-      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} />
+      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} />
     </li>
   );
 }

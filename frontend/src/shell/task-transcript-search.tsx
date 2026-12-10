@@ -273,7 +273,7 @@ export function useTranscriptHit(key: string): TranscriptHit | null {
 
 /** The fields a List row prints, and so marks where a token is found. */
 const LIST_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>([
-  "id", "title", "reply", "folder", "draftchip", "pr", "caption",
+  "id", "title", "reply", "folder", "draftchip", "caption",
 ]);
 /** …the compact views' (Board, Detailed): the title, the id, the folder. */
 const CARD_PRINTS: ReadonlySet<SearchField> = new Set<SearchField>(["id", "title", "folder", "draftchip", "caption"]);
@@ -302,16 +302,25 @@ export interface MatchReason {
   field: FieldReason | null;
 }
 
-function fold(s: string): string {
-  return s.toLowerCase().replace(/…/g, " ").replace(/\s+/g, " ").trim();
+/** Words only, lower-cased: punctuation and markdown are not what differs
+ *  between a snippet and the line that printed the same sentence. */
+function words(s: string): string {
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-/** Does the preview just say the title again (the first prompt that titled the
- *  task: title "helo", preview "helo")? */
-export function previewRepeatsTitle(snippet: string, title: string): boolean {
-  const s = fold(snippet);
-  const t = fold(title);
-  return !!s && !!t && (t.includes(s) || s === t);
+/** Does the preview just say what the row already shows — the title (the
+ *  first prompt that titled the task: title "helo", preview "helo") or the
+ *  printed reply / preview line? Either holds the other, past a few words. */
+export function previewRepeats(snippet: string, shown: string): boolean {
+  let s = words(snippet);
+  const t = words(shown);
+  // A snippet cut mid-word ("…hing is wrong") starts with half a word.
+  if (snippet.trimStart().startsWith("…")) s = s.replace(/^\S+\s*/, "");
+  if (!s || !t) return false;
+  // One holds the other, or they open the same way for a sentence's worth
+  // (each is cut at its own length).
+  const opens = (a: string, b: string) => a.length >= 12 && b.includes(a.slice(0, 40));
+  return t.includes(s) || opens(s, t) || opens(t, s);
 }
 
 /**
@@ -326,13 +335,16 @@ export function matchReason(
   task: Task,
   q: SearchQuery,
   hit: TranscriptHit | null,
-  title: string,
-  /** A compact view's card (Board, Detailed), and what else it prints. */
-  card?: { also?: readonly SearchField[] },
+  /** The words the view shows for this task: its title first, then its
+   *  reply or preview line where it prints one. */
+  shownTexts: readonly string[],
+  /** `compact`: a Board or Detailed card. `also`: fields this view prints
+   *  beyond its usual ones (the PR view's `#N`). */
+  view: { compact?: boolean; also?: readonly SearchField[] } = {},
 ): MatchReason {
   if (q.tokens.length === 0) return { hit: null, field: null };
-  const compact = !!card;
-  const prints = card ? new Set([...CARD_PRINTS, ...(card.also ?? [])]) : LIST_PRINTS;
+  const compact = !!view.compact;
+  const prints = new Set([...(compact ? CARD_PRINTS : LIST_PRINTS), ...(view.also ?? [])]);
   const fields = searchFields(task);
   const printed = (t: SearchToken) => fields.some((f) => prints.has(f.field) && fieldMatches(f, t));
   let shown = hit && hit.snippet ? hit : null;
@@ -340,7 +352,14 @@ export function matchReason(
   if (shown && compact && q.tokens.some((t) => fields.some((f) => f.field === "title" && fieldMatches(f, t)))) {
     shown = null;
   }
-  if (shown && previewRepeatsTitle(shown.snippet, title) && [...shown.tokens].every((t) => fold(title).includes(t))) {
+  // A preview that only repeats what the view already prints says nothing new:
+  // the marks there are the reason (its tokens must all show there).
+  const seen = words(shownTexts.join(" "));
+  if (
+    shown &&
+    shownTexts.some((t) => previewRepeats(shown!.snippet, t)) &&
+    [...shown.tokens].every((t) => seen.includes(words(t)))
+  ) {
     shown = null;
   }
   const unseen = q.tokens.filter((t) => !printed(t) && !(shown && shown.tokens.has(t.text)));
@@ -614,7 +633,7 @@ export function SearchFieldRow({ field }: { field: FieldReason }) {
   return (
     <div className="tasks-msg tasks-msg--match">
       <span className="tasks-match-role tasks-match-field">{field.label}:</span>
-      <span className="tasks-msg-body">
+      <span className="tasks-msg-body tasks-msg-body--field">
         <Highlight text={field.text} />
       </span>
     </div>
@@ -625,19 +644,26 @@ export function SearchFieldRow({ field }: { field: FieldReason }) {
  *  it; else the conversation's best message with its speaker, or a field's
  *  labelled words — at most two lines (the card's own clamp). Nothing while
  *  not searching. */
-export function SearchSnippet({ task, title, className, also }: {
+export function SearchSnippet({ task, title, className, also, more }: {
   task: Task;
   title: string;
   className: string;
   /** Fields this card prints beyond the title, id and folder. */
   also?: readonly SearchField[];
+  /** The card's other printed lines (a reply, a preview). */
+  more?: readonly string[];
 }) {
   const q = useSearchQuery();
   const hit = useTranscriptHit(task.key);
   const alsoKey = (also ?? []).join(",");
+  const moreKey = (more ?? []).join("\u0000");
   const why = useMemo(
-    () => matchReason(task, q, hit, title, { also: alsoKey ? (alsoKey.split(",") as SearchField[]) : [] }),
-    [task, q, hit, title, alsoKey],
+    () =>
+      matchReason(task, q, hit, [title, ...(moreKey ? moreKey.split("\u0000") : [])], {
+        compact: true,
+        also: alsoKey ? (alsoKey.split(",") as SearchField[]) : [],
+      }),
+    [task, q, hit, title, alsoKey, moreKey],
   );
   if (why.hit) {
     return (

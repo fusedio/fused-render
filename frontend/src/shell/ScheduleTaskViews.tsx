@@ -3951,8 +3951,11 @@ function TaskNode({
   const label = line.text || "(untitled)";
   // WHY THIS ROW IS A RESULT, under it (task-transcript-search `matchReason`).
   const why = useMemo(
-    () => (searching ? matchReason(task, searchQ, hit, label) : { hit: null, field: null }),
-    [searching, task, searchQ, hit, label],
+    () =>
+      searching
+        ? matchReason(task, searchQ, hit, [label, task.last_reply ?? ""], prRef ? { also: ["pr"] } : {})
+        : { hit: null, field: null },
+    [searching, task, searchQ, hit, label, prRef],
   );
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
