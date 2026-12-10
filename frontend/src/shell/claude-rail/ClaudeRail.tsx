@@ -192,6 +192,7 @@ import {
 import { SquarePen } from "lucide-react";
 import { archiveTask, getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import ContextMenu from "@platform/ui/ContextMenu";
+import { notify } from "@platform/lib/notifications";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
@@ -3161,6 +3162,12 @@ export function ClaudeRail({
     },
     [setRailMenu],
   );
+  // ONE STABLE CLOSE for the menu up (the rail re-renders on every pulse; a
+  // fresh callback would re-bind the menu's document listeners each time).
+  const shownSeq = railMenu?.seq ?? null;
+  const closeShownMenu = useCallback(() => {
+    if (shownSeq !== null) closeRailMenu(shownSeq);
+  }, [shownSeq, closeRailMenu]);
   const railMenuNode = (() => {
     if (!railMenu) return null;
     if (railMenu.kind === "more") {
@@ -3173,14 +3180,23 @@ export function ClaudeRail({
           for (const st of hidden) if (st.pulse.unread > 0) clearUnread(st.pulse);
         },
         // Each through the one archive door (`archiveTask`), a few at a time
-        // as the Tasks page's bulk archive runs (task-selection `runPool`);
-        // a draft has no chat to file.
+        // as the Tasks page's bulk archive runs (task-selection `runPool`).
+        // Not a draft (no chat to file), and not a run in flight — the ⋮'s
+        // own Archive refuses that one ("Stop the run first").
         onArchive: () => {
-          const keys = hidden.filter((st) => st.pulse.session_id && !(st.row && isDraftTask(st.row))).map((st) => st.pulse.key);
-          void runPool(keys, BULK_CONCURRENCY, (k) => archiveTask(k)).finally(() => refreshListing());
+          const keys = hidden
+            .filter((st) => st.pulse.session_id && !(st.row && isDraftTask(st.row)))
+            .filter((st) => st.pulse.status !== "in_progress" && st.pulse.status !== "archived")
+            .map((st) => st.pulse.key);
+          void runPool(keys, BULK_CONCURRENCY, (k) => archiveTask(k)).then((results) => {
+            const failed = results.filter((r) => !r.ok).length;
+            if (failed > 0)
+              notify({ title: failed === 1 ? "Could not archive 1 task" : `Could not archive ${failed} tasks`, tone: "error" });
+            refreshListing();
+          });
         },
       });
-      return <ContextMenu key={seq} x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} items={items} onClose={() => closeRailMenu(seq)} />;
+      return <ContextMenu key={seq} x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} items={items} onClose={closeShownMenu} />;
     }
     // The task as the rail holds it now (its status moves while the menu
     // stands), else as it was at the right-click.
@@ -3193,7 +3209,7 @@ export function ClaudeRail({
     });
     return (
       <AgentProvider key={seq} backend={menu.backend}>
-        <TaskContextMenu x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} onDone={() => closeRailMenu(seq)} {...menu.props} />
+        <TaskContextMenu x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} onDone={closeShownMenu} {...menu.props} />
       </AgentProvider>
     );
   })();
