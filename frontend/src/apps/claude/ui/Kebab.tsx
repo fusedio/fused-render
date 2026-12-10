@@ -383,7 +383,7 @@ export function primeTaskMenu(
  * flight (a dialog, an archive or a download call) — when a right-click's
  * host may let it go.
  */
-function useTaskMenu(
+export function useTaskMenu(
   {
     file,
     sessionId,
@@ -573,11 +573,14 @@ function useTaskMenu(
     },
     [sessionId, refresh, restingTerminal],
   );
-  // A menu that mounts open (the right-click) opens as the ⋮ does.
+  // A menu that mounts open (the right-click) opens as the ⋮ does — once,
+  // at the mount: the open is the mount's.
+  const openedAtMount = useRef(false);
   useEffect(() => {
-    if (startOpen) onOpenChange(true);
-    // Once, at the mount: the open is the mount's.
-  }, []);
+    if (!startOpen || openedAtMount.current) return;
+    openedAtMount.current = true;
+    onOpenChange(true);
+  }, [startOpen, onOpenChange]);
 
   const restingArchive = filed ? TASK_ACTION_LABELS.unarchive : TASK_ACTION_LABELS.archive;
   // The refusal Archive and Delete share, said IN the label (task-actions):
@@ -756,10 +759,26 @@ function useTaskMenu(
   // stays on), but archiving ends that run, so filing it asks first, like the
   // Tasks page's own doors. Unarchive never asks.
   const archiveAsk = useArchiveConfirm();
+  // THE ASK HOLDS THE MENU'S HOST (`idle`): from the press until its dialog
+  // has stood and gone — a right-click's menu shuts before the ask draws, and
+  // must not be let go in between.
+  const [guarding, setGuarding] = useState(false);
+  const askSeen = useRef(false);
   const askArchive = useCallback(async (): Promise<void> => {
-    if (!filed && asking) archiveAsk.guard({ status: "needs_attention" }, () => void onArchive());
-    else await onArchive();
+    if (!filed && asking) {
+      setGuarding(true);
+      archiveAsk.guard({ status: "needs_attention" }, () => void onArchive());
+    } else await onArchive();
   }, [filed, asking, archiveAsk, onArchive]);
+  const askUp = !!archiveAsk.node;
+  useEffect(() => {
+    if (!guarding) return;
+    if (askUp) askSeen.current = true;
+    else if (askSeen.current) {
+      askSeen.current = false;
+      setGuarding(false);
+    }
+  }, [guarding, askUp]);
 
   // `rev` is read so a cache write repaints the items it decides.
   void rev;
@@ -914,7 +933,7 @@ function useTaskMenu(
     </>
   );
 
-  const idle = !open && !erasing && !archiveAsk.node && working === 0;
+  const idle = !open && !erasing && !guarding && !archiveAsk.node && working === 0;
   return { open, onOpenChange, rows, dialogs, idle };
 }
 
@@ -1010,9 +1029,10 @@ export function TaskContextMenu({
   x,
   y,
   anchorEl,
+  hintStop,
   onDone,
   ...props
-}: KebabProps & { x: number; y: number; anchorEl?: Element | null; onDone: () => void }) {
+}: KebabProps & { x: number; y: number; anchorEl?: Element | null; hintStop?: boolean; onDone: () => void }) {
   const menu = useTaskMenu(props, true);
   const menuOpenChange = menu.onOpenChange;
   const close = useCallback(() => menuOpenChange(false), [menuOpenChange]);
@@ -1027,7 +1047,7 @@ export function TaskContextMenu({
   }, [menu.idle, onDone]);
   return (
     <>
-      {menu.open && !empty ? <ContextMenu x={x} y={y} anchorEl={anchorEl} items={menu.rows} onClose={close} /> : null}
+      {menu.open && !empty ? <ContextMenu x={x} y={y} anchorEl={anchorEl} hintStop={hintStop} items={menu.rows} onClose={close} /> : null}
       {menu.dialogs}
     </>
   );

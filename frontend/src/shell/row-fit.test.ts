@@ -4,7 +4,7 @@
 // Executed rather than grepped, because the failure this prevents is a LOOP:
 // hide something, the row fits, so put it back, so the row overflows. The
 // reconstruction below is what breaks that cycle, and it is arithmetic.
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import {
   FIT_HYSTERESIS,
   FIT_TEXT_FLOOR,
@@ -22,6 +22,13 @@ import {
   rowNeed,
   rowRestNeed,
 } from "./row-fit";
+
+// The fakes below stand in for `getComputedStyle`; every test hands it back
+// (`bun test` runs every suite in one process).
+const REAL_COMPUTED_STYLE = globalThis.getComputedStyle;
+afterEach(() => {
+  globalThis.getComputedStyle = REAL_COMPUTED_STYLE;
+});
 
 // age, count, project chip, Draft chip — plausible measured costs.
 const COSTS = [60, 40, 90, 70];

@@ -190,14 +190,12 @@ import {
   type ReactNode,
 } from "react";
 import { SquarePen } from "lucide-react";
-import { archiveTask, getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
+import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import ContextMenu from "@platform/ui/ContextMenu";
-import { notify } from "@platform/lib/notifications";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
-import { railTasksRows } from "@shell/rail-menu-lib";
-import { BULK_CONCURRENCY, runPool } from "@shell/task-selection";
+import { archiveAllTasks, railTasksRows } from "@shell/rail-menu-lib";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
@@ -2180,9 +2178,11 @@ export function ClaudeRail({
     const rail = railRef.current;
     if (!rail) return;
     const onDown = (e: PointerEvent) => {
-      // A right-click is a menu, never a press on the window (owner,
-      // 2026-12-10: it "must not … change window A/B state").
-      if (e.button === 2) return;
+      // A RIGHT-CLICK ON A RING OR THE COUNT ITEM is its menu (`railMenu`),
+      // never a press on its window (owner, 2026-12-10: it "must not …
+      // change window A/B state"). Anywhere else — inside a rail window —
+      // a right-click still raises that window, as ever.
+      if (e.button === 2 && e.target instanceof Element && e.target.closest(".claude-rail-chat")) return;
       const win = railPressWindow(e.target instanceof Element ? e.target : null);
       if (win) noteFrontWindow(win);
     };
@@ -3131,9 +3131,12 @@ export function ClaudeRail({
     const t = seat.pulse;
     // What the rail already holds, so Archive and Delete are in the first
     // paint (Kebab `primeTaskMenu`).
+    // Running by the same word the menu's props use (rail-task-menu
+    // `railTaskMenu`: the task's column, in progress or queued).
+    const column = taskColumn(t);
     primeTaskMenu(t.session_id, {
       archived: t.status === "archived",
-      running: t.status === "in_progress",
+      running: column === "in_progress" || column === "queued",
       taskId: t.task_id,
     });
     setRailMenu({ kind: "task", seat, x, y, at, seq: ++menuSeq.current, inList });
@@ -3179,24 +3182,23 @@ export function ClaudeRail({
         onRead: () => {
           for (const st of hidden) if (st.pulse.unread > 0) clearUnread(st.pulse);
         },
-        // Each through the one archive door (`archiveTask`), a few at a time
-        // as the Tasks page's bulk archive runs (task-selection `runPool`).
-        // Not a draft (no chat to file), and not a run in flight — the ⋮'s
-        // own Archive refuses that one ("Stop the run first").
-        onArchive: () => {
-          const keys = hidden
-            .filter((st) => st.pulse.session_id && !(st.row && isDraftTask(st.row)))
-            .filter((st) => st.pulse.status !== "in_progress" && st.pulse.status !== "archived")
-            .map((st) => st.pulse.key);
-          void runPool(keys, BULK_CONCURRENCY, (k) => archiveTask(k)).then((results) => {
-            const failed = results.filter((r) => !r.ok).length;
-            if (failed > 0)
-              notify({ title: failed === 1 ? "Could not archive 1 task" : `Could not archive ${failed} tasks`, tone: "error" });
-            refreshListing();
-          });
-        },
+        // The left rail canvas menu's own Archive all (rail-menu-lib
+        // `archiveAllTasks`), over the hidden chats, by session id as the ⋮
+        // files them.
+        onArchive: () =>
+          archiveAllTasks({ sessions: hidden.map((st) => st.pulse.session_id).filter((sid) => !!sid) }),
       });
-      return <ContextMenu key={seq} x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} items={items} onClose={closeShownMenu} />;
+      return (
+        <ContextMenu
+          key={seq}
+          x={railMenu.x}
+          y={railMenu.y}
+          anchorEl={railMenu.at}
+          hintStop
+          items={items}
+          onClose={closeShownMenu}
+        />
+      );
     }
     // The task as the rail holds it now (its status moves while the menu
     // stands), else as it was at the right-click.
@@ -3209,7 +3211,7 @@ export function ClaudeRail({
     });
     return (
       <AgentProvider key={seq} backend={menu.backend}>
-        <TaskContextMenu x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} onDone={closeShownMenu} {...menu.props} />
+        <TaskContextMenu x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} hintStop onDone={closeShownMenu} {...menu.props} />
       </AgentProvider>
     );
   })();

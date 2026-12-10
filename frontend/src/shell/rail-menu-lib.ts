@@ -6,7 +6,10 @@
 // icon opens it. A folder that is gone keeps the explorer rows, disabled.
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { archiveCurrentAppTasks, archiveTask } from "@platform/lib/api";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { pokeTasks } from "@shell/tasksPulse";
+import { BULK_CONCURRENCY, runPool } from "@shell/task-selection";
 
 export interface RailRowActions {
   /** A canvas's own Rename… (the server and the clone together); absent, the
@@ -26,6 +29,21 @@ export function railTasksRows(on: { onRead: () => void; onArchive: () => void })
     { label: "Mark all tasks as read", icon: MenuIcons.unread, onClick: on.onRead },
     { label: "Archive all tasks", icon: MenuIcons.compress, onClick: on.onArchive },
   ];
+}
+
+/** "ARCHIVE ALL TASKS", ONE DOOR for both rails (owner, 2026-12-10: the
+ *  right rail's count item "consistent with the left rail canvas menu"): a
+ *  canvas's folder in one call (`/api/current-apps/archive`), or the count
+ *  item's hidden chats one by one through the ⋮'s own archive (by session id,
+ *  as the ⋮ files them; a few at a time, the Tasks page's bulk pace). The
+ *  left rail's behaviour for both: everything asked for is archived, quietly,
+ *  and the listing is read again. */
+export function archiveAllTasks(what: { folder: string } | { sessions: readonly string[] }): void {
+  const run: Promise<unknown> =
+    "folder" in what
+      ? archiveCurrentAppTasks(what.folder)
+      : runPool([...what.sessions], BULK_CONCURRENCY, (sid) => archiveTask(sid));
+  void run.catch(() => {}).finally(() => pokeTasks());
 }
 
 export function railRowMenu(

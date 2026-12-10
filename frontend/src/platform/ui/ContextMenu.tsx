@@ -88,6 +88,12 @@ interface ContextMenuProps {
    *  menu standing (2026-12-10). Absent, every scroll outside the menu
    *  closes it, as ever. */
   anchorEl?: Element | null;
+  /** NO HINT THROUGH THE MENU (platform/lib/hints `hintAt` walks every
+   *  element under the pointer): for a menu opened over the control it came
+   *  from — the right rail's rings, at the window's right edge, where the
+   *  clamp pulls the menu back over them (2026-12-10) — whose caption would
+   *  otherwise show on top of the menu's own rows. */
+  hintStop?: boolean;
 }
 
 // One flat row (used for both the top menu and a submenu). Submenu items never
@@ -183,6 +189,7 @@ export default function ContextMenu({
   anchor = "left",
   ownerRef,
   anchorEl,
+  hintStop = false,
 }: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   // null until the clamp below has run: the menu is rendered hidden for that
@@ -385,12 +392,7 @@ export default function ContextMenu({
       className={"context-menu" + (pos ? " placed" : " measuring")}
       style={{ left, top, transformOrigin: origin }}
       role="menu"
-      // NO HINT THROUGH THE MENU (platform/lib/hints `hintAt` walks every
-      // element under the pointer): a menu opened over the control it came
-      // from — the right rail's rings, at the window's right edge, where the
-      // clamp pulls the menu back over them (2026-12-10) — would otherwise
-      // show that control's caption on top of its own rows.
-      data-hint-stop=""
+      {...(hintStop ? { "data-hint-stop": "" } : {})}
       onKeyDown={onMenuKey}
     >
       {items.map((it, i) =>

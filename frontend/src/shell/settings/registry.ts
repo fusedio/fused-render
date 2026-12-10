@@ -532,7 +532,7 @@ const ENTRIES = [
     group: "features",
     section: "Other",
     label: "Folder after title in task rows",
-    description: "In the right rail's +N list and a task ring's hover row, the folder tag sits after the title, beside the message count, and drops first when the row is narrow.",
+    description: "In the right rail's +N list and a task ring's hover row, the folder tag sits after the title, beside the message count. A narrow +N list drops the folder first; the hover row drops it when it would push the title onto another line.",
     keywords: "folder tag pill place project after title right rail more list tooltip row order",
   },
 
