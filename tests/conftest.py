@@ -528,6 +528,18 @@ def _no_archiving_of_missing_folders(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_background_custom_naming(monkeypatch):
+    """A status read copies a configured settings-file top level into
+    `[envs.custom]` once, on a background thread (canvases.name_custom_once).
+    Off for the suite: a thread outliving its test would run the CLI against
+    whatever settings and prefs the next test repointed. Tests of the copy
+    call `name_custom_once` themselves."""
+    from fused_render import canvases
+
+    monkeypatch.setattr(canvases, "_NAME_CUSTOM_STARTED", True)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_session_count(monkeypatch):
     """The Claude session cap counts live hosts under the REAL runs tree, which
     on a developer machine with ten chats open would hold every scheduler test.
@@ -667,10 +679,12 @@ def _no_real_fused_settings(tmp_path_factory, monkeypatch):
     that reads canvases status, and make local runs differ from CI's (which
     has no file). Tests that need one point `_FUSED_SETTINGS_FILES` at it
     themselves (a later monkeypatch wins over this one)."""
-    from fused_render import canvases
+    from fused_render import canvases, fused_envs
 
-    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES",
-                        (str(tmp_path_factory.getbasetemp() / "no-fused-settings.toml"),))
+    nowhere = (str(tmp_path_factory.getbasetemp() / "no-fused-settings.toml"),)
+    monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES", nowhere)
+    # fused_envs' own reader (the `fused` wrapper's, which has no canvases).
+    monkeypatch.setattr(fused_envs, "SETTINGS_FILES", nowhere)
 
 
 @pytest.fixture(autouse=True)

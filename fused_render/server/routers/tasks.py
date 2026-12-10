@@ -3850,13 +3850,13 @@ _CANVAS_ROOTS_MEMO: dict[str, dict[str, set[str]]] = {}
 
 
 def _canvas_roots(canvases) -> dict[str, set[str]]:
-    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
+    from fused_render.fusedcli import workbench_env_choices
 
     base = canvases.canvases_base()
     roots = _CANVAS_ROOTS_MEMO.get(base)
     if roots is None:
         roots = {}
-        for env in WORKBENCH_ENV_CHOICES:
+        for env in workbench_env_choices():
             # Where clones live (`<env>/user`, D1476): a task under `team/`
             # or `public/` — reference copies — is on no canvas page.
             root = canvases.clones_root(env)

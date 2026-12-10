@@ -1,7 +1,5 @@
-// The custom environment's settings editor: ~/.fused/settings.toml in a
-// modal, so a reader who picks "Custom" on the Canvases page with no settings
-// file can paste their deployment's config right there and move on, rather
-// than leaving for a terminal.
+// The whole ~/.fused/settings.toml in a modal (Preferences' "Edit file",
+// beside the named deployments).
 //
 // The file is the editor's only state. Opening asks the server for its text
 // (creating it empty when there is none, so the path shown is a real file);
@@ -14,20 +12,17 @@ import { useEffect, useRef, useState } from "react";
 import { Modal } from "@platform/ui/modal/Modal";
 import { openFusedSettings, saveFusedSettings } from "./api";
 
-const PLACEHOLDER = `# Your Fused deployment, e.g.
-base_url = "https://<deployment>.fused.io/server/v1"
-
-[auth]
-credentials_path = "~/.fused/credentials-<deployment>"`;
+const PLACEHOLDER = `# A Fused deployment, e.g.
+[envs.acme]
+base_url = "https://acme.fused.io/server/v1"`;
 
 export function FusedSettingsModal({
   onClose,
   onSaved,
 }: {
   onClose: () => void;
-  /** The file was written and parses. `configured` says whether it names a
-   *  `base_url` — the page re-reads status either way. */
-  onSaved: (result: { configured: boolean; web_url: string }) => void;
+  /** The file was written and parses. */
+  onSaved: () => void;
 }) {
   const [path, setPath] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -61,19 +56,8 @@ export function FusedSettingsModal({
     setBusy(true);
     setErr("");
     try {
-      const r = await saveFusedSettings(text);
-      if (!r.configured) {
-        // Written, but it points nowhere: say so here, where the text is,
-        // rather than closing onto the same prompt the reader came from.
-        setLoaded(text);
-        setErr(
-          `Saved to ${r.path}, but it names no base_url — the custom environment ` +
-            "still points at hosted Fused. Add one and save again.",
-        );
-        setBusy(false);
-        return;
-      }
-      onSaved({ configured: r.configured, web_url: r.web_url });
+      await saveFusedSettings(text);
+      onSaved();
     } catch (e) {
       setErr((e as Error).message);
       setBusy(false);
@@ -84,7 +68,7 @@ export function FusedSettingsModal({
 
   return (
     <Modal
-      title="On-prem Fused environment"
+      title="Fused settings file"
       onClose={onClose}
       busy={busy}
       dirty={dirty}
@@ -109,8 +93,8 @@ export function FusedSettingsModal({
       }
     >
       <p className="canvases-settings-lead">
-        The custom environment follows the Fused CLI&rsquo;s own settings file. Paste the
-        config for your deployment below — it needs at least a <code>base_url</code>.
+        The Fused CLI&rsquo;s own settings file. Each <code>[envs.&lt;key&gt;]</code> table is a
+        deployment.
       </p>
       <p className="canvases-settings-path">
         <code>{path ?? "~/.fused/settings.toml"}</code>

@@ -15,7 +15,7 @@ import { useCurrentAppsChanged, TASKS_CHANGED_EVENT } from "@platform/lib/tasksC
 import { api as botsApi, type Bot } from "@apps/bots/lib/api";
 import {
   getCanvasesStatus,
-  isWorkbenchEnv,
+  isKnownEnv,
   listCanvases,
   type CanvasEntry,
   type WorkbenchEnv,
@@ -397,7 +397,7 @@ let canvasesFreshNext = false;
 async function loadHomeCanvases(): Promise<HomeCanvases> {
   const status = await getCanvasesStatus();
   if (!status.cli_found) return { kind: "no-cli" };
-  const env = isWorkbenchEnv(status.workbench_env) ? status.workbench_env : null;
+  const env = isKnownEnv(status, status.workbench_env) ? status.workbench_env : null;
   if (!env) return { kind: "no-env" };
   if (!status.logged_in) return { kind: "signed-out" };
   // Stale-while-revalidate, as the Canvases page does: the disk baseline

@@ -280,3 +280,20 @@ for (const [ref, opts] of [
 out({ bad });
 """)
     assert got["bad"] == ["TypeError"] * 6
+
+
+def test_envs_maps_the_servers_list_to_camel_case():
+    got = run_js("""
+globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => ({ envs: [
+  { key: "acme", label: "Acme", kind: "deployment", host: "fused.acme.com",
+    available: true, signed_in: false, default: false }] }), url });
+const envs = await workbench.envs();
+globalThis.fetch = async () => ({ ok: false, status: 500 });
+let code = null;
+try { await workbench.envs(); } catch (e) { code = e.code; }
+out({ envs, code });
+""")
+    assert got["envs"] == [{"key": "acme", "label": "Acme", "kind": "deployment",
+                            "host": "fused.acme.com", "available": True,
+                            "signedIn": False, "default": False}]
+    assert got["code"] == "unavailable"

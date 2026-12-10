@@ -55,6 +55,7 @@ import { formatSize } from "@platform/lib/format";
 import { RailRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAppsSection";
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
+import { EnvCornerChip } from "@apps/canvases/EnvChip";
 import { useRestartFlow } from "@platform/lib/restart-store";
 import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
 
@@ -584,6 +585,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       icon: app.canvas ? (
         <span className="sidebar-rail-canvas-glyph" aria-hidden="true">
           <CanvasTile name={app.canvas.name} size={24} />
+          <EnvCornerChip env={app.canvas.env} />
         </span>
       ) : (
         <RailAppIcon app={app} />

@@ -133,7 +133,7 @@ export function mirrorRunRefusal(reason: MirrorRunReason | string | null): strin
     case "signed_out":
       return "Sign in to Fused to update reference canvases.";
     case "not_configured":
-      return "Reference canvases could not be updated: the custom environment is not configured.";
+      return "Reference canvases could not be updated: the environment is not configured.";
     case "env_locked":
       return "Reference canvases could not be updated: the environment is pinned by FUSED_RENDER_WORKBENCH_ENV.";
     case "shutting_down":
