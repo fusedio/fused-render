@@ -5620,6 +5620,7 @@ function TaskNode({
         <div className="tasks-thread tasks-thread--search">
           <SearchMatchRow
             role={hit.role}
+            backend={task.backend}
             at={hit.at}
             snippet={hit.snippet}
             href={turnLink(landingAnchor(hit.anchor, hit.snippet, searchQ))}
@@ -5634,7 +5635,7 @@ function TaskNode({
 
       {open && searching && (
         <div className="tasks-thread tasks-thread--search">
-          <SearchMatchRows taskKey={task.key} hrefOf={turnLink} onOpen={openTurn} />
+          <SearchMatchRows taskKey={task.key} backend={task.backend} hrefOf={turnLink} onOpen={openTurn} />
         </div>
       )}
       {open && !searching && (

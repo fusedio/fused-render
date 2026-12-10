@@ -3844,13 +3844,23 @@ button.tasks-draft-pill.is-on:focus-visible {
 }
 .tasks-match-role {
   flex: 0 0 auto;
-  /* One width for "You" and "Claude", so every snippet starts in one column. */
-  min-width: 40px;
+  /* One glyph seat for the person and the agent mark, so every snippet
+     starts in one column. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  font-size: 13px;
   color: var(--fg-muted);
+}
+.tasks-match-preview .tasks-match-role {
+  width: auto;
+  font-size: 11px;
+  vertical-align: -1px;
 }
 /* "Show N more": a plain muted text link in the snippet column. */
 .tasks-match-more-row {
-  padding: 4px 10px 4px calc(var(--tasks-msg-indent) + var(--tasks-rail-w) + 40px + 2 * var(--tasks-row-gap));
+  padding: 4px 10px 4px calc(var(--tasks-msg-indent) + var(--tasks-rail-w) + 16px + 2 * var(--tasks-row-gap));
 }
 .tasks-match-more,
 .prefs-section .tasks-match-more {

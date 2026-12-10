@@ -36,6 +36,8 @@ import {
   type TaskSearchMessages,
 } from "@platform/lib/api";
 import { joinAnchor } from "@platform/lib/msg-anchor";
+import { agentLabel } from "@platform/lib/agent-backends";
+import { AgentMark } from "@platform/ui/AgentMark";
 import {
   leadTrim,
   matchRanges,
@@ -350,8 +352,28 @@ export function messageCountLabel(count: number): string {
 }
 
 /** "You" / "Claude" for a message's role. */
-export function roleWord(role: string): string {
-  return role === "assistant" ? "Claude" : "You";
+export function roleWord(role: string, backend?: string | null): string {
+  return role === "assistant" ? agentLabel(backend ?? "claude") : "You";
+}
+
+/** The speaker as a glyph (owner: "claude icon or user icon instead of
+ *  word"): the task's own agent mark for a reply, a person for a typed
+ *  message. The word stays for screen readers and the hover hint. */
+export function RoleMark({ role, backend }: { role: string; backend?: string | null }) {
+  const who = roleWord(role, backend);
+  return (
+    <span className="tasks-match-role" role="img" aria-label={who} data-hint={who}>
+      {role === "assistant" ? (
+        <AgentMark backend={backend} />
+      ) : (
+        <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth={2}
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="8" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0" />
+        </svg>
+      )}
+    </span>
+  );
 }
 
 /** THE MATCH CHIPS: the page's pill (`.tasks-outcome-pill`, the Draft chip's
@@ -431,8 +453,9 @@ export function SearchChips({ chips, onMessages, open = false }: {
  *  ring's seat, the speaker where the state word goes, the snippet (marked,
  *  cut to start near its first mark), the time. A link to its turn when
  *  `href` is given — the whole line is the target. */
-export function SearchMatchRow({ role, at, snippet, href, onOpen }: {
+export function SearchMatchRow({ role, at, snippet, href, onOpen, backend }: {
   role: string;
+  backend?: string | null;
   at: number;
   snippet: string;
   href?: string | null;
@@ -445,7 +468,7 @@ export function SearchMatchRow({ role, at, snippet, href, onOpen }: {
         <a
           className="tasks-rowlink"
           href={href}
-          aria-label={`${roleWord(role)}: ${snippet}`}
+          aria-label={`${roleWord(role, backend)}: ${snippet}`}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
             e.preventDefault();
@@ -454,7 +477,7 @@ export function SearchMatchRow({ role, at, snippet, href, onOpen }: {
         />
       )}
       <span className="tasks-match-seat" aria-hidden />
-      <span className="tasks-msg-state tasks-match-role">{roleWord(role)}</span>
+      <RoleMark role={role} backend={backend} />
       {/* No caption: it only repeated the line, over the row below. */}
       <span className="tasks-msg-body">
         <Highlight text={leadTrim(snippet, q)} />
@@ -523,8 +546,9 @@ interface MatchAnswer {
  * is still building is asked again until it settles. A query that changes
  * mid-fetch aborts it.
  */
-export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
+export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
   taskKey: string;
+  backend?: string | null;
   hrefOf: (anchor: string) => string | null;
   onOpen: (anchor: string) => void;
 }) {
@@ -589,6 +613,7 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
         <SearchMatchRow
           key={`${m.anchor}-${i}`}
           role={m.role}
+          backend={backend}
           at={m.at}
           snippet={m.snippet}
           href={hrefOf(landingAnchor(m.anchor, m.snippet, q))}
@@ -626,7 +651,7 @@ export function SearchSummary({ task, className }: { task: Task; className: stri
       <SearchChips chips={chips} />
       {hit && hit.snippet ? (
         <span className="tasks-match-preview">
-          <span className="tasks-match-role">{roleWord(hit.role)}: </span>
+          <RoleMark role={hit.role} backend={task.backend} />{" "}
           <Highlight text={leadTrim(hit.snippet, q)} />
         </span>
       ) : null}
