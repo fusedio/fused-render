@@ -340,3 +340,42 @@ def test_a_donor_that_is_not_an_index_is_passed_over(state, monkeypatch):
     cache = {}
     assert tasks_index.seed(cache, threading.Lock()) == (0, 0)
     assert cache == {} and tasks_index.provisional() == []
+
+
+def test_prune_and_adoption_rank_the_others_the_same_way(state):
+    """By last WRITE, the `-wal` included: ranked by the main file alone, the
+    prune could keep a staler index and delete the one adoption would pick."""
+    tasks_index.seed({}, threading.Lock())  # creates the current file
+    written_lately = _fake(state, "tasks-index-00000000000000aa.sqlite", 20)
+    _fake(state, "tasks-index-00000000000000aa.sqlite-wal", 1)
+    checkpointed_later = _fake(state, "tasks-index-00000000000000bb.sqlite", 16)
+
+    assert [os.path.basename(p) for p in tasks_index._donors()] == [
+        written_lately.name, checkpointed_later.name]
+    tasks_index._pruned = False
+    tasks_index._prune()
+    assert written_lately.exists() and not checkpointed_later.exists()
+
+
+def test_fits_wants_a_prompt_s_at_to_be_there():
+    head = ["/cwd", 1.0, "p", "", None, True]
+    scan = {"size": 5, "offset": 5, "count": 1, "tail": [{"body": "x", "anchor": "u", "at": None}]}
+    assert tasks_index._fits(head, scan, 5)
+    scan["tail"] = [{"body": "x", "anchor": "u"}]
+    assert not tasks_index._fits(head, scan, 5)
+
+
+def test_a_donor_row_that_is_not_text_costs_that_row_only(many, monkeypatch):
+    import sqlite3
+
+    odd = sorted(many)[0]
+    con = sqlite3.connect(tasks_index.path())
+    con.execute("UPDATE transcripts SET head=7 WHERE path=?", (odd,))
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: B)
+    cache = {}
+    tasks_index.seed(cache, threading.Lock())
+
+    assert odd not in cache and len(cache) == 19

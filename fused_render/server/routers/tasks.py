@@ -4971,7 +4971,8 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         filed_at = float(task["key_filed_at"])
     if filed and _revived(merged, filed_at):
         filed = False
-        revived.append(task["key"] if key_filed else task["session_id"])
+        if not _adopted(task):
+            revived.append(task["key"] if key_filed else task["session_id"])
     # Which message the status is reading off — asked once here so the row's
     # `failed` flag and its `status` cannot be reading two different runs.
     speaker = _speaker(merged, filed)
@@ -5020,7 +5021,7 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
                        else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
-    prs = _row_prs(task["session_id"], rec, settings)
+    prs = _row_prs(task["session_id"], rec, settings, persist=not _adopted(task))
     title, source = _title(task, rec, task["first_prompt"],
                            tasks_store.session_title(settings or {},
                                                      task["session_id"]))
@@ -6562,7 +6563,11 @@ def _reindex(stop: threading.Event) -> None:
                 return
             try:
                 rec = _rescan(path)
-                head = tasks_store._parse_head(path) if rec is not None else None
+                # `strict`: a head that could not be READ must not be banked
+                # as a head that read empty (`put` would settle it and `save`
+                # store it under this stamp).
+                head = (tasks_store._parse_head(path, strict=True)
+                        if rec is not None else None)
             except Exception:  # noqa: BLE001 — one transcript, not the pass
                 logger.debug("tasks reindex failed for %s", path, exc_info=True)
                 rec = head = None
@@ -6664,7 +6669,10 @@ def _await_snapshot(at_least: int, timeout: float) -> _Snapshot | None:
     with _SNAP_COND:
         while _snapshot is None or _snapshot.generation < at_least:
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            # ...or the moment the builder is switched off under the wait
+            # (`warm` could not start it, `reset_cache`): nothing will publish
+            # what this is waiting for, and the caller builds for itself.
+            if remaining <= 0 or not _builder_on:
                 break
             _SNAP_COND.wait(remaining)
         return _snapshot
@@ -6863,15 +6871,18 @@ def _repo_slug(folder: object) -> str:
     return slug
 
 
-def _row_prs(sid: str, rec: dict | None, settings: dict | None) -> list[dict]:
+def _row_prs(sid: str, rec: dict | None, settings: dict | None,
+             persist: bool = True) -> list[dict]:
     """The stored PRs plus any the scan has seen that the store has not, the
     new ones persisted (a shrunk transcript restarts the scan, so the scan alone
-    forgets). Oldest first; `[]` for none."""
+    forgets) — unless `persist` is off (`_adopted`: the store merges and never
+    forgets, so a PR only an older derivation saw would stay). Oldest first;
+    `[]` for none."""
     stored = tasks_store.session_prs(settings or {}, sid)
     seen = {f"{p['repo'].lower()}#{p['number']}" for p in stored}
     merged = stored + [p for p in (rec.get("prs") or [] if rec else [])
                        if f"{p['repo'].lower()}#{p['number']}" not in seen]
-    if merged != stored and sid:
+    if merged != stored and sid and persist:
         try:
             tasks_store.record_prs(sid, merged)
         except (OSError, ValueError):
@@ -7037,6 +7048,8 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     # and a cancel that fails costs one poll, never the listing.
     retired: set[str] = set()
     for task in listed.values():
+        if _adopted(task):
+            continue  # `served_at` is not this derivation's yet
         for entry_id in _stale_comebacks(task):
             try:
                 if schedule.cancel(entry_id) is not None:
@@ -7122,7 +7135,8 @@ def _build_rows(only: frozenset | set | None = None) -> list[dict]:
                                               "queued", _FILED)
                 and not row.get("live") and not row.get("background_jobs")
                 and row.get("key") in listed
-                and listed[row["key"]].get("session_id")):
+                and listed[row["key"]].get("session_id")
+                and not _adopted(listed[row["key"]])):
             # GONE IS ASKED OF THE DISK AGAIN BEFORE ANYTHING IS FILED ON IT
             # (D1610). The pass's answer was taken when the task was placed —
             # a whole build ago, which on a cold build is tens of seconds —
@@ -9090,6 +9104,19 @@ def archive_task(task: dict, parked: dict, *,
     return cancelled, survives, stopped
 
 
+def _adopted(task: dict) -> bool:
+    """Is this task's record still one another derivation wrote (D1610,
+    `tasks_index._adopt`)? A LISTING MAY BE DRAWN FROM AN ADOPTED FACT; A
+    WRITE WAITS FOR ITS OWN. The first listing after a re-stamp is built from
+    the last index so the page has rows at once, and for the half minute
+    until `_reindex` reaches a transcript nothing lasting is decided off it:
+    the task is not filed for a gone folder, its comeback is not called off,
+    its archive record is not cleared, its PRs are not stored, its worktrees
+    are not torn down. Each of those happens on the first build after."""
+    path = task.get("path")
+    return bool(path) and tasks_index.is_provisional(path)
+
+
 def _recorded_worktrees(task: dict) -> list[str]:
     """The worktrees this task's own transcript says it made (`_note_worktrees`).
 
@@ -9101,10 +9128,7 @@ def _recorded_worktrees(task: dict) -> list[str]:
     path = task.get("path")
     if not path:
         return []
-    if tasks_index.is_provisional(path):
-        record = _rescan(path)
-    else:
-        record = _scan(path)
+    record = _rescan(path) if _adopted(task) else _scan(path)
     return list((record or {}).get("worktrees") or [])
 
 

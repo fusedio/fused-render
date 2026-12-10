@@ -414,3 +414,70 @@ def test_teardown_reads_the_worktree_list_again_while_the_record_is_adopted(
     assert tasks_mod._recorded_worktrees(task) == []
     monkeypatch.setattr(tasks_index, "_provisional", set())
     assert tasks_mod._recorded_worktrees(task) == adopted["worktrees"]
+
+
+def test_a_head_that_could_not_be_read_again_is_not_banked_as_an_empty_one(
+        projects_dir, state_dir, monkeypatch):
+    from fused_render import tasks_index
+
+    paths = [str(p) for p in _sixteen(projects_dir)]
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "a" * 16)
+    tasks_mod.warm()
+    tasks_mod.reset_cache()
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "b" * 16)
+    flaky = paths[5]
+    real_head = tasks_store._parse_head
+
+    def head(path, strict=False):
+        if path == flaky and strict:
+            raise OSError("read failed")
+        return real_head(path, strict)
+    monkeypatch.setattr(tasks_store, "_parse_head", head)
+
+    tasks_mod.warm()
+    tasks_mod._reindex_thread.join(10)
+
+    assert flaky not in tasks_store._HEAD_CACHE and flaky not in tasks_mod._SCAN
+    assert tasks_index.save(tasks_mod._SCAN, tasks_mod._BUILD_LOCK) == 15
+    # ...and the next build reads the head it could not bank.
+    rows = {r["key"]: r for r in tasks_mod._task_rows()}
+    assert rows["sess-05"]["project"] == "/home/me/proj"
+
+
+def test_nothing_lasting_is_decided_off_an_adopted_fact(projects_dir, state_dir,
+                                                         tmp_path, monkeypatch):
+    """A listing may be drawn from an adopted record; a filing waits."""
+    from fused_render import tasks_index
+
+    monkeypatch.setattr(tasks_mod, "ARCHIVE_MISSING_FOLDERS", True)
+    gone = tmp_path / "gone"
+    path = str(_write_transcript(projects_dir, "sess-gone", str(gone), [
+        _user("see https://github.com/acme/app/pull/12", 1_700_000_000.0),
+        _assistant("done", 1_700_000_010.0),
+    ]))
+    os.utime(path, (1_700_000_100, 1_700_000_100))
+    recorded = []
+    monkeypatch.setattr(tasks_store, "record_prs",
+                        lambda sid, prs: recorded.append(sid) or prs)
+
+    monkeypatch.setattr(tasks_index, "_provisional", {path})
+    row = tasks_mod._task_rows()[0]
+    assert row["folder_missing"] is True and row["status"] != "archived"
+    assert [pr["number"] for pr in row["prs"]] == [12] and recorded == []
+
+    monkeypatch.setattr(tasks_index, "_provisional", set())
+    row = tasks_mod._task_rows()[0]
+    assert row["status"] == "archived" and recorded == ["sess-gone"]
+
+
+def test_a_waiter_stops_waiting_when_the_builder_is_switched_off(monkeypatch):
+    monkeypatch.setattr(tasks_mod, "_builder_on", True)
+    result = {}
+    waiter = threading.Thread(
+        target=lambda: result.setdefault("snap", tasks_mod._await_snapshot(1, 30.0)))
+    waiter.start()
+    with tasks_mod._SNAP_COND:
+        monkeypatch.setattr(tasks_mod, "_builder_on", False)
+        tasks_mod._SNAP_COND.notify_all()
+    waiter.join(10)
+    assert not waiter.is_alive() and result["snap"] is None

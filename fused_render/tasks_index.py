@@ -222,9 +222,37 @@ def path() -> str:
                         f"{_PREFIX}{_fingerprint()[:16]}{_SUFFIX}")
 
 
+def _others() -> list[tuple[float, str]]:
+    """Every other stamp's index file in the state dir as `(last write, name)`,
+    newest first. The `-wal` counts: in WAL mode the main file's mtime is its
+    last checkpoint, not its last write. ONE ranking, for `_prune` and for
+    `_donors`: ranked two ways, the prune could delete the very file the
+    adoption would have picked (Bugbot, CodeRabbit, PR #2827)."""
+    state = tasks_store.STATE_DIR
+    current = os.path.basename(path())
+    found = []
+    try:
+        names = os.listdir(state)
+    except OSError:
+        return []
+    for name in names:
+        if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)) or name == current:
+            continue
+        newest = 0.0
+        for suffix in ("", "-wal"):
+            try:
+                newest = max(newest, os.stat(os.path.join(state, name + suffix)).st_mtime)
+            except OSError:
+                pass
+        if newest:
+            found.append((newest, name))
+    found.sort(reverse=True)
+    return found
+
+
 def _prune() -> None:
     """Once per process: drop stale per-stamp files. Keeps the current file and
-    the `_KEEP_OTHERS` most recently modified others newer than 14 days; also
+    the `_KEEP_OTHERS` most recently written others newer than 14 days; also
     removes the legacy single file once the current one exists. Never raises.
 
     THE NEWEST OTHER IS KEPT WHATEVER ITS AGE (D1610): it is what a new stamp
@@ -238,15 +266,7 @@ def _prune() -> None:
     try:
         state = tasks_store.STATE_DIR
         current = os.path.basename(path())
-        others = []
-        for name in os.listdir(state):
-            if (name.startswith(_PREFIX) and name.endswith(_SUFFIX)
-                    and name != current):
-                try:
-                    others.append((os.stat(os.path.join(state, name)).st_mtime, name))
-                except OSError:
-                    continue
-        others.sort(reverse=True)
+        others = _others()
         cutoff = time.time() - _MAX_AGE_S
         doomed = [n for i, (m, n) in enumerate(others)
                   if i >= _KEEP_OTHERS or (m < cutoff and i > 0)]
@@ -353,30 +373,8 @@ def seed(scan_cache: dict[str, dict], lock: threading.Lock | None = None) -> tup
 
 
 def _donors() -> list[str]:
-    """Every other stamp's index file in the state dir, newest write first.
-    The `-wal` is looked at too: in WAL mode the main file's mtime is its last
-    checkpoint, not its last write."""
-    state = tasks_store.STATE_DIR
-    current = os.path.basename(path())
-    found = []
-    try:
-        names = os.listdir(state)
-    except OSError:
-        return []
-    for name in names:
-        if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)) or name == current:
-            continue
-        full = os.path.join(state, name)
-        newest = 0.0
-        for suffix in ("", "-wal"):
-            try:
-                newest = max(newest, os.stat(full + suffix).st_mtime)
-            except OSError:
-                pass
-        if newest:
-            found.append((newest, full))
-    found.sort(reverse=True)
-    return [full for _newest, full in found]
+    """Every other stamp's index file, newest write first (`_others`)."""
+    return [os.path.join(tasks_store.STATE_DIR, name) for _written, name in _others()]
 
 
 def _texts(value) -> bool:
@@ -409,9 +407,11 @@ def _fits(head, scan, size: int) -> bool:
     if type(count) is not int or count < 0 or not isinstance(tail, list):
         return False
     for prompt in tail:
+        # `at` has to be THERE (None is a value the listing reads; a missing
+        # key is a KeyError that drops the row).
         if not (isinstance(prompt, dict) and isinstance(prompt.get("body"), str)
-                and isinstance(prompt.get("anchor"), str)
-                and (prompt.get("at") is None or _number(prompt.get("at")))):
+                and isinstance(prompt.get("anchor"), str) and "at" in prompt
+                and (prompt["at"] is None or _number(prompt["at"]))):
             return False
     for key in ("title", "command", "reply", "reply_line"):
         if not isinstance(scan.get(key, ""), str):
@@ -489,8 +489,8 @@ def _adopt(scan_cache: dict[str, dict], lock: threading.Lock) -> int:
                 try:
                     head = json.loads(head_text)
                     scan = json.loads(scan_text)
-                except ValueError:
-                    continue
+                except (ValueError, TypeError):
+                    continue  # not JSON, or not text at all: this row only
                 if not _fits(head, scan, size):
                     continue
                 cwd, first_ts, prompt, pane, entrypoint, settled = head

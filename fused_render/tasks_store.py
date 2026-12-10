@@ -2439,7 +2439,7 @@ def pane_file(text: str) -> str:
     return ""
 
 
-def _parse_head(path: str,
+def _parse_head(path: str, strict: bool = False,
                  ) -> tuple[str | None, float | None, str, str, str | None, bool]:
     cwd: str | None = None
     first_ts: float | None = None
@@ -2534,6 +2534,10 @@ def _parse_head(path: str,
                 if cwd is not None and first_ts is not None and prompt:
                     break
     except OSError:
+        if strict:
+            # A caller that would BANK the answer (`routers/tasks._reindex`)
+            # has to be able to tell "could not read" from "read, and empty".
+            raise
         return None, None, "", "", None, False
     # THE SIXTH VALUE IS "IS THIS PROMPT SETTLED" (Bugbot, PR #1213). A marker is
     # what the head shows when nothing in it has said anything YET — and a
