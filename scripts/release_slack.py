@@ -8,7 +8,8 @@ job needs nothing but a checkout and the runner's python3.
                              calling job's `needs`, with the failed step, the
                              error text from its log and a link to the job.
   release_slack.py released  one message once every release job succeeded
-                             (or was skipped by a single-platform dispatch).
+                             (or was skipped by a single-platform dispatch),
+                             with a line on the e2e suite's result.
 
 Inputs come from the environment: NEEDS_JSON (the caller's `toJSON(needs)`),
 RELEASE_TAG, SLACK_WEBHOOK_URL, GITHUB_TOKEN and GitHub's own GITHUB_*
@@ -255,6 +256,42 @@ def failure_payload(ctx: dict, keys: list[str]) -> dict:
     return {"text": f"fused-render {ctx['tag']} release failed: {names}", "blocks": blocks}
 
 
+# The e2e scenario suite (test.yml's e2e job, run by verify or, with
+# ignore_test_failures, verify-nonblocking). Report-only: it never gates.
+E2E_JOB_KEYS = ("verify / e2e", "verify-nonblocking / e2e", "e2e")
+_E2E_TESTS = re.compile(r"^\s*Tests\s+(.+\(\d+\))\s*$")
+
+
+def e2e_line(ctx: dict) -> str | None:
+    """One line on the e2e suite's result, or None when it cannot be read
+    (no token, API error, no e2e job in the run). Never raises: this line is
+    a nicety and must not cost the release its message."""
+    if not ctx["token"]:
+        return None
+    try:
+        jobs = run_jobs(ctx["repo"], ctx["run_id"], ctx["attempt"], ctx["token"])
+        job = next((j for j in jobs if j.get("name") in E2E_JOB_KEYS), None)
+        if job is None:
+            return None
+        link = f"<{job['html_url']}|E2E tests>"
+        conclusion = job.get("conclusion")
+        if conclusion == "skipped":
+            return f"{link}: did not run"
+        counts = None
+        try:
+            for raw in job_log(ctx["repo"], job["id"], ctx["token"]).splitlines():
+                m = _E2E_TESTS.match(_ANSI.sub("", _TS.sub("", raw)))
+                if m:
+                    counts = m.group(1)
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        if conclusion == "success":
+            return f"{link}: {esc(counts or 'passed')}"
+        return f":warning: {link}: {esc(counts or conclusion or 'unknown')} (report-only, did not gate)"
+    except (urllib.error.URLError, TimeoutError, KeyError, ValueError):
+        return None
+
+
 def released_payload(ctx: dict, needs: dict) -> dict:
     mac = (needs.get("build-sign-notarize-release") or {}).get("outputs") or {}
     linux = (needs.get("build-linux-release") or {}).get("outputs") or {}
@@ -287,6 +324,9 @@ def released_payload(ctx: dict, needs: dict) -> dict:
             ":warning: Released with ignore_test_failures: tests did not gate this "
             "release (see verify-nonblocking in the run)"
         )
+    e2e = e2e_line(ctx)
+    if e2e:
+        lines.append(e2e)
     lines.append(" · ".join(links))
     return {"text": f"fused-render {ctx['tag']} released", "blocks": [_section("\n".join(lines))]}
 

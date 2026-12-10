@@ -27,7 +27,8 @@ test's trace is in `.e2e/results/<test>/trace.md`.
 Only on release: `release.yml`'s test gate runs `test.yml` with `full: true`,
 and the `e2e` job runs on full runs only (also `gh workflow run test.yml
 --ref <branch>` by hand). It does not run on PRs or pushes to main, and it is
-report-only: a failure does not block the release.
+report-only: a failure does not block the release. The release's Slack
+message carries its result (`E2E tests: 12 passed (12)`, linked to the job).
 
 ## Two models
 

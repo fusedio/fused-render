@@ -1107,6 +1107,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      actions: read # the e2e job's result and log for its line in the message
     steps:
       - uses: actions/checkout@v5
         with:
@@ -1114,6 +1115,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - run: python3 scripts/release_slack.py released
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           IGNORE_TEST_FAILURES: ${{ inputs.ignore_test_failures }}
