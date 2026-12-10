@@ -65,9 +65,17 @@ logger = logging.getLogger(__name__)
 # The legacy single-file name: one file shared by every derivation stamp, so two
 # checkouts alternating wiped each other's cache. Now only cleanup uses it.
 FILE_NAME = "tasks-index.sqlite"
+# The cache before this index: a JSON copy of the scan and the head cache,
+# written beside read.json. Nothing reads it any more; cleanup removes it.
+_LEGACY_SCAN_FILE = "tasks-scan.json"
 _PREFIX = "tasks-index-"
 _SUFFIX = ".sqlite"
-_KEEP_OTHERS = 4
+# Two others, not four. Only the NEWEST other is ever read by this code — it is
+# the donor a new stamp adopts from (`_adopt`) — and one more spares a third
+# build run turn about with two others (the installed app beside two
+# checkouts) a cold read when it comes back. Anything older is a whole index,
+# megabytes each, that nothing will open again.
+_KEEP_OTHERS = 2
 _MAX_AGE_S = 14 * 86400
 
 # Fewer transcripts than this missing from the index is an ordinary launch (the
@@ -253,7 +261,8 @@ def _others() -> list[tuple[float, str]]:
 def _prune() -> None:
     """Once per process: drop stale per-stamp files. Keeps the current file and
     the `_KEEP_OTHERS` most recently written others newer than 14 days; also
-    removes the legacy single file once the current one exists. Never raises.
+    removes the legacy single file once the current one exists, and the older
+    JSON scan cache outright. Never raises.
 
     THE NEWEST OTHER IS KEPT WHATEVER ITS AGE (D1610): it is what a new stamp
     adopts from (`_adopt`), and this runs first. A machine switched off for
@@ -278,6 +287,10 @@ def _prune() -> None:
                     os.unlink(os.path.join(state, name + suffix))
                 except OSError:
                     pass
+        try:
+            os.unlink(os.path.join(state, _LEGACY_SCAN_FILE))
+        except OSError:
+            pass
     except Exception:  # noqa: BLE001 - housekeeping must never matter
         logger.debug("tasks index: prune failed", exc_info=True)
 
