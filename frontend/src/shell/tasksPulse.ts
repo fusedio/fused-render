@@ -1297,6 +1297,12 @@ export function refreshListing() {
   });
 }
 
+/** Whether the feed's last whole read failed — what a reader mounting now would
+ *  be told by the replay, readable before its first paint. */
+export function listingReadFailed(): boolean {
+  return listingFailed;
+}
+
 /** Whether the listing feed is the one polling `/api/tasks` right now. */
 export function listingFeedLive(): boolean {
   return listingSubs.size > 0;
