@@ -478,7 +478,7 @@ export function DeploymentDialog({
           "deployment-label",
           "Name",
           input("deployment-label", c.label, (v) => setOne({ label: v }), { placeholder: labelOf(c) }),
-          "What this deployment is called on screen: the environment menu, its chip and page titles. Only a display name, so change it any time. Left empty, it comes from the address.",
+          "Display name shown in the app. Change it any time.",
         )}
         {fieldBox(
           "deployment-key",
@@ -488,12 +488,7 @@ export function DeploymentDialog({
             readOnly: editing,
             invalid: !!keyErrors[0],
           }),
-          <>
-            The deployment's id. It names its <code>[envs.{c.key || "<key>"}]</code> table in{" "}
-            <code>~/.fused/settings.toml</code>, the folder its canvases clone into (
-            <code>~/Fused/canvas/{c.key || "<key>"}</code>) and what <code>--env</code> takes in the fused CLI.
-            Lowercase letters, digits and dashes; it cannot change once the deployment is added.
-          </>,
+          "Short id used in folder names and the fused CLI. Can't be changed later.",
         )}
       </div>
       {fieldBox("deployment-url", "Address", input("deployment-url", c.url, (v) => setOne({ url: v }), { placeholder: "https://fused.yourcompany.com" }))}
