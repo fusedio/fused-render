@@ -1,0 +1,20 @@
+{
+  "intro": {
+    "title": "Archive from the chat menu",
+    "lines": [
+      "PR #1234, walked through on a copy of real task state",
+      "Each step is done in the app by the script; a ✓ means the result was found on screen.",
+      "Yellow boxes mark what to look at."
+    ]
+  },
+  "outro": {
+    "heading": "What was checked",
+    "columns": ["", "result"],
+    "rows": [
+      ["Tasks page lists rows", "pass"],
+      ["A click on a row opens its chat in the panel", "pass"],
+      ["Typed words stay in the composer, unsent", "pass"]
+    ],
+    "foot": "Not covered: a queued chat, a chat paused by a usage limit."
+  }
+}

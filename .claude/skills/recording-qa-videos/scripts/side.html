@@ -1,0 +1,188 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>side</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  /* THE INK: what the video draws over the app. Never takes a click. */
+  #ink { position: fixed; inset: 0; pointer-events: none; z-index: 10; font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  .mark { position: absolute; border: 2px solid #ffd43b; border-radius: 8px; box-shadow: 0 0 0 4px rgba(255, 212, 59, 0.18); transition: opacity 0.15s; }
+  .mark b { position: absolute; left: -2px; bottom: calc(100% + 6px); white-space: nowrap; background: #ffd43b; color: #111; padding: 5px 8px; border-radius: 6px; }
+  .mark.low b { bottom: auto; top: calc(100% + 6px); }
+  .mark.far b { left: auto; right: -2px; }
+  #cursor { position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: rgba(255, 255, 255, 0.9); border: 2px solid #111; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); opacity: 0; transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.2s; }
+  #cursor.on { opacity: 1; }
+  .ripple { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; animation: ripple 0.5s ease-out forwards; }
+  @keyframes ripple { to { transform: scale(3.6); opacity: 0; } }
+</style>
+<div id="ink"><div id="cursor"></div></div>
+<script>
+// One side of the video. Served BY THE SERVER IT SHOWS (its /render route), so
+// it is same-origin with the app and can look into the page it opens. The
+// parent (compare.html) says what to do; this does it, draws the annotations,
+// and says when the result is painted.
+//
+// Commands in (postMessage), each answered once with the command's `id`:
+//   {cmd:"open",  url, ready, notReady}
+//   {cmd:"click", selector, index, within, ready, notReady, label}
+//   {cmd:"type",  selector, index, text, label}       input / textarea
+//   {cmd:"mark",  selector, index, label, keep}       box + label, no action
+//   {cmd:"unmark"}
+//   {cmd:"scroll", selector, index}
+//   {cmd:"wait",  ready, notReady}
+//   {cmd:"close"}
+// `ready`: a selector that must match at least once. `notReady`: one that must
+// NOT match (a skeleton, a spinner). Both are looked up in the page and in its
+// own frames one level down, or inside `within` (closest ancestor of the
+// clicked element) for a click. `label` on click / type draws the mark too.
+// Events out: {from:"side", id, event:"ready"|"shown"|"none"|"timeout", ms, count}
+const up = (event, extra) => parent.postMessage({ from: "side", event, ...(extra || {}) }, "*");
+const ink = document.getElementById("ink");
+const cursor = document.getElementById("cursor");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let frame = null;
+// ONE WATCH AT A TIME. Every command starts a new generation, and a watch from
+// an older one stops: a run the parent gave up on must not land its `shown` on
+// the run after it.
+let gen = 0;
+
+function docs(d) {
+  const out = [d];
+  for (const f of d.querySelectorAll("iframe")) {
+    try { if (f.contentDocument) out.push(f.contentDocument); } catch {}
+  }
+  return out;
+}
+function count(roots, ready, notReady) {
+  let n = 0;
+  for (const r of roots) {
+    if (notReady && r.querySelector(notReady)) return 0;
+    n += r.querySelectorAll(ready).length;
+  }
+  return n;
+}
+function page() {
+  let d = null;
+  try { d = frame && frame.contentDocument; } catch {}
+  return d && d.location && d.location.href !== "about:blank" ? d : null;
+}
+/** The command's target: the `index`-th match across the page and its frames.
+ *  No fallback to the first match: an index past the end is nothing, or the
+ *  video would act on a different element than the script names. */
+function target(m) {
+  const d = page();
+  const hits = d ? docs(d).flatMap((x) => [...x.querySelectorAll(m.selector)]) : [];
+  return hits[Number(m.index || 0)] || null;
+}
+/** An element's box in THIS document: its own, plus every frame it sits in. */
+function boxOf(el) {
+  const r = el.getBoundingClientRect();
+  let x = r.left, y = r.top;
+  for (let w = el.ownerDocument.defaultView; w && w !== window && w.frameElement; w = w.parent) {
+    const f = w.frameElement.getBoundingClientRect();
+    x += f.left; y += f.top;
+  }
+  return { x, y, w: r.width, h: r.height };
+}
+
+// ---- annotations ---------------------------------------------------------------
+function unmark() { for (const m of ink.querySelectorAll(".mark")) m.remove(); }
+function mark(el, label, keep) {
+  if (!keep) unmark();
+  el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const b = boxOf(el), pad = 4;
+  const box = document.createElement("div");
+  box.className = "mark" + (b.y < 44 ? " low" : "") + (b.x > innerWidth * 0.6 ? " far" : "");
+  Object.assign(box.style, { left: `${b.x - pad}px`, top: `${b.y - pad}px`, width: `${b.w + pad * 2 - 4}px`, height: `${b.h + pad * 2 - 4}px` });
+  if (label) { const t = document.createElement("b"); t.textContent = label; box.append(t); }
+  ink.append(box);
+}
+/** The drawn pointer travels to the element, then the click shows as a ripple. */
+async function point(el) {
+  const b = boxOf(el), x = b.x + b.w / 2, y = b.y + b.h / 2;
+  cursor.classList.add("on");
+  cursor.style.transform = `translate(${x}px, ${y}px)`;
+  await sleep(420);
+  const r = document.createElement("div");
+  r.className = "ripple";
+  Object.assign(r.style, { left: `${x}px`, top: `${y}px` });
+  ink.append(r);
+  setTimeout(() => r.remove(), 600);
+}
+
+/** Poll every frame; report on the frame AFTER the result first matched, when
+ *  it has been painted. */
+function watch(roots, m, t0) {
+  const mine = gen;
+  let seen = false;
+  const tick = () => {
+    if (mine !== gen || !frame || !frame.isConnected) return;
+    const r = roots();
+    const n = r ? count(r, m.ready, m.notReady) : 0;
+    if (seen && n > 0) return up("shown", { id: m.id, ms: performance.now() - t0, count: n });
+    seen = n > 0;
+    // `timeout` is the scene's own (compare.html sends it with the command).
+    if (performance.now() - t0 > (m.timeout || 180000)) return up("timeout", { id: m.id });
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+const pageDocs = () => page() && docs(page());
+/** After an action: wait for its `ready`, or say it is done at once. */
+const settle = (m, t0, roots) => (m.ready ? watch(roots || pageDocs, m, t0) : up("shown", { id: m.id, ms: performance.now() - t0, count: 1 }));
+
+addEventListener("message", async (e) => {
+  const m = e.data || {};
+  if (!m.cmd) return;
+  const mine = ++gen;
+  if (m.cmd === "close") { unmark(); cursor.classList.remove("on"); if (frame) frame.remove(); frame = null; return up("shown", { id: m.id, count: 0 }); }
+  if (m.cmd === "unmark") { unmark(); return up("shown", { id: m.id, count: 0 }); }
+  if (m.cmd === "open") {
+    unmark();
+    if (frame) frame.remove();
+    frame = document.createElement("iframe");
+    const t0 = performance.now();
+    frame.src = m.url;
+    document.body.appendChild(frame);
+    return watch(pageDocs, m, t0);
+  }
+  if (m.cmd === "wait") return watch(pageDocs, m, performance.now());
+  const el = target(m);
+  if (!el) return up("none", { id: m.id });
+  if (m.cmd === "scroll") { el.scrollIntoView({ block: "center" }); return up("shown", { id: m.id, count: 1 }); }
+  if (m.cmd === "mark") { mark(el, m.label, m.keep); return up("shown", { id: m.id, count: 1 }); }
+  if (m.label) mark(el, m.label, m.keep); else if (!m.keep) unmark();
+  await point(el);
+  if (mine !== gen) return;
+  if (m.cmd === "click") {
+    const scope = m.within ? el.closest(m.within) : null;
+    // The clock starts at the click itself, after the pointer has arrived.
+    const t0 = performance.now();
+    el.click();
+    // `within` narrows the wait to the clicked element's own container while
+    // that container is still in the page; a click that REPLACES it leaves a
+    // detached node nothing will ever render into, so then the page is read.
+    return settle(m, t0, () => (scope && scope.isConnected ? [scope] : pageDocs()));
+  }
+  if (m.cmd === "type") {
+    // Typed a character at a time through the element's own value setter, so a
+    // framework that owns the field (React) hears every keystroke.
+    const t0 = performance.now();
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const view = el.ownerDocument.defaultView;
+    const set = Object.getOwnPropertyDescriptor(view[el.tagName === "TEXTAREA" ? "HTMLTextAreaElement" : "HTMLInputElement"].prototype, "value")?.set
+      || Object.getOwnPropertyDescriptor(proto, "value").set;
+    el.focus();
+    for (const ch of String(m.text ?? "")) {
+      if (mine !== gen) return;
+      set.call(el, el.value + ch);
+      el.dispatchEvent(new view.Event("input", { bubbles: true }));
+      await sleep(35);
+    }
+    el.dispatchEvent(new view.Event("change", { bubbles: true }));
+    return settle(m, t0);
+  }
+  up("none", { id: m.id });
+});
+up("ready");
+</script>
