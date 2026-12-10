@@ -1531,7 +1531,7 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .deploy-body button.dd-seg[aria-checked="true"]:hover:not(:disabled) {
   background: var(--bg-popover, var(--bg));
   color: var(--fg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 1px 2px var(--shadow-ink);
 }
 .deploy-body button.dd-link:focus-visible,
 .deploy-body button.dd-seg:focus-visible {
