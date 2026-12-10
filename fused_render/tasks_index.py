@@ -70,12 +70,11 @@ FILE_NAME = "tasks-index.sqlite"
 _LEGACY_SCAN_FILE = "tasks-scan.json"
 _PREFIX = "tasks-index-"
 _SUFFIX = ".sqlite"
-# Two others, not four. Only the NEWEST other is ever read by this code — it is
-# the donor a new stamp adopts from (`_adopt`) — and one more spares a third
-# build run turn about with two others (the installed app beside two
-# checkouts) a cold read when it comes back. Anything older is a whole index,
-# megabytes each, that nothing will open again.
-_KEEP_OTHERS = 2
+# Four others. Builds take turns on one state folder — the installed app beside
+# a checkout or two, each with its own stamp — and each stamp kept spares one of
+# them a background re-read of every transcript when it comes back. The newest
+# other is also the donor a new stamp adopts from (`_adopt`). About 4 MB each.
+_KEEP_OTHERS = 4
 _MAX_AGE_S = 14 * 86400
 
 # Fewer transcripts than this missing from the index is an ordinary launch (the

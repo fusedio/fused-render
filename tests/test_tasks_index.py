@@ -86,9 +86,9 @@ def test_prune_keeps_newest_and_removes_legacy(state):
     assert not legacy.exists() and not legacy_wal.exists()
     assert not scan_json.exists()  # the cache before this index: nothing reads it
     assert not old.exists()
-    # The donor (newest other) and one more; see `_KEEP_OTHERS`.
+    # The four newest others; see `_KEEP_OTHERS`.
     kept = [f for f in fakes if f.exists()]
-    assert kept == fakes[:2]
+    assert kept == fakes[:4]
 
 
 def test_prune_never_raises(state, monkeypatch):
