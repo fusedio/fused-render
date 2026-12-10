@@ -393,7 +393,8 @@ def _enabled_envs_from(stored_prefs: dict) -> tuple[str, ...]:
         # Only unstable was on (Q6, 2026-11-26): hosted takes its place.
         picked = {DEFAULT_WORKBENCH_ENV}
     picked.update(_staff_envs_from(stored_prefs))
-    return tuple(e for e in WORKBENCH_ENV_CHOICES + deployments if e in picked)
+    # deployment_keys() can repeat `custom`: one order, workbench_env_choices().
+    return tuple(e for e in workbench_env_choices() if e in picked)
 
 
 def enabled_workbench_envs() -> tuple[str, ...]:

@@ -1027,6 +1027,13 @@ def test_unstable_is_never_a_user_pick_and_joins_for_staff(monkeypatch, tmp_path
         {"workbench_envs_enabled": ["prod"], key: ["staging"]}) == ("prod",)
 
 
+def test_a_moved_custom_is_enabled_once(monkeypatch):
+    """`[envs.custom]` makes `custom` both a built-in env and a deployment key."""
+    monkeypatch.setattr(fusedcli_mod, "deployment_keys", lambda: ("custom", "acme"))
+    assert fusedcli_mod._enabled_envs_from(
+        {"workbench_envs_enabled": ["prod", "custom", "acme"]}) == ("prod", "custom", "acme")
+
+
 def test_only_staff_may_switch_the_internal_environments(harness):
     from fused_render.shell import prefs
 
