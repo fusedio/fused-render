@@ -5832,3 +5832,7 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 ## D1607: A completed turn flagged `is_error` reports its `errors`, not its reply (2026-12-09)
 - **Decision.** A result row with `is_error` but `terminal_reason == "completed"` (auto mode left tool calls unchecked) takes its error text from `errors`, each trailing `[tag]` stripped. The bot engine treats it as a finished turn: the reply is final, and the skipped actions show as a `note` line. `claude_agent/agent.py`, `bots/agent_engine.py` and `server/ai.py` each apply this; every other `is_error` row keeps the failure path.
 - **Why.** In that shape `result` is the model's whole reply, so it was being shown as an error. Real failures (limit hits, "Not logged in") are `terminal_reason: "api_error"` with the text in `result`. Each site keeps its own copy because agent.py is loaded by path and cannot be imported from the others.
+
+## D1610: The Tasks index is stamped by its derivation; a new stamp adopts the last one's facts (2026-12-10)
+- **Decision.** `tasks_index` stamps its file with the derivation's source, and the package version only where no source is readable. A stamp with no index lists from the newest other one; `_reindex` re-reads every transcript in the background and only re-derived facts are stored. A listing pass asks the disk each question once (`_disk_memo`).
+- **Why.** Every release re-read every transcript before Tasks could list (40 to 187 s; 131 releases in 30 days, the derivation changed on 9). A warm rebuild made 59,000 system calls.

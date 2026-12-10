@@ -5661,6 +5661,42 @@ def test_a_pending_only_task_in_a_gone_folder_is_not_cancelled(client, tmp_path,
     assert states["e-only"] == schedule.PENDING
 
 
+def test_a_folder_that_is_back_before_the_filing_is_not_filed(client, projects_dir,
+                                                               state_dir, tmp_path,
+                                                               monkeypatch):
+    """One build asks the disk about a folder once (D1610), and that answer
+    is taken when the task is placed. The filing cancels pending runs, so it
+    asks again: a folder that reappeared while the build ran is not missing."""
+    monkeypatch.setattr(tasks_mod, "ARCHIVE_MISSING_FOLDERS", True)
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    _write_transcript(projects_dir, "sess-gone", str(gone), [_user("hi", T9)])
+    # Pointed at the folder itself, so placing the task is what asks the disk
+    # about it (`_place`: "is the entry's target still there").
+    _seed_schedule([
+        _entry("e-gone", "tomorrow", T12, claude_session_id="sess-gone",
+               target=str(gone)),
+    ])
+    gone.rmdir()
+    real_numbers = tasks_mod._numbers
+
+    def numbers_after_the_folder_returns(tasks):
+        # After every task was placed (the pass has its answer: gone), before
+        # any row is built or filed.
+        gone.mkdir(exist_ok=True)
+        return real_numbers(tasks)
+    monkeypatch.setattr(tasks_mod, "_numbers", numbers_after_the_folder_returns)
+
+    row = _by_key(client)["sess-gone"]
+
+    assert row["folder_missing"] is False
+    assert row["status"] != "archived"
+    triage = state_dir / "triage.json"
+    assert "sess-gone" not in (json.loads(triage.read_text()) if triage.exists() else {})
+    states = {e["id"]: e["state"] for e in schedule.list_entries()}
+    assert states["e-gone"] == schedule.PENDING
+
+
 # -- replying to an archived task un-archives it (Workspace scope, exception 2) --
 # The revival rule above waits for a message that RAN after the filing. A reply
 # is the reader saying "I am back", so the sender's own announcement files the

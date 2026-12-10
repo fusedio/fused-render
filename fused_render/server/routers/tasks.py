@@ -119,6 +119,7 @@ next door, which carries no guard either: it moves a badge, it does not run
 code.
 """
 import asyncio
+import contextlib
 import gzip
 import hashlib
 import heapq
@@ -293,8 +294,133 @@ _LAST_MESSAGE_MAX = 200
 # supply itself.
 _IN_TRANSCRIPT = (schedule.SENT, schedule.SENDING)
 
+# ------------------------------------------------- one pass's view of the disk
+#
+# A LISTING PASS ASKED THE DISK THE SAME QUESTIONS OVER AND OVER (D1610,
+# measured on a 1,700-task history): each transcript stat'ed five times (`head`
+# for each of `_collect`'s three drops and for `_place`, then `_scan`, then
+# `_live`), `realpath` of the same ~300 cwds once per task per drop, `exists`
+# and `isdir` of the same targets once per row — 59,000 system calls for one
+# warm rebuild. Every one of them drops the GIL, and on a busy server each
+# reacquire queues behind whichever thread took it, which is how a build that
+# is 0.25 s alone read 2 to 5 s in the logs, once a second, for hours.
+#
+# So one pass asks each question ONCE. `_disk_memo()` opens a scope on the
+# calling thread (`_collect` and `_build_task_rows` do); the helpers below
+# answer from it, and outside a scope each is the plain call it replaces. A
+# scope is one moment's view of the disk and ends with the pass, so nothing
+# here outlives a build: the next one asks again. Thread-local because the
+# changes path and the page-side endpoints run `_collect` on their own threads.
+_PASS = threading.local()
+_ABSENT = object()
+
+
+class _DiskMemo:
+    __slots__ = ("stat", "fs", "cwd", "canvas", "entry", "real")
+
+    def __init__(self):
+        self.stat: dict[str, tuple[int, float] | None] = {}
+        self.fs: dict[tuple[str, str], bool] = {}
+        self.cwd: dict[tuple[str, str | None], bool] = {}
+        self.canvas: dict[str, dict | None] = {}
+        self.entry: dict[str, str] = {}
+        self.real: dict[str, str] = {}
+
+
+@contextlib.contextmanager
+def _disk_memo():
+    """One pass's disk memo, on this thread. Nested scopes share the outer
+    one, so `_build_task_rows` and the `_collect` inside it are one view."""
+    if getattr(_PASS, "memo", None) is not None:
+        yield
+        return
+    _PASS.memo = _DiskMemo()
+    try:
+        yield
+    finally:
+        _PASS.memo = None
+
+
+def _transcript_stat(path: str) -> tuple[int, float] | None:
+    """`(size, mtime)` of a transcript, None for one that cannot be stat'ed —
+    asked once per pass."""
+    memo = getattr(_PASS, "memo", None)
+    if memo is not None:
+        hit = memo.stat.get(path, _ABSENT)
+        if hit is not _ABSENT:
+            return hit
+    try:
+        st = os.stat(path)
+        found = (st.st_size, st.st_mtime)
+    except OSError:
+        found = None
+    if memo is not None:
+        memo.stat[path] = found
+    return found
+
+
+def _head(path: str) -> tuple:
+    """`tasks_store.head(path)`, off the pass's one stat of the file. A file
+    that cannot be stat'ed answers what `head` itself answers for it."""
+    memo = getattr(_PASS, "memo", None)
+    if memo is None:
+        return tasks_store.head(path)
+    found = _transcript_stat(path)
+    if found is None:
+        return None, None, "", "", None
+    return tasks_store.head(path, found[0])
+
+
+def _fs(kind: str, path: str) -> bool:
+    """`os.path.exists` / `isdir` / `isfile` of `path`, asked once per pass."""
+    ask = _FS_ASKS[kind]
+    memo = getattr(_PASS, "memo", None)
+    if memo is None:
+        return ask(path)
+    key = (kind, path)
+    hit = memo.fs.get(key)
+    if hit is None:
+        hit = memo.fs[key] = bool(ask(path))
+    return hit
+
+
+_FS_ASKS = {"exists": os.path.exists, "isdir": os.path.isdir,
+            "isfile": os.path.isfile}
+
+
+def _realpath(path: str) -> str:
+    """`os.path.realpath(path)`, resolved once per pass: it is an `lstat` per
+    path segment, and the drops and the canvas door all resolve the same few
+    hundred folders and the same three roots."""
+    memo = getattr(_PASS, "memo", None)
+    if memo is None:
+        return os.path.realpath(path)
+    hit = memo.real.get(path)
+    if hit is None:
+        hit = memo.real[path] = os.path.realpath(path)
+    return hit
+
+
+def _cwd_fact(kind: str, cwd: str | None, test) -> bool:
+    """`test(cwd)` — one of `_collect`'s "whose folder is this" drops — asked
+    once per cwd per pass: a machine's tasks sit in a few hundred folders, and
+    each test resolves the cwd and its own root through `realpath`."""
+    memo = getattr(_PASS, "memo", None)
+    if memo is None:
+        return bool(test(cwd))
+    key = (kind, cwd)
+    hit = memo.cwd.get(key)
+    if hit is None:
+        hit = memo.cwd[key] = bool(test(cwd))
+    return hit
+
+
 # path -> incremental scan record. See `_scan`.
 _SCAN: dict[str, dict] = {}
+# Held for the instant a record is put into `_SCAN` by `_scan` or swapped in
+# by `_reindex`, never across a read. Taken inside the build lock, never
+# around it.
+_SCAN_LOCK = threading.Lock()
 # path -> (size, [every prompt]). The expensive parse, kept only for the handful
 # of threads a user actually opens.
 _FULL: dict[str, tuple[int, list[dict]]] = {}
@@ -311,7 +437,14 @@ def reset_cache() -> None:
     """Forget every cached transcript read. For tests, and for any caller that
     wants the next listing to re-read from disk unconditionally."""
     global _snapshot, _builder_on, _builder_thread, _HOLDS_COLLECT
+    global _reindex_thread
     _HOLDS_COLLECT = None
+    # The re-derivation of adopted facts first: it writes `_SCAN` and the head
+    # cache, which the lines below clear.
+    _reindex_stop.set()
+    reindexer, _reindex_thread = _reindex_thread, None
+    if reindexer is not None and reindexer.is_alive():
+        reindexer.join(5)
     _SCAN.clear()
     _FULL.clear()
     _WINDOW.clear()
@@ -436,7 +569,16 @@ def _command(obj) -> str:
 # trade this bug for the cost these endpoints exist to avoid. Two spellings of each
 # hint because Claude Code writes compact JSON while a hand-written fixture
 # writes `json.dumps` defaults; the alternative is de-spacing every line.
-_API_ERROR_HINTS = ('"isApiErrorMessage":true', '"isApiErrorMessage": true')
+#
+# A HINT IS A KEY AND WHAT FOLLOWS IT (D1610): `"type":"user"` or
+# `"type": "user"` anywhere in the line, spelled as the key `"type":` followed
+# by `"user"` or ` "user"`. Same test, but the three `type` hints are one pass
+# over the line instead of six (`_types`) and each flag is one instead of two
+# (`_key_says`). A cold listing reads five gigabytes of transcript through
+# these, and the passes were most of its half minute.
+_TYPE_KEY = '"type":'
+_API_ERROR_KEY = '"isApiErrorMessage":'
+_TRUE_VALUES = ("true", " true")
 # …and the one API failure that is not a failure. Claude Code writes the plan's
 # usage limit into the transcript as an ordinary `isApiErrorMessage` row whose
 # text is the CLI's own sentence ("Claude usage limit reached", "You've hit your
@@ -448,14 +590,61 @@ _API_ERROR_HINTS = ('"isApiErrorMessage":true', '"isApiErrorMessage": true')
 # "your 5-hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
 # 5-hour limit · resets 9pm", "…your weekly limit…").
 _LIMIT_HINTS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
-_ASSISTANT_HINTS = ('"type":"assistant"', '"type": "assistant"')
-_TEXT_HINTS = ('"type":"text"', '"type": "text"')
-_USER_HINTS = ('"type":"user"', '"type": "user"')
+_ASSISTANT_VALUES = ('"assistant"', ' "assistant"')
+_TEXT_VALUES = ('"text"', ' "text"')
+_USER_VALUES = ('"user"', ' "user"')
 # A subagent's rows — its brief AND its replies — ride the same transcript
 # with `isSidechain: true`. `_prompt` refuses the brief; this screen refuses
 # the reply, so a subagent's API error is never pinned on the user's own
 # prompt.
-_SIDECHAIN_HINTS = ('"isSidechain":true', '"isSidechain": true')
+_SIDECHAIN_KEY = '"isSidechain":'
+
+
+def _key_says(line: str, key: str, values: tuple[str, ...]) -> bool:
+    """Is `key` followed by one of `values` anywhere in this raw line?"""
+    at = line.find(key)
+    while at >= 0:
+        at += len(key)
+        if line.startswith(values, at):
+            return True
+        at = line.find(key, at)
+    return False
+
+
+def _types(line: str) -> tuple[bool, bool, bool]:
+    """(user, assistant, text): does a `"type"` key anywhere in this raw line
+    carry each value — one pass. A `user` ends it: nothing else is asked of
+    a line that has one (`_line_verdict`), and on the tool-result rows that
+    are most of a transcript's bytes it is the row's own type, 120 characters
+    in."""
+    assistant = text = False
+    at = line.find(_TYPE_KEY)
+    while at >= 0:
+        at += len(_TYPE_KEY)
+        if line.startswith(_USER_VALUES, at):
+            return True, assistant, text
+        if line.startswith(_ASSISTANT_VALUES, at):
+            assistant = True
+        elif line.startswith(_TEXT_VALUES, at):
+            text = True
+        at = line.find(_TYPE_KEY, at)
+    return False, assistant, text
+
+
+def _line_verdict(line: str) -> tuple[bool | None, bool]:
+    """`(_reply_fate(line), _assistant_row(line))`, each hint looked for once.
+    The two questions share every test but the last, and both scan paths ask
+    both of every line."""
+    user, assistant, text = _types(line)
+    if user:
+        return None, False
+    if _key_says(line, _SIDECHAIN_KEY, _TRUE_VALUES):
+        return None, False  # a subagent's row: not this conversation's turn
+    if _key_says(line, _API_ERROR_KEY, _TRUE_VALUES):
+        return True, assistant  # checked first: an error row is a text row as well
+    if assistant and text:
+        return False, True
+    return None, assistant
 
 
 def _reply_fate(line: str) -> bool | None:
@@ -480,16 +669,7 @@ def _reply_fate(line: str) -> bool | None:
     and the turn keeps its old reading; a missed mark costs the old answer,
     a stolen prompt costs a message.
     """
-    if any(hint in line for hint in _USER_HINTS):
-        return None
-    if any(hint in line for hint in _SIDECHAIN_HINTS):
-        return None  # a subagent's reply: not this conversation's turn
-    if any(hint in line for hint in _API_ERROR_HINTS):
-        return True  # checked first: an error row is a text row as well
-    if (any(hint in line for hint in _ASSISTANT_HINTS)
-            and any(hint in line for hint in _TEXT_HINTS)):
-        return False
-    return None
+    return _line_verdict(line)[0]
 
 
 def _limit_hit(line: str) -> bool:
@@ -562,15 +742,11 @@ def _limit_resolved(prompt: dict, now: float | None = None) -> bool:
 def _assistant_row(line: str) -> bool:
     """Is this raw line an assistant row of THIS conversation (any content —
     text or a bare tool call)? Substring screen, like `_reply_fate`'s."""
-    if any(hint in line for hint in _USER_HINTS):
-        return False
-    if any(hint in line for hint in _SIDECHAIN_HINTS):
-        return False
-    return any(hint in line for hint in _ASSISTANT_HINTS)
+    return _line_verdict(line)[1]
 
 
 def _note_served(prompts: list[dict], rec: dict | None, line: str,
-                 fate: bool | None) -> None:
+                 fate: bool | None, assistant: bool | None = None) -> None:
     """What a NON-ERROR assistant row says that `_reply_fate` does not.
 
     * THE API SERVED A REQUEST, so the plan's window is open: a usage-limit
@@ -582,7 +758,9 @@ def _note_served(prompts: list[dict], rec: dict | None, line: str,
     * WHEN — `served_at` on the scan record, the newest such row's own stamp.
       A comeback booked before it is for a chat that has since gone on
       (`_stale_comebacks`)."""
-    if fate is True or not _assistant_row(line):
+    if fate is True:
+        return
+    if not (_assistant_row(line) if assistant is None else assistant):
         return
     if fate is None and prompts and prompts[-1].get("limit"):
         prompts[-1]["failed"] = None
@@ -839,14 +1017,17 @@ def _absorb(rec: dict, line: str) -> None:
     # reason as below. A `gh pr` tool_use line has no URL yet, so screen for it.
     if ("github.com" in line and "pull" in line) or "gh pr " in line:
         _note_prs(rec, line)
-    if ('"worktreePath"' in line or "worktree add" in line
+    # All three spellings hold the one word, so a line without it (nearly
+    # every line) is one pass and not three.
+    if "worktree" in line and (
+            '"worktreePath"' in line or "worktree add" in line
             or "<worktreePath>" in line):
         _note_worktrees(rec, line)
     # An assistant reply is the one non-user line with a fact to contribute:
     # whether the newest prompt's last answer was an API error. Substring tests
     # only, and it stays on this side of `json.loads`. See `_reply_fate`.
-    fate = _reply_fate(line)
-    _note_served(rec["tail"], rec, line, fate)
+    fate, assistant = _line_verdict(line)
+    _note_served(rec["tail"], rec, line, fate, assistant)
     if fate is not None:
         _mark_fate(rec["tail"], fate, line)
         # An ordinary reply is also the newest thing Claude has said: keep the
@@ -972,44 +1153,99 @@ def _condense_reply(rec: dict) -> None:
             return
 
 
+# How much of a transcript one read takes (D1610). A scan used to take the file
+# whole — the bytes, the same again decoded, the same again as lines: 300 MB of
+# heap for one 115 MB transcript, and a decode and a split that each held the
+# GIL for a tenth of a second. A block is folded up to its last newline and the
+# rest is carried into the next, so the heap and the longest hold are both
+# bounded by the block (plus the longest single line).
+_SCAN_BLOCK = 4 * 1024 * 1024
+
+
+def _read_scan(path: str, rec: dict) -> bool:
+    """Fold everything from `rec["offset"]` to the file's last complete line
+    into `rec`, a block at a time. False when the file could not be read: what
+    was folded before the failure stays folded, and the offset says so.
+
+    The offset only ever advances to a newline, so a record caught half-written
+    is re-read whole on the next call rather than being dropped."""
+    folded = False
+    readable = True
+    try:
+        with open(path, "rb") as f:
+            f.seek(rec["offset"])
+            held: list[bytes] = []  # a line longer than a block, in pieces
+            while True:
+                block = f.read(_SCAN_BLOCK)
+                if not block:
+                    break
+                cut = block.rfind(b"\n")
+                if cut < 0:
+                    held.append(block)
+                    continue
+                held.append(block[:cut + 1])
+                data = b"".join(held) if len(held) > 1 else held[0]
+                held = [block[cut + 1:]] if cut + 1 < len(block) else []
+                rec["offset"] += len(data)
+                for line in data.decode("utf-8", "replace").split("\n"):
+                    if line.strip():
+                        _absorb(rec, line)
+                folded = True
+    except OSError:
+        readable = False
+    if folded:
+        _condense_reply(rec)
+    return readable
+
+
 def _scan(path: str) -> dict | None:
     """One transcript's cheap facts — how many messages, the last three, and the
     current ai-title — read INCREMENTALLY.
 
     Transcripts are append-only, so a file that grew is re-read only from the
-    byte where the last complete line ended. That is what makes a listing over
-    a machine's whole session history affordable on every poll: the first call
-    pays for the file once, and every call after it pays for the turn that
-    happened since.
-
-    The offset only ever advances to a newline, so a record caught half-written
-    is re-read whole on the next call rather than being dropped.
+    byte where the last complete line ended (`_read_scan`). That is what makes
+    a listing over a machine's whole session history affordable on every poll:
+    the first call pays for the file once, and every call after it pays for
+    the turn that happened since.
     """
-    try:
-        size = os.path.getsize(path)
-    except OSError:
+    found = _transcript_stat(path)
+    if found is None:
         return None  # vanished mid-listing: costs this task, not the listing
-    rec = _SCAN.get(path)
+    size = found[0]
+    held = rec = _SCAN.get(path)
     if rec is not None and rec["size"] == size:
         return rec
     if rec is None or size < rec["offset"]:
         rec = _new_scan()  # a shrunk file was replaced: re-read from the top
-    try:
-        with open(path, "rb") as f:
-            f.seek(rec["offset"])
-            chunk = f.read()
-    except OSError:
+    if not _read_scan(path, rec):
         return rec if rec["size"] >= 0 else None
-    cut = chunk.rfind(b"\n")
-    if cut >= 0:
-        text = chunk[:cut + 1].decode("utf-8", "replace")
-        rec["offset"] += cut + 1
-        for line in text.split("\n"):
-            if line.strip():
-                _absorb(rec, line)
-        _condense_reply(rec)
     rec["size"] = size
-    _SCAN[path] = rec
+    # PUT BACK ONLY OVER THE RECORD THIS READ STARTED FROM (D1610). A build
+    # holds the build lock and so does `_reindex`'s swap, but the export, the
+    # teardown and the queue read through here with no lock: one of them could
+    # start on an adopted record, be overtaken by the swap, and then write the
+    # adopted record back over the fresh one — settled, so `tasks_index.save`
+    # would store another derivation's facts. Overtaken, the read is taken
+    # again from the record that is there now.
+    with _SCAN_LOCK:
+        if _SCAN.get(path) is held:
+            _SCAN[path] = rec
+            return rec
+    return _scan(path)
+
+
+def _rescan(path: str) -> dict | None:
+    """One transcript read again from byte zero into a NEW record, `_SCAN`
+    untouched — what `_reindex` swaps in for a record an older derivation
+    wrote. None for a file that cannot be read."""
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        return None
+    rec = _new_scan()
+    if not _read_scan(path, rec):
+        return None
+    rec["size"] = size
     return rec
 
 
@@ -1164,8 +1400,8 @@ def _full_prompts(path: str) -> list[dict]:
                 # ahead of the same parse: the thread path and the listing path
                 # have to agree about a failed turn or the row and the messages
                 # it opens contradict each other.
-                fate = _reply_fate(line)
-                _note_served(prompts, None, line, fate)
+                fate, assistant = _line_verdict(line)
+                _note_served(prompts, None, line, fate, assistant)
                 if fate is not None:
                     _mark_fate(prompts, fate, line)
                     continue
@@ -3307,6 +3543,11 @@ def _collect() -> dict[str, dict]:
     the user's message on the floor. That task is the same one the run joins
     later, because the key it is filed under does not change when the watcher
     fills the answer in."""
+    with _disk_memo():
+        return _collect_pass()
+
+
+def _collect_pass() -> dict[str, dict]:
     tasks: dict[str, dict] = {}
     # EVERY BACKEND'S ROOT, and the root names the backend (D2/D3): a Copilot
     # session's transcript sits under fused's own root in Claude's shape, so
@@ -3429,8 +3670,8 @@ def _bot_session(task: dict) -> bool:
     if not task["path"]:
         return False
     from fused_render.bots import paths as bot_paths  # noqa: PLC0415
-    cwd = tasks_store.head(task["path"])[0]
-    return bot_paths.is_bot_workdir(cwd)
+    return _cwd_fact("bot", _head(task["path"])[0],
+                     lambda cwd: bot_paths.is_bot_workdir(cwd, realpath=_realpath))
 
 
 def _expert_session(task: dict) -> bool:
@@ -3442,7 +3683,8 @@ def _expert_session(task: dict) -> bool:
         return False
     try:
         from fused_render.experts import paths as sp_paths  # noqa: PLC0415
-        return sp_paths.hidden_from_tasks(tasks_store.head(task["path"])[0])
+        return _cwd_fact("expert", _head(task["path"])[0],
+                         sp_paths.hidden_from_tasks)
     except Exception:  # noqa: BLE001 — "cannot tell" must not hide a task
         return False
 
@@ -3455,7 +3697,8 @@ def _merge_session(task: dict) -> bool:
     if not task["path"]:
         return False
     from fused_render.contrib import merge_job  # noqa: PLC0415
-    return merge_job.is_scratch_workdir(tasks_store.head(task["path"])[0])
+    return _cwd_fact("merge", _head(task["path"])[0],
+                     lambda cwd: merge_job.is_scratch_workdir(cwd, realpath=_realpath))
 
 
 def _entries_for(keys) -> dict[str, list[dict]]:
@@ -3585,10 +3828,8 @@ def _deleted(task: dict, deleted: dict) -> bool:
             return False
     path = task["path"]
     if path:
-        try:
-            grew = os.path.getmtime(path) > at
-        except OSError:
-            grew = False
+        found = _transcript_stat(path)
+        grew = found is not None and found[1] > at
         if grew and tasks_store.user_row_after(path, at):
             return False
     return True
@@ -3602,7 +3843,7 @@ def _workdir(target: str) -> str:
     target = str(target or "")
     if not target:
         return ""
-    return target if os.path.isdir(target) else os.path.dirname(target)
+    return target if _fs("isdir", target) else os.path.dirname(target)
 
 
 # `_task_canvas`'s roots: canvases base -> {env: {normpath, realpath}}. `_row`
@@ -3660,11 +3901,22 @@ def _task_canvas(target: str) -> dict | None:
     target = str(target or "").rstrip("/\\")
     if not target:
         return None
+    memo = getattr(_PASS, "memo", None)
+    if memo is None:
+        return _task_canvas_of(target)
+    hit = memo.canvas.get(target, _ABSENT)
+    if hit is _ABSENT:
+        hit = memo.canvas[target] = _task_canvas_of(target)
+    # A row owns its dict: the memo's copy is never the one a row carries.
+    return dict(hit) if hit is not None else None
+
+
+def _task_canvas_of(target: str) -> dict | None:
     from fused_render import canvases
 
     from fused_render import canvas_marker
 
-    cands = {os.path.normpath(target), os.path.realpath(target)}
+    cands = {os.path.normpath(target), _realpath(target)}
     for env, bases in _canvas_roots(canvases).items():
         for base in bases:
             for cand in cands:
@@ -3711,7 +3963,19 @@ def _task_entry(target: str) -> str:
     that cannot be read.
     """
     target = str(target or "")
-    if not target or not os.path.isdir(target):
+    if not target:
+        return ""
+    memo = getattr(_PASS, "memo", None)
+    if memo is None:
+        return _task_entry_of(target)
+    hit = memo.entry.get(target)
+    if hit is None:
+        hit = memo.entry[target] = _task_entry_of(target)
+    return hit
+
+
+def _task_entry_of(target: str) -> str:
+    if not _fs("isdir", target):
         return ""
     try:
         stamp = os.stat(target).st_mtime
@@ -3752,7 +4016,7 @@ def _place(task: dict) -> None:
     pane = ""
     entrypoint = None
     if task["path"]:
-        cwd, first_ts, prompt, pane, entrypoint = tasks_store.head(task["path"])
+        cwd, first_ts, prompt, pane, entrypoint = _head(task["path"])
     # ENTRYPOINT (2026-09-18): "cli" (interactive terminal) vs "sdk-cli"
     # (headless/programmatic, what claude_agent/agent.py's spawn
     # produces) off the same head-parsed record `cwd`/`prompt`/`pane` already
@@ -3808,14 +4072,14 @@ def _place(task: dict) -> None:
     # while that folder is there: a deleted folder keeps naming the door that
     # was its own (`_task_canvas`, the missing-folder chip), and so does a gone
     # path with no extension — that was a folder, not a file in one.
-    if target and not os.path.exists(target):
+    if target and not _fs("exists", target):
         gone = target.rstrip("/\\")
         parent = os.path.dirname(gone)
         if (os.path.splitext(os.path.basename(gone))[1]
-                and parent and os.path.isdir(parent)):
+                and parent and _fs("isdir", parent)):
             target = parent
     task["target"] = target or (
-        pane if pane and os.path.isfile(pane) else task["project"])
+        pane if pane and _fs("isfile", pane) else task["project"])
     if first_ts is None and entries:
         first_ts = (tasks_store.epoch(entries[0].get("created"))
                     or _entry_at(entries[0]))
@@ -3987,10 +4251,10 @@ def _live(path: str | None, now: float,
             # exactly as it is on the marked branch below.
             return True, now, True
         return False, 0.0, False
-    try:
-        mtime = os.path.getmtime(path)
-    except OSError:
+    found = _transcript_stat(path)
+    if found is None:
         return False, 0.0, False
+    mtime = found[1]
     session_id = os.path.splitext(os.path.basename(path))[0]
     marked = tasks_watch.is_marked_running(session_id)
     # The live registry (tasks_watch) knows what a running `claude` SAYS it is
@@ -4707,7 +4971,8 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         filed_at = float(task["key_filed_at"])
     if filed and _revived(merged, filed_at):
         filed = False
-        revived.append(task["key"] if key_filed else task["session_id"])
+        if not _adopted(task):
+            revived.append(task["key"] if key_filed else task["session_id"])
     # Which message the status is reading off — asked once here so the row's
     # `failed` flag and its `status` cannot be reading two different runs.
     speaker = _speaker(merged, filed)
@@ -4756,7 +5021,7 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
                        else 0.0)
     if not surfaced and task["entries"]:
         surfaced = _entry_at(task["entries"][-1])
-    prs = _row_prs(task["session_id"], rec, settings)
+    prs = _row_prs(task["session_id"], rec, settings, persist=not _adopted(task))
     title, source = _title(task, rec, task["first_prompt"],
                            tasks_store.session_title(settings or {},
                                                      task["session_id"]))
@@ -5092,7 +5357,7 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         # `task_summary_titles_enabled` only: the key is ABSENT with the flag
         # off. The client then titles the row by `title` alone.
         row["title_mode"] = "summary"
-        if recaps is not None:
+        if recaps is not None and not _adopted(task):
             _title_candidate(task, rec, status, row["last_reply"], settings,
                              title, source, recaps)
     return row
@@ -6169,33 +6434,171 @@ def warm() -> None:
     ~/.claude. This thread ENDS when the first build does (tests join it to
     know the warm listing is in); the builder loop is a thread of its own.
     """
-    global _builder_on
+    global _builder_on, _builder_thread
     started = time.monotonic()
+    # REQUESTS WAIT FOR THIS BUILD, THEY DO NOT REPEAT IT (D1610). With the
+    # watcher running the snapshot path is switched on BEFORE the first build,
+    # so a listing that arrives while it runs takes its result
+    # (`_rebuild_snapshot` is single-flight). Switched on after, every request
+    # that had queued behind the first build then ran a whole build of its
+    # own, one after another: the log of a real launch shows the first listing
+    # at 38 s and the next six at 2.7 s apiece behind it.
+    serving = False
+    if tasks_watch.running():
+        with _SNAP_COND:
+            serving = not _builder_on
+            _builder_on = True
     # THE INDEX FIRST (2026-10-09, tasks_index.py): every transcript whose
     # size and mtime the index still matches arrives in `_SCAN` and the head
     # cache already read, so the build below reopens only what changed since
     # the last run — a launch, not a gigabyte.
-    tasks_index.seed(_SCAN, _BUILD_LOCK)
     try:
-        snap = _rebuild_snapshot()
-    except Exception:  # noqa: BLE001 — a warm that fails costs nothing but the warmth
-        # …and the builder still starts: with none, no snapshot is ever
-        # published, and `snapshot_rows` readers (the Monitor's labels) would
-        # see None for the life of the process. Its next build publishes one.
-        logger.debug("tasks warm failed", exc_info=True)
-    else:
-        logger.info("tasks warm: %d rows in %.2fs", len(snap.rows), time.monotonic() - started)
-        tasks_index.save(_SCAN, _BUILD_LOCK)
-    if not tasks_watch.running():
+        tasks_index.seed(_SCAN, _BUILD_LOCK)
+        try:
+            snap = _rebuild_snapshot()
+        except Exception:  # noqa: BLE001 — a warm that fails costs nothing but the warmth
+            # …and the builder still starts: with none, no snapshot is ever
+            # published, and `snapshot_rows` readers (the Monitor's labels)
+            # would see None for the life of the process. Its next build
+            # publishes one.
+            logger.debug("tasks warm failed", exc_info=True)
+        else:
+            logger.info("tasks warm: %d rows in %.2fs", len(snap.rows),
+                        time.monotonic() - started)
+            tasks_index.save(_SCAN, _BUILD_LOCK)
+        _start_reindex()
+    finally:
+        # THE SNAPSHOT PATH IS ON, SO SOMETHING MUST FEED IT: whatever the
+        # lines above did, the builder starts — and if it cannot, the path is
+        # switched back off, so a request builds for itself as it did before
+        # there was a builder, rather than waiting on a snapshot nobody will
+        # ever publish.
+        if serving:
+            try:
+                builder = threading.Thread(
+                    target=_builder_loop, daemon=True, name="fused-tasks-builder")
+                builder.start()
+                _builder_thread = builder
+            except BaseException:
+                with _SNAP_COND:
+                    _builder_on = False
+                    _SNAP_COND.notify_all()
+                raise
+
+
+# The facts `tasks_index._adopt` took from another derivation's index, read
+# again under this one — in the background, after the first listing is out.
+# The stop event belongs to ONE run: a reset that gave up waiting for a run
+# stuck in a long read must not have its flag cleared by the next run's start.
+_reindex_stop = threading.Event()
+_reindex_thread: threading.Thread | None = None
+
+
+def _start_reindex() -> None:
+    global _reindex_thread, _reindex_stop
+    if not tasks_index.provisional():
         return
-    global _builder_thread
-    with _SNAP_COND:
-        if _builder_on:
-            return
-        _builder_on = True
-    _builder_thread = threading.Thread(target=_builder_loop, daemon=True,
-                                       name="fused-tasks-builder")
-    _builder_thread.start()
+    if _reindex_thread is not None and _reindex_thread.is_alive():
+        return  # a second `warm`: the pass in flight takes what it adopted too
+    _reindex_stop = stop = threading.Event()
+    thread = threading.Thread(target=_reindex, args=(stop,), daemon=True,
+                              name="fused-tasks-reindex")
+    try:
+        thread.start()
+    except RuntimeError:
+        # NO THREAD TO READ THEM AGAIN: the adopted facts would stand for the
+        # life of the process, never stored and every write behind them
+        # (`_adopted`) never made. Dropped instead, so the next build reads
+        # each transcript itself — the cold start there was before adoption.
+        logger.warning("tasks index: could not start the re-derivation; "
+                       "dropping the adopted facts", exc_info=True)
+        with _BUILD_LOCK, _SCAN_LOCK, tasks_store._HEAD_LOCK:
+            for path in tasks_index.provisional():
+                _SCAN.pop(path, None)
+                tasks_store._HEAD_CACHE.pop(path, None)
+                tasks_index.settle(path)
+        return
+    _reindex_thread = thread
+
+
+def _reindex(stop: threading.Event) -> None:
+    """Re-derive every transcript whose facts were adopted from an older index
+    (D1610) and swap the fresh ones in, newest transcript first — the rows at
+    the top of the page are put right first.
+
+    The read is the cold read the first build used to wait for, and it is
+    taken OUTSIDE the build lock, into a record of its own (`_rescan`); the
+    lock is held only for the swap. A file that grew meanwhile is caught by
+    the next `_scan`, which reads on from the fresh record's offset. A
+    transcript that cannot be read again KEEPS NOTHING: its adopted record
+    and head are dropped before it is settled, so the next build reads it as
+    it reads any file it has no record of, and `tasks_index.save` can never
+    store another derivation's fact under this stamp. The builder publishes
+    what changed on its own floor; the bump at the end makes the last of it
+    prompt, and is a whole-listing one only when a fact actually moved — the
+    usual pass changes nothing and no window re-reads anything for it. Never
+    raises: the adopted facts are a listing, and stay one."""
+    started = time.monotonic()
+    moved = False
+
+    def newest_first(path: str) -> float:
+        try:
+            return -os.path.getmtime(path)
+        except OSError:
+            return 0.0
+
+    def put(path: str, rec: dict | None, head: tuple | None) -> bool:
+        """Swap `path`'s fresh facts in (or, with none, drop the adopted ones)
+        and settle it. True when what a listing reads changed."""
+        with _BUILD_LOCK:
+            if stop.is_set():
+                return False
+            with _SCAN_LOCK, tasks_store._HEAD_LOCK:
+                if rec is None or head is None:
+                    changed = _SCAN.pop(path, None) is not None
+                    tasks_store._HEAD_CACHE.pop(path, None)
+                else:
+                    fresh_head = (rec["size"], *head)
+                    changed = (_SCAN.get(path) != rec
+                               or tasks_store._HEAD_CACHE.get(path) != fresh_head)
+                    _SCAN[path] = rec
+                    tasks_store._HEAD_CACHE[path] = fresh_head
+            tasks_index.settle(path)
+            return changed
+
+    done = 0
+    # Until nothing is provisional: every path leaves the set on its turn,
+    # read or not, so each lap is shorter than the last.
+    while not stop.is_set():
+        paths = tasks_index.provisional()
+        if not paths:
+            break
+        for path in sorted(paths, key=newest_first):
+            if stop.is_set():
+                return
+            try:
+                rec = _rescan(path)
+                # `strict`: a head that could not be READ must not be banked
+                # as a head that read empty (`put` would settle it and `save`
+                # store it under this stamp).
+                head = (tasks_store._parse_head(path, strict=True)
+                        if rec is not None else None)
+            except Exception:  # noqa: BLE001 — one transcript, not the pass
+                logger.debug("tasks reindex failed for %s", path, exc_info=True)
+                rec = head = None
+            if put(path, rec, head):
+                moved = True
+            if rec is not None:
+                done += 1
+    if stop.is_set():
+        return
+    logger.info("tasks index: re-derived %d adopted transcripts in %.1fs%s",
+                done, time.monotonic() - started,
+                "" if moved else ", every fact as adopted")
+    if moved:
+        tasks_watch.notify_all()
+    else:
+        tasks_watch.notify()
 
 
 def _builder_loop() -> None:
@@ -6281,7 +6684,10 @@ def _await_snapshot(at_least: int, timeout: float) -> _Snapshot | None:
     with _SNAP_COND:
         while _snapshot is None or _snapshot.generation < at_least:
             remaining = deadline - time.monotonic()
-            if remaining <= 0:
+            # ...or the moment the builder is switched off under the wait
+            # (`warm` could not start it, `reset_cache`): nothing will publish
+            # what this is waiting for, and the caller builds for itself.
+            if remaining <= 0 or not _builder_on:
                 break
             _SNAP_COND.wait(remaining)
         return _snapshot
@@ -6359,18 +6765,19 @@ def _task_rows(only: frozenset | set | None = None,
 ARCHIVE_MISSING_FOLDERS = True
 
 
-def _folder_missing(project: object, target: object) -> bool:
+def _folder_missing(project: object, target: object, fresh: bool = False) -> bool:
     """Is the folder this task's conversation lives in gone from the disk?
 
     The same folder the page's door opens (`useMissingFolders.taskFolder`):
     the project first, the target for a row carrying no project. One `exists`
-    per row per build — the build already stats every target (`_task_entry`),
-    so this is the answer it was throwing away."""
+    per folder per build — the build already asks about every target
+    (`_place`, `_task_entry`), so this is the answer it was throwing away.
+    `fresh` asks the disk itself, past the pass's memo."""
     folder = str(project or target or "")
     if not folder:
         return False
     try:
-        return not os.path.exists(folder)
+        return not (os.path.exists(folder) if fresh else _fs("exists", folder))
     except (OSError, ValueError):
         return False
 
@@ -6479,15 +6886,18 @@ def _repo_slug(folder: object) -> str:
     return slug
 
 
-def _row_prs(sid: str, rec: dict | None, settings: dict | None) -> list[dict]:
+def _row_prs(sid: str, rec: dict | None, settings: dict | None,
+             persist: bool = True) -> list[dict]:
     """The stored PRs plus any the scan has seen that the store has not, the
     new ones persisted (a shrunk transcript restarts the scan, so the scan alone
-    forgets). Oldest first; `[]` for none."""
+    forgets) — unless `persist` is off (`_adopted`: the store merges and never
+    forgets, so a PR only an older derivation saw would stay). Oldest first;
+    `[]` for none."""
     stored = tasks_store.session_prs(settings or {}, sid)
     seen = {f"{p['repo'].lower()}#{p['number']}" for p in stored}
     merged = stored + [p for p in (rec.get("prs") or [] if rec else [])
                        if f"{p['repo'].lower()}#{p['number']}" not in seen]
-    if merged != stored and sid:
+    if merged != stored and sid and persist:
         try:
             tasks_store.record_prs(sid, merged)
         except (OSError, ValueError):
@@ -6521,6 +6931,12 @@ def _build_task_rows(only: frozenset | set | None = None) -> list[dict]:
     are built for the named keys alone, and the day-one read initialisation is
     left to the full listing, which is the only caller that knows every count.
     """
+    # ONE VIEW OF THE DISK for the whole build (`_disk_memo`, D1610).
+    with _disk_memo():
+        return _build_rows(only)
+
+
+def _build_rows(only: frozenset | set | None = None) -> list[dict]:
     t0 = time.monotonic()
     triage = sessions._load_state("triage.json")
     read = tasks_store.read_state()
@@ -6647,6 +7063,8 @@ def _build_task_rows(only: frozenset | set | None = None) -> list[dict]:
     # and a cancel that fails costs one poll, never the listing.
     retired: set[str] = set()
     for task in listed.values():
+        if _adopted(task):
+            continue  # `served_at` is not this derivation's yet
         for entry_id in _stale_comebacks(task):
             try:
                 if schedule.cancel(entry_id) is not None:
@@ -6732,13 +7150,25 @@ def _build_task_rows(only: frozenset | set | None = None) -> list[dict]:
                                               "queued", _FILED)
                 and not row.get("live") and not row.get("background_jobs")
                 and row.get("key") in listed
-                and listed[row["key"]].get("session_id")):
-            try:
-                sessions.write_triage(listed[row["key"]]["session_id"], _FILED)
-                _, filed, _ = archive_task(listed[row["key"]], parked,
-                                           teardown=False)
-            except (OSError, ValueError, KeyError, TypeError):
+                and listed[row["key"]].get("session_id")
+                and not _adopted(listed[row["key"]])):
+            # GONE IS ASKED OF THE DISK AGAIN BEFORE ANYTHING IS FILED ON IT
+            # (D1610). The pass's answer was taken when the task was placed —
+            # a whole build ago, which on a cold build is tens of seconds —
+            # and the filing cancels the task's pending runs. A folder that
+            # is back by now is not missing. Asked only here, of the rare row
+            # about to be filed: the rows already in Archive for a gone
+            # folder (hundreds, on an old machine) keep the pass's answer.
+            if not _folder_missing(row.get("project"), row.get("target"), fresh=True):
+                row["folder_missing"] = False
                 filed = False
+            else:
+                try:
+                    sessions.write_triage(listed[row["key"]]["session_id"], _FILED)
+                    _, filed, _ = archive_task(listed[row["key"]], parked,
+                                               teardown=False)
+                except (OSError, ValueError, KeyError, TypeError):
+                    filed = False
             if filed:
                 # Patched in place so THIS build already reads archived — the
                 # hash below is of the row as filed, and `observe` does not
@@ -8689,9 +9119,41 @@ def archive_task(task: dict, parked: dict, *,
     return cancelled, survives, stopped
 
 
-def _recorded_worktrees(task: dict) -> list[str]:
-    """The worktrees this task's own transcript says it made (`_note_worktrees`)."""
-    record = _scan(task["path"]) if task.get("path") else None
+def _adopted(task: dict) -> bool:
+    """Is this task's record still one another derivation wrote (D1610,
+    `tasks_index._adopt`)? A LISTING MAY BE DRAWN FROM AN ADOPTED FACT; A
+    WRITE WAITS FOR ITS OWN. The first listing after a re-stamp is built from
+    the last index so the page has rows at once, and for the half minute
+    until `_reindex` reaches a transcript nothing lasting is decided off it:
+    the task is not filed for a gone folder, its comeback is not called off,
+    its archive record is not cleared, its PRs are not stored, no title job
+    is queued for it, Retry now and teardown read it again first. Each of
+    those happens on the first build after.
+
+    NOT gated, because an adopted record cannot reach them: a task NUMBER,
+    the desk's first sight of a task and the day-one read baseline are all
+    written the first time a transcript is ever listed, and a transcript
+    with a row in an older index was listed by the build that wrote it."""
+    path = task.get("path")
+    return bool(path) and tasks_index.is_provisional(path)
+
+
+def _recorded_worktrees(task: dict, own: bool = False) -> list[str]:
+    """The worktrees this task's own transcript says it made (`_note_worktrees`).
+
+    `own` IS THE LIST THAT IS ABOUT TO BE REMOVED, and it is read again while
+    the record is an adopted one (D1610): a record another derivation wrote
+    (`tasks_index._adopt`) is good enough to list a row from but not to
+    delete a folder on. Until `_reindex` has reached the transcript it is
+    read here, from byte zero, and an unreadable one names nothing. Every
+    other reader — the holds chip, the in-use check over every OTHER task —
+    takes the record as it stands: those only show or protect, and reading
+    each adopted transcript again for them would be the whole cold read, on
+    a request thread, per call."""
+    path = task.get("path")
+    if not path:
+        return []
+    record = _rescan(path) if own and _adopted(task) else _scan(path)
     return list((record or {}).get("worktrees") or [])
 
 
@@ -8714,7 +9176,7 @@ def _snapshot_tree(task: dict) -> list[int]:
 def _worktrees_in_use(task: dict) -> set[str]:
     """Recorded worktrees of `task` that something else still needs: another task
     that is not archived also records it, or a live run works inside it."""
-    mine = {os.path.realpath(p) for p in _recorded_worktrees(task)}
+    mine = {os.path.realpath(p) for p in _recorded_worktrees(task, own=True)}
     if not mine:
         return set()
     busy: set[str] = set()
@@ -8764,7 +9226,7 @@ def _teardown_task(task: dict, *, force: bool = False,
                 out.update(task_teardown.stop_session(
                     session_id, agent, project_queue.scan_runs(agent),
                     pre_tree=pre_tree or ()))
-        recorded = _recorded_worktrees(task)
+        recorded = _recorded_worktrees(task, own=True)
         if paths is not None:
             recorded = [p for p in recorded if p in set(paths)]
         out.update(task_teardown.teardown_worktrees(
@@ -10599,7 +11061,12 @@ def api_limit_retry(body: dict = Body(...),
         task = _collect().get(key)
         if task is None:
             return _error(f"no task with key {key!r}", status=404)
-        rec = _scan(task["path"]) if task["path"] else None
+        rec = None
+        if task["path"]:
+            # One transcript, on a press: read again while its record is an
+            # adopted one (`_adopted`), so the limit it is judged on is this
+            # derivation's reading.
+            rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
         newest = rec["tail"][-1] if rec and rec["tail"] else None
         if newest is None or not _prompt_fate(newest) or not newest.get("limit"):
             return _error("This task is not paused on the usage limit",
