@@ -212,7 +212,7 @@ export default function RailMoreList({
       style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: 0, top: 0, visibility: "hidden" }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      onPointerDownCapture={(e) => onPressInside(e.button)}
+      onPointerDownCapture={(e) => onPressInside(e.button === 0 && e.ctrlKey ? 2 : e.button)}
       onKeyDown={onKey}
     >
       {items.map((it) => (

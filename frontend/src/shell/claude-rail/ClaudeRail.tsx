@@ -2182,7 +2182,7 @@ export function ClaudeRail({
       // never a press on its window (owner, 2026-12-10: it "must not …
       // change window A/B state"). Anywhere else — inside a rail window —
       // a right-click still raises that window, as ever.
-      if (e.button === 2 && e.target instanceof Element && e.target.closest(".claude-rail-chat")) return;
+      if ((e.button === 2 || (e.button === 0 && e.ctrlKey)) && e.target instanceof Element && e.target.closest(".claude-rail-chat")) return;
       const win = railPressWindow(e.target instanceof Element ? e.target : null);
       if (win) noteFrontWindow(win);
     };
