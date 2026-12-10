@@ -3,7 +3,8 @@
 `fused._env` is process-wide, so each environment gets its own worker
 (`_worker.py`), started on the first run there and kept up: the SDK import
 and its per-process setup are paid once. A worker is replaced when the
-signed-in account changes (`canvases._listing_account`, the hashed `sub`),
+signed-in account changes (`canvases._listing_account`, the hashed `sub`) or,
+for the custom env, ~/.fused/settings.toml does (`canvases.fused_settings_sig`),
 stopped after IDLE_S without a run, and stopped on quit (`shutdown`, a rung of
 app.py's `_stop_children`).
 
@@ -51,7 +52,7 @@ class _Waiter:
 
 
 class _Worker:
-    def __init__(self, env: str, account: str | None, proc: subprocess.Popen):
+    def __init__(self, env: str, account: tuple, proc: subprocess.Popen):
         self.env = env
         self.account = account
         self.proc = proc
@@ -150,7 +151,7 @@ class _Worker:
                 pass
 
 
-def _spawn(env: str, account: str | None) -> _Worker:
+def _spawn(env: str, account: tuple) -> _Worker:
     from fused_render import canvases
     from fused_render.fusedcli import fused_cli
 
@@ -170,7 +171,11 @@ def _spawn(env: str, account: str | None) -> _Worker:
 def _worker_for(env: str) -> _Worker:
     from fused_render import canvases
 
-    account = canvases._listing_account(env)
+    # Who it signs in as, and for the custom env what it targets: the SDK
+    # read ~/.fused/settings.toml once, at import, so an edit there needs a
+    # fresh worker exactly as another login does.
+    account = (canvases._listing_account(env),
+               canvases.fused_settings_sig() if env == canvases.CUSTOM_WORKBENCH_ENV else None)
     stale = None
     with _LOCK:
         if _refused:
@@ -180,8 +185,8 @@ def _worker_for(env: str) -> _Worker:
             worker.last_used = time.monotonic()
             return worker
         if worker is not None:
-            # Dead, or signed in as someone else since it started: its SDK
-            # holds the old login.
+            # Dead, or signed in as someone else (or retargeted) since it
+            # started: its SDK holds the old login and endpoint.
             stale = _WORKERS.pop(env)
         worker = _spawn(env, account)
         _WORKERS[env] = worker
