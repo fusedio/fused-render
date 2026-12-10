@@ -1,0 +1,137 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T07:24:01.304Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Edit views\"",
+        "target": {
+          "role": "button",
+          "name": "Edit views"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Add view\" in \"List\"",
+        "target": {
+          "role": "button",
+          "name": "Add view",
+          "within": "List"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Calendar\" in \"Cards\"",
+        "target": {
+          "role": "button",
+          "name": "Calendar",
+          "within": "Cards"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Done\" in \"List\"",
+        "target": {
+          "role": "button",
+          "name": "Done",
+          "within": "List"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Calendar Beta\"",
+        "target": {
+          "role": "button",
+          "name": "Calendar Beta"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks-views.e2e.ts::Calendar%20view::adding%20the%20Calendar%20view%20shows%20a%20task%20at%20its%20scheduled%20time",
+      "targetId": "chromium",
+      "instructionDigest": "4393dbd0210ca220d3ffd21e34d48e19a9507f1c37fc8bdf621b43bad7a660f0",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Added a Calendar view via Edit views > Add view > Calendar > Done, then selected it. The URL is now /tasks?view=calendar and the Calendar (Beta) button is pressed. The calendar grid shows December 2026 with the \"Tomorrow review\" task at 3:00 PM.",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=calendar&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "Beta"
+      },
+      {
+        "role": "button",
+        "name": "Today"
+      },
+      {
+        "role": "button",
+        "name": "Week"
+      },
+      {
+        "text": "December 2026"
+      },
+      {
+        "text": "Thu"
+      },
+      {
+        "text": "Fri"
+      },
+      {
+        "text": "Sat"
+      },
+      {
+        "text": "Sun"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "checkbox",
+        "name": "Select Tomorrow review"
+      },
+      {
+        "role": "box",
+        "name": "Upcoming"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "role": "button",
+        "name": "Archive"
+      },
+      {
+        "name": "1 message",
+        "text": "1"
+      },
+      {
+        "role": "button",
+        "name": "List",
+        "states": [
+          "pressed"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Choose icon"
+      }
+    ],
+    "endWaitMs": 13308,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 // Shared fixtures for the scenario tests. Setup goes through the server's
 // HTTP API (fast, no model); the tests themselves go through the UI.
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base } from '@e2e-dev/web';
@@ -14,13 +14,34 @@ export type TaskRow = {
   model: string;
   effort: string;
   failed: boolean;
+  unread: number;
+};
+
+export type ScheduleOptions = {
+  /** When it is due. Default: 30 days out, so it never runs during a test. */
+  due?: Date;
+  /** The task's folder, by name; the Project view groups by it. Default `inbox`. */
+  folder?: string;
 };
 
 export type TasksApi = {
   list(): Promise<TaskRow[]>;
-  /** A task scheduled a month out, so it never runs during the test. */
-  schedule(title: string): Promise<void>;
+  /** A task that waits for its due time; it never runs during the test. */
+  schedule(title: string, options?: ScheduleOptions): Promise<void>;
+  /**
+   * A task that runs NOW on the app's real `claude` (Haiku/Low) and is
+   * waited on until it has finished and is unread. Needs app auth: only for
+   * tests that skip without it (`appClaudeAuth`).
+   */
+  runNow(title: string): Promise<TaskRow>;
 };
+
+/** A due time in UTC days from now at a fixed hour, for a stable calendar slot. */
+export function daysFromNow(days: number, hourUtc: number): Date {
+  const due = new Date(Date.now() + days * 24 * 3600 * 1000);
+  due.setUTCHours(hourUtc, 0, 0, 0);
+  return due;
+}
 
 /** True when the app's own `claude` can sign in (see e2e.config.ts). */
 export const appClaudeAuth = Object.keys(appClaudeAuthEnv()).length > 0;
@@ -53,12 +74,36 @@ export const test = base.extend<{ tasks: TasksApi }>({
           await call(url, '/api/tasks/archive', { key: row.key });
         }
       }
-      const target = mkdtempSync(join(tmpdir(), 'fused-render-e2e-task-')); // pruned by e2e.config.ts
+      const root = mkdtempSync(join(tmpdir(), 'fused-render-e2e-task-')); // pruned by e2e.config.ts
+      const folder = (name: string) => {
+        const dir = join(root, name);
+        mkdirSync(dir, { recursive: true });
+        return dir;
+      };
       await use({
         list,
-        async schedule(title) {
-          const due = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
-          await call(url, '/api/tasks/create', { title, prompt: 'Summarise this folder.', target, due });
+        async schedule(title, { due = new Date(Date.now() + 30 * 24 * 3600 * 1000), folder: name = 'inbox' } = {}) {
+          await call(url, '/api/tasks/create', {
+            title,
+            prompt: 'Summarise this folder.',
+            target: folder(name),
+            due: due.toISOString(),
+          });
+        },
+        async runNow(title) {
+          await call(url, '/api/tasks/create', {
+            title,
+            prompt: 'Reply with only the word pong.',
+            target: folder('inbox'),
+          });
+          const deadline = Date.now() + 120_000;
+          for (;;) {
+            const row = (await list()).find((r) => r.title === title);
+            if (row?.failed) throw new Error(`task ${title} failed: is the app's claude signed in?`);
+            if (row?.status === 'done' && row.unread > 0) return row;
+            if (Date.now() > deadline) throw new Error(`task ${title} did not finish: ${JSON.stringify(row)}`);
+            await new Promise((r) => setTimeout(r, 1000));
+          }
         },
       });
     },
