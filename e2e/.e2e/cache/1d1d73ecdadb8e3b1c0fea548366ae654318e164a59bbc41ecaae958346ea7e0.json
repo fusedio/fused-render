@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T06:21:34.660Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Gamma\" into searchbox \"Search tasks\"",
+        "target": {
+          "role": "searchbox",
+          "name": "Search tasks",
+          "placeholder": "Search tasks…"
+        },
+        "value": "Gamma"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks.e2e.ts::Tasks%20page::search%20narrows%20the%20list%20to%20the%20matching%20task",
+      "targetId": "chromium",
+      "instructionDigest": "29117664dcdeac807755f6ef148680d46eaa428050157d0dfbfd71245c54ec6e",
+      "paramsDigest": "1b50f37b77910aa6458bfe1ca0f064db500d05c517de00abc6b004bf308860bd",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Typed \"Gamma\" into the Search tasks box. The list now shows only \"Gamma cleanup\" (T002); \"Beta digest\" (T001) was removed from the list.",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search tasks",
+        "placeholder": "Search tasks…",
+        "value": "Gamma"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot — idle"
+      },
+      {
+        "role": "list",
+        "name": "Pinned bots"
+      },
+      {
+        "role": "listitem",
+        "name": "Super Bot — idle"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search tasks",
+        "placeholder": "Search tasks…"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Beta digest"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "text": "Beta digest"
+      }
+    ],
+    "endWaitMs": 12884,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

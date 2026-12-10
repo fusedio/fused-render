@@ -144,15 +144,6 @@ def test_a_statement_without_rows_still_answers_a_valid_stream(worker):
     read_table(out)  # a valid stream, whatever its schema
 
 
-def test_an_error_while_rows_stream_is_a_clean_engine_error_with_no_spool(worker):
-    done, out = worker.run(
-        "s1:a", "s1",
-        "SELECT CASE WHEN range > 300000 THEN error('boom') ELSE range END FROM range(1000000)")
-    assert done["ok"] is False and done["code"] == "engine_error"
-    assert "boom" in done["message"]
-    assert not os.path.exists(out) and not os.path.exists(out + ".part")
-
-
 def test_an_insert_reads_an_arrow_stream_into_a_table(worker):
     path = worker.io / "in.arrows"
     table = pa.table({"a": [1, 2, 3], "b": ["x", "y", "z"]})

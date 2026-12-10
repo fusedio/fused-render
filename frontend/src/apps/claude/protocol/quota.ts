@@ -124,7 +124,9 @@ export function limitHit(quota: Quota | null | undefined): quota is Quota {
  */
 export function isPlanLimitText(text: string | null | undefined): boolean {
   const low = (text || "").toLowerCase();
-  return low.includes("usage limit") || low.includes("session limit");
+  // "your 5-hour limit" / "weekly limit": the CLI's newer "You've hit your 5-hour
+  // limit · resets 9pm" and "…weekly limit…".
+  return ["usage limit", "session limit", "your 5-hour limit", "weekly limit"].some((w) => low.includes(w));
 }
 
 /** The ISO instant the comeback is due. */

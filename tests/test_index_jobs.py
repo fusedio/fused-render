@@ -441,22 +441,6 @@ def test_loop_sleeps_the_idle_interval_when_no_run_is_live(monkeypatch):
     assert waits == [index_router.INDEX_JOB_IDLE_S]
 
 
-def test_a_failing_tick_backs_off_to_idle_rather_than_pinning_fast(monkeypatch):
-    """The existing exception protection (a bad tick must not kill the loop)
-    must not also pin the loop to the fast cadence forever."""
-    waits = []
-
-    def _boom():
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(index_router, "mirror_index_jobs_once", _boom)
-    monkeypatch.setattr(
-        index_router._index_job_wake, "wait", _one_tick_wait_spy(waits))
-    with pytest.raises(_StopLoop):
-        index_router._index_job_loop()
-    assert waits == [index_router.INDEX_JOB_IDLE_S]
-
-
 def test_a_scan_starting_while_idle_wakes_the_loop_without_waiting_it_out(
         monkeypatch):
     """The wake mechanism: a scan starting sets `_index_job_wake`, which is

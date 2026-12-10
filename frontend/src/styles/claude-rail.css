@@ -427,7 +427,10 @@
   overscroll-behavior: contain;
   background: var(--bg);
   color: var(--fg);
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--bg) 70%, transparent),
@@ -1032,7 +1035,10 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
      it, so the border stands on a thin band of our own tone whatever panel
      is beneath — the same trick a menu on a menu uses. The drop shadow does
      the rest. */
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   box-shadow:

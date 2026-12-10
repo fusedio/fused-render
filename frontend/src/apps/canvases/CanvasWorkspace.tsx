@@ -201,12 +201,12 @@
 //     active element and the host rail's word (`railCardPinned`).
 import { isBackendOff, useAgentBackends } from "@platform/lib/agent-backends";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addCurrentApp } from "@platform/lib/api";
+import { addCurrentApp, onPrefsWrittenElsewhere } from "@platform/lib/api";
 import { CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import type { CanvasShot, CanvasShotAnswer, CanvasShotBy, CanvasShotWhat } from "@apps/claude";
 import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
-import { TAB_VISIBILITY_EVENT, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
+import { TAB_VISIBILITY_EVENT, isPageHidden, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
 import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
@@ -1491,6 +1491,88 @@ export default function CanvasWorkspace({
       document.removeEventListener("visibilitychange", check);
     };
   }, [env, name, owned]);
+
+  // THE FRAME'S ORIGIN CAN MOVE UNDER AN OPEN CANVAS — the custom env's only:
+  // the embed proxy switch (Preferences, often in another window or tab)
+  // starts or stops the loopback listener, and an edit to
+  // ~/.fused/settings.toml retargets it (a new port) or moves the workbench
+  // origin itself. The boot read above was the only one, so an open canvas
+  // kept framing the old origin — a stopped port, or the gateway's login
+  // redirect — until the app restarted. Status is read again when a
+  // preference is written elsewhere and when the canvas is looked at again
+  // (the server applies the proxy on that read), and the frame is moved only
+  // when the origin really changed: a reload drops the AI runs in flight.
+  const lastEmbedCheckRef = useRef(0);
+  useEffect(() => {
+    if (env !== "custom") return;
+    let cancelled = false;
+    // Only the newest read may move the frame: a focus read and a
+    // preference read can overlap, and the older answer landing last would
+    // put the old origin back.
+    let seq = 0;
+    const recheck = (throttle: boolean) => {
+      if (isPageHidden()) {
+        // A preference written while this canvas is out of sight: the next
+        // look must read status, however recently the last one did.
+        if (!throttle) lastEmbedCheckRef.current = 0;
+        return;
+      }
+      const now = Date.now();
+      if (throttle && now - lastEmbedCheckRef.current < FOCUS_CHECK_MIN_MS) return;
+      lastEmbedCheckRef.current = now;
+      const mine = ++seq;
+      void getCanvasesStatus()
+        .then((status) => {
+          const current = baseOriginRef.current;
+          const entry = status.envs[env];
+          // Superseded, not framed yet (the boot read owns the first
+          // origin), or a settings file mid-edit that names no endpoint.
+          if (cancelled || mine !== seq || !current || !entry?.available) return;
+          const base = entry.embed_url ?? entry.base_url;
+          let origin: string;
+          try {
+            origin = new URL(base).origin;
+          } catch {
+            return;
+          }
+          setWorkbenchBase(entry.base_url);
+          if (origin === current) return;
+          baseOriginRef.current = origin;
+          setBaseUrl(base);
+        })
+        .catch(() => undefined);
+    };
+    const onLook = () => recheck(true);
+    const offPrefs = onPrefsWrittenElsewhere(() => recheck(false));
+    window.addEventListener("focus", onLook);
+    document.addEventListener("visibilitychange", onLook);
+    window.addEventListener(TAB_VISIBILITY_EVENT, onLook);
+    // The host outlives this document: a closed tab removes the frame
+    // without unmounting, so its listener also goes on pagehide.
+    const host = hostWindow();
+    const offHost = () => {
+      try {
+        host?.removeEventListener("focus", onLook);
+      } catch {
+        /* the host went first */
+      }
+    };
+    try {
+      host?.addEventListener("focus", onLook);
+    } catch {
+      /* no host to hear */
+    }
+    if (host) window.addEventListener("pagehide", offHost);
+    return () => {
+      cancelled = true;
+      offPrefs();
+      window.removeEventListener("focus", onLook);
+      document.removeEventListener("visibilitychange", onLook);
+      window.removeEventListener(TAB_VISIBILITY_EVENT, onLook);
+      window.removeEventListener("pagehide", offHost);
+      offHost();
+    };
+  }, [env]);
 
   // Pointer enters the canvas pane: give the frame focus, unless the user is
   // mid-drag from elsewhere or typing (header). `preventScroll`: a focus
@@ -2934,7 +3016,12 @@ export default function CanvasWorkspace({
                  subsystem's "xo" layout over it: point notes only, the overlay
                  in this tab's document over the frame's box. */
               data-fused-annotate-target={WS_ROLE === "tab" ? "" : undefined}
-              style={{ width: "100%", height: "100%", border: 0 }}
+              // A BLOCK, NOT INLINE (owner, 2026-12-09: "the canvas tab is
+              // scrollable … don't clip workbench make it fit"): an inline
+              // frame sits on a line box, whose descender ran ~4px past the
+              // pane and scrolled the whole tab page, its scrollbar cutting
+              // the strip's line.
+              style={{ display: "block", width: "100%", height: "100%", border: 0 }}
             />
           ) : (
             !error &&

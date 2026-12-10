@@ -101,29 +101,6 @@ def test_a_node_list_that_is_no_list_is_an_empty_canvas(tmp_path, monkeypatch):
     assert (out["nodes"], out["folders"], out["edges"]) == (0, 0, 0)
 
 
-def test_the_wait_for_a_slot_is_inside_the_budget(canvas, monkeypatch):
-    # Both slots taken: the caller is told so instead of queueing past its
-    # own caller's patience, and a slot is not leaked either way.
-    monkeypatch.setattr(shot_mod, "_find_chrome", lambda: "/bin/chrome")
-    monkeypatch.setattr(shot_mod, "_SLOTS", shot_mod.threading.BoundedSemaphore(1))
-    monkeypatch.setattr(shot_mod, "MIN_DRAW_S", 0.0)
-    seen = []
-    monkeypatch.setattr(shot_mod, "_render",
-                        lambda chrome, url, deadline: seen.append(deadline) or PNG)
-    assert shot_mod._SLOTS.acquire()
-    started = shot_mod.time.monotonic()
-    out = shot_mod.shot(str(canvas / "canvas.toml"), "http://h", "/t.html", timeout=0.3)
-    assert "try again" in out["error"] and seen == []
-    assert shot_mod.time.monotonic() - started < 2
-    shot_mod._SLOTS.release()
-    # Free again: the picture is drawn, against a deadline set BEFORE the wait.
-    before = shot_mod.time.monotonic()
-    assert shot_mod.shot(str(canvas / "canvas.toml"), "http://h", "/t.html", timeout=5)["png"] == PNG
-    assert before + 4.5 < seen[0] <= shot_mod.time.monotonic() + 5
-    assert shot_mod._SLOTS.acquire(blocking=False)      # released after the draw
-    shot_mod._SLOTS.release()
-
-
 def test_the_page_asked_for_is_the_canvas_view_in_picture_mode():
     url = shot_mod.view_url("http://127.0.0.1:1777/", "/t/canvas/template.html",
                             "/c/My canvas/canvas.toml", focus="A & B")

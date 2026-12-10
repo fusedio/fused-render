@@ -170,6 +170,11 @@ export interface ErrorTurn {
   quota?: import("./types").Quota;
   /** A RESTORED failure's instant, epoch seconds (agent.py `_history`). */
   at?: number;
+  /** The failure that ENDED a run (the CLI's own error result), as opposed to
+   *  a refusal reported while a run was going ("Could not send"). Only such a
+   *  failure is resolved by a reply that comes after it with no new user line
+   *  in between: a background task's wake, the CLI carrying on by itself. */
+  runEnd?: boolean;
 }
 
 /** A context compaction: drawn as a divider with the summary folded away. Not

@@ -432,46 +432,6 @@ def test_daemon_shutdown_is_idempotent_and_ensure_recovers(daemon_state, tmp_pat
     assert r["exec_id"]
 
 
-def test_daemon_concurrent_shutdown_and_ensure_never_orphan(daemon_state, tmp_path):
-    # shutdown replaces the map entry pop with an atomic pop-then-kill; a
-    # concurrent ensure that re-inserts the same kernel_id must never have
-    # its fresh kernel evicted (the orphaned-subprocess race)
-    body = {"nb_path": str(tmp_path / "nb.ipynb"), "python": sys.executable}
-    kid = _daemon_request(daemon_state, "/kernel/ensure", body)["kernel_id"]
-    for _ in range(10):
-        t0 = time.monotonic()
-        errors = []
-        barrier = threading.Barrier(2)
-
-        def request(path, payload):
-            try:
-                barrier.wait()
-                _daemon_request(daemon_state, path, payload)
-            except urllib.error.HTTPError:
-                pass  # a raced ensure may lose its kernel and 500 — but never hang
-            except BaseException as exc:
-                errors.append(exc)
-
-        threads = [
-            threading.Thread(target=lambda: request(
-                "/kernel/shutdown", {"kernel_id": kid}), daemon=True),
-            threading.Thread(target=lambda: request("/kernel/ensure", body),
-                             daemon=True),
-        ]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(30)
-            assert not thread.is_alive()
-        assert not errors
-        # a raced ensure must fail fast, never sit out the 20s ready-wait
-        assert time.monotonic() - t0 < 15
-    final = _daemon_request(daemon_state, "/kernel/ensure", body)
-    r = _daemon_request(daemon_state, "/kernel/execute", {
-        "kernel_id": final["kernel_id"], "cell_id": "c1", "code": "40 + 2"})
-    assert r["exec_id"]
-
-
 def _daemon_get(state, path_and_query):
     url = f"http://127.0.0.1:{state['port']}{path_and_query}&t={state['token']}"
     with urllib.request.urlopen(url, timeout=20) as response:

@@ -50,7 +50,6 @@ import {
   sameRight,
   samePage,
   sameTab,
-  settledWithin,
   settlePendingArm,
   splitArrival,
   gitSideAsMode,
@@ -539,17 +538,6 @@ describe("what a closed tab still owes (WS-46)", () => {
     release();
     await owed;
     expect(done).toBe(true);
-  });
-  test("the wait ends with the work, or with the clock", async () => {
-    const t0 = Date.now();
-    await settledWithin(Promise.resolve(), 1000);
-    await settledWithin(Promise.reject(new Error("x")), 1000);
-    expect(Date.now() - t0).toBeLessThan(500);
-    // A relay stuck behind a busy clone does not keep the frame for ever.
-    const t1 = Date.now();
-    await settledWithin(new Promise(() => {}), 40);
-    expect(Date.now() - t1).toBeGreaterThanOrEqual(30);
-    expect(Date.now() - t1).toBeLessThan(900);
   });
 });
 

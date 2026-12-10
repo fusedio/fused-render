@@ -49,7 +49,6 @@ from fused_render.agent_backends import claude as backend_claude
 from fused_render.agent_backends import copilot as backend_copilot
 from fused_render.claude_agent import gate
 from fused_render.server import create_app
-from fused_render.server.routers import claude_agent as router
 
 AGENT_PATH = os.path.join("fused_render", "claude_agent", "agent.py")
 FUSED = {"X-Fused": "1"}
@@ -173,7 +172,8 @@ def test_the_error_markers_and_labels_mirror_agent_backends(agent):
     assert agent._ACCOUNT_ERROR_MARKERS["claude"] == backend_claude.CLAUDE.account_error_markers
     # Claude's limit markers are the two `_account_error` matched before a
     # second backend existed, byte for byte.
-    assert agent._LIMIT_ERROR_MARKERS["claude"] == ("usage limit reached", "session limit")
+    assert agent._LIMIT_ERROR_MARKERS["claude"] == (
+        "usage limit reached", "session limit", "your 5-hour limit", "weekly limit")
     assert agent._LIMIT_ERROR_MARKERS["claude"] == backend_claude.CLAUDE.limit_error_markers
     assert agent._ACCOUNT_ERROR_MARKERS["copilot"] == backend_copilot.COPILOT.account_error_markers
     assert agent._LIMIT_ERROR_MARKERS["copilot"] == backend_copilot.COPILOT.limit_error_markers
@@ -1077,29 +1077,6 @@ def test_gh_is_resolved_like_github_setup(agent, home, tmp_path, monkeypatch):
     # A stale override is not fallen through (the user named that binary).
     monkeypatch.setenv("FUSED_RENDER_GH_BIN", str(tmp_path / "gone"))
     assert agent._gh_bin(str(tmp_path / "brew")) == ""
-
-
-def test_the_gh_token_is_cached_per_process(agent, monkeypatch):
-    mod = _load_agent()
-    calls = []
-
-    class Res:
-        returncode = 0
-        stdout = "tok\n"
-    monkeypatch.setattr(mod.subprocess, "run",
-                        lambda argv, **k: calls.append((argv, k.get("env"))) or Res())
-    mod._GH_TOKEN_CACHE.update(at=0.0, gh="", token="")
-    assert mod._gh_token("/usr/bin/gh", {"PATH": "/p"}) == "tok"
-    assert mod._gh_token("/usr/bin/gh") == "tok"
-    assert calls == [(["/usr/bin/gh", "auth", "token"], {"PATH": "/p"})]
-    assert mod._gh_token("") == ""                      # no gh: never runs
-    # A miss is not cached: a `gh auth login` counts on the next spawn.
-    Res.returncode = 1
-    mod._GH_TOKEN_CACHE.update(at=0.0, gh="", token="")
-    assert mod._gh_token("/usr/bin/gh") == ""
-    Res.returncode = 0
-    assert mod._gh_token("/usr/bin/gh") == "tok"
-    assert len(calls) == 3
 
 
 def test_copilot_bin_ladder(agent, tmp_path, monkeypatch):

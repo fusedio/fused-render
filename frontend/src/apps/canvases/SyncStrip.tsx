@@ -176,9 +176,11 @@ export function SyncStrip({
         gap: 10,
         minWidth: 0,
         padding: "4px 12px",
-        // Fixed at the height a .btn (32px) gives it, so the strip does not
-        // jump when Pull / Open in workbench come and go.
-        height: 40,
+        // Fixed, so the strip does not jump when Pull / Open in workbench
+        // come and go — at a tab page's own bar height (owner, 2026-12-09:
+        // "increase height to match"): the explorer's path bar and the side
+        // panel's row 2 beside it end on the same line (`--topbar-h`).
+        height: 48,
         flex: "none",
         boxSizing: "border-box",
         borderBottom: `1px solid ${style.border}`,

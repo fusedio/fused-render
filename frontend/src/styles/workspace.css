@@ -803,11 +803,13 @@
   flex-direction: column;
 }
 
-/* The panel's heads' rule is the header line's colour (base.css
-   `--chrome-rule`, D1584), the strip's and the rails'. */
+/* The panel's heads' rule is the explorer bar's (owner, 2026-12-09: "the
+   borders bottom are too aggressive … make them same everywhere in task head
+   similar to what we have, explorer bottom border"): `--border`, the line
+   under `#breadcrumb` beside it. */
 .ws-panel .task-head,
 .ws-panel .ws-panel-slimhead {
-  border-bottom-color: var(--chrome-rule);
+  border-bottom-color: var(--border);
 }
 
 /* THE PANEL'S TWO-LINE TASK HEAD: ROW 1 IS THE STRIP'S BAND (owner,
@@ -864,6 +866,15 @@
   background-color: var(--ws-strip-bg);
 }
 :root.ws-host .claude-rail .sidebar-rail-dot {
+  border-color: var(--ws-strip-bg);
+}
+/* …AND THE LEFT RAIL TOO (owner, 2026-12-09: "left rail contrast, change bg
+   → make same color as right rail bg"): both rails, the strip and the
+   panel's row 1 are one black frame round the page. */
+:root.ws-host #sidebar.sidebar-collapsed {
+  background-color: var(--ws-strip-bg);
+}
+:root.ws-host #sidebar.sidebar-collapsed .sidebar-rail-dot {
   border-color: var(--ws-strip-bg);
 }
 

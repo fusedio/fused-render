@@ -181,11 +181,14 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   };
   useLayoutEffect(fitInput, [pending]);
   // The pane can get wider (gutter drag, preview toggle, window resize) after the text was measured; the old, taller
-  // height would then stay and leave a blank band above the text. Re-fit whenever the width changes.
+  // height would then stay and leave a blank band above the text. Re-fit whenever the width changes — unless the box is at
+  // its floor and nothing overflows it: the re-fit could only land on the floor again, and its collapse-and-measure forces a
+  // layout of the page, on every frame of a resize. (The placeholder wraps too, so an empty box is no shortcut.)
   useEffect(() => {
     const t = ta.current; if (!t) return;
     let lastW = 0;
-    const ro = new ResizeObserver(([e]) => { const w = e.contentRect.width; if (w !== lastW) { lastW = w; fitInput(); } });
+    const atFloor = () => t.offsetHeight <= Math.max(36, parseFloat(getComputedStyle(t).minHeight) || 0) && t.scrollHeight <= t.clientHeight;
+    const ro = new ResizeObserver(([e]) => { const w = e.contentRect.width; if (w !== lastW) { lastW = w; if (!atFloor()) fitInput(); } });
     ro.observe(t);
     return () => ro.disconnect();
   }, []);

@@ -171,3 +171,21 @@ def build_repo(root):
     write(root, "pkg/fresh.txt", "brand new\n")
     write(root, "README.md", "# fixture\n\nnow with more prose\n")
     return root
+
+
+def note_opened_sync(path):
+    """`git_upstream.note_app_opened(path)` run inline, without losing the
+    process-wide `_check_slot` race.
+
+    Other files in an xdist worker leave threads that take that slot (a
+    render's open check, the contrib lane's sync, which gives it up and takes
+    it back). A suite's fixture can drain it, but one of them can take it
+    again while the test builds its repos, and the public call's non-blocking
+    acquire then returns False with nothing checked: that failed
+    `test_post_rebase_action_is_refused_bad_action` in the v0.8.80 release
+    gate. This waits for the slot, then dispatches exactly as
+    `note_app_opened` does once it holds it."""
+    from fused_render import git_upstream
+
+    assert git_upstream._check_slot.acquire(timeout=git_upstream.TIMEOUT_S + 5)
+    return git_upstream._dispatch(path, lambda fn: fn())

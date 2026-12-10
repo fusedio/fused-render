@@ -8,7 +8,7 @@ import pytest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
-from _git_repo import git, git_available, with_remote, write  # noqa: E402
+from _git_repo import git, git_available, note_opened_sync, with_remote, write  # noqa: E402
 
 from fused_render import git_upstream
 
@@ -85,7 +85,7 @@ def test_open_fast_forwards_a_clean_behind_repo_and_reports_the_pull(tmp_path):
     _advance_remote(other)
     _advance_remote(other, "c.txt", "3\n", "c3")
 
-    git_upstream.note_app_opened(local, _runner=_sync)
+    note_opened_sync(local)
 
     assert os.path.exists(os.path.join(local, "c.txt"))
     assert git_upstream.known_repos() == []
@@ -99,7 +99,7 @@ def test_open_does_not_push(tmp_path):
     local, remote, _other = _make(tmp_path)
     before = _remote_head(remote)
     _commit(local, "mine.txt", "x\n", "mine")
-    git_upstream.note_app_opened(local, _runner=_sync)
+    note_opened_sync(local)
     assert _remote_head(remote) == before
 
 
@@ -109,7 +109,7 @@ def test_dirty_tree_blocks_the_pull_and_records_one_failure(tmp_path):
     write(local, "a.txt", "edited\n")
     head = _head(local)
 
-    git_upstream.note_app_opened(local, _runner=_sync)
+    note_opened_sync(local)
 
     assert _head(local) == head
     fails = git_upstream.sync_failures()
@@ -262,7 +262,7 @@ def test_setting_off_keeps_todays_behaviour(tmp_path, monkeypatch):
     local, _remote, other = _make(tmp_path)
     _advance_remote(other)
     head = _head(local)
-    git_upstream.note_app_opened(local, _runner=_sync)
+    note_opened_sync(local)
     assert _head(local) == head
     assert git_upstream.recent_pulls() == []
     (row,) = git_upstream.known_repos()
@@ -360,12 +360,12 @@ def test_auth_failure_on_open_fetch_records_a_row_offline_stays_silent(tmp_path,
     git(local, "remote", "set-head", "origin", "--auto")
     os.rename(_remote, _remote + ".moved")
     monkeypatch.setattr(git_upstream, "_classify", lambda *a, **k: "auth")
-    git_upstream.note_app_opened(local, _runner=_sync)
+    note_opened_sync(local)
     assert [f["reason"] for f in git_upstream.sync_failures()] == ["auth"]
     monkeypatch.setattr(git_upstream, "_sync_failures", {})
     monkeypatch.setattr(git_upstream, "_checked", {})
     monkeypatch.setattr(git_upstream, "_classify", lambda *a, **k: "offline")
-    git_upstream.note_app_opened(local, _runner=_sync)
+    note_opened_sync(local)
     assert git_upstream.sync_failures() == []
     assert root
 
@@ -437,7 +437,7 @@ def test_entry_probe_without_opened_does_not_trigger(tmp_path, monkeypatch):
 def test_busy_slot_open_is_parked_and_runs_when_the_slot_frees(tmp_path):
     local, _remote, other = _make(tmp_path)
     _advance_remote(other)
-    assert git_upstream._check_slot.acquire(blocking=False)
+    assert git_upstream._check_slot.acquire(timeout=git_upstream.TIMEOUT_S + 5)
     try:
         started = git_upstream.note_app_opened(local, _runner=_sync)
         assert started is False
@@ -454,7 +454,7 @@ def test_parked_opens_are_deduped_and_chain_one_at_a_time(tmp_path):
     b, _rb, other_b = _make(tmp_path, "b")
     _advance_remote(other_a)
     _advance_remote(other_b)
-    assert git_upstream._check_slot.acquire(blocking=False)
+    assert git_upstream._check_slot.acquire(timeout=git_upstream.TIMEOUT_S + 5)
     try:
         for path in (a, a, b):
             git_upstream.note_app_opened(path, _runner=_sync)
@@ -470,9 +470,9 @@ def test_parked_opens_are_deduped_and_chain_one_at_a_time(tmp_path):
 
 def test_parked_open_respects_the_throttle(tmp_path):
     local, _remote, other = _make(tmp_path)
-    git_upstream.note_app_opened(local, _runner=_sync)  # stamps the throttle
+    note_opened_sync(local)  # stamps the throttle
     _advance_remote(other)
-    assert git_upstream._check_slot.acquire(blocking=False)
+    assert git_upstream._check_slot.acquire(timeout=git_upstream.TIMEOUT_S + 5)
     try:
         git_upstream.note_app_opened(local, _runner=_sync)
     finally:

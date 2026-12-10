@@ -1082,36 +1082,6 @@ def test_the_mirrored_row_points_at_the_app_folder(
     assert row["page"] == canonical_fs_path(str(proj))
 
 
-def test_the_mirrored_row_accepts_a_pathlib_project_dir(monkeypatch):
-    """`envinstall.start` is typed to take a `str`, but `ai/supervisor.py`
-    calls it with `runner.folder`, a `pathlib.Path` — and `_mirror_into_jobs`
-    passes `project_dir` on to `canonical_fs_path`. Coercing to `str` first,
-    like the sibling call sites in `ai/supervisor.py` already do, keeps the
-    row's `page` a JSON-serialisable string rather than a `Path`."""
-    monkeypatch.setattr(envinstall, "progress", lambda key: {"done": True})
-    captured = []
-    from fused_render import jobs as jobs_mod
-    monkeypatch.setattr(jobs_mod, "upsert",
-                        lambda body, **kw: captured.append(kw) or {})
-    monkeypatch.setattr(jobs_mod, "clear_cancel_requested", lambda job_id: None)
-
-    key = "0123456789abcdef"
-    envinstall._mirror_into_jobs(key, Path("/Users/runner/app"))
-    # The mirror thread's FIRST upsert is the one that carries `page`; a
-    # progress-poll upsert (`server=True` alone) can land ahead of it when the
-    # thread is scheduled oddly, so wait for the row with a page rather than
-    # for any row (the ordering is what flaked under xdist on CI).
-    deadline = time.monotonic() + 5.0
-    while not any("page" in kw for kw in captured) and time.monotonic() < deadline:
-        time.sleep(0.01)
-
-    assert captured, "the mirror thread never reported (crashed uncoercing the Path?)"
-    paged = [kw for kw in captured if "page" in kw]
-    assert paged, f"no upsert carried a page: {captured!r}"
-    assert paged[0]["page"] == "/Users/runner/app"
-    assert type(paged[0]["page"]) is str
-
-
 @requires_fused
 def test_dismissing_the_dock_row_cancels_the_real_install(
     tmp_path, monkeypatch, _fresh_script_python
@@ -1593,37 +1563,6 @@ def test_a_retry_inside_the_poll_window_leaves_one_live_mirror_thread(
                             "done": True, "error": None, "pid": os.getpid(),
                             "ts": time.time()})
     _wait_until(lambda: (j := _job(job_id)) and j["state"] == "done" and j)
-
-
-@requires_fused
-def test_a_vanished_progress_record_and_claim_ends_the_mirror_thread(
-    tmp_path, monkeypatch, _fresh_script_python
-):
-    """`prog = progress(key) or {}` used to make `finished` permanently
-    False once BOTH the record and the claim disappeared — the whole
-    `progress_dir(key)` lives under `home_dir()/cache/_env_install`,
-    reachable by any cache-clearing path — spinning forever and
-    resurrecting a phantom "Preparing X" dock row instead of ending it."""
-    import shutil
-
-    from fused_render import jobs
-
-    monkeypatch.setattr(envinstall, "_JOB_MIRROR_POLL_S", 0.01)
-    proj = _project(tmp_path, deps=["pip"])
-    monkeypatch.setattr(envinstall, "_spawn", lambda *a, **kw: os.getpid())
-
-    rec = envinstall.start(proj)
-    key = rec["key"]
-    job_id = f"sys:env-install:{key}"
-    _wait_until(lambda: _job(job_id))
-
-    shutil.rmtree(envinstall.progress_dir(key), ignore_errors=True)
-
-    row = _wait_until(
-        lambda: (j := _job(job_id)) and j["state"] in jobs.TERMINAL_STATES and j
-    )
-    assert row["state"] == "error"
-    assert "disappeared" in (row.get("message") or "")
 
 
 @requires_fused

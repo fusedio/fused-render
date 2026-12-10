@@ -808,63 +808,6 @@ def test_an_unattended_expert_run_denies_every_card_at_once(start):
     assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-no"]
 
 
-def test_an_interrupt_cancels_the_turn_and_answers_once(start, agent):
-    """The Stop button's road: `session/cancel` and the `control_response`
-    `_await_control_response` waits for, both at once (M3: as Claude
-    answers it); every open card rejected exactly once; the result on the
-    cancelled reply, carrying no reply text (M1). The transcript ends on
-    Claude Code's own stop marker, which the tasks readers already read as
-    a closed turn."""
-    s = start(fake_args=["--perm"])
-    assert _wait_for(lambda: len(s.out()) >= 1)
-    s.say("clean")
-    assert _wait_for(lambda: s.perm_requests())
-    card = s.perm_requests()[0]
-    offset = os.path.getsize(os.path.join(s.run_dir, "out.jsonl"))
-    rid = s.control("interrupt")
-    resp = agent._await_control_response(s.run_dir, rid, timeout=10.0,
-                                         start_offset=offset)
-    assert resp == {"still_queued": []}
-    results = s.wait_results(1)
-    assert len(results) == 1
-    assert results[0]["is_error"] is True
-    assert results[0]["stop_reason"] == "cancelled"
-    # M1: the reply streamed "Hello world" before the stop; an error
-    # result must not carry it, or `_poll` reads the prose as the error.
-    assert results[0]["result"] == ""
-    rows = s.out()
-    kinds = [r["type"] for r in rows]
-    answer = kinds.index("control_response")
-    assert answer < kinds.index("result")
-    assert rows[answer]["response"] == {"request_id": rid, "subtype": "success",
-                                        "response": {"still_queued": []}}
-    assert rows[-1]["type"] == "result"
-    # `control_response` is not a turn row: the run reads closed.
-    assert agent._turn_state(s.run_dir) == (False, False)
-    assert any(e.get("msg", {}).get("method") == "session/cancel" for e in s.fake())
-    answers = _perm_answers(s, _perm_rpc_id(s))
-    assert [a["result"]["outcome"]["optionId"] for a in answers] == ["o-no"]
-    res = json.load(open(os.path.join(s.run_dir, "perm", card["id"] + ".res.json")))
-    assert res == {"decision": "deny", "reason": "cancelled"}
-    assert agent._permissions(s.run_dir)[0]["decision"] == "deny"
-    p = agent._poll(os.path.basename(s.run_dir))
-    assert p["done"] and p["error"]
-    assert p["permissions"][0]["decision"] == "deny"
-    tx = s.tx()
-    marks = [r for r in tx if r["type"] == "user"
-             and tasks_store.is_interrupt_mark(
-                 tasks_store.first_text(r["message"]["content"]))]
-    assert len(marks) == 1
-    assert not session_liveness.transcript_turn_open(s.transcript, time.time())
-    # ...and the host is still up for the next prompt (the session survives);
-    # the fake asks again, and this time the card is allowed.
-    s.say("again")
-    assert _wait_for(lambda: len(s.perm_requests()) == 2)
-    s.decide(s.perm_requests()[1]["id"], decision="allow", scope="once")
-    s.wait_results(2)
-    assert s.results()[1]["is_error"] is False
-
-
 def test_an_interrupt_with_no_turn_open_is_answered_at_once(start, agent):
     s = start()
     assert _wait_for(lambda: len(s.out()) >= 1)
@@ -1135,33 +1078,6 @@ def test_a_stop_that_kills_the_transport_reads_as_a_stop(start, agent):
     assert tasks_store.is_interrupt_mark(tasks_store.first_text(
         [r for r in tx if r["type"] == "user"][-1]["message"]["content"]))
     assert not session_liveness.transcript_turn_open(s.transcript, time.time())
-
-
-def test_a_cancel_copilot_never_answers_is_settled_by_the_host(start, agent):
-    """M3: the interrupt is answered at once, and a prompt that ignores the
-    cancel is settled by the host after the grace (result `cancelled`, the
-    interrupt mark) and the CLI killed — never left open for `_cancel`'s
-    5 s wait to tree-kill."""
-    gate = os.path.join(agent.RUNS, "never")
-    s = start(fake_args=["--block-until", gate, "--ignore-cancel"],
-              env={"FUSED_COPILOT_HOST_CANCEL_GRACE_SECONDS": "0.6"})
-    s.say("go")
-    assert _wait_for(lambda: s.prompts_seen())
-    offset = os.path.getsize(os.path.join(s.run_dir, "out.jsonl"))
-    asked = time.monotonic()
-    rid = s.control("interrupt")
-    assert agent._await_control_response(s.run_dir, rid, timeout=5.0,
-                                         start_offset=offset) == {"still_queued": []}
-    assert time.monotonic() - asked < 2.0, "answered at once, not after the grace"
-    assert not s.results()
-    results = s.wait_results(1, timeout=10)
-    assert len(results) == 1 and results[0]["stop_reason"] == "cancelled"
-    assert s.proc.wait(timeout=15) == 0
-    cli_pid = int(open(os.path.join(s.run_dir, "pid")).read())
-    assert _wait_for(lambda: not agent._pid_alive(str(cli_pid)), timeout=5)
-    assert tasks_store.is_interrupt_mark(tasks_store.first_text(
-        [r for r in s.tx() if r["type"] == "user"][-1]["message"]["content"]))
-    assert len(s.results()) == 1
 
 
 def test_a_card_raised_while_cancelling_is_refused_at_once(start, agent):

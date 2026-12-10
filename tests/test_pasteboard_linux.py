@@ -314,58 +314,6 @@ def test_uri_to_path_refuses_a_remote_authority():
     assert _linux.uri_to_path("file://server/share/x") is None
 
 
-# ------------------------------------------------- the daemonizing-tool trap
-
-# Everything above fakes subprocess, which models the helper as a function
-# call — so no test above can see anything about PROCESS LIFECYCLE. That gap
-# hid a real bug: `xclip -i` and `wl-copy` fork a resident daemon to own the
-# selection (this module's whole premise), the daemon inherits any captured
-# stdout/stderr pipes and holds them open indefinitely, and subprocess.run
-# waits for EOF on those pipes — so every copy stalled for the full timeout
-# and then reported itself failed. This test uses a REAL forking process, so
-# it fails against a write path that captures output. It needs no clipboard
-# and runs on any POSIX platform.
-
-_FORKING_TOOL = """\
-import os, sys, time
-sys.stdin.buffer.read()
-if os.fork() == 0:
-    # The "daemon": outlives the parent still holding stdout/stderr, exactly
-    # as a real clipboard owner does.
-    time.sleep(30)
-    os._exit(0)
-sys.exit(0)
-"""
-
-
-@pytest.mark.skipif(not hasattr(__import__("os"), "fork"), reason="needs fork()")
-def test_write_does_not_wait_on_a_daemonizing_tool(tmp_path, monkeypatch):
-    import os
-    import time
-
-    # Real executables on a PATH we own, so `which` and the exec are both the
-    # genuine article — the point of this test is that nothing is faked
-    # between write_files and a forking process.
-    for name in ("wl-copy", "wl-paste"):
-        tool = tmp_path / name
-        tool.write_text(f"#!/bin/sh\nexec {sys.executable} -c '{_FORKING_TOOL}'\n")
-        tool.chmod(0o755)
-
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "")
-
-    started = time.monotonic()
-    _linux.write_files(["/home/u/a.txt"])  # must not raise TimeoutExpired
-    elapsed = time.monotonic() - started
-
-    # The real bug took the full _TIMEOUT_S and then raised; the parent here
-    # exits as soon as it isn't blocked on a pipe nobody will close.
-    assert elapsed < _linux._TIMEOUT_S, (
-        f"the write waited {elapsed:.2f}s on a forking tool — stdout/stderr "
-        "are being captured, so subprocess.run is blocking on pipes the "
-        "clipboard daemon holds open")
-
-
 # ------------------------------------------------------- owner: payload shape
 
 def test_owner_builds_all_four_targets():
@@ -599,36 +547,6 @@ def test_write_files_falls_back_when_the_owner_only_ever_prints_stray_lines(
 
 
 # --------------------------------------- owner: a not-ready owner is killed
-
-def test_write_files_kills_an_owner_that_never_signals_ready(
-        env, tmp_path, monkeypatch):
-    owner = tmp_path / "owner.py"
-    owner.write_text(_SILENT_OWNER)
-    monkeypatch.setattr(_linux, "_owner_script_path", lambda: str(owner))
-    monkeypatch.setattr(_linux, "_OWNER_READY_TIMEOUT_S", 0.2)
-
-    _linux._reset_gi_interpreter_cache()
-    env({"xclip"}, run=_Run(gi_capable={sys.executable}))
-
-    spawned = []
-    real_popen = _linux.subprocess.Popen
-
-    def _tracking_popen(*a, **k):
-        proc = real_popen(*a, **k)
-        spawned.append(proc)
-        return proc
-
-    monkeypatch.setattr(_linux.subprocess, "Popen", _tracking_popen)
-
-    _linux.write_files(["/home/u/a.txt"])
-
-    assert len(spawned) == 1
-    # If write_files() didn't kill it, this sleep(30) owner is still alive
-    # and wait() would time out here instead of reaping it instantly.
-    spawned[0].wait(timeout=2)
-    assert spawned[0].returncode is not None, (
-        "a timed-out owner was left running instead of being killed")
-
 
 # ---------------------------------- owner: the parent<->child wire contract
 

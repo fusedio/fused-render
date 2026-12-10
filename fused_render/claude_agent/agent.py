@@ -387,7 +387,7 @@ _LIMIT_ERROR_MARKERS = {
     # Claude's are the two this function matched before a second backend
     # existed, byte for byte: a looser "usage limit" would rewrite errors
     # that were never rewritten.
-    "claude": ("usage limit reached", "session limit"),
+    "claude": ("usage limit reached", "session limit", "your 5-hour limit", "weekly limit"),
     "copilot": ("ai credits", "premium request", "rate limit", "quota"),
     "codex": ("rate limit", "usage limit", "quota", "insufficient_quota",
               "spend control", "too many requests", "429"),
@@ -10418,12 +10418,18 @@ def _account_error(error: str, backend: str = "") -> str:
     return error
 
 
+#: The plan limit's words in Claude Code's own sentences: "Claude usage limit
+#: reached", "You've hit your session limit", and the newer "You've hit your
+#: 5-hour limit" / "…weekly limit…" (CLI 2.1.3xx).
+_CLAUDE_LIMIT_WORDS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
+
+
 def _is_limit_error(text: str) -> bool:
     """Whether an error line is the plan's usage limit — the same substrings
     `_account_error` rewrites on, so the two can never disagree about which
     failures are "a clock" rather than "a break"."""
     low = (text or "").lower()
-    return "usage limit" in low or "session limit" in low
+    return any(w in low for w in _CLAUDE_LIMIT_WORDS)
 
 
 def _is_limit_turn(turn: dict) -> bool:
@@ -13336,7 +13342,7 @@ def _result_error(row: dict, cli_name: str) -> str:
     mode could not check some tool calls, so they did not run. There `result`
     is the model's whole reply, which the chat already draws; the failure is
     in `errors`, each entry ending in a `[tag]` that is the CLI's, not the
-    reader's."""
+    reader's (D1607)."""
     if row.get("terminal_reason") == "completed":
         notes = [re.sub(r"\s*\[[a-z_]+\]\s*$", "", str(e)).strip()
                  for e in row.get("errors") or []]

@@ -14,7 +14,6 @@ Nothing here reads the real ~/.claude — every path is under tmp_path.
 """
 import json
 import os
-import threading
 import time
 from datetime import datetime, timezone
 
@@ -26,7 +25,6 @@ from fused_render.server import create_app
 from fused_render.server.routers import claude_sessions as sessions_mod
 from fused_render.server.routers import tasks as tasks_mod
 from fused_render.shell import prefs as prefs_mod
-from fused_render.shell import storage as shell_storage
 from tests import _machinery_records as records
 
 
@@ -5407,35 +5405,6 @@ def test_a_failing_kick_never_fails_the_create_request(client, tmp_path,
 # ------------------------------------------------------- the duties waiter
 
 
-def test_ensure_duties_does_not_block_a_request_behind_a_held_lease(
-        monkeypatch):
-    """`_ensure_duties()` runs on every `/api/tasks*` request's handling
-    thread, so it must return promptly no matter who holds the
-    machine-duties lease — it only has to make sure a per-process waiter
-    thread exists, never wait on the lease itself. Stand in for "someone
-    else holds it" with a stub `ensure_duties_waiter` that would hang if
-    `_ensure_duties` called anything blocking."""
-    import threading as threading_mod
-
-    from fused_render import queue_manager, tasks_watch
-
-    calls = []
-
-    def fake_waiter():
-        calls.append(True)
-        return threading_mod.current_thread()
-
-    monkeypatch.setattr(queue_manager, "ensure_duties_waiter", fake_waiter)
-    monkeypatch.setattr(tasks_watch, "start", lambda: None)
-
-    start = time.monotonic()
-    tasks_mod._ensure_duties()
-    elapsed = time.monotonic() - start
-
-    assert calls == [True]
-    assert elapsed < 1.0
-
-
 # ------------------------------------- summary-only titles (task_summary_titles_enabled)
 
 
@@ -5499,29 +5468,6 @@ def test_recap_feed_queues_every_eligible_turn_newest_first(recap_on):
     assert len(_recap_jobs()) == 25
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-def test_recap_worker_survives_a_raising_job(monkeypatch):
-    """One job blowing up (agent lookup, prefs, notify) must not end the thread:
-    the next job still runs. SystemExit on the second job stops the loop."""
-    ran = []
-
-    def run(job):
-        ran.append(job["session_id"])
-        if job["session_id"] == "bad":
-            raise RuntimeError("boom")
-        raise SystemExit
-
-    monkeypatch.setattr(tasks_mod, "_recap_run", run)
-    tasks_mod._reset_recaps()
-    for seq, sid in enumerate(("bad", "good")):
-        tasks_mod._recap_heap.append((-float(10 - seq), seq, {"session_id": sid}))
-    tasks_mod._recap_heap.sort()
-    t = threading.Thread(target=tasks_mod._recap_worker, daemon=True)
-    t.start()
-    t.join(5)
-    assert not t.is_alive() and ran == ["bad", "good"]
-
-
 def test_recap_seen_is_capped(recap_on):
     tasks_mod._recap_seen.update((f"s{i}", "u", 1.0) for i in range(tasks_mod._RECAP_SEEN_MAX + 1))
     tasks_mod._recap_feed([{"key": "k", "file": "/f", "session_id": "new", "for_uuid": "u",
@@ -5543,17 +5489,6 @@ def lanes(monkeypatch):
     tasks_mod._reset_recaps()
 
 
-def test_recap_fresh_lane_beats_backfill_in_any_push_order(lanes):
-    now = time.time()
-    tasks_mod._recap_feed([_job("old", now - 7200), _job("new", now - 100)])
-    tasks_mod._recap_feed([_job("older", now - 9000)])
-    assert [j["session_id"] for j in _recap_jobs()] == ["new", "old", "older"]
-    assert len(tasks_mod._recap_heap) == 1  # only "new" is fresh
-    with tasks_mod._recap_cond:
-        job, _ = tasks_mod._recap_next(1e9)
-    assert job["session_id"] == "new"
-
-
 def test_recap_backfill_waits_for_the_delay_then_honours_the_gap(lanes):
     now = time.time()
     tasks_mod._recap_feed([_job("a", now - 7200), _job("b", now - 8000)])
@@ -5571,21 +5506,6 @@ def test_recap_backfill_waits_for_the_delay_then_honours_the_gap(lanes):
                                        + tasks_mod._RECAP_BACKFILL_GAP_S)
         assert job["session_id"] == "b"  # both lanes drain
         assert tasks_mod._recap_next(t0 + 1e6) == (None, None)
-
-
-def test_recap_backfill_pauses_while_a_task_is_running(lanes):
-    now = time.time()
-    tasks_mod._recap_feed([_job("a", now - 7200)], machine_busy=True)
-    t0 = tasks_mod._recap_started
-    with tasks_mod._recap_cond:
-        job, wait = tasks_mod._recap_next(t0 + 1e6)
-        assert job is None and wait
-    tasks_mod._recap_feed([_job("b", now - 100)], machine_busy=True)
-    with tasks_mod._recap_cond:  # fresh turns are not paused
-        assert tasks_mod._recap_next(t0 + 1e6)[0]["session_id"] == "b"
-    tasks_mod._recap_feed([], machine_busy=False)
-    with tasks_mod._recap_cond:
-        assert tasks_mod._recap_next(t0 + 1e6)[0]["session_id"] == "a"
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")

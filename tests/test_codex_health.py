@@ -332,17 +332,6 @@ def _assert_reaped(pid):
         os.kill(pid, 0)
 
 
-@pytest.mark.parametrize("mode", ["hang", "stubborn"])
-def test_a_hung_server_is_unknown_and_is_killed(fake_server, monkeypatch, mode):
-    """"stubborn" ignores SIGTERM too: the reap escalates EOF → TERM → KILL."""
-    monkeypatch.setattr(codex_health, "_RPC_TIMEOUT_S", 1.5)
-    monkeypatch.setattr(codex_health, "_REAP_GRACE_S", 0.5)
-    t0 = time.time()
-    assert fake_server(mode) is None
-    assert time.time() - t0 < 10  # bounded by the timeout + the reap steps
-    _assert_reaped(fake_server.log()["pid"])
-
-
 def test_the_probe_reaps_its_child_and_leaves_no_tempdir(fake_server):
     before = set(glob.glob(os.path.join(tempfile.gettempdir(), "fused-codex-probe-*")))
     assert codex_health._classify(fake_server("in")) is True

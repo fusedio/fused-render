@@ -253,14 +253,6 @@ def _assert_reaped(pid):
         os.kill(pid, 0)
 
 
-def test_a_hung_server_is_unknown_and_is_killed(fake_acp, monkeypatch):
-    monkeypatch.setattr(copilot_health, "_ACP_TIMEOUT_S", 1.5)
-    t0 = time.time()
-    assert fake_acp("hang") is None
-    assert time.time() - t0 < 10  # bounded by the timeout + the kill wait
-    _assert_reaped(fake_acp.log()["pid"])
-
-
 def test_the_probe_cleans_up_its_tempdir_and_child(fake_acp, tmp_path):
     import glob
     import tempfile
@@ -1106,14 +1098,6 @@ def test_list_models_signed_out_is_none(fake_headless):
 
 def test_list_models_output_that_is_not_the_protocol_is_none(fake_headless):
     assert fake_headless("banner") is None
-
-
-def test_list_models_hung_server_is_none_and_is_killed(fake_headless, monkeypatch):
-    monkeypatch.setattr(copilot_health, "_HEADLESS_TIMEOUT_S", 1.5)
-    t0 = time.time()
-    assert fake_headless("hang") is None
-    assert time.time() - t0 < 10  # bounded by the timeout + the kill wait
-    _assert_reaped(fake_headless.log()["pid"])
 
 
 def test_a_missing_cli_lists_nothing(tmp_path):

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "e2e": {
+      "command": "sh",
+      "args": ["-c", "cd e2e && exec npm exec --no -- e2e mcp"],
+      "env": { "E2E_TELEMETRY_DISABLED": "1" }
+    }
+  }
+}

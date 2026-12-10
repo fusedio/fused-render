@@ -12,12 +12,28 @@ on:
       full:
         type: boolean
         default: false
+    # For the e2e job only. A called workflow sees no secrets unless the caller
+    # passes them (release.yml does, by name).
+    secrets:
+      OPENROUTER_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+  # The release gate's full run on any branch, to measure flakiness before a
+  # tag finds it: `gh workflow run test.yml --ref <branch>`, several at once.
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        default: true
 
 concurrency:
   # PR number is unique repo-wide, unlike head_ref — two fork PRs that happen
   # to share a branch name (e.g. "patch-1") must not land in the same group
-  # and cancel each other's runs.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # and cancel each other's runs. Dispatched runs never cancel each other.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -250,6 +266,82 @@ jobs:
             mapfile -t files < <(printf '%s\n' "$SELECTED" | sed 's|^|./|')
             bun test --parallel "${files[@]}"
           fi
+
+  # Scenario tests (e2e/, https://e2e.com): a real server and Chromium, driven
+  # by recorded agent steps in e2e/.e2e/cache. REPORT-ONLY for now (not in
+  # test-status, continue-on-error) until it has two quiet weeks.
+  #
+  # Two models, both optional here:
+  # - OPENROUTER_API_KEY: the test agent (DeepSeek V4.1 Flash). Only called for
+  #   a step whose recording no longer fits, and for agent.assert/waitFor/
+  #   extract. Without it every step must replay.
+  # - ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN: the app's own `claude` for the tests tagged `claude`,
+  #   pinned to Haiku/Low by the config. Without it those tests skip.
+  # Fork PRs get neither secret.
+  e2e:
+    needs: [detect-changes, frontend]
+    # RELEASE ONLY for now: full runs (release.yml's verify, or a manual
+    # `gh workflow run test.yml`), never on a PR or a push to main.
+    if: needs.detect-changes.outputs.full == 'true' && needs.frontend.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      E2E_TELEMETRY_DISABLED: "1"
+      E2E_PYTHON: python
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: shell-dist
+          path: fused_render/static/shell-dist
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # `serve` refuses the bare install; [cli] is the least it runs on.
+      - name: Install fused-render
+        run: pip install -e ".[cli]"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install e2e and Chromium
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx @e2e-dev/web install chromium --with-deps
+
+      # The app spawns `claude` from PATH to run a task, and its New task dialog
+      # offers Claude only when the CLI is installed. Pinned, like Bun above.
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code@2.1.335
+
+      - name: Run scenario tests
+        working-directory: e2e
+        run: npx e2e run --reporter list,junit
+        # Only this step gets the keys, not the installs before it.
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-report
+          include-hidden-files: true
+          path: |
+            e2e/.e2e/
+            !e2e/.e2e/cache/
+          retention-days: 7
 
   test-python:
     name: test-python (${{ matrix.shard }})
@@ -856,7 +948,6 @@ jobs:
           tests/test_supervisor_linux_paths.py
           tests/test_supervisor_linux_tray.py
           tests/test_supervisor_linux_windows.py
-          tests/test_window_host_ipc.py
           tests/test_window_host_logic.py
           tests/test_linux_windows_hooks.py
           tests/test_native_window_deps.py

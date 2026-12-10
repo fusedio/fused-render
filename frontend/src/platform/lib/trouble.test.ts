@@ -1,6 +1,6 @@
 // The classification is the whole feature: get it wrong and the user is sent
 // to a page about installing something they already have.
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import {
   CLAUDE_INSTALL_COMMAND,
@@ -541,4 +541,12 @@ test("the OpenCode brief installs with npm and signs in from a terminal", () => 
   expect(signedOut).not.toContain("codex login");
   expect(signedOut).not.toContain("GEMINI_API_KEY");
   expect(signedOut).not.toContain(OPENCODE_INSTALL_COMMAND);
+});
+
+describe("the CLI's newer limit sentences", () => {
+  test("a 5-hour or weekly limit is the plan limit, never a generic failure", () => {
+    expect(troubleKind("You've hit your 5-hour limit · resets 9pm (America/New_York)")).toBe("limit");
+    expect(troubleKind("You've hit your weekly limit · resets Mon 9am")).toBe("limit");
+    expect(troubleKind("Command exceeded the 15-hour limit")).not.toBe("limit");
+  });
 });
