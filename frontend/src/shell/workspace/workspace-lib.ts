@@ -18,7 +18,7 @@ import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath, viewFsPathFromPath } from "@shell/current-apps-lib";
 import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { modeTitle } from "@platform/lib/mode-name";
-import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
+import { canvasNameFromPath, isEnvSlug, type WorkbenchEnv } from "@apps/canvases/api";
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
@@ -1708,7 +1708,7 @@ export function asRailPlace(x: unknown): RailPlace | null {
   }
   if (
     p.kind === "canvas" &&
-    (p.env === "unstable" || p.env === "prod" || p.env === "custom") &&
+    isEnvSlug(p.env) &&
     str(p.name) &&
     optStr(p.dir) &&
     optStr(p.file)
@@ -1736,7 +1736,7 @@ export function placeOfUrl(url: string): RailPlace | null {
   const { path } = splitUrl(url);
   const app = appPathFromPath(path);
   if (app !== null) return { kind: "folder", dir: app, word: "App" };
-  const canvas = /^\/canvases\/(unstable|prod|custom)\/([A-Za-z0-9_]+)$/.exec(path);
+  const canvas = /^\/canvases\/([a-z][a-z0-9-]{1,30})\/([A-Za-z0-9_]+)$/.exec(path);
   if (canvas) return { kind: "canvas", env: canvas[1] as WorkbenchEnv, name: canvas[2], dir: null };
   if (!path.startsWith(EXPLORER_VIEW + "/") || isLayoutSentinel(path)) return null;
   const fsPath = fsPathOfViewPath(path);

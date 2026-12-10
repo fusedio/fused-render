@@ -4,7 +4,7 @@
 (`_worker.py`), started on the first run there and kept up: the SDK import
 and its per-process setup are paid once. A worker is replaced when the
 signed-in account changes (`canvases._listing_account`, the hashed `sub`) or,
-for the custom env, ~/.fused/settings.toml does (`canvases.fused_settings_sig`),
+for a named deployment, ~/.fused/settings.toml does (`canvases.fused_settings_sig`),
 stopped after IDLE_S without a run, and stopped on quit (`shutdown`, a rung of
 app.py's `_stop_children`).
 
@@ -171,11 +171,11 @@ def _spawn(env: str, account: tuple) -> _Worker:
 def _worker_for(env: str) -> _Worker:
     from fused_render import canvases
 
-    # Who it signs in as, and for the custom env what it targets: the SDK
+    # Who it signs in as, and for a deployment what it targets: the SDK
     # read ~/.fused/settings.toml once, at import, so an edit there needs a
     # fresh worker exactly as another login does.
     account = (canvases._listing_account(env),
-               canvases.fused_settings_sig() if env == canvases.CUSTOM_WORKBENCH_ENV else None)
+               canvases.fused_settings_sig() if canvases._deployment(env) is not None else None)
     stale = None
     with _LOCK:
         if _refused:

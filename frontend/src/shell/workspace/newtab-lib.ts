@@ -75,7 +75,7 @@ export interface NewTabDeskItem {
   /** The app's entry page (canonical path), or null when it has none — a
    *  favourite saved on that page is listed as the app. */
   entry: string | null;
-  /** A canvas clone: its environment's label ("Unstable", "Fused hosted"). */
+  /** A canvas clone: its environment's label ("Unstable", "Fused prod"). */
   canvas: { envLabel: string } | null;
 }
 

@@ -407,7 +407,7 @@ def test_status_reports_signed_out(harness):
     assert body["cli_found"] is True
     assert body["logged_in"] is False
     assert body["login_in_flight"] is False
-    assert set(body["envs"]) == {"unstable", "staging", "prod", "custom"}
+    assert set(body["envs"]) == {"unstable", "staging", "prod"}
     assert all(e["base_url"] for e in body["envs"].values())
 
 
@@ -1025,6 +1025,13 @@ def test_unstable_is_never_a_user_pick_and_joins_for_staff(monkeypatch, tmp_path
     # The stored picks mean nothing without the verdict.
     assert fusedcli_mod._enabled_envs_from(
         {"workbench_envs_enabled": ["prod"], key: ["staging"]}) == ("prod",)
+
+
+def test_a_moved_custom_is_enabled_once(monkeypatch):
+    """`[envs.custom]` makes `custom` both a built-in env and a deployment key."""
+    monkeypatch.setattr(fusedcli_mod, "deployment_keys", lambda: ("custom", "acme"))
+    assert fusedcli_mod._enabled_envs_from(
+        {"workbench_envs_enabled": ["prod", "custom", "acme"]}) == ("prod", "custom", "acme")
 
 
 def test_only_staff_may_switch_the_internal_environments(harness):
@@ -1688,21 +1695,22 @@ def test_token_requires_login(harness):
 
 
 def _custom_auth_home(monkeypatch, tmp_path, auth: bool = True):
-    """HOME with a `~/.fused/settings.toml` naming its own `[auth]` store, and
-    the harness's store override dropped so the per-env rule decides.
-    Returns (prod/unstable store, custom store)."""
+    """HOME with a `~/.fused/settings.toml` whose `[envs.custom]` names its
+    own `[auth]` store, and the harness's store override dropped so the
+    per-env rule decides. Returns (prod/unstable store, custom store)."""
     home = tmp_path / "home"
     (home / ".fused").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("FUSED_RENDER_FUSED_CREDENTIALS", raising=False)
-    toml = 'base_url = "https://abc.fused.io/server/v1"\n'
+    toml = '[envs.custom]\nbase_url = "https://abc.fused.io/server/v1"\n'
     if auth:
-        toml += '[auth]\ncredentials_path = "~/.fused/credentials-abc"\n'
+        toml += '[envs.custom.auth]\ncredentials_path = "~/.fused/credentials-abc"\n'
     (home / ".fused" / "settings.toml").write_text(toml, encoding="utf-8")
     # Back to fused's own `~` paths, now under this HOME (conftest hides the
     # machine's settings file from every test).
     monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES",
                         ("~/.fused/settings.toml", "~/.fused/settings.json"))
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
     return home / ".fused" / "credentials", home / ".fused" / "credentials-abc"
 
 
@@ -1711,15 +1719,15 @@ def _write_token(path, token: str) -> None:
 
 
 def test_custom_reads_the_settings_files_auth_store(tmp_path, monkeypatch):
-    """custom runs leave FUSED_ENV unset, so fused keeps the settings file's
-    `[auth] credentials_path`; prod/unstable reset to the hosted default. No
-    `[auth]` path means fused's default store; the test override wins all."""
+    """custom reads its table's `[auth] credentials_path`; prod/unstable
+    reset to the hosted default. No `[auth]` path means the per-key default
+    store; the test override wins all."""
     hosted, custom = _custom_auth_home(monkeypatch, tmp_path)
     assert canvases_mod.credentials_file("custom") == str(custom)
     assert canvases_mod.credentials_file("prod") == str(hosted)
     assert canvases_mod.credentials_file("unstable") == str(hosted)
     _custom_auth_home(monkeypatch, tmp_path / "plain", auth=False)
-    assert canvases_mod.credentials_file("custom").endswith("/.fused/credentials")
+    assert canvases_mod.credentials_file("custom").endswith("/.fused/credentials-custom")
     monkeypatch.setenv("FUSED_RENDER_FUSED_CREDENTIALS", "/x/creds")
     assert canvases_mod.credentials_file("custom") == "/x/creds"
 
@@ -1760,15 +1768,15 @@ def test_status_with_an_unusable_env_describes_the_default_login(harness, monkey
         assert res.json()["auth_env"] == expected
 
 
-def test_login_for_custom_runs_with_fused_env_unset(harness, tmp_path, monkeypatch):
-    """The custom sign-in must reach the settings file's `[auth]` tenant, which
-    only a run with FUSED_ENV unset reads; a bad env is refused."""
+def test_login_for_custom_runs_with_fused_env_custom(harness, tmp_path, monkeypatch):
+    """The custom sign-in must reach its table's `[auth]` tenant; a bad env is
+    refused."""
     _custom_auth_home(monkeypatch, tmp_path)
     assert harness.client.post("/api/canvases/login?env=qa", headers=GUARD).status_code == 400
     res = harness.client.post("/api/canvases/login?env=custom", headers=GUARD)
     assert res.status_code == 200
     canvases_mod._active_login.proc.wait(10)
-    assert [e for e, argv in harness.env_calls() if "login" in argv] == [None]
+    assert [e for e, argv in harness.env_calls() if "login" in argv] == ["custom"]
 
 
 def test_a_login_for_another_store_is_neither_reused_nor_cancelled(harness, tmp_path, monkeypatch):
@@ -1782,7 +1790,7 @@ def test_a_login_for_another_store_is_neither_reused_nor_cancelled(harness, tmp_
     canvases_mod._active_login = canvases_mod._ActiveLogin(
         proc=proc, started_at=time.time(), store=str(hosted))
     res = harness.client.post("/api/canvases/login?env=custom", headers=GUARD)
-    assert res.status_code == 409 and res.json()["code"] == "busy"
+    assert res.status_code == 409 and res.json()["code"] == "login_busy"
     assert harness.client.get("/api/canvases/status?env=custom").json()["login_in_flight"] is False
     assert harness.client.get("/api/canvases/status?env=prod").json()["login_in_flight"] is True
     monkeypatch.setenv("FUSED_STUB_LOGOUT_FILE", str(custom))
@@ -3231,28 +3239,13 @@ def test_status_lists_every_environment_and_the_default(harness):
     body = harness.client.get("/api/canvases/status").json()
     assert body["workbench_env"] == fusedcli_mod.DEFAULT_WORKBENCH_ENV == OTHER_ENV
     assert body["locked"] is False
-    assert set(body["envs"]) == {"unstable", "staging", "prod", "custom"}
+    assert set(body["envs"]) == {"unstable", "staging", "prod"}
     assert body["envs"][OTHER_ENV]["canvases_dir"] == str(harness.base / OTHER_ENV / "user")
     assert body["envs"][OTHER_ENV]["cloned_count"] == 1
     assert body["envs"][ENV]["cloned_count"] == 0
     assert body["envs"]["prod"]["base_url"] == "https://www.fused.io"
     for gone in ("workbench_base_url", "canvases_dir", "cloned_count"):
         assert gone not in body
-
-
-def test_status_marks_custom_unavailable_without_a_fused_settings_file(
-        harness, monkeypatch, tmp_path):
-    """No ~/.fused/settings.toml means custom would just be prod: the pickers
-    disable it. The named envs are always available."""
-    harness.log_in()
-    toml = tmp_path / "settings.toml"
-    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
-    envs = harness.client.get("/api/canvases/status").json()["envs"]
-    assert {e: v["available"] for e, v in envs.items()} == {
-        "unstable": True, "staging": True, "prod": True, "custom": False}
-    toml.write_text('base_url = "https://abc.fused.io/server/v1"\n')
-    envs = harness.client.get("/api/canvases/status").json()["envs"]
-    assert envs["custom"]["available"] is True
 
 
 def test_every_canvas_call_requires_a_known_env(harness):
@@ -3486,7 +3479,12 @@ def test_the_default_environment_is_an_ordinary_preference(harness, tmp_path, mo
 
     # "custom" differs from the built-in default (OTHER_ENV): the PUT must move
     # it. Not ENV: unstable is no default a person can pick (it is on only
-    # for staff — fusedcli.is_staff).
+    # for staff — fusedcli.is_staff). It exists only while the settings file
+    # names it.
+    toml = tmp_path / "settings.toml"
+    toml.write_text('[envs.custom]\nbase_url = "https://fused.acme.example.com/server/v1"\n',
+                    encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
     res = harness.client.put("/api/prefs", json={"workbench_env": "custom"}, headers=GUARD)
     assert res.status_code == 200, res.text
     assert res.json()["workbench"]["env"] == "custom"
@@ -3531,3 +3529,248 @@ def test_login_is_refused_while_its_callback_port_is_held(harness, monkeypatch):
     assert res.status_code == 409 and "Port 3000 is in use" in res.json()["error"]
     assert canvases_mod._active_login is None
     assert loopback_port.fused_login_port("custom") == (3001, None)
+
+
+# ── `custom` named in place (owner, 2026-12-07) ─────────────────────────────
+# The legacy top level is copied into `[envs.custom]` once; from then on
+# `custom` is an ordinary deployment under its old key.
+
+def _named_custom_settings(monkeypatch, tmp_path, *, table: bool):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
+    toml = tmp_path / "settings.toml"
+    text = ('base_url = "https://fused.acme.example.com/server/v1"\n'
+            '[auth]\ncredentials_path = "~/.fused/credentials-top"\n')
+    if table:
+        text += ('[envs.custom]\nlabel = "Acme"\n'
+                 'base_url = "https://fused.globex.example.com/server/v1"\n'
+                 '[envs.custom.auth]\ncredentials_path = "/x/credentials-table"\n'
+                 '[envs.custom.render]\ncanvases_embed_proxy_enabled = false\n')
+    toml.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
+    monkeypatch.delenv("FUSED_RENDER_FUSED_CREDENTIALS", raising=False)
+    return toml
+
+
+def test_named_custom_is_an_ordinary_deployment(tmp_path, monkeypatch):
+    from fused_render import fusedcli
+
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    assert fusedcli.is_deployment_env("custom") is False
+    assert "custom" not in fusedcli.workbench_env_choices()  # not moved yet: no env
+
+    _named_custom_settings(monkeypatch, tmp_path, table=True)
+    assert fusedcli.is_deployment_env("custom") is True
+    child = {}
+    fusedcli.set_fused_env(child, "custom")
+    assert child["FUSED_ENV"] == "custom"
+    # The table, not the top level, is what custom means now.
+    assert canvases_mod.credentials_file("custom") == "/x/credentials-table"
+    assert canvases_mod.workbench_base_url("custom") == "https://fused.globex.example.com"
+    assert canvases_mod._embed_proxy_wanted("custom") is False
+    ident = canvases_mod._env_identity("custom")
+    assert (ident["kind"], ident["label"]) == ("deployment", "Acme")
+    # One env id, listed once.
+    assert fusedcli.workbench_env_choices().count("custom") == 1
+
+
+def test_env_summaries_list_the_enabled_envs_without_urls(harness, tmp_path, monkeypatch):
+    """`fused.workbench.envs()` and the agents' `workbench_envs` tool: the
+    envs turned on, each with key/label/kind/host/available/signed_in/default
+    and nothing that points at a file or carries a URL."""
+    from fused_render.shell import prefs
+
+    _named_custom_settings(monkeypatch, tmp_path, table=True)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "enabled_workbench_envs", lambda: ("prod", "custom"))
+    monkeypatch.setattr(canvases_mod, "workbench_env", lambda: "prod")
+    envs = canvases_mod.env_summaries()
+    assert [(e["key"], e["kind"], e["label"], e["default"]) for e in envs] == [
+        ("prod", "hosted", "Fused prod", True), ("custom", "deployment", "Acme", False)]
+    for e in envs:
+        assert set(e) == {"key", "label", "kind", "host", "available", "signed_in", "default"}
+    assert envs[1]["available"] is True and envs[1]["host"] == "fused.globex.example.com"
+
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
+    assert harness.client.get("/api/udf/envs").json() == {"envs": []}
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    assert [e["key"] for e in harness.client.get("/api/udf/envs").json()["envs"]] == [
+        "prod", "custom"]
+
+
+def test_a_clone_pulled_before_the_move_still_matches_its_deployment(harness, monkeypatch):
+    """A clone pulled while `custom` was the top level recorded its base_url as
+    written (a bare host, a trailing slash); the moved table reports it
+    normalized. Same deployment: the clone keeps syncing."""
+    from fused_render import canvas_marker
+
+    clone = canvases_mod._canvas_dir("custom", "kept")
+    os.makedirs(clone, exist_ok=True)
+    for recorded in ("https://fused.acme.com", "https://fused.acme.com/server/v1/"):
+        with open(canvas_marker.marker_path(clone), "w", encoding="utf-8") as fh:
+            json.dump({"version": canvas_marker.VERSION, "sync": canvas_marker.SYNC_LIVE,
+                       "scope": "user", "id": "c1", "name": "kept", "base_url": recorded}, fh)
+        monkeypatch.setattr(canvases_mod, "_env_api_url",
+                            lambda env: "https://fused.acme.com/server/v1")
+        assert canvases_mod._repointed("custom", "kept") is None, recorded
+    monkeypatch.setattr(canvases_mod, "_env_api_url",
+                        lambda env: "https://fused.globex.com/server/v1")
+    assert "was pulled from" in canvases_mod._repointed("custom", "kept")
+
+
+def test_name_custom_once_moves_the_top_level(tmp_path, monkeypatch):
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_after_deployments_changed", lambda: None)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": False)
+    calls = []
+
+    def fake_cli(args):
+        calls.append(args)
+        return {"ok": True, "key": "custom"}, None
+
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", fake_cli)
+    assert canvases_mod.name_custom_once() == "named"
+    assert calls == [["add", "custom", "--from-top-level", "--label", "Acme", "--no-embed-proxy"]]
+
+
+def test_the_server_serves_only_after_the_move(tmp_path, monkeypatch):
+    """start_name_custom returns only once the move, and the wrapper rewrite
+    after it, are done: `custom` is there from the first request."""
+    import time
+
+    from fused_render import fusedcli
+    from fused_render.shell import prefs
+
+    toml = _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(canvases_mod, "_NAME_CUSTOM_STARTED", False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": False)
+    rewritten = []
+    monkeypatch.setattr(canvases_mod, "_after_deployments_changed",
+                        lambda: rewritten.append(fusedcli.is_deployment_env("custom")))
+
+    def slow_move(args):
+        time.sleep(0.3)
+        toml.write_text('[envs.custom]\nbase_url = "https://fused.acme.example.com/server/v1"\n',
+                        encoding="utf-8")
+        return {"ok": True, "key": "custom"}, None
+
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", slow_move)
+    assert not fusedcli.is_deployment_env("custom")
+    canvases_mod.start_name_custom()
+    assert rewritten == [True]
+    assert any("FUSED_ENV=custom" in line for line in fusedcli._clone_env_lines())
+
+
+def test_the_settings_file_is_archived_once_before_the_move(tmp_path, monkeypatch):
+    """A rollback to a build that reads only the top level is warned about
+    (state_epochs `envs-custom`), and the file as it was is kept, once."""
+    from fused_render import state_epochs
+
+    toml = _named_custom_settings(monkeypatch, tmp_path, table=False)
+    original = toml.read_text(encoding="utf-8")
+    assert "envs-custom" in [epoch_id for epoch_id, _title in state_epochs.EPOCHS]
+    canvases_mod._backup_fused_settings()
+    canvases_mod._backup_fused_settings()  # a failed move retried on the next start
+    assert (tmp_path / "settings.toml.before-envs-custom").read_text(encoding="utf-8") == original
+    archives = os.listdir(tmp_path / "fr-home" / "backups" / "migrations")
+    assert len(archives) == 1 and archives[0].startswith("envs-custom-")
+
+
+def test_the_move_is_not_started_for_a_hosted_top_level(tmp_path, monkeypatch):
+    from fused_render.shell import prefs
+
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
+    toml = tmp_path / "settings.toml"
+    toml.write_text('base_url = "https://www.fused.io/server/v1"\n', encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(canvases_mod, "_NAME_CUSTOM_STARTED", False)
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: pytest.fail("must not write"))
+    canvases_mod.start_name_custom()
+    assert canvases_mod._NAME_CUSTOM_STARTED is False
+
+
+def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "fr-home"))
+    toml = tmp_path / "settings.toml"
+    monkeypatch.setattr(canvases_mod, "_FUSED_SETTINGS_FILES", (str(toml),))
+    monkeypatch.setattr(canvases_mod, "_run_env_cli",
+                        lambda args: pytest.fail("must not write"))
+    toml.write_text('base_url = "https://www.fused.io/server/v1"\n', encoding="utf-8")
+    assert canvases_mod.name_custom_once() == "skipped:hosted"
+    toml.write_text("", encoding="utf-8")
+    assert canvases_mod.name_custom_once() == "skipped:not_configured"
+    toml.write_text('base_url = "https://fused.acme.example.com"\n', encoding="utf-8")
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: False)
+    assert canvases_mod.name_custom_once() == "skipped:cli_outdated"
+
+
+def test_name_custom_once_retries_a_failed_copy(tmp_path, monkeypatch):
+    """The CLI refused the copy (here, a bad top-level URL): tried again on
+    the next start."""
+    _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": True)
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", lambda args: (
+        None, canvases_mod._code_error("the base_url at the top is invalid", "invalid_url")))
+    assert canvases_mod.name_custom_once() == "failed:invalid_url"
+
+
+def test_named_envs_supported_wait_waits_for_a_probe_already_running(monkeypatch):
+    """A status call starts the probe in the background; the migration's
+    `wait=True` right after must get its answer, not None (which read as
+    an outdated CLI and skipped the copy on every fresh start)."""
+    import types
+
+    cli = types.SimpleNamespace(command=["fused-probe-wait-test"])
+    key = tuple(cli.command)
+    monkeypatch.setattr(canvases_mod, "fused_cli", lambda: cli)
+    monkeypatch.setattr(canvases_mod, "_NAMED_ENVS_PROBE", {})
+    monkeypatch.setattr(canvases_mod, "_NAMED_ENVS_PROBING", {key})
+
+    def finish():
+        with canvases_mod._NAMED_ENVS_LOCK:
+            canvases_mod._NAMED_ENVS_PROBE[key] = True
+            canvases_mod._NAMED_ENVS_PROBING.discard(key)
+
+    timer = threading.Timer(0.2, finish)
+    timer.start()
+    try:
+        assert canvases_mod.named_envs_supported(wait=True) is True
+    finally:
+        timer.cancel()
+
+
+def test_parse_reads_a_workbench_setup_link_and_its_json(harness):
+    import base64
+
+    setup = {"v": 1, "label": "Acme", "base_url": "https://fused.acme.example.com/server/v1",
+             "auth": {"client_id": "abc", "audience": "fused-python-api",
+                      "authorize_url": "https://acme.example.com/authorize",
+                      "client_secret": "never"}}
+    b64 = base64.urlsafe_b64encode(json.dumps(setup).encode()).decode().rstrip("=")
+    for text in (f"fused-render://open?deployment={b64}", json.dumps(setup)):
+        res = harness.client.post("/api/canvases/deployments/parse", json={"text": text}, headers=GUARD)
+        assert res.status_code == 200, res.text
+        (d,) = res.json()["deployments"]
+        assert (d["label"], d["url"], d["key"]) == ("Acme", setup["base_url"], "")
+        assert d["auth"] == {"client_id": "abc", "audience": "fused-python-api",
+                             "authorize_url": "https://acme.example.com/authorize"}
+    bad = harness.client.post("/api/canvases/deployments/parse",
+                              json={"text": "fused-render://open?deployment=%%%"}, headers=GUARD)
+    assert bad.status_code == 400 and bad.json()["code"] == "invalid_setup"
+
+
+def test_check_reports_a_gated_workbench(harness, monkeypatch):
+    monkeypatch.setattr(canvases_mod, "_probe_workbench", lambda web: (True, True))
+    res = harness.client.post("/api/canvases/deployments/check",
+                              json={"url": "fused.acme.example.com"}, headers=GUARD)
+    assert res.status_code == 400  # no scheme
+    res = harness.client.post("/api/canvases/deployments/check",
+                              json={"url": "https://fused.acme.example.com"}, headers=GUARD)
+    assert res.json() == {"api_url": "https://fused.acme.example.com/server/v1",
+                          "web_url": "https://fused.acme.example.com",
+                          "host": "fused.acme.example.com", "reachable": True, "gated": True}
+

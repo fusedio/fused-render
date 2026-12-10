@@ -95,8 +95,18 @@ def test_marketplace_link_hands_slug_to_shell(tmp_path):
         "_fetch_market=sine-starter"
 
 
+def test_deployment_link_opens_the_add_dialog(tmp_path):
+    """A workbench's Connect Fused Render link lands on Preferences with the
+    Add dialog open on it; nothing is written by the GET."""
+    path, query = _route(tmp_path, "fused-render://open?deployment=eyJ2IjoxfQ")
+    assert path == "/preferences"
+    assert query == "tab=integrations&s=workbench-deployments&add-deployment=eyJ2IjoxfQ"
+
+
 @pytest.mark.parametrize(
     "src", ["whatever", "fused-render://open?page=x", "fused-render://launch",
+            # A setup link outside the base64url alphabet is never handed on.
+            "fused-render://open?deployment=", "fused-render://open?deployment=<script>",
             # A Marketplace link whose slug is not a slug is never handed on.
             "fused-render://open?marketplace=", "fused-render://open?marketplace=../etc",
             "fused-render://open?marketplace=Sine_Starter", "fused-render://open?marketplace=a"],
