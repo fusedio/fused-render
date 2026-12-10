@@ -3765,14 +3765,36 @@ button.tasks-draft-pill.is-on:focus-visible {
 .tasks-row:has(.tasks-match-chips) .tasks-title {
   min-width: min(140px, 30%);
 }
+/* …AND A SEARCH RESULT'S REPLY, the first to give way, is dropped outright
+   once its room is a stub ("P.", "F"): under 60px it shows nothing. A size
+   container on the reply, so the question is its own width; only on result
+   rows (`.is-search-result`) — a resting row's reply is untouched. */
+.tasks-row.is-search-result .tasks-title-reply {
+  container: tasks-reply / inline-size;
+}
+@container tasks-reply (max-width: 59px) {
+  .tasks-title-reply-text {
+    display: none;
+  }
+}
+.tasks-title-reply-text {
+  /* The clamp the reply box had, kept on the words inside it. */
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tasks-match-chip {
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 /* "N messages" is the accordion's door: a real button, reset to exactly the
-   span chips' pill, over the row's stretched link. */
-.tasks-match-chip--door {
+   span chips' pill, over the row's stretched link. Each rule is doubled with
+   `.prefs-section`: the Tasks page borrows the settings vocabulary, and
+   `.prefs-section button` (padding, 13px, border, background, hover) outranks
+   a lone class (schedule.css's note on the same fight). */
+.tasks-match-chip--door,
+.prefs-section .tasks-match-chip--door {
   all: unset;
   box-sizing: border-box;
   position: relative;
@@ -3792,11 +3814,15 @@ button.tasks-draft-pill.is-on:focus-visible {
   cursor: pointer;
 }
 .tasks-match-chip--door:hover,
-.tasks-match-chip--door[aria-expanded="true"] {
+.tasks-match-chip--door[aria-expanded="true"],
+.prefs-section .tasks-match-chip--door:hover:not(:disabled),
+.prefs-section .tasks-match-chip--door[aria-expanded="true"] {
+  background: transparent;
   color: var(--fg);
   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
 }
-.tasks-match-chip--door:focus-visible {
+.tasks-match-chip--door:focus-visible,
+.prefs-section .tasks-match-chip--door:focus-visible {
   color: var(--fg);
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -3823,17 +3849,21 @@ button.tasks-draft-pill.is-on:focus-visible {
 .tasks-match-more-row {
   padding: 4px 10px 4px calc(var(--tasks-msg-indent) + var(--tasks-rail-w) + 40px + 2 * var(--tasks-row-gap));
 }
-.tasks-match-more {
+.tasks-match-more,
+.prefs-section .tasks-match-more {
   all: unset;
   font-size: 12px;
   color: var(--fg-muted);
   cursor: pointer;
 }
-.tasks-match-more:hover {
+.tasks-match-more:hover,
+.prefs-section .tasks-match-more:hover:not(:disabled) {
+  background: transparent;
   color: var(--fg);
   text-decoration: underline;
 }
-.tasks-match-more:focus-visible {
+.tasks-match-more:focus-visible,
+.prefs-section .tasks-match-more:focus-visible {
   color: var(--fg);
   outline: 2px solid var(--accent);
   outline-offset: 2px;

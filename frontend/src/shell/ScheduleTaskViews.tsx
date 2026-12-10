@@ -28,6 +28,7 @@ import { taskFaceShown, taskIconHref } from "./task-icons";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import {
+  landingAnchor,
   MATCHES_SHOWN,
   matchChips,
   SearchChips,
@@ -4603,7 +4604,8 @@ function TaskNode({
         className={"tasks-row tasks-row--ab" + (open ? " is-open" : "")
           + (selected ? " is-selected" : "") + (pressable ? "" : " is-inert")
           + (peeked ? ` ${PEEK_OPEN_CLASS}` : "")
-          + (refiled ? " is-refiled" : "")}
+          + (refiled ? " is-refiled" : "")
+          + (searching ? " is-search-result" : "")}
         // The side peek's two hooks: the halo's selector, and — in DOM order —
         // the prev/next walk, which on the List is simply the list's order
         // (shell/task-peek-store.ts). Absent entirely when the feature is off.
@@ -4895,7 +4897,11 @@ function TaskNode({
             data-hint-title={line.hint}
             data-hint-reply={task.last_reply}
           >
-            <Highlight text={task.last_reply} />
+            {/* Its own box, so a search result's row can drop a reply squeezed
+                to a stub ("P.") rather than show it (tasks.css). */}
+            <span className="tasks-title-reply-text">
+              <Highlight text={task.last_reply} />
+            </span>
           </span>
         ) : null}
         {/* The one thing that follows the title (Akshil, 2026-08-23): a file
@@ -5531,8 +5537,8 @@ function TaskNode({
             role={hit.role}
             at={hit.at}
             snippet={hit.snippet}
-            href={turnLink(hit.anchor)}
-            onOpen={() => openTurn(hit.anchor)}
+            href={turnLink(landingAnchor(hit.anchor, hit.snippet, searchQ))}
+            onOpen={() => openTurn(landingAnchor(hit.anchor, hit.snippet, searchQ))}
           />
         </div>
       )}

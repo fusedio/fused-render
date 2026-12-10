@@ -425,3 +425,24 @@ def test_the_turn_carries_across_an_incremental_read(projects_dir):
     tasks_search.sync()
     [m] = tasks_search.task_messages("zebras", str(p))[0]
     assert m["anchor"] == "u0"
+
+
+def test_snippets_read_as_words_not_markdown():
+    md = ("## OpenVPN now\n- **Your Mac's VPN is connected again**\n"
+          "| a | b |\n|---|---|\n| **OpenVPN server** | `openvpn` |\n"
+          "See [the docs](https://x.y/z) and *this* or _that_.\n```bash\nrun it\n```\n> quoted")
+    out = tasks_search.plain(md)
+    assert "OpenVPN now" in out and "#" not in out
+    assert "Your Mac's VPN is connected again" in out and "**" not in out
+    assert "OpenVPN server openvpn" in out and "|" not in out and "---" not in out and "`" not in out
+    assert "See the docs and this or that." in out and "https" not in out
+    assert "run it" in out and "quoted" in out and "> " not in out
+    # snake_case and arithmetic keep their characters.
+    assert tasks_search.plain("my_var_name = 2 * 3 * 4") == "my_var_name = 2 * 3 * 4"
+
+
+def test_a_snippet_is_marked_on_the_plain_words(projects_dir):
+    p = _write(projects_dir, "s", [_assistant({"type": "text", "text": "## OpenVPN now\n| **OpenVPN server** |"}, i=0)])
+    tasks_search.sync()
+    [hit] = tasks_search.search("openvpn server", _keys(p))
+    assert hit["snippet"].startswith("OpenVPN now") and "**" not in hit["snippet"] and "|" not in hit["snippet"]

@@ -21,6 +21,7 @@
 //     output arrives, a code block growing as the highlighter runs, a picture
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
+import { splitAnchor } from "@platform/lib/msg-anchor";
 import {
   Fragment,
   memo,
@@ -761,7 +762,14 @@ export const Transcript = memo(function Transcript({
     // conversation happened to carry that id.
     anchorSpent.current = msgAnchor;
     const wrap = port.current;
-    const el = findTurn(log.current, msgAnchor);
+    // An anchor may name the WORDS to land on after its uuid (the Tasks
+    // search's match lines, platform/lib/msg-anchor): the turn is found by its
+    // uuid, then the first place in that exchange that says the words is the
+    // target — Claude's matching text can sit far down a long reply, and the
+    // turn's top was the "unrelated content" a match line used to land on.
+    const { uuid, words } = splitAnchor(msgAnchor);
+    const turnEl = findTurn(log.current, uuid);
+    const el = turnEl && words ? findWords(turnEl, words) ?? turnEl : turnEl;
     spend.current?.();
     if (!el || !wrap) return;
     // AND THE FOLLOW GOES OFF. The reader has asked to be somewhere that is not
@@ -773,7 +781,7 @@ export const Transcript = memo(function Transcript({
       typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     scrollToAnchor(el, still);
     stopSettle.current = settleAnchor(wrap, el, still);
-    setFlare(msgAnchor);
+    setFlare(uuid);
   }, [msgAnchor, state.historyLoading, state.transcriptGen, state.turns.length]);
   // The flare's own effect, keyed on the flare: one timer per halo, torn down
   // only when the halo it belongs to goes.
@@ -1594,6 +1602,24 @@ function findTurn(log: HTMLElement | null, uuid: string): HTMLElement | null {
   if (!log) return null;
   for (const el of log.querySelectorAll<HTMLElement>(".turn[data-msg]"))
     if (el.dataset.msg === uuid) return el;
+  return null;
+}
+
+/** The element in `turn`'s exchange — the turn and the turns after it, up to
+ *  the next anchored (typed) turn — whose text first says `words`, case
+ *  folded; the words' first one alone when the whole phrase is split across
+ *  formatting. Null when nothing says them (a folded exchange). */
+function findWords(turn: HTMLElement, words: string): HTMLElement | null {
+  const tries = [words.toLowerCase(), words.toLowerCase().split(/\s+/)[0] ?? ""].filter((w) => w.length >= 2);
+  for (const want of tries) {
+    for (let el: Element | null = turn; el; el = el.nextElementSibling) {
+      if (el !== turn && el.matches(".turn[data-msg]")) break;
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if ((n.nodeValue ?? "").toLowerCase().includes(want) && n.parentElement) return n.parentElement;
+      }
+    }
+  }
   return null;
 }
 

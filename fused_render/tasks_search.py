@@ -606,6 +606,37 @@ def snippet(highlighted: str) -> str:
             + ("…" if hi < len(plain) or clipped_back else ""))
 
 
+_MD_FENCE = re.compile(r"^\s*(```|~~~).*$")
+_MD_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_MD_LEAD = re.compile(r"^\s*(#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)+")
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_BOLD = re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")
+_MD_ITALIC = re.compile(r"(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])")
+
+
+def plain(text: str) -> str:
+    """Markdown SYNTAX taken off a message for its snippet — headings' #s,
+    bold and italic markers, backticks, table pipes and `|---|` rule rows,
+    list bullets and quote marks at a line's start, `[text](url)` → text —
+    so a result line reads as words ("OpenVPN now", not "## OpenVPN now").
+    The index keeps the raw text (a search for `**` still finds it); the
+    snippet is marked AFTER this, so its marks land on these words (D1608)."""
+    out: list[str] = []
+    for line in (text or "").split("\n"):
+        if _MD_FENCE.match(line) or _MD_TABLE_RULE.match(line):
+            continue
+        line = _MD_LEAD.sub("", line)
+        if line.lstrip().startswith("|"):
+            line = " ".join(cell.strip() for cell in line.strip().strip("|").split("|"))
+        line = _MD_IMAGE.sub(r"\1", line)
+        line = _MD_LINK.sub(r"\1", line)
+        line = _MD_BOLD.sub(r"\2", line)
+        line = _MD_ITALIC.sub(r"\2", line)
+        out.append(line.replace("`", ""))
+    return "\n".join(out)
+
+
 def _mark_first(body: str, tokens: list[str]) -> str:
     """`body` with its first match of any token wrapped in the highlight
     markers `snippet` centres on — matched the way the index does (folded case
@@ -732,7 +763,7 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     for f in order:
         body, role, when, anchor = rows.get(best[f], ("", "", 0.0, ""))
         out.append({"key": keys_by_path[paths[f]],
-                    "snippet": snippet(_mark_first(body, [tokens[i] for i in held[f]])),
+                    "snippet": snippet(_mark_first(plain(body), [tokens[i] for i in held[f]])),
                     "count": count.get(f, 0),
                     "tokens": held[f],
                     # Who said the snippet's message, when, and the turn the
@@ -778,7 +809,7 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
                 for rowid in part:
                     body, role, when, anchor = got.get(rowid, ("", "", 0, ""))
                     out.append({"role": role or "", "at": float(when or 0),
-                                "snippet": snippet(_mark_first(body, [tokens[j] for j in held[rowid]])),
+                                "snippet": snippet(_mark_first(plain(body), [tokens[j] for j in held[rowid]])),
                                 "anchor": anchor or "", "tokens": held[rowid]})
             return out, len(order), True, False
         finally:

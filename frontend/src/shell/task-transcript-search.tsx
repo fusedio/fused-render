@@ -35,8 +35,10 @@ import {
   type Task,
   type TaskSearchMessages,
 } from "@platform/lib/api";
+import { joinAnchor } from "@platform/lib/msg-anchor";
 import {
   leadTrim,
+  matchRanges,
   serverQuery,
   serverTokens,
   type SearchQuery,
@@ -456,6 +458,21 @@ export function SearchMatchRow({ role, at, snippet, href, onOpen }: {
   );
 }
 
+/**
+ * The `msg=` anchor a match line opens its chat with: the turn's uuid plus
+ * the snippet's words from its first mark on (up to ~40 characters, cut at a
+ * word), so the chat centres the matching text itself, not the top of a long
+ * turn (platform/lib/msg-anchor). The uuid alone when nothing is marked.
+ */
+export function landingAnchor(anchor: string, snippet: string, q: SearchQuery): string {
+  const first = matchRanges(snippet, q)[0];
+  if (!anchor || !first) return anchor;
+  let end = Math.min(snippet.length, first[0] + 40);
+  const space = snippet.lastIndexOf(" ", end);
+  if (end < snippet.length && space > first[1]) end = space;
+  return joinAnchor(anchor, snippet.slice(first[0], end).replace(/…/g, ""));
+}
+
 /** How many matching messages the accordion shows before "Show N more". */
 export const MATCHES_SHOWN = 5;
 
@@ -515,8 +532,8 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
           role={m.role}
           at={m.at}
           snippet={m.snippet}
-          href={m.anchor ? hrefOf(m.anchor) : hrefOf("")}
-          onOpen={() => onOpen(m.anchor)}
+          href={hrefOf(landingAnchor(m.anchor, m.snippet, q))}
+          onOpen={() => onOpen(landingAnchor(m.anchor, m.snippet, q))}
         />
       ))}
       {rest > 0 && (
