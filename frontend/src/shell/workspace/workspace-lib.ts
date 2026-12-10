@@ -2091,23 +2091,39 @@ export const TAB_LABEL_MIN = 40;
 /** Chrome's own cutoff (`Tab::kMinimumContentsWidthForCloseButtons = 68`,
  *  chrome/browser/ui/views/tabs/tab.h: "when the content's width of the tab
  *  shrinks to below this size we should hide the close button on inactive
- *  tabs. Any smaller and they're too easy to hit on accident"): an INACTIVE
- *  tab SHRUNK until its content box is narrower than this shows no × under
- *  the pointer (owner, 2026-12-04: "when tabs are too small … when chrome
- *  has cutoff of the 'x' we have same cutoff"). The shown tab keeps its × at
- *  any width, as Chrome's does. */
+ *  tabs. Any smaller and they're too easy to hit on accident"): in a FULL
+ *  bar an inactive tab whose content box is narrower than this shows no ×
+ *  under the pointer (owner, 2026-12-04: "when tabs are too small … when
+ *  chrome has cutoff of the 'x' we have same cutoff"). The shown tab keeps
+ *  its × at any width, as Chrome's does. */
 export const TAB_CLOSE_MIN = 68;
+
+/** IS THE BAR FULL (owner, 2026-12-04, on the names-first share that shrank
+ *  the longest tabs first: "if there is space, we have no issues … if we have
+ *  anything more than 380 we don't shrink, but if we have less than that,
+ *  like 300px, then we give each 100px each — that is equal")? Two looks and
+ *  nothing between: while every tab fits at its own name's width the tabs
+ *  are those widths; the moment they do not, EVERY unpinned tab is the same
+ *  width, the room divided by them (workspace.css `.ws-strip.is-full`).
+ *  `natural`: what the strip's tabs need at their names' widths (px);
+ *  `room`: what the bar can give the strip; `tabs`: how many tabs. Going in
+ *  is exact; coming back out needs a pixel a tab to spare, so a strip on the
+ *  line does not flip between the two looks on a rounding. */
+export function stripFull(was: boolean, natural: number, room: number, tabs: number): boolean {
+  return was ? natural + Math.max(0, tabs) > room : natural > room + 0.5;
+}
 
 /** WHAT A TAB SHOWS AT ITS WIDTH (TabStrip marks the tab with it; the rules
  *  are workspace.css's). `content`: the tab's content box (px); `clipped`:
- *  its label does not fit in it — the bar is full and the tab shrunk (or its
- *  name is past the cap). Both marks are a SHRUNK tab's only: a short name
- *  standing whole in its own small tab keeps its label and its × under the
- *  pointer, as before (owner: "cross icon only show up when we hover over
- *  the tab, like it did before"). `iconOnly`: the label goes. `tight`: too
- *  narrow for an inactive tab's × (Chrome's cutoff). */
-export function tabFit(content: number, clipped: boolean): { iconOnly: boolean; tight: boolean } {
-  return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: clipped && content < TAB_CLOSE_MIN };
+ *  its label does not fit in it; `full`: the bar is full, every tab its
+ *  equal share (`stripFull`). `iconOnly`: the label goes — only a label that
+ *  is cut, never a short name standing whole in a narrow share. `tight`: too
+ *  narrow for an inactive tab's × (Chrome's cutoff, by width alone, as
+ *  Chrome's) — only in a full bar: while there is room a short name's own
+ *  small tab keeps its × under the pointer, as before (owner: "cross icon
+ *  only show up when we hover over the tab, like it did before"). */
+export function tabFit(content: number, clipped: boolean, full: boolean): { iconOnly: boolean; tight: boolean } {
+  return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: full && content < TAB_CLOSE_MIN };
 }
 
 /** The tabs a TAB SEARCH query names (the strip's chevron, TabSearch; owner,

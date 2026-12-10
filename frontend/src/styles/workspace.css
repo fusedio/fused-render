@@ -382,11 +382,13 @@
    tabs, which this replaces; 2026-12-02's "just have fit name thing and a max
    width" stands, and what Chrome's tab bar adds is that nothing scrolls): a
    tab is its icon and its whole label, 320px at most (an ellipsis past it,
-   the label's own cap); when the strip runs out of room the tabs share it
-   EQUALLY, as Chrome's do — a zero basis that grows, stopped at each tab's
-   own name (`max-width: max-content`), so the widest give way first and a
-   short name keeps showing whole; shrinking each by its share of its own
-   width left one long name at 313px beside a row of bare icons. The label
+   the label's own cap) — WHILE THEY ALL FIT. The moment they do not, the
+   bar is FULL (`.ws-strip.is-full`, TabStrip; workspace-lib `stripFull`) and
+   every unpinned tab is the SAME width, the room divided by them, as
+   Chrome's (owner, the same day: "it is not equally shrinking … if we have
+   less than that, like 300px, then we give each 100px each — that is
+   equal"; a share stopped at each tab's own name shrank the longest first
+   and left the short ones whole, which he read as unequal). The label
    ellipsizes. An inactive tab may
    shrink to 28px, its icon alone (`[data-icon-only]` below); the shown one
    never below 56px, its icon and its ×. Closed by a ×, the rest are held at
@@ -401,9 +403,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-width: 28px;
-  max-width: max-content;
   margin: 0;
   /* The content centres in the tab's own box: the active tab is the only
      visible box, and a label lifted onto the header line read ~2px high
@@ -420,6 +421,20 @@
   transition:
     background-color var(--dur-fast) var(--ease-out),
     color var(--dur-fast) var(--ease-out);
+}
+/* FULL: the strip takes all the room the bar has (the + ends at the bar's
+   right end) and its unpinned tabs divide it equally — a zero basis, one
+   grow, so a short name's tab is as wide as a long one's. Never past the
+   320px a tab may be: the label's cap does not hold a growing tab, and on
+   the way back to its names' widths (`stripFull`'s spare pixels) a bar of
+   few, long-named tabs would hand one a share over it (CodeRabbit on
+   #2699). */
+.ws-strip.is-full {
+  flex: 1 1 auto;
+}
+.ws-strip.is-full > .ws-tab:not(.is-pinned) {
+  flex: 1 1 0;
+  max-width: 320px;
 }
 /* The shown tab's floor: its icon, and its × still within reach. */
 .ws-strip > .ws-tab.is-active {
@@ -492,10 +507,11 @@
 }
 /* CHROME'S CUTOFF FOR THE × (owner, 2026-12-04: "when chrome has cutoff of
    the 'x' we have same cutoff"; workspace-lib `TAB_CLOSE_MIN`, Chrome's
-   `Tab::kMinimumContentsWidthForCloseButtons`): an INACTIVE tab shrunk to
-   less than 68px of content shows no × under the pointer — too easy to hit
-   by accident — and its name does not fade for one. (A short name's own
-   small tab is not shrunk: its × shows as ever.) The shown tab keeps its ×
+   `Tab::kMinimumContentsWidthForCloseButtons`): in a full bar an INACTIVE
+   tab with less than 68px of content shows no × under the pointer — too
+   easy to hit by accident — and its name does not fade for one. (With room
+   in the bar a short name's own small tab is not shrunk: its × shows as
+   ever.) The shown tab keeps its ×
    at any width, as Chrome's does; Delete, the tab's menu and the tab search
    close a narrow one. */
 .ws-tab[data-tight]:not(.is-active) > .ws-tab-close {

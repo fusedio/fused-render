@@ -14,10 +14,14 @@
 // "scroll + arrows"): it never scrolls. A TAB IS AS WIDE AS ITS ICON AND ITS
 // NAME, no wider (owner, the same day, on seeing equal 240px tabs: "max width
 // of tab should be length of tab icon + word" — 2026-12-02's "fit its name"
-// and its 320px cap stand); when the tabs no longer fit they all shrink
-// together (workspace.css, pure flex), an inactive one down to its icon
-// alone, the shown one never below its icon and its ×. Past that the strip
-// clips; the chevron's tab search still reaches every tab. THE × shows only
+// and its 320px cap stand) WHILE THEY ALL FIT; the moment they do not, the
+// bar is FULL and every unpinned tab is the same width, the room divided by
+// them (owner, on the share that shrank the longest names first: "it is not
+// equally shrinking … if we have less than that, like 300px, then we give
+// each 100px each — that is equal"; `full` below, workspace-lib
+// `stripFull`) — an inactive one down to its icon alone, the shown one never
+// below its icon and its ×. Past that the strip clips; the chevron's tab
+// search still reaches every tab. THE × shows only
 // under the pointer, over the name's end, no seat of its own — and on an
 // inactive tab only while the tab is wide enough, by Chrome's own cutoff
 // (`fit`, below). CLOSED BY ITS ×, a tab leaves the others at the width they
@@ -72,7 +76,7 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
-import { dragPlace, dragShift, pressMove, tabFit, type DragBox, type TabKind } from "./workspace-lib";
+import { dragPlace, dragShift, pressMove, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -201,6 +205,50 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
   return <img src={src} alt="" aria-hidden="true" className="ws-tab-icon" draggable={false} onError={() => setBroken(src)} />;
 }
 
+/** What the strip's tabs need at their names' widths (px), whatever width
+ *  they have now (in a full bar none is that wide any more): each unpinned
+ *  tab's box around its icon and its whole label (the label's own cap, the
+ *  tab's own floor), the pinned ones as they stand, the strip's gaps and
+ *  padding. A label that fits is measured as it stands, to the fraction; a
+ *  cut one by its scroll width, a whole pixel — `stripFull`'s pixel a tab
+ *  on the way back covers the rounding. Reads only. */
+function naturalWidth(strip: HTMLElement, els: readonly HTMLElement[]): number {
+  if (typeof getComputedStyle !== "function") return 0;
+  const px = (v: string) => parseFloat(v) || 0;
+  const sc = getComputedStyle(strip);
+  let sum = px(sc.paddingLeft) + px(sc.paddingRight) + px(sc.columnGap) * Math.max(0, els.length - 1);
+  for (const el of els) {
+    const label = el.classList.contains("is-pinned") ? null : el.querySelector<HTMLElement>(".ws-tab-label");
+    if (!label) {
+      sum += el.getBoundingClientRect().width;
+      continue;
+    }
+    const cs = getComputedStyle(el);
+    const cap = px(getComputedStyle(label).maxWidth) || Infinity;
+    const icon = el.querySelector<HTMLElement>(".ws-tab-icon")?.getBoundingClientRect().width ?? 0;
+    const box = px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth);
+    const cut = label.scrollWidth > label.clientWidth + 0.5;
+    const name = cut ? Math.min(label.scrollWidth, cap) : label.getBoundingClientRect().width;
+    sum += Math.max(px(cs.minWidth), box + icon + px(cs.columnGap) + name);
+  }
+  return sum;
+}
+
+/** What the bar can give the strip (px): the bar, less the chevron and the
+ *  + with their margins. Read off the bar, not the strip: with room the
+ *  strip is only as wide as its tabs, and a clipping box's own overflow is
+ *  not something every engine reports (review, 2026-12-04). */
+function stripRoom(strip: HTMLElement): number {
+  const bar = strip.parentElement;
+  if (!bar || typeof getComputedStyle !== "function") return 0;
+  let room = bar.clientWidth;
+  for (const el of bar.querySelectorAll<HTMLElement>(":scope > .ws-strip-search, :scope > .ws-strip-new")) {
+    const cs = getComputedStyle(el);
+    room -= el.getBoundingClientRect().width + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+  }
+  return room;
+}
+
 // The tab search's rows wear the strip's own icons.
 const searchIcon = (t: StripTab) => <TabIcon tab={t} />;
 
@@ -210,7 +258,7 @@ const searchIcon = (t: StripTab) => <TabIcon tab={t} />;
  *  container (its width would stop following its label). The label is hidden
  *  by `visibility`, never `display`, so it keeps giving the tab its natural
  *  width and the mark cannot latch. */
-function markFit(els: Iterable<HTMLElement>) {
+function markFit(els: Iterable<HTMLElement>, full: boolean) {
   // EVERY TAB IS READ BEFORE ANY IS MARKED: a mark written between two reads
   // would cost a layout per tab (review, 2026-12-04).
   const marks: [HTMLElement, { iconOnly: boolean; tight: boolean } | null][] = [];
@@ -224,7 +272,7 @@ function markFit(els: Iterable<HTMLElement>) {
     }
     const cs = getComputedStyle(el);
     const content = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-    marks.push([el, tabFit(content, label.scrollWidth > label.clientWidth + 0.5)]);
+    marks.push([el, tabFit(content, label.scrollWidth > label.clientWidth + 0.5, full)]);
   }
   for (const [el, fit] of marks) {
     el.toggleAttribute("data-icon-only", fit?.iconOnly === true);
@@ -304,17 +352,44 @@ function TabStrip({
     onClose(id);
   };
 
-  // WHAT EACH TAB SHOWS AT ITS WIDTH (`markFit`): whenever a tab's box changes
-  // (the bar filling, the panel dragged, the window narrowed), and after every
-  // render — a title can change under a tab the bar holds at one width.
+  // IS THE BAR FULL (header; workspace-lib `stripFull`), and WHAT EACH TAB
+  // SHOWS AT ITS WIDTH (`markFit`): looked at whenever the strip's or a tab's
+  // box changes (a tab opened, the panel dragged, the window narrowed), and
+  // after every render — a title can change under a tab of a full bar, whose
+  // box does not move. Either way it is the names' widths summed off the
+  // tabs (`naturalWidth`) against the room the bar has (`stripRoom`), one
+  // measure in and out. Not while a × close holds the widths, nor while a
+  // tab is dragged (`frozen`, set below once the drag's state is declared):
+  // the look stays the pointer's until it lets go.
+  const stripEl = useRef<HTMLDivElement | null>(null);
+  const [full, setFull] = useState(false);
+  const frozen = useRef(false);
+  // `late`: called after the browser laid the frame out (the observer, the
+  // fonts), not from a render's own layout effect — the change is flushed at
+  // once, or one frame would paint in the look it is leaving.
+  const look = useRef<(late?: boolean) => void>(() => {});
   const fitWatch = useRef<ResizeObserver | null>(null);
   const watched = useRef(new Set<HTMLElement>()).current;
   useLayoutEffect(() => {
+    look.current = (late) => {
+      const strip = stripEl.current;
+      if (!strip) return;
+      const els = [...tabEls.values()];
+      if (!frozen.current) {
+        const next = stripFull(full, naturalWidth(strip, els), stripRoom(strip), els.length);
+        if (next !== full) {
+          // The marks follow in the render this asks for.
+          if (late) flushSync(() => setFull(next));
+          else setFull(next);
+          return;
+        }
+      }
+      markFit(els, full);
+    };
     if (typeof ResizeObserver === "undefined") return;
-    const ro = (fitWatch.current ??= new ResizeObserver((entries) => {
-      markFit(entries.map((e) => e.target as HTMLElement));
-    }));
+    const ro = (fitWatch.current ??= new ResizeObserver(() => look.current(true)));
     const now = new Set<HTMLElement>(tabEls.values());
+    if (stripEl.current) now.add(stripEl.current);
     for (const el of watched) {
       if (now.has(el)) continue;
       ro.unobserve(el);
@@ -325,7 +400,7 @@ function TabStrip({
       ro.observe(el);
       watched.add(el);
     }
-    markFit(now);
+    look.current();
   });
   useEffect(
     () => () => {
@@ -335,19 +410,34 @@ function TabStrip({
     },
     [watched],
   );
+  // A FONT THAT LANDS LATE changes a name's width under a full bar's tabs,
+  // whose boxes do not move: nothing above would look again.
+  useEffect(() => {
+    const fonts = typeof document === "undefined" ? undefined : document.fonts;
+    if (!fonts?.ready) return;
+    let live = true;
+    void fonts.ready.then(() => {
+      if (live) look.current(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // THE DRAG (header). `drag` is the gesture (a ref: every pointer move reads
   // it); `lift` is what the render draws — the dragged tab's offset and the
   // slot it stands over.
   const drag = useRef<Drag | null>(null);
   const [lift, setLift] = useState<Lift | null>(null);
+  // The bar's look (full or not) is not re-decided mid-gesture (above): the
+  // drag moves in the layout it measured, the hold keeps the widths it took.
+  frozen.current = held !== null || lift !== null;
   // The press ended a drag: the click that follows it is not a click.
   const dragged = useRef(false);
   // Where the dropped tab was let go, for it to settle from (`useLayoutEffect`).
   const settle = useRef<{ id: string; left: number } | null>(null);
   // A settle still running: finishes it at once (a new lift, the next drop).
   const settling = useRef<(() => void) | null>(null);
-  const stripEl = useRef<HTMLDivElement | null>(null);
   // THE DRAGGED TAB FOLLOWS THE POINTER from the move itself (`Lift`).
   const follow = (id: string, dx: number | null) => {
     const el = tabEls.get(id);
@@ -558,7 +648,12 @@ function TabStrip({
           with no `pointerleave` here (a React child still), so its coming up
           lets go of the hold. */}
       <TabSearch tabs={tabs} onSelect={onSelect} onClose={onClose} icon={searchIcon} onOpen={releaseHold} />
-      <div ref={stripEl} className={"ws-strip" + (lift ? " is-dragging" : "")} role="tablist" aria-label="Pages">
+      <div
+        ref={stripEl}
+        className={"ws-strip" + (full ? " is-full" : "") + (lift ? " is-dragging" : "")}
+        role="tablist"
+        aria-label="Pages"
+      >
         {tabs.map((t) => (
           <div
             key={t.id}
