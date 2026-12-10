@@ -5357,7 +5357,7 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         # `task_summary_titles_enabled` only: the key is ABSENT with the flag
         # off. The client then titles the row by `title` alone.
         row["title_mode"] = "summary"
-        if recaps is not None:
+        if recaps is not None and not _adopted(task):
             _title_candidate(task, rec, status, row["last_reply"], settings,
                              title, source, recaps)
     return row
@@ -6501,9 +6501,24 @@ def _start_reindex() -> None:
     if _reindex_thread is not None and _reindex_thread.is_alive():
         return  # a second `warm`: the pass in flight takes what it adopted too
     _reindex_stop = stop = threading.Event()
-    _reindex_thread = threading.Thread(target=_reindex, args=(stop,), daemon=True,
-                                       name="fused-tasks-reindex")
-    _reindex_thread.start()
+    thread = threading.Thread(target=_reindex, args=(stop,), daemon=True,
+                              name="fused-tasks-reindex")
+    try:
+        thread.start()
+    except RuntimeError:
+        # NO THREAD TO READ THEM AGAIN: the adopted facts would stand for the
+        # life of the process, never stored and every write behind them
+        # (`_adopted`) never made. Dropped instead, so the next build reads
+        # each transcript itself — the cold start there was before adoption.
+        logger.warning("tasks index: could not start the re-derivation; "
+                       "dropping the adopted facts", exc_info=True)
+        with _BUILD_LOCK, _SCAN_LOCK, tasks_store._HEAD_LOCK:
+            for path in tasks_index.provisional():
+                _SCAN.pop(path, None)
+                tasks_store._HEAD_CACHE.pop(path, None)
+                tasks_index.settle(path)
+        return
+    _reindex_thread = thread
 
 
 def _reindex(stop: threading.Event) -> None:
@@ -6538,7 +6553,7 @@ def _reindex(stop: threading.Event) -> None:
         with _BUILD_LOCK:
             if stop.is_set():
                 return False
-            with _SCAN_LOCK:
+            with _SCAN_LOCK, tasks_store._HEAD_LOCK:
                 if rec is None or head is None:
                     changed = _SCAN.pop(path, None) is not None
                     tasks_store._HEAD_CACHE.pop(path, None)
@@ -9111,24 +9126,34 @@ def _adopted(task: dict) -> bool:
     the last index so the page has rows at once, and for the half minute
     until `_reindex` reaches a transcript nothing lasting is decided off it:
     the task is not filed for a gone folder, its comeback is not called off,
-    its archive record is not cleared, its PRs are not stored, its worktrees
-    are not torn down. Each of those happens on the first build after."""
+    its archive record is not cleared, its PRs are not stored, no title job
+    is queued for it, Retry now and teardown read it again first. Each of
+    those happens on the first build after.
+
+    NOT gated, because an adopted record cannot reach them: a task NUMBER,
+    the desk's first sight of a task and the day-one read baseline are all
+    written the first time a transcript is ever listed, and a transcript
+    with a row in an older index was listed by the build that wrote it."""
     path = task.get("path")
     return bool(path) and tasks_index.is_provisional(path)
 
 
-def _recorded_worktrees(task: dict) -> list[str]:
+def _recorded_worktrees(task: dict, own: bool = False) -> list[str]:
     """The worktrees this task's own transcript says it made (`_note_worktrees`).
 
-    READ AGAIN WHILE THE RECORD IS AN ADOPTED ONE (D1610): this list is what
-    teardown removes from the disk, and a record another derivation wrote
+    `own` IS THE LIST THAT IS ABOUT TO BE REMOVED, and it is read again while
+    the record is an adopted one (D1610): a record another derivation wrote
     (`tasks_index._adopt`) is good enough to list a row from but not to
     delete a folder on. Until `_reindex` has reached the transcript it is
-    read here, from byte zero, and an unreadable one names nothing."""
+    read here, from byte zero, and an unreadable one names nothing. Every
+    other reader — the holds chip, the in-use check over every OTHER task —
+    takes the record as it stands: those only show or protect, and reading
+    each adopted transcript again for them would be the whole cold read, on
+    a request thread, per call."""
     path = task.get("path")
     if not path:
         return []
-    record = _rescan(path) if _adopted(task) else _scan(path)
+    record = _rescan(path) if own and _adopted(task) else _scan(path)
     return list((record or {}).get("worktrees") or [])
 
 
@@ -9151,7 +9176,7 @@ def _snapshot_tree(task: dict) -> list[int]:
 def _worktrees_in_use(task: dict) -> set[str]:
     """Recorded worktrees of `task` that something else still needs: another task
     that is not archived also records it, or a live run works inside it."""
-    mine = {os.path.realpath(p) for p in _recorded_worktrees(task)}
+    mine = {os.path.realpath(p) for p in _recorded_worktrees(task, own=True)}
     if not mine:
         return set()
     busy: set[str] = set()
@@ -9201,7 +9226,7 @@ def _teardown_task(task: dict, *, force: bool = False,
                 out.update(task_teardown.stop_session(
                     session_id, agent, project_queue.scan_runs(agent),
                     pre_tree=pre_tree or ()))
-        recorded = _recorded_worktrees(task)
+        recorded = _recorded_worktrees(task, own=True)
         if paths is not None:
             recorded = [p for p in recorded if p in set(paths)]
         out.update(task_teardown.teardown_worktrees(
@@ -11036,7 +11061,12 @@ def api_limit_retry(body: dict = Body(...),
         task = _collect().get(key)
         if task is None:
             return _error(f"no task with key {key!r}", status=404)
-        rec = _scan(task["path"]) if task["path"] else None
+        rec = None
+        if task["path"]:
+            # One transcript, on a press: read again while its record is an
+            # adopted one (`_adopted`), so the limit it is judged on is this
+            # derivation's reading.
+            rec = _rescan(task["path"]) if _adopted(task) else _scan(task["path"])
         newest = rec["tail"][-1] if rec and rec["tail"] else None
         if newest is None or not _prompt_fate(newest) or not newest.get("limit"):
             return _error("This task is not paused on the usage limit",

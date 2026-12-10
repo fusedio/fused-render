@@ -411,9 +411,16 @@ def test_teardown_reads_the_worktree_list_again_while_the_record_is_adopted(
     task = {"path": path}
 
     monkeypatch.setattr(tasks_index, "_provisional", {path})
-    assert tasks_mod._recorded_worktrees(task) == []
-    monkeypatch.setattr(tasks_index, "_provisional", set())
+    # The list about to be REMOVED is read again...
+    assert tasks_mod._recorded_worktrees(task, own=True) == []
+    # ...the one that is only shown, or protects another task's worktree, is
+    # not: reading every adopted transcript for it would be the cold read.
+    rescans = []
+    monkeypatch.setattr(tasks_mod, "_rescan", lambda p: rescans.append(p))
     assert tasks_mod._recorded_worktrees(task) == adopted["worktrees"]
+    assert rescans == []
+    monkeypatch.setattr(tasks_index, "_provisional", set())
+    assert tasks_mod._recorded_worktrees(task, own=True) == adopted["worktrees"]
 
 
 def test_a_head_that_could_not_be_read_again_is_not_banked_as_an_empty_one(
@@ -460,14 +467,23 @@ def test_nothing_lasting_is_decided_off_an_adopted_fact(projects_dir, state_dir,
     monkeypatch.setattr(tasks_store, "record_prs",
                         lambda sid, prs: recorded.append(sid) or prs)
 
+    from fused_render.shell import prefs as shell_prefs
+    titled = []
+    monkeypatch.setattr(shell_prefs, "task_summary_titles_enabled", lambda: True)
+    monkeypatch.setattr(tasks_mod, "_title_candidate",
+                        lambda task, *rest: titled.append(task["key"]))
+    monkeypatch.setattr(tasks_mod, "_recap_feed", lambda *args, **kwargs: None)
+
     monkeypatch.setattr(tasks_index, "_provisional", {path})
     row = tasks_mod._task_rows()[0]
     assert row["folder_missing"] is True and row["status"] != "archived"
     assert [pr["number"] for pr in row["prs"]] == [12] and recorded == []
+    assert titled == []
 
     monkeypatch.setattr(tasks_index, "_provisional", set())
     row = tasks_mod._task_rows()[0]
     assert row["status"] == "archived" and recorded == ["sess-gone"]
+    assert titled == ["sess-gone"]
 
 
 def test_a_waiter_stops_waiting_when_the_builder_is_switched_off(monkeypatch):
@@ -481,3 +497,61 @@ def test_a_waiter_stops_waiting_when_the_builder_is_switched_off(monkeypatch):
         tasks_mod._SNAP_COND.notify_all()
     waiter.join(10)
     assert not waiter.is_alive() and result["snap"] is None
+
+
+def test_with_no_thread_to_read_them_again_the_adopted_facts_are_dropped(
+        projects_dir, state_dir, monkeypatch):
+    from fused_render import tasks_index
+
+    paths = [str(p) for p in _sixteen(projects_dir)]
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "a" * 16)
+    tasks_mod.warm()
+    tasks_mod.reset_cache()
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: "b" * 16)
+    tasks_index.seed(tasks_mod._SCAN, tasks_mod._BUILD_LOCK)
+    assert len(tasks_index.provisional()) == 16
+
+    class NoThread:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tasks_mod.threading, "Thread", NoThread)
+        tasks_mod._start_reindex()
+
+    assert tasks_index.provisional() == [] and tasks_mod._SCAN == {}
+    assert not any(p in tasks_store._HEAD_CACHE for p in paths)
+    # The next build reads every one of them itself.
+    assert len(tasks_mod._task_rows()) == 16
+
+
+def test_a_head_swapped_under_an_unlocked_reader_is_not_written_back(tmp_path, monkeypatch):
+    """`head()` carries a cached head over to a transcript's new size; if
+    `_reindex` swapped a re-derived head in between the read and that write,
+    the adopted one must not go back over it."""
+    path = str(tmp_path / "s.jsonl")
+    adopted = (10, "/an/older/derivations/cwd", 1.0, "old prompt", "", None, True)
+    fresh = (10, "/the/real/cwd", 1.0, "prompt", "", None, True)
+    tasks_store._HEAD_CACHE[path] = adopted
+    real_lock = tasks_store._HEAD_LOCK
+    swapped = []
+
+    class SwapJustBefore:
+        """The swap, landing after the reader took `adopted` and before its write."""
+        def __enter__(self):
+            if not swapped:
+                swapped.append(True)
+                tasks_store._HEAD_CACHE[path] = fresh
+            return real_lock.__enter__()
+
+        def __exit__(self, *exc):
+            return real_lock.__exit__(*exc)
+    monkeypatch.setattr(tasks_store, "_HEAD_LOCK", SwapJustBefore())
+    try:
+        assert tasks_store.head(path, 25)[0] == "/the/real/cwd"
+        assert tasks_store._HEAD_CACHE[path] == (25, *fresh[1:])
+    finally:
+        tasks_store._HEAD_CACHE.pop(path, None)

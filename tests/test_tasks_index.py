@@ -379,3 +379,49 @@ def test_a_donor_row_that_is_not_text_costs_that_row_only(many, monkeypatch):
     tasks_index.seed(cache, threading.Lock())
 
     assert odd not in cache and len(cache) == 19
+
+
+def test_a_donor_that_can_supply_only_a_few_is_passed_over(many, monkeypatch):
+    """Twenty transcripts missing, but only five of the donor's rows still
+    match the disk: an ordinary launch (the rest are files no index holds or
+    files that changed), not a new stamp. Nothing is adopted, nothing deferred."""
+    for path in sorted(many)[5:]:
+        with open(path, "a") as f:
+            f.write("grew")
+
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: B)
+    cache = {}
+    assert tasks_index.seed(cache, threading.Lock()) == (0, 0)
+
+    assert cache == {} and tasks_index.provisional() == []
+
+
+def test_a_donor_passed_over_is_not_read_in_full(many, monkeypatch):
+    import sqlite3
+
+    for path in sorted(many)[5:]:
+        with open(path, "a") as f:
+            f.write("grew")
+    asked = []
+    real_connect = sqlite3.connect
+
+    class Spy:
+        def __init__(self, con):
+            self.con = con
+
+        def execute(self, sql, *args):
+            asked.append(sql)
+            return self.con.execute(sql, *args)
+
+        def close(self):
+            self.con.close()
+
+    def connect(database, *args, **kwargs):
+        con = real_connect(database, *args, **kwargs)
+        return Spy(con) if "aaaa" in str(database) else con
+    monkeypatch.setattr(tasks_index, "_fingerprint", lambda: B)
+    monkeypatch.setattr(tasks_index.sqlite3, "connect", connect)
+
+    tasks_index.seed({}, threading.Lock())
+
+    assert asked and all("scan" not in sql for sql in asked)

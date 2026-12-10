@@ -673,7 +673,7 @@ def forget(bid: str) -> None:
         _missed.pop(bid, None)
 
 
-def is_bot_workdir(cwd: str | None, realpath=os.path.realpath) -> bool:
+def is_bot_workdir(cwd: str | None, realpath=None) -> bool:
     """Is `cwd` a folder the bots run `claude` in?
 
     The Tasks page is derived from every transcript under `~/.claude/projects`
@@ -703,6 +703,7 @@ def is_bot_workdir(cwd: str | None, realpath=os.path.realpath) -> bool:
     its answers for the length of a build (routers/tasks `_realpath`, D1610)."""
     if not cwd:
         return False
+    realpath = realpath or os.path.realpath
     path = os.path.normcase(os.path.normpath(cwd))
     home = os.path.normcase(os.path.normpath(_storage.base_home_dir()))
     if path.startswith(home + os.sep):

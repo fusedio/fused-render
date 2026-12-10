@@ -429,9 +429,18 @@ def _fits(head, scan, size: int) -> bool:
     return _texts(scan.get("worktrees", [])) and _texts(scan.get("gh_pr_tool_ids", []))
 
 
-def _donor_rows(donor: str) -> list | None:
-    """Every row of another stamp's index file, or None when it cannot be
-    read as one.
+def _donor_rows(donor: str, wanted: set[str]) -> list | None:
+    """The rows another stamp's index holds for the `wanted` transcripts that
+    still match the disk — `[]` when it holds too few of them to be worth
+    adopting, None when it cannot be read as an index.
+
+    THE LIGHT QUERY FIRST: paths, sizes and mtimes only. "Missing" also counts
+    every transcript the listing never scans (a bot's, an expert's, a deleted
+    task's — dropped before `_scan`, so in no index), and a machine with a few
+    of those would otherwise read every donor in full on every launch and
+    adopt the handful of files another running build happened to index last.
+    A donor that can supply fewer than `_ADOPT_MIN` is passed over for a few
+    milliseconds, and those few are read by the build, as they always were.
 
     READ-ONLY FIRST, as a URI so a home with a space or a `#` in it (or a
     drive letter) is still the same file. Then the ordinary way: an index is
@@ -444,8 +453,15 @@ def _donor_rows(donor: str) -> list | None:
         try:
             con = sqlite3.connect(target, uri=as_uri, timeout=1.0)
             try:
-                return con.execute(
+                held = con.execute(
+                    "SELECT path, size, mtime_ns FROM transcripts").fetchall()
+                match = {p for p, size, mtime_ns in held
+                         if p in wanted and _stat(p) == (size, mtime_ns)}
+                if len(match) < _ADOPT_MIN:
+                    return []
+                rows = con.execute(
                     "SELECT path, size, mtime_ns, head, scan FROM transcripts").fetchall()
+                return [row for row in rows if row[0] in match]
             finally:
                 con.close()
         except sqlite3.Error:
@@ -468,20 +484,23 @@ def _adopt(scan_cache: dict[str, dict], lock: threading.Lock) -> int:
     out of this stamp's file, so a fact is only ever stored under the
     derivation that produced it.
 
-    Only when enough is missing to be worth it (`_ADOPT_MIN`): an ordinary
-    launch misses the few transcripts that changed, and those would not match
-    another index's size and mtime either."""
+    Only when enough is missing, AND a donor can supply enough of it, to be
+    worth it (`_ADOPT_MIN`, `_donor_rows`): an ordinary launch misses the few
+    transcripts that changed and the ones the listing never scans, and is
+    left exactly as it was — those are read by the build."""
     missing = {p for p in tasks_store.transcripts() if p not in scan_cache}
     if len(missing) < _ADOPT_MIN:
         return 0
     from fused_render.server.routers import tasks as router  # noqa: PLC0415
     adopted = 0
     for donor in _donors():
-        if not missing:
+        if len(missing) < _ADOPT_MIN:
             break
-        rows = _donor_rows(donor)
-        if rows is None:
-            continue  # another format, or mid-write: the next donor, or cold
+        rows = _donor_rows(donor, missing)
+        if not rows:
+            # Not an index this build can read, or too little in it to adopt:
+            # the next donor, or the cold read.
+            continue
         with lock:
             for p, size, mtime_ns, head_text, scan_text in rows:
                 if p not in missing or _stat(p) != (size, mtime_ns):

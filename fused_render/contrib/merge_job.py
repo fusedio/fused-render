@@ -214,7 +214,7 @@ def _work_root() -> str:
     return replay.work_dir()
 
 
-def is_scratch_workdir(cwd: str | None, realpath=os.path.realpath) -> bool:
+def is_scratch_workdir(cwd: str | None, realpath=None) -> bool:
     """Is `cwd` a contrib scratch worktree (`<home>/contrib/work/<id>`, under
     this or any branch's home)? The Tasks page is one row per Claude
     transcript on the machine (routers/tasks `_collect`), and every Merge
@@ -227,6 +227,7 @@ def is_scratch_workdir(cwd: str | None, realpath=os.path.realpath) -> bool:
         return False
     from fused_render.shell import storage
 
+    realpath = realpath or os.path.realpath
     base = storage.base_home_dir()
     for path, home in ((cwd, base), (realpath(cwd), realpath(base))):
         path = os.path.normcase(os.path.normpath(path))

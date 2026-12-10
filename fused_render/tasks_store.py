@@ -1872,6 +1872,11 @@ def forget_session(session_id: str) -> dict:
 _HEAD_CACHE: dict[str, tuple[int, str | None, float | None, str, str,
                              str | None, bool]] = {}
 
+# Held for the instant a cached head is carried over to a new size (`head`)
+# or swapped for a re-derived one (`routers/tasks._reindex`), never across a
+# parse.
+_HEAD_LOCK = threading.Lock()
+
 _HEAD_CHARS = 256 * 1024
 _HEAD_LINES = 2000
 
@@ -2584,8 +2589,19 @@ def head(path: str, size: int | None = None,
         complete = settled and first_ts is not None and cwd is not None
         if cached_size == size or (size > cached_size and complete):
             if size != cached_size:
-                _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, pane,
-                                      entrypoint, settled)
+                # CARRIED OVER ONLY IF IT IS STILL THE HEAD THAT WAS READ
+                # (D1610; CodeRabbit, PR #2827). `_reindex` swaps a re-derived
+                # head in on its own thread, and an unlocked reader that had
+                # already taken the adopted one would write it back over the
+                # fresh one at the new size — settled, so it could be stored
+                # under this stamp. Overtaken, the answer is read again.
+                with _HEAD_LOCK:
+                    current = _HEAD_CACHE.get(path) is cached
+                    if current:
+                        _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, pane,
+                                              entrypoint, settled)
+                if not current:
+                    return head(path, size)
             return cwd, first_ts, prompt, pane, entrypoint
     if len(_HEAD_CACHE) > 20000:  # unbounded only if the user has 20k sessions
         _HEAD_CACHE.clear()
