@@ -7,7 +7,6 @@ import {
   getAppsPage,
   getHomeApps,
   getHomeClaudeSessionFolders,
-  getTasks,
   type AppInfo,
   type ClaudeSessionFolder,
   type Task,
@@ -26,6 +25,7 @@ import { remoteBuckets, remoteRemoveIndex, remoteSyncNow, type RemoteBucketsResu
 import type { AppsSort } from "./layout";
 import { MAX_ROW } from "./strip";
 import { isDraftTask, sortForList } from "../tasks-lib";
+import { readListingOnce } from "../tasksPulse";
 
 export const APPS_PAGE = 48;
 
@@ -149,9 +149,15 @@ export interface AsyncState<T> {
 /** Fetch on mount, refetch every `pollMs` (0: never) and on the optional
     window `event`, and again whenever `key` changes (what `load` reads).
     A failed fetch sets `error`, keeps the data already shown and keeps polling.
-    `retry` clears both, then refetches. */
+    `retry` clears both, then refetches.
+
+    `load` is told whether this fetch answers something that just CHANGED —
+    the `event`, a `retry` or a `refresh` — rather than the mount or the clock.
+    A loader reading a copy that something else keeps fresh (the tasks listing
+    feed) can then take the copy on the clock and wait for a new read after a
+    change; every other loader ignores it. */
 function useAsyncResource<T>(
-  load: () => Promise<T>,
+  load: (changed: boolean) => Promise<T>,
   opts: { pollMs: number; event?: string; errorText: string; key?: string },
 ): AsyncState<T> {
   const [data, setData] = useState<T | null>(null);
@@ -159,22 +165,30 @@ function useAsyncResource<T>(
   const [nonce, setNonce] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
+  /** Set by a bump that announces a change, spent by the fetch it causes. */
+  const changedRef = useRef(false);
   const { pollMs, event, errorText, key } = opts;
   useEffect(() => {
     const bump = () => setNonce((n) => n + 1);
-    if (event) window.addEventListener(event, bump);
+    const onEvent = () => {
+      changedRef.current = true;
+      bump();
+    };
+    if (event) window.addEventListener(event, onEvent);
     // Hidden windows skip the tick and catch up once on return.
     const gated = pauseWhileHidden(bump);
     const t = pollMs > 0 ? setInterval(gated, pollMs) : undefined;
     return () => {
-      if (event) window.removeEventListener(event, bump);
+      if (event) window.removeEventListener(event, onEvent);
       if (t !== undefined) clearInterval(t);
       gated.cancel();
     };
   }, [pollMs, event]);
   useEffect(() => {
     let alive = true;
-    loadRef.current().then(
+    const changed = changedRef.current;
+    changedRef.current = false;
+    loadRef.current(changed).then(
       (r) => {
         if (!alive) return;
         setError(null);
@@ -192,9 +206,13 @@ function useAsyncResource<T>(
     retry: () => {
       setData(null);
       setError(null);
+      changedRef.current = true;
       setNonce((n) => n + 1);
     },
-    refresh: () => setNonce((n) => n + 1),
+    refresh: () => {
+      changedRef.current = true;
+      setNonce((n) => n + 1);
+    },
   };
 }
 
@@ -222,7 +240,11 @@ export function homeTasks(all: Task[]): Task[] {
   return splitHomeTasks(all).tasks;
 }
 
-const loadHomeTasks = () => getTasks().then((r) => splitHomeTasks(r.tasks));
+/** The document's held listing (`tasksPulse.readListingOnce`), not a download
+    of its own: on the 15 s clock the rows the feed already keeps fresh; after
+    a change (the event, a row's own action, Retry) a read that starts now. */
+const loadHomeTasks = (changed: boolean) =>
+  readListingOnce({ fresh: changed }).then(splitHomeTasks);
 const loadHomeBots = () => botsApi.status({ cursors: {}, shot_for: "", fast: true }).then((r) => r.bots ?? []);
 
 /** Recent tasks (everything but archived and drafts), newest first — refetched when anything

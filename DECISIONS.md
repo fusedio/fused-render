@@ -5836,3 +5836,11 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 ## D1610: The Tasks index is stamped by its derivation; a new stamp adopts the last one's facts (2026-12-10)
 - **Decision.** `tasks_index` stamps its file with the derivation's source, and the package version only where no source is readable. A stamp with no index lists from the newest other one; `_reindex` re-reads every transcript in the background and only re-derived facts are stored. A listing pass asks the disk each question once (`_disk_memo`).
 - **Why.** Every release re-read every transcript before Tasks could list (40 to 187 s; 131 releases in 30 days, the derivation changed on 9). A warm rebuild made 59,000 system calls.
+
+## D1611: One-off reads of the Tasks listing take the document's held listing (2026-12-10)
+- **Decision.** A surface that wants the `/api/tasks` rows once (Home widget, chat menu, usage-limit word, queue caption, New task title) calls `tasksPulse.readListingOnce`. With the listing feed live it takes the held rows when they are current and hold what it looks for, else waits for the feed's next read; it never discards a read in flight. With no feed it makes one plain read and starts nothing.
+- **Why.** Each surface downloaded the whole listing (megabytes) beside the feed's copy: Home every 15 s, a queue-blocked chat every 5 s. Starting a feed for one answer left a long-poll open for good.
+
+## D1612: A draft announcement re-reads the Tasks listing only when a draft moved (2026-12-10)
+- **Decision.** On a draft delta from the change feed the rail asks for a whole-listing read only when `tasksPulse.draftDeltaMoved` says a draft moved: a version not heard before for that key, a `gone` for a key a version was heard for, or a `gone` for a row still showing a draft (once per draft stamp). This document's own delete always counts.
+- **Why.** The draft channel rides every change answer and names every key that moved, draft or not. Re-reading on each announcement downloaded the whole listing about 14 times a minute in every window while any chat ran; it is 3 now, the feed's 20 s floor.

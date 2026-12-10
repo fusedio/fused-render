@@ -17,6 +17,7 @@ import pytest
 from tests import _machinery_records as records
 from fastapi.testclient import TestClient
 
+from fused_render import tasks_store
 from fused_render._view_url_codec import canonical_fs_path
 from fused_render.server import create_app
 from fused_render.server.routers import claude_sessions as claude_sessions_mod
@@ -40,11 +41,12 @@ def state_dir(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _clear_head_cache():
-    # The head cache is module-level and keyed by path; tmp_path keeps tests
-    # from colliding, but clearing keeps them order-independent regardless.
-    claude_sessions_mod._HEAD_CACHE.clear()
+    # The head cache (tasks_store's, which this route reads) is module-level
+    # and keyed by path; tmp_path keeps tests from colliding, but clearing
+    # keeps them order-independent regardless.
+    tasks_store.reset_cache()
     yield
-    claude_sessions_mod._HEAD_CACHE.clear()
+    tasks_store.reset_cache()
 
 
 @pytest.fixture()

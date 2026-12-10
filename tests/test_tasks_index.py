@@ -78,14 +78,17 @@ def test_prune_keeps_newest_and_removes_legacy(state):
     old = _fake(state, "tasks-index-ffffffffffffffff.sqlite", 30)
     legacy = _fake(state, "tasks-index.sqlite", 1)
     legacy_wal = _fake(state, "tasks-index.sqlite-wal", 1)
+    scan_json = _fake(state, "tasks-scan.json", 90)
     tasks_index._pruned = False
     tasks_index._prune()
     left = {p.name for p in state.iterdir() if p.name.startswith("tasks-index")}
     assert cur in left
     assert not legacy.exists() and not legacy_wal.exists()
+    assert not scan_json.exists()  # the cache before this index: nothing reads it
     assert not old.exists()
+    # The four newest others; see `_KEEP_OTHERS`.
     kept = [f for f in fakes if f.exists()]
-    assert len(kept) == 4 and kept == fakes[:4]
+    assert kept == fakes[:4]
 
 
 def test_prune_never_raises(state, monkeypatch):

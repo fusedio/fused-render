@@ -4641,6 +4641,9 @@ export function getTaskDefaults(): Promise<{ model: string; effort: string }> {
   return getJson<{ model: string; effort: string }>("/api/claude-sessions/defaults");
 }
 
+/** The whole machine's listing — megabytes. Only the listing feed reads it
+ *  (`shell/tasksPulse`); a surface that wants the rows once asks the feed
+ *  (`readListingOnce`) rather than downloading its own copy (D1611). */
 export function getTasks(): Promise<{ tasks: Task[]; generation?: number }> {
   return getJson<{ tasks: Task[]; generation?: number }>("/api/tasks");
 }

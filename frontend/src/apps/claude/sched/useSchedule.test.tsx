@@ -91,6 +91,9 @@ interface Harness {
   nextCancel(d: { promise: Promise<unknown> }): void;
   /** How many full `/api/tasks` listings this mount has paid for. */
   tasksReads(): number;
+  /** Each listing read's `fresh` flag, in order: a read that must start now
+   *  rather than take the document's held rows. */
+  tasksFresh(): boolean[];
   /** What `/api/tasks` answers next. */
   serveTasks(tasks: SchedTask[]): void;
   /** Wedge `/api/tasks` open, so the single-flight guard is observable. */
@@ -123,6 +126,7 @@ async function mount(
   let served = initial;
   let servedTasks: SchedTask[] = tasks;
   let tasksReads = 0;
+  const tasksFresh: boolean[] = [];
   let scheduleReads = 0;
   let taskGate: { promise: Promise<void>; open(): void } | null = null;
   const cancels: string[] = [];
@@ -134,8 +138,9 @@ async function mount(
       if (held) await held;
       return { entries: served };
     },
-    getTasks: async () => {
+    getTasks: async (opts) => {
       tasksReads += 1;
+      tasksFresh.push(!!opts?.fresh);
       if (taskGate) await taskGate.promise;
       return { tasks: servedTasks };
     },
@@ -245,6 +250,7 @@ async function mount(
     },
     feeding: () => feeds.length > 0,
     tasksReads: () => tasksReads,
+    tasksFresh: () => [...tasksFresh],
     serveTasks(tasks: SchedTask[]) {
       servedTasks = tasks;
     },
@@ -471,6 +477,9 @@ test("the row is re-read on a CLOCK under the queue, because its fields move", a
   expect(h.state().rec?.queue_priority).toBe(true);
   // …and the generation moves with it, which is what retires an optimistic claim.
   expect(h.state().recGen).toBeGreaterThan(gen);
+  // The message's first read starts now; the floor's re-reads take the held
+  // rows, which the document's listing feed keeps current.
+  expect(h.tasksFresh()).toEqual([true, ...Array(h.tasksReads() - 1).fill(false)]);
 });
 
 test("a listing SLOWER than the floor does not put the row read in a loop", async () => {
@@ -520,6 +529,8 @@ test("…and exactly once per entry with the flag off, as it always was", async 
   await h.poll();
   await h.poll();
   expect(h.tasksReads()).toBe(reads);
+  // That one read is a fresh one, as the old standalone `GET` was.
+  expect(h.tasksFresh()).toEqual([true]);
 });
 
 test("a chat with no session gets its card and its row, keyed on the leader", async () => {
