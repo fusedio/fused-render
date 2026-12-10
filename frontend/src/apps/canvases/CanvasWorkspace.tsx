@@ -1506,18 +1506,28 @@ export default function CanvasWorkspace({
   useEffect(() => {
     if (env !== "custom") return;
     let cancelled = false;
+    // Only the newest read may move the frame: a focus read and a
+    // preference read can overlap, and the older answer landing last would
+    // put the old origin back.
+    let seq = 0;
     const recheck = (throttle: boolean) => {
-      if (isPageHidden()) return;
+      if (isPageHidden()) {
+        // A preference written while this canvas is out of sight: the next
+        // look must read status, however recently the last one did.
+        if (!throttle) lastEmbedCheckRef.current = 0;
+        return;
+      }
       const now = Date.now();
       if (throttle && now - lastEmbedCheckRef.current < FOCUS_CHECK_MIN_MS) return;
       lastEmbedCheckRef.current = now;
+      const mine = ++seq;
       void getCanvasesStatus()
         .then((status) => {
           const current = baseOriginRef.current;
           const entry = status.envs[env];
-          // Not framed yet (the boot read owns the first origin), or a
-          // settings file mid-edit that names no endpoint: not a target.
-          if (cancelled || !current || !entry?.available) return;
+          // Superseded, not framed yet (the boot read owns the first
+          // origin), or a settings file mid-edit that names no endpoint.
+          if (cancelled || mine !== seq || !current || !entry?.available) return;
           const base = entry.embed_url ?? entry.base_url;
           let origin: string;
           try {
@@ -1537,23 +1547,30 @@ export default function CanvasWorkspace({
     window.addEventListener("focus", onLook);
     document.addEventListener("visibilitychange", onLook);
     window.addEventListener(TAB_VISIBILITY_EVENT, onLook);
+    // The host outlives this document: a closed tab removes the frame
+    // without unmounting, so its listener also goes on pagehide.
     const host = hostWindow();
+    const offHost = () => {
+      try {
+        host?.removeEventListener("focus", onLook);
+      } catch {
+        /* the host went first */
+      }
+    };
     try {
       host?.addEventListener("focus", onLook);
     } catch {
       /* no host to hear */
     }
+    if (host) window.addEventListener("pagehide", offHost);
     return () => {
       cancelled = true;
       offPrefs();
       window.removeEventListener("focus", onLook);
       document.removeEventListener("visibilitychange", onLook);
       window.removeEventListener(TAB_VISIBILITY_EVENT, onLook);
-      try {
-        host?.removeEventListener("focus", onLook);
-      } catch {
-        /* the host went first */
-      }
+      window.removeEventListener("pagehide", offHost);
+      offHost();
     };
   }, [env]);
 
