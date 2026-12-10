@@ -41,7 +41,7 @@ Review a fused-render diff for scope and parity. Report only; do not edit.
 
 The ask, in the user's words: <...>
 Diff: in <worktree>, run `git diff $(git merge-base origin/main HEAD)` (committed, staged and unstaged work)
-  and `git status --short` (read every untracked file it lists). That is the same set impact.py --diff uses.
+  and `git status --short --untracked-files=all` (read every untracked file it lists). That is the same set impact.py --diff uses.
 Twins: .claude/skills/verifying-ui-changes/twins.md. Rules: .claude/skills/verifying-ui-changes/rules.md.
 
 List, one line each as `file:line: problem → fix`:

@@ -79,36 +79,35 @@ Never test against the user's running app (port 1777, `~/.fused-render`) or anot
 - **Home:** a fresh `FUSED_RENDER_HOME` keeps prefs, task numbers, stars and drafts away from the user's.
 - **`TMPDIR`:** Claude run folders live under the system temp folder. Without your own `TMPDIR`, your server sees the user's live runs, and its watchers act on them.
 
-Also clear the `FUSED_RENDER_*` variables the chat passes down. An inherited `FUSED_RENDER_CANVASES_DIR` points your server at the user's canvases. See `setting-up-dev-env` for dev.sh itself.
+Also clear every `FUSED_RENDER_*` variable the chat passes down. An inherited `FUSED_RENDER_CANVASES_DIR` points your server at the user's canvases, and an empty `FUSED_RENDER_BRANCH` makes dev.sh use port 1777. See `setting-up-dev-env` for dev.sh itself.
 
 ```bash
 P=.dev-pids/dev.sh.pid
 if [ -f $P ] && kill -0 "$(head -1 $P)" 2>/dev/null; then echo "dev.sh already runs in this worktree: ask before replacing it"; exit 1; fi
 S=<your scratchpad>/ui-check
 mkdir -p $S/home $S/ws/canvas $S/tmp
-nohup env -u FUSED_RENDER_WORKBENCH_PLUGIN_DIR -u FUSED_RENDER_FUSED_CLI_DIR -u FUSED_RENDER_CANVASES_DIR \
-  -u FUSED_RENDER_DESKTOP_INSTANCE_ID -u FUSED_RENDER_DESKTOP_INSTANCE_TOKEN -u FUSED_RENDER_ORIGIN \
-  -u FUSED_RENDER_WORKSPACE_DIR -u FUSED_RENDER_HOME_DIR -u FUSED_RENDER_SKILL_PLUGIN_DIR \
-  TMPDIR=$S/tmp FUSED_RENDER_HOME=$S/home FUSED_RENDER_DIR=$S/ws FUSED_RENDER_CANVASES_DIR=$S/ws/canvas \
-  scripts/dev.sh --no-browser > $S/dev.log 2>&1 &
+# A free port of our own, so the server can never take 1777 even when the desktop app is not running.
+PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+# Drop every FUSED_RENDER_* the chat passed down (branch, log/cache dirs, canvases, instance ids...), then set ours.
+nohup env $(env | grep -oE '^FUSED_RENDER_[A-Z0-9_]+' | sed 's/^/-u /') \
+  FUSED_RENDER_BRANCH=ui-check TMPDIR=$S/tmp FUSED_RENDER_HOME=$S/home FUSED_RENDER_DIR=$S/ws \
+  FUSED_RENDER_CANVASES_DIR=$S/ws/canvas \
+  scripts/dev.sh --no-browser --port $PORT > $S/dev.log 2>&1 &
 DEV=$!
-# One loop, at most ~4 min. Ready = our own server printed its ready line AND its port answers, so a port
-# someone else already holds never counts. Covers the single-launch path too (FUSED_RENDER_NO_RELOAD, no watchfiles).
-ok=; PORT=
+# One loop, at most ~4 min. Only dev.sh's `==> ready:` counts: it prints it after checking that the listener
+# on the port belongs to this run. (cli.py's "serving at" comes before the bind, so it can't prove that.)
+ok=
 for i in $(seq 1 120); do
   kill -0 $DEV 2>/dev/null || break                                   # dev.sh died (e.g. port taken)
-  grep -q '==> NOT ready:' $S/dev.log && break
-  PORT=$(grep -oE '(dev port: |ready: http://127\.0\.0\.1:|serving at http://127\.0\.0\.1:)[0-9]+' $S/dev.log | tail -1 | grep -oE '[0-9]+$')
-  [ "$PORT" = 1777 ] && break                                         # the user's app port: never ours
-  [ -n "$PORT" ] && grep -qE '==> ready:|serving at' $S/dev.log \
-    && curl -sf -m 2 -o /dev/null http://127.0.0.1:$PORT/ && { ok=1; break; }
+  grep -qE '==> NOT ready:|falling back to a single launch' $S/dev.log && break
+  grep -q "==> ready: http://127.0.0.1:$PORT/" $S/dev.log && curl -sf -m 2 -o /dev/null http://127.0.0.1:$PORT/ && { ok=1; break; }
   sleep 2
 done
 if [ -z "$ok" ]; then tail -40 $S/dev.log; scripts/dev.sh --cleanup; echo "server not ready: stopped it; nothing below may run"; exit 1; fi
 echo "ready on $PORT"
 ```
 
-Continue only after `ready on <port>`. If dev.sh dies, prints `NOT ready`, or the port doesn't answer within 4 minutes, the block shows the log, stops the server it started, and exits. The next steps send requests, and they must never reach the user's app.
+Continue only after `ready on <port>`. If dev.sh dies, prints `NOT ready`, or the port doesn't answer within 4 minutes, the block shows the log, stops the server it started, and exits. The ready check needs dev.sh's auto-reload path: if the log says it fell back to a single launch, install `watchfiles` in the venv and start again. The next steps send requests, and they must never reach the user's app.
 
 Then set up the state your change needs. Skip onboarding, and turn on only the prefs your change sits behind. Check that each call returns 200:
 
@@ -142,7 +141,7 @@ Use any browser tool you have. You need to open a URL, click and type, take a sc
 
 ### 5. Typecheck; leave the test suite to CI
 
-- Run `npm run typecheck` in `frontend/`. Unit tests don't see the screen and CI runs them on every push, so don't run `bun test` locally as part of this flow.
+- Run `npm run typecheck` in `frontend/`. Unit tests don't see the screen, and CI runs the ones your change can affect (`scripts/ci_affected_tests.py`) on every push, so don't run `bun test` locally as part of this flow.
 - Write or update a test when you change logic that has one (see `writing-tests-that-dont-flake`), and let CI run it.
 
 ### 6. Get the test matrix

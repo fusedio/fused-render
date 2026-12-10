@@ -2,7 +2,9 @@
 // Use it for any change to a hover card, popover, window, menu or view switch. Pair it with probes.js.
 //   1. Run this file in the page with your browser tool's run-JS call (re-run after every page load).
 //   2. __feel.start('.claude-rail-peek-card, [role=dialog]')  // what to watch: the windows/popovers you changed
-//   3. __feel.sweep('.claude-rail-chat', {dwell: 250})       // hover across items like a user; returns at once
+//   3. __feel.sweep('.claude-rail-chat', {dwell: 600})       // hover across items like a user; returns at once
+//      dwell must outlast the open delay (rail: 500 ms from cold), or no card opens and nothing is tested.
+//      Check the first card really opened (screenshot) before trusting a PASS.
 //   4. Wait (items x dwell + 500 ms) outside the page, then do the real step you changed (click, switch).
 //   5. __feel.report()  // -> {verdict, flickers, jumps, slowFrames, notes}
 // Most run-JS calls don't await promises: never await inside the call; wait in the shell instead.
@@ -66,7 +68,7 @@
       requestAnimationFrame(tick);
       return `feel: watching ${sel} (open now: ${wasOpen})`;
     },
-    async sweep(itemSel, { dwell = 250, leave = true } = {}) {
+    async sweep(itemSel, { dwell = 600, leave = true } = {}) {
       const items = [...document.querySelectorAll(itemSel)].filter(vis);
       S.swept = items.length;
       if (!items.length) return `feel: swept 0 items: ${itemSel} matched nothing visible (report() will say INCOMPLETE)`;

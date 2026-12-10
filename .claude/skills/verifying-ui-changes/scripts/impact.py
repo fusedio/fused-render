@@ -129,25 +129,28 @@ def diff_files(base, root):
         sys.exit(f"impact: cannot compare with {base}: {mb.stderr.strip() or 'no merge base'} (git fetch, or pass another base)")
     mb = mb.stdout.strip()
     out, deleted = set(), set()
-    for cmd in (["git", "-C", repo, "diff", "--name-status", "--no-renames", mb],  # merge base -> working tree
-                ["git", "-C", repo, "ls-files", "--others", "--exclude-standard"]):
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode:
-            sys.exit("impact: " + " ".join(cmd[3:]) + " failed: " + r.stderr.strip())
-        for line in r.stdout.splitlines():
-            parts = line.split("\t") if "\t" in line else ["?", line]
-            if not parts[-1]:
-                continue
-            path = os.path.join(repo, parts[-1])
-            out.add(path)
-            if parts[0] == "D":
-                deleted.add(path)
+    # -z: NUL-separated, so paths with non-ASCII characters or spaces come through unquoted.
+    r = subprocess.run(["git", "-C", repo, "diff", "--name-status", "--no-renames", "-z", mb],  # merge base -> working tree
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("impact: git diff failed: " + r.stderr.strip())
+    fields = r.stdout.split("\0")
+    for status, path in zip(fields[0::2], fields[1::2]):
+        if path:
+            out.add(os.path.join(repo, path))
+            if status == "D":
+                deleted.add(os.path.join(repo, path))
+    r = subprocess.run(["git", "-C", repo, "ls-files", "--others", "--exclude-standard", "-z"], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("impact: git ls-files failed: " + r.stderr.strip())
+    out |= {os.path.join(repo, path) for path in r.stdout.split("\0") if path}
     def keep(f):
         return f.startswith(root) and f.endswith(EXTS) and not IS_TEST.search(f) and (f in deleted or os.path.isfile(f))
     files = sorted(f for f in out if keep(f))
     server_dir = os.path.join(repo, "fused_render") + os.sep  # server code that can change what a page shows
     other = sorted(os.path.relpath(f, repo) for f in out if f.startswith(server_dir) and f.endswith(".py"))
-    return files, {f: (repo, mb) for f in files if f in deleted}, other
+    # deleted in git but recreated on disk (untracked) = current text wins
+    return files, {f: (repo, mb) for f in files if f in deleted and not os.path.isfile(f)}, other
 
 
 def base_text(f, repo, rev):
@@ -268,14 +271,19 @@ def main():
         targets, deleted, server = diff_files(base, root)
         for f, (repo, rev) in deleted.items():
             src[f] = base_text(f, repo, rev)  # deleted: read it from the base so its keys/classes still couple
+        server_note = ("  Name the components that show this server data and run impact.py <Component> ... too: "
+                       "server changes don't show up in the import map.") if server else ""
         if not targets and server:
-            sys.exit("impact: no frontend files changed, only server files (" + ", ".join(server[:5]) + ").\n"
-                     "  Name the components that show this data and run impact.py <Component> ... for the matrix.")
+            sys.exit("impact: no frontend files changed, only server files (" + ", ".join(server[:5]) + ").\n" + server_note)
     else:
+        server, server_note = [], ""
         targets = sorted({f for x in a for f in locate(x, src, root)})
     if not targets:
         sys.exit("impact: no frontend files changed" if a and a[0] == "--diff" else "impact: nothing matched " + " ".join(a))
     found, reach = surfaces(targets, rdeps, root)
+    if server:
+        print("SERVER FILES CHANGED: " + ", ".join(server[:5]) + (f" +{len(server) - 5}" if len(server) > 5 else ""))
+        print(server_note)
     print("TOUCHED: " + ", ".join(rel(t, root) + ("" if os.path.isfile(t) else " (deleted)") for t in targets))
 
     comps = []
