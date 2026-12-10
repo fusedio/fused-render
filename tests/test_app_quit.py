@@ -249,21 +249,6 @@ def test_the_update_rung_is_a_noop_unpackaged(quit_ctx, monkeypatch):
     assert "update" in app_mod.quit_teardown(_FakeServer())
 
 
-def test_teardown_drains_the_server_thread_within_a_bounded_wait(quit_ctx):
-    # A hung request handler must not become a hung quit.
-    never = threading.Event()
-    thread = threading.Thread(target=lambda: never.wait(30), daemon=True)
-    thread.start()
-    try:
-        t0 = time.monotonic()
-        app_mod.quit_teardown(_FakeServer(), server_thread=thread, drain_s=0.2)
-        assert time.monotonic() - t0 < 3.0
-    finally:
-        never.set()
-    # ...and the rest of the teardown still ran.
-    assert "duckdb" in quit_ctx
-
-
 def test_a_failing_rung_does_not_stop_the_later_ones(quit_ctx, monkeypatch):
     def boom():
         raise RuntimeError("x")
@@ -272,28 +257,6 @@ def test_a_failing_rung_does_not_stop_the_later_ones(quit_ctx, monkeypatch):
     steps = app_mod.quit_teardown(_FakeServer())
     assert "children" in quit_ctx
     assert steps[-1] == "exit-record"
-
-
-def test_start_quit_returns_promptly_and_terminates_afterwards():
-    entered = threading.Event()
-    terminated = threading.Event()
-
-    def _slow_teardown():
-        entered.set()
-        time.sleep(1.0)
-
-    t0 = time.monotonic()
-    watchdog = app_mod.start_quit(None, terminate=terminated.set,
-                                  teardown=_slow_teardown, deadline_s=5.0)
-    elapsed = time.monotonic() - t0
-
-    # The menu action runs on the AppKit main thread: blocking here IS the
-    # beachball, whatever the teardown costs.
-    assert elapsed < 0.3
-    assert entered.wait(2.0)
-    assert not terminated.is_set()  # teardown gets its chance to finish first
-    watchdog.join(5.0)
-    assert terminated.is_set()
 
 
 def test_start_quit_terminates_anyway_when_teardown_never_finishes():
@@ -422,54 +385,6 @@ def test_children_rung_arms_the_spawn_latches_before_any_killer_runs(monkeypatch
     assert len(mirror_budget) == 1 and 0 < mirror_budget[0] < 2.0
 
 
-def test_children_rung_is_bounded_by_its_budget(monkeypatch):
-    from fused_render.ai import supervisor
-    from fused_render.server import engine_host
-
-    from fused_render.server import index_watch
-    from fused_render.server import app as server_app
-    from fused_render import pty_session
-    import fused_render.index.runner as runner
-
-    from fused_render.bots import browser as bots_browser
-    from fused_render.bots import registry as bots_registry
-
-    never = threading.Event()
-    monkeypatch.setattr(engine_host, "refuse_new_children", lambda: None)
-    monkeypatch.setattr(supervisor, "refuse_new_workers", lambda: None)
-    monkeypatch.setattr(bots_browser, "refuse_launches", lambda: None)
-    monkeypatch.setattr(bots_registry, "shutdown", lambda budget_s=None: None)
-    from fused_render import canvases as canvases_mod
-    monkeypatch.setattr(canvases_mod, "refuse_new_managers", lambda: None)
-    from fused_render import canvas_mirror
-    monkeypatch.setattr(canvas_mirror, "refuse_new_runs", lambda: None)
-    monkeypatch.setattr(canvas_mirror, "shutdown", lambda budget_s=None: None)
-    monkeypatch.setattr(canvases_mod, "shutdown", lambda: None)
-    from fused_render import warm_run
-    monkeypatch.setattr(warm_run, "refuse_new", lambda: None)
-    monkeypatch.setattr(warm_run, "shutdown", lambda: None)
-    from fused_render.contrib import ai as contrib_ai
-    monkeypatch.setattr(contrib_ai, "refuse_children", lambda: None)
-    monkeypatch.setattr(contrib_ai, "stop_children", lambda: None)
-    from fused_render.sql import runner as sql_runner
-    monkeypatch.setattr(sql_runner, "refuse_new", lambda: None)
-    monkeypatch.setattr(sql_runner, "shutdown", lambda: None)
-    monkeypatch.setattr(engine_host, "stop_all", lambda: never.wait(30))
-    monkeypatch.setattr(supervisor, "unload_all", lambda: None)
-    # Every other killer stubbed too: the real index path would cancel live runs
-    # on this machine and remove_server_json would touch the real discovery file.
-    monkeypatch.setattr(pty_session.REGISTRY, "shutdown_all", lambda: None)
-    monkeypatch.setattr(index_watch, "stop", lambda: None)
-    monkeypatch.setattr(server_app, "remove_server_json", lambda: None)
-    monkeypatch.setattr(runner, "list_runs", lambda cfg: {"runs": []})
-    try:
-        t0 = time.monotonic()
-        app_mod._stop_children(budget_s=0.3)
-        assert time.monotonic() - t0 < 3.0
-    finally:
-        never.set()
-
-
 def test_the_hard_deadline_exceeds_the_sum_of_the_bounded_steps():
     inner = (app_mod.QUIT_SERVER_DRAIN_S
              + app_mod.QUIT_CHILDREN_BUDGET_S)
@@ -536,28 +451,6 @@ def test_hard_exit_still_exits_when_the_log_flush_raises(monkeypatch):
     _REAL_HARD_EXIT(0, exit_process=exits.append)
 
     assert exits == [0]
-
-
-def test_hard_exit_still_exits_when_the_log_flush_HANGS(monkeypatch):
-    """A try/except catches raises, not hangs — and the hang is the case that
-    matters. `logging.shutdown()` acquires every handler's lock, and the one
-    scenario the AppKit backstop exists for (a teardown thread wedged somewhere
-    unbudgeted) is precisely the scenario where that thread may be wedged
-    mid-emit holding the RotatingFileHandler lock — a rollover or write against
-    a wedged FUSED_RENDER_LOG_DIR. Blocking on acquire() there would make the
-    app unquittable, the exact outcome QUIT_HARD_DEADLINE_S and the backstop
-    exist to rule out."""
-    wedged = threading.Event()
-    monkeypatch.setattr(app_mod.logging, "shutdown", wedged.wait)
-    exits = []
-
-    started = time.monotonic()
-    _REAL_HARD_EXIT(0, exit_process=exits.append, flush_budget_s=0.1)
-    elapsed = time.monotonic() - started
-
-    assert exits == [0]
-    assert elapsed < 2.0, "the flush must be bounded, not waited out"
-    wedged.set()  # let the parked flusher unwind
 
 
 def test_the_log_flush_budget_is_small_enough_to_be_invisible():

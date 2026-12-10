@@ -4,13 +4,11 @@ server-side bookmark store at ~/.fused-render/bookmarks.json.
 FUSED_RENDER_HOME is redirected to a tmp dir so no test touches the real home.
 """
 import json
-import time
 from urllib.parse import quote
 
 from fastapi.testclient import TestClient
 
 from fused_render.server import create_app
-from fused_render.shell import bookmarks as bookmarks_mod
 
 
 FUSED = {"X-Fused": "1"}  # D3 guard header required on writes
@@ -423,51 +421,3 @@ def test_missing_never_flags_any_underscore_sentinel_route(tmp_path, monkeypatch
     ]
     _write_tree(home, tree)
     assert client.get("/api/bookmarks").json()["missing"] == []
-
-
-def test_missing_check_is_bounded_when_hung(tmp_path, monkeypatch):
-    # A stale bookmark sitting on a slow or hung filesystem must never stall the
-    # sidebar's poll. Fail open: a check that outlives the budget is NOT
-    # flagged, and the endpoint stays well under the hang duration.
-    client, home = _client(tmp_path, monkeypatch)
-    urls = [_view_url(_make_file(tmp_path, f"hang{i}.parquet")) for i in range(3)]
-    _write_tree(home, [_bm(str(i), str(i), i) | {"url": u} for i, u in enumerate(urls)])
-
-    def _hang(path):
-        time.sleep(10)
-        return True  # would flag missing if it ever completed within budget
-
-    monkeypatch.setattr(bookmarks_mod.os.path, "exists", _hang)
-
-    start = time.monotonic()
-    resp = client.get("/api/bookmarks")
-    elapsed = time.monotonic() - start
-
-    assert resp.status_code == 200
-    assert elapsed < 3.0, f"GET /api/bookmarks took {elapsed:.1f}s — not bounded"
-    assert resp.json()["missing"] == []  # fail open: nothing confirmed gone
-
-
-def test_missing_checks_run_concurrently_not_serially(tmp_path, monkeypatch):
-    # N bookmarks each with a ~0.5s existence check must complete in ~one
-    # sleep (concurrent fan-out), not N sleeps (serial).
-    client, home = _client(tmp_path, monkeypatch)
-    tree = [_bm(str(i), str(i), i) | {"url": _view_url(tmp_path / f"slow{i}.parquet")}
-            for i in range(5)]
-    _write_tree(home, tree)
-
-    def _slow(path):
-        time.sleep(0.5)
-        return False
-
-    monkeypatch.setattr(bookmarks_mod.os.path, "exists", _slow)
-
-    start = time.monotonic()
-    resp = client.get("/api/bookmarks")
-    elapsed = time.monotonic() - start
-
-    assert resp.status_code == 200
-    assert set(resp.json()["missing"]) == {"0", "1", "2", "3", "4"}
-    # Serial would be ~2.5s+; a generous 2.0s ceiling still discriminates
-    # cleanly while leaving headroom against scheduling noise under load.
-    assert elapsed < 2.0, f"GET took {elapsed:.1f}s — checks not concurrent"

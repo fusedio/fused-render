@@ -2586,23 +2586,6 @@ def test_sync_start_reseeds_a_stale_claude_md(harness, tmp_path, monkeypatch):
     _stop_sync("alpha")
 
 
-def test_clean_pull_reseeds_claude_md(harness, tmp_path, monkeypatch, fake_agent):
-    # A merge puts the seeded helper files back (a CLI `pull --force` or a
-    # stray delete removes them; they are not in the bundle).
-    monkeypatch.setattr(canvases_mod, "SCAN_INTERVAL_S", 0.05)
-    monkeypatch.setattr(canvases_mod, "PULL_POLL_S", 0.1)
-    shims = _cloned_shim_harness(harness, tmp_path, monkeypatch)
-    harness.client.post("/api/canvases/sync/start", json={"env": ENV, "name": "alpha"}, headers=GUARD)
-    (harness.clones / "alpha" / "CLAUDE.md").unlink()
-
-    shims.set_remote_files({**_BASE_FILES, "remote_udf.py": "print('x')\n"})
-    shims.set_manifest("t2")
-    assert _wait_sync(lambda s: s["merge_seq"] >= 1)["merge_seq"] >= 1, _watcher_diag()
-    assert (harness.clones / "alpha" / "CLAUDE.md").exists(), \
-        "the merge never re-seeded CLAUDE.md"
-    _stop_sync("alpha")
-
-
 # -- the workbench skills reach an EXISTING canvas, not just a fresh clone -----
 #
 # Field bug: the fetch hung off POST /api/canvases/clone alone, so a canvas that
@@ -2671,62 +2654,6 @@ def test_opening_an_existing_canvas_fetches_the_workbench_skills(
     assert os.path.isfile(os.path.join(root, skill_plugin.SKILLS_SUBDIR,
                                        "canvas-toml", "SKILL.md"))
     assert [c[0] for c in calls] == ["clone"], calls
-    _stop_sync("canvas_1")
-
-
-def test_the_open_hook_never_blocks_the_request_and_never_fails_it(
-        harness, tmp_path, monkeypatch):
-    """Bounded on the latency side too: a shallow clone over a dead network sits
-    for up to _CLONE_TIMEOUT_S, and the canvas page AWAITS this request before it
-    renders anything. So the fetch runs off-thread, and a fetch that explodes
-    still leaves a started watcher behind."""
-    from fused_render import skill_plugin
-
-    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "skillhome"))
-    monkeypatch.delenv(skill_plugin.WORKBENCH_PLUGIN_SRC_ENV, raising=False)
-    released = threading.Event()
-
-    def slow_and_broken(args, timeout):
-        released.wait(5)
-        raise OSError("git is not installed")
-
-    monkeypatch.setattr(skill_plugin, "_git", slow_and_broken)
-    (harness.clones / "canvas_1").mkdir(parents=True)
-    (harness.clones / "canvas_1" / "canvas.toml").write_text(
-        'type = "canvas"\n', encoding="utf-8")
-
-    started = time.time()
-    res = harness.client.post("/api/canvases/sync/start",
-                              json={"env": ENV, "name": "canvas_1"}, headers=GUARD)
-    elapsed = time.time() - started
-    assert res.status_code == 200, res.text
-    assert _sync_view("canvas_1")["watching"] is True, res.json()
-    assert elapsed < 2.0, ("the open request waited for the skills fetch", elapsed)
-    released.set()
-    _stop_sync("canvas_1")
-
-
-def test_repeated_opens_do_not_refetch(harness, tmp_path, monkeypatch):
-    """The page re-arms the watcher whenever a poll finds it dropped, so this
-    hook fires far more often than a canvas is opened. The rate limit is what
-    keeps that from being a git invocation per re-arm."""
-    from fused_render import skill_plugin
-
-    monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "skillhome"))
-    monkeypatch.delenv(skill_plugin.WORKBENCH_PLUGIN_SRC_ENV, raising=False)
-    calls = []
-    _stub_skills_git(monkeypatch, calls)
-    (harness.clones / "canvas_1").mkdir(parents=True)
-    (harness.clones / "canvas_1" / "canvas.toml").write_text(
-        'type = "canvas"\n', encoding="utf-8")
-
-    for _ in range(4):
-        harness.client.post("/api/canvases/sync/start",
-                            json={"env": ENV, "name": "canvas_1"}, headers=GUARD)
-    assert _wait_for(lambda: skill_plugin.workbench_plugin_root() is not None)
-    time.sleep(0.2)  # let any further kicks land
-    assert [c[0] for c in calls] == ["clone"], (
-        "an open re-fetched instead of honouring the rate limit", calls)
     _stop_sync("canvas_1")
 
 

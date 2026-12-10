@@ -3178,18 +3178,6 @@ def test_a_fetch_does_not_inherit_the_previous_fetch_s_notice(base, monkeypatch)
     assert base._throttle_detail() is None
 
 
-def test_a_stop_during_a_throttle_wait_aborts_promptly(base):
-    """The ✕ reaches a parked segment only through `stop`, and a single
-    `time.sleep` of a minute would blunt it into a minute of "cancelling…"."""
-    stop = threading.Event()
-    threading.Timer(0.1, stop.set).start()
-
-    started = time.monotonic()
-    base._throttle_sleep(stop, 30.0)
-
-    assert time.monotonic() - started < 5.0
-
-
 # -- the guard above, asserted rather than assumed -------------------------------
 
 

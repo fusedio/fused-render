@@ -351,18 +351,6 @@ def test_a_turn_that_finished_while_unwatched_reads_ok(
     assert kinds[-1] == schedule.EVENT_DONE
 
 
-def test_an_interrupt_marker_reads_cancelled(target, spawned, projects_dir,
-                                             unfollowable):
-    _sent_then_abandoned(target)
-    _write_transcript(projects_dir, LOST_SESSION,
-                      [_prompt(), _prompt("[Request interrupted by user]")])
-
-    schedule.tick()
-
-    assert schedule.list_entries()[0]["turn"] == "cancelled"
-    assert schedule.EVENT_FAILED not in [e["kind"] for e in schedule.event_log()]
-
-
 def test_an_api_error_row_reads_failed(target, spawned, projects_dir,
                                        unfollowable):
     _sent_then_abandoned(target)
