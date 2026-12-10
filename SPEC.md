@@ -13999,8 +13999,8 @@ off side.
   no history entry) and posts `{type: "fused-embed-open-comment", threadId}`
   to the workbench frame at its exact origin — on the frame's
   `fused-embed-hello`, or at once when the frame is already up and the URL
-  changes in place. The workbench opens its comments drawer on that thread
-  (canvas comments, the server-side threads of the Fused API; not the
+  changes in place. The workbench opens that thread beside its node or map
+  location when that is on the canvas, else in its comments drawer (canvas comments, the server-side threads of the Fused API; not the
   `canvas.toml` notes). A workbench without the message ignores it.
   `canvasPagePath(..., {comment})` builds one. *The agent links to a thread*
   with it: a session on a canvas clone is told its own page path
