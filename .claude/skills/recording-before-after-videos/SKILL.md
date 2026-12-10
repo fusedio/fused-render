@@ -62,7 +62,7 @@ Commands (`scripts/side.html` runs them inside the app's own origin):
 | command | does |
 |---|---|
 | `{"cmd":"open","url","ready","notReady"}` | opens the page, waits until `ready` matches and `notReady` (a skeleton, a spinner) does not. |
-| `{"cmd":"click","selector","index","within","ready","notReady"}` | clicks the `index`-th match (`"$round"` = the round's number), then waits for `ready` inside the clicked element's closest `within`. |
+| `{"cmd":"click","selector","index","within","ready","notReady"}` | clicks the `index`-th match (`"$round"` = the round's number; none at that index is a `none`, never another element), then waits for `ready` inside the clicked element's closest `within`, or in the whole page once the click has replaced that container. |
 | `{"cmd":"close"}` | drops the page. |
 
 Selectors are looked up in the page and in its own frames one level down (the shell renders pages in a tab frame). `ready` must be something only the FINISHED state has: rows, not the list's container. Name the loading state in `notReady`, or the clock stops on the skeleton.

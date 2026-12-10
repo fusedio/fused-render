@@ -21,6 +21,10 @@
 // Events out: {from:"side", event:"ready"|"shown"|"none"|"timeout", ms, count}
 const up = (event, extra) => parent.postMessage({ from: "side", event, ...(extra || {}) }, "*");
 let frame = null;
+// ONE WATCH AT A TIME. Every command starts a new generation, and a watch from
+// an older one stops: a run the parent gave up on must not land its `shown` on
+// the run after it. Events carry the command's `id` so the parent can tell.
+let gen = 0;
 
 function docs(d) {
   const out = [d];
@@ -40,14 +44,16 @@ function count(roots, ready, notReady) {
 /** Poll every frame; report on the frame AFTER the result first matched, when
  *  it has been painted. */
 function watch(roots, m, t0) {
+  const mine = gen;
   let seen = false;
   const tick = () => {
-    if (!frame || !frame.isConnected) return;
+    if (mine !== gen || !frame || !frame.isConnected) return;
     const r = roots();
     const n = r ? count(r, m.ready, m.notReady) : 0;
-    if (seen && n > 0) return up("shown", { ms: performance.now() - t0, count: n });
+    if (seen && n > 0) return up("shown", { id: m.id, ms: performance.now() - t0, count: n });
     seen = n > 0;
-    if (performance.now() - t0 > (m.timeout || 120000)) return up("timeout");
+    // `timeout` is the scene's own (compare.html sends it with the command).
+    if (performance.now() - t0 > (m.timeout || 180000)) return up("timeout", { id: m.id });
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -60,6 +66,8 @@ function page() {
 
 addEventListener("message", (e) => {
   const m = e.data || {};
+  if (!m.cmd) return;
+  gen += 1;
   if (m.cmd === "close") { if (frame) frame.remove(); frame = null; return; }
   if (m.cmd === "open") {
     if (frame) frame.remove();
@@ -73,12 +81,17 @@ addEventListener("message", (e) => {
   if (m.cmd === "click") {
     const d = page();
     const hits = d ? docs(d).flatMap((x) => [...x.querySelectorAll(m.selector)]) : [];
-    const el = hits[Number(m.index || 0)] || hits[0];
-    if (!el) return up("none");
+    // No fallback to the first match: an index past the end is `none`, or the
+    // clip would time a different element than the scene names.
+    const el = hits[Number(m.index || 0)];
+    if (!el) return up("none", { id: m.id });
     const scope = m.within ? el.closest(m.within) : null;
     const t0 = performance.now();
     el.click();
-    watch(() => (scope ? [scope] : page() && docs(page())), m, t0);
+    // `within` narrows the wait to the clicked element's own container while
+    // that container is still in the page; a click that REPLACES it leaves a
+    // detached node nothing will ever render into, so then the page is read.
+    watch(() => (scope && scope.isConnected ? [scope] : page() && docs(page())), m, t0);
   }
 });
 up("ready");

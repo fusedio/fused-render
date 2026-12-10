@@ -116,6 +116,9 @@ addEventListener("message", (e) => {
   const s = all().find((x) => x.origin === e.origin);
   if (!s) return;
   if (m.event === "ready") s.ready = true;
+  // An answer to a command this page has since moved on from (a run that timed
+  // out here first) is not this run's.
+  else if (m.id !== s.cmdId) return;
   for (const key of [m.event, "*"]) {
     const w = s.waiters[key];
     if (w) { delete s.waiters[key]; w(m); }
@@ -147,6 +150,13 @@ async function mount(s) {
   await ready;
 }
 const fill = (cmd, round) => JSON.parse(JSON.stringify(cmd).replaceAll('"$round"', String(round)));
+/** Send a harness command, numbered, with the scene's timeout: the harness
+ *  watches for exactly as long as this page waits. */
+let cmdSeq = 0;
+const send = (s, cmd, round, timeout) => {
+  s.cmdId = ++cmdSeq;
+  s.frame.contentWindow.postMessage({ ...fill(cmd, round), id: s.cmdId, timeout }, "*");
+};
 
 /**
  * ONE SCENE: a title, then `rounds` timed runs of one action.
@@ -180,15 +190,16 @@ window.scene = async (sc) => {
       await both(async (s) => {
         zero(s);
         say(s, rounds > 1 ? `run ${i + 1} of ${rounds}` : "ready");
-        if (sc.reset) { s.frame.contentWindow.postMessage(fill(sc.reset, i), "*"); veil(s, sc.resetText || "closed"); }
+        if (sc.reset) { send(s, sc.reset, i, timeout); veil(s, sc.resetText || "closed"); }
       });
       await sleep(1200);
     }
     const t0 = sc.fromStart && i === 0 ? start : performance.now();
     await both(async (s) => {
       s.t0 = t0; veil(s, null);
-      const landed = next(s, "*", timeout);
-      s.frame.contentWindow.postMessage(fill(sc.action, i), "*");
+      // A little longer than the harness watches, so its own `timeout` is what lands.
+      const landed = next(s, "*", timeout + 2000);
+      send(s, sc.action, i, timeout);
       const got = await landed;
       s.stopped = performance.now();
       const ok = got && got.event === "shown";
