@@ -203,6 +203,19 @@ export interface WorkspaceHostImpl extends WorkspaceHostApi {
   pageArm(): { id: string; url: string } | null;
 }
 
+/** On the host's row while the right panel's seam is dragged (WorkspacePanel): every tab frame is resized on every frame. */
+export const WS_SEAM_DRAG_CLASS = "is-seam-drag";
+
+/** Inside a tab frame: whether the host is resizing it by a seam drag right now. Work a page should not repeat per frame of
+ *  a drag (a remote browser's viewport, seconds each) waits until this is false. */
+export function hostSeamDragging(): boolean {
+  try {
+    return !!(window.frameElement as HTMLElement | null)?.closest("." + WS_SEAM_DRAG_CLASS);
+  } catch {
+    return false;
+  }
+}
+
 let hostOn = false;
 let impl: WorkspaceHostImpl | null = null;
 

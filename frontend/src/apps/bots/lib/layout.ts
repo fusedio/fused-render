@@ -493,12 +493,25 @@ function startBrowserDrag(main: HTMLElement, g: HTMLElement, e: PointerEvent): v
   g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
 }
 
+/** Whether fitPreview would flip a fold at <main>'s current width. Read in the resize observer, where layout is clean, so free. */
+function foldsWouldChange(): boolean {
+  const main = mainEl(); if (!main) return false;
+  const cl = body().classList, on = (c: string) => cl.contains(c);
+  if (isLanHost()) return ["lfit", "rfit", "sfull", "lstuck"].some(on);
+  const w = main.clientWidth;
+  const f = fitFlags(w, layout, { lfit: on("lfit"), rfit: on("rfit"), sfull: on("sfull") });
+  return f.lfit !== on("lfit") || f.rfit !== on("rfit") || f.sfull !== on("sfull") || sidebarFits(w, layout) === on("lstuck");
+}
+
 /** Boot: apply the saved layout and refit on every resize of <main>. Returns the teardown. */
 export function initLayout(): () => void {
   const main = mainEl();
   applyLayout(false);
   if (!main) return () => {};
-  const ro = new ResizeObserver(() => withRailGlide(() => lockPreview(fitPreview)));
+  // Only a resize that flips a fold goes through the glide and the preview lock. A plain one (every frame of a window
+  // resize, of the workspace panel's seam drag) has nothing to glide, and the lock wrote --bots-rwlock on .preview and read
+  // <main> straight after: a forced restyle (~360 elements) and layout of the page per frame, the bulk of a drag's frame.
+  const ro = new ResizeObserver(() => { if (foldsWouldChange()) withRailGlide(() => lockPreview(fitPreview)); });
   ro.observe(main);
   return () => ro.disconnect();
 }
