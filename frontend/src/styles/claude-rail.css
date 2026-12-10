@@ -1982,3 +1982,25 @@ a.claude-rail-peek-scope:focus-visible {
   background: none;
   box-shadow: none;
 }
+
+/* GHOST RINGS (ClaudeRail): the list's seats while the first listing is on its
+   way. A seat is the ring's own 28px box, the ring the 16px glyph inside it,
+   so the real rings land where the ghosts stood. */
+.claude-rail-ghost {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.claude-rail-ghost-ring {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.claude-rail-ghost-face {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}

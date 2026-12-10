@@ -477,10 +477,6 @@ def test_only_environments_in_use_are_mirrored_on_a_schedule(harness, monkeypatc
                               headers=GUARD).status_code == 200
     assert canvas_mirror.eligible(OTHER_ENV) == (True, None)
     assert canvas_mirror.eligible("qa") == (False, "unknown_env")
-    # custom needs its settings file.
-    canvas_mirror.note_listed("custom")
-    monkeypatch.setattr(canvases_mod, "fused_settings_configured", lambda: False)
-    assert canvas_mirror.eligible("custom") == (False, "not_configured")
     # A pin locks every other environment out, as it does every canvas call.
     monkeypatch.setattr(canvas_mirror, "workbench_env_locked", lambda: True)
     assert canvas_mirror.eligible(OTHER_ENV) == (False, "env_locked")

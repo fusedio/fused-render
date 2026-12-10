@@ -130,6 +130,9 @@ EXPECTED_STARTUP = [
     # Added 2026-11-13 (D1476): moves canvas clones from before the scoped
     # layout into `<env>/user/`, on a daemon thread.
     "_startup_canvas_layout",
+    # Added 2026-12-07: the legacy top-level `custom` moves into
+    # `[envs.custom]` before the first request (canvases.start_name_custom).
+    "_startup_name_custom",
     # Added 2026-11-13 (D1477): arms the reference canvases' timer
     # (canvas_mirror.start); nothing spawns before its first tick.
     "_startup_canvas_mirror",

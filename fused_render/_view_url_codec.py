@@ -21,6 +21,11 @@ def _is_drive_path(fs_path: str) -> bool:
     # A drive-letter path has drive 'C:' + a non-empty root; a UNC path's
     # drive is '\\\\server\\share' (no trailing ':'); a POSIX path's is ''.
     # 'C:foo' (drive-relative, no root) is excluded.
+    if ":" not in fs_path:
+        # No colon, no drive ending in one: every POSIX path, answered
+        # without building a path object (the Tasks listing asks this three
+        # times per row).
+        return False
     p = PureWindowsPath(fs_path)
     return p.drive.endswith(":") and bool(p.root)
 

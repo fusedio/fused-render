@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:15:51.212Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Folders\" in \"Category\"",
+        "target": {
+          "role": "button",
+          "name": "Folders",
+          "within": "Category"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"tools\" in \"All\"",
+        "target": {
+          "role": "button",
+          "name": "tools",
+          "within": "All"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/apps.e2e.ts::Apps%20page::the%20Folders%20filter%20shows%20only%20the%20apps%20in%20that%20folder",
+      "targetId": "chromium",
+      "instructionDigest": "c5ddd01182a5772f24fdab40e03fb37f50d8bc6776f1d3da070cb3ca33792ebf",
+      "paramsDigest": "a206013f99bb87366319544c693446ea5d9379f01983f93d5030c9ad53064975",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened the Folders filter and selected \"tools\". The list now shows \"1 of 2 apps\" with only Unit Mixer (tools/Unit Mixer); Moon Phase (demos) is hidden. URL is /apps?tag=tools.",
+    "startPath": "/apps?_tabs=%2Fhome,.",
+    "endPath": "/apps?tag=tools&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "All"
+      },
+      {
+        "role": "button",
+        "name": "demos"
+      },
+      {
+        "role": "button",
+        "name": "tools"
+      },
+      {
+        "text": "1 of 2 apps"
+      },
+      {
+        "role": "group",
+        "name": "Filter by Folders"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "2 apps"
+      },
+      {
+        "text": "Moon Phase"
+      },
+      {
+        "text": "demos/Moon Phase"
+      },
+      {
+        "role": "link",
+        "name": "Moon Phase demos/Moon Phase Share app"
+      }
+    ],
+    "endWaitMs": 12789,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

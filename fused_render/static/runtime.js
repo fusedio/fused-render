@@ -583,7 +583,8 @@
  *     ref: {file: "/abs/node.py"} (a canvas node file runs in its canvas and
  *       environment; any other .py needs {file, env}), {canvas, name, env?,
  *       scope?}, "<canvas>/<udf name>", or "team/<canvas>/<udf name>".
- *       opts.env: "prod" | "unstable" | "custom". scope (or opts.scope):
+ *       opts.env: a key fused.workbench.envs() lists ("prod", or an
+ *       on-prem deployment's key). scope (or opts.scope):
  *       "user" (default: the user's own canvas) | "team" (the canvas of that
  *       name in the user's Fused team, always as saved on Fused). A node file
  *       of a team canvas's reference copy (~/Fused/canvas/<env>/team/...)
@@ -619,6 +620,15 @@
  *         const rows = await (await udf.run({ limit: 100 }, { format: "json" })).json();
  *         const team = fused.workbench.udf("team/Shared_Canvas/load_points");
  *     LOCAL ONLY, like fused.connect.
+ *   fused.workbench.envs() -> Promise<[{key, label, kind, host, available,
+ *     signedIn, default}]>: the Fused environments turned on in Preferences
+ *     (empty while Fused Workbench is off). `key` is what `env` takes; kind
+ *     "hosted" (Fused prod, …) or "deployment" (an on-prem one); `available`:
+ *     a run can use it now; `signedIn`: the user has signed in to it;
+ *     `default`: the one a ref without `env` uses. Rejects "unavailable".
+ *         const envs = await fused.workbench.envs();
+ *         const onprem = envs.find((e) => e.kind === "deployment" && e.signedIn);
+ *     LOCAL ONLY.
  *   fused.params.get(key) / getAll() / onChange(cb) -> unsubscribe
  *   fused.params.set(key, value, opts?)   opts: { history: "replace", default: d }
  *                                         value === null REMOVES the key
@@ -8324,7 +8334,32 @@
     };
   }
 
-  const workbench = { udf: workbenchUdf };
+  // fused.workbench.envs() -> the environments `env` may name, so a page can
+  // offer a picker or choose one instead of guessing a key. The server reads
+  // Preferences and ~/.fused/settings.toml; the page gets no URL or token.
+  function workbenchEnvs() {
+    return fetch("/api/udf/envs", { headers: { Accept: "application/json" } }).then(
+      (res) => {
+        if (!res.ok) throw udfError("unavailable", "could not list the Fused environments (HTTP " + res.status + ")");
+        return res.json().then((body) =>
+          (body && Array.isArray(body.envs) ? body.envs : []).map((e) => ({
+            key: e.key,
+            label: e.label,
+            kind: e.kind,
+            host: e.host,
+            available: !!e.available,
+            signedIn: !!e.signed_in,
+            default: !!e.default,
+          })),
+        );
+      },
+      () => {
+        throw udfError("unavailable", "could not reach fused-render to list the Fused environments");
+      },
+    );
+  }
+
+  const workbench = { udf: workbenchUdf, envs: workbenchEnvs };
   // fused-workbench:end
 
   // ----------------------------------------------------------- fused.capture

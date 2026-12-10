@@ -37,7 +37,8 @@ import {
 } from "@shell/current-apps-lib";
 import {
   canvasPagePath,
-  isWorkbenchEnv,
+  isEnvSlug,
+  lastKnownEnvs,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { RenameCanvasDialog } from "@apps/canvases/RenameCanvasDialog";
@@ -197,7 +198,7 @@ export function RailRowMenu({
         rename: [{ label: "Rename…", icon: MenuIcons.rename, onClick: () => startRename("app") }],
         ...folder,
       };
-  const canvas = app.canvas && isWorkbenchEnv(app.canvas.env) ? { env: app.canvas.env, name: app.canvas.name } : null;
+  const canvas = app.canvas && canvasEnvOpenable(app.canvas.env) ? { env: app.canvas.env, name: app.canvas.name } : null;
   const items = railRowMenu({ canvas: !!app.canvas, exists: app.exists }, rows, {
     onRenameCanvas: canvas ? () => startRename(canvas) : undefined,
     onRead: () => {
@@ -276,13 +277,22 @@ export function RailRowMenu({
   );
 }
 
+/** Whether a clone of `env` has an editor route: a key's shape, and — once
+ *  any status read named the environments — one the server knows. A removed
+ *  deployment's clones stay on disk; their door is the folder page then. */
+function canvasEnvOpenable(env: string): boolean {
+  if (!isEnvSlug(env)) return false;
+  const known = lastKnownEnvs();
+  return !known || Object.prototype.hasOwnProperty.call(known, env);
+}
+
 /** A canvas's door: the canvas's editor (/canvases/<env>/<name>). Null
  *  for a clone of an unknown environment, which has no editor route — the
  *  caller falls back to the folder's app page. For the rail's canvas doors
  *  (GlobalSidebar) and the + menu's rows (newtab-rows). */
 export function canvasRowHref(app: CurrentApp): string | null {
   const c = app.canvas;
-  if (!c || !isWorkbenchEnv(c.env)) return null;
+  if (!c || !canvasEnvOpenable(c.env)) return null;
   return canvasPagePath(c.env, c.name);
 }
 

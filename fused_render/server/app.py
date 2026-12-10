@@ -656,6 +656,14 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # hour — for the environments in use. `@on_startup`, so a lean
     # `fused-render open` process and a bare create_app() (tests) never
     # spawn it; `start()` only arms a daemon timer and returns.
+    # The settings file's old top-level setup moves into `[envs.custom]`
+    # here, before the first request (canvases.start_name_custom).
+    @on_startup
+    async def _startup_name_custom():
+        from fused_render import canvases as _canvases_mod
+
+        await asyncio.to_thread(_canvases_mod.start_name_custom)
+
     @on_startup
     async def _startup_canvas_mirror():
         try:

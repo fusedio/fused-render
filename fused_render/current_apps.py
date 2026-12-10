@@ -236,23 +236,38 @@ def app_dir_for(project: str) -> str | None:
 _NOT_FINISHED = frozenset({"in_progress", "needs_attention", "archived"})
 
 
-def _unread(folder: str, opened_at: float, rows: list[dict]) -> bool:
+# ONE PASS OVER THE ROWS, THEN ONE OVER THE FOLDERS THEY SIT IN (D1610). Both
+# questions used to be asked of every row for every app — 60 apps × 1,700 rows
+# on the owner's machine, twice, on every listing build. Tasks sit in a few
+# hundred folders, so `_project_facts` answers both per folder and `_app_facts`
+# joins an app to the folders under it.
+_NEVER = float("-inf")
+
+
+def _project_facts(rows: list[dict]) -> dict[str, tuple[float, float]]:
+    """`project -> (unread_at, active_at)`: the newest ``happened_at`` of a
+    finished task there that is still unread (`_NEVER` for none), and the
+    newest of any task there that is not archived (0.0 for none)."""
+    facts: dict[str, tuple[float, float]] = {}
     for row in rows:
-        if row.get("status") in _NOT_FINISHED:
-            continue
         project = str(row.get("project") or "")
-        if not project or not is_under(project, folder):
+        if not project:
             continue
-        # ...and the task itself must still be unread: a task read in the
-        # peek, the rail or the chat clears every mark for it at once (the
-        # row's `unread` is the listing's own count, tasks._row). A row that
-        # carries no count at all (an older caller) keeps the old rule.
-        count = row.get("unread")
-        if isinstance(count, (int, float)) and not isinstance(count, bool) and count <= 0:
-            continue
-        if float(row.get("happened_at") or 0.0) > opened_at:
-            return True
-    return False
+        status = row.get("status")
+        unread_at, active_at = facts.get(project, (_NEVER, 0.0))
+        if status not in _NOT_FINISHED:
+            # ...and the task itself must still be unread: a task read in the
+            # peek, the rail or the chat clears every mark for it at once (the
+            # row's `unread` is the listing's own count, tasks._row). A row that
+            # carries no count at all (an older caller) keeps the old rule.
+            count = row.get("unread")
+            if not (isinstance(count, (int, float)) and not isinstance(count, bool)
+                    and count <= 0):
+                unread_at = max(unread_at, float(row.get("happened_at") or 0.0))
+        if status != "archived":
+            active_at = max(active_at, float(row.get("happened_at") or 0.0))
+        facts[project] = (unread_at, active_at)
+    return facts
 
 
 # ---- recency ------------------------------------------------------------------
@@ -266,16 +281,20 @@ def _unread(folder: str, opened_at: float, rows: list[dict]) -> bool:
 # happened yet (a form never submitted carries ``happened_at`` 0.0 too).
 
 
-def _active_at(folder: str, rows: list[dict]) -> float:
+def _app_facts(folder: str, opened_at: float,
+               facts: dict[str, tuple[float, float]]) -> tuple[bool, float]:
+    """`(unread, activeAt)` for the app at `folder`: is a finished, unread
+    task under it newer than the app's last open, and when the newest
+    non-archived task under it happened."""
+    unread = False
     newest = 0.0
-    for row in rows:
-        if row.get("status") == "archived":
+    for project, (unread_at, active_at) in facts.items():
+        if not is_under(project, folder):
             continue
-        project = str(row.get("project") or "")
-        if not project or not is_under(project, folder):
-            continue
-        newest = max(newest, float(row.get("happened_at") or 0.0))
-    return newest
+        if unread_at > opened_at:
+            unread = True
+        newest = max(newest, active_at)
+    return unread, newest
 
 
 def observe(rows: list[dict]) -> None:
@@ -326,12 +345,12 @@ def _observe_locked(rows: list[dict]) -> None:
         # Never opened: the task that put it here lights it once it finishes.
         state["apps"].insert(0, {"path": folder, "addedAt": now, "openedAt": 0.0})
         known.add(folder)
+    facts = _project_facts(rows)
     for a in state["apps"]:
-        flag = _unread(a["path"], float(a["openedAt"]), rows)
+        flag, active = _app_facts(a["path"], float(a["openedAt"]), facts)
         if a.get("unread") is not flag:
             a["unread"] = flag
             changed = True
-        active = _active_at(a["path"], rows)
         if a.get("activeAt") != active:
             a["activeAt"] = active
             changed = True

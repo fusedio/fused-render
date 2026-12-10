@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:32:31.793Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap tab \"Benchmark\"",
+        "target": {
+          "role": "tab",
+          "name": "Benchmark"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/ai-models.e2e.ts::AI%20Models%20page::the%20Benchmark%20tab%20shows%20its%20own%20content",
+      "targetId": "chromium",
+      "instructionDigest": "f3f0ed1321a8dcd26c8e31ef7ae3c91c1885775a91f2fb2adb304c0f0b64186d",
+      "paramsDigest": "850b391993f5581fa6c2b67d57231beb32814e40fc25e8b306b852526c4c4101",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the Benchmark tab in the AI Models page. It is now selected and the URL is /ai-models/benchmark. The page shows the Capability and Metric selectors and a \"No text generation model is downloaded yet\" message.",
+    "startPath": "/ai-models/playground?_tabs=%2Fhome,.",
+    "endPath": "/ai-models/benchmark?benchCap=text-generation&benchMetric=tokensPerSecond&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "A fixed workload per capability, timed on this machine"
+      },
+      {
+        "role": "tab",
+        "name": "Playground"
+      },
+      {
+        "role": "tab",
+        "name": "Benchmark",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "option",
+        "name": "Text generation",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "option",
+        "name": "Image generation"
+      },
+      {
+        "role": "option",
+        "name": "Speech to text"
+      },
+      {
+        "role": "option",
+        "name": "Search & similarity"
+      },
+      {
+        "role": "heading",
+        "name": "Text generation"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "tab",
+        "name": "Playground",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "tab",
+        "name": "Benchmark"
+      },
+      {
+        "text": "Reading the model catalog…"
+      }
+    ],
+    "endWaitMs": 13682,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

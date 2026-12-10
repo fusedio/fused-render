@@ -71,7 +71,6 @@ import {
   cancelScheduledMessage,
   getClaudeSessionFolders,
   getConfig,
-  getTasks,
   listDir,
   rawUrl,
   readChatSettings,
@@ -205,7 +204,7 @@ import { cardTitleLine, projectMatches, taskChatTarget, taskColumn, taskHref, ti
 // only ever cuts the tail, and the tail is the half that names the folder) nor
 // `title` (held back a second, drawn by the OS, unstylable) could do it.
 import { FitPath, usePathTip } from "./PathTip";
-import { onDraftChange } from "./tasksPulse";
+import { onDraftChange, readListingOnce } from "./tasksPulse";
 import { ForceStartButton, queuedLine } from "./ForceStartButton";
 import type { QueueFacts } from "@platform/lib/queue";
 // This card's own rules live in styles/new-task.css, imported from the
@@ -4198,8 +4197,12 @@ export default function NewJobModal({
     // title here is precisely the bug initialTitleStateOf exists to close.
     if (!titleLookup) return;
     let alive = true;
-    getTasks()
-      .then(({ tasks }) => {
+    // The document's held listing, not a download of its own: a title is
+    // looked up once as the form opens, and the rows the feed holds usually
+    // carry it — when they do not, a read that starts now (tasksPulse
+    // `readListingOnce`).
+    readListingOnce({ needs: (rows) => !!sessionTitleOf(rows, titleLookup) })
+      .then((tasks) => {
         const resolved = sessionTitleOf(tasks, titleLookup);
         if (!alive || !resolved) return;
         // One box: the resolved name lands where the user has not written

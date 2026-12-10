@@ -60,10 +60,8 @@ def state_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _clear_caches():
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
     yield
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -1269,7 +1267,7 @@ def test_the_last_message_survives_an_incremental_re_read(
 
 
 def test_a_tool_only_turn_still_clears_a_failed_mark(client, projects_dir):
-    # A tool_use row whose INPUT carries text blocks passes `_reply_fate`'s
+    # A tool_use row whose INPUT carries text blocks passes `_line_verdict`'s
     # substring screen as an ordinary assistant reply, and an ordinary reply
     # after an API error means the turn was retried and answered: `failed`
     # clears. This is the one thing an assistant line still contributes to the
@@ -5659,6 +5657,42 @@ def test_a_pending_only_task_in_a_gone_folder_is_not_cancelled(client, tmp_path,
     assert row["status"] != "archived"
     states = {e["id"]: e["state"] for e in schedule.list_entries()}
     assert states["e-only"] == schedule.PENDING
+
+
+def test_a_folder_that_is_back_before_the_filing_is_not_filed(client, projects_dir,
+                                                               state_dir, tmp_path,
+                                                               monkeypatch):
+    """One build asks the disk about a folder once (D1610), and that answer
+    is taken when the task is placed. The filing cancels pending runs, so it
+    asks again: a folder that reappeared while the build ran is not missing."""
+    monkeypatch.setattr(tasks_mod, "ARCHIVE_MISSING_FOLDERS", True)
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    _write_transcript(projects_dir, "sess-gone", str(gone), [_user("hi", T9)])
+    # Pointed at the folder itself, so placing the task is what asks the disk
+    # about it (`_place`: "is the entry's target still there").
+    _seed_schedule([
+        _entry("e-gone", "tomorrow", T12, claude_session_id="sess-gone",
+               target=str(gone)),
+    ])
+    gone.rmdir()
+    real_numbers = tasks_mod._numbers
+
+    def numbers_after_the_folder_returns(tasks):
+        # After every task was placed (the pass has its answer: gone), before
+        # any row is built or filed.
+        gone.mkdir(exist_ok=True)
+        return real_numbers(tasks)
+    monkeypatch.setattr(tasks_mod, "_numbers", numbers_after_the_folder_returns)
+
+    row = _by_key(client)["sess-gone"]
+
+    assert row["folder_missing"] is False
+    assert row["status"] != "archived"
+    triage = state_dir / "triage.json"
+    assert "sess-gone" not in (json.loads(triage.read_text()) if triage.exists() else {})
+    states = {e["id"]: e["state"] for e in schedule.list_entries()}
+    assert states["e-gone"] == schedule.PENDING
 
 
 # -- replying to an archived task un-archives it (Workspace scope, exception 2) --

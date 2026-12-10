@@ -725,8 +725,11 @@ def ensure_ids(items, rekeys=(), reproject=False) -> dict[str, str]:
                 store.pop(key, None)
                 changed = True
 
-        high = _next_numbers(store)
         missing = [it for it in items if _record(store, it[0]) is None]
+        # The counters are read only when there is a number to hand out: the
+        # listing calls this on every build with nothing missing, and the walk
+        # is one `_record` per number ever allocated.
+        high = _next_numbers(store) if missing else {}
         # Sorted by first-timestamp so a backfill numbers a project's history in
         # the order it happened; the key breaks ties so two sessions that start
         # in the same millisecond still number deterministically.
@@ -1088,12 +1091,12 @@ def read_count(state: dict, key: str, total: int) -> int:
     that was read and then the transcript replaced) cannot drive an unread count
     negative."""
     floor, ids = _read_record(state, key)
-    counted = min(floor, total)
-    for mid in ids:
-        n = message_number(mid)
-        if counted < n <= total:
-            counted += 1
-    return counted
+    # Each id above the floor counts once. NOT `counted < n`: that compared an id
+    # with the running tally, so whether an id counted depended on the set's
+    # iteration order (it changes with the hash seed), and the row kept "unread"
+    # messages the thread itself showed as read — a badge nothing could clear.
+    return min(floor, total) + sum(
+        1 for n in {message_number(mid) for mid in ids} if floor < n <= total)
 
 
 def mark_read(key: str, message_id: str, now: float | None = None) -> dict:
@@ -1864,10 +1867,15 @@ def forget_session(session_id: str) -> dict:
 # few thousand sessions.
 
 # path -> (size_at_parse, cwd, first_ts, first_prompt, pane_file, entrypoint,
-# settled). Same cache shape, and the same append-only reasoning, as
-# claude_sessions._HEAD_CACHE.
+# settled). The one head cache: the sessions inbox (claude_sessions._summarize)
+# reads it too.
 _HEAD_CACHE: dict[str, tuple[int, str | None, float | None, str, str,
                              str | None, bool]] = {}
+
+# Held for the instant a cached head is carried over to a new size (`head`)
+# or swapped for a re-derived one (`routers/tasks._reindex`), never across a
+# parse.
+_HEAD_LOCK = threading.Lock()
 
 _HEAD_CHARS = 256 * 1024
 _HEAD_LINES = 2000
@@ -1920,7 +1928,7 @@ def epoch(value) -> float | None:
 def first_text(content) -> str:
     """First text block of a message's content. "" for tool_result-only
     content, which is how a tool result is kept from being read as something
-    the human typed (mirrors claude_sessions._first_text)."""
+    the human typed."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -2289,15 +2297,15 @@ def user_words(text: str) -> str:
     else the client's own name for what the send carried. "" only for a record
     that carried nothing a reader could name.
 
-    ONE RULE, SPELLED ONCE, for the three readers that had drifted: this module's
-    own `_parse_head`, `claude_sessions._parse_head` and `tasks.py::_prompt`. The
-    first two already took the second step (`strip_machinery(raw) or
-    ann_notes(raw)`); none of them took the third, so a screenshot sent with no
-    words was dropped by all three.
+    ONE RULE, SPELLED ONCE, for the readers that had drifted: this module's own
+    `_parse_head` (which the sessions inbox now reads too) and
+    `tasks.py::_prompt`. The head reader already took the second step
+    (`strip_machinery(raw) or ann_notes(raw)`); none took the third, so a
+    screenshot sent with no words was dropped.
 
     A reader that must not put a MARKER where a real message would do asks the
-    three steps in this order but at its own precedence — the two head readers
-    keep scanning for words before settling for a marker, because a row titled
+    three steps in this order but at its own precedence — the head reader keeps
+    scanning for words before settling for a marker, because a row titled
     "pane screenshot" while the words that could name it sit two records further
     down is the bug this fallback exists to fix, told from the other side.
     """
@@ -2436,7 +2444,7 @@ def pane_file(text: str) -> str:
     return ""
 
 
-def _parse_head(path: str,
+def _parse_head(path: str, strict: bool = False,
                  ) -> tuple[str | None, float | None, str, str, str | None, bool]:
     cwd: str | None = None
     first_ts: float | None = None
@@ -2531,6 +2539,10 @@ def _parse_head(path: str,
                 if cwd is not None and first_ts is not None and prompt:
                     break
     except OSError:
+        if strict:
+            # A caller that would BANK the answer (`routers/tasks._reindex`)
+            # has to be able to tell "could not read" from "read, and empty".
+            raise
         return None, None, "", "", None, False
     # THE SIXTH VALUE IS "IS THIS PROMPT SETTLED" (Bugbot, PR #1213). A marker is
     # what the head shows when nothing in it has said anything YET — and a
@@ -2577,8 +2589,19 @@ def head(path: str, size: int | None = None,
         complete = settled and first_ts is not None and cwd is not None
         if cached_size == size or (size > cached_size and complete):
             if size != cached_size:
-                _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, pane,
-                                      entrypoint, settled)
+                # CARRIED OVER ONLY IF IT IS STILL THE HEAD THAT WAS READ
+                # (D1610; CodeRabbit, PR #2827). `_reindex` swaps a re-derived
+                # head in on its own thread, and an unlocked reader that had
+                # already taken the adopted one would write it back over the
+                # fresh one at the new size — settled, so it could be stored
+                # under this stamp. Overtaken, the answer is read again.
+                with _HEAD_LOCK:
+                    current = _HEAD_CACHE.get(path) is cached
+                    if current:
+                        _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, pane,
+                                              entrypoint, settled)
+                if not current:
+                    return head(path, size)
             return cwd, first_ts, prompt, pane, entrypoint
     if len(_HEAD_CACHE) > 20000:  # unbounded only if the user has 20k sessions
         _HEAD_CACHE.clear()
@@ -2700,7 +2723,20 @@ def user_row_after(path: str, at: float) -> bool:
     Cached per (path, size, mtime_ns, question), read off the OPEN handle so
     the key describes the bytes actually walked. A rewrite that shrinks the
     file misses the key and is read again.
+
+    ASKED OF THE CACHE BEFORE THE FILE IS OPENED (D1610): the listing asks
+    this of every deleted task on every build, and an answer already held for
+    these exact bytes costs one `stat` instead of an open, an `fstat` and a
+    close. A miss takes the walk below, whose key is still the open handle's.
     """
+    try:
+        seen = os.stat(path)
+    except OSError:
+        return False
+    cached = _USER_ROW_CACHE.get(
+        (str(path), seen.st_size, seen.st_mtime_ns, float(at)))
+    if cached is not None:
+        return cached
     try:
         fh = open(path, "rb")
     except OSError:
