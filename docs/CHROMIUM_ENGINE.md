@@ -66,6 +66,12 @@ Rules the window layer follows:
 
 * `evaluateJavaScript` cannot return a value (CEF has no synchronous eval
   outside DevTools). Every caller in this app passes no completion handler.
+  What needs a value back calls `callDevToolsMethod:paramsJSON:completionHandler:`
+  (any DevTools protocol method, its result as JSON text, on the main
+  thread): the canvas layout picture (`canvas_layout_shot_mac`, D1613) uses
+  `Emulation.setDeviceMetricsOverride`, `Page.navigate`, `Runtime.evaluate`
+  and `Page.captureScreenshot`. A view registers its DevTools observer on
+  first call only, so a window's view carries none.
 * `window.print()` and ⌘P run Chromium's own print flow (the system panel
   included); it prints the frame that asked.
 * "Inspect Element" opens Chromium DevTools in its own window.

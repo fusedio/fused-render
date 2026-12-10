@@ -12,6 +12,7 @@
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
 #include "include/cef_context_menu_handler.h"
+#include "include/cef_devtools_message_observer.h"
 #include "include/cef_dialog_handler.h"
 #include "include/cef_display_handler.h"
 #include "include/cef_download_handler.h"
@@ -110,6 +111,7 @@ enum FRMenuCommand {
 - (void)endPointerLock;
 - (void)resizeAckWidth:(double)w height:(double)h scale:(double)dpr;
 - (void)resetResizeAck;
+- (void)devToolsResult:(int)messageId success:(BOOL)success json:(NSString *)json;
 @end
 
 // A DevTools window CEF opens for Inspect Element: its own top-level window,
@@ -128,6 +130,28 @@ class FRDevToolsClient : public CefClient, public CefLifeSpanHandler {
  private:
   FRChromiumEngine *__weak engine_;
   IMPLEMENT_REFCOUNTING(FRDevToolsClient);
+};
+
+// The answers to `callDevToolsMethod:` (CEF's UI thread is the main thread
+// here, so they arrive on it). Registered on first use only: a window's view
+// never calls a method and never carries one.
+class FRDevToolsObserver : public CefDevToolsMessageObserver {
+ public:
+  explicit FRDevToolsObserver(FRChromiumView *view) : view_(view) {}
+  void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,
+                              int message_id,
+                              bool success,
+                              const void *result,
+                              size_t result_size) override {
+    NSString *json = [[NSString alloc] initWithBytes:result
+                                              length:result_size
+                                            encoding:NSUTF8StringEncoding] ?: @"";
+    [view_ devToolsResult:message_id success:success json:json];
+  }
+
+ private:
+  FRChromiumView *__weak view_;
+  IMPLEMENT_REFCOUNTING(FRDevToolsObserver);
 };
 
 // ---- the CefClient ---------------------------------------------------------------------------
@@ -250,7 +274,17 @@ class FRClient : public CefClient,
 
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
-    [view_ browserCreated:browser];
+    FRChromiumView *view = view_;
+    if (!view) {
+      // The view was released while its browser was being made (closed in
+      // the ~100 ms of creation, its owner gone): nothing is left to honour
+      // `_closeWhenCreated`, so close the orphan here, or its renderer
+      // would run on with no view.
+      closing_requested_ = true;
+      browser->GetHost()->CloseBrowser(true);
+      return;
+    }
+    [view browserCreated:browser];
   }
 
   bool DoClose(CefRefPtr<CefBrowser> browser) override {
@@ -822,6 +856,11 @@ class FRClient : public CefClient,
   // RESIZE_LOG without the wait: the size change still unanswered, and when.
   NSSize _loggedSize;
   CFTimeInterval _loggedAt;
+  // callDevToolsMethod: the observer's registration (made on first use), the
+  // next message id, and the handlers still waiting, by id.
+  CefRefPtr<CefRegistration> _devToolsRegistration;
+  int _devToolsNextId;
+  NSMutableDictionary<NSNumber *, id> *_devToolsHandlers;
 }
 
 @synthesize URL = _URL;
@@ -893,6 +932,7 @@ class FRClient : public CefClient,
 
 - (void)dealloc {
   [self endPointerLock];
+  [self failDevToolsCalls];
   if (_fullscreenObserver) [[NSNotificationCenter defaultCenter] removeObserver:_fullscreenObserver];
   if (_occlusionObserver) [[NSNotificationCenter defaultCenter] removeObserver:_occlusionObserver];
   for (id o in _fullscreenTransitionObservers) [[NSNotificationCenter defaultCenter] removeObserver:o];
@@ -1024,6 +1064,7 @@ class FRClient : public CefClient,
   [self endPointerLock];
   _browser = nullptr;
   _closing = YES;
+  [self failDevToolsCalls];
   [_engine unregisterView:self];
 }
 
@@ -1318,6 +1359,72 @@ static BOOL FRResizeLog(void) {
                                                 _browser->GetMainFrame()->GetURL(), 0);
   }
   if (handler) handler(nil, nil);
+}
+
+// ---- DevTools methods ----
+
+- (void)callDevToolsMethod:(NSString *)method
+                paramsJSON:(nullable NSString *)paramsJSON
+         completionHandler:(void (^)(NSString *_Nullable, NSString *_Nullable))handler {
+  if (!_browser || _closing) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      handler(nil, @"no browser");
+    });
+    return;
+  }
+  CefRefPtr<CefDictionaryValue> params;
+  if (paramsJSON.length) {
+    CefRefPtr<CefValue> value = CefParseJSON(CefString(paramsJSON.UTF8String), JSON_PARSER_RFC);
+    if (!value || value->GetType() != VTYPE_DICTIONARY) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        handler(nil, @"the params are not a JSON object");
+      });
+      return;
+    }
+    params = value->GetDictionary();
+  }
+  if (!_devToolsRegistration) {
+    _devToolsRegistration =
+        _browser->GetHost()->AddDevToolsMessageObserver(new FRDevToolsObserver(self));
+  }
+  if (!_devToolsHandlers) _devToolsHandlers = [NSMutableDictionary dictionary];
+  // Our own ids, from high up: never one CEF assigns to a call made with 0.
+  int messageId = 1000000 + (++_devToolsNextId);
+  _devToolsHandlers[@(messageId)] = [handler copy];
+  if (_browser->GetHost()->ExecuteDevToolsMethod(messageId, CefString(method.UTF8String),
+                                                 params) == 0) {
+    [_devToolsHandlers removeObjectForKey:@(messageId)];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      handler(nil, @"the method could not be sent");
+    });
+  }
+}
+
+// Every handler runs on a later main-queue turn, never inside the CEF
+// callback that answered it: a handler may close this view's browser.
+- (void)devToolsResult:(int)messageId success:(BOOL)success json:(NSString *)json {
+  void (^handler)(NSString *, NSString *) = _devToolsHandlers[@(messageId)];
+  if (!handler) return;  // not ours, or already failed by a close
+  [_devToolsHandlers removeObjectForKey:@(messageId)];
+  NSString *error = success ? nil : (json.length ? json : @"the method failed");
+  NSString *result = success ? json : nil;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    handler(result, error);
+  });
+}
+
+/// The browser is going (or the view): every call still waiting gets its
+/// answer, "browser closed".
+- (void)failDevToolsCalls {
+  NSDictionary *waiting = _devToolsHandlers;
+  _devToolsHandlers = nil;
+  _devToolsRegistration = nullptr;
+  for (NSNumber *key in waiting) {
+    void (^handler)(NSString *, NSString *) = waiting[key];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      handler(nil, @"browser closed");
+    });
+  }
 }
 
 - (void)printPage {
