@@ -1788,13 +1788,18 @@ def _run_env_cli(args: list[str]) -> tuple[dict | None, JSONResponse | None]:
 # then strips base_url, [auth] and [render] from the top level) — same key, so
 # its clones (`~/Fused/canvas/custom/…`), their Claude sessions, the links and
 # the preferences never move — and from then on `custom` is a deployment like
-# any other: Edit, Remove, its own switch. The table keeps every `[auth]` field
+# any other: Edit, Remove, its own switch. A top level whose base_url is a bare
+# host stays where it is (`_top_level_unmovable`): fused uses it verbatim there
+# but as `<host>/server/v1` in a table. The table keeps every `[auth]` field
 # verbatim, the same credentials file (no new sign-in) and the proxy setting it
 # had. No marker: once moved there is no top level left to move, so a removed
 # `custom` stays removed; a top level something writes back later is moved again.
-# It runs at server start (`start_name_custom`), and `custom` children wait for
-# it (`fusedcli.CUSTOM_SETTLED`): one decided against the top level and started
-# after the file changed would otherwise fall back to Fused prod. Clones pulled
+# It runs at server start (`start_name_custom`), which waits for it before
+# serving, and `custom` children wait for it (`fusedcli.CUSTOM_SETTLED`): one
+# decided against the top level and started after the file changed would
+# otherwise fall back to Fused prod. A build from before the move reads only
+# the top level, so a rollback past it is warned about (state_epochs
+# `envs-custom`). Clones pulled
 # before it recorded the top level's base_url as written (`_same_api_url`).
 _NAME_CUSTOM_LOCK = threading.Lock()
 _NAME_CUSTOM_STARTED = False
@@ -1810,6 +1815,24 @@ def _custom_label(api_url: str) -> str:
     return host or "On-prem"
 
 
+def _top_level_unmovable() -> str | None:
+    """Why the settings file's top level is not moved (cheap local reads),
+    else None. A hosted URL is no on-prem deployment. A bare host is used
+    VERBATIM at the top level (`https://fused.acme.com` is the API root),
+    while a table's resolves to `<host>/server/v1` (fused's rule for named
+    deployments): moving it would change where every `custom` run goes, so
+    it stays the top level, as before."""
+    if not fused_settings_configured():
+        return "not_configured"
+    raw = fused_settings_base_url().strip()
+    api_url = fused_envs.normalize_api_url(raw) or ""
+    if not api_url or api_url == _FUSED_DEFAULT_API_URL or api_url in _FUSED_API_WEB_URLS:
+        return "hosted"
+    if api_url != raw.rstrip("/"):
+        return "bare_host"
+    return None
+
+
 def name_custom_once() -> str:
     """Move the legacy top level into `[envs.custom]` if there is one to move;
     returns what happened (for the log and the tests): `named`,
@@ -1817,11 +1840,10 @@ def name_custom_once() -> str:
     start."""
     if fused_envs.custom_named(_fused_settings()):
         return "skipped:already_named"
-    if not fused_settings_configured():
-        return "skipped:not_configured"
+    why = _top_level_unmovable()
+    if why is not None:
+        return f"skipped:{why}"
     api_url = fused_envs.normalize_api_url(fused_settings_base_url()) or ""
-    if not api_url or api_url == _FUSED_DEFAULT_API_URL or api_url in _FUSED_API_WEB_URLS:
-        return "skipped:hosted"
     if named_envs_supported(wait=True) is not True:
         return "skipped:cli_outdated"
     proxy = _embed_proxy_wanted(CUSTOM_WORKBENCH_ENV)
@@ -1847,34 +1869,37 @@ def name_custom_once() -> str:
 
 def _backup_fused_settings() -> None:
     """One copy of the file as it was before fused-render first rewrote it
-    (the CLI's TOML writer drops comments and reorders keys)."""
+    (the CLI's TOML writer drops comments and reorders keys): beside it, where
+    a person restoring it by hand looks, and in the migration archive
+    (state_epochs `envs-custom`, which also warns before a rollback to a build
+    that reads only the top level)."""
+    from fused_render import state_epochs
+
     path = fused_settings_path()
     backup = path + ".before-envs-custom"
+    if not os.path.isfile(path) or os.path.exists(backup):
+        return
+    state_epochs.backup("envs-custom", [path])
     try:
-        if os.path.isfile(path) and not os.path.exists(backup):
-            shutil.copy2(path, backup)
+        shutil.copy2(path, backup)
     except OSError:
         logger.warning("could not back up %s", path, exc_info=True)
 
 
-def _kick_name_custom() -> None:
+def _kick_name_custom() -> threading.Thread | None:
     """Start `name_custom_once` in the background, at most once per process,
-    and only when there is something to name (cheap local reads first)."""
+    and only when there is something to name (cheap local reads first).
+    Returns the thread it started, else None."""
     global _NAME_CUSTOM_STARTED
     from fused_render.shell import prefs
 
     if _NAME_CUSTOM_STARTED or workbench_env_locked() or not prefs.canvases_enabled():
-        return
-    if not fused_settings_configured():
-        return
-    if fused_envs.custom_named(_fused_settings()):
-        return
-    api_url = fused_envs.normalize_api_url(fused_settings_base_url()) or ""
-    if not api_url or api_url == _FUSED_DEFAULT_API_URL or api_url in _FUSED_API_WEB_URLS:
-        return
+        return None
+    if fused_envs.custom_named(_fused_settings()) or _top_level_unmovable() is not None:
+        return None
     with _NAME_CUSTOM_LOCK:
         if _NAME_CUSTOM_STARTED:
-            return
+            return None
         _NAME_CUSTOM_STARTED = True
         # `custom` children wait for the move (fusedcli.CUSTOM_SETTLED).
         fusedcli.CUSTOM_SETTLED.clear()
@@ -1888,18 +1913,30 @@ def _kick_name_custom() -> None:
         finally:
             fusedcli.CUSTOM_SETTLED.set()
 
-    threading.Thread(target=run, name="fused-name-custom", daemon=True).start()
+    thread = threading.Thread(target=run, name="fused-name-custom", daemon=True)
+    thread.start()
+    return thread
 
 
-def start_name_custom() -> None:
-    """The move at server start (an `@on_startup` hook): before any request
-    is served, so no `custom` child exists yet that could have been decided
-    against the top level the move takes away."""
+def start_name_custom(wait: float | None = None) -> None:
+    """The move at server start (an `@on_startup` hook), awaited (at most
+    `wait`, default fusedcli.CUSTOM_SETTLE_WAIT) before the first request is
+    served: the `fused` wrapper, written before startup, still leaves FUSED_ENV
+    unset for a `custom` clone, and a session running it after the move but
+    before the wrapper is rewritten (`_after_deployments_changed`) would reach
+    Fused prod. Only a move that outlasts the wait leaves that window, and the
+    server's own `custom` children are gated for it (fusedcli.CUSTOM_SETTLED).
+    Costs nothing when there is nothing to move."""
     try:
-        _kick_name_custom()
+        thread = _kick_name_custom()
     except Exception:  # noqa: BLE001 — never worth failing startup
         fusedcli.CUSTOM_SETTLED.set()
         logger.warning("could not start the move of the custom env", exc_info=True)
+        return
+    if thread is not None:
+        thread.join(fusedcli.CUSTOM_SETTLE_WAIT if wait is None else wait)
+        if thread.is_alive():
+            logger.warning("the move of the custom env is still running; serving anyway")
 
 
 def _after_deployments_changed() -> None:

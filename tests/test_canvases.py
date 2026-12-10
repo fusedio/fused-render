@@ -3727,11 +3727,58 @@ def test_the_move_opens_the_gate_even_when_it_fails(tmp_path, monkeypatch, custo
         return None, canvases_mod._code_error("nope", "invalid_url")
 
     monkeypatch.setattr(canvases_mod, "_run_env_cli", refused)
-    canvases_mod.start_name_custom()
+    canvases_mod.start_name_custom(wait=0)
     assert not custom_gate.is_set()  # closed before the thread runs
     release.set()
     assert custom_gate.wait(10)
     assert seen == [False]
+
+
+def test_the_server_serves_only_after_the_move(tmp_path, monkeypatch, custom_gate):
+    """The `fused` wrapper is written before startup with FUSED_ENV unset for a
+    `custom` clone; a session running it after the move but before the rewrite
+    would reach Fused prod. So start_name_custom returns only once the move,
+    and the wrapper rewrite after it, are done."""
+    import time
+
+    from fused_render import fusedcli
+    from fused_render.shell import prefs
+
+    toml = _named_custom_settings(monkeypatch, tmp_path, table=False)
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(canvases_mod, "_NAME_CUSTOM_STARTED", False)
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
+    monkeypatch.setattr(canvases_mod, "_embed_proxy_wanted", lambda env="custom": False)
+    rewritten = []
+    monkeypatch.setattr(canvases_mod, "_after_deployments_changed",
+                        lambda: rewritten.append(fusedcli.is_legacy_custom("custom")))
+
+    def slow_move(args):
+        time.sleep(0.3)
+        toml.write_text('[envs.custom]\nbase_url = "https://fused.acme.example.com/server/v1"\n',
+                        encoding="utf-8")
+        return {"ok": True, "key": "custom"}, None
+
+    monkeypatch.setattr(canvases_mod, "_run_env_cli", slow_move)
+    assert fusedcli.is_legacy_custom("custom")
+    canvases_mod.start_name_custom()
+    assert rewritten == [False] and custom_gate.is_set()
+    assert any("FUSED_ENV=custom" in line for line in fusedcli._clone_env_lines())
+
+
+def test_the_settings_file_is_archived_once_before_the_move(tmp_path, monkeypatch):
+    """A rollback to a build that reads only the top level is warned about
+    (state_epochs `envs-custom`), and the file as it was is kept, once."""
+    from fused_render import state_epochs
+
+    toml = _named_custom_settings(monkeypatch, tmp_path, table=False)
+    original = toml.read_text(encoding="utf-8")
+    assert "envs-custom" in [epoch_id for epoch_id, _title in state_epochs.EPOCHS]
+    canvases_mod._backup_fused_settings()
+    canvases_mod._backup_fused_settings()  # a failed move retried on the next start
+    assert (tmp_path / "settings.toml.before-envs-custom").read_text(encoding="utf-8") == original
+    archives = os.listdir(tmp_path / "fr-home" / "backups" / "migrations")
+    assert len(archives) == 1 and archives[0].startswith("envs-custom-")
 
 
 def test_the_move_is_not_started_for_a_hosted_top_level(tmp_path, monkeypatch, custom_gate):
@@ -3758,7 +3805,11 @@ def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
     assert canvases_mod.name_custom_once() == "skipped:hosted"
     toml.write_text("", encoding="utf-8")
     assert canvases_mod.name_custom_once() == "skipped:not_configured"
+    # A bare host is the API root at the top level but `<host>/server/v1` in a
+    # table: moving it would retarget every `custom` run.
     toml.write_text('base_url = "https://fused.acme.example.com"\n', encoding="utf-8")
+    assert canvases_mod.name_custom_once() == "skipped:bare_host"
+    toml.write_text('base_url = "https://fused.acme.example.com/server/v1/"\n', encoding="utf-8")
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: False)
     assert canvases_mod.name_custom_once() == "skipped:cli_outdated"
 
