@@ -52,10 +52,15 @@
       wasOpen = snap().length > 0; closedAt = 0; lastT = 0; prev = new Map();
       S.mo?.disconnect();
       S.mo = new MutationObserver((ms) => {
+        // A move (same node removed and put back) is not a remount: judge each node by where it ends up.
+        const now = performance.now(), hit = (n) => n.nodeType === 1 && (n.matches?.(sel) || n.querySelector?.(sel));
+        const gone = new Set(), came = new Set();
         for (const m of ms) {
-          for (const n of m.removedNodes) if (n.nodeType === 1 && (n.matches?.(sel) || n.querySelector?.(sel))) S.removed.push(performance.now());
-          for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches?.(sel) || n.querySelector?.(sel))) S.added.push(performance.now());
+          for (const n of m.removedNodes) if (hit(n)) gone.add(n);
+          for (const n of m.addedNodes) if (hit(n)) came.add(n);
         }
+        for (const n of gone) if (!n.isConnected && !came.has(n)) S.removed.push(now);
+        for (const n of came) if (n.isConnected && !gone.has(n)) S.added.push(now);
       });
       S.mo.observe(document.body, { childList: true, subtree: true });
       requestAnimationFrame(tick);

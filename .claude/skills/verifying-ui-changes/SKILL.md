@@ -92,15 +92,16 @@ nohup env -u FUSED_RENDER_WORKBENCH_PLUGIN_DIR -u FUSED_RENDER_FUSED_CLI_DIR -u 
   TMPDIR=$S/tmp FUSED_RENDER_HOME=$S/home FUSED_RENDER_DIR=$S/ws FUSED_RENDER_CANVASES_DIR=$S/ws/canvas \
   scripts/dev.sh --no-browser > $S/dev.log 2>&1 &
 DEV=$!
-# Ready = the port answers. Works for the reload path and the single-launch path (FUSED_RENDER_NO_RELOAD, no watchfiles).
-# Wait for our own server's start line first, so a port someone else already holds never counts as ready.
-until PORT=$(grep -oE '==> dev port: [0-9]+' $S/dev.log | grep -oE '[0-9]+$'); do kill -0 $DEV 2>/dev/null || break; sleep 1; done
-ok=; [ "$PORT" = 1777 ] && PORT=   # the user's app port: never ours (run from a branch, or pass --port)
+# One loop, at most ~4 min. Ready = our own server printed its ready line AND its port answers, so a port
+# someone else already holds never counts. Covers the single-launch path too (FUSED_RENDER_NO_RELOAD, no watchfiles).
+ok=; PORT=
 for i in $(seq 1 120); do
-  [ -n "$PORT" ] || break
   kill -0 $DEV 2>/dev/null || break                                   # dev.sh died (e.g. port taken)
   grep -q '==> NOT ready:' $S/dev.log && break
-  grep -qE '==> ready:|serving at' $S/dev.log && curl -sf -o /dev/null http://127.0.0.1:$PORT/ && { ok=1; break; }
+  PORT=$(grep -oE '(dev port: |ready: http://127\.0\.0\.1:|serving at http://127\.0\.0\.1:)[0-9]+' $S/dev.log | tail -1 | grep -oE '[0-9]+$')
+  [ "$PORT" = 1777 ] && break                                         # the user's app port: never ours
+  [ -n "$PORT" ] && grep -qE '==> ready:|serving at' $S/dev.log \
+    && curl -sf -m 2 -o /dev/null http://127.0.0.1:$PORT/ && { ok=1; break; }
   sleep 2
 done
 if [ -z "$ok" ]; then tail -40 $S/dev.log; scripts/dev.sh --cleanup; echo "server not ready: stopped it; nothing below may run"; exit 1; fi
