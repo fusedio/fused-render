@@ -75,7 +75,6 @@ from fastapi.responses import JSONResponse
 
 from fused_render import canvas_layout, canvas_marker, canvases, fixes
 from fused_render.fusedcli import (
-    CUSTOM_WORKBENCH_ENV,
     is_known_env,
     workbench_env_choices,
     _installed_fused_version,
@@ -363,8 +362,6 @@ def eligible(env: str, *, scheduled: bool = True) -> tuple[bool, str | None]:
         return False, "unknown_env"
     if workbench_env_locked() and env != workbench_env():
         return False, "env_locked"
-    if env == CUSTOM_WORKBENCH_ENV and not canvases.custom_configured():
-        return False, "not_configured"
     if canvases.env_unusable(env) is not None:
         return False, "not_configured"
     if not canvases._logged_in(env):

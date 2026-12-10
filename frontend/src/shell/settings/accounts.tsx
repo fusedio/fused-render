@@ -10,7 +10,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   FIXED_WORKBENCH_ENVS,
-  LEGACY_ENV,
   STAFF_WORKBENCH_ENVS,
   USER_WORKBENCH_ENVS,
   cancelLogin,
@@ -52,20 +51,19 @@ import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlPro
 const FUSED_LOGIN_POLL_MS = 1500;
 
 // FUSED WORKBENCH (Preferences > Integrations > Fused Workbench): one row per environment a
-// person can turn on — Fused prod (prod) and On-prem (custom) — each a
+// person can turn on — Fused prod (prod) and each named deployment — each a
 // switch. The internal ones (Unstable, Staging) get the same row, but only
 // for a Fused employee signed in to Fused prod (fusedcli.is_staff; the
 // registry leaves their rows out otherwise); they ride that sign-in, so
 // they carry no sign-in line of their own. An environment that is on shows its own sign-in line under
-// the switch; Custom shows its config line first, and its sign-in unlocks
-// once ~/.fused/settings.toml names a deployment. The switches write
+// the switch. The switches write
 // `workbench_envs_enabled` (PUT /api/prefs): the canvas catalog's environment
 // picker offers only the environments turned on, and is not drawn when there
 // is one. Turning an environment off signs nothing out and stops no sync.
 //
-// The three rows are three components (the registry draws one per id), so
+// The rows are separate components (the registry draws one per id), so
 // what they share lives in a small module store: the env-less status (which
-// are on, the pin, the CLI, custom's config) and a counter bumped when any
+// are on, the pin, the CLI, the deployments) and a counter bumped when any
 // row's sign-in state changes — prod and unstable share one `fused login`
 // store, so signing in on one row is news for the other.
 interface WorkbenchShared {
@@ -128,7 +126,7 @@ export function useWorkbenchShared(): WorkbenchShared {
 }
 
 /** Every environment with a switch, in the order a write lists them: the
- *  fixed four, then each named deployment in file order. A write sends the
+ *  fixed three, then each named deployment in file order. A write sends the
  *  whole list, so one built without the deployments would switch them off. */
 export const switchEnvsOf = (s: CanvasesStatus | null): WorkbenchEnv[] => [
   ...FIXED_WORKBENCH_ENVS,
@@ -137,7 +135,7 @@ export const switchEnvsOf = (s: CanvasesStatus | null): WorkbenchEnv[] => [
 
 /** The environments turned on, as the server resolved them (the internal
  *  ones are in the list only for a Fused employee). An older server answers
- *  without the list: the two everyone has count as on then. */
+ *  without the list: Fused prod counts as on then. */
 export const enabledEnvsOf = (s: CanvasesStatus): WorkbenchEnv[] =>
   s.enabled_envs ? s.enabled_envs.filter((e) => isKnownEnv(s, e)) : [...USER_WORKBENCH_ENVS];
 
@@ -149,8 +147,8 @@ export const hostOf = (url: string): string => {
   }
 };
 
-/** A sign-in changed outside a sign-in line (a config save that points the
- *  custom env at another credentials file): every line re-reads. */
+/** A sign-in changed outside a sign-in line (a deployment saved with
+ *  another credentials file): every line re-reads. */
 export function noteWorkbenchAuthChanged(): void {
   setWorkbenchShared({ authGen: workbenchShared.authGen + 1 });
 }
@@ -165,7 +163,7 @@ function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onCha
   const enabled = status ? enabledEnvsOf(status) : [];
   const on = enabled.includes(env);
   const internal = STAFF_WORKBENCH_ENVS.includes(env);
-  // The last of the ones everyone has (the fixed two and every deployment):
+  // The last of the ones everyone has (Fused prod and every deployment):
   // an internal one never counts, and switching one off is never "Workbench off".
   const lastOn = on && !internal && enabled.filter((e) => !STAFF_WORKBENCH_ENVS.includes(e)).length === 1;
 
@@ -189,7 +187,7 @@ function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onCha
       const now = enabledEnvsOf(current);
       const want = switchEnvsOf(current).filter((e) => (e === env ? next : now.includes(e)));
       const saved = await putWorkbenchEnvsEnabled(want);
-      // The page's own copy too: the proxy row under On-prem shows with it.
+      // The page's own copy too: the registry's rows read it.
       onChange(saved);
       // The write's own answer first: if the read below fails, the next
       // switch must still build its list from what is now stored.
@@ -208,19 +206,9 @@ function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onCha
   return { on, lastOn, internal, error, onToggle };
 }
 
-/** The legacy custom row is drawn only while the settings file's top level
- *  still names a deployment that has not been moved into `[envs.custom]`
- *  (an old fused CLI cannot move it). Moved, it is an ordinary row in the
- *  list; removed, it is gone. */
-export const legacyCustomShown = (s: CanvasesStatus): boolean => {
-  const c = s.envs?.[LEGACY_ENV];
-  return !!c && c.kind !== "deployment" && c.available;
-};
-
 function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefControlProps) {
   const { status, error: loadError, toggling: busy } = useWorkbenchShared();
   const { on, lastOn, internal, error, onToggle } = useWorkbenchToggle(env, onChange);
-  const [editing, setEditing] = useState(false);
   const id = `workbench-${env}`;
 
   const enabled = status ? enabledEnvsOf(status) : [];
@@ -237,16 +225,11 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
     staffSeenRef.current = staff;
     if (staff !== (prefs.workbench?.staff === true)) void getPrefs().then(onChange, () => {});
   }, [env, staff, prefs.workbench?.staff, onChange]);
-  const configured = env !== LEGACY_ENV || status?.envs?.[LEGACY_ENV]?.available !== false;
 
   // FUSED_RENDER_WORKBENCH_ENV pins an environment that is none of the three
   // (stg, dev, a PR): every switch is off and locked, and the Production row
   // carries the one sign-in there is, the pinned environment's.
   const pinnedElsewhere = pinned && enabled.length === 0 && env === "prod";
-
-  // The legacy On-prem row stands aside for named deployments (Add
-  // deployment) unless it is in use.
-  if (env === LEGACY_ENV && status && !legacyCustomShown(status)) return null;
 
   return (
     <SettingRow
@@ -259,8 +242,6 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
           <>
             Pinned to <b>{status.workbench_env}</b> by <code>FUSED_RENDER_WORKBENCH_ENV</code>.
           </>
-        ) : env === LEGACY_ENV && !configured ? (
-          "Not set up"
         ) : (
           hostOf(status.envs?.[env]?.base_url ?? "")
         )
@@ -285,42 +266,8 @@ function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefC
     >
       {(error || loadError) && <ErrorBanner>{error || loadError}</ErrorBanner>}
       {status && on && !status.cli_found && <CliMissingLine />}
-      {status && on && status.cli_found && env === LEGACY_ENV && (
-        <div className="settings-subrow">
-          <span className="settings-subrow-main">
-            {configured ? (
-              <span className="settings-dot settings-dot-ok">
-                Points at <code>{hostOf(status.envs[LEGACY_ENV]?.base_url ?? "")}</code>
-              </span>
-            ) : (
-              <span className="settings-dot settings-dot-idle">No deployment address yet</span>
-            )}
-          </span>
-          <Button variant={configured ? "outline" : "accent"} size="sm" onClick={() => setEditing(true)}>
-            {configured ? "Edit" : "Set up"}
-          </Button>
-        </div>
-      )}
-      {status && on && status.cli_found && !internal && <WorkbenchEnvSignIn env={env} locked={!configured} />}
+      {status && on && status.cli_found && !internal && <WorkbenchEnvSignIn env={env} locked={false} />}
       {status && pinnedElsewhere && status.cli_found && <WorkbenchEnvSignIn env={null} locked={false} />}
-      {editing && (
-        <FusedSettingsModal
-          onClose={() => {
-            setEditing(false);
-            // A save that left no `base_url` keeps the editor open and never
-            // reaches `onSaved`; closing after it must still re-read.
-            void reloadWorkbenchShared(true);
-          }}
-          onSaved={() => {
-            setEditing(false);
-            // The deployment may have changed under a signed-in line: custom's
-            // `[auth]` can name another credentials file.
-            void reloadWorkbenchShared(true).then(() =>
-              setWorkbenchShared({ authGen: workbenchShared.authGen + 1 }),
-            );
-          }}
-        />
-      )}
     </SettingRow>
   );
 }
@@ -510,7 +457,6 @@ export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProp
       )}
       {editingFile && (
         <FusedSettingsModal
-          wholeFile
           onClose={() => {
             setEditingFile(false);
             void reloadWorkbenchShared(true);
@@ -526,10 +472,10 @@ export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProp
 }
 
 // One environment's sign-in line: the `fused login` store that environment
-// reads (prod and unstable share one; custom has its own `[auth]`). Log out
+// reads (prod and unstable share one; each deployment has its own). Log out
 // also stops canvas sync — said in the button's title, the one consequence a
-// reader would not expect. `locked` is custom with no config: a sign-in then
-// would be a hosted-prod sign-in under another name, so the button waits.
+// reader would not expect. `locked`: the env is not usable yet, so the
+// button waits.
 // `env` null is the env-less login: the server answers in its auth env.
 //
 // THE MACHINE IS A HOOK, the row below is one drawing of it: the first-run
@@ -725,12 +671,12 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
 }
 
 /** One environment's sign-in line (any env: the fixed ones and every named
- *  deployment). `locked`: the env is not usable yet (custom with no config,
- *  a deployment with a problem); `lockedTitle` says why. */
+ *  deployment). `locked`: the env is not usable yet (a deployment with a
+ *  problem); `lockedTitle` says why. */
 export function WorkbenchEnvSignIn({
   env,
   locked,
-  lockedTitle = "Add the config first",
+  lockedTitle,
 }: {
   env: WorkbenchEnv | null;
   locked: boolean;
@@ -799,7 +745,6 @@ export function WorkbenchEnvSignIn({
 /** The "Fused" heading over prod and the internal environments. */
 export const WorkbenchHostedHeading = () => <SettingRow id="workbench-hosted" />;
 export const WorkbenchProdControl = (props: PrefControlProps) => <WorkbenchEnvRow env="prod" {...props} />;
-export const WorkbenchCustomControl = (props: PrefControlProps) => <WorkbenchEnvRow env="custom" {...props} />;
 export const WorkbenchUnstableControl = (props: PrefControlProps) => <WorkbenchEnvRow env="unstable" {...props} />;
 export const WorkbenchStagingControl = (props: PrefControlProps) => <WorkbenchEnvRow env="staging" {...props} />;
 

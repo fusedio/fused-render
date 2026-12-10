@@ -442,11 +442,11 @@ CANVAS_PAGE_FRESH = 10.0
 _CANVAS_CLAIM_LOCK = threading.Lock()
 # fusedcli.WORKBENCH_ENV_CHOICES and canvases._NAME_RE, duplicated: this file
 # never imports `fused_render` (a test pins the copies together).
-_CANVAS_ENVS = ("unstable", "staging", "prod", "custom")
+_CANVAS_ENVS = ("unstable", "staging", "prod")
 # A named on-prem deployment's key (fused_envs.KEY_RE / RESERVED_KEYS,
 # duplicated for the same no-import reason).
 _DEPLOYMENT_KEY_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
-_RESERVED_ENV_KEYS = frozenset({"prod", "unstable", "stg", "staging", "dev", "custom"})
+_RESERVED_ENV_KEYS = frozenset({"prod", "unstable", "stg", "staging", "dev"})
 
 
 def _is_canvas_env(segment) -> bool:
@@ -1324,7 +1324,7 @@ def _in_canvases_root(target: str) -> bool:
 # (`<canvases_root>/<env>/user/<name>`): fusedcli.WORKBENCH_ENV_CHOICES,
 # duplicated because this module does not import the server's (see appenv's
 # own rule).
-_CLONE_ENVS = ("unstable", "staging", "prod", "custom")
+_CLONE_ENVS = ("unstable", "staging", "prod")
 # The scope folders under an environment (D1476): clones live in `user/` and
 # nowhere else; `team/` and `public/` hold read-only reference copies written
 # by `fused canvas mirror`. canvas_marker.SCOPES and MARKER_NAME, duplicated

@@ -57,7 +57,6 @@ import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
 import {
   CanvasOwnedError,
   DEPLOYMENTS_PREFS_URL,
-  LEGACY_ENV,
   canvasWorkspacePath,
   catalogPath,
   cancelLogin,
@@ -66,7 +65,6 @@ import {
   createCanvas,
   deleteCanvas,
   importCanvas,
-  deleteFusedSettings,
   getCanvasesStatus,
   getCanvasFavourites,
   getCanvasPreviews,
@@ -90,7 +88,6 @@ import {
 } from "./api";
 import { CanvasCard, CanvasCardSkeleton, canvasDisplayName } from "./CanvasCard";
 import { canvasHeroFor, cancelCanvasHero } from "./canvas-hero";
-import { FusedSettingsModal } from "./FusedSettingsModal";
 import { DeploymentDialog } from "./DeploymentDialog";
 import { EnvChip } from "./EnvChip";
 import {
@@ -354,16 +351,6 @@ export default function Canvases() {
   const inWorkspace = workspaceHost() !== null;
   // Sequence of listing requests within an env generation: see `refresh`.
   const listSeqRef = useRef(0);
-  // The ~/.fused/settings.toml editor. It opens by itself the first time a
-  // status says custom is picked and unconfigured (a dropdown pick or a
-  // `?env=custom` load alike); a dismissal is remembered until the pick
-  // changes, and the inline prompt reopens it on demand.
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsDismissedRef = useRef(false);
-  // "Delete config" is two presses: the first arms it in place (the second
-  // button's words say what goes), the next deletes. No `confirm()`.
-  const [deleteArmed, setDeleteArmed] = useState(false);
-  const [deleteBusy, setDeleteBusy] = useState(false);
   const env = status ? effectiveEnv(status, picked) : null;
   // What the environment picker offers: the environments turned on, and the
   // one on show even when it is off (a link or the sidebar can name it). An
@@ -520,7 +507,7 @@ export default function Canvases() {
     const seq = ++listSeqRef.current;
     setRefreshing(false);
     try {
-      // The PICKED env's login (custom has its own `[auth]`, D1412); with no
+      // The PICKED env's login (a deployment has its own); with no
       // pick yet, the default env's — the same env `effectiveEnv` lands on.
       let s = await getCanvasesStatus(pickedRef.current);
       // Another env picked while this read was out: its answer describes
@@ -564,12 +551,8 @@ export default function Canvases() {
           return;
         }
         if (s.envs?.[env]?.available === false) {
-          // An unconfigured custom run is a hosted-prod run under another
-          // name (FUSED_ENV unset, no base_url) — and its "login" may well be
-          // the shared hosted store. Listing would show prod canvases as
-          // custom ones; the settings prompt stands in instead. A named
-          // deployment with a config problem (or a CLI too old for it) has
-          // nothing to list either: its notice stands in.
+          // A named deployment with a config problem (or a CLI too old for
+          // it) has nothing to list: its notice stands in.
           setCanvases(null);
           setError(null);
           return;
@@ -683,11 +666,10 @@ export default function Canvases() {
     // were judged against the old env's listing.
     setCreating(false);
     // Stop watching the old env's browser sign-in: its stamp is the old
-    // env's store (custom's is its own, D1412), so judging the new env by it
+    // env's store (a deployment's is its own), so judging the new env by it
     // would call the sign-in done or failed wrongly. The sign-in itself
     // carries on; switching back finds it in this env's status.
     setLoggingIn(false);
-    setDeleteArmed(false);
     void refresh();
   };
 
@@ -702,15 +684,6 @@ export default function Canvases() {
   // screen stay up while the fresh list is fetched (`refresh`'s baseline).
   useRefreshOnPageReturn(() => void refresh());
 
-  // Custom picked with nothing to point it at: open the editor rather than
-  // offer a "deployment" sign-in that, with FUSED_ENV unset and no settings
-  // file, would be a hosted-prod sign-in under another name. Gated on the
-  // CLI too: with none installed the page says so, and an editor over that
-  // message would be the wrong first thing to fix.
-  const customUnconfigured =
-    status?.cli_found === true &&
-    env === LEGACY_ENV &&
-    status.envs?.[LEGACY_ENV]?.available === false;
   // A named deployment that cannot be used: a config problem in its
   // `[envs.<key>]` table, or a fused CLI too old for named deployments. Its
   // notice stands in for the listing and the sign-in.
@@ -721,8 +694,8 @@ export default function Canvases() {
     status?.cli_found === true &&
     isDeployment &&
     (status.named_envs_supported === false || !!envEntry?.problem || envEntry?.available === false);
-  // Either: nothing to list, and no sign-in to offer.
-  const envUnusable = customUnconfigured || deploymentBlocked;
+  // Nothing to list, and no sign-in to offer.
+  const envUnusable = deploymentBlocked;
   // Another env's browser sign-in is out (only one at a time): this one's
   // Sign in waits on it.
   const loginWaitsOn =
@@ -743,33 +716,6 @@ export default function Canvases() {
     }, LOGIN_POLL_MS);
     return () => window.clearInterval(timer);
   }, [loginWaitsOn]);
-  useEffect(() => {
-    if (!customUnconfigured) {
-      settingsDismissedRef.current = false;
-      return;
-    }
-    if (!settingsDismissedRef.current) setSettingsOpen(true);
-  }, [customUnconfigured]);
-
-  // Remove ~/.fused/settings.toml. The page then shows the inline prompt,
-  // not the editor: a reader who just deleted a config did not ask to write
-  // one, so the auto-open is suppressed for this pick.
-  const onDeleteSettings = async () => {
-    if (deleteBusy) return;
-    setDeleteBusy(true);
-    setError(null);
-    try {
-      await deleteFusedSettings();
-      settingsDismissedRef.current = true;
-      setDeleteArmed(false);
-      await refresh();
-    } catch (e) {
-      setError((e as Error).message, e);
-    } finally {
-      setDeleteBusy(false);
-    }
-  };
-
   // While a login is in flight, poll status until logged_in flips — or the
   // browser child exits without ever flipping it (closed tab, denied, or the
   // flow otherwise failed), which must also drop `loggingIn` or the button
@@ -1339,7 +1285,7 @@ export default function Canvases() {
           {/* The environment reads as part of the title ("Workbench Canvases
               Unstable ▾"): the list is OF one environment, so it is a quiet
               text menu, not a labelled box. It shows signed out too: each env
-              can be its own login (custom's `[auth]`, D1412), so a signed-out
+              can be its own login (a deployment's), so a signed-out
               pick must still be able to switch back. Only the environments
               turned on in Preferences (Fused Workbench), plus the one on show
               when a link named another; with one to offer there is nothing to
@@ -1351,8 +1297,8 @@ export default function Canvases() {
             >
               {/* A menu, not a native select: each environment shows its
                   chip and its host (or "signed out"), and the last entry
-                  leads to Preferences' deployments. An unconfigured custom
-                  or a deployment with a problem is never disabled here:
+                  leads to Preferences' deployments. A deployment with a
+                  problem is never disabled here:
                   picking it shows its notice (envUnusable). */}
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -1491,24 +1437,6 @@ export default function Canvases() {
             or set <code>FUSED_RENDER_FUSED_BIN</code>.
           </p>
         )}
-        {status && status.cli_found && customUnconfigured && (
-          <div className="canvases-settings-prompt">
-            <p className="canvases-sub">
-              The custom environment follows <code>{status.settings_path}</code>, which
-              does not name a Fused deployment yet. Paste your deployment&rsquo;s config to
-              continue.
-            </p>
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                settingsDismissedRef.current = false;
-                setSettingsOpen(true);
-              }}
-            >
-              Add settings.toml
-            </button>
-          </div>
-        )}
         {status && status.cli_found && deploymentBlocked && env && (
           <div className="canvases-settings-prompt canvases-env-problem">
             {status.named_envs_supported === false ? (
@@ -1564,29 +1492,6 @@ export default function Canvases() {
               <button className="btn btn-primary" onClick={onLogin}>
                 {!envName || envName.kind === "hosted" ? "Sign in to Fused" : `Sign in to ${envName.label}`}
               </button>
-            )}
-            {env === LEGACY_ENV && !loggingIn && (
-              deleteArmed ? (
-                <>
-                  <span className="canvases-sub">
-                    Delete <code>{status.settings_path}</code>?
-                  </span>
-                  <button
-                    className="btn btn-danger"
-                    onClick={() => void onDeleteSettings()}
-                    disabled={deleteBusy}
-                  >
-                    {deleteBusy ? "Deleting…" : "Yes, delete"}
-                  </button>
-                  <button className="btn" onClick={() => setDeleteArmed(false)} disabled={deleteBusy}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button className="btn" onClick={() => setDeleteArmed(true)}>
-                  Delete config
-                </button>
-              )
             )}
             </div>
           </div>
@@ -1856,19 +1761,6 @@ export default function Canvases() {
           upload={uploadFile}
           onCreate={onImport}
           onClose={() => setUploadFile(null)}
-        />
-      )}
-      {settingsOpen && (
-        <FusedSettingsModal
-          onClose={() => {
-            settingsDismissedRef.current = true;
-            setSettingsOpen(false);
-          }}
-          onSaved={() => {
-            setSettingsOpen(false);
-            setError(null);
-            void refresh();
-          }}
         />
       )}
       {deploymentEdit && (

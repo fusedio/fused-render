@@ -1726,10 +1726,6 @@
   padding-left: 40px;
 }
 
-.settings-row-grandchild {
-  padding-left: 64px;
-}
-
 /* A heading inside a section (Fused Workbench's "Fused" and "On-prem"): the
    rows under it are its children. Small caps like a section title, on a
    faint band so the two groups read apart. */
@@ -2044,10 +2040,6 @@
 
   .settings-row-child {
     padding-left: 28px;
-  }
-
-  .settings-row-grandchild {
-    padding-left: 44px;
   }
 }
 

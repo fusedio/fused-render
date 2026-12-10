@@ -6,13 +6,9 @@ A deployment's KEY is its environment id everywhere fused-render keeps one:
 table's `base_url` and `[auth]`), the clone folder `~/Fused/canvas/<key>/`,
 the route `/canvases/<key>/<name>`, the `workbench_envs_enabled` preference,
 the embed proxy. The built-in environments (`unstable`, `staging`, `prod`)
-are not deployments and never come from here. `custom` is: before named
-deployments it was the settings file's TOP level, reached with FUSED_ENV
-unset, and fused-render copies that top level into `[envs.custom]` once
-(canvases.name_custom_once) — from then on it is an ordinary deployment that
-happens to keep its old key, so its clones, chats and links never move.
-Until that copy exists (`custom_named` False) `custom` still means the top
-level.
+are not deployments and never come from here. `custom` is an ordinary
+deployment: the key the settings file's old top-level setup is moved to
+(canvases.name_custom_once), so its clones, chats and links never move.
 
     [envs.acme]
     label = "Acme Corp"
@@ -45,8 +41,7 @@ import urllib.parse
 # and none of the names fused or fused-render already give a meaning.
 KEY_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 RESERVED_KEYS = frozenset({"prod", "unstable", "stg", "staging", "dev"})
-# The legacy env's key: the settings file's top level until a `[envs.custom]`
-# table takes over (`custom_named`).
+# The key the settings file's old top-level setup is moved to.
 CUSTOM_KEY = "custom"
 
 # fused's settings files, in its load order (fused `_options.py`).
@@ -144,7 +139,7 @@ def _tables(settings: dict) -> dict:
 
 def deployments(settings: dict | None = None) -> list[Deployment]:
     """Every `[envs]` table in file order, usable or not. Two keys may name the
-    same deployment (two accounts, or `custom` copied next to a table that
+    same deployment (two accounts, or `custom` moved next to a table that
     already points there)."""
     if settings is None:
         settings = read_settings()
@@ -190,8 +185,7 @@ def usable_keys(settings: dict | None = None) -> tuple[str, ...]:
 
 
 def custom_named(settings: dict | None = None) -> bool:
-    """Whether `custom` is an ordinary deployment (a `[envs.custom]` table,
-    usable or not) rather than the settings file's top level."""
+    """Whether there is a `[envs.custom]` table (usable or not)."""
     return CUSTOM_KEY in all_keys(settings)
 
 

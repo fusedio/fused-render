@@ -9,8 +9,8 @@
 // and its watcher, CLI runs and embed all target that env. The `workbench_env`
 // preference is only the DEFAULT (the catalog's initial pick); nothing here
 // reads it. login / logout / token / status take an OPTIONAL env: prod and
-// unstable share one `fused login` store, but custom has its own `[auth]`
-// (its deployment's tenant), so a caller about one canvas names its env and
+// unstable share one `fused login` store, but each deployment has its own
+// (its tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
 import { getJson, httpError, postJson } from "@platform/lib/api";
 import { ownerFromError, type SyncLogEvent, type SyncOwner, type SyncState } from "./sync-state";
@@ -55,17 +55,16 @@ export interface CanvasesStatus {
    *  internal environments' switches only then. */
   staff?: boolean;
   /** Per environment, keyed by EVERY env the server knows: the hosted ones
-   *  (unstable, staging, prod), the legacy `custom` (the top level of
-   *  `~/.fused/settings.toml`) and every `[envs.<key>]` table there (a named
-   *  deployment, valid or not). Its workbench web origin, the origin the
-   *  workspace frames (the same, or — embed proxy on — the loopback proxy in
-   *  front of it), its clone folder (`~/Fused/canvas/<env>`), how many clones
-   *  it holds here, and whether it is usable (false for an unconfigured
-   *  custom, a deployment with a `problem`, and every deployment while the
-   *  installed fused CLI predates named deployments). */
+   *  (unstable, staging, prod) and every `[envs.<key>]` table in
+   *  `~/.fused/settings.toml` (a named deployment, valid or not). Its
+   *  workbench web origin, the origin the workspace frames (the same, or —
+   *  embed proxy on — the loopback proxy in front of it), its clone folder
+   *  (`~/Fused/canvas/<env>`), how many clones it holds here, and whether it
+   *  is usable (false for a deployment with a `problem`, and every
+   *  deployment while the installed fused CLI predates named deployments). */
   envs: Record<WorkbenchEnv, EnvStatus>;
-  /** The custom environment's settings file (`~/.fused/settings.toml`,
-   *  expanded) — what the settings editor edits. */
+  /** The settings file (`~/.fused/settings.toml`, expanded) — what the
+   *  settings editor edits. */
   settings_path: string;
   /** Every `[envs.<key>]` table in the settings file, in file order, valid or
    *  not. OPTIONAL: an older server answers without it (then none). */
@@ -78,10 +77,9 @@ export interface CanvasesStatus {
   login_env?: string | null;
 }
 
-/** Where an environment comes from: Fused's own (`hosted`), the settings
- *  file's top level (`legacy`, the env `custom`), or an `[envs.<key>]` table
- *  (`deployment`). */
-export type EnvKind = "hosted" | "legacy" | "deployment";
+/** Where an environment comes from: Fused's own (`hosted`) or an
+ *  `[envs.<key>]` table (`deployment`). */
+export type EnvKind = "hosted" | "deployment";
 
 /** One environment's entry in `status.envs`. The fields after `layout` came
  *  with named deployments: OPTIONAL, an older server answers without them
@@ -216,10 +214,9 @@ export const runMirror = (env: WorkbenchEnv) =>
   );
 
 /** The settings editor's read. Creates the file EMPTY when there is none,
- *  so the reader edits a real path from the start; an empty file configures
- *  nothing, so `configured` stays false until a `base_url` is saved. */
+ *  so the reader edits a real path from the start. */
 export const openFusedSettings = () =>
-  postJson<{ path: string; text: string; created: boolean; configured: boolean }>(
+  postJson<{ path: string; text: string; created: boolean }>(
     "/api/canvases/settings/open",
     {},
   );
@@ -228,21 +225,7 @@ export const openFusedSettings = () =>
  *  code `invalid_toml`, the parser's sentence in `error`) and the file is
  *  left as it was. */
 export const saveFusedSettings = (text: string) =>
-  postJson<{
-    ok: boolean;
-    path: string;
-    configured: boolean;
-    base_url: string | null;
-    web_url: string;
-  }>("/api/canvases/settings/save", { text });
-
-/** Remove the settings file (only the TOML one); custom is unconfigured
- *  again afterwards. A missing file is `removed: false`, not an error. */
-export const deleteFusedSettings = () =>
-  postJson<{ ok: boolean; path: string; removed: boolean; configured: boolean }>(
-    "/api/canvases/settings/delete",
-    {},
-  );
+  postJson<{ ok: boolean; path: string }>("/api/canvases/settings/save", { text });
 
 /** A deployment as the Add/Edit form holds it (and `deployments/parse`
  *  answers it): the key, its label, its URL and its sign-in settings. */
@@ -300,23 +283,18 @@ export const removeDeployment = (key: string) =>
 export const parseDeployments = (text: string) =>
   postJson<{ deployments: DeploymentDraft[] }>("/api/canvases/deployments/parse", { text });
 
-/** An environment's key: `prod`, `unstable`, `staging`, `custom` or a named
+/** An environment's key: `prod`, `unstable`, `staging` or a named
  *  deployment's key (`[envs.<key>]` in `~/.fused/settings.toml`). Which ones
- *  exist is the server's (`status.envs`); a key alone says nothing. `custom`
- *  (fusedcli.CUSTOM_WORKBENCH_ENV) is no Fused of its own: its CLI runs leave
- *  FUSED_ENV unset, so they talk to whatever endpoint the settings file's top
- *  level names. A named key runs with FUSED_ENV=<key>. */
+ *  exist is the server's (`status.envs`); a key alone says nothing. A named
+ *  key runs with FUSED_ENV=<key>. */
 export type WorkbenchEnv = string;
 
 /** Fused's own environments, in picker order. */
 export const HOSTED_ENVS: readonly WorkbenchEnv[] = ["prod", "unstable", "staging"];
 
-/** The settings file's top level: the env before named deployments. */
-export const LEGACY_ENV = "custom";
-
 /** fusedcli.USER_WORKBENCH_ENVS: the fixed environments Preferences has a
  *  switch for on every machine (named deployments come on top). */
-export const USER_WORKBENCH_ENVS: readonly WorkbenchEnv[] = ["prod", LEGACY_ENV];
+export const USER_WORKBENCH_ENVS: readonly WorkbenchEnv[] = ["prod"];
 
 /** fusedcli.STAFF_WORKBENCH_ENVS: Fused's internal environments. Their
  *  switches are drawn, and `workbench_envs_enabled` may name them, only for
@@ -329,9 +307,7 @@ export const FIXED_WORKBENCH_ENVS: readonly WorkbenchEnv[] = [...USER_WORKBENCH_
 /** A deployment key (fused-py `ENV_KEY_RE`, the same rule both sides). */
 export const ENV_KEY_RE = /^[a-z][a-z0-9-]{1,30}$/;
 
-/** Keys a deployment may not take (fused-py `RESERVED_ENV_KEYS`). `custom`
- *  is a key like any other: the old top-level setup is copied into
- *  `[envs.custom]` (canvases.name_custom_once). */
+/** Keys a deployment may not take (fused-py `RESERVED_ENV_KEYS`). */
 export const RESERVED_ENV_KEYS: readonly string[] = ["prod", "unstable", "stg", "staging", "dev"];
 
 /** Whether `s` has an environment key's SHAPE: what a route segment or a
@@ -433,7 +409,6 @@ const FIXED_NAMES: Record<string, { label: string; tag: string; chip: string; ki
   unstable: { label: "Unstable", tag: "Unstable", chip: "U", kind: "hosted" },
   staging: { label: "Staging", tag: "Staging", chip: "S", kind: "hosted" },
   prod: { label: "Fused prod", tag: "Fused prod", chip: "F", kind: "hosted" },
-  custom: { label: "On-prem ~/.fused/settings.toml", tag: "On-prem", chip: "O", kind: "legacy" },
 };
 
 const hostOfUrl = (url: string | undefined): string => {
@@ -511,11 +486,10 @@ export function envInfo(env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs">
 }
 
 /** The environments the catalog's picker and Preferences list, in order:
- *  Fused prod, the internal ones, the legacy custom, then each deployment
- *  in file order. Only those `status.envs` holds (the fixed four for an older
- *  server). */
+ *  Fused prod, the internal ones, then each deployment in file order. Only
+ *  those `status.envs` holds (the fixed three for an older server). */
 export function orderedEnvs(status: Pick<CanvasesStatus, "envs" | "deployments"> | null | undefined): WorkbenchEnv[] {
-  const fixed = ["prod", LEGACY_ENV, ...STAFF_WORKBENCH_ENVS];
+  const fixed = ["prod", ...STAFF_WORKBENCH_ENVS];
   if (!status?.envs) return fixed;
   const named = status.deployments ?? Object.keys(status.envs).filter((k) => !FIXED_NAMES[k]);
   const seen = new Set<string>();
@@ -1072,7 +1046,7 @@ export const syncEventsUrl = (env: WorkbenchEnv, name: string, frame?: string) =
 export const fixWithClaude = (env: WorkbenchEnv, name: string) =>
   postJson<{ ok: boolean; run_id: string }>("/api/canvases/fix", { name, env });
 
-/** The token for `env`'s workbench — the CANVAS's env, so a custom canvas
+/** The token for `env`'s workbench — the CANVAS's env, so a deployment's canvas
  *  gets its own deployment's login, never the hosted one. */
 export const getAccessToken = (env: WorkbenchEnv) =>
   getJson<{ access_token: string }>(`/api/canvases/token?env=${env}`, GUARD);

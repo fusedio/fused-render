@@ -1,6 +1,6 @@
 // An environment's chip: its 1–2 letters, on the deployment's own colour
 // (`hsl(<hue> 55% 38%)`, the hue the server keeps stable per key) or, for
-// Fused's own environments and the legacy custom, the plain outlined look.
+// Fused's own environments, the plain outlined look.
 // The same canvas name in two deployments must never look like one canvas,
 // so wherever a canvas's environment is shown, this is what shows it.
 import { useEffect, useSyncExternalStore } from "react";
@@ -62,8 +62,8 @@ export function EnvChip({
 
 /** A named deployment's chip in a corner of a canvas's icon (the sidebar's
  *  Recent rail): the same canvas name in two deployments must not be two
- *  identical icons. Nothing for Fused's own environments or the legacy
- *  custom — their canvases look as they always have. */
+ *  identical icons. Nothing for Fused's own environments — their
+ *  canvases look as they always have. */
 export function EnvCornerChip({ env }: { env: WorkbenchEnv }) {
   // Only a named key needs the status read; a fixed one never shows a chip.
   useWorkbenchEnvs(!FIXED_WORKBENCH_ENVS.includes(env));

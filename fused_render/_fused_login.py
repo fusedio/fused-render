@@ -15,9 +15,8 @@ an external FUSED_RENDER_FUSED_BIN override keeps the CLI's own login.
 
 FUSED_ENV is honored the same way the CLI does it (fused._env), like the other
 shims: a prod/unstable sign-in goes to fused's hosted tenant and writes
-~/.fused/credentials — the store canvases.py watches for completion — even
-when ~/.fused/settings.toml names a custom deployment's `[auth]`; only a run
-with FUSED_ENV unset (the custom env) signs in against that one.
+~/.fused/credentials — the store canvases.py watches for completion — and
+FUSED_ENV=<key> signs in against that deployment table's own `[auth]`.
 """
 import os
 import secrets

@@ -25,7 +25,6 @@ import {
 } from "./ai";
 import {
   CanvasesControl,
-  CanvasesEmbedProxyControl,
   GitSyncControl,
   LivePreviewsControl,
   MonitorControl,
@@ -52,7 +51,6 @@ import { ClaudeCliMissing } from "./claude";
 import {
   GitHubControl,
   HuggingFaceControl,
-  WorkbenchCustomControl,
   WorkbenchDefaultControl,
   WorkbenchDeploymentsControl,
   WorkbenchHostedHeading,
@@ -109,7 +107,6 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "skipped-folders": SkippedFoldersControl,
   "rebuild-index": RebuildIndexControl,
   canvases: CanvasesControl,
-  "canvases-embed-proxy": CanvasesEmbedProxyControl,
   monitor: MonitorControl,
   reader: ReaderControl,
   "chromium-windows": ChromiumWindowsControl,
@@ -118,7 +115,6 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   connections: ConnectionsPointer,
   "workbench-hosted": WorkbenchHostedHeading,
   "workbench-prod": WorkbenchProdControl,
-  "workbench-custom": WorkbenchCustomControl,
   "workbench-deployments": WorkbenchDeploymentsControl,
   "workbench-unstable": WorkbenchUnstableControl,
   "workbench-staging": WorkbenchStagingControl,

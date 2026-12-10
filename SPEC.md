@@ -12868,7 +12868,7 @@ is never sent it, and every alternation of their generations resets the view
 ### 53.3 `canvas_widget`: a widget or an HTML node
 
 - **NW-1 The frame.** `<base>/embed/node/<canvas>/<node>?fused_embed_auth=1&fused_embed_v=3`,
-  `<base>` the environment's `embed_url` (the custom environment's loopback
+  `<base>` the environment's `embed_url` (a deployment's loopback
   proxy when that is on) else its `base_url`, from `GET /api/canvases/status`
   — the workspace's own sources. `referrerpolicy="origin"` (the proxy admits
   the load by it) and the clipboard permissions, as the workspace's frame.

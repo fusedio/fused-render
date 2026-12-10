@@ -123,8 +123,6 @@ export interface SettingEntry {
   /** Drawn indented under the row above it — a setting that only means
    *  something while its parent is on. */
   child?: true;
-  /** One level deeper than a child: under a child row. */
-  grandchild?: true;
   /** A heading inside a section: small caps, the rows under it its
    *  children. It may still carry a control (On-prem's Add deployment). */
   heading?: true;
@@ -564,8 +562,7 @@ const ENTRIES = [
   // (its own cloud: prod, then the internal Unstable and Staging, which exist
   // for the page and for search only for a fused.io sign-in, fusedcli.is_staff)
   // and On-prem (every `[envs.<key>]` deployment, drawn at runtime by
-  // settings/accounts.tsx `WorkbenchDeploymentsControl`, then the legacy
-  // top-level config while it is in use, its proxy switch under it). Each
+  // settings/accounts.tsx `WorkbenchDeploymentsControl`). Each
   // environment row is a child of its heading: the switch turns it on, and
   // an environment that is on carries its own sign-in underneath.
   {
@@ -624,33 +621,6 @@ const ENTRIES = [
     keywords: "fused workbench deployment deployments on-prem onprem self-hosted custom company add edit remove settings.toml envs key sign in login",
     heading: true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
-  },
-  {
-    id: "workbench-custom",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "custom",
-    description: "Your on-prem deployment from before named ones. fused-render moves it into the list above as 'custom' on its own; this row shows only until it has.",
-    keywords: "fused login sign in log out account workbench environment on-prem onprem self-hosted custom legacy top level deployment settings.toml base_url config env proxy",
-    child: true,
-    parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },
-  },
-  {
-    id: "canvases-embed-proxy",
-    needs: "fused",
-    group: "integrations",
-    section: "Fused Workbench",
-    label: "Sign in to the workbench through a local proxy",
-    description: "For the custom deployment, when its workbench needs a browser login: it loads through a local proxy that adds your Fused token. Deployments in the list set this in their own Edit.",
-    keywords: "proxy embed custom on-prem deployment settings.toml render workbench login gateway bearer token",
-    child: true,
-    grandchild: true,
-    // Only means something for the not-yet-moved custom row, while it is on.
-    parent: {
-      id: "workbench-custom",
-      on: (prefs) => prefs.canvases?.enabled === true && (prefs.workbench?.enabled ?? []).includes("custom"),
-    },
   },
   // THE DEFAULT IS A SETTING (owner, 2026-12-01): picking an environment in
   // the canvas catalog used to move it, and with it S3's buckets and a full

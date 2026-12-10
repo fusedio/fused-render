@@ -488,8 +488,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   white-space: nowrap;
 }
 
-/* An environment's chip (EnvChip.tsx): 1–2 letters. Fused's own and the
-   legacy custom keep the outlined look; a named deployment wears its own hue
+/* An environment's chip (EnvChip.tsx): 1–2 letters. Fused's own keep the
+   outlined look; a named deployment wears its own hue
    (inline style), so two deployments' same-named canvases never look alike. */
 .env-chip {
   display: inline-grid;
@@ -1078,8 +1078,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   padding: 32px 0;
 }
 
-/* Custom environment with no settings.toml: the prompt that stands where the
-   sign-in button would, and the editor modal it opens. */
 /* Signed out: the page's one job is the sign-in, so it gets an empty state
    of its own (a dashed panel, centred) instead of a bare button under the
    title. */
@@ -1125,11 +1123,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 12px;
-}
-
-.canvases-signin-actions .canvases-sub {
-  margin: 0;
-  flex-basis: 100%;
 }
 
 .canvases-settings-prompt {

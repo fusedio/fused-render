@@ -656,9 +656,8 @@ def create_app(start_dir: str, lean: bool = False) -> FastAPI:
     # hour — for the environments in use. `@on_startup`, so a lean
     # `fused-render open` process and a bare create_app() (tests) never
     # spawn it; `start()` only arms a daemon timer and returns.
-    # The legacy top-level `custom` moves into `[envs.custom]` here, before
-    # the first request, so every `custom` child is decided after the move
-    # (canvases.start_name_custom, fusedcli.CUSTOM_SETTLED).
+    # The settings file's old top-level setup moves into `[envs.custom]`
+    # here, before the first request (canvases.start_name_custom).
     @on_startup
     async def _startup_name_custom():
         from fused_render import canvases as _canvases_mod

@@ -11,16 +11,13 @@
 //     deployments: a list of the named ones (`[envs.<key>]` in
 //     ~/.fused/settings.toml), each with its chip, its sign-in state and its
 //     own Sign in, and "Add another" (Preferences' Add deployment dialog).
-//     With none yet, Add deployment is the one thing to do. A machine that
-//     only has the legacy top-level config (env `custom`) keeps the old
-//     shape: its settings, then the same three states. "Use Fused prod"
+//     With none yet, Add deployment is the one thing to do. "Use Fused prod"
 //     swaps back. Most people use Fused prod and never see it; it opens by
 //     itself only for a machine that already points at a deployment and is
 //     not signed in to hosted.
 //
 // THE MACHINE IS PREFERENCES' OWN (settings/accounts.tsx `useWorkbenchSignIn`,
-// the settings.toml editor, the rule that the company sign-in waits for a
-// config that names a deployment); only the drawing is different. One more
+// the deployment dialog); only the drawing is different. One more
 // difference, about a first run: there are no switches, so an environment is
 // turned ON by signing in to it here.
 //
@@ -31,7 +28,6 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 
 import {
-  LEGACY_ENV,
   envInfo,
   getCanvasesStatus,
   isKnownEnv,
@@ -41,7 +37,6 @@ import {
 } from "@apps/canvases/api";
 import { DeploymentDialog } from "@apps/canvases/DeploymentDialog";
 import { EnvChip } from "@apps/canvases/EnvChip";
-import { FusedSettingsModal } from "@apps/canvases/FusedSettingsModal";
 import { putWorkbenchEnvsEnabled } from "@platform/lib/api";
 import { cn } from "@platform/lib/utils";
 import {
@@ -240,23 +235,16 @@ type Facts = { signedIn: boolean; handle: string | null };
  *  Each mount's sign-in machines start from nothing and read again, so until
  *  their reads land the screen is drawn from what the last mount learned —
  *  stepping back and forth never re-asks on screen. */
-const remembered: { main?: Facts; company?: Facts } = {};
+const remembered: { main?: Facts } = {};
 
 export function SignInStep() {
   const { status, error: loadError } = useWorkbenchShared();
-  const [editing, setEditing] = useState(false);
   // The Add/Edit deployment dialog: `null` key adds one.
   const [deploymentDialog, setDeploymentDialog] = useState<{ key: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const configured = status?.envs?.[LEGACY_ENV]?.available !== false;
-  // The named deployments, in file order, and the legacy top-level config
-  // when it names one too: the company list's lines.
+  // The named deployments, in file order: the company list's lines.
   const deployments = status?.deployments ?? [];
-  const companyLines: WorkbenchEnv[] =
-    deployments.length > 0
-      ? [...(status?.envs?.[LEGACY_ENV]?.available ? [LEGACY_ENV] : []), ...deployments]
-      : [];
   const namedSupported = status?.named_envs_supported !== false;
   // A deployment line vouches for a sign-in by its store (the status's own
   // `signed_in`), as the server's `signin` stage does.
@@ -272,65 +260,46 @@ export function SignInStep() {
   // (`env` null = the server's own auth env), and no company deployment.
   const pinned = status?.locked === true;
   const main = useWorkbenchSignIn(pinned ? null : "prod", false);
-  // Locked until a deployment is named: before that a custom sign-in is a
-  // hosted one under another name.
-  const company = useWorkbenchSignIn("custom", !status || !configured);
 
-  // Each deployment's answer: its machine's once read, else the last one.
-  // `null`: not known yet.
+  // The machine's answer once read, else the last one. `null`: not known yet.
   const mainFacts: Facts | null =
     main.status !== null ? { signedIn: main.signedIn, handle: main.handle } : (remembered.main ?? null);
-  const companyFacts: Facts | null =
-    company.status !== null ? { signedIn: company.signedIn, handle: company.handle } : (remembered.company ?? null);
   useEffect(() => {
     if (main.status !== null) remembered.main = { signedIn: main.signedIn, handle: main.handle };
   }, [main.status, main.signedIn, main.handle]);
-  useEffect(() => {
-    if (company.status !== null) remembered.company = { signedIn: company.signedIn, handle: company.handle };
-  }, [company.status, company.signedIn, company.handle]);
 
   // Which deployment the screen is about. Until someone picks, the company
   // one only for a machine that already points at a deployment AND is not
   // signed in to hosted: someone signed in to hosted must land on "You're in",
   // not on a deployment they may have set up once and forgotten.
   const [picked, setPicked] = useState<View | null>(null);
-  const companyRelevant =
-    !!status &&
-    !pinned &&
-    (status.envs?.[LEGACY_ENV]?.available === true || deployments.some((k) => status.envs?.[k]?.available));
+  const companyRelevant = !!status && !pinned && deployments.some((k) => status.envs?.[k]?.available);
   const view: View = pinned
     ? "hosted"
     : (picked ?? (companyRelevant && mainFacts !== null && !mainFacts.signedIn ? "company" : "hosted"));
 
-  const companySigned = !pinned && (company.signedIn || deploymentSigned);
-  const anySigned = main.signedIn || companySigned;
+  const anySigned = main.signedIn || (!pinned && deploymentSigned);
   const known = main.status !== null;
   useEffect(() => {
     if (!known) return;
     reportStage("signin", anySigned ? "complete" : "pending", {
       envs: [
         main.signedIn ? (pinned ? "pinned" : "prod") : null,
-        !pinned && company.signedIn ? "custom" : null,
         ...(pinned || !signedDeploymentKeys ? [] : signedDeploymentKeys.split(",")),
       ].filter(Boolean),
     });
-  }, [known, anySigned, main.signedIn, companySigned, company.signedIn, pinned, signedDeploymentKeys]);
+  }, [known, anySigned, main.signedIn, pinned, signedDeploymentKeys]);
 
-  // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. Only Fused prod is on by
-  // default (fusedcli `_enabled_envs_from`), and the Canvases page lists
-  // canvases from the environments that are on, so someone who signs in to
-  // their company's deployment here (their settings.toml may predate this
-  // app) would otherwise find no canvases there. Same for
-  // hosted on an install where only the deployment was on. One write at a
-  // time, each from a fresh read: the write sends the whole list.
+  // SIGNING IN TO AN ENVIRONMENT TURNS IT ON. The Canvases page lists
+  // canvases from the environments that are on, so hosted on an install
+  // where only a deployment was on would otherwise show none (each
+  // deployment line turns its own on). One write at a time, each from a
+  // fresh read: the write sends the whole list.
   const signedProd = !pinned && main.signedIn;
-  const signedLegacy = !pinned && company.signedIn;
   useEffect(() => {
-    if (pinned || (!signedProd && !signedLegacy)) return;
-    turnOn([...(signedProd ? ["prod"] : []), ...(signedLegacy ? [LEGACY_ENV] : [])]).catch((e: Error) =>
-      setError(e.message),
-    );
-  }, [pinned, signedProd, signedLegacy]);
+    if (!signedProd) return;
+    turnOn(["prod"]).catch((e: Error) => setError(e.message));
+  }, [signedProd]);
   const onLineError = useCallback((message: string) => setError(message), []);
 
   const onDeploymentChanged = async () => {
@@ -344,34 +313,21 @@ export function SignInStep() {
     }
   };
 
-  const onConfigSaved = async () => {
-    setEditing(false);
-    setError(null);
-    try {
-      await reloadWorkbenchShared(true);
-      // The deployment's `[auth]` may name another credentials file.
-      noteWorkbenchAuthChanged();
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
-
   const hostedHost = hostOf(status?.envs?.prod?.base_url ?? "");
   const pinnedTag = !status
     ? ""
     : isKnownEnv(status, status.workbench_env)
       ? envInfo(status.workbench_env, status).tag
       : status.workbench_env;
-  const companyHost = status && configured ? hostOf(status.envs[LEGACY_ENV]?.base_url ?? "") : "";
 
-  // The screen, from the active deployment's machine.
-  const signIn: SignIn = view === "company" ? company : main;
-  const facts = view === "company" ? companyFacts : mainFacts;
-  const where = view === "company" ? companyHost : pinned ? pinnedTag : hostedHost;
-  // The company view with named deployments draws their list; with none and
-  // no legacy config, adding one is the one thing to do.
-  const companyList = view === "company" && companyLines.length > 0;
-  const needsSettings = view === "company" && !companyList && !configured;
+  // Fused's own sign-in; the company view draws its deployments' own.
+  const signIn: SignIn = main;
+  const facts = mainFacts;
+  const where = pinned ? pinnedTag : hostedHost;
+  // The company view draws the deployments' list; with none, adding one is
+  // the one thing to do.
+  const companyList = view === "company" && deployments.length > 0;
+  const companyEmpty = view === "company" && !companyList;
 
   let title: ReactNode = view === "company" ? "Your company’s Fused" : "Sign in to Fused";
   let lead: ReactNode = undefined;
@@ -391,10 +347,6 @@ export function SignInStep() {
     ) : (
       <SecondaryButton onClick={() => setPicked("hosted")}>Use Fused prod</SecondaryButton>
     );
-  const settingsLink =
-    view === "company" && configured && !signIn.loggingIn ? (
-      <TextLink onClick={() => setEditing(true)}>Edit settings</TextLink>
-    ) : null;
 
   if (status && !status.cli_found) {
     // Nothing on this screen can work without the CLI; a quiet way on keeps
@@ -413,28 +365,24 @@ export function SignInStep() {
     // THE COMPANY LIST: a line per deployment, each with its own Sign in;
     // Continue once any is signed in.
     lead = "Sign in to the deployments you use.";
-    keys = deploymentSigned || company.signedIn ? KEYS.go : [KEYS.go[1]];
-    onEnter = deploymentSigned || company.signedIn ? undefined : null;
+    keys = deploymentSigned ? KEYS.go : [KEYS.go[1]];
+    onEnter = deploymentSigned ? undefined : null;
     body = (
       <>
         <div className="flex w-full max-w-[460px] flex-col gap-3.5">
-          {companyLines.map((k) => (
+          {deployments.map((k) => (
             <DeploymentLine
               key={k}
               env={k}
               status={status}
-              onEdit={() =>
-                k === LEGACY_ENV && status?.envs?.[LEGACY_ENV]?.kind !== "deployment"
-                  ? setEditing(true)
-                  : setDeploymentDialog({ key: k })
-              }
+              onEdit={() => setDeploymentDialog({ key: k })}
               onError={onLineError}
             />
           ))}
         </div>
         <WithSwitch link={switchLink} reserve={!pinned}>
           <Actions>
-            {(deploymentSigned || company.signedIn) && <ContinueButton />}
+            {deploymentSigned && <ContinueButton />}
             {namedSupported && (
               <SecondaryButton onClick={() => setDeploymentDialog({ key: null })}>Add another</SecondaryButton>
             )}
@@ -442,7 +390,7 @@ export function SignInStep() {
         </WithSwitch>
       </>
     );
-  } else if (needsSettings && namedSupported) {
+  } else if (companyEmpty && namedSupported) {
     // No deployment yet: add one by its URL (or a pasted block).
     lead = "Add the deployment your admin gave you";
     keys = [{ key: "⏎", label: "add deployment" }, KEYS.go[1]];
@@ -451,20 +399,19 @@ export function SignInStep() {
       <WithSwitch link={switchLink} reserve={!pinned}>
         <Actions>
           <PrimaryButton onClick={() => setDeploymentDialog({ key: null })}>Add deployment</PrimaryButton>
-          <TextLink onClick={() => setEditing(true)}>Edit the settings file</TextLink>
         </Actions>
       </WithSwitch>
     );
-  } else if (needsSettings) {
-    // A fused CLI too old for named deployments: the settings file's top
-    // level, as before.
-    lead = "Add the settings your admin gave you";
-    keys = [{ key: "⏎", label: "add settings" }, KEYS.go[1]];
-    onEnter = () => setEditing(true);
+  } else if (companyEmpty) {
+    lead = (
+      <>
+        Company deployments need a newer fused CLI: <code>pip install -U &quot;fused-render[fused]&quot;</code>
+      </>
+    );
     body = (
       <WithSwitch link={switchLink} reserve={!pinned}>
         <Actions>
-          <PrimaryButton onClick={() => setEditing(true)}>Add settings</PrimaryButton>
+          <ContinueButton quiet />
         </Actions>
       </WithSwitch>
     );
@@ -537,8 +484,7 @@ export function SignInStep() {
       </>
     );
   } else {
-    if (view === "company") lead = companyHost;
-    else if (pinned && where) lead = `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV`;
+    if (pinned && where) lead = `${where}, pinned by FUSED_RENDER_WORKBENCH_ENV`;
     // Enter is Sign in, under the button's own rule: nothing until the first
     // read says who is signed in, or while a call is out.
     const canSignIn = !!signIn.status && !signIn.busy;
@@ -556,7 +502,6 @@ export function SignInStep() {
             Sign in
             <ExternalLink data-icon="inline-end" />
           </PrimaryButton>
-          {settingsLink}
         </Actions>
       </WithSwitch>
     );
@@ -567,17 +512,6 @@ export function SignInStep() {
       {body}
       {problem && <Problem>{problem}</Problem>}
 
-      {editing && (
-        <FusedSettingsModal
-          onClose={() => {
-            setEditing(false);
-            // A save that left no `base_url` keeps the editor open and never
-            // reaches `onSaved`; closing after it must still re-read.
-            void reloadWorkbenchShared(true);
-          }}
-          onSaved={() => void onConfigSaved()}
-        />
-      )}
       {deploymentDialog && (
         <DeploymentDialog
           envKey={deploymentDialog.key}
