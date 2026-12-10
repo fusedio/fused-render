@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:13:09.104Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Light\" in \"System\"",
+        "target": {
+          "role": "button",
+          "name": "Light",
+          "within": "System"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/preferences.e2e.ts::Preferences::choosing%20Light%20appearance%20is%20kept%20after%20a%20reload",
+      "targetId": "chromium",
+      "instructionDigest": "37ff027628f2fd7a1410874b87ead7e7bedb605378354812a388567f86edc3f1",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"Light\" button in the Appearance group. It now shows [pressed] and \"Dark\" is no longer pressed.",
+    "startPath": "/preferences?_tabs=%2Fhome,.",
+    "endPath": "/preferences?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "Light",
+        "states": [
+          "pressed"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Dark"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "Light"
+      },
+      {
+        "role": "button",
+        "name": "Dark",
+        "states": [
+          "pressed"
+        ]
+      }
+    ],
+    "endWaitMs": 12445,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

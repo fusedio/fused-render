@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:18:33.058Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"New terminal\"",
+        "target": {
+          "role": "button",
+          "name": "New terminal",
+          "text": "+"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Terminal%20drawer::New%20terminal%20adds%20a%20second%20shell%20tab",
+      "targetId": "chromium",
+      "instructionDigest": "bd6295179e567f5110d928c02cf18a62381e06fa7fe70e84cc2ef0712c19a539",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"New terminal\" (+) button. A second \"bash\" tab appeared and is selected, with a new Terminal input textbox. The status bar now reads \"Terminal, open, 2 terminals\".",
+    "startPath": "/home",
+    "endPath": "/home",
+    "endAnchors": [
+      {
+        "role": "tab",
+        "name": "bash Ask Claude about bash Close bash"
+      },
+      {
+        "role": "button",
+        "name": "Terminal, open, 2 terminals",
+        "states": [
+          "expanded"
+        ]
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "Terminal, open",
+        "states": [
+          "expanded"
+        ]
+      }
+    ],
+    "endWaitMs": 12915,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

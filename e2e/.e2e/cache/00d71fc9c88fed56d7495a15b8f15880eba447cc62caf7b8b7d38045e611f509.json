@@ -1,0 +1,115 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:13:13.931Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"reader\" into searchbox \"Search settings\"",
+        "target": {
+          "role": "searchbox",
+          "name": "Search settings",
+          "placeholder": "Search 63 settings"
+        },
+        "value": "reader"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/preferences.e2e.ts::Preferences::searching%20settings%20narrows%20the%20page%20to%20the%20matches",
+      "targetId": "chromium",
+      "instructionDigest": "0ac3d68beb495545c2b6bc0d9ae4f608b99a435c95bc3874576b0f831b61a1ab",
+      "paramsDigest": "e733ef0964925ef85b5122b90bc34f6afb03ba45a059293f19eb7e60b848244e",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. The results heading reads \"1 setting matches “reader”\" and shows the Reader switch (General › Tools). The URL now has ?q=reader and the General count is 1.",
+    "startPath": "/preferences?_tabs=%2Fhome,.",
+    "endPath": "/preferences?q=reader&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search settings",
+        "placeholder": "Search 63 settings",
+        "value": "reader"
+      },
+      {
+        "role": "button",
+        "name": "Clear search"
+      },
+      {
+        "role": "heading",
+        "name": "1 setting matches “reader”"
+      },
+      {
+        "role": "button",
+        "name": "General › Tools"
+      },
+      {
+        "role": "button",
+        "name": "General 1"
+      },
+      {
+        "role": "button",
+        "name": "Integrations 0"
+      },
+      {
+        "role": "button",
+        "name": "Coding agents 0"
+      },
+      {
+        "role": "button",
+        "name": "Chats & tasks 0"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search settings",
+        "placeholder": "Search 63 settings"
+      },
+      {
+        "role": "heading",
+        "name": "Appearance"
+      },
+      {
+        "text": "Appearance"
+      },
+      {
+        "role": "button",
+        "name": "System"
+      },
+      {
+        "role": "button",
+        "name": "Light"
+      },
+      {
+        "role": "button",
+        "name": "Dark",
+        "states": [
+          "pressed"
+        ]
+      },
+      {
+        "text": "Colour theme"
+      },
+      {
+        "text": "Default"
+      }
+    ],
+    "endWaitMs": 12516,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

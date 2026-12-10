@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:16:59.567Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap node \"notes\"",
+        "target": {
+          "text": "notes"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/explorer.e2e.ts::Explorer%20listing::opening%20a%20subfolder%20lists%20only%20its%20files",
+      "targetId": "chromium",
+      "instructionDigest": "734aa17a6be01790d370b1167830402f15b351d90552090e8c0fb56b3124ba9b",
+      "paramsDigest": "b93086c1d3442c820d4a834935570de2c3d451d07ef0f27034e5519b1b01137d",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "A single click on \"notes\" opened the folder. The URL is now .../project/notes, the tab and breadcrumb read \"notes\", and the listing shows journal.md (10 B, 1 item).",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/34ae9e4a-b622-41eb-9b2e-b722d17bb744/project?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/34ae9e4a-b622-41eb-9b2e-b722d17bb744/project/notes?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "link",
+        "name": "project"
+      },
+      {
+        "name": "notes"
+      },
+      {
+        "text": "journal.md"
+      },
+      {
+        "role": "cell",
+        "name": "10 B"
+      },
+      {
+        "role": "button",
+        "name": "New task on notes"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot — idle"
+      },
+      {
+        "role": "document",
+        "name": "notes – Fused Render"
+      },
+      {
+        "role": "tab",
+        "name": "notes",
+        "states": [
+          "selected"
+        ]
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "project"
+      },
+      {
+        "text": "data"
+      },
+      {
+        "role": "button",
+        "name": "New task on project"
+      },
+      {
+        "role": "document",
+        "name": "project – Fused Render"
+      },
+      {
+        "role": "tab",
+        "name": "project",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "iframe",
+        "name": "project"
+      },
+      {
+        "role": "cell",
+        "name": "data"
+      },
+      {
+        "role": "cell",
+        "name": "notes"
+      }
+    ],
+    "endWaitMs": 12830,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:18:11.754Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Open live view, settings, routines, ski…\"",
+        "target": {
+          "role": "button",
+          "name": "Open live view, settings, routines, skills, clone, delete"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Delete…\"",
+        "target": {
+          "role": "button",
+          "name": "Delete…"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/bots.e2e.ts::Bots%20page::deleting%20a%20bot%20from%20its%20menu%20removes%20it%20and%20keeps%20the%20other",
+      "targetId": "chromium",
+      "instructionDigest": "a3b32468dc67d7737db29ab575ac5f8561887163370bf7747bd0d216733d337b",
+      "paramsDigest": "2c27a2e53456e8ec6d3825108e84380f5db856155d7a4259080580d37c2e5908",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Alpha Scout's options menu and tapped \"Delete…\". The confirmation dialog 'Delete \"Alpha Scout\"?' is now showing with Cancel and Delete buttons. I did not confirm the deletion.",
+    "startPath": "/bots/37ac0645?_tabs=%2Fhome,.",
+    "endPath": "/bots/37ac0645?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "alertdialog",
+        "name": "Delete \"Alpha Scout\"?"
+      },
+      {
+        "role": "heading",
+        "name": "Delete \"Alpha Scout\"?"
+      },
+      {
+        "text": "Its browser profile and history are removed."
+      },
+      {
+        "role": "button",
+        "name": "Cancel"
+      },
+      {
+        "role": "button",
+        "name": "Delete"
+      }
+    ],
+    "endWaitMs": 13383,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:17:14.477Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap columnheader \"Size\" in \"Name\"",
+        "target": {
+          "role": "columnheader",
+          "name": "Size",
+          "within": "Name"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/explorer.e2e.ts::Explorer%20listing::sorting%20by%20Size%20orders%20files%20smallest%20first",
+      "targetId": "chromium",
+      "instructionDigest": "d2050e086a1103789b57497e4793fd7db3f35f8fff8b5b83f05ca14897ad617b",
+      "paramsDigest": "89dcf50cae7c35f47ca7a8a9f6d128f9d536adb86c330699835af464884ac89d",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the Size column header. The listing is now sorted by Size ascending: gamma.txt (1 B), alpha.txt (40 B), beta.txt (400 B). The Size header shows ▲ and the URL has sort=size&order=asc.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/c7493eb1-5819-40f7-9ff6-57e939b0a615/project?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/c7493eb1-5819-40f7-9ff6-57e939b0a615/project?sort=size&order=asc&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "row",
+        "name": "Name Size ▲ Modified"
+      },
+      {
+        "role": "columnheader",
+        "name": "Name"
+      },
+      {
+        "role": "columnheader",
+        "name": "Size ▲"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "row",
+        "name": "Name ▲ Size Modified"
+      },
+      {
+        "role": "columnheader",
+        "name": "Name ▲"
+      },
+      {
+        "role": "columnheader",
+        "name": "Size"
+      }
+    ],
+    "endWaitMs": 17280,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

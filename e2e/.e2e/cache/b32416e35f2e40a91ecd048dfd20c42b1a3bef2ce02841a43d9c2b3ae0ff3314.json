@@ -1,0 +1,59 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:13:26.176Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "check",
+        "summary": "check switch \"Reader About Reader\" in \"Tools\"",
+        "target": {
+          "role": "switch",
+          "name": "Reader About Reader",
+          "within": "Tools"
+        },
+        "checked": true
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/preferences.e2e.ts::Preferences::turning%20Reader%20on%20is%20kept%20after%20a%20reload",
+      "targetId": "chromium",
+      "instructionDigest": "e50c2f8fa8e016969b287a915bcd37b0ed9503652a416931802874c2658c032b",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Checked the \"Reader\" switch under Tools in the Preferences iframe; it now shows [checked].",
+    "startPath": "/preferences?_tabs=%2Fhome,.",
+    "endPath": "/preferences?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "switch",
+        "name": "Reader About Reader",
+        "states": [
+          "checked"
+        ]
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "switch",
+        "name": "Reader About Reader"
+      }
+    ],
+    "endWaitMs": 12475,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

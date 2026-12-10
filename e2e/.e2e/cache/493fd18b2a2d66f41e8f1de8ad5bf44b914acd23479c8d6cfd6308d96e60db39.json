@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:08:47.339Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Search tabs\"",
+        "target": {
+          "role": "button",
+          "name": "Search tabs"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"Pref\" into combobox \"Search tabs\" in \"Home\"",
+        "target": {
+          "role": "combobox",
+          "name": "Search tabs",
+          "placeholder": "Search tabs",
+          "within": "Home"
+        },
+        "value": "Pref"
+      },
+      {
+        "name": "tap",
+        "summary": "tap option \"Preferences Close Preferences\" in \"Preferences\"",
+        "target": {
+          "role": "option",
+          "name": "Preferences Close Preferences",
+          "within": "Preferences"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Tabs::Search%20tabs%20switches%20to%20the%20tab%20picked%20from%20it",
+      "targetId": "chromium",
+      "instructionDigest": "4abfff47a74fbe4077c372d5f402f60f8408d3e93be1d21f8a413398a4b1645c",
+      "paramsDigest": "a746c109205b7e47e062daf6bb6e40cd9292f405c8c189abb21ebdb76efd013a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Search tabs, typed \"Pref\" (list filtered to Preferences), and selected the Preferences option. The Preferences tab is now selected and the page is /preferences, with the Preferences content showing.",
+    "startPath": "/tasks?_tabs=%2Fhome,%2Fpreferences,.",
+    "endPath": "/preferences?_tabs=%2Fhome,.,%2Ftasks",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Preferences"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search settings",
+        "placeholder": "Search 63 settings"
+      },
+      {
+        "text": "General"
+      },
+      {
+        "text": "Integrations"
+      },
+      {
+        "text": "Coding agents"
+      },
+      {
+        "text": "Chats & tasks"
+      },
+      {
+        "text": "Claude Code"
+      },
+      {
+        "text": "Sharing & sync"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "heading",
+        "name": "Tasks"
+      },
+      {
+        "text": "List"
+      },
+      {
+        "text": "Board"
+      },
+      {
+        "role": "button",
+        "name": "Edit views"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search tasks",
+        "placeholder": "Search tasks…"
+      },
+      {
+        "text": "Status"
+      },
+      {
+        "text": "New task"
+      },
+      {
+        "text": "No tasks yet. Everything Claude runs for you shows up here."
+      }
+    ],
+    "endWaitMs": 12843,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}
