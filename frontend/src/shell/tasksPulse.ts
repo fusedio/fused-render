@@ -1263,6 +1263,65 @@ export function announceDraftsGone(keys: readonly string[]): void {
   for (const sub of draftSubs) sub([], [...gone], true);
 }
 
+/** Draft versions this document has heard the feed announce, by key; and, for
+ *  a key announced gone whose held row still showed a draft, the stamp of the
+ *  draft it last re-read for. Together they tell a draft that moved from the
+ *  feed's noise (`draftDeltaMoved`). */
+const draftsHeard = new Map<string, number>();
+const draftsGoneAsked = new Map<string, number>();
+
+/**
+ * DID A DRAFT MOVE — could a re-read of the listing change a row's `draft`?
+ *
+ * The feed announces a draft delta with EVERY change answer, and its `gone` is
+ * every key that moved and has no draft (`DraftsDelta`): a chat that is merely
+ * running is named there about once a second. A reader that re-read the whole
+ * listing on each announcement — the rail did, to keep the rows' `draft` join
+ * current — downloaded the machine's listing again on every beat of every
+ * running chat, in every window (D1612).
+ *
+ * `changed`: a record at a version this document has not heard for that key.
+ * `gone`: a key it HAD heard a version for; or one whose held row still shows
+ * a draft, asked for once per draft stamp — a row can wear a bound card's
+ * draft, a different record that this key's `gone` says nothing about, and
+ * that must not ring on every beat either. `certain` (this document's own
+ * delete, `announceDraftsGone`): always.
+ */
+export function draftDeltaMoved(
+  changed: readonly { key: string; version: number }[],
+  gone: readonly string[],
+  certain: boolean,
+): boolean {
+  let moved = false;
+  for (const c of changed) {
+    draftsGoneAsked.delete(c.key);
+    if (draftsHeard.get(c.key) === c.version) continue;
+    draftsHeard.set(c.key, c.version);
+    moved = true;
+  }
+  if (!gone.length) return moved;
+  if (certain) {
+    for (const key of gone) draftsHeard.delete(key);
+    return true;
+  }
+  const held = readListing();
+  for (const key of gone) {
+    if (draftsHeard.delete(key)) {
+      moved = true;
+      continue;
+    }
+    const draft = held?.find((t) => t.key === key)?.draft;
+    if (!draft) {
+      draftsGoneAsked.delete(key);
+      continue;
+    }
+    if (draftsGoneAsked.get(key) === draft.updated_at) continue;
+    draftsGoneAsked.set(key, draft.updated_at);
+    moved = true;
+  }
+  return moved;
+}
+
 export function onDraftChange(cb: DraftChangeListener): () => void {
   draftSubs.add(cb);
   return () => {
@@ -1450,6 +1509,8 @@ export function resetListingFeedForTests() {
   listingFailed = false;
   refreshQueued = false;
   listing = null;
+  draftsHeard.clear();
+  draftsGoneAsked.clear();
   readWaiters.clear();
   readsStarted = 0;
   readInFlight = false;

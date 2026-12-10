@@ -194,6 +194,7 @@ import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
+  draftDeltaMoved,
   onDraftChange,
   readListing,
   refreshListing,
@@ -864,7 +865,18 @@ export function ClaudeRail({
   // saved or cleared, a New task card's form) — the rows' `draft` join is a
   // listing fact, so re-read it now rather than on the next row movement.
   // Collapsed to one read per tick by `refreshListing` itself.
-  useEffect(() => onDraftChange(() => refreshListing()), []);
+  //
+  // ONLY WHEN ONE DID MOVE (`draftDeltaMoved`, D1612). The channel rides every
+  // change answer and names every key that moved, draft or no draft, so
+  // re-reading on each announcement was the whole listing again on every beat
+  // of every running chat.
+  useEffect(
+    () =>
+      onDraftChange((changed, gone, certain) => {
+        if (draftDeltaMoved(changed, gone, certain)) refreshListing();
+      }),
+    [],
+  );
   const full = useMemo(() => new Map((listing ?? []).map((t) => [t.key, t])), [listing]);
 
   // THE RAIL'S SEATS, in the List's order (claude-rail-lib). `now` is read

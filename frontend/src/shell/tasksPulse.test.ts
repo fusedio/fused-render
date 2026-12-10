@@ -8,6 +8,7 @@ import {
   CATCH_UP_SETTLE_MS,
   CHANGES_BACKOFF_MS,
   LISTING_FLOOR_MS,
+  draftDeltaMoved,
   onDraftChange,
   dropListingKeys,
   listingFeedLive,
@@ -16,6 +17,7 @@ import {
   readListingOnce,
   readTasksSeenForTests,
   refreshListing,
+  rememberListing,
   resetListingFeedForTests,
   subscribeListing,
   type ListingEnv,
@@ -812,6 +814,74 @@ describe("onDraftChange", () => {
     const off = subscribeListing(() => {}, e);
     await settle();
     expect(fired).toBe(0);
+    offDrafts();
+    off();
+  });
+});
+
+describe("draftDeltaMoved", () => {
+  // The feed's draft channel rides every change answer and names every key
+  // that moved, draft or no draft. The rail re-read the whole listing on each
+  // announcement: the machine's listing again on every beat of every running
+  // chat, in every window. Only a draft that moved asks for a read now.
+  const draftRow = (key: string, updated_at: number): Task =>
+    ({ ...row(key), draft: { preview: "words", updated_at } }) as Task;
+
+  test("a key that moved and has no draft is noise, every time", () => {
+    rememberListing([row("sess-1")]);
+    expect(draftDeltaMoved([], ["sess-1", "pending:e1"], false)).toBe(false);
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(false);
+  });
+
+  test("a version not heard before moves; the same one again does not", () => {
+    expect(draftDeltaMoved([{ key: "sess-1", version: 3 }], [], false)).toBe(true);
+    expect(draftDeltaMoved([{ key: "sess-1", version: 3 }], ["sess-2"], false)).toBe(false);
+    expect(draftDeltaMoved([{ key: "sess-1", version: 4 }], [], false)).toBe(true);
+  });
+
+  test("gone moves once for a key a version was heard for", () => {
+    draftDeltaMoved([{ key: "sess-1", version: 3 }], [], false);
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(true);
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(false);
+  });
+
+  test("gone for a row still wearing a draft asks once per draft stamp", () => {
+    rememberListing([draftRow("sess-1", 100)]);
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(true);
+    // The re-read came back wearing the same draft (a bound card's): not again.
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(false);
+    rememberListing([draftRow("sess-1", 200)]);
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(true);
+    // The draft left the row: the key is plain noise from here on.
+    rememberListing([row("sess-1")]);
+    expect(draftDeltaMoved([], ["sess-1"], false)).toBe(false);
+  });
+
+  test("this document's own delete always moves", () => {
+    expect(draftDeltaMoved([], ["sess-1"], true)).toBe(true);
+  });
+
+  test("the rail's rule: a running chat's beats cost no read, a saved draft costs one", async () => {
+    const beat = (generation: number, drafts: unknown, gone: string[] = []) =>
+      ({ generation, rows: [row("sess-1", generation)], gone, drafts });
+    const e = env(
+      [{ generation: 1 },
+       beat(2, { changed: [], gone: ["sess-1"] }),
+       beat(3, { changed: [], gone: ["pending:e1", "sess-1"] }, ["pending:e1"]),
+       beat(4, { changed: [{ key: "sess-1", version: 1 }], gone: [] }),
+       beat(5, { changed: [{ key: "sess-1", version: 1 }], gone: [] })],
+      [{ tasks: [row("sess-1")], generation: 1 }],
+    );
+    const offDrafts = onDraftChange((changed, gone, certain) => {
+      if (draftDeltaMoved(changed, gone, certain)) refreshListing();
+    });
+    const off = subscribeListing(() => {}, e);
+    for (let i = 0; i < 6; i++) await settle();
+    // Every answer was taken…
+    expect(e.urls.length).toBe(6);
+    // …for the first read, and one for the draft saved at generation 4. Each
+    // answer rang the draft channel: re-reading on every ring was five.
+    expect(e.readCount()).toBe(2);
     offDrafts();
     off();
   });
