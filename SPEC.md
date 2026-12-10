@@ -13994,6 +13994,16 @@ off side.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+  *Opening a comment thread.* `comment=<thread id>` on a canvas page's URL
+  is a one-shot ask like `focus=`: the page takes it off the URL (replace,
+  no history entry) and posts `{type: "fused-embed-open-comment", threadId}`
+  to the workbench frame at its exact origin — on the frame's
+  `fused-embed-hello`, or at once when the frame is already up and the URL
+  changes in place. The workbench opens its comments drawer on that thread
+  (canvas comments, the server-side threads of the Fused API; not the
+  `canvas.toml` notes). A workbench without the message ignores it. Nothing
+  in the app writes such a URL yet; `canvasPagePath(..., {comment})` builds
+  one.
   A tag pressed in a rail card (window A or B, hover or click) keeps that
   card up across the tab it opens or switches to (D1592): the place change,
   the host's new path and the new tab's frame taking the keyboard do not

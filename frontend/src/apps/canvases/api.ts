@@ -576,10 +576,21 @@ export const isCanvasScope = (value: unknown): value is CanvasScope =>
 export type CanvasFocus = "node" | "canvas" | "view";
 export const CANVAS_FOCUS_PARAM = "focus";
 
+/** A canvas comment thread to open on arrival (`comment=<thread id>`): spent
+ *  once and dropped off the URL by CanvasWorkspace, which asks the workbench
+ *  to open it (`fused-embed-open-comment`). */
+export const CANVAS_COMMENT_PARAM = "comment";
+
+/** The comment thread a canvas page URL asks to open, or null. */
+export function commentThreadFromSearch(search: string): string | null {
+  const id = new URLSearchParams(search).get(CANVAS_COMMENT_PARAM)?.trim();
+  return id ? id : null;
+}
+
 export function canvasPagePath(
   env: WorkbenchEnv,
   name: string,
-  opts?: { file?: string; sessionId?: string; focus?: CanvasFocus },
+  opts?: { file?: string; sessionId?: string; focus?: CanvasFocus; comment?: string },
 ): string {
   const q = new URLSearchParams();
   const file = opts?.file || "";
@@ -590,6 +601,7 @@ export function canvasPagePath(
   }
   if (opts?.sessionId) q.set("session_id", opts.sessionId);
   if (opts?.focus) q.set(CANVAS_FOCUS_PARAM, opts.focus);
+  if (opts?.comment) q.set(CANVAS_COMMENT_PARAM, opts.comment);
   const search = q.toString();
   return `/canvases/${env}/${name}` + (search ? "?" + search : "");
 }
