@@ -7,6 +7,7 @@
 // no temp card; the hop rows 13–17. Real modules throughout, as ClaudeRail.render.test.tsx;
 // the document's and the window's listeners are recorded so a press, a key
 // and a frame's blur can be played to them.
+import type { RailPanel } from "./rail-panel";
 import { openPlusDoor } from "./plus-card-store";
 import { installDomShim, installPortalContainer, removePortalContainer } from "@platform/lib/testDomShim";
 installDomShim();
@@ -238,7 +239,7 @@ const settle = () =>
   });
 
 /** The workspace's right panel, CLOSED: every click keeps its card (WS-41). */
-const PANEL = {
+const PANEL: RailPanel = {
   open: false,
   shows: { kind: "none" as const },
   openChat: () => false,
@@ -248,7 +249,7 @@ const PANEL = {
 };
 const NO_PLACES: readonly RailPlace[] = [];
 
-function Rail({ place, ...rest }: { place?: RailPlace; railKey?: string }) {
+function Rail({ place, panel, ...rest }: { place?: RailPlace; railKey?: string; panel?: RailPanel }) {
   return (
     <ClaudeRail
       key={rest.railKey ?? "rail"}
@@ -256,16 +257,23 @@ function Rail({ place, ...rest }: { place?: RailPlace; railKey?: string }) {
       newTask={{ target: DIR, waiting: null, on: null }}
       activeSessionId={null}
       onOpenChat={() => {}}
-      panel={PANEL}
+      panel={panel ?? PANEL}
       otherPlaces={NO_PLACES}
     />
   );
+}
+
+/** The panel, taking every chat it is handed: the keys it was handed. */
+function takingPanel(): { panel: RailPanel; opened: string[] } {
+  const opened: string[] = [];
+  return { panel: { ...PANEL, openChat: (t: TaskPulseTask) => (opened.push(t.key), true) }, opened };
 }
 
 async function mount(o: {
   chats?: Task[];
   extra?: ReactElement | null;
   bots?: boolean;
+  panel?: RailPanel;
 }): Promise<ReactTestRenderer> {
   const rows = o.chats ?? [chat("a"), chat("b")];
   rememberListing(rows);
@@ -274,7 +282,7 @@ async function mount(o: {
   await act(async () => {
     r = create(
       <>
-        <Rail />
+        <Rail panel={o.panel} />
         {o.bots !== false && <BotCardHost />}
         {o.extra ?? null}
       </>,
@@ -408,14 +416,22 @@ describe("the task ring's card (window A)", () => {
     expect(shownKey(r)).toBeNull();
   });
 
-  test("a double-click is two clicks: it opens temp, then closes it; a lone detail-2 click opens temp", async () => {
+  test("a double-click opens the chat in the expanded sidebar and the card goes; nothing pins", async () => {
+    const { panel, opened } = takingPanel();
+    const r = await mount({ panel });
+    await press(listRing(r, "a"), 1);
+    expect(shownKey(r)).toBe("a");
+    await press(listRing(r, "a"), 2);
+    expect(opened).toEqual(["a"]);
+    expect(shownKey(r)).toBeNull();
+    expect(aPins()).toEqual([]);
+  });
+
+  test("a double-click the panel cannot take leaves the card as the first click left it", async () => {
     const r = await mount({});
     await press(listRing(r, "a"), 1);
     await press(listRing(r, "a"), 2);
-    expect(shownKey(r)).toBeNull();
-    expect(aPins()).toEqual([]);
-    await press(listRing(r, "b"), 2);
-    expect(shownKey(r)).toBe("b");
+    expect(shownKey(r)).toBe("a");
     expect(peek(r)!.props.held).toBe(false);
   });
 
@@ -440,6 +456,17 @@ describe("the task ring's card (window A)", () => {
 describe("the favourite's card (window B)", () => {
   const starred = () => [chat("a"), chat("f", { starred: true })];
 
+  test("a double-click opens the chat in the expanded sidebar and the favourite's card goes", async () => {
+    const { panel, opened } = takingPanel();
+    const r = await mount({ chats: starred(), panel });
+    await press(footRing(r, "f"), 1);
+    expect(favOpen()).toBe("f");
+    await press(footRing(r, "f"), 2);
+    expect(opened).toEqual(["f"]);
+    expect(favOpen()).toBeNull();
+    expect(favPins()).toEqual([]);
+  });
+
   test("a click is temp; one press outside closes it; its own ring toggles it closed; the pin icon pins and outside presses are ignored", async () => {
     const r = await mount({ chats: starred() });
     await press(footRing(r, "f"));
@@ -447,11 +474,6 @@ describe("the favourite's card (window B)", () => {
     expect(favPins()).toEqual([]);
     await pressAt(NOWHERE);
     expect(favOpen()).toBeNull();
-    // A double-click is two clicks: open, then close — temp.
-    await press(footRing(r, "f"), 1);
-    await press(footRing(r, "f"), 2);
-    expect(favOpen()).toBeNull();
-    expect(favPins()).toEqual([]);
     await press(footRing(r, "f"));
     // The pin icon (FavouritePeek `togglePin`: the window's pin mark).
     await act(async () => addFavPin("f"));

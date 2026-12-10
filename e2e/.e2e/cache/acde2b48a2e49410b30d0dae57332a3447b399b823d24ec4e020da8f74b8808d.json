@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T07:23:44.617Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"reports (1)\" in \"reports\"",
+        "target": {
+          "role": "button",
+          "name": "reports (1)",
+          "within": "reports"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks-views.e2e.ts::Grouped%20by%20project::expanding%20a%20folder%20group%20shows%20only%20its%20tasks",
+      "targetId": "chromium",
+      "instructionDigest": "14c416c90e2c699992a90ad43929b4ccd3a2a0c651bf5cf55cbe39ca59b26760",
+      "paramsDigest": "bdc2e9ae0712ec482a74056103cac5555928503c5e601305b9c8e9c3cf227336",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "I tapped the \"reports (1)\" group header. It now shows [expanded] and lists its task, \"Monthly report\" (T001). The billing group's \"Expand all\" button also changed to \"Collapse all\" as a side effect.",
+    "startPath": "/tasks?view=project&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=project&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "Collapse all"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Monthly report"
+      },
+      {
+        "role": "box",
+        "name": "Upcoming"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "role": "button",
+        "name": "Archive"
+      },
+      {
+        "text": "Monthly report"
+      },
+      {
+        "name": "1 message",
+        "text": "1"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot — idle"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "Expand all"
+      },
+      {
+        "role": "heading",
+        "name": "Select all in billing billing (1) New task in billing Expand all"
+      },
+      {
+        "role": "button",
+        "name": "reports (1)"
+      }
+    ],
+    "endWaitMs": 13783,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}
