@@ -19,7 +19,7 @@
 // it has no side effects at the top level: the server's state directory is
 // made inside `command.env`, which e2e calls once per run (and once per MCP
 // session).
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,9 +35,26 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const venvPython = join(repoRoot, '.venv', 'bin', 'python');
 const python = process.env.E2E_PYTHON ?? (existsSync(venvPython) ? venvPython : 'python3');
 
+const STATE_PREFIX = 'fused-render-e2e-';
+
+/** Each run leaves ~30 MB behind; drop this suite's dirs older than a day. */
+function pruneOldState(): void {
+  const cutoff = Date.now() - 24 * 3600 * 1000;
+  for (const name of readdirSync(tmpdir())) {
+    if (!name.startsWith(STATE_PREFIX)) continue;
+    const dir = join(tmpdir(), name);
+    try {
+      if (statSync(dir).mtimeMs < cutoff) rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Gone already, or another run's: not ours to fight over.
+    }
+  }
+}
+
 /** A fresh, empty fused-render home for one run of the server. */
 function serverState(): Record<string, string> {
-  const root = mkdtempSync(join(tmpdir(), 'fused-render-e2e-'));
+  pruneOldState();
+  const root = mkdtempSync(join(tmpdir(), STATE_PREFIX));
   const dirs = {
     FUSED_RENDER_HOME: join(root, 'home'),
     FUSED_RENDER_DIR: join(root, 'ws'),

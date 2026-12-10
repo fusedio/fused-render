@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T06:39:12.748Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Ping check\" into textbox \"Task name\" in \"Claude\"",
+        "target": {
+          "role": "textbox",
+          "name": "Task name",
+          "placeholder": "Untitled task",
+          "within": "Claude"
+        },
+        "value": "Ping check"
+      },
+      {
+        "name": "type",
+        "summary": "type \"Reply with only the word pong\" into textbox \"What should Claude do?\" in \"Claude\"",
+        "target": {
+          "role": "textbox",
+          "name": "What should Claude do?",
+          "within": "Claude"
+        },
+        "value": "Reply with only the word pong"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Create\" in \"Claude\"",
+        "target": {
+          "role": "button",
+          "name": "Create",
+          "within": "Claude"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks.e2e.ts::Running%20a%20task::a%20task%20created%20from%20the%20dialog%20runs%20on%20Haiku%20and%20lands%20in%20Done",
+      "targetId": "chromium",
+      "instructionDigest": "6ae258084d9602772c5bc69e1772326b8ecbce777abc98e05e8ec65b80900ab2",
+      "paramsDigest": "0dc77d6e47f5327f02665ce4bea0081946598c9aead1da4f20bf8327c8e786c0",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Named the task \"Ping check\", prompt \"Reply with only the word pong\", When left at \"Now\", and clicked Create once. The dialog closed and the list shows task T001 \"Ping check\" as In Progress (\"Tasks — 1 running\" in the nav).",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "status",
+        "name": "ws Ping check Dismiss Finished"
+      },
+      {
+        "role": "link",
+        "name": "Tasks — 1 finished, not read"
+      },
+      {
+        "role": "link",
+        "name": "Ping check"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Ping check"
+      },
+      {
+        "role": "box",
+        "name": "Done, 1 unread"
+      },
+      {
+        "text": "T001"
+      },
+      {
+        "role": "button",
+        "name": "Archive"
+      },
+      {
+        "text": "Ping check"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "Tasks"
+      },
+      {
+        "text": "No tasks yet. Everything Claude runs for you shows up here."
+      },
+      {
+        "role": "button",
+        "name": "Close"
+      },
+      {
+        "text": "Claude"
+      },
+      {
+        "role": "textbox",
+        "name": "Task name",
+        "placeholder": "Untitled task"
+      },
+      {
+        "text": "Now"
+      },
+      {
+        "role": "textbox",
+        "name": "What should Claude do?"
+      },
+      {
+        "text": "Haiku"
+      }
+    ],
+    "endWaitMs": 13122,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

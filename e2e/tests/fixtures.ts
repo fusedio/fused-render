@@ -52,7 +52,7 @@ export const test = base.extend<{ tasks: TasksApi }>({
           await call(url, '/api/tasks/archive', { key: row.key });
         }
       }
-      const target = mkdtempSync(join(tmpdir(), 'fused-render-e2e-task-'));
+      const target = mkdtempSync(join(tmpdir(), 'fused-render-e2e-task-')); // pruned by e2e.config.ts
       await use({
         list,
         async schedule(title) {
