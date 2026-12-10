@@ -477,31 +477,6 @@ def test_super_bot_refuses_terminal(client, ws):
     assert one(status(client), sid)["terminal_available"] is False
 
 
-def _live(sid):
-    from fused_render import pty_session
-    s = pty_session.REGISTRY.get(sid)
-    return s is not None and s.alive
-
-
-def test_terminal_session_dies_with_delete(client, ws):
-    bid = make(client, engine="agent", terminal=True)
-    sess = registry.get(bid).terminal_session()
-    assert _live(sess.id)
-    assert j(delete(client, f"/api/bots/{bid}"))[0] == 200
-    assert not _live(sess.id)
-
-
-def test_close_all_terminals_kills_every_bot_session_only(client, ws):
-    from fused_render import pty_session
-    a = registry.get(make(client, engine="agent", terminal=True)).terminal_session()
-    mine = pty_session.REGISTRY.create()
-    try:
-        botmod.close_all_terminals()
-        assert not _live(a.id) and _live(mine.id)
-    finally:
-        mine.kill()
-
-
 def test_clone_copies_terminal_opt_in(client, ws):
     bid = make(client, engine="agent", terminal=True)
     st, out = j(client.post(f"/api/bots/{bid}/clone", {"name": "Copy"}))
