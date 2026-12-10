@@ -26,6 +26,14 @@ the race patterns that have actually broken `main`, the fix for each, and how
 to prove a fix under load. `tests/conftest.py` also stops a test from moving
 the pytest worker into a new session or signalling it.
 
+## E2E scenario tests
+
+[`e2e/`](e2e/README.md) holds end-to-end scenarios that drive the real app in a
+browser. If your change touches a flow a scenario covers, run
+`npx e2e run --strict-cache` in `e2e/`; when it fails because the UI changed on
+purpose, re-record with `npx e2e run` and commit the changed `e2e/.e2e/cache/`
+files. CI runs them only on release and never records.
+
 ## Real-weights reproducers
 
 One test file loads real model weights and is **skipped by default** — the
