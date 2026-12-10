@@ -8,6 +8,12 @@ import { parseEnv } from 'node:util';
 
 const file = new URL('.env.local', import.meta.url);
 
+/** One variable from e2e/.env.local, else the environment. */
+export function localEnv(name: string): string | undefined {
+  const local = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
+  return local[name] ?? process.env[name];
+}
+
 export function appClaudeAuthEnv(): Record<string, string> {
   const local = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
   const out: Record<string, string> = {};

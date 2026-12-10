@@ -28,7 +28,7 @@ import type { E2EConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { claudeCode } from '@e2e-dev/acp';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { appClaudeAuthEnv } from './app-env.ts';
+import { appClaudeAuthEnv, localEnv } from './app-env.ts';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const venvPython = join(repoRoot, '.venv', 'bin', 'python');
@@ -85,8 +85,10 @@ const app = {
   },
 };
 
-const ci = !!process.env.CI;
-const openrouter = createOpenRouter({ apiKey: process.env.OPENROUTER_API_KEY });
+// CI's test agent, also available locally with E2E_AGENT=deepseek (to check a
+// goal the way CI will run it). OPENROUTER_API_KEY: env or e2e/.env.local.
+const deepseek = !!process.env.CI || process.env.E2E_AGENT === 'deepseek';
+const openrouter = createOpenRouter({ apiKey: localEnv('OPENROUTER_API_KEY') });
 
 export default {
   targets: [
@@ -106,7 +108,7 @@ export default {
   workers: 1,
   timeout: 180_000,
   agents: {
-    default: ci
+    default: deepseek
       ? {
           model: openrouter('deepseek/deepseek-v4.1-flash'),
           providerOptions: { openrouter: { reasoning: { effort: 'high' } } },
