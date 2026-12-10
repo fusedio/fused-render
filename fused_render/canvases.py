@@ -3215,7 +3215,7 @@ anything, and do not skip one because the change "looks small":
 | `workbench:html-template-nodes` | writing or changing any `.html` node |
 | `workbench:fused-workbench-cli` | running any `fused` command |
 | `workbench:canvas-reference` | writing a new node, or any code that fetches, converts or aggregates data — see "Reference canvases" below |
-| `workbench:canvas-comments` | reading or resolving canvas comments |
+| `workbench:canvas-comments` | the user mentions comments, feedback or discussions on this canvas: reading, answering or resolving them, or leaving one. They live on the server, not in this folder |
 | `workbench:fused-runtime` | importing a library in a UDF, or a UDF fails with `ModuleNotFoundError` |
 | `workbench:fused-h3` | a UDF ingests to or queries H3 hex datasets (`fused.h3`) |
 | `workbench:fused-integrations` | a UDF reads, writes or calls a connected service (Snowflake, BigQuery, S3, Slack, LLM providers, …) |
