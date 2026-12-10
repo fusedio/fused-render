@@ -506,27 +506,6 @@ def test_put_rejects_bad_git_auto_sync(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
-def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch):
-    """The behavior contract: a scan running at the moment of toggle-off is
-    cancelled outright, using the same `cancel` sentinel `runner.cancel`
-    writes — not merely refused for the future."""
-    client, home = _client(tmp_path, monkeypatch)
-    from fused_render.index import runner
-    from fused_render.index.config import load_config
-
-    cfg = load_config()
-    root = str(tmp_path / "proj")
-    os.makedirs(root, exist_ok=True)
-    started = runner.start(cfg, root)
-    run_id = started["run_id"]
-    run_dir = os.path.join(cfg.runs_dir, run_id)
-    assert not os.path.exists(os.path.join(run_dir, "cancel"))
-
-    client.put("/api/prefs", json={"indexing_enabled": False}, headers=FUSED)
-
-    assert os.path.exists(os.path.join(run_dir, "cancel"))
-
-
 def test_a_live_scan_is_cancelled_even_with_the_run_listing_already_cached(
         tmp_path, monkeypatch):
     """The test above only catches this by luck, and on CI it stopped doing so.

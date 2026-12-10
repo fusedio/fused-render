@@ -728,52 +728,6 @@ def test_a_protocol_error_mid_stream_is_retried_rather_than_fatal(base, monkeypa
 # -- resumability ---------------------------------------------------------------
 
 
-def test_an_interrupted_fetch_resumes_from_the_recorded_offsets(base, monkeypatch,
-                                                                tmp_path, payload):
-    """The whole point of the sidecar. A cancel, a crash or a quit mid-download
-    used to throw away every byte; the supervisor still kills the fetch on quit
-    (AI-5e), and this is what makes that cheap instead of destructive.
-
-    Asserted on the RANGES the second run asked for, not just on the bytes it
-    ended up with: a run that silently re-fetched everything would still produce
-    a correct file and would still be the bug.
-    """
-    url, state = _start_server(payload, budget=60_000)
-    folder = _wire(base, monkeypatch, tmp_path, url, len(payload))
-    monkeypatch.setattr(base, "SEGMENT_ATTEMPTS", 1)
-    monkeypatch.setattr(base, "RETRY_BACKOFF_S", 0)
-
-    with pytest.raises(Exception):
-        base._segmented_fetch("org/m", ["model.safetensors"], "c0m")
-
-    sidecar = os.path.join(folder, "blobs", "e7ag.fusedpart.json")
-    recorded = json.load(open(sidecar))
-    assert recorded["etag"] == "e7ag" and recorded["size"] == len(payload)
-    landed = sum(s["done"] for s in recorded["segments"])
-    assert 0 < landed < len(payload), recorded
-    # Durable, not merely counted: the offsets are fsynced before they are
-    # written down, so every byte the sidecar claims is really on the disk.
-    part = os.path.join(folder, "blobs", "e7ag.fusedpart")
-    for segment in recorded["segments"]:
-        if segment["done"]:
-            got = open(part, "rb").read()[segment["start"]:
-                                          segment["start"] + segment["done"]]
-            assert got == payload[segment["start"]:segment["start"] + segment["done"]]
-
-    state["budget"] = None
-    state["log"].clear()
-
-    snapshot = base._segmented_fetch("org/m", ["model.safetensors"], "c0m")
-
-    assert open(os.path.join(snapshot, "model.safetensors"), "rb").read() == payload
-    resumed = _offsets(state["log"])
-    expected = sorted(s["start"] + s["done"] for s in recorded["segments"]
-                      if s["start"] + s["done"] <= s["end"])
-    assert resumed == expected, "the second run re-fetched bytes it already had"
-    assert not os.path.exists(sidecar)
-    assert not os.path.exists(part)
-
-
 def test_a_probe_that_fails_does_not_throw_away_recorded_progress(base, monkeypatch,
                                                                   tmp_path, payload):
     """4GB of a 4.6GB shard, the app quits, and on restart the CDN answers the

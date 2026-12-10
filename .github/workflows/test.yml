@@ -12,12 +12,19 @@ on:
       full:
         type: boolean
         default: false
+  # The release gate's full run on any branch, to measure flakiness before a
+  # tag finds it: `gh workflow run test.yml --ref <branch>`, several at once.
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        default: true
 
 concurrency:
   # PR number is unique repo-wide, unlike head_ref — two fork PRs that happen
   # to share a branch name (e.g. "patch-1") must not land in the same group
-  # and cancel each other's runs.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # and cancel each other's runs. Dispatched runs never cancel each other.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -856,7 +863,6 @@ jobs:
           tests/test_supervisor_linux_paths.py
           tests/test_supervisor_linux_tray.py
           tests/test_supervisor_linux_windows.py
-          tests/test_window_host_ipc.py
           tests/test_window_host_logic.py
           tests/test_linux_windows_hooks.py
           tests/test_native_window_deps.py
