@@ -81,6 +81,13 @@ interface ContextMenuProps {
   anchor?: "left" | "right";
   /** A press inside this element is its owner's to answer (the kebab's scrim). */
   ownerRef?: RefObject<HTMLElement | null>;
+  /** The element the menu was opened on. Given, only a scroll that MOVES it
+   *  — of the document or of a scroller holding it — closes the menu: the
+   *  point is stale only once its anchor has moved. A chat streaming in some
+   *  other scroller (a rail window beside the right rail's rings) leaves the
+   *  menu standing (2026-12-10). Absent, every scroll outside the menu
+   *  closes it, as ever. */
+  anchorEl?: Element | null;
 }
 
 // One flat row (used for both the top menu and a submenu). Submenu items never
@@ -175,6 +182,7 @@ export default function ContextMenu({
   autoFocus = false,
   anchor = "left",
   ownerRef,
+  anchorEl,
 }: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   // null until the clamp below has run: the menu is rendered hidden for that
@@ -224,6 +232,7 @@ export default function ContextMenu({
     // itself — a scrollable submenu shouldn't close the menu it lives in.
     const onScroll = (e: Event) => {
       if (rootRef.current?.contains(e.target as Node)) return;
+      if (anchorEl && e.target instanceof Element && !e.target.contains(anchorEl)) return;
       onClose();
     };
     document.addEventListener("pointerdown", onDown, true);
@@ -238,7 +247,7 @@ export default function ContextMenu({
       window.removeEventListener("resize", onClose);
       window.removeEventListener("blur", onClose);
     };
-  }, [onClose, ownerRef]);
+  }, [onClose, ownerRef, anchorEl]);
 
   // THE KEYBOARD (`autoFocus`): the first enabled top-level row takes the
   // focus once the menu is placed; the arrows move it among the enabled rows.
@@ -376,6 +385,12 @@ export default function ContextMenu({
       className={"context-menu" + (pos ? " placed" : " measuring")}
       style={{ left, top, transformOrigin: origin }}
       role="menu"
+      // NO HINT THROUGH THE MENU (platform/lib/hints `hintAt` walks every
+      // element under the pointer): a menu opened over the control it came
+      // from — the right rail's rings, at the window's right edge, where the
+      // clamp pulls the menu back over them (2026-12-10) — would otherwise
+      // show that control's caption on top of its own rows.
+      data-hint-stop=""
       onKeyDown={onMenuKey}
     >
       {items.map((it, i) =>

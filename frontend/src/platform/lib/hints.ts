@@ -353,8 +353,15 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   // `name / title` string ("we have the pill thing, let's have it
   // consistent").
   const place = (el.getAttribute("data-hint-place") || "").trim();
-  if (place) row.append(span("place-tag hint-row-place", place));
+  // …OR AFTER IT, BESIDE THE COUNT (owner, 2026-12-10, the Experimental
+  // "Folder after title in task rows"; the ring says so with
+  // `data-hint-place-at="end"`): `title … folder · count · time`, the
+  // count item's list's own order (RailMoreList). There the pill is the
+  // first thing a narrow row gives up (`fitRowPlace`).
+  const atEnd = el.getAttribute("data-hint-place-at") === "end";
+  if (place && !atEnd) row.append(span("place-tag hint-row-place", place));
   row.append(span("hint-row-title", title));
+  if (place && atEnd) row.append(span("place-tag hint-row-place is-end", place));
   const count = (el.getAttribute("data-hint-count") || "").trim();
   if (count) {
     const c = span("hint-row-count", count);
@@ -394,6 +401,31 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   // rail; only a task's row wraps at its measure (tasks.css `.is-name`).
   p.classList.toggle("is-name", !place && !count && !when);
   return true;
+}
+
+/** THE FOLDER AFTER THE TITLE GOES WHOLE WHEN IT COSTS THE TITLE A LINE
+ *  (owner, 2026-12-10: "folder pill must disappear, never half-cut, when
+ *  there's no room … check how we make msg count, time etc disappear"). The
+ *  title is the row and wraps; the pill, the count and the time never
+ *  shrink. So the pill stays only where it rides the title's line for free:
+ *  the title is measured with it and without it, at the panel's own measure
+ *  (`--hint-row-room`, from the left edge as `measureWidth` reads it), and a
+ *  pill that pushes a word onto another line — or the title's longest word
+ *  out of the room — is dropped. Measured against the same words both ways,
+ *  never a breakpoint, and once per show: nothing it hides feeds back. */
+function fitRowPlace(p: HTMLDivElement): void {
+  const pill = p.querySelector<HTMLElement>(".hint-row-place.is-end");
+  const title = p.querySelector<HTMLElement>(".hint-row-title");
+  if (!pill || !title) return;
+  p.style.left = "0px";
+  pill.style.display = "none";
+  const bare = title.getBoundingClientRect().height;
+  pill.style.display = "";
+  const worn = title.getBoundingClientRect().height;
+  // A title squeezed below its longest word breaks inside it (the panel's
+  // `overflow-wrap`) without growing a line — read as overflow instead.
+  const squeezed = title.scrollWidth > title.clientWidth + 1;
+  if (worn > bare + 1 || squeezed) pill.style.display = "none";
 }
 
 /** THE LIST MOVED, THE POINTER DID NOT (Akshil, 2026-11-17: "when I scroll
@@ -475,6 +507,7 @@ function show(el: Element, x: number, y: number): void {
   p.classList.toggle("is-task", task);
   if (!task) p.classList.remove("is-reply");
   p.classList.add("is-on");
+  if (row) fitRowPlace(p);
   markRowDim();
   sizeOnce(p);
   if (anchoredSide(el)) {

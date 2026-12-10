@@ -1704,6 +1704,10 @@ export interface Prefs {
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
+  // The rail's task rows say their folder pill after the title
+  // (`task_row_place_end_enabled`, shell/prefs.py; Experimental, off by
+  // default). Optional: absent reads as off.
+  task_row_place_end?: { enabled: boolean };
   // Lean Claude sessions (`claude_strict_mcp_enabled`, shell/prefs.py; OFF by
   // default). Optional: absent (older server) reads as off.
   claude_strict_mcp?: { enabled: boolean };
@@ -2277,6 +2281,10 @@ export function putProjectQueueEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putTaskSummaryTitlesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { task_summary_titles_enabled: enabled });
+}
+
+export function putTaskRowPlaceEndEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { task_row_place_end_enabled: enabled });
 }
 
 export function putClaudeDefaultPermission(mode: string): Promise<Prefs> {

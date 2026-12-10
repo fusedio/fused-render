@@ -16,6 +16,7 @@ import {
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
   putTaskSummaryTitlesEnabled,
+  putTaskRowPlaceEndEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
   putContribRemixEnabled,
@@ -25,6 +26,7 @@ import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
+import { publishTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
@@ -231,6 +233,21 @@ export function MonitorControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.monitor?.enabled === true}
       put={putMonitorEnabled}
       after={(next) => publishMonitorEnabled(next.monitor?.enabled === true)}
+      onChange={onChange}
+    />
+  );
+}
+
+// The right rail's task rows (the count item's list, a ring's hover row): the
+// folder pill after the title, beside the count. The rail beside this page
+// reads it from its own store, so the rows reorder with the switch.
+export function TaskRowPlaceEndControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="task-row-place-end"
+      checked={prefs.task_row_place_end?.enabled === true}
+      put={putTaskRowPlaceEndEnabled}
+      after={(next) => publishTaskRowPlaceEnd(next.task_row_place_end?.enabled === true)}
       onChange={onChange}
     />
   );

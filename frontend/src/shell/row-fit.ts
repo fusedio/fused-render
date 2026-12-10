@@ -618,6 +618,64 @@ export function useRowFit(
   return enabled ? fit : NO_FIT;
 }
 
+// ---- the right rail's count-item list -----------------------------------------
+
+/**
+ * THE COUNT ITEM'S LIST, FOLDER AFTER THE TITLE (shell/claude-rail/
+ * RailMoreList; the Experimental "Folder after title in task rows", owner
+ * 2026-12-10): `status ring · title … folder · count · time`, and where the
+ * list is too narrow for all of it the folder goes first, then the time, then
+ * the count ("check how we make msg count, time etc disappear, follow similar
+ * logic"). The title ellipsises and is never dropped — the Tasks row's rule
+ * (`ROW_DROPS`), in the order this row asked for: the folder that moved right
+ * is the least of the row's facts there.
+ */
+export const MORE_LIST_DROPS = ["project", "age", "count"] as const;
+export type MoreListDrop = (typeof MORE_LIST_DROPS)[number];
+
+/** Which cell each drop is, by class (claude-rail.css hides them by `data-fit`). */
+export const MORE_LIST_DROP_SELECTOR: Record<MoreListDrop, string> = {
+  project: ".claude-rail-more-place",
+  age: ".tasks-row-time",
+  count: ".tasks-row-msgs",
+};
+
+/**
+ * How many of `MORE_LIST_DROPS` the list must fold — read off the list AS
+ * DRAWN WITH NOTHING FOLDED (the caller lifts `data-fit` first, in the same
+ * layout pass, so nothing paints in between). MEASURED, NEVER A BREAKPOINT,
+ * and with no feedback: every read starts from level 0, so the verdict is a
+ * function of the words and the width alone (`pickRowLevel`'s fixed point)
+ * and cannot flap between two levels.
+ *
+ * The rows share one subgrid, so each column is its widest cell. The title
+ * is charged no more than `FIT_TEXT_FLOOR` — past that it ellipsises, as a
+ * Tasks row's does (`rowNeed`) — and each drop gives back its column and the
+ * gap before it: the stylesheet takes the column out with its cells.
+ */
+export function moreListLevel(list: HTMLElement): number {
+  const rows = Array.from(list.querySelectorAll<HTMLElement>(".claude-rail-more-row"));
+  const first = rows[0];
+  if (!first) return 0;
+  const cs = getComputedStyle(first);
+  const gap = Number.parseFloat(cs.columnGap) || 0;
+  const available =
+    first.clientWidth - (Number.parseFloat(cs.paddingLeft) || 0) - (Number.parseFloat(cs.paddingRight) || 0);
+  const widest = (selector: string, text = false): number => {
+    let w = 0;
+    for (const row of rows) {
+      const el = row.querySelector<HTMLElement>(selector);
+      if (!el) continue;
+      w = Math.max(w, text ? Math.min(el.scrollWidth, FIT_TEXT_FLOOR) : el.getBoundingClientRect().width);
+    }
+    return w;
+  };
+  const costs = MORE_LIST_DROPS.map((drop) => widest(MORE_LIST_DROP_SELECTOR[drop]) + gap);
+  const need =
+    widest(".claude-rail-more-ring") + gap + widest(".claude-rail-more-title", true) + costs.reduce((a, b) => a + b, 0);
+  return pickRowLevel(available, need, costs);
+}
+
 // ---- the Tasks toolbar -------------------------------------------------------
 
 /**

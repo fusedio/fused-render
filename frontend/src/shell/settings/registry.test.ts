@@ -222,14 +222,16 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
-  test("Experimental flags: one card, and no group at all when nothing in it is available", () => {
+  test("Experimental flags: one card; a capability-gated row is missing without it", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows"]);
-    // Without a capability its row is simply missing; with none, so is the group.
-    expect(sectionsOf(visibleSettings(ctx()), "features")).toEqual([]);
-    expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).not.toContain("features");
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["chromium-windows", "task-row-place-end"]);
+    // Without a capability its row is simply missing; the rail rows' flag
+    // needs none, so the group stands on it alone.
+    const bare = sectionsOf(visibleSettings(ctx()), "features");
+    expect(bare.map((s) => s.entries.map((e) => e.id))).toEqual([["task-row-place-end"]]);
+    expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).toContain("features");
   });
 });
 

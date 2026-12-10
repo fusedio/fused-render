@@ -17,6 +17,17 @@ export interface RailRowActions {
   onHide: () => void;
 }
 
+/** A GROUP OF TASKS' TWO ROWS — read them all, archive them all: a canvas's
+ *  tasks here, and the right rail's count item's hidden tasks (ClaudeRail
+ *  `openMoreMenu`; owner, 2026-12-10: its right-click "consistent with the
+ *  left rail canvas menu extras"). One copy of the words and marks. */
+export function railTasksRows(on: { onRead: () => void; onArchive: () => void }): MenuEntry[] {
+  return [
+    { label: "Mark all tasks as read", icon: MenuIcons.unread, onClick: on.onRead },
+    { label: "Archive all tasks", icon: MenuIcons.compress, onClick: on.onArchive },
+  ];
+}
+
 export function railRowMenu(
   row: { canvas: boolean; exists: boolean },
   rows: EntryMenuRows,
@@ -29,8 +40,7 @@ export function railRowMenu(
   const rail: MenuEntry[] = [
     { label: "Rename…", icon: MenuIcons.rename, disabled: !on.onRenameCanvas, onClick: () => on.onRenameCanvas?.() },
     "separator",
-    { label: "Mark all tasks as read", icon: MenuIcons.unread, onClick: on.onRead },
-    { label: "Archive all tasks", icon: MenuIcons.compress, onClick: on.onArchive },
+    ...railTasksRows(on),
     "separator",
     { label: "Hide from canvases", icon: MenuIcons.trash, onClick: on.onHide },
   ];

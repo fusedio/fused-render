@@ -190,7 +190,13 @@ import {
   type ReactNode,
 } from "react";
 import { SquarePen } from "lucide-react";
-import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
+import { archiveTask, getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
+import ContextMenu from "@platform/ui/ContextMenu";
+import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
+import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
+import { AgentProvider } from "@apps/claude/ui/agent-context";
+import { railTasksRows } from "@shell/rail-menu-lib";
+import { BULK_CONCURRENCY, runPool } from "@shell/task-selection";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
@@ -371,7 +377,8 @@ import {
 } from "./tasks-peek-store";
 import { panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import { RailPanelTab } from "./RailPanelTab";
-import RailMoreList, { type MoreListItem } from "./RailMoreList";
+import RailMoreList, { type MoreListItem, type RingFacts } from "./RailMoreList";
+import { railTaskMenu } from "./rail-task-menu";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
  *  notification modal to the right a little bit so it doesn't cover the mini
@@ -565,12 +572,43 @@ const MORE_KEY = "\u0001more:";
 const moreKey = (section: RailSection): string => MORE_KEY + section;
 const isMoreKey = (key: string): boolean => key.startsWith(MORE_KEY);
 
+/** A TASK'S STATUS RING, as its rail ring draws it (`ringOf`) — and its row
+ *  in the count item's list (RailMoreList; owner, 2026-12-10), one copy of
+ *  the facts. `unread`: the ring's own rule (its read mark stands until the
+ *  pulse agrees). */
+function ringFacts({ pulse: t, row }: RailRow, unread: boolean): RingFacts {
+  // The live status is the pulse's (fresher than the listing). …and the face
+  // too (`pulseFace`: the listing lags it).
+  const merged = row ? { ...row, status: t.status, ...pulseFace(t) } : t;
+  // The face was given BY HAND (`icon_picked`): worn whatever the star says.
+  const picked = !!merged.icon_picked;
+  return {
+    // The full row's column where it is held: a draft row is `draft` only
+    // once `kind` is known (the pulse has no kind).
+    status: taskColumn(merged),
+    unread,
+    background: liveJobRow(t),
+    // The red centre dot the List gives a draft row and a settled row holding
+    // unsent words (tasks-lib.draftRing).
+    draftHeld: !!row && draftRing(merged as Task),
+    ...(row?.failed ? { failed: true } : {}),
+    // A face PICKED by hand whatever the star (2026-11-16); one that came with
+    // the star only while starred, by the PULSE's word — the row the star
+    // itself is read from: the listing row lags it, and its old slot would
+    // keep the glyph on an unstarred ring.
+    icon: picked || t.starred ? (merged.icon_slot ?? null) : null,
+  };
+}
+
 /** A hidden seat in its ring's hover row's words (ClaudeRail `ringOf`'s
- *  `data-hint-*`): the place pill, the title, the count, the time. */
-function moreItem({ pulse: t, row, off }: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
+ *  `data-hint-*`): the place pill, the title, the count, the time — and its
+ *  status ring (`ringFacts`). */
+function moreItem(seat: RailRow, shows: RailPanelShows, read: (t: TaskPulseTask) => boolean): MoreListItem {
+  const { pulse: t, row, off } = seat;
   const merged = row ? { ...row, status: t.status, ...pulseFace(t) } : t;
   const line = cardTitleLine(merged);
   const draft = !!row && isDraftTask(row);
+  const unread = t.unread > 0 && !read(t);
   return {
     key: t.key,
     title: line.hint || line.text || t.title || "Chat",
@@ -580,9 +618,10 @@ function moreItem({ pulse: t, row, off }: RailRow, shows: RailPanelShows, read: 
     count: row && !draft ? String(Math.max(1, row.message_count ?? 0)) : "",
     when: draft ? "" : row ? taskWhen(merged as Task).text : relativeWhen(t.happened_at || t.last_active || 0),
     // The ring's own rule: its read mark stands until the pulse agrees.
-    unread: t.unread > 0 && !read(t),
+    unread,
     current: panelShowsTask(shows, t),
     off: !!off,
+    ring: ringFacts(seat, unread),
   };
 }
 
@@ -2140,6 +2179,9 @@ export function ClaudeRail({
     const rail = railRef.current;
     if (!rail) return;
     const onDown = (e: PointerEvent) => {
+      // A right-click is a menu, never a press on the window (owner,
+      // 2026-12-10: it "must not … change window A/B state").
+      if (e.button === 2) return;
       const win = railPressWindow(e.target instanceof Element ? e.target : null);
       if (win) noteFrontWindow(win);
     };
@@ -2873,6 +2915,10 @@ export function ClaudeRail({
   // no head. A row's press opens that chat in the right panel, the panel
   // opened when it is closed (`panel.openChat`); a draft, which has no chat,
   // keeps its ring's own press (its New task card).
+  // The Experimental "Folder after title in task rows" (owner, 2026-12-10):
+  // the count item's list's rows and a ring's hover row say the folder after
+  // the title, beside the count.
+  const placeEnd = useTaskRowPlaceEnd();
   const moreSeats = useMemo(() => {
     const out = new Map<string, { section: RailSection; hidden: number; seats: readonly RailRow[] }>();
     for (const x of railItems) if (x.kind === "more") out.set(moreKey(x.section), x);
@@ -3021,6 +3067,7 @@ export function ClaudeRail({
           aria-keyshortcuts="ArrowLeft"
           {...(open ? { "aria-controls": MORE_LIST_ID } : {})}
           onClick={(e) => pressMore(e, key)}
+          onContextMenu={(e) => openMoreMenu(key, e)}
           onPointerEnter={(e) => enterRing(key, e, intent)}
           onPointerLeave={() => intent.leaveRing("pointer")}
           onBlur={() => intent.leaveRing("focus")}
@@ -3044,6 +3091,113 @@ export function ClaudeRail({
       </div>
     );
   };
+  // THE RIGHT RAIL'S RIGHT-CLICK (owner, 2026-12-10: the left rail has its
+  // menus — rail-menu-lib, PR #2815 — "the right rail has none"). One menu up
+  // at a time, the app's right-click menu (`@platform/ui/ContextMenu`, the
+  // left rail's: its look, its keyboard, shut on an outside press or Escape):
+  //   * a task's ring — the list's and the favourites' — and its row in the
+  //     count item's list: THE TASK'S ⋮ ROWS (`TaskContextMenu`, the hook the
+  //     window head's ⋮ draws; rail-task-menu `railTaskMenu` hands both the
+  //     same props) — "same menu on kebab and right-click";
+  //   * the count item: its hidden tasks, read or archived together — the
+  //     left rail canvas menu's own two rows (rail-menu-lib `railTasksRows`).
+  // The doors, the bots' faces and the rail's blank keep the page's own: the
+  // rail has no menu of theirs to show. A right-click opens, pins, swaps and
+  // raises no window: it only lets go of a hover still waiting to open the
+  // ring's card (`forget`) and, over the count item's list, holds that list
+  // up while its menu stands (`intent.hold`).
+  type RailMenu =
+    | { kind: "task"; seat: RailRow; x: number; y: number; at: Element | null; seq: number; inList: boolean }
+    | { kind: "more"; key: string; x: number; y: number; at: Element | null; seq: number };
+  const menuSeq = useRef(0);
+  const [railMenu, setRailMenuState] = useState<RailMenu | null>(null);
+  const railMenuRef = useRef<RailMenu | null>(null);
+  /** The one menu up, or none — a menu over the count item's list holds
+   *  that list (window A) up while it stands, and lets it go with it. */
+  const setRailMenu = useCallback(
+    (next: RailMenu | null) => {
+      const was = railMenuRef.current;
+      const held = (m: RailMenu | null) => m?.kind === "task" && m.inList;
+      if (held(next) && !held(was)) intent.hold(true);
+      else if (held(was) && !held(next)) intent.hold(false);
+      railMenuRef.current = next;
+      setRailMenuState(next);
+    },
+    [intent],
+  );
+  const openTaskMenuAt = (seat: RailRow, x: number, y: number, at: Element | null, inList: boolean) => {
+    hideHint();
+    const t = seat.pulse;
+    // What the rail already holds, so Archive and Delete are in the first
+    // paint (Kebab `primeTaskMenu`).
+    primeTaskMenu(t.session_id, {
+      archived: t.status === "archived",
+      running: t.status === "in_progress",
+      taskId: t.task_id,
+    });
+    setRailMenu({ kind: "task", seat, x, y, at, seq: ++menuSeq.current, inList });
+  };
+  const openTaskMenu = (
+    seat: RailRow,
+    e: ReactMouseEvent<HTMLElement>,
+    win: { forget: (key: string) => void },
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    win.forget(seat.pulse.key);
+    openTaskMenuAt(seat, e.clientX, e.clientY, e.currentTarget, false);
+  };
+  const openMoreMenu = (key: string, e: ReactMouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    hideHint();
+    intent.forget(key);
+    setRailMenu({ kind: "more", key, x: e.clientX, y: e.clientY, at: e.currentTarget, seq: ++menuSeq.current });
+  };
+  /** Menu `seq` is done: it goes, unless another took its place. */
+  const closeRailMenu = useCallback(
+    (seq: number) => {
+      if (railMenuRef.current?.seq === seq) setRailMenu(null);
+    },
+    [setRailMenu],
+  );
+  const railMenuNode = (() => {
+    if (!railMenu) return null;
+    if (railMenu.kind === "more") {
+      const hidden = moreSeats.get(railMenu.key)?.seats ?? [];
+      const seq = railMenu.seq;
+      const items = railTasksRows({
+        // The ring's own read (`clearUnread`): hollow at once, the write
+        // behind it.
+        onRead: () => {
+          for (const st of hidden) if (st.pulse.unread > 0) clearUnread(st.pulse);
+        },
+        // Each through the one archive door (`archiveTask`), a few at a time
+        // as the Tasks page's bulk archive runs (task-selection `runPool`);
+        // a draft has no chat to file.
+        onArchive: () => {
+          const keys = hidden.filter((st) => st.pulse.session_id && !(st.row && isDraftTask(st.row))).map((st) => st.pulse.key);
+          void runPool(keys, BULK_CONCURRENCY, (k) => archiveTask(k)).finally(() => refreshListing());
+        },
+      });
+      return <ContextMenu key={seq} x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} items={items} onClose={() => closeRailMenu(seq)} />;
+    }
+    // The task as the rail holds it now (its status moves while the menu
+    // stands), else as it was at the right-click.
+    const key = railMenu.seat.pulse.key;
+    const seat = baseSeats.find((st) => st.pulse.key === key) ?? favs.find((st) => st.pulse.key === key) ?? railMenu.seat;
+    const seq = railMenu.seq;
+    const menu = railTaskMenu(seat.pulse, seat.row, {
+      onFiled: () => refreshListing(),
+      onOpenInTasks: (href) => void navigateUrl(href),
+    });
+    return (
+      <AgentProvider key={seq} backend={menu.backend}>
+        <TaskContextMenu x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} onDone={() => closeRailMenu(seq)} {...menu.props} />
+      </AgentProvider>
+    );
+  })();
+
   const moreList = shownMore ? (
     <RailMoreList
       id={MORE_LIST_ID}
@@ -3053,8 +3207,21 @@ export function ClaudeRail({
       onPick={pickMore}
       onPointerEnter={() => intent.enterCard()}
       onPointerLeave={() => intent.leaveCard()}
-      onPressInside={onPressInside}
+      onPressInside={(button) => {
+        // A RIGHT-CLICK ON A ROW is its menu (`openTaskMenuAt`): no outside
+        // press, and no press on the window either — a hover's list is not
+        // made temp by it (owner, 2026-12-10).
+        if (button === 2) {
+          insidePress.current = true;
+          viewPress.inside = true;
+        } else onPressInside();
+      }}
       onClose={dismissToRing}
+      placeEnd={placeEnd}
+      onRowMenu={(key, x, y, at) => {
+        const seat = shownMore.seats.find((st) => st.pulse.key === key);
+        if (seat?.pulse.session_id) openTaskMenuAt(seat, x, y, at, true);
+      }}
     />
   ) : null;
 
@@ -3140,9 +3307,6 @@ export function ClaudeRail({
               // The live status is the pulse's (fresher than the listing).
               // …and the face too (`pulseFace`: the listing lags it).
               const merged = row ? { ...row, status: t.status, ...pulseFace(t) } : t;
-              // The face was given BY HAND (`icon_picked`): worn whatever the
-              // star says (the ring below).
-              const picked = !!merged.icon_picked;
               // Hollow since the press, until the pulse agrees (header).
               const unread = t.unread > 0 && !dotCleared(marks.get(t.key), t);
               const line = cardTitleLine(merged);
@@ -3266,6 +3430,9 @@ export function ClaudeRail({
                   // The row's own folder or canvas, said before its title
                   // (owner, 2026-11-30; hints.ts `renderRowHint`).
                   data-hint-place={placeLabel(t)}
+                  // …or after the title, beside the count (the Experimental
+                  // "Folder after title in task rows"; hints.ts).
+                  {...(placeEnd ? { "data-hint-place-at": "end" } : {})}
                   data-hint-reply={titleOnly ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.
@@ -3370,6 +3537,10 @@ export function ClaudeRail({
                         onPointerLeave: () => win.leaveRing("pointer"),
                         onBlur: () => win.leaveRing("focus"),
                       })}
+                  // ITS RIGHT-CLICK: the task's ⋮ rows at the pointer
+                  // (`openTaskMenu`) — a ring whose window head has a ⋮ (a
+                  // chat with a session), list and favourites alike.
+                  {...(t.session_id ? { onContextMenu: (e: ReactMouseEvent<HTMLElement>) => openTaskMenu({ pulse: t, row }, e, win) } : {})}
                   onClick={(e) => {
                     // ⌘-CLICK IS THE PLAIN CLICK (owner, 2026-12-07: "plain
                     // and cmd + click no different"); any other modifier is
@@ -3472,9 +3643,9 @@ export function ClaudeRail({
                 >
                   <>
                   <StatusIcon
-                    // The full row's column where it is held: a draft row is
-                    // `draft` only once `kind` is known (the pulse has no kind).
-                    status={taskColumn(merged)}
+                    // The ring's facts (`ringFacts`), the count item's list's
+                    // rows' too.
+                    {...ringFacts({ pulse: t, row }, unread)}
                     // With the card on, the ring's own native `title` tooltip
                     // ("Done", "Draft") would float over the card a second
                     // later; "" is no tooltip. The link's aria-label still
@@ -3482,18 +3653,6 @@ export function ClaudeRail({
                     // instant caption, where the hover shows that instead
                     // (owner, 2026-11-18: one tooltip, instant): `quiet`.
                     {...(captionless ? { label: "" } : { quiet: true })}
-                    unread={unread}
-                    background={liveJobRow(t)}
-                    // The red centre dot the List gives a draft row and a
-                    // settled row holding unsent words (tasks-lib.draftRing).
-                    draftHeld={!!row && draftRing(merged as Task)}
-                    {...(row?.failed ? { failed: true } : {})}
-                    // A face PICKED by hand whatever the star (2026-11-16);
-                    // one that came with the star only while starred, by the
-                    // PULSE's word — the row the star itself is read from:
-                    // the listing row lags it, and its old slot would keep
-                    // the glyph on an unstarred ring.
-                    icon={picked || t.starred ? (merged.icon_slot ?? null) : null}
                   />
                   {pinMark(
                     // FREE PINS: the pin is the task's — every ring of a
@@ -3958,6 +4117,19 @@ export function ClaudeRail({
             card anchors. */}
         {/* WINDOW A AS THE COUNT ITEM'S LIST (`moreOf`): a portal. */}
         {moreList}
+        {/* THE RIGHT-CLICK MENU (`railMenu`) and its dialogs: portals. A press
+            in them is a press in the rail's view (rail-pin-lib `viewPress`) —
+            no window closes under a menu row or a confirm. */}
+        {railMenuNode && (
+          <span
+            style={{ display: "contents" }}
+            onPointerDownCapture={() => {
+              viewPress.inside = true;
+            }}
+          >
+            {railMenuNode}
+          </span>
+        )}
         <div ref={roomRef} className="claude-rail-room" aria-hidden="true" />
         {/* …and the foot's two sections, the favourites and the pinned bots,
             hold their seats the same way until their own answers land. */}

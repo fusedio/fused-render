@@ -57,6 +57,7 @@ import { copyPendingText } from "@platform/lib/clipboard";
 import { fetchTerminalCommand as fetchAgentTerminalCommand } from "../protocol/agent";
 import { forgetSessionSeed } from "./useRecentTasks";
 import { useAgent } from "./agent-context";
+import ContextMenu, { type MenuItem } from "@platform/ui/ContextMenu";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { readListingOnce } from "@shell/tasksPulse";
 import { agentNamed, isBackendOff, useAgentBackends } from "@platform/lib/agent-backends";
@@ -347,27 +348,63 @@ export interface KebabExtraItem {
   danger?: boolean;
 }
 
-export function Kebab({
-  file,
-  sessionId,
-  btnRef,
-  landing,
-  running,
-  onErased,
-  onArchived,
-  locked = false,
-  lockedReason,
-  queued = false,
-  breakout,
-  asking = false,
-  extraItems,
-}: KebabProps) {
-  const [open, setOpen] = useState(false);
-  // The trigger, kept here too (`btnRef` is the caller's and optional): the
-  // menu asks at open time whether it hangs off a shared task head.
-  const ownBtn = useRef<HTMLElement | null>(null);
-  const [inHead, setInHead] = useState(false);
+
+/** One row of the task menu as both of its faces draw it — the ⋮ (`Kebab`)
+ *  and the right-click (`TaskContextMenu`): the app's menu row
+ *  (`@platform/ui/ContextMenu`'s `MenuItem`) plus a stable `id` and
+ *  `keepOpen`, a row whose press reports back INSIDE the row (the terminal
+ *  hand-offs, the download's failure) before the menu goes. */
+export type TaskMenuRow = (MenuItem & { id: string; keepOpen?: boolean }) | "separator";
+
+/** Seed the page's answer for a chat the menu has not read yet — a host that
+ *  already holds the task's row (a rail ring right-clicked) — so Archive and
+ *  Delete are in the menu's first paint rather than arriving with the listing
+ *  read. Never over an answer already held: that one may be an optimistic
+ *  flip whose call is still out. */
+export function primeTaskMenu(
+  sessionId: string,
+  facts: { archived: boolean; running: boolean; taskId?: string | null },
+): void {
+  if (!sessionId || archiveStates.has(sessionId)) return;
+  remember(archiveStates, sessionId, facts.archived);
+  remember(taskRunning, sessionId, facts.running);
+  if (facts.taskId && !taskIds.has(sessionId)) remember(taskIds, sessionId, String(facts.taskId));
+}
+
+/**
+ * THE TASK MENU, ONE BUILDER (owner, 2026-12-10: "same menu on kebab and
+ * right-click … never a second list"). Everything the ⋮ knows and does — its
+ * labels decided at open time, the listing re-reads, the in-row reports, the
+ * archive confirm and the erase dialog — and the ROWS it draws, in the one
+ * order (platform/lib/task-actions). `Kebab` draws them in its dropdown,
+ * `TaskContextMenu` at the pointer.
+ *
+ * `idle`: the menu is shut and nothing of its own is still on screen or in
+ * flight (a dialog, an archive or a download call) — when a right-click's
+ * host may let it go.
+ */
+function useTaskMenu(
+  {
+    file,
+    sessionId,
+    btnRef,
+    landing,
+    running,
+    onErased,
+    onArchived,
+    locked = false,
+    lockedReason,
+    queued = false,
+    breakout,
+    asking = false,
+    extraItems,
+  }: KebabProps,
+  startOpen: boolean,
+) {
+  const [open, setOpen] = useState(startOpen);
   const [erasing, setErasing] = useState(false);
+  /** Archive and download calls still out (`idle`). */
+  const [working, setWorking] = useState(0);
   /** Bumped whenever a cache write should repaint the items. */
   const [rev, setRev] = useState(0);
   const [terminalLabel, setTerminalLabel] = useState("");
@@ -524,10 +561,6 @@ export function Kebab({
     (next: boolean) => {
       setOpen(next);
       if (!next) return;
-      // A SHARED TASK HEAD IS CHROME (shell/TaskHead, task-head.css): its menu
-      // does not follow the chat text zoom either. Anywhere else the menu is
-      // drawn exactly as before.
-      setInHead(!!ownBtn.current?.closest?.(".task-head"));
       // Named at open time: the session param changes without a reload
       // (T:13415).
       setTerminalLabel(
@@ -540,6 +573,11 @@ export function Kebab({
     },
     [sessionId, refresh, restingTerminal],
   );
+  // A menu that mounts open (the right-click) opens as the ⋮ does.
+  useEffect(() => {
+    if (startOpen) onOpenChange(true);
+    // Once, at the mount: the open is the mount's.
+  }, []);
 
   const restingArchive = filed ? TASK_ACTION_LABELS.unarchive : TASK_ACTION_LABELS.archive;
   // The refusal Archive and Delete share, said IN the label (task-actions):
@@ -624,6 +662,7 @@ export function Kebab({
     if (!sessionId || busy.current) return;
     busy.current = true;
     setOpen(false);
+    setWorking((n) => n + 1);
     try {
       await downloadTaskTranscript(sessionId, "md");
       busy.current = false;
@@ -640,6 +679,8 @@ export function Kebab({
         busy.current = false;
         setDownloadLabel("");
       }, 2500);
+    } finally {
+      setWorking((n) => n - 1);
     }
   }, [sessionId, later]);
 
@@ -672,6 +713,7 @@ export function Kebab({
     setOpen(false);
     setRev((n) => n + 1);
     busy.current = false;
+    setWorking((n) => n + 1);
     try {
       if (wasFiled) await unarchiveTask(sessionId);
       else await archiveTask(sessionId);
@@ -694,6 +736,8 @@ export function Kebab({
         void refresh();
       }, 2500);
       return;
+    } finally {
+      setWorking((n) => n - 1);
     }
     // OUTSIDE THE TRY: the server has the task, and a throw from the hop must
     // not be dressed as "Could not archive" with the flip put back. Only once
@@ -726,146 +770,110 @@ export function Kebab({
   const showHandoffs = (!agentOff && !queued) || canDownload;
   const showFiling = !landing && hasTask;
 
-  return (
-    <div className="c-kebab">
-      <DropdownMenu open={open} onOpenChange={onOpenChange}>
-        <DropdownMenuTrigger
-          render={
-            <button
-              type="button"
-              className="c-kebabbtn"
-              aria-label="More options"
-              // The app's instant caption (platform/lib/hints), as the head's
-              // other seats have it — not the browser's slow `title` (owner,
-              // 2026-11-18).
-              data-hint="More options"
-              ref={(el) => {
-                ownBtn.current = el;
-                if (btnRef) btnRef.current = el;
-              }}
-            >
-              ⋮
-            </button>
-          }
-        />
-        <DropdownMenuContent
-          side="bottom"
-          align="end"
-          sideOffset={6}
-          aria-label="More options"
-          className={
-            "c-overlay c-kebabpop w-auto min-w-[196px] rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0" +
-            (inHead ? " c-kebabpop--head" : "")
-          }
-        >
-          {/* ONE ORDER, both task menus (platform/lib/task-actions): this
-              surface's own door, then the hand-offs, then filing — a separator
-              between groups, an icon on every row. */}
-          {breakout || extraItems?.length ? (
-            <>
-              {breakout ? (
-                <DropdownMenuItem className="c-kebab-opt" onClick={breakout.onToggle}>
-                  <span className="c-kebab-icon">
-                    <MessagesSquare size={16} aria-hidden="true" />
-                  </span>
-                  {breakout.picking ? "Cancel breakout pick" : "Breakout…"}
-                </DropdownMenuItem>
-              ) : null}
-              {extraItems?.map((item, i) => (
-                <DropdownMenuItem
-                  key={`${i}:${item.label}`}
-                  className={"c-kebab-opt" + (item.danger ? " is-danger" : "")}
-                  {...(item.danger ? { variant: "destructive" as const } : {})}
-                  disabled={!!item.disabled}
-                  title={item.title}
-                  onClick={() => item.onClick()}
-                >
-                  <span className="c-kebab-icon">{item.icon}</span>
-                  {item.label}
-                </DropdownMenuItem>
-              ))}
-              {showHandoffs || showFiling ? <DropdownMenuSeparator className="c-kebab-sep" /> : null}
-            </>
-          ) : null}
-          {/* NOT FOR AN AGENT SWITCHED OFF IN PREFERENCES (D17): the command
-              hands the chat to that agent's CLI, which is exactly what the
-              switch said not to do — the Explorer's item follows the same rule. */}
-          {!agentOff ? (<>
-          {/* NOT WHILE THIS CHAT IS WAITING (`queued`): there is no session to
-              continue, so the command this copies would open a conversation that
-              does not exist yet. */}
-          {!queued ? (
-            <DropdownMenuItem
-              className="c-kebab-opt"
-              closeOnClick={false}
-              onClick={() => void onTerminal()}
-            >
-              <span className="c-kebab-icon">{TASK_ICON_TERMINAL}</span>
-              {terminalLabel || restingTerminal()}
-            </DropdownMenuItem>
-          ) : null}
-          {/* The primary item above now RUNS the command where it can — this is
-              the clipboard fallback for a reader who would rather paste it into
-              a terminal of their own. */}
-          {!queued && canRun ? (
-            <DropdownMenuItem
-              className="c-kebab-opt"
-              closeOnClick={false}
-              onClick={() => void onCopyTerminalCommand()}
-            >
-              <span className="c-kebab-icon">{TASK_ICON_COPY}</span>
-              {copyLabel || TASK_ACTION_LABELS.copyCommand}
-            </DropdownMenuItem>
-          ) : null}
-          </>) : null}
-          {/* A chat with a task behind it has a transcript to save; the landing
-              page and a queued chat have none yet. */}
-          {canDownload ? (
-            <DropdownMenuItem
-              className="c-kebab-opt"
-              closeOnClick={false}
-              onClick={() => void onDownload()}
-            >
-              <span className="c-kebab-icon">{TASK_ICON_DOWNLOAD}</span>
-              {downloadLabel || TASK_ACTION_LABELS.download}
-            </DropdownMenuItem>
-          ) : null}
-          {showHandoffs && showFiling ? <DropdownMenuSeparator className="c-kebab-sep" /> : null}
-          {/* HIDDEN, not disabled, when there is no task behind the chat: a
-              disabled row invites the reader to work out what would enable it,
-              and the answer is not something they can act on from this menu
-              (T:13100-13108). */}
-          {!landing && hasTask && !queued ? (
-            <DropdownMenuItem
-              className="c-kebab-opt"
-              /* THE RUN FIRST, THEN THE MODE: two refusals on one item, and
-                 the run is named first because it is the one the reader cannot
-                 end from here. Said in the label, as the Tasks peek says it. */
-              disabled={live || locked}
-              title={refusal ?? undefined}
-              onClick={() => void askArchive()}
-            >
-              <span className="c-kebab-icon">{filed ? TASK_ICON_UNARCHIVE : TASK_ICON_ARCHIVE}</span>
-              {archiveLabel || blockedActionLabel(restingArchive, refusal)}
-            </DropdownMenuItem>
-          ) : null}
-          {!landing && hasTask ? (
-            <DropdownMenuItem
-              className="c-kebab-opt is-danger"
-              /* `destructive` opts the row out of the shadcn item's
-                 "every child takes the accent ink on focus" rule, which painted
-                 the bin grey on hover while its label stayed red. */
-              variant="destructive"
-              disabled={live || locked}
-              title={refusal ?? undefined}
-              onClick={() => setErasing(true)}
-            >
-              <span className="c-kebab-icon">{TASK_ICON_TRASH}</span>
-              {blockedActionLabel(TASK_ACTION_LABELS.delete, refusal)}
-            </DropdownMenuItem>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+  /** A row that reports back inside itself: the menu stands for the report.
+   *  The ⋮ keeps itself open (`closeOnClick={false}`); the right-click's
+   *  menu shuts on any press, so the press opens it again in the same event
+   *  — one render, the menu never leaves the screen. */
+  const keep = (fn: () => void) => () => {
+    setOpen(true);
+    fn();
+  };
+
+  // ONE ORDER, both task menus (platform/lib/task-actions): this surface's own
+  // door, then the hand-offs, then filing — a separator between groups, an
+  // icon on every row.
+  const rows: TaskMenuRow[] = [];
+  if (breakout || extraItems?.length) {
+    if (breakout) {
+      rows.push({
+        id: "breakout",
+        label: breakout.picking ? "Cancel breakout pick" : "Breakout…",
+        icon: <MessagesSquare size={16} aria-hidden="true" />,
+        onClick: () => breakout.onToggle(),
+      });
+    }
+    extraItems?.forEach((item, i) =>
+      rows.push({
+        id: `extra:${i}`,
+        label: item.label,
+        icon: item.icon,
+        disabled: !!item.disabled,
+        title: item.title,
+        danger: !!item.danger,
+        onClick: () => item.onClick(),
+      }),
+    );
+    if (showHandoffs || showFiling) rows.push("separator");
+  }
+  // NOT FOR AN AGENT SWITCHED OFF IN PREFERENCES (D17): the command hands the
+  // chat to that agent's CLI, which is exactly what the switch said not to do
+  // — the Explorer's item follows the same rule.
+  // NOT WHILE THIS CHAT IS WAITING (`queued`): there is no session to
+  // continue, so the command this copies would open a conversation that does
+  // not exist yet.
+  if (!agentOff && !queued) {
+    rows.push({
+      id: "terminal",
+      label: terminalLabel || restingTerminal(),
+      icon: TASK_ICON_TERMINAL,
+      keepOpen: true,
+      onClick: keep(() => void onTerminal()),
+    });
+    // The primary item above now RUNS the command where it can — this is the
+    // clipboard fallback for a reader who would rather paste it into a
+    // terminal of their own.
+    if (canRun) {
+      rows.push({
+        id: "copy",
+        label: copyLabel || TASK_ACTION_LABELS.copyCommand,
+        icon: TASK_ICON_COPY,
+        keepOpen: true,
+        onClick: keep(() => void onCopyTerminalCommand()),
+      });
+    }
+  }
+  // A chat with a task behind it has a transcript to save; the landing page
+  // and a queued chat have none yet.
+  if (canDownload) {
+    rows.push({
+      id: "download",
+      label: downloadLabel || TASK_ACTION_LABELS.download,
+      icon: TASK_ICON_DOWNLOAD,
+      keepOpen: true,
+      onClick: keep(() => void onDownload()),
+    });
+  }
+  if (showHandoffs && showFiling) rows.push("separator");
+  // HIDDEN, not disabled, when there is no task behind the chat: a disabled
+  // row invites the reader to work out what would enable it, and the answer
+  // is not something they can act on from this menu (T:13100-13108).
+  if (!landing && hasTask && !queued) {
+    rows.push({
+      id: "archive",
+      // THE RUN FIRST, THEN THE MODE: two refusals on one item, and the run
+      // is named first because it is the one the reader cannot end from
+      // here. Said in the label, as the Tasks peek says it.
+      label: archiveLabel || blockedActionLabel(restingArchive, refusal),
+      icon: filed ? TASK_ICON_UNARCHIVE : TASK_ICON_ARCHIVE,
+      disabled: live || locked,
+      title: refusal ?? undefined,
+      onClick: () => void askArchive(),
+    });
+  }
+  if (!landing && hasTask) {
+    rows.push({
+      id: "delete",
+      label: blockedActionLabel(TASK_ACTION_LABELS.delete, refusal),
+      icon: TASK_ICON_TRASH,
+      danger: true,
+      disabled: live || locked,
+      title: refusal ?? undefined,
+      onClick: () => setErasing(true),
+    });
+  }
+
+  const dialogs = (
+    <>
       {/* THE TASKS PAGE'S OWN DIALOG (Akshil, 2026-09-08). The chat had a
           confirm of its own with the same two sentences re-typed into it — one
           irreversible action, two designs, and the copy free to drift. What was
@@ -903,6 +911,124 @@ export function Kebab({
         />
       ) : null}
       {archiveAsk.node}
+    </>
+  );
+
+  const idle = !open && !erasing && !archiveAsk.node && working === 0;
+  return { open, onOpenChange, rows, dialogs, idle };
+}
+
+export function Kebab(props: KebabProps) {
+  const { btnRef } = props;
+  const menu = useTaskMenu(props, false);
+  // The trigger, kept here too (`btnRef` is the caller's and optional): the
+  // menu asks at open time whether it hangs off a shared task head.
+  const ownBtn = useRef<HTMLElement | null>(null);
+  const [inHead, setInHead] = useState(false);
+  const menuOpenChange = menu.onOpenChange;
+  const onOpenChange = useCallback(
+    (next: boolean) => {
+      // A SHARED TASK HEAD IS CHROME (shell/TaskHead, task-head.css): its menu
+      // does not follow the chat text zoom either. Anywhere else the menu is
+      // drawn exactly as before.
+      if (next) setInHead(!!ownBtn.current?.closest?.(".task-head"));
+      menuOpenChange(next);
+    },
+    [menuOpenChange],
+  );
+
+  return (
+    <div className="c-kebab">
+      <DropdownMenu open={menu.open} onOpenChange={onOpenChange}>
+        <DropdownMenuTrigger
+          render={
+            <button
+              type="button"
+              className="c-kebabbtn"
+              aria-label="More options"
+              // The app's instant caption (platform/lib/hints), as the head's
+              // other seats have it — not the browser's slow `title` (owner,
+              // 2026-11-18).
+              data-hint="More options"
+              ref={(el) => {
+                ownBtn.current = el;
+                if (btnRef) btnRef.current = el;
+              }}
+            >
+              ⋮
+            </button>
+          }
+        />
+        <DropdownMenuContent
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          aria-label="More options"
+          className={
+            "c-overlay c-kebabpop w-auto min-w-[196px] rounded-[10px] bg-[var(--c-panel)] p-1 text-[var(--c-fg)] shadow-none ring-0" +
+            (inHead ? " c-kebabpop--head" : "")
+          }
+        >
+          {menu.rows.map((row, i) =>
+            row === "separator" ? (
+              <DropdownMenuSeparator key={`sep:${i}`} className="c-kebab-sep" />
+            ) : (
+              <DropdownMenuItem
+                key={row.id}
+                className={"c-kebab-opt" + (row.danger ? " is-danger" : "")}
+                /* `destructive` opts the row out of the shadcn item's "every
+                   child takes the accent ink on focus" rule, which painted the
+                   bin grey on hover while its label stayed red. */
+                {...(row.danger ? { variant: "destructive" as const } : {})}
+                {...(row.keepOpen ? { closeOnClick: false } : {})}
+                disabled={!!row.disabled}
+                title={row.title}
+                onClick={() => row.onClick?.()}
+              >
+                <span className="c-kebab-icon">{row.icon}</span>
+                {row.label}
+              </DropdownMenuItem>
+            ),
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {menu.dialogs}
     </div>
+  );
+}
+
+/**
+ * THE ⋮'S ROWS AT THE POINTER (owner, 2026-12-10: a right-click on a rail
+ * task's ring, or on a row of the count item's list, shows "the SAME items as
+ * that task's ⋮ kebab"). The same hook, so the same rows, words, refusals and
+ * dialogs — drawn by the app's right-click menu (`@platform/ui/ContextMenu`),
+ * the left rail's own: its look, its keyboard, shut on an outside press,
+ * Escape, a scroll or a blur. Mounted open per right-click; `onDone` once it
+ * has nothing left to show or to finish (`idle`), and the host lets it go.
+ */
+export function TaskContextMenu({
+  x,
+  y,
+  anchorEl,
+  onDone,
+  ...props
+}: KebabProps & { x: number; y: number; anchorEl?: Element | null; onDone: () => void }) {
+  const menu = useTaskMenu(props, true);
+  const menuOpenChange = menu.onOpenChange;
+  const close = useCallback(() => menuOpenChange(false), [menuOpenChange]);
+  // Nothing to offer (an agent switched off, a queued chat with no task):
+  // no empty box — the menu shuts at once.
+  const empty = menu.open && menu.rows.length === 0;
+  useEffect(() => {
+    if (empty) close();
+  }, [empty, close]);
+  useEffect(() => {
+    if (menu.idle) onDone();
+  }, [menu.idle, onDone]);
+  return (
+    <>
+      {menu.open && !empty ? <ContextMenu x={x} y={y} anchorEl={anchorEl} items={menu.rows} onClose={close} /> : null}
+      {menu.dialogs}
+    </>
   );
 }

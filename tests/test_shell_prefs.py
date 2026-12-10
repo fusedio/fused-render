@@ -1573,6 +1573,24 @@ def test_task_summary_titles_solo_put_saves_and_turns_off(tmp_path, monkeypatch)
     assert client.get("/api/prefs").json()["task_summary_titles"] == {"enabled": False}
 
 
+def test_task_row_place_end_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
+    """The rail rows' folder-after-title flag: opt-in, a solo PUT saves, junk
+    is refused, only a stored `true` is on."""
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["task_row_place_end"] == {"enabled": False}
+    on = client.put("/api/prefs", json={"task_row_place_end_enabled": True}, headers=FUSED)
+    assert on.status_code == 200
+    assert on.json()["task_row_place_end"]["enabled"] is True
+    assert prefs_mod.task_row_place_end_enabled() is True
+    off = client.put("/api/prefs", json={"task_row_place_end_enabled": False}, headers=FUSED)
+    assert off.json()["task_row_place_end"] == {"enabled": False}
+    bad = client.put("/api/prefs", json={"task_row_place_end_enabled": "yes"}, headers=FUSED)
+    assert bad.status_code == 400
+    assert "task_row_place_end_enabled" in bad.json()["error"]
+    (home / "prefs.json").write_text(json.dumps({"task_row_place_end_enabled": 1}), encoding="utf-8")
+    assert prefs_mod.task_row_place_end_enabled() is False
+
+
 def test_claude_strict_mcp_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
     """Lean sessions are opt-in: only a stored `true` turns them on."""
     client, home = _client(tmp_path, monkeypatch)

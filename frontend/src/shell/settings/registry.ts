@@ -524,6 +524,17 @@ const ENTRIES = [
     macOnly: true,
     available: ({ prefs }) => !!prefs.spotlight_apps?.available,
   },
+  // THE RIGHT RAIL'S TASK ROWS (owner, 2026-12-10): `status ring · title …
+  // folder · count · time` in the count item's list and a ring's hover row,
+  // the folder dropping first where the row runs out of room.
+  {
+    id: "task-row-place-end",
+    group: "features",
+    section: "Other",
+    label: "Folder after title in task rows",
+    description: "In the right rail's +N list and a task ring's hover row, the folder tag sits after the title, beside the message count, and drops first when the row is narrow.",
+    keywords: "folder tag pill place project after title right rail more list tooltip row order",
+  },
 
   // ── Phone access ─────────────────────────────────────────────────────────
   {

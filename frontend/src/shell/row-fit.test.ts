@@ -10,6 +10,9 @@ import {
   FIT_TEXT_FLOOR,
   ROW_DROPS,
   ROW_DROP_SELECTOR,
+  MORE_LIST_DROPS,
+  MORE_LIST_DROP_SELECTOR,
+  moreListLevel,
   TOOLBAR_DROPS,
   pickLevelFromNeeds,
   TOOLBAR_MERGE_LEVEL,
@@ -676,5 +679,63 @@ describe("the toolbar's ladder never takes the page's essentials", () => {
     // one control on the row that STARTS something. No rung may name either.
     expect(TOOLBAR_DROPS.some((sel) => sel.includes('data-view="list"'))).toBe(false);
     expect(TOOLBAR_DROPS.some((sel) => /\.schedule-new$/.test(sel))).toBe(false);
+  });
+});
+
+// ---- the count item's list (RailMoreList, folder after the title) ------------
+// A hand-built list: each row answers `querySelector` with its cells' widths,
+// the first row's style carries the gap and the padding.
+function fakeMoreList(
+  width: number,
+  rows: readonly { title: number; place: number; count: number; time: number }[],
+): HTMLElement {
+  const style = { columnGap: "8px", paddingLeft: "14px", paddingRight: "14px" };
+  const cell = (w: number, scroll = w) => ({ scrollWidth: scroll, getBoundingClientRect: () => ({ width: w }) });
+  const fake = rows.map((r) => ({
+    clientWidth: width,
+    __style: style,
+    querySelector: (sel: string) =>
+      sel === ".claude-rail-more-ring"
+        ? cell(16)
+        : sel === ".claude-rail-more-title"
+          ? cell(0, r.title)
+          : sel === MORE_LIST_DROP_SELECTOR.project
+            ? cell(r.place)
+            : sel === MORE_LIST_DROP_SELECTOR.age
+              ? cell(r.time)
+              : sel === MORE_LIST_DROP_SELECTOR.count
+                ? cell(r.count)
+                : null,
+  }));
+  (globalThis as { getComputedStyle?: unknown }).getComputedStyle = (node: { __style: unknown }) => node.__style;
+  return { querySelectorAll: () => fake } as unknown as HTMLElement;
+}
+
+describe("moreListLevel — the count item's list, folder after the title", () => {
+  const row = { title: 300, place: 90, count: 24, time: 40 };
+  // ring 16 + title floor 72 + place 90 + count 24 + time 40 + 4 gaps 32 = 274,
+  // plus 28 of row padding.
+  it("folds nothing while every cell fits beside a floor of title", () => {
+    expect(moreListLevel(fakeMoreList(302, [row]))).toBe(0);
+    expect(moreListLevel(fakeMoreList(600, [row, row]))).toBe(0);
+  });
+  it("drops the folder first, then the time, then the count — never the title", () => {
+    expect(MORE_LIST_DROPS).toEqual(["project", "age", "count"]);
+    expect(moreListLevel(fakeMoreList(301, [row]))).toBe(1);
+    // Less the folder (98): 176 needed.
+    expect(moreListLevel(fakeMoreList(28 + 176, [row]))).toBe(1);
+    expect(moreListLevel(fakeMoreList(28 + 175, [row]))).toBe(2);
+    // Less the time too (48): 128; less the count (32): 96, the floor.
+    expect(moreListLevel(fakeMoreList(28 + 127, [row]))).toBe(3);
+    expect(moreListLevel(fakeMoreList(40, [row]))).toBe(3);
+  });
+  it("is a function of the words and the width: the widest cell of each column governs", () => {
+    const wide = { ...row, place: 120 };
+    expect(moreListLevel(fakeMoreList(302, [row, wide]))).toBe(1);
+    // A short title is charged what it is, not the floor.
+    expect(moreListLevel(fakeMoreList(302 - 72 + 30, [{ ...row, title: 30 }]))).toBe(0);
+  });
+  it("an empty list folds nothing", () => {
+    expect(moreListLevel(fakeMoreList(100, []))).toBe(0);
   });
 });
