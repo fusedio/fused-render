@@ -191,13 +191,14 @@ def _connect() -> sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS files ("
         " id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL,"
         " size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,"
-        " offset INTEGER NOT NULL, guard BLOB NOT NULL)")
+        " offset INTEGER NOT NULL, guard BLOB NOT NULL, turn TEXT NOT NULL DEFAULT '')")
     # One row per message. `file_id` rides UNINDEXED in the FTS row so a query
     # groups by file without a join; `msgs` is its indexed twin, for deleting
     # one file's rows without scanning the whole table.
     con.execute(
         "CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5("
-        f" body, file_id UNINDEXED, tokenize='{_tokenizer(con)}')")
+        f" body, file_id UNINDEXED, role UNINDEXED, at UNINDEXED, anchor UNINDEXED,"
+        f" tokenize='{_tokenizer(con)}')")
     con.execute(
         "CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL)")
     con.execute("CREATE INDEX IF NOT EXISTS msgs_file ON msgs(file_id)")
@@ -296,34 +297,52 @@ def _assistant_text(obj: dict) -> str:
     return "\n".join(p for p in parts if p.strip()).strip()
 
 
-def line_text(line: bytes) -> str:
-    """One raw JSONL line's conversation text, or "". Screened before parsing:
-    see the module docstring."""
+def line_message(line: bytes) -> tuple[str, float, str, str] | None:
+    """One raw JSONL line as `(role, at, uuid, text)` — role "user" or
+    "assistant", `at` epoch seconds (0 when unstamped), the record's own uuid —
+    or None for a line that is no conversation. Screened before parsing: see
+    the module docstring."""
     if _has(line, _TOOL_RESULT) or _has(line, _SIDECHAIN):
-        return ""
+        return None
     if _has(line, _USER):
         kind = "user"
     elif _has(line, _ASSISTANT) and _has(line, _TEXT):
         kind = "assistant"
     else:
-        return ""
+        return None
     try:
         obj = json.loads(line)
     except ValueError:
-        return ""
+        return None
     if not isinstance(obj, dict):
-        return ""
+        return None
     text = _user_text(obj) if kind == "user" else _assistant_text(obj)
-    return _CONTROL.sub("", text).strip()
+    text = _CONTROL.sub("", text).strip()
+    if not text:
+        return None
+    uuid = obj.get("uuid")
+    return (kind, tasks_store.epoch(obj.get("timestamp")) or 0.0,
+            uuid if isinstance(uuid, str) else "", text)
+
+
+def line_text(line: bytes) -> str:
+    """One raw JSONL line's conversation text, or "" (`line_message`'s text)."""
+    msg = line_message(line)
+    return msg[3] if msg else ""
 
 
 # ------------------------------------------------------------------- indexing
 
 
-def _file_texts(p: str, start: int) -> tuple[list[str], int, bytes] | None:
-    """Read `p` from `start` to its last newline: the texts found, the new
-    offset, and the guard bytes before it. None when the file is unreadable."""
-    texts: list[str] = []
+def _file_texts(p: str, start: int, turn: str = "") -> tuple[list[tuple[str, float, str, str]], int, bytes, str] | None:
+    """Read `p` from `start` to its last newline: the messages found as
+    `(role, at, anchor, text)`, the new offset, the guard bytes before it, and
+    the turn the read ended in. None when the file is unreadable.
+
+    `anchor` is what the chat can land on (`msg=`): a typed message's own uuid,
+    and for Claude's text the uuid of the turn it answers (the newest typed
+    message before it) — `turn` carries that across incremental reads."""
+    texts: list[tuple[str, float, str, str]] = []
     offset = start
     try:
         with open(p, "rb") as fh:
@@ -360,16 +379,19 @@ def _file_texts(p: str, start: int) -> tuple[list[str], int, bytes] | None:
                     continue
                 for line in data[:cut].split(b"\n"):
                     if line:
-                        text = line_text(line)
-                        if text:
-                            texts.append(text)
+                        msg = line_message(line)
+                        if msg:
+                            role, when, uuid, text = msg
+                            if role == "user" and uuid:
+                                turn = uuid
+                            texts.append((role, when, uuid if role == "user" and uuid else turn, text))
                 offset += cut + 1
                 rest = data[cut + 1:]
             fh.seek(max(0, offset - _GUARD))
             guard = fh.read(offset - max(0, offset - _GUARD))
     except OSError:
         return None
-    return texts, offset, guard
+    return texts, offset, guard, turn
 
 
 def _read_guard(p: str, offset: int) -> bytes | None:
@@ -392,33 +414,35 @@ def _index_one(con: sqlite3.Connection, p: str, size: int, mtime_ns: int) -> boo
     """Bring one file's rows up to date. Inside the caller's write transaction,
     and re-reads the file's row there, so two processes sharing the file can
     never both append the same bytes. True when it wrote anything."""
-    row = con.execute("SELECT id, size, mtime_ns, offset, guard FROM files WHERE path=?",
+    row = con.execute("SELECT id, size, mtime_ns, offset, guard, turn FROM files WHERE path=?",
                       (p,)).fetchone()
     start = 0
     file_id = None
+    turn = ""
     if row is not None:
-        file_id, old_size, old_mtime, offset, guard = row
+        file_id, old_size, old_mtime, offset, guard, old_turn = row
         if old_size == size and old_mtime == mtime_ns:
             return False
         if size >= offset and _read_guard(p, offset) == bytes(guard):
             start = offset  # an append (or a touch): read the new bytes only
+            turn = old_turn or ""
         else:
             _drop_file(con, file_id)  # shrunk or rewritten: index it again
-    read = _file_texts(p, start)
+    read = _file_texts(p, start, turn)
     if read is None:
         return False
-    texts, offset, guard = read
+    texts, offset, guard, turn = read
     if file_id is None:
         file_id = con.execute(
-            "INSERT INTO files (path, size, mtime_ns, offset, guard) VALUES (?,?,?,?,?)",
-            (p, size, mtime_ns, offset, guard)).lastrowid
+            "INSERT INTO files (path, size, mtime_ns, offset, guard, turn) VALUES (?,?,?,?,?,?)",
+            (p, size, mtime_ns, offset, guard, turn)).lastrowid
     else:
-        con.execute("UPDATE files SET size=?, mtime_ns=?, offset=?, guard=? WHERE id=?",
-                    (size, mtime_ns, offset, guard, file_id))
-    for text in texts:
+        con.execute("UPDATE files SET size=?, mtime_ns=?, offset=?, guard=?, turn=? WHERE id=?",
+                    (size, mtime_ns, offset, guard, turn, file_id))
+    for role, when, anchor, text in texts:
         rowid = con.execute("INSERT INTO msgs (file_id) VALUES (?)", (file_id,)).lastrowid
-        con.execute("INSERT INTO docs (rowid, body, file_id) VALUES (?,?,?)",
-                    (rowid, text, file_id))
+        con.execute("INSERT INTO docs (rowid, body, file_id, role, at, anchor) VALUES (?,?,?,?,?,?)",
+                    (rowid, text, file_id, role, when, anchor))
     return True
 
 
@@ -696,18 +720,72 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     order = sorted(held, key=lambda f: (-len(held[f]), -newest[f]))[:limit]
     # Plain bodies, marked here (`_mark_first`): FTS5's `highlight()` re-reads
     # each body through the tokenizer and was 80% of a busy query's time.
-    bodies: dict[int, str] = {}
+    rows: dict[int, tuple[str, str, float, str]] = {}
     ids = [best[f] for f in order]
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         marks = ",".join("?" * len(part))
-        bodies.update(con.execute(
-            f"SELECT rowid, body FROM docs WHERE rowid IN ({marks})", part))
-    return [{"key": keys_by_path[paths[f]],
-             "snippet": snippet(_mark_first(bodies.get(best[f], ""), [tokens[i] for i in held[f]])),
-             "count": count.get(f, 0),
-             "tokens": held[f]}
-            for f in order]
+        for rowid, body, role, when, anchor in con.execute(
+                f"SELECT rowid, body, role, at, anchor FROM docs WHERE rowid IN ({marks})", part):
+            rows[rowid] = (body, role or "", float(when or 0), anchor or "")
+    out = []
+    for f in order:
+        body, role, when, anchor = rows.get(best[f], ("", "", 0.0, ""))
+        out.append({"key": keys_by_path[paths[f]],
+                    "snippet": snippet(_mark_first(body, [tokens[i] for i in held[f]])),
+                    "count": count.get(f, 0),
+                    "tokens": held[f],
+                    # Who said the snippet's message, when, and the turn the
+                    # chat can land on (`msg=`) — the result row's preview line.
+                    "role": role, "at": when, "anchor": anchor})
+    return out
+
+
+def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int, bool, bool]:
+    """`(messages, total, ready, error)`: ONE task's messages (its transcript
+    at `path`) holding at least one of `q`'s tokens, most tokens first, then
+    newest — `[{role, at, snippet, anchor, tokens}]`, at most `limit`, and how
+    many there are in all. The Tasks page's search accordion asks it when a
+    result row is expanded (D1608)."""
+    if not lookup_tokens(q) or not path:
+        return [], 0, True, False
+    try:
+        con = _reader()
+        if con is None:
+            return [], 0, False, False
+        try:
+            con.execute("BEGIN")
+            made = con.execute("SELECT sql FROM sqlite_master WHERE name='docs'").fetchone()
+            tokens = lookup_tokens(q, accents="remove_diacritics" in (made[0] if made else ""))
+            found = con.execute("SELECT id FROM files WHERE path=?", (path,)).fetchone()
+            if found is None:
+                return [], 0, True, False
+            held: dict[int, list[int]] = {}
+            for i, token in enumerate(tokens):
+                for (rowid,) in con.execute(
+                        "SELECT rowid FROM docs WHERE docs MATCH ?"
+                        " AND rowid IN (SELECT id FROM msgs WHERE file_id=?)",
+                        (_phrase(token), found[0])):
+                    held.setdefault(rowid, []).append(i)
+            order = sorted(held, key=lambda r: (-len(held[r]), -r))
+            page = order[:limit]
+            out: list[dict] = []
+            for i in range(0, len(page), 500):
+                part = page[i:i + 500]
+                marks = ",".join("?" * len(part))
+                got = {r[0]: r[1:] for r in con.execute(
+                    f"SELECT rowid, body, role, at, anchor FROM docs WHERE rowid IN ({marks})", part)}
+                for rowid in part:
+                    body, role, when, anchor = got.get(rowid, ("", "", 0, ""))
+                    out.append({"role": role or "", "at": float(when or 0),
+                                "snippet": snippet(_mark_first(body, [tokens[j] for j in held[rowid]])),
+                                "anchor": anchor or "", "tokens": held[rowid]})
+            return out, len(order), True, False
+        finally:
+            con.close()
+    except sqlite3.Error:
+        logger.warning("tasks search: task messages failed", exc_info=True)
+        return [], 0, True, True
 
 
 def reset() -> None:

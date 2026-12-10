@@ -1,6 +1,7 @@
-// THE TRANSCRIPT HALF OF THE TASKS SEARCH, AND EVERY ROW'S "WHY" (owner,
-// 2026-12-09: "add search in tasks — transcript and tag search"; "when they
-// match it should show up highlighted").
+// THE TRANSCRIPT HALF OF THE TASKS SEARCH, AND WHAT EACH RESULT SAYS ABOUT
+// ITS MATCH (owner, 2026-12-09: "add search in tasks — transcript and tag
+// search"; "when they match it should show up highlighted"; 2026-12-10: "better
+// way to know what matched; message wise, we can use accordion"). D1608.
 //
 // The search box filters the listing the page already holds (tasks-lib
 // `searchFields`: only text a view prints). Anything said deeper in a
@@ -10,14 +11,13 @@
 // conversation holds; `taskMatches` lets a token be satisfied by the row or by
 // that answer, and every token must be.
 //
-// EVERY KEPT ROW SAYS WHY, IN THE VIEW IT IS IN. A view marks what it prints
-// (search-highlight `<Highlight>`); when a token was found in something the
-// view does not show — the reply a Board card leaves out, a message, a branch,
-// a pasted session id, or only the conversation — the row adds one muted line
-// naming the field ("Reply: …", "Branch: …", "In conversation: … · 3
-// messages", `whyLine`). The server's answers live in a small store the page
-// owns (`TranscriptStore`, handed down once through `TranscriptContext`), and
-// each row subscribes to ITS OWN answer only.
+// EVERY RESULT SAYS WHAT MATCHED: chips after its title (`matchChips`: Title,
+// Reply, Branch x, PR #n, Draft, N messages), one preview line under it — the
+// best matching message, drawn like the thread's own message rows — and, on
+// the List, an accordion of every matching message (`SearchMatchRows`, fetched
+// on expand from `GET /api/tasks/{key}/search`). The server's answers live in
+// a small store the page owns (`TranscriptStore`); each row subscribes to ITS
+// OWN answer only.
 import {
   createContext,
   useCallback,
@@ -29,16 +29,19 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { searchTaskTranscripts, type Task } from "@platform/lib/api";
 import {
-  fieldFind,
+  searchTaskMessages,
+  searchTaskTranscripts,
+  type Task,
+  type TaskSearchMessages,
+} from "@platform/lib/api";
+import {
   leadTrim,
   serverQuery,
   serverTokens,
   type SearchQuery,
-  type SearchToken,
 } from "@platform/lib/search-query";
-import { fieldMatches, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
+import { fieldMatches, relativeWhen, searchFields, type SearchField, type TranscriptHits } from "./tasks-lib";
 import { Highlight, useSearchQuery } from "./search-highlight";
 
 /** Typing pauses this long before a request goes out. */
@@ -55,6 +58,11 @@ export interface TranscriptHit {
   snippet: string;
   count: number;
   tokens: ReadonlySet<string>;
+  /** The snippet's message: "user" / "assistant", when (epoch s), and the
+   *  turn the chat lands on (`msg=`). Empty from an older server. */
+  role: string;
+  at: number;
+  anchor: string;
 }
 
 export interface TranscriptSearch {
@@ -78,6 +86,7 @@ export function transcriptTokens(search: TranscriptSearch): TranscriptHits | nul
 
 function sameHit(v: TranscriptHit, w: TranscriptHit | undefined): boolean {
   if (!w || w.snippet !== v.snippet || w.count !== v.count || w.tokens.size !== v.tokens.size) return false;
+  if (w.role !== v.role || w.at !== v.at || w.anchor !== v.anchor) return false;
   for (const t of v.tokens) if (!w.tokens.has(t)) return false;
   return true;
 }
@@ -136,6 +145,9 @@ export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
           count: h.count ?? 0,
           // Index → token: the server parsed what `serverQuery` sent, in order.
           tokens: new Set((h.tokens ?? asked.map((_, i) => i)).map((i) => asked[i]!).filter(Boolean)),
+          role: h.role ?? "",
+          at: h.at ?? 0,
+          anchor: h.anchor ?? "",
         });
       }
       const building = res.building && !res.error;
@@ -214,10 +226,15 @@ export class TranscriptStore {
     for (const fn of this.subs) fn();
   }
 
-  /** `count \0 snippet \0 token \u0001 token…` for one row, or "". */
+  /** One row's answer, serialised (so a row compares strings), or "". */
   line(key: string): string {
     const h = this.hits.get(key);
-    return h ? `${h.count}\u0000${h.snippet}\u0000${[...h.tokens].join("\u0001")}` : "";
+    return h ? JSON.stringify([h.count, h.snippet, [...h.tokens], h.role, h.at, h.anchor]) : "";
+  }
+
+  /** Every answer, for the page's own reckoning (order, message count). */
+  all(): ReadonlyMap<string, TranscriptHit> {
+    return this.hits;
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -234,301 +251,280 @@ export const TranscriptContext = createContext<TranscriptStore | null>(null);
 const NO_LINE = () => "";
 const NO_SUBSCRIBE = () => () => {};
 
-function useTranscriptHit(key: string): TranscriptHit | null {
+/** This row's own transcript answer, or null. Re-renders only when it moves. */
+export function useTranscriptHit(key: string): TranscriptHit | null {
   const store = useContext(TranscriptContext);
   const read = useCallback(() => (store ? store.line(key) : ""), [store, key]);
   const line = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, store ? read : NO_LINE);
   return useMemo(() => {
     if (!line) return null;
-    const [count, snippet, tokens] = line.split("\u0000");
-    return {
-      count: Number(count),
-      snippet: snippet ?? "",
-      tokens: new Set((tokens ?? "").split("\u0001").filter(Boolean)),
-    };
+    const [count, snippet, tokens, role, at, anchor] = JSON.parse(line) as [number, string, string[], string, number, string];
+    return { count, snippet, tokens: new Set(tokens), role, at, anchor };
   }, [line]);
 }
 
-// ---- why a row is here -------------------------------------------------------
+// ---- what matched ------------------------------------------------------------
 
-/** What each view prints of a task, by `SearchField`. A row adds "folder" when
- *  its chip is drawn, "pr" when its PR chip is (`withFields`). */
-// The List DRAWS the reply, italic, after the title — but in whatever width
-// the title leaves, often none at all, so a match only there is never counted
-// as shown: it gets its "Reply: …" line, and the italic copy keeps its marks.
-export const LIST_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
-export const BOARD_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
-export const CARDS_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "draftchip"]);
-/** The Detailed card: its preview, branch and folder are drawn only sometimes
- *  (`withFields`). */
-export const DETAILED_FIELDS: ReadonlySet<SearchField> = new Set(["id", "title", "caption", "pr"]);
+export type ChipKind = "messages" | "title" | "reply" | "branch" | "pr" | "draft" | "message" | "session";
 
-const WITH_CACHE = new Map<string, ReadonlySet<SearchField>>();
-
-/** `base` plus the fields a row draws only sometimes — one stable set per
- *  combination, so a row's memo is not broken by a fresh Set each render. */
-export function withFields(base: ReadonlySet<SearchField>, extra: Partial<Record<SearchField, boolean>>): ReadonlySet<SearchField> {
-  const add = (Object.keys(extra) as SearchField[]).filter((k) => extra[k]).sort();
-  if (add.length === 0) return base;
-  const key = [...base].sort().join(",") + "+" + add.join(",");
-  let hit = WITH_CACHE.get(key);
-  if (!hit) {
-    hit = new Set([...base, ...add]);
-    WITH_CACHE.set(key, hit);
-  }
-  return hit;
+export interface MatchChip {
+  kind: ChipKind;
+  label: string;
 }
 
-/** The List row's reply is clamped to the tail of the row: a mark that starts
- *  past this many characters is off the edge, and counts as not shown. */
-export const REPLY_SHOWN_CHARS = 60;
-
-/** The why line's fields, in the order they are offered, and their labels. */
-const WHY_ORDER: readonly [SearchField, string][] = [
-  ["reply", "Reply"],
-  ["title", "Title"],
-  ["preview", "Message"],
-  ["message", "Message"],
-  ["draft", "Draft"],
-  ["caption", "Status"],
-  ["folder", "Folder"],
-  ["branch", "Branch"],
-  ["pr", "PR"],
-  ["session", "Session"],
+/** The fields a chip names, and their order after the conversation's. The
+ *  folder, id and captions are printed AS chips or marked words already. */
+const CHIP_FIELDS: readonly [SearchField, ChipKind][] = [
+  ["title", "title"],
+  ["preview", "title"],
+  ["reply", "reply"],
+  ["branch", "branch"],
+  ["pr", "pr"],
+  ["draft", "draft"],
+  ["draftchip", "draft"],
+  ["message", "message"],
+  ["session", "session"],
 ];
 
-export interface WhyLine {
-  label: string;
-  text: string;
-  /** For "In conversation": messages holding every token it holds. */
-  count?: number;
-}
-
 /**
- * WHY THIS ROW IS HERE, when what the view prints does not show it: the
- * tokens no printed field of `shown` marks (the reply only within its first
- * `REPLY_SHOWN_CHARS`), said by the first other field that holds them all,
- * else by the conversation, else by whichever says the most. Null when every
- * token is visibly marked — or nothing can say it.
+ * WHAT A RESULT MATCHED, as chips (D1608): "N messages" first (it is the one
+ * that survives a narrow row, and the accordion's door), then the fields the
+ * tokens were found in — Title, Reply, "Branch x", "PR #n", Draft, Message (a
+ * held message, when the conversation did not answer), Session.
  */
-export function whyLine(
-  task: Task,
-  q: SearchQuery,
-  shown: ReadonlySet<SearchField>,
-  hit: TranscriptHit | null,
-  /** Tokens the row's marks hold but none of them is VISIBLE after layout —
-   *  an ellipsis cut them off (`HiddenMarksStore`). Their own printed field
-   *  may then be the one that says them ("Title: …", lead-trimmed). */
-  hidden: ReadonlySet<string> = NO_HIDDEN,
-): WhyLine | null {
-  if (q.tokens.length === 0) return null;
+export function matchChips(task: Task, q: SearchQuery, hit: TranscriptHit | null): MatchChip[] {
+  if (q.tokens.length === 0) return [];
+  const out: MatchChip[] = [];
+  if (hit && hit.tokens.size > 0) {
+    out.push({ kind: "messages", label: messageCountLabel(Math.max(1, hit.count)) });
+  }
   const fields = searchFields(task);
-  const visible = (t: SearchToken) =>
-    !hidden.has(t.text)
-    && fields.some((f) =>
-      shown.has(f.field)
-      && fieldMatches(f, t)
-      && (f.field !== "reply" || fieldFind(f.folded, t) <= REPLY_SHOWN_CHARS));
-  const missing = q.tokens.filter((t) => !visible(t));
-  if (missing.length === 0) return null;
-  const clipped = missing.some((t) => hidden.has(t.text));
-  let best: { line: WhyLine; covers: number } | null = null;
-  for (const [field, label] of WHY_ORDER) {
-    if (field !== "reply" && shown.has(field) && !clipped) continue;
+  const seen = new Set<string>();
+  for (const [field, kind] of CHIP_FIELDS) {
+    if (kind === "message" && hit) continue;
     for (const f of fields) {
-      if (f.field !== field) continue;
-      const covers = missing.filter((t) => fieldMatches(f, t)).length;
-      if (covers === missing.length) return { label, text: f.text };
-      if (covers > 0 && (!best || covers > best.covers)) best = { line: { label, text: f.text }, covers };
+      if (f.field !== field || !q.tokens.some((t) => fieldMatches(f, t))) continue;
+      const label =
+        kind === "title" ? "Title"
+        : kind === "reply" ? "Reply"
+        : kind === "branch" ? `Branch ${f.text}`
+        : kind === "pr" ? `PR ${f.text}`
+        : kind === "draft" ? "Draft"
+        : kind === "message" ? "Message"
+        : "Session";
+      if (seen.has(label)) continue;
+      seen.add(label);
+      out.push({ kind, label });
+      if (kind === "title" || kind === "reply" || kind === "draft") break;
     }
-  }
-  if (hit) {
-    const covers = missing.filter((t) => hit.tokens.has(t.text)).length;
-    if (covers === missing.length || (covers > 0 && (!best || covers > best.covers))) {
-      return { label: "In conversation", text: hit.snippet, count: hit.count };
-    }
-  }
-  return best?.line ?? null;
-}
-
-/** This row's why line in a view that prints `shown`, or null. Re-renders
- *  when the query or this row's own transcript answer moves. */
-export function useSearchWhy(task: Task, shown: ReadonlySet<SearchField>): WhyLine | null {
-  const q = useSearchQuery();
-  const hit = useTranscriptHit(task.key);
-  const hidden = useHiddenTokens(task.key);
-  return useMemo(() => whyLine(task, q, shown, hit, hidden), [task, q, shown, hit, hidden]);
-}
-
-// ---- marks an ellipsis hid ---------------------------------------------------
-
-const NO_HIDDEN: ReadonlySet<string> = new Set();
-
-/**
- * WHICH TOKENS EACH ROW MARKS ONLY OUT OF SIGHT — measured, never guessed
- * from character counts (a row's title gets whatever width its chips leave).
- * One store per Tasks page, filled by `useHiddenMarks`; a row reads its own
- * entry, so only rows whose hidden set moved re-render.
- */
-export class HiddenMarksStore {
-  private hidden = new Map<string, string>();
-  private readonly subs = new Set<() => void>();
-
-  /** Replace the map (row key → hidden token texts); notifies only when some
-   *  row's entry actually changed, so a re-measure that finds the same is
-   *  free — and cannot loop. */
-  set(next: ReadonlyMap<string, readonly string[]>): void {
-    const flat = new Map<string, string>();
-    for (const [k, v] of next) if (v.length) flat.set(k, [...v].sort().join("\u0001"));
-    let same = flat.size === this.hidden.size;
-    if (same) for (const [k, v] of flat) if (this.hidden.get(k) !== v) { same = false; break; }
-    if (same) return;
-    this.hidden = flat;
-    for (const fn of this.subs) fn();
-  }
-
-  line(key: string): string {
-    return this.hidden.get(key) ?? "";
-  }
-
-  subscribe = (fn: () => void): (() => void) => {
-    this.subs.add(fn);
-    return () => {
-      this.subs.delete(fn);
-    };
-  };
-}
-
-export const HiddenMarksContext = createContext<HiddenMarksStore | null>(null);
-
-function useHiddenTokens(key: string): ReadonlySet<string> {
-  const store = useContext(HiddenMarksContext);
-  const read = useCallback(() => (store ? store.line(key) : ""), [store, key]);
-  const line = useSyncExternalStore(store ? store.subscribe : NO_SUBSCRIBE, store ? read : NO_LINE);
-  return useMemo(() => (line ? new Set(line.split("\u0001")) : NO_HIDDEN), [line]);
-}
-
-/** The part of `el`'s box no clipping ancestor (up to `stop`) cuts off,
- *  as a width. An ancestor that ellipsises gives up its last 12 px too (the
- *  "…" is drawn there). Ancestors' styles and boxes are cached per pass. */
-function visibleWidth(
-  el: HTMLElement,
-  stop: HTMLElement,
-  styles: Map<Element, CSSStyleDeclaration>,
-  boxes: Map<Element, DOMRect>,
-): number {
-  const r = el.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return 0;
-  let left = r.left;
-  let right = r.right;
-  for (let a = el.parentElement; a; a = a.parentElement) {
-    let cs = styles.get(a);
-    if (!cs) {
-      cs = getComputedStyle(a);
-      styles.set(a, cs);
-    }
-    if (cs.display === "none" || cs.visibility === "hidden") return 0;
-    if (cs.overflowX !== "visible") {
-      let box = boxes.get(a);
-      if (!box) {
-        box = a.getBoundingClientRect();
-        boxes.set(a, box);
-      }
-      left = Math.max(left, box.left);
-      right = Math.min(right, box.right - (cs.textOverflow === "ellipsis" && r.right > box.right ? 12 : 0));
-      if (right - left <= 0) return 0;
-    }
-    if (a === stop) break;
-  }
-  return right - left;
-}
-
-/** One pass over the mounted, unfolded rows under `root`: for each row
- *  (`[data-search-key]`), the tokens it marks but shows no mark of. Marks in
- *  the why line itself (`[data-search-why]`) never count — the line exists
- *  BECAUSE of this answer, and counting it would undo it. */
-export function measureHiddenMarks(root: HTMLElement, q: SearchQuery): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  // A test renderer's host stubs have no DOM queries: nothing to measure.
-  if (typeof root.querySelectorAll !== "function") return out;
-  const styles = new Map<Element, CSSStyleDeclaration>();
-  const boxes = new Map<Element, DOMRect>();
-  for (const row of root.querySelectorAll<HTMLElement>("[data-search-key]")) {
-    if (row.classList.contains("is-folded")) continue;
-    const marks = row.querySelectorAll<HTMLElement>("mark[data-tok]");
-    if (marks.length === 0) continue;
-    const marked = new Set<number>();
-    const seen = new Set<number>();
-    for (const m of marks) {
-      if (m.closest("[data-search-why]")) continue;
-      const toks = (m.dataset.tok ?? "").split(" ").filter(Boolean).map(Number);
-      for (const i of toks) marked.add(i);
-      if (toks.every((i) => seen.has(i))) continue;
-      const w = visibleWidth(m, row, styles, boxes);
-      if (w >= Math.min(6, m.getBoundingClientRect().width * 0.5)) for (const i of toks) seen.add(i);
-    }
-    const hidden = [...marked].filter((i) => !seen.has(i)).map((i) => q.tokens[i]?.text).filter((t): t is string => !!t);
-    if (hidden.length) out.set(row.dataset.searchKey ?? "", hidden);
   }
   return out;
 }
 
 /**
- * Keep `store` answering "which tokens does each row mark only out of sight"
- * for the rows under `root`, while `q` has tokens: once after layout, then on
- * any resize of the container or change under it (one ResizeObserver, one
- * MutationObserver, throttled to a frame). A pass that finds what the last one
- * did notifies nobody, so the why lines it adds cannot set it off again.
- * Measured on 1,670 real tasks: 3–14 ms a pass for ~40 visible rows.
+ * HOW WELL A RESULT MATCHED, for the order while searching (D1608): 0 when a
+ * token is in its id or title, 1 when in another printed field (reply,
+ * branch, PR, caption, draft, folder, a held message), 2 when only its
+ * conversation holds them. Ties keep the List's own order.
  */
-export function useHiddenMarks(
-  root: HTMLElement | null,
-  q: SearchQuery,
-  store: HiddenMarksStore,
-): void {
-  useLayoutEffect(() => {
-    if (!root || q.tokens.length === 0) {
-      store.set(new Map());
-      return undefined;
-    }
-    let frame = 0;
-    const run = () => {
-      frame = 0;
-      store.set(measureHiddenMarks(root, q));
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(run);
-    };
-    run();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(schedule);
-    ro?.observe(root);
-    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
-    mo?.observe(root, { childList: true, subtree: true, characterData: true });
-    return () => {
-      if (frame) cancelAnimationFrame(frame);
-      ro?.disconnect();
-      mo?.disconnect();
-    };
-  }, [root, q, store]);
+export function matchRank(task: Task, q: SearchQuery): number {
+  if (q.tokens.length === 0) return 0;
+  let best = 2;
+  for (const f of searchFields(task)) {
+    if (!q.tokens.some((t) => fieldMatches(f, t))) continue;
+    if (f.field === "id" || f.field === "title" || f.field === "preview") return 0;
+    best = 1;
+  }
+  return best;
 }
+
+/** Key → rank for the rows a search kept; null while not searching. The List
+ *  re-orders by it (stable) after its own sort. */
+export const SearchRankContext = createContext<ReadonlyMap<string, number> | null>(null);
 
 /** "1 message" / "12 messages". */
 export function messageCountLabel(count: number): string {
   return `${count} ${count === 1 ? "message" : "messages"}`;
 }
 
-/** THE WHY LINE: "<Field>: …excerpt…" (and "· N messages" for the
- *  conversation), one muted line, the excerpt cut to start near its first
- *  match (its end ellipsises) and every token marked like everywhere else. */
-export function SearchWhyLine({ line, className }: { line: WhyLine; className: string }) {
+/** "You" / "Claude" for a message's role. */
+export function roleWord(role: string): string {
+  return role === "assistant" ? "Claude" : "You";
+}
+
+/** THE MATCH CHIPS: the page's pill (`.tasks-outcome-pill`, the Draft chip's
+ *  own shape), one line, folding from the end — the row's title keeps its
+ *  room (tasks.css `.tasks-match-chips`). "N messages" is a button when the
+ *  host gives it a press (the List's accordion). */
+export function SearchChips({ chips, onMessages, open = false }: {
+  chips: readonly MatchChip[];
+  onMessages?: (() => void) | undefined;
+  open?: boolean;
+}) {
+  if (chips.length === 0) return null;
+  return (
+    <span className="tasks-match-chips">
+      {chips.map((c) =>
+        c.kind === "messages" && onMessages ? (
+          <button
+            key={c.label}
+            type="button"
+            className="tasks-outcome-pill tasks-match-chip tasks-match-chip--door"
+            aria-expanded={open}
+            data-hint={open ? "Hide the matching messages" : "Show the matching messages"}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              onMessages();
+            }}
+          >
+            {c.label}
+          </button>
+        ) : (
+          <span key={c.label} className="tasks-outcome-pill tasks-match-chip">{c.label}</span>
+        ),
+      )}
+    </span>
+  );
+}
+
+/** One matching message, as the thread's own message row draws one: the
+ *  ring's seat, the speaker where the state word goes, the snippet (marked,
+ *  cut to start near its first mark), the time. A link to its turn when
+ *  `href` is given — the whole line is the target. */
+export function SearchMatchRow({ role, at, snippet, href, onOpen }: {
+  role: string;
+  at: number;
+  snippet: string;
+  href?: string | null;
+  onOpen?: (() => void) | undefined;
+}) {
   const q = useSearchQuery();
   return (
-    // A span, not a <p>: the Board card that draws it is a <button>, which
-    // holds phrasing content only. The stylesheet makes it a line.
-    <span className={className} data-search-why="">
-      <span className="tasks-why-label">{line.label}: </span>
-      <Highlight text={leadTrim(line.text, q)} />
-      {line.count ? <span className="tasks-why-count"> · {messageCountLabel(line.count)}</span> : null}
+    <div className="tasks-msg tasks-msg--match">
+      {href && onOpen && (
+        <a
+          className="tasks-rowlink"
+          href={href}
+          aria-label={`${roleWord(role)}: ${snippet}`}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            onOpen();
+          }}
+        />
+      )}
+      <span className="tasks-match-seat" aria-hidden />
+      <span className="tasks-msg-state tasks-match-role">{roleWord(role)}</span>
+      <span className="tasks-msg-body" data-hint={snippet}>
+        <Highlight text={leadTrim(snippet, q)} />
+      </span>
+      <span className="tasks-grow" />
+      {at > 0 && (
+        <span className="tasks-msg-time" data-hint={new Date(at * 1000).toLocaleString()}>
+          {relativeWhen(at)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** How many matching messages the accordion shows before "Show N more". */
+export const MATCHES_SHOWN = 5;
+
+type MatchList = TaskSearchMessages["messages"];
+const MATCH_CACHE = new Map<string, { messages: MatchList; total: number }>();
+
+/**
+ * THE ACCORDION'S BODY (List, while searching): every message of this task
+ * that holds a token, newest-best first, as `SearchMatchRow`s — five, then a
+ * "Show N more" row. Fetched once per (task, query) and cached; a query that
+ * changes mid-fetch aborts it.
+ */
+export function SearchMatchRows({ taskKey, hrefOf, onOpen }: {
+  taskKey: string;
+  hrefOf: (anchor: string) => string | null;
+  onOpen: (anchor: string) => void;
+}) {
+  const q = useSearchQuery();
+  const sent = serverQuery(q);
+  const cacheKey = `${taskKey}\u0000${sent}`;
+  const [got, setGot] = useState(() => MATCH_CACHE.get(cacheKey) ?? null);
+  const [failed, setFailed] = useState(false);
+  const [shown, setShown] = useState(MATCHES_SHOWN);
+  useEffect(() => {
+    setShown(MATCHES_SHOWN);
+    setFailed(false);
+    const held = MATCH_CACHE.get(cacheKey);
+    if (held) {
+      setGot(held);
+      return undefined;
+    }
+    setGot(null);
+    if (!sent) return undefined;
+    const ctrl = new AbortController();
+    searchTaskMessages(taskKey, sent, ctrl.signal)
+      .then((r) => {
+        if (ctrl.signal.aborted) return;
+        const answer = { messages: r.messages, total: r.total };
+        if (MATCH_CACHE.size > 200) MATCH_CACHE.clear();
+        MATCH_CACHE.set(cacheKey, answer);
+        setGot(answer);
+      })
+      .catch(() => {
+        if (!ctrl.signal.aborted) setFailed(true);
+      });
+    return () => ctrl.abort();
+  }, [cacheKey, sent, taskKey]);
+  if (failed) return <p className="tasks-msg-error">Could not load the matching messages.</p>;
+  if (!got) return <p className="tasks-thread-loading">Loading matching messages…</p>;
+  if (got.messages.length === 0) return <p className="tasks-thread-loading">No message holds these words.</p>;
+  const rest = got.messages.length - shown;
+  return (
+    <>
+      {got.messages.slice(0, shown).map((m, i) => (
+        <SearchMatchRow
+          key={`${m.anchor}-${i}`}
+          role={m.role}
+          at={m.at}
+          snippet={m.snippet}
+          href={m.anchor ? hrefOf(m.anchor) : hrefOf("")}
+          onOpen={() => onOpen(m.anchor)}
+        />
+      ))}
+      {rest > 0 && (
+        <button
+          type="button"
+          className="tasks-msg tasks-msg--more"
+          onClick={(e) => {
+            e.stopPropagation();
+            setShown((n) => n + 20);
+          }}
+        >
+          <span className="tasks-match-seat" aria-hidden />
+          <span className="tasks-msg-body">Show {Math.min(rest, 20)} more</span>
+        </button>
+      )}
+    </>
+  );
+}
+
+/** THE COMPACT SUMMARY (Board, Cards, Detailed): the chips and one preview
+ *  line, plain — the card itself is the press. Nothing while not searching. */
+export function SearchSummary({ task, className }: { task: Task; className: string }) {
+  const q = useSearchQuery();
+  const hit = useTranscriptHit(task.key);
+  const chips = useMemo(() => matchChips(task, q, hit), [task, q, hit]);
+  if (chips.length === 0) return null;
+  return (
+    <span className={className}>
+      <SearchChips chips={chips} />
+      {hit && hit.snippet ? (
+        <span className="tasks-match-preview">
+          <span className="tasks-match-role">{roleWord(hit.role)}: </span>
+          <Highlight text={leadTrim(hit.snippet, q)} />
+        </span>
+      ) : null}
     </span>
   );
 }

@@ -7591,6 +7591,32 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
     return await run_in_threadpool(work)
 
 
+@router.get("/api/tasks/{key}/search")
+async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, ge=1, le=2000)):
+    """`{"messages": [{role, at, snippet, anchor, tokens}], "total", "building",
+    "error"}` — the messages of ONE task's conversation that hold any of `q`'s
+    tokens (`tasks_search.task_messages`): most tokens first, then newest. The
+    Tasks page's search accordion fetches it when a result row is expanded;
+    `anchor` is the turn its chat lands on (`msg=`). 404 for a key the listing
+    does not file on a transcript (D1608)."""
+    def work():
+        tasks_search.ensure_fresh()
+        status = tasks_search.status()
+        path = next((p for p, k in _search_keys().items() if k == key), None)
+        if path is None:
+            return None
+        messages, total, ready, failed = tasks_search.task_messages(
+            q.strip()[:tasks_search.MAX_QUERY], path, limit)
+        return {"messages": messages, "total": total,
+                "building": status["building"] or not ready,
+                "error": status["error"] or failed}
+
+    answer = await run_in_threadpool(work)
+    if answer is None:
+        raise HTTPException(status_code=404, detail=f"no transcript task with key {key!r}")
+    return answer
+
+
 _SEARCH_COLLECT_LOCK = threading.Lock()
 _SEARCH_KEYS: tuple[float, dict[str, str]] | None = None
 _SEARCH_KEYS_TTL_S = 15.0

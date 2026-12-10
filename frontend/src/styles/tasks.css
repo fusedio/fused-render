@@ -2296,24 +2296,6 @@ button.tasks-caret,
   padding: 0 var(--tasks-row-pad) 6px var(--tasks-rail-x);
 }
 
-/* WHY A ROW MATCHED THE SEARCH (task-transcript-search.tsx): the words were
-   found deeper in its conversation and nothing on the row says them. One
-   muted line under the row, starting where a thread's rings do, clamped to
-   one line like the reply beside the title. Drawn only while a search is on,
-   so a resting row keeps its height. Tucked into the row's bottom padding,
-   which already separates rows, so a hit row grows by a line and no more. */
-.tasks-row-why {
-  display: block;
-  margin-top: calc(var(--tasks-row-pad-y) * -1 + 2px);
-  padding: 0 var(--tasks-row-pad) var(--tasks-row-pad-y) var(--tasks-msg-ring-x);
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Mid-cancel. The row is by definition being pointed at, so the button is
    already at full opacity — dropping it is what says "asked, not answered yet"
    without swapping the glyph for a spinner the width of the row. */
@@ -3758,9 +3740,88 @@ button.tasks-draft-pill.is-on:focus-visible {
   border-radius: 8px;
 }
 
-/* The why line's field name ("Reply:", "In conversation:") — the line's own
-   muted ink, one step quieter so the excerpt reads first. */
-.tasks-why-label,
-.tasks-why-count {
-  color: var(--fg-faint, var(--fg-muted));
+/* -- the search's result rows (D1608, task-transcript-search.tsx) -------------
+   Drawn only while a search is on: a resting page has none of this. */
+
+/* WHAT MATCHED, after the title: the page's own pill (`.tasks-outcome-pill`).
+   One line that gives way FIRST — a far heavier shrink than the title's, and
+   chips that no longer fit wrap onto a second line the box hides — so the title
+   keeps its room and, narrowest, only "N messages" (first in order) is left. */
+.tasks-match-chips {
+  display: inline-flex;
+  flex: 0 1000 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
+  margin-left: var(--tasks-row-gap);
+}
+.tasks-row:has(.tasks-match-chips) .tasks-title {
+  min-width: min(160px, 40%);
+}
+.tasks-match-chip {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* "N messages" is the accordion's door: a real button over the row's
+   stretched link, with the hover and focus every chip-control here has. */
+.tasks-match-chip--door {
+  position: relative;
+  z-index: 2;
+  font: inherit;
+  font-size: 10px;
+  background: none;
+  cursor: pointer;
+}
+.tasks-match-chip--door:hover,
+.tasks-match-chip--door:focus-visible,
+.tasks-match-chip--door[aria-expanded="true"] {
+  color: var(--fg);
+  border-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+/* The preview line and the accordion are the thread's own message rows
+   (`.tasks-msg`); the preview tucks under its row like the first line of a
+   thread. The seat stands where a message row's ring does, so the columns
+   line up with an opened thread's. */
+.tasks-thread--search {
+  padding-top: 0;
+}
+.tasks-match-seat {
+  flex: 0 0 auto;
+  width: var(--tasks-rail-w);
+}
+.tasks-match-role {
+  flex: 0 0 auto;
+  color: var(--fg-muted);
+}
+.tasks-msg--more {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  text-align: left;
+}
+.tasks-msg--more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* THE COMPACT SUMMARY (Board, Cards, Detailed): chips, then the preview on
+   one line beside them. */
+.tasks-card-why .tasks-match-chips,
+.task-card-why .tasks-match-chips,
+.ws-why .tasks-match-chips {
+  margin-left: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.tasks-match-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

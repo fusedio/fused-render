@@ -28,19 +28,23 @@ import { taskFaceShown, taskIconHref } from "./task-icons";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import {
-  BOARD_FIELDS,
-  LIST_FIELDS,
-  SearchWhyLine,
-  useSearchWhy,
-  withFields,
+  MATCHES_SHOWN,
+  matchChips,
+  SearchChips,
+  SearchRankContext,
+  SearchMatchRow,
+  SearchMatchRows,
+  SearchSummary,
+  useTranscriptHit,
 } from "./task-transcript-search";
-import { Highlight } from "./search-highlight";
+import { Highlight, useSearchQuery } from "./search-highlight";
 import { idNumber } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
 import {
   Fragment,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -119,6 +123,7 @@ import {
   peekOpenable,
   isDraggable,
   isExpandable,
+  turnHref,
   isFailedTask,
   isUpcomingTask,
   needsAttention,
@@ -1639,9 +1644,13 @@ export function TaskFilterControls({
   hideUpcomingStatus = false,
   merged = false,
   searchCount = null,
+  searchMessages = 0,
   searching = false,
 }: {
   filters: TaskFilters;
+  /** How many matching messages the conversations answered with, over the
+   *  tasks shown — "42 tasks · 118 messages" when the field has the room. */
+  searchMessages?: number;
   /** How many tasks the search's words found, null while the box is empty
    *  (no count is drawn). Announced politely to a screen reader. */
   searchCount?: number | null;
@@ -1840,6 +1849,11 @@ export function TaskFilterControls({
             {searchCount !== null && (
               <span className="schedule-tv-search-count">
                 {searchCount} {searchCount === 1 ? "task" : "tasks"}
+                {searchMessages > 0 && (
+                  <span className="schedule-tv-search-msgs">
+                    {" · "}{searchMessages} {searchMessages === 1 ? "message" : "messages"}
+                  </span>
+                )}
               </span>
             )}
           </span>
@@ -2501,6 +2515,16 @@ export function TaskList({
   // from one is a wrong place in another (Bugbot, #1704).
   const memoryKey = listMemoryKey(groupBy);
   const memory = useRef<ListMemory>(readListMemory(memoryKey));
+  // THE SEARCH'S OWN ACCORDION STATE (D1608): which results show their
+  // matching messages. Every result opens when there are five or fewer;
+  // clearing the box forgets it all, and the threads' state was never touched.
+  const searching = useSearchQuery().tokens.length > 0;
+  const [searchOpen, setSearchOpen] = useState<Set<string>>(() => new Set());
+  const resultKeys = searching && tasks.length <= MATCHES_SHOWN ? tasks.map((t) => t.key).join("\n") : "";
+  useEffect(() => {
+    setSearchOpen(resultKeys ? new Set(resultKeys.split("\n")) : new Set());
+  }, [searching, resultKeys]);
+  const isOpen = (key: string) => (searching ? searchOpen.has(key) : expanded.has(key));
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(memory.current.expanded),
   );
@@ -2580,7 +2604,13 @@ export function TaskList({
   // resolution the rows print anyway — so this re-sorts sixty times an hour, not
   // once a second.
   const now = useNow();
-  const sorted = useMemo(() => sortForList(tasks, now, sortBy), [tasks, now, sortBy]);
+  // WHILE SEARCHING, BEST MATCH FIRST (D1608): the page's rank re-applied,
+  // stably, over the List's own order — which breaks the ties.
+  const searchRank = useContext(SearchRankContext);
+  const sorted = useMemo(() => {
+    const base = sortForList(tasks, now, sortBy);
+    return searchRank ? [...base].sort((a, b) => (searchRank.get(a.key) ?? 2) - (searchRank.get(b.key) ?? 2)) : base;
+  }, [tasks, now, sortBy, searchRank]);
   // The grouped views cut the sorted list into sections and draw them one frame
   // each; `rows` stays the flat, in-order list every index below is about.
   // THE PR VIEW SECTIONS BY GITHUB STATUS, asked of the server for the PRs
@@ -2818,6 +2848,12 @@ export function TaskList({
    * thread it holds is still the thread.
    */
   const toggle = (task: Task) => {
+    // While searching the chevron opens a result's matching messages, in an
+    // expansion of its own (D1608); the thread's stays as the reader left it.
+    if (searching) {
+      setSearchOpen((cur) => toggleExpanded(cur, task.key));
+      return;
+    }
     const opening = !expanded.has(task.key);
     setExpanded((cur) => toggleExpanded(cur, task.key));
     if (opening && threadView(task).more && !loaded[task.key] && !loading[task.key]) {
@@ -3125,7 +3161,7 @@ export function TaskList({
         // is on (that last pin is `fold.folds`' own).
         folded={
           fold.folds(rowKeys[ix] ?? task.key, ix, seedFrom)
-          && !expanded.has(task.key)
+          && !isOpen(task.key)
           && peeked !== task.key
           && selected !== task.key
         }
@@ -3139,7 +3175,7 @@ export function TaskList({
         prRef={rowRefs?.[ix] ?? null}
         sortBy={sortBy}
         folderMissing={missing?.has(taskFolder(task)) ?? false}
-        open={expanded.has(task.key)}
+        open={isOpen(task.key)}
         peekOn={peekOn}
         peeked={peeked === task.key}
         selected={selected === task.key}
@@ -3698,7 +3734,20 @@ function TaskNode({
   // a chevron there would be a control whose only possible answer is an empty
   // accordion.
   const chatVariant = variant === "chat";
-  const expandable = isExpandable(task) && !task.provisional && !chatVariant;
+  // THE ROW AS A SEARCH RESULT (D1608): while the page's search is on, chips
+  // after the title say what matched, one preview line under the row quotes
+  // the best matching message, and the chevron opens the accordion of every
+  // matching message instead of the thread — so the row is expandable exactly
+  // when its conversation answered. Off (box empty, or a borrowed row) the row
+  // is the List's own, unchanged.
+  const searchQ = useSearchQuery();
+  const searching = searchQ.tokens.length > 0 && !chatVariant;
+  const hit = useTranscriptHit(task.key);
+  const chips = useMemo(
+    () => (searching ? matchChips(task, searchQ, hit) : []),
+    [searching, task, searchQ, hit],
+  );
+  const expandable = searching ? !!hit : isExpandable(task) && !task.provisional && !chatVariant;
   const open = expandable && requested;
   const view = threadView(task, loaded);
   // Everything this thread holds, one list: the listing window before Show more,
@@ -3853,11 +3902,6 @@ function TaskNode({
   // Hidden while the side peek holds this row's draft (tasks-lib.draftHeldByPeek).
   const heldInPeek = draftHeldByPeek(task, peeked);
   const draft = heldInPeek ? null : draftTag(task);
-  // WHY THIS ROW MATCHED THE SEARCH, when what the row prints does not show
-  // it — a reply cut off past its edge, a message, a branch, the conversation
-  // (task-transcript-search `whyLine`). Null on every row while the box is
-  // empty, so a resting row keeps its one line.
-  const why = useSearchWhy(task, withFields(LIST_FIELDS, { folder: showProject, pr: !!prRef }));
   // Run now / Re-run. tasks-lib decides all of it — whether it is offered,
   // which message it acts on, and WHICH CALL that is. The run-now half comes
   // from the same function the drag asks (runNowIntent), so the button and the
@@ -4128,6 +4172,25 @@ function TaskNode({
     } finally {
       setActing(false);
     }
+  };
+
+  // A SEARCH MATCH LINE's press: this task's chat, landed on that message's
+  // turn (`msg=`, the anchor the thread's own rows carry) — in the peek where
+  // the page hosts one, else by navigation, exactly as `openMessage` does.
+  const turnLink = (anchor: string) => turnHref(task, anchor);
+  const openTurn = (anchor: string) => {
+    if (folderMissing) {
+      toastMissingFolder();
+      return;
+    }
+    if (openPeek(task.key, { anchor: anchor || null })) {
+      onSelect(task.key);
+      return;
+    }
+    const to = turnLink(anchor);
+    if (!to) return;
+    onSelect(task.key);
+    navigateUrl(to);
   };
 
   const openMessage = (m: TaskMessage) => {
@@ -4489,9 +4552,7 @@ function TaskNode({
   );
 
   return (
-    // `data-search-key`: the row the page measures for marks an ellipsis hid
-    // (Scheduled `useHiddenMarks`).
-    <div className="tasks-node" ref={nodeRef} data-search-key={task.key}>
+    <div className="tasks-node" ref={nodeRef}>
       {archiveAsk.node}
       <div
         className={"tasks-row tasks-row--ab" + (open ? " is-open" : "")
@@ -4546,6 +4607,14 @@ function TaskNode({
             activate();
             return;
           }
+          // A SEARCH RESULT'S ACCORDION from the keyboard (D1608): → opens the
+          // matching messages, ← closes them. Enter is the link's, as ever.
+          if (searching && expandable && !e.metaKey && !e.ctrlKey && !e.altKey
+              && ((e.key === "ArrowRight" && !open) || (e.key === "ArrowLeft" && open))) {
+            e.preventDefault();
+            onToggle(task);
+            return;
+          }
           if (href) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -4592,8 +4661,8 @@ function TaskNode({
             type="button"
             className="tasks-caret"
             aria-expanded={open}
-            aria-label={open ? "Collapse messages" : "Expand messages"}
-            title={open ? "Collapse messages" : "Expand messages"}
+            aria-label={searching ? (open ? "Hide matching messages" : "Show matching messages") : open ? "Collapse messages" : "Expand messages"}
+            title={searching ? (open ? "Hide matching messages" : "Show matching messages") : open ? "Collapse messages" : "Expand messages"}
             onClick={(e) => {
               e.stopPropagation();
               onToggle(task);
@@ -4768,6 +4837,12 @@ function TaskNode({
         >
           <Highlight text={label} />
         </span>
+        {/* WHAT THE SEARCH MATCHED, after the title (D1608): "N messages" (the
+            accordion's door) and the fields that held a token. One line that
+            folds from its end before the title gives up its room. */}
+        {searching && (
+          <SearchChips chips={chips} open={open} onMessages={hit ? () => onToggle(task) : undefined} />
+        )}
         {task.last_reply ? (
           <span
             className="tasks-title-reply"
@@ -5402,13 +5477,31 @@ function TaskNode({
         )}
       </div>
 
-      {why && <SearchWhyLine line={why} className="tasks-row-why" />}
+      {/* THE BEST MATCHING MESSAGE, one line under the row while searching,
+          drawn as the thread's own message rows are (D1608). The accordion
+          replaces it when the row is opened. */}
+      {searching && hit && hit.snippet && !open && (
+        <div className="tasks-thread tasks-thread--search">
+          <SearchMatchRow
+            role={hit.role}
+            at={hit.at}
+            snippet={hit.snippet}
+            href={turnLink(hit.anchor)}
+            onOpen={() => openTurn(hit.anchor)}
+          />
+        </div>
+      )}
 
       {/* Why the refusal is quiet: see runNow. The class is the board's own
           drag-error line, because these are the board's own calls. */}
       {note && <p className="schedule-tv-note tasks-row-note">{note}</p>}
 
-      {open && (
+      {open && searching && (
+        <div className="tasks-thread tasks-thread--search">
+          <SearchMatchRows taskKey={task.key} hrefOf={turnLink} onOpen={openTurn} />
+        </div>
+      )}
+      {open && !searching && (
         <div className="tasks-thread">
           {/* THE UNSENT LINE, AT THE HEAD OF THE THREAD (Akshil, 2026-09-12).
               The row already wears the red `Draft` chip, which says THAT there
@@ -6754,9 +6847,7 @@ function TaskCard({
   const jobs = limit ? null : jobBadge(task);
   /** …and what a waiting card is waiting on — the List row's sentence. */
   const asking = attentionCaption(task);
-  // The card prints no reply: a match there (or anywhere else it does not
-  // print) is said on its why line.
-  const why = useSearchWhy(task, withFields(BOARD_FIELDS, { folder: showProject }));
+
   const [busy, setBusy] = useState(false);
   /** Retry now is the press in flight — its button says so. */
   const [retrying, setRetrying] = useState(false);
@@ -7040,7 +7131,7 @@ function TaskCard({
         {asking && <span className="tasks-card-queue"><Highlight text={asking} /></span>}
         {/* Why the card matched the search, when nothing on it says so — the
             List row's line (task-transcript-search.tsx). */}
-        {why && <SearchWhyLine line={why} className="tasks-card-why" />}
+        <SearchSummary task={task} className="tasks-card-why" />
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
             project repeats it — and a card with no run coming) the whole line

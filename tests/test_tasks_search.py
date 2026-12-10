@@ -181,8 +181,8 @@ def test_a_long_tool_result_is_skipped_without_buffering_it(projects_dir, monkey
     p = _write(projects_dir, "s1", [_user("before kilo"), _tool_result("y" * 2000, i=1),
                                     _user("after lima", i=2)])
     seen = []
-    real = tasks_search.line_text
-    monkeypatch.setattr(tasks_search, "line_text", lambda b: seen.append(len(b)) or real(b))
+    real = tasks_search.line_message
+    monkeypatch.setattr(tasks_search, "line_message", lambda b: seen.append(len(b)) or real(b))
     tasks_search.sync()
     assert max(seen) < 1000
     assert tasks_search.search("kilo", _keys(p)) and tasks_search.search("lima", _keys(p))
@@ -359,7 +359,9 @@ def test_endpoint_reports_its_tokens(projects_dir, tmp_path):
     body = client.get("/api/tasks/search", params={"q": 'ab oscar "papa quebec"'}).json()
     assert body["tokens"] == ["oscar", "papa quebec"]
     assert body["hits"] == [{"key": "sess-a", "snippet": body["hits"][0]["snippet"],
-                             "count": 1, "tokens": [0, 1]}]
+                             "count": 1, "tokens": [0, 1], "role": "user",
+                             "at": body["hits"][0]["at"], "anchor": "u0"}]
+    assert body["hits"][0]["at"] > 0
     # Nothing long enough to look up: no collect, no hits.
     assert client.get("/api/tasks/search", params={"q": "ab c"}).json()["hits"] == []
     assert str(p) in tasks_store.transcripts()
@@ -389,3 +391,37 @@ def test_row_branches_read_head_and_pr_heads(tmp_path, monkeypatch):
     assert tasks_mod._row_branches(rec, [{"repo": "o/r", "number": 7}]) == [
         "agent/fix-rail-2", "feature/x"]
     assert tasks_mod._row_branches(None, []) == []
+
+
+def test_task_messages_lists_one_tasks_matching_messages(projects_dir, tmp_path):
+    p = _write(projects_dir, "sess-a", [
+        _user("deploy the rail", i=0),
+        _assistant({"type": "text", "text": "the rail is deployed"}, i=1),
+        _user("unrelated words", i=2),
+        _user("rail again", i=3)])
+    tasks_search.sync()
+    msgs, total, ready, failed = tasks_search.task_messages("rail deploy", str(p))
+    assert ready and not failed and total == 3
+    # Most tokens first (both: the first two), newest first among equals.
+    assert [m["snippet"] for m in msgs] == ["the rail is deployed", "deploy the rail", "rail again"]
+    # Claude's text lands on the turn it answers: the typed message before it.
+    assert msgs[0]["role"] == "assistant" and msgs[0]["anchor"] == "u0"
+    assert msgs[1]["role"] == "user" and msgs[1]["anchor"] == "u0"
+    assert msgs[2]["anchor"] == "u3"
+    assert tasks_search.task_messages("rail", str(p), limit=1)[0][0]["snippet"] == "rail again"
+    assert tasks_search.task_messages("ab", str(p))[1] == 0
+
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    body = client.get("/api/tasks/sess-a/search", params={"q": "rail deploy"}).json()
+    assert body["total"] == 3 and len(body["messages"]) == 3 and body["error"] is False
+    assert client.get("/api/tasks/nope/search", params={"q": "rail"}).status_code == 404
+
+
+def test_the_turn_carries_across_an_incremental_read(projects_dir):
+    p = _write(projects_dir, "s", [_user("first question", i=0)])
+    tasks_search.sync()
+    with open(p, "a") as fh:
+        fh.write(_line(_assistant({"type": "text", "text": "an answer about zebras"}, i=1)))
+    tasks_search.sync()
+    [m] = tasks_search.task_messages("zebras", str(p))[0]
+    assert m["anchor"] == "u0"

@@ -29,7 +29,7 @@
 // pure, tested, and out of here, because a wall of iframes is the last place
 // anybody can test a sort.
 import { Highlight } from "./search-highlight";
-import { CARDS_FIELDS, SearchWhyLine, useSearchWhy, withFields } from "./task-transcript-search";
+import { SearchSummary } from "./task-transcript-search";
 import { idNumber } from "@platform/lib/search-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { archiveTask, statPath, unarchiveTask } from "@platform/lib/api";
@@ -589,10 +589,6 @@ function TaskCard({
   /** "Waiting on your approval · Bash: rm -rf build" on a card parked on a
    *  card, "" on every other — never beside `limit`, a row has one reason. */
   const asking = attentionCaption(task);
-  // Why the search kept this card, when what it prints does not show it — the
-  // body below is the chat itself, a frame the page cannot mark, so a match in
-  // a reply, a message or the conversation is said here (`whyLine`).
-  const why = useSearchWhy(task, withFields(CARDS_FIELDS, { folder: !!project }));
   const [acting, setActing] = useState(false);
   // THE DELETE DOOR, on EVERY card (design.md §2's open question, answered:
   // "all cards", matching the chat's kebab rather than the List's row — the
@@ -642,8 +638,6 @@ function TaskCard({
     <section
       className={"task-card task-card--door task-card--ab" + (peeked ? ` ${PEEK_OPEN_CLASS}` : "")
         + (selected ? " is-selected" : "")}
-      // Measured for marks its one-line title cut off (Scheduled `useHiddenMarks`).
-      data-search-key={task.key}
       data-checked={bulk?.selection.has(task.key) ? "1" : undefined}
       // The side peek's two hooks on every openable item in every view: the
       // halo's selector and — read in DOM order — the prev/next walk, which on
@@ -817,7 +811,9 @@ function TaskCard({
         {/* …and what a waiting card is waiting on, in the same line's skin
             (`attentionCaption`): the List row's and the Board card's words. */}
         {asking && <span className="task-card-limit"><Highlight text={asking} /></span>}
-        {why && <SearchWhyLine line={why} className="task-card-limit task-card-why" />}
+        {/* What the search matched (D1608): its chips and one preview line —
+            the body below is the chat's own frame, which the page cannot mark. */}
+        <SearchSummary task={task} className="task-card-limit task-card-why" />
         {/* Inside the head (so hovering them keeps the head hovered) but not OF
             it: a press here stops before the head's onClick, so a door never
             also opens the popup. Keys are already the head's concern only when

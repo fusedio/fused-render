@@ -143,9 +143,8 @@ import { TaskWorkspace } from "./TaskWorkspace";
 import { TasksSkeleton } from "./TasksSkeleton";
 import { missingFolders } from "./useMissingFolders";
 import {
-  HiddenMarksContext,
-  HiddenMarksStore,
-  useHiddenMarks,
+  matchRank,
+  SearchRankContext,
   TranscriptContext,
   TranscriptStore,
   transcriptPending,
@@ -1638,18 +1637,30 @@ export default function Scheduled({
   const pending = transcriptPending(searchQuery, transcript);
   const lastShown = useRef<Task[]>(computed);
   if (!pending) lastShown.current = computed;
-  const shown = pending && lastShown.current.length > 0 ? lastShown.current : computed;
+  const held = pending && lastShown.current.length > 0 ? lastShown.current : computed;
+  // BEST MATCH FIRST, while searching only (D1608): a token in the id or title
+  // before one in another printed field, before the conversation alone; the
+  // existing order breaks ties (a stable sort). The List re-applies it after
+  // its own sort (`SearchRankContext`).
+  const searchRank = useMemo(() => {
+    if (searchQuery.tokens.length === 0) return null;
+    return new Map(held.map((t) => [t.key, matchRank(t, searchQuery)]));
+  }, [held, searchQuery]);
+  const shown = useMemo(
+    () => (searchRank ? [...held].sort((a, b) => searchRank.get(a.key)! - searchRank.get(b.key)!) : held),
+    [held, searchRank],
+  );
+  // "42 tasks · 118 messages": the messages the conversations answered with,
+  // over the tasks on screen.
+  const searchMessages = useMemo(() => {
+    if (!transcript.hits) return 0;
+    let n = 0;
+    for (const t of shown) n += Math.max(0, transcript.hits.get(t.key)?.count ?? 0);
+    return n;
+  }, [shown, transcript]);
   // One store for the server's answers; every row subscribes to its own, so
   // an answer never re-renders the list.
   const [transcriptStore] = useState(() => new TranscriptStore());
-  // WHICH TOKENS A ROW MARKS ONLY WHERE AN ELLIPSIS CUT THEM OFF, measured
-  // after layout over the mounted rows (task-transcript-search
-  // `useHiddenMarks`); such a row says the token on its why line instead.
-  // A state, not a ref: the views' section mounts after the page's state
-  // arrives, and the measuring has to start then.
-  const [viewsEl, setViewsEl] = useState<HTMLElement | null>(null);
-  const [hiddenMarks] = useState(() => new HiddenMarksStore());
-  useHiddenMarks(viewsEl, markQuery, hiddenMarks);
   useLayoutEffect(() => {
     transcriptStore.set(transcript.hits);
   }, [transcriptStore, transcript]);
@@ -2030,7 +2041,7 @@ export default function Scheduled({
       {!state && !loadError && <SkeletonLines rows={2} label="Loading tasks" />}
 
       {state && (
-        <section className="prefs-section schedule-main" ref={setViewsEl}>
+        <section className="prefs-section schedule-main">
           {/* `data-fit` — how many of the toolbar's labels have had to fold for
               the row to fit the width it has. Measured, never a breakpoint
               (shell/row-fit.ts). */}
@@ -2130,6 +2141,7 @@ export default function Scheduled({
               // words found (while there are words), and the spinner while
               // the conversations are still being searched.
               searchCount={searchOn ? shown.length : null}
+              searchMessages={searchOn ? searchMessages : 0}
               searching={searchOn && searching}
               hideArchiveStatus={view === "calendar"}
               hideUpcomingStatus={view === "cards"}
@@ -2174,7 +2186,7 @@ export default function Scheduled({
 
           <SearchQueryContext.Provider value={markQuery}>
             <TranscriptContext.Provider value={transcriptStore}>
-              <HiddenMarksContext.Provider value={hiddenMarks}>
+              <SearchRankContext.Provider value={searchRank}>
                 {!tasksLoaded ? (
                   // The view's own ghost, under the toolbar the schedule already let
                   // us draw: the page has its final shape from the first paint, and
@@ -2313,7 +2325,7 @@ export default function Scheduled({
                     emptyLabel={emptyLabel}
                   />
                 )}
-              </HiddenMarksContext.Provider>
+              </SearchRankContext.Provider>
             </TranscriptContext.Provider>
           </SearchQueryContext.Provider>
         </section>

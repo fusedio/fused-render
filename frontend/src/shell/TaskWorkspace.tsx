@@ -30,7 +30,7 @@ import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, work
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
 import { Highlight } from "./search-highlight";
-import { DETAILED_FIELDS, SearchWhyLine, useSearchWhy, withFields } from "./task-transcript-search";
+import { SearchSummary } from "./task-transcript-search";
 import {
   type FilingIntent,
   basename,
@@ -346,13 +346,6 @@ function WorkspaceCard({
     holdRows,
     prRefsOf(task).filter((r) => r.repo).map((r) => peekPrHead(prKey(r))),
   );
-  // Why the search kept this card when what it prints does not show it — a
-  // reply, a held message, the conversation (`whyLine`). One muted line under
-  // the card; nothing while the box is empty.
-  const why = useSearchWhy(
-    task,
-    withFields(DETAILED_FIELDS, { preview: preview !== "", folder: showChip, branch: branch !== null }),
-  );
   // Line 2 exists for a preview/project chip or for real facts. "clear" alone
   // never opens it: it rides line 1's right edge instead.
   const realFacts = hasPrs || hasBg || ports.length > 0 || dirty !== null || text !== "" || checking || branch !== null;
@@ -364,8 +357,6 @@ function WorkspaceCard({
         "ws-card ws-card--ab" + (selected ? " is-selected" : "") + (peeked ? ` ${PEEK_OPEN_CLASS}` : "")
       }
       data-key={task.key}
-      // Measured for marks its one-line title cut off (Scheduled `useHiddenMarks`).
-      data-search-key={task.key}
       data-checked={bulk.selection.has(task.key) ? "1" : undefined}
       data-selecting={bulk.selection.size > 0 ? "1" : undefined}
       data-status={task.status}
@@ -505,7 +496,8 @@ function WorkspaceCard({
       )}
         </div>
       )}
-      {why && <SearchWhyLine line={why} className="ws-why" />}
+      {/* What the search matched (D1608): chips and one preview line. */}
+      <SearchSummary task={task} className="ws-why" />
     </li>
   );
 }

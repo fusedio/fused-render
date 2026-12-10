@@ -49,10 +49,6 @@ function markRuns(text: string, q: SearchQuery): { text: string; hit: boolean; t
  * `text`, with every match of the page's search marked. `id` makes it an id
  * chip: the whole text is marked when an id-shaped token names that number
  * (`t1` marks the chip printed `T001`). `query` overrides the context.
- *
- * Every mark carries `data-tok` — the indexes of the tokens it shows — so the
- * page can measure, after layout, which tokens a row shows VISIBLY (a mark an
- * ellipsis cut off does not count; Scheduled `useHiddenMarks`).
  */
 export function Highlight({ text, id, query }: {
   text: string | null | undefined;
@@ -63,18 +59,14 @@ export function Highlight({ text, id, query }: {
   const q = query ?? ctx;
   const s = text ?? "";
   if (q.tokens.length === 0 || !s) return <>{s}</>;
+  if (id && idTokens(q, id.kind, id.n).length > 0) return <mark className="search-mark">{s}</mark>;
   const runs = markRuns(s, q);
-  const named = id ? idTokens(q, id.kind, id.n) : [];
-  if (named.length > 0) {
-    const all = [...new Set([...named, ...runs.flatMap((r) => r.tokens)])];
-    return <mark className="search-mark" data-tok={all.join(" ")}>{s}</mark>;
-  }
   if (runs.length === 1 && !runs[0]!.hit) return <>{s}</>;
   return (
     <>
       {runs.map((r, i) =>
         r.hit
-          ? <mark key={i} className="search-mark" data-tok={r.tokens.join(" ")}>{r.text}</mark>
+          ? <mark key={i} className="search-mark">{r.text}</mark>
           : <Fragment key={i}>{r.text}</Fragment>,
       )}
     </>

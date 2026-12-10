@@ -4668,7 +4668,18 @@ export interface TaskSearchResult {
   /** One per task whose conversation holds any token: `tokens` indexes into
    *  the list above (which ones it holds), `count` how many of its messages
    *  hold any, `snippet` a line from the newest message holding the most. */
-  hits: { key: string; snippet: string; count?: number; tokens?: number[] }[];
+  hits: {
+    key: string;
+    snippet: string;
+    count?: number;
+    tokens?: number[];
+    /** Who said the snippet's message ("user" / "assistant"), when (epoch
+     *  seconds), and the turn its chat lands on (`msg=`). Absent from an
+     *  older server. */
+    role?: string;
+    at?: number;
+    anchor?: string;
+  }[];
   building: boolean;
   /** A failed index pass or query: `building` is then false, and the page
    *  stops asking. Absent from a server that predates it. */
@@ -4690,6 +4701,28 @@ export function searchTaskTranscripts(
 ): Promise<TaskSearchResult> {
   return getJson<TaskSearchResult>(
     `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`,
+    { signal },
+  );
+}
+
+/** One task's messages that hold the search's tokens (`GET
+ *  /api/tasks/{key}/search`): most tokens first, then newest. */
+export interface TaskSearchMessages {
+  messages: { role: string; at: number; snippet: string; anchor: string; tokens: number[] }[];
+  total: number;
+  building?: boolean;
+  error?: boolean;
+}
+
+/** The search accordion's fetch: one task's matching messages. */
+export function searchTaskMessages(
+  key: string,
+  q: string,
+  signal?: AbortSignal,
+  limit = 200,
+): Promise<TaskSearchMessages> {
+  return getJson<TaskSearchMessages>(
+    `/api/tasks/${encodeURIComponent(key)}/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`,
     { signal },
   );
 }

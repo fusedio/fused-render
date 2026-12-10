@@ -10,13 +10,12 @@ import {
 } from "@platform/lib/search-query";
 import { highlightRuns } from "./search-highlight";
 import {
-  BOARD_FIELDS,
-  LIST_FIELDS,
+  matchChips,
+  matchRank,
   messageCountLabel,
+  roleWord,
   transcriptPending,
   TranscriptStore,
-  whyLine,
-  withFields,
   type TranscriptHit,
 } from "./task-transcript-search";
 
@@ -30,7 +29,7 @@ function row(over: Partial<Task>): Task {
 }
 
 const hit = (snippet: string, tokens: string[], count = 1): TranscriptHit => ({
-  snippet, count, tokens: new Set(tokens),
+  snippet, count, tokens: new Set(tokens), role: "assistant", at: 1, anchor: "u1",
 });
 
 describe("the search's tokens", () => {
@@ -93,41 +92,37 @@ describe("the marks", () => {
   });
 });
 
-describe("why a row is here", () => {
-  it("says nothing when the view marks every token", () => {
-    expect(whyLine(row({ title: "Fix the rail" }), parseSearch("rail"), LIST_FIELDS, null)).toBeNull();
-    expect(whyLine(row({}), parseSearch("T808"), LIST_FIELDS, null)).toBeNull();
+describe("what a result matched", () => {
+  const labels = (task: Task, q: string, h: TranscriptHit | null = null) =>
+    matchChips(task, parseSearch(q), h).map((c) => c.label);
+
+  it("names every field a token was found in, the conversation first", () => {
+    expect(labels(row({ title: "Fix the rail" }), "rail")).toEqual(["Title"]);
+    expect(labels(row({ last_reply: "Deployed to staging" }), "staging")).toEqual(["Reply"]);
+    expect(labels(row({ branches: ["fix/rail-2"] }), "rail-2")).toEqual(["Branch fix/rail-2"]);
+    expect(labels(row({ prs: [{ repo: "o/r", number: 2797, url: "" }] }), "#2797")).toEqual(["PR #2797"]);
+    expect(labels(row({ draft: { preview: "half a thought", updated_at: 1 } }), "thought")).toEqual(["Draft"]);
+    expect(labels(row({ session_id: "3f2a9c1e-77aa" }), "3f2a9c1e")).toEqual(["Session"]);
+    expect(labels(row({ title: "rail" }), "rail encryption", hit("…encryption…", ["encryption"], 3)))
+      .toEqual(["3 messages", "Title"]);
+    // The id and the folder are chips already: marked in place, no chip.
+    expect(labels(row({}), "T808")).toEqual([]);
+    expect(labels(row({ title: "x" }), "")).toEqual([]);
   });
 
-  it("names the printed field a view leaves out", () => {
-    const task = row({ last_reply: "Deployed it to staging" });
-    // The Board prints no reply; the List's is clipped to whatever the title
-    // leaves (often nothing), so a match only there is said on both.
-    for (const view of [LIST_FIELDS, BOARD_FIELDS]) {
-      expect(whyLine(task, parseSearch("staging"), view, null)).toEqual({
-        label: "Reply", text: "Deployed it to staging",
-      });
-    }
-    // …but not when the title already shows the word.
-    expect(whyLine(row({ title: "staging deploy", last_reply: "staging" }), parseSearch("staging"), LIST_FIELDS, null))
-      .toBeNull();
-    // A PR chip the List does not draw (outside the PR view), and one it does.
-    const pr = row({ prs: [{ repo: "o/r", number: 2797, url: "" }] });
-    expect(whyLine(pr, parseSearch("#2797"), LIST_FIELDS, null)).toEqual({ label: "PR", text: "#2797" });
-    expect(whyLine(pr, parseSearch("#2797"), withFields(LIST_FIELDS, { pr: true }), null)).toBeNull();
-    // Branch, message and a pasted session id.
-    expect(whyLine(row({ branches: ["fix/rail-2"] }), parseSearch("rail-2"), LIST_FIELDS, null))
-      .toEqual({ label: "Branch", text: "fix/rail-2" });
-    expect(whyLine(row({ session_id: "3f2a9c1e-77aa" }), parseSearch("3f2a9c1e"), LIST_FIELDS, null))
-      .toEqual({ label: "Session", text: "3f2a9c1e-77aa" });
+  it("ranks id and title matches before other fields, before the conversation", () => {
+    const q = parseSearch("rail");
+    expect(matchRank(row({ title: "rail fix" }), q)).toBe(0);
+    expect(matchRank(row({ last_reply: "the rail" }), q)).toBe(1);
+    expect(matchRank(row({}), q)).toBe(2);
+    expect(matchRank(row({}), parseSearch("T808"))).toBe(0);
   });
 
-  it("falls back to the conversation, with how many messages hold its tokens", () => {
-    const task = row({ title: "Unrelated" });
-    expect(whyLine(task, parseSearch("encryption off"), LIST_FIELDS, hit("…turn encryption off…", ["encryption"], 3)))
-      .toEqual({ label: "In conversation", text: "…turn encryption off…", count: 3 });
+  it("speaks of messages and speakers plainly", () => {
     expect(messageCountLabel(1)).toBe("1 message");
     expect(messageCountLabel(4)).toBe("4 messages");
+    expect(roleWord("assistant")).toBe("Claude");
+    expect(roleWord("user")).toBe("You");
   });
 
   it("knows when the server's answer for these tokens is still to come", () => {
@@ -146,7 +141,7 @@ describe("the answers store", () => {
     let woke = 0;
     store.subscribe(() => woke++);
     store.set(new Map([["a", hit("x abc", ["abc"], 2)]]));
-    expect(store.line("a")).toBe("2\u0000x abc\u0000abc");
+    expect(JSON.parse(store.line("a"))).toEqual([2, "x abc", ["abc"], "assistant", 1, "u1"]);
     expect(store.line("b")).toBe("");
     store.set(new Map([["a", hit("x abc", ["abc"], 2)]]));
     expect(woke).toBe(1);

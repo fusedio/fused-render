@@ -1977,6 +1977,14 @@ export function messageHref(task: Task, m: TaskMessage): string | null {
   return `${base}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(m.anchor)}`;
 }
 
+/** The task's chat landed on one turn (`msg=<anchor>`), for a search match
+ *  line (D1608); the thread itself when there is no anchor. */
+export function turnHref(task: Task, anchor: string): string | null {
+  const base = taskHref(task);
+  if (!base) return null;
+  return anchor ? `${base}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : base;
+}
+
 /**
  * Where a click on a message ROW goes, or null when it has nowhere to go — the
  * form every view that lists messages should ask in, because the calendar's
