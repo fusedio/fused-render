@@ -14001,9 +14001,15 @@ off side.
   `fused-embed-hello`, or at once when the frame is already up and the URL
   changes in place. The workbench opens its comments drawer on that thread
   (canvas comments, the server-side threads of the Fused API; not the
-  `canvas.toml` notes). A workbench without the message ignores it. Nothing
-  in the app writes such a URL yet; `canvasPagePath(..., {comment})` builds
-  one.
+  `canvas.toml` notes). A workbench without the message ignores it.
+  `canvasPagePath(..., {comment})` builds one. *The agent links to a thread*
+  with it: a session on a canvas clone is told its own page path
+  (`_canvas_comment_link_note`) and writes `[label](/canvases/<env>/<name>?comment=<thread id>)`.
+  The chat renders a `/canvases/<env>/<name>` href as an in-app link
+  (`data-app-route`, no new tab, no file preview, which a bare `/x` href
+  otherwise gets): a click is an in-app hop, so on the canvas's own page it
+  is the page reading its new `comment=` ask; Cmd/Ctrl/middle-click opens
+  the href in a tab.
   A tag pressed in a rail card (window A or B, hover or click) keeps that
   card up across the tab it opens or switches to (D1592): the place change,
   the host's new path and the new tab's frame taking the keyboard do not

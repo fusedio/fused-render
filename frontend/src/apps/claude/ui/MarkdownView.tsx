@@ -9,6 +9,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 
 import { useHome } from "@platform/lib/home-path";
 import { activateRemoteLink } from "@platform/lib/remote-links";
+import { navigateUrl } from "@platform/lib/router";
 import { openFileInWorkspaceTab } from "@platform/lib/workspace-bridge";
 
 import { paneSrcFor } from "../pane/paneUrl";
@@ -109,6 +110,16 @@ export const MarkdownView = memo(function MarkdownView({
     return () => root.removeEventListener("error", onError, true);
   }, []);
   const onPathActivate = (target: EventTarget | null, newTab = false) => {
+    // A link to one of the app's own pages (`data-app-route`, a canvas
+    // comment thread) goes there in place, as a SPA hop: on the canvas's own
+    // page that is the page reading its new `comment=` ask, not a reload. A
+    // new-tab gesture is left to the anchor's real href.
+    const route = (target as Element | null)?.closest?.("a[data-app-route]")?.getAttribute("data-app-route");
+    if (route) {
+      if (newTab) return false;
+      void navigateUrl(route);
+      return true;
+    }
     // An S3 link (`data-s3`, linkifyPaths) opens the explorer on its address,
     // not the preview overlay: the overlay stats and frames LOCAL files only.
     if (activateRemoteLink(target, newTab)) return true;

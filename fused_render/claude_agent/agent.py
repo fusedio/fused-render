@@ -5814,7 +5814,8 @@ def _appended_prompt(file: str, pane: bool, backend: str = "",
         shape = _system_prompt(file)
     return (shape + _canvas_reference_copy_note(file)
             + _canvas_reference_note(file, backend)
-            + _canvas_shot_note(file) + _links_note() + _fused_cli_note(backend)
+            + _canvas_shot_note(file) + _canvas_comment_link_note(file)
+            + _links_note() + _fused_cli_note(backend)
             + _origin_note() + (_s3_note(file, backend) if s3 else "")
             + _blocked_note(backend)
             + (_breakout_note(file) if breakout else ""))
@@ -5991,6 +5992,32 @@ def _canvas_shot_note(file: str) -> str:
         "what the picture really is — trust it over what you asked for. Map "
         "nodes (WebGL) may come out blank or fail to capture; say so rather "
         "than guess."
+    )
+
+
+def _canvas_comment_link_note(file: str) -> str:
+    """How to link a canvas comment thread in a reply, for a target inside a
+    fused-render canvas clone (`_canvas_of`), else "".
+
+    The canvas page takes `comment=<thread id>` off its URL and opens the
+    workbench's comments drawer on that thread (CanvasWorkspace
+    `takeCommentFromUrl`); the chat renders a `/canvases/...` href as an
+    in-app link rather than a local file (protocol/filePaths.ts
+    `localPathFromHref`). The page path is spelled out here because nothing
+    in the clone names its environment, and a model left to build the URL
+    would guess it."""
+    canvas = _canvas_of(file)
+    if not canvas:
+        return ""
+    page = "/canvases/%s/%s" % (canvas["env"], canvas["name"])
+    return (
+        " When a reply mentions a comment thread on this canvas, link it so "
+        "the user can open it: a markdown link to "
+        f"{page}?comment=<thread id>, for example "
+        f"[the thread on the map node]({page}?comment=<thread id>). "
+        "Clicking it opens that thread in the canvas's comments. Use the "
+        "thread's own id from `fused workbench canvas comments`, never a "
+        "message id, and never put the link in backticks."
     )
 
 

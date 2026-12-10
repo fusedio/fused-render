@@ -149,3 +149,27 @@ test("a middle click opens the tab too; other aux buttons are left alone", () =>
   });
 });
 
+
+test("a link to a canvas comment thread is an in-app hop; a new-tab gesture keeps the href", async () => {
+  const { installNavSink } = await import("@platform/lib/router");
+  const hops: string[] = [];
+  installNavSink((href) => {
+    hops.push(href);
+    return true;
+  });
+  try {
+    const r = mount(<MarkdownView text="x" enhance={false} cwd="/canvas" />);
+    const route = "/canvases/prod/Wildfire?comment=thr_1";
+    const anchor = { getAttribute: (k: string) => (k === "data-app-route" ? route : null) };
+    const target = { closest: (sel: string) => (sel === "a[data-app-route]" ? anchor : null) };
+    let prevented = 0;
+    act(() => root(r).props.onClick({ target, preventDefault: () => void (prevented += 1) }));
+    expect(hops).toEqual([route]);
+    expect(prevented).toBe(1);
+    act(() => root(r).props.onClick({ target, metaKey: true, preventDefault: () => void (prevented += 1) }));
+    expect(hops).toEqual([route]);
+    expect(prevented).toBe(1);
+  } finally {
+    installNavSink(null);
+  }
+});
