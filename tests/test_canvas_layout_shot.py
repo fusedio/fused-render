@@ -637,13 +637,33 @@ def test_nothing_is_opened_or_kept_past_the_deadline(machine, monkeypatch):
 
 
 def test_the_caller_waits_no_longer_than_its_budget(monkeypatch):
+    # The wait is bounded by the deadline itself, no grace on top (checked on
+    # the timeout handed to `wait`, not on the clock: CI machines stall).
     from fused_render import canvas_layout_shot_mac as mac
 
-    monkeypatch.setattr(mac, "_call_after", lambda fn: None)   # the main thread is held
-    t0 = shot_mod.time.monotonic()
+    waits, later = [], []
+
+    class Done:
+        def wait(self, timeout):
+            waits.append(timeout)
+            return False                                  # the main thread never answered
+
+        def is_set(self):
+            return False
+    real_shot = mac._Shot
+
+    def shot(*a):
+        s = real_shot(*a)
+        s.done = Done()
+        return s
+    monkeypatch.setattr(mac, "_Shot", shot)
+    monkeypatch.setattr(mac, "_call_after", later.append)  # held: nothing runs
+    deadline = shot_mod.time.monotonic() + 5.0
     with pytest.raises(shot_mod._Failed, match="took too long"):
-        mac.render("http://h/x", (10, 10), t0 + 0.2)
-    assert shot_mod.time.monotonic() - t0 < 0.5
+        mac.render("http://h/x", (10, 10), deadline)
+    assert len(waits) == 1 and 4.0 < waits[0] <= 5.0
+    start, expire = later                                 # the teardown is scheduled, not waited on
+    assert expire.__name__ == "expire" and expire.__self__.abandoned
 
 
 def test_chromium_close_ends_the_browser_and_the_window():
