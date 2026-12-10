@@ -254,13 +254,6 @@ _HOUSEKEEPING_TYPES = session_liveness.HOUSEKEEPING_TYPES
 _RUNNING_WINDOW_SEC = session_liveness.RUNNING_WINDOW_SEC
 _STALE_TAIL_SEC = session_liveness.STALE_TAIL_SEC
 _TAIL_BYTES = session_liveness.TAIL_BYTES
-# Hard caps on the head read so a huge transcript whose first user message
-# never arrives (tool-result-only opener, replayed session) still costs O(1).
-_HEAD_CHARS = 256 * 1024
-_HEAD_LINES = 2000
-
-# path -> (size_at_parse, cwd, first_ts, first_prompt)
-_HEAD_CACHE: dict[str, tuple[int, str | None, str | None, str, bool]] = {}
 
 
 def _load_state(filename: str) -> dict:
@@ -280,21 +273,6 @@ def _decode_project_dir(dirname: str) -> str:
     if dirname.startswith("-"):
         return "/" + dirname[1:].replace("-", "/")
     return dirname
-
-
-def _first_text(content) -> str:
-    """First text block of a message's content (mirrors sessions.py). Returns
-    "" for tool_result-only content, which is how tool results are skipped
-    when picking a session title."""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "text":
-                return block.get("text", "")
-            if isinstance(block, dict) and "text" in block:
-                return block.get("text", "")
-    return ""
 
 
 # Claude Code writes its own one-line title for a session into the transcript
@@ -328,117 +306,6 @@ def ai_title(record) -> str:
     return title.strip() if isinstance(title, str) else ""
 
 
-_parse_ts = session_liveness.parse_ts
-
-
-def _parse_head(path: str) -> tuple[str | None, str | None, str, bool]:
-    """(cwd, first timestamp, first user prompt), streaming from the top and
-    stopping as soon as all three are known — normally within a few lines.
-
-    The prompt is what a HUMAN typed, which is not the same as the first
-    `type: user` record: this reader used to take the record verbatim and named
-    the picker's rows `<live-app-state>` — the fused-render Claude page's own
-    wire, addressed to the model, quoted back at the user as the name of their
-    conversation. `tasks_store` owns that policy for every reader of it now
-    (`strip_machinery`), so this surface and the Tasks list cannot disagree about
-    what a session is called."""
-    cwd: str | None = None
-    first_ts: str | None = None
-    prompt = ""
-    # The first wordless send's marker, held back as a last resort — the same
-    # deferral `tasks_store._parse_head` makes, for its reason.
-    carried = ""
-    chars = 0
-    count = 0
-    try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
-            for line in f:
-                chars += len(line)
-                count += 1
-                if chars > _HEAD_CHARS or count > _HEAD_LINES:
-                    break
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except ValueError:
-                    continue
-                if cwd is None:
-                    val = obj.get("cwd")
-                    if isinstance(val, str) and val:
-                        cwd = val
-                if first_ts is None:
-                    ts = obj.get("timestamp")
-                    if isinstance(ts, str) and ts:
-                        first_ts = ts
-                # `isMeta` (Claude Code's local-command caveat, written FOR the
-                # user) and `isSidechain` (a subagent's brief, which can be a
-                # whole task description) are both records the user never typed.
-                # Neither was skipped here, while the sibling reader in
-                # tasks_store skipped one of them — the divergence this file's
-                # half of the fix exists to end.
-                if (not prompt and obj.get("type") == "user"
-                        and not obj.get("isMeta") and not obj.get("isSidechain")
-                        and not obj.get("isCompactSummary")):
-                    msg = obj.get("message")
-                    if isinstance(msg, dict) and msg.get("role") == "user":
-                        # Stripped, and an empty remainder keeps the scan going
-                        # to the next user record rather than settling for a
-                        # nameless row — see tasks_store.strip_machinery. The
-                        # notes on the annotations are the fallback (and the
-                        # same one the Tasks list takes): since an annotation
-                        # send needs no message, they can be the only words in
-                        # the record a human wrote.
-                        raw = _first_text(msg.get("content"))
-                        prompt = (tasks_store.strip_machinery(raw)
-                                  or tasks_store.ann_notes(raw))
-                        # A send that said nothing ANYWHERE — a screenshot on
-                        # its own, pins nobody wrote on — is named by what it
-                        # carried ("pane screenshot"). Kept aside, not taken:
-                        # words on a later record still win, which is why the
-                        # scan carries on.
-                        if not prompt and not carried:
-                            carried = tasks_store.carried_words(raw)
-                if cwd is not None and first_ts is not None and prompt:
-                    break
-    except OSError:
-        return None, None, "", False
-    # THE FOURTH VALUE IS "IS THIS PROMPT SETTLED" — the same distinction
-    # `tasks_store._parse_head` draws, for the same cache (Bugbot, PR #1213). A
-    # marker is what a chat shows while none of its sends has carried words YET,
-    # and a transcript is append-only: the words can still arrive.
-    return cwd, first_ts, prompt or carried, bool(prompt)
-
-
-def _head(path: str, size: int) -> tuple[str | None, str | None, str]:
-    """_parse_head, cached per path. Transcripts are append-only, so a head
-    that was fully resolved stays valid however much the file grows; an
-    incomplete one is retried once the file has more to offer, and a file
-    that shrank was replaced and is re-read from scratch.
-
-    A MARKER-ONLY HEAD IS NOT RESOLVED (Bugbot, PR #1213), and the whole of the
-    bug is in the word: banking "pane screenshot" as this chat's name meant the
-    row kept it over every word the reader typed afterwards. It is shown, it is
-    just not banked — the next append re-reads and the first real words win."""
-    cached = _HEAD_CACHE.get(path)
-    if cached is not None:
-        cached_size, cwd, first_ts, prompt, settled = cached
-        complete = settled and first_ts is not None and cwd is not None
-        if cached_size == size or (size > cached_size and complete):
-            if size != cached_size:
-                # Record the size we just saw, not the one we last parsed at,
-                # so the entry always describes the file's current extent and
-                # a later shrink is still recognized as a different file.
-                _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, settled)
-            return cwd, first_ts, prompt
-    if len(_HEAD_CACHE) > 20000:  # unbounded only if the user has 20k sessions
-        _HEAD_CACHE.clear()
-    cwd, first_ts, prompt, settled = _parse_head(path)
-    _HEAD_CACHE[path] = (size, cwd, first_ts, prompt, settled)
-    return cwd, first_ts, prompt
-
-
 _tail = session_liveness.tail_activity
 
 
@@ -449,10 +316,16 @@ def _summarize(path: str, now: float, names: dict, triage: dict) -> dict | None:
     except OSError:
         return None
 
-    cwd, first_ts, prompt = _head(path, stat.st_size)
-    started = _parse_ts(first_ts)
-    if started is None:
+    # THE TASKS LIST'S OWN HEAD READ, and its cache (`tasks_store.head`). This
+    # module kept a near-copy of both — the same caps, skips and settled-marker
+    # rule — which answered the same three facts for every real transcript and
+    # cost a second parse and a second cache of every head on the machine.
+    # The first timestamp comes back as an epoch, which is the instant the old
+    # string named; every stamp Claude Code writes is UTC.
+    cwd, first_ts, prompt, _pane, _entrypoint = tasks_store.head(path, stat.st_size)
+    if first_ts is None:
         return None  # no timestamps at all: not a session we can place in time
+    started = datetime.fromtimestamp(first_ts, timezone.utc)
 
     activity, last = _tail(path, stat.st_mtime)
     # Too old for the tail to matter (matches _activity_mtime's fast path):
