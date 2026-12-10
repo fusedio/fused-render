@@ -1091,12 +1091,12 @@ def read_count(state: dict, key: str, total: int) -> int:
     that was read and then the transcript replaced) cannot drive an unread count
     negative."""
     floor, ids = _read_record(state, key)
-    counted = min(floor, total)
-    for mid in ids:
-        n = message_number(mid)
-        if counted < n <= total:
-            counted += 1
-    return counted
+    # Each id above the floor counts once. NOT `counted < n`: that compared an id
+    # with the running tally, so whether an id counted depended on the set's
+    # iteration order (it changes with the hash seed), and the row kept "unread"
+    # messages the thread itself showed as read — a badge nothing could clear.
+    return min(floor, total) + sum(
+        1 for n in {message_number(mid) for mid in ids} if floor < n <= total)
 
 
 def mark_read(key: str, message_id: str, now: float | None = None) -> dict:
