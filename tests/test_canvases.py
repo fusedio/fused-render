@@ -3282,6 +3282,9 @@ def test_a_pinned_environment_refuses_the_other_one(harness, monkeypatch):
     """FUSED_RENDER_WORKBENCH_ENV: the dev recipe points the pinned env at a
     local workbench, so the other env is refused (423) — and stays usable."""
     harness.log_in()
+    # Status starts the `fused workbench env list` probe on a thread; stubbed,
+    # or the call list below depends on whether that thread has run yet.
+    monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: True)
     monkeypatch.setenv("FUSED_RENDER_WORKBENCH_ENV", ENV)
     assert harness.client.get("/api/canvases/status").json()["locked"] is True
     res = harness.client.get(f"/api/canvases/list?env={OTHER_ENV}", headers=GUARD)
