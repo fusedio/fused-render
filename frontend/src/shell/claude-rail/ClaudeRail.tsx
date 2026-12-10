@@ -194,6 +194,7 @@ import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
+  listingReadFailed,
   onDraftChange,
   readListing,
   refreshListing,
@@ -864,8 +865,10 @@ export function ClaudeRail({
   // answer).
   const [listing, setListing] = useState<Task[] | null>(() => readListing());
   // The first read came back failed: nothing is on its way, so the ghost
-  // rings below stand down rather than shimmer for ever.
-  const [listFailed, setListFailed] = useState(false);
+  // rings below stand down rather than shimmer for ever. Read from the feed at
+  // mount too: the replay that says so lands after the first paint, and a rail
+  // mounting onto a failed read would flash the ghosts (Bugbot, #2844).
+  const [listFailed, setListFailed] = useState(() => listingReadFailed());
   const listLoading = listing === null && !listFailed;
   useEffect(
     () =>
