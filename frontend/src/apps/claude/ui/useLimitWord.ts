@@ -8,13 +8,18 @@
 // and the one surface the reader is actually looking at said nothing about the
 // one thing that had stopped their chat.
 //
-// SO IT IS ITS OWN READ, and a cheap one: `/api/tasks` on mount, again on
+// SO IT IS ITS OWN READ, and a cheap one: the listing on mount, again on
 // `tasks-changed` (which is exactly what the comeback's own POST announces —
 // protocol/run-controller `scheduleComeback`), and never twice inside
 // `LIMIT_REFRESH_MS`. No poll: a usage limit is an event, and the two things
 // that can produce one both ring the announcement.
+//
+// THE LISTING IS THE DOCUMENT'S HELD ONE (shell/tasksPulse `readListingOnce`),
+// not a download of this hook's own: on mount the rows as held, and after the
+// announcement a read that starts now, since that is news the held rows may
+// not have heard yet.
 import { useEffect, useState } from "react";
-import { getTasks } from "@platform/lib/api";
+import { readListingOnce } from "@shell/tasksPulse";
 import { TASKS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import { usageLimitStatusWord, type UsageLimitFacts } from "@platform/lib/usage-limit";
 
@@ -27,7 +32,7 @@ export const LIMIT_REFRESH_MS = 5000;
 /** Injectable for the suite's sake, so a test proving the floor does not sleep
  *  five real seconds per assertion. */
 export interface LimitWordDeps {
-  getTasks?: () => Promise<{ tasks?: UsageLimitFactsRow[] }>;
+  getTasks?: (opts: { fresh: boolean }) => Promise<{ tasks?: UsageLimitFactsRow[] }>;
   now?: () => number;
   floorMs?: number;
 }
@@ -60,14 +65,17 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const now = clock ?? Date.now;
     const gap = floor ?? LIMIT_REFRESH_MS;
-    const api = fetchTasks ?? (getTasks as () => Promise<{ tasks?: UsageLimitFactsRow[] }>);
-    const read = () => {
+    const api =
+      fetchTasks ??
+      ((opts: { fresh: boolean }) =>
+        readListingOnce(opts).then((tasks) => ({ tasks: tasks as UsageLimitFactsRow[] })));
+    const read = (fresh: boolean) => {
       // NEVER TWO AT ONCE: the announcement is rung by several things and a
       // second listing started over the first buys nothing but load.
       if (busy) return;
       busy = true;
       last = now();
-      void api()
+      void api({ fresh })
         .then((data) => {
           if (!live) return;
           const row = (data.tasks || []).find((t) => t && t.key === taskKey);
@@ -88,15 +96,15 @@ export function useLimitWord(taskKey: string, deps: LimitWordDeps = {}): string 
       if (timer !== null) return;
       const wait = gap - (now() - last);
       if (wait <= 0) {
-        read();
+        read(true);
         return;
       }
       timer = setTimeout(() => {
         timer = null;
-        if (live) read();
+        if (live) read(true);
       }, wait);
     };
-    read();
+    read(false);
     window.addEventListener(TASKS_CHANGED_EVENT, poke);
     return () => {
       live = false;

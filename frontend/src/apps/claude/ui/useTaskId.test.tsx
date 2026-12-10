@@ -4,11 +4,28 @@
 // session hash until something unrelated re-rendered it.
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const { Kebab, useTaskId, forgetTaskCaches, ASK_AGAIN_MS } = await import("./Kebab");
 const { TASKS_CHANGED_EVENT } = await import("@platform/lib/tasksChanged");
+const { resetListingFeedForTests, setListingEnvForTests, subscribeListing } = await import(
+  "@shell/tasksPulse"
+);
+
+/** The hook reads the document's listing feed (`readListingOnce`), which here
+ *  starts for each answer and stops after it. Its listing read is the real
+ *  `GET /api/tasks` through the `fetch` stub below, so `calls` still counts
+ *  listing reads; its long-poll parks forever instead of reaching for bun's
+ *  real WebSocket, and is never counted. */
+setListingEnvForTests({
+  fetch: () => new Promise(() => {}),
+  hidden: () => false,
+  whenVisible: () => ({ promise: new Promise<void>(() => {}), cancel: () => {} }),
+  sleep: () => new Promise<void>(() => {}),
+  every: () => () => {},
+});
+afterAll(() => setListingEnvForTests(null));
 
 const SESSION = "abcdef0123456789";
 let calls = 0;
@@ -68,6 +85,7 @@ function liveWindowEvents(): () => void {
 const mounted: ReactTestRenderer[] = [];
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
+  resetListingFeedForTests();
   forgetTaskCaches(SESSION);
   (globalThis as { fetch: unknown }).fetch = realFetch;
 });
@@ -236,6 +254,41 @@ test("the menu re-reads the row when the run ends, and on every announcement (R3
       await new Promise((done) => setTimeout(done, 0));
     });
     expect(calls).toBe(3);
+  } finally {
+    restore();
+  }
+});
+
+test("WITH THE FEED LIVE the number and the menu come off the held rows; news still buys a read", async () => {
+  const restore = liveWindowEvents();
+  try {
+    // Something else on the page follows the listing (the chat's Recent list,
+    // the sidebar): one read, held for the document.
+    answer = async () => ({
+      tasks: [{ key: SESSION, task_id: 42, status: "in_progress" }],
+    });
+    const off = subscribeListing(() => {});
+    try {
+      await settle();
+      expect(calls).toBe(1);
+
+      // A chat mounting on that page reads the held rows: no download of its own.
+      const labels = probe();
+      const r = kebab(true);
+      await settle();
+      expect(calls).toBe(1);
+      expect(String(labels[labels.length - 1])).toBe("42");
+
+      // The turn ends: the held rows may not have heard, so the read starts now.
+      answer = async () => ({ tasks: [{ key: SESSION, task_id: 42, status: "done" }] });
+      await act(async () => {
+        r.update(<Kebab file="/proj/app.py" sessionId={SESSION} running={false} />);
+        await new Promise((done) => setTimeout(done, 0));
+      });
+      expect(calls).toBe(2);
+    } finally {
+      off();
+    }
   } finally {
     restore();
   }

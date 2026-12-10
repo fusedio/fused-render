@@ -5836,3 +5836,7 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 ## D1610: The Tasks index is stamped by its derivation; a new stamp adopts the last one's facts (2026-12-10)
 - **Decision.** `tasks_index` stamps its file with the derivation's source, and the package version only where no source is readable. A stamp with no index lists from the newest other one; `_reindex` re-reads every transcript in the background and only re-derived facts are stored. A listing pass asks the disk each question once (`_disk_memo`).
 - **Why.** Every release re-read every transcript before Tasks could list (40 to 187 s; 131 releases in 30 days, the derivation changed on 9). A warm rebuild made 59,000 system calls.
+
+## D1611: One-off reads of the Tasks listing take the document's held listing (2026-12-10)
+- **Decision.** A surface that wants the `/api/tasks` rows once (Home widget, chat menu, usage-limit word, queue caption, New task title) reads `tasksPulse.readListingOnce`: the listing feed's held rows when the feed is live and current, else the feed's next read. A read reacting to a change (an announcement, a turn ending, the menu opening, a row action) asks for a fresh read, which is the feed's own and shared with its poke. Only the feed calls `getTasks()`.
+- **Why.** Each surface downloaded the whole listing (megabytes) beside the copy the feed already kept fresh: the Home widget every 15 s, a chat behind a queue blocker every 5 s.

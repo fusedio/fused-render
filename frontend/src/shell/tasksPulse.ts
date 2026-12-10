@@ -811,6 +811,36 @@ let feedLoad: (() => void) | null = null;
  *  below already makes overlapping reads harmless — this only has to collapse
  *  the burst, not rate-limit the endpoint. */
 let refreshQueued = false;
+/** How many listing reads this document has started, and whether the newest
+ *  one is still out — what `readListingOnce` asks before it trusts the held
+ *  rows over the read on its way. */
+let readsStarted = 0;
+let readInFlight = false;
+/** The long-poll sat a hidden spell out, so the held rows may be missing what
+ *  moved meanwhile until its first answer after waking lands. */
+let listingBehind = false;
+/** `readListingOnce` callers waiting on a read. `after` is how many reads had
+ *  started when the caller asked: only a read started later answers it. */
+interface ReadWaiter {
+  after: number;
+  resolve(rows: Task[]): void;
+  reject(err: unknown): void;
+}
+const readWaiters = new Set<ReadWaiter>();
+/** Test seam: the env a feed started without one uses — the browser's own in
+ *  the app. A suite whose code reaches the feed through `readListingOnce`
+ *  installs a scripted one (`setListingEnvForTests`), since bun has a real
+ *  WebSocket to wander off on. */
+let envForTests: ListingEnv | null = null;
+
+function settleReads(started: number, outcome: { rows: Task[] } | { error: unknown }) {
+  for (const w of [...readWaiters]) {
+    if (w.after >= started) continue;
+    readWaiters.delete(w);
+    if ("rows" in outcome) w.resolve(outcome.rows);
+    else w.reject(outcome.error);
+  }
+}
 
 function emitDrafts(delta: DraftsDelta | undefined) {
   if (!delta) return;
@@ -884,9 +914,12 @@ function startFeed(env: ListingEnv) {
 
   const load = async () => {
     const mine = ++seat;
+    const started = ++readsStarted;
+    readInFlight = true;
     try {
       const res = await read();
       if (stopped || seat !== mine) return;
+      readInFlight = false;
       // The catch-up has landed (or this read superseded it): deltas count again.
       catchingUp = false;
       const fresh = (Array.isArray(res?.tasks) ? res.tasks : []).filter(
@@ -894,9 +927,13 @@ function startFeed(env: ListingEnv) {
       );
       // A full listing that left before a delta landed is OLDER than what is on
       // screen; applying it would roll the rows back and the generation with
-      // them. The next read catches up.
+      // them. The next read catches up. A caller waiting on this read gets the
+      // held rows, which are newer than it.
       if (typeof res?.generation === "number") {
-        if (res.generation < listingGen) return;
+        if (res.generation < listingGen) {
+          settleReads(started, { rows: readListing() ?? fresh });
+          return;
+        }
         listingGen = res.generation;
       }
       listingFailed = false;
@@ -906,8 +943,10 @@ function startFeed(env: ListingEnv) {
       rememberListing(rows);
       publishTasks(rows);
       emitListing({ rows, failed: false, delta: null });
-    } catch {
+      settleReads(started, { rows });
+    } catch (err) {
       if (stopped || seat !== mine) return;
+      readInFlight = false;
       // A FAILED catch-up still ends it: holding deltas for ever behind a read
       // that will never land is worse than folding them into whatever comes next,
       // and the failure below forgets the rows anyway.
@@ -919,6 +958,7 @@ function startFeed(env: ListingEnv) {
       listingGen = -1;
       forgetListing();
       emitListing({ rows: [], failed: true, delta: null });
+      settleReads(started, { error: err });
     }
   };
 
@@ -926,6 +966,7 @@ function startFeed(env: ListingEnv) {
     let gen = -1;
     while (!stopped) {
       if (env.hidden()) {
+        listingBehind = true;
         const wait = env.whenVisible();
         waking = wait;
         await wait.promise;
@@ -967,6 +1008,9 @@ function startFeed(env: ListingEnv) {
       // the pulse is never polled (`fedElsewhere`), so without this the map was
       // read once per document and a dot dismissed elsewhere stayed lit here.
       adoptServerSeen(r.seen, departedSeen);
+      // An answer after a hidden spell names everything that moved during it,
+      // and is folded below before anything else can ask for the rows.
+      listingBehind = false;
       // The first call is a handshake that only learns the current generation
       // (T:18387-18389); the floor refresh covers what moved inside it.
       const handshake = gen < 0;
@@ -1072,6 +1116,8 @@ function startFeed(env: ListingEnv) {
   return () => {
     stopped = true;
     feedLoad = null;
+    readInFlight = false;
+    listingBehind = false;
     if (abort) {
       abort.abort();
       abort = null;
@@ -1098,7 +1144,7 @@ function startFeed(env: ListingEnv) {
  */
 export function subscribeListing(
   cb: (ev: ListingEvent) => void,
-  env: ListingEnv = browserListingEnv(),
+  env: ListingEnv = envForTests ?? browserListingEnv(),
 ): () => void {
   listingSubs.add(cb);
   // THE REPLAY, AND BEFORE THE FEED STARTS RATHER THAN ONLY FOR LATE ARRIVALS:
@@ -1302,6 +1348,65 @@ export function listingFeedLive(): boolean {
   return listingSubs.size > 0;
 }
 
+/**
+ * THE LISTING, ONCE — for a reader that wants the rows at one moment rather
+ * than following them (the Home widget, the chat's menu, its usage-limit word,
+ * its queue caption, the New task card's title lookup).
+ *
+ * Each of those used to `GET /api/tasks` on its own: the whole machine's
+ * listing, megabytes of JSON, downloaded again beside the copy this module
+ * already holds and keeps fresh. Now they read that copy (D1611).
+ *
+ * Default: the held rows, when the feed is live and they are current — no
+ * read on its way, no hidden spell the long-poll has not caught up on.
+ * Otherwise the next read the feed makes, starting the feed for that one
+ * answer when nothing else has it running.
+ *
+ * `fresh`: a read that STARTS after this call, for a caller reacting to a
+ * change it knows the held rows may not have yet (a turn just ended, an
+ * archive just landed, `tasks-changed` just rang). It is the feed's own read,
+ * so the feed's own poke and every other fresh caller in the same tick share
+ * it.
+ *
+ * Rejects with the read's error when that read fails.
+ */
+export function readListingOnce(
+  opts: { fresh?: boolean } = {},
+  env?: ListingEnv,
+): Promise<Task[]> {
+  const fresh = !!opts.fresh;
+  const live = listingSubs.size > 0;
+  const held = readListing();
+  if (!fresh && live && held !== null && !listingBehind && !readInFlight && !refreshQueued) {
+    return Promise.resolve(held);
+  }
+  return new Promise<Task[]>((resolve, reject) => {
+    let off: (() => void) | null = null;
+    const done = () => {
+      const stop = off;
+      off = null;
+      stop?.();
+    };
+    readWaiters.add({
+      // Unforced, the read already on its way answers; forced, only a later one.
+      after: fresh ? readsStarted : 0,
+      resolve: (rows) => {
+        done();
+        resolve(rows);
+      },
+      reject: (err) => {
+        done();
+        reject(err);
+      },
+    });
+    // Held for the length of the wait, so the feed cannot stop under it; a feed
+    // that was not running starts here, and its first read is the answer. A
+    // closure of its own: `listingSubs` is a Set.
+    off = subscribeListing(() => {}, env);
+    if (live && (fresh || (!readInFlight && !refreshQueued))) refreshListing();
+  });
+}
+
 /** Test seam: the seen map this document currently holds. */
 export function readTasksSeenForTests(): TasksSeen {
   return seen;
@@ -1319,4 +1424,13 @@ export function resetListingFeedForTests() {
   listingFailed = false;
   refreshQueued = false;
   listing = null;
+  readWaiters.clear();
+  readsStarted = 0;
+  readInFlight = false;
+  listingBehind = false;
+}
+
+/** Test seam: see `envForTests`. `null` puts the browser's env back. */
+export function setListingEnvForTests(env: ListingEnv | null) {
+  envForTests = env;
 }

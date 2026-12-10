@@ -46,7 +46,6 @@ import {
 import {
   archiveTask,
   downloadTaskTranscript,
-  getTasks,
   unarchiveTask,
   type Task,
 } from "@platform/lib/api";
@@ -59,6 +58,7 @@ import { fetchTerminalCommand as fetchAgentTerminalCommand } from "../protocol/a
 import { forgetSessionSeed } from "./useRecentTasks";
 import { useAgent } from "./agent-context";
 import { useArchiveConfirm } from "@shell/archive-confirm";
+import { readListingOnce } from "@shell/tasksPulse";
 import { agentNamed, isBackendOff, useAgentBackends } from "@platform/lib/agent-backends";
 
 /** Live by the listing's own clock (T:13166-13169). `needs_attention` is NOT
@@ -155,8 +155,14 @@ export function useTaskId(sessionId: string): string {
     };
 
     /** One read, shared with any other mount asking for the same session in the
-     *  same window. Resolves when the answer (or the failure) has landed. */
-    const ask = (): Promise<void> => {
+     *  same window. Resolves when the answer (or the failure) has landed.
+     *
+     *  THE DOCUMENT'S HELD LISTING, not a download of its own (tasksPulse
+     *  `readListingOnce`). The first ask takes the rows as held: a number never
+     *  changes once allocated, so any listing that has it is right. Asking
+     *  AGAIN means the rows did not have it, so the retries and the pushes ask
+     *  for a read that starts now. */
+    const ask = (fresh: boolean): Promise<void> => {
       // Someone else is already asking: join their wake-up list rather than
       // firing a second identical read (and rather than silently going without
       // an answer, which is what a bare flag did).
@@ -167,9 +173,9 @@ export function useTaskId(sessionId: string): string {
       }
       const waiters = new Set<() => void>([wake]);
       inflight.set(sessionId, waiters);
-      return getTasks()
-        .then((data) => {
-          const task = (data.tasks || []).find((t) => t && t.key === sessionId);
+      return readListingOnce({ fresh })
+        .then((tasks) => {
+          const task = tasks.find((t) => t && t.key === sessionId);
           // Recorded BEFORE the number check, and the order matters: a task with
           // no number allocated yet is still a task the kebab can archive, and
           // `null` is the real answer "this chat is not a task" (T:12712-12718).
@@ -191,7 +197,7 @@ export function useTaskId(sessionId: string): string {
      *  `at` is the index into `ASK_AGAIN_MS`, so the schedule decays and ENDS;
      *  a session that never becomes a task stops costing reads. */
     const askThen = (at: number) => {
-      void ask().then(() => {
+      void ask(at > 0).then(() => {
         if (!live || taskIds.has(sessionId)) return;
         const wait = ASK_AGAIN_MS[at];
         if (wait === undefined) return;
@@ -208,7 +214,7 @@ export function useTaskId(sessionId: string): string {
     // land on one handler.
     const poke = () => {
       if (!live || taskIds.has(sessionId)) return;
-      void ask();
+      void ask(true);
     };
     const onStorage = (ev: StorageEvent) => {
       if (!ev.key || ev.key === CHAT_ACTIVITY_KEY) poke();
@@ -426,12 +432,17 @@ export function Kebab({
     archiveSeq.current += 1;
   }, [sessionId]);
 
-  const refresh = useCallback(async () => {
+  /** `fresh`: this re-read answers something that just moved — a turn
+   *  boundary, an announcement, the menu opening, a failed press — so it waits
+   *  for a listing read that starts now rather than taking the document's held
+   *  rows (tasksPulse `readListingOnce`), which may not have heard yet. Entering
+   *  a session takes the held rows. */
+  const refresh = useCallback(async (fresh = true) => {
     if (!sessionId) return;
     const id = sessionId;
     try {
-      const data = await getTasks();
-      const task = (data.tasks || []).find((t) => t && t.key === id);
+      const tasks = await readListingOnce({ fresh });
+      const task = tasks.find((t) => t && t.key === id);
       // The session can change while this is in flight (the reader clicked a
       // recent chat as the menu opened); a stale answer must not label the item
       // for a conversation nobody is looking at any more (T:13195).
@@ -444,6 +455,10 @@ export function Kebab({
       // Fails closed; see the note above.
     }
   }, [sessionId]);
+
+  /** The session this effect last read for: a re-run on the SAME session is
+   *  `running` moving, which is news the held listing may not have yet. */
+  const readFor = useRef("");
 
   /**
    * THE ROW BEHIND THIS CHAT, RE-READ WHENEVER IT MOVES (R3-2).
@@ -469,9 +484,10 @@ export function Kebab({
    * whose task row was created after that hook went quiet — `hasTask` is read
    * off the same map.
    *
-   * One `/api/tasks` read per turn boundary, and it FAILS CLOSED exactly as
-   * `refresh` does everywhere else: a listing we could not read leaves the
-   * previously confirmed reading standing rather than guessing a new one.
+   * One listing read per turn boundary (the feed's, see `refresh`), and it
+   * FAILS CLOSED exactly as `refresh` does everywhere else: a listing we could
+   * not read leaves the previously confirmed reading standing rather than
+   * guessing a new one.
    */
   useEffect(() => {
     if (!sessionId) return;
@@ -479,7 +495,9 @@ export function Kebab({
     const poke = () => {
       if (live) void refresh();
     };
-    poke();
+    const turned = readFor.current === sessionId;
+    readFor.current = sessionId;
+    void refresh(turned);
     const onStorage = (ev: StorageEvent) => {
       if (!ev.key || ev.key === CHAT_ACTIVITY_KEY) poke();
     };

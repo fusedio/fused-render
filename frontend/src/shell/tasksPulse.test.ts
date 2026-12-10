@@ -13,6 +13,7 @@ import {
   listingFeedLive,
   onGone,
   readListing,
+  readListingOnce,
   readTasksSeenForTests,
   refreshListing,
   resetListingFeedForTests,
@@ -464,6 +465,97 @@ describe("subscribeListing", () => {
     await settle();
     off();
     expect(seen[seen.length - 1].rows.map((t) => t.key)).toEqual(["a"]);
+  });
+});
+
+describe("readListingOnce", () => {
+  const keys = (rows: Task[]) => rows.map((t) => t.key);
+
+  test("the held rows, with no read of its own, while the feed is live", async () => {
+    const e = env([{ generation: 1 }], [{ tasks: [row("a")] }]);
+    const off = subscribeListing(() => {}, e);
+    await settle();
+    expect(keys(await readListingOnce())).toEqual(["a"]);
+    expect(e.readCount()).toBe(1);
+    off();
+  });
+
+  test("with no feed running it starts one for this answer, and stops it after", async () => {
+    const e = env([], [{ tasks: [row("a")] }]);
+    const answer = readListingOnce({}, e);
+    expect(listingFeedLive()).toBe(true);
+    expect(keys(await answer)).toEqual(["a"]);
+    expect(e.readCount()).toBe(1);
+    expect(listingFeedLive()).toBe(false);
+  });
+
+  test("rows a STOPPED feed left behind are not trusted: they may be any age", async () => {
+    const first = env([], [{ tasks: [row("a")] }]);
+    const off = subscribeListing(() => {}, first);
+    await settle();
+    off();
+    expect(keys(readListing() ?? [])).toEqual(["a"]);
+    const second = env([], [{ tasks: [row("b")] }]);
+    expect(keys(await readListingOnce({}, second))).toEqual(["b"]);
+    expect(second.readCount()).toBe(1);
+  });
+
+  test("a read already on its way answers an unforced caller, at no extra cost", async () => {
+    const e = env([], [{ tasks: [row("a")] }]);
+    const off = subscribeListing(() => {}, e);
+    // The feed's first read has left and not landed.
+    expect(keys(await readListingOnce())).toEqual(["a"]);
+    expect(e.readCount()).toBe(1);
+    off();
+  });
+
+  test("`fresh` is a read that starts now, shared by every fresh caller in the tick", async () => {
+    const e = env([{ generation: 1 }], [{ tasks: [row("a")] }, { tasks: [row("b")] }]);
+    const off = subscribeListing(() => {}, e);
+    await settle();
+    const [one, two] = await Promise.all([
+      readListingOnce({ fresh: true }),
+      readListingOnce({ fresh: true }),
+    ]);
+    expect(e.readCount()).toBe(2);
+    expect(keys(one)).toEqual(["b"]);
+    expect(keys(two)).toEqual(["b"]);
+    // The feed's own subscriber is still following: the read was the feed's.
+    expect(listingFeedLive()).toBe(true);
+    expect(keys(readListing() ?? [])).toEqual(["b"]);
+    off();
+  });
+
+  test("after a hidden spell the held rows are not trusted until the long-poll catches up", async () => {
+    // The long-poll sits a hidden tab out, so what moved meanwhile is not in
+    // the held rows yet.
+    const e = env([], [{ tasks: [row("a")] }, { tasks: [row("b")] }]);
+    const off = subscribeListing(() => {}, { ...e, hidden: () => true });
+    await settle();
+    expect(keys(await readListingOnce())).toEqual(["b"]);
+    expect(e.readCount()).toBe(2);
+    off();
+  });
+
+  test("a failed read rejects with its error", async () => {
+    const e = env([], ["boom"]);
+    await expect(readListingOnce({}, e)).rejects.toThrow("no such folder");
+    expect(listingFeedLive()).toBe(false);
+  });
+
+  test("a read the generation guard drops answers with the newer rows held", async () => {
+    const e = env(
+      [{ generation: 1 }, { generation: 5, rows: [row("b", 9)] }],
+      [
+        { tasks: [row("a", 1)], generation: 1 },
+        { tasks: [row("a", 1)], generation: 4 },
+      ],
+    );
+    const off = subscribeListing(() => {}, e);
+    await settle();
+    expect(keys(await readListingOnce({ fresh: true }))).toEqual(["b", "a"]);
+    expect(e.readCount()).toBe(2);
+    off();
   });
 });
 
