@@ -3805,11 +3805,7 @@ def test_name_custom_once_skips_hosted_and_old_clis(tmp_path, monkeypatch):
     assert canvases_mod.name_custom_once() == "skipped:hosted"
     toml.write_text("", encoding="utf-8")
     assert canvases_mod.name_custom_once() == "skipped:not_configured"
-    # A bare host is the API root at the top level but `<host>/server/v1` in a
-    # table: moving it would retarget every `custom` run.
     toml.write_text('base_url = "https://fused.acme.example.com"\n', encoding="utf-8")
-    assert canvases_mod.name_custom_once() == "skipped:bare_host"
-    toml.write_text('base_url = "https://fused.acme.example.com/server/v1/"\n', encoding="utf-8")
     monkeypatch.setattr(canvases_mod, "named_envs_supported", lambda wait=False: False)
     assert canvases_mod.name_custom_once() == "skipped:cli_outdated"
 
@@ -3880,3 +3876,4 @@ def test_check_reports_a_gated_workbench(harness, monkeypatch):
     assert res.json() == {"api_url": "https://fused.acme.example.com/server/v1",
                           "web_url": "https://fused.acme.example.com",
                           "host": "fused.acme.example.com", "reachable": True, "gated": True}
+

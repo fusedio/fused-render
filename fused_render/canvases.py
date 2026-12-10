@@ -1788,9 +1788,7 @@ def _run_env_cli(args: list[str]) -> tuple[dict | None, JSONResponse | None]:
 # then strips base_url, [auth] and [render] from the top level) — same key, so
 # its clones (`~/Fused/canvas/custom/…`), their Claude sessions, the links and
 # the preferences never move — and from then on `custom` is a deployment like
-# any other: Edit, Remove, its own switch. A top level whose base_url is a bare
-# host stays where it is (`_top_level_unmovable`): fused uses it verbatim there
-# but as `<host>/server/v1` in a table. The table keeps every `[auth]` field
+# any other: Edit, Remove, its own switch. The table keeps every `[auth]` field
 # verbatim, the same credentials file (no new sign-in) and the proxy setting it
 # had. No marker: once moved there is no top level left to move, so a removed
 # `custom` stays removed; a top level something writes back later is moved again.
@@ -1803,6 +1801,10 @@ def _run_env_cli(args: list[str]) -> tuple[dict | None, JSONResponse | None]:
 # before it recorded the top level's base_url as written (`_same_api_url`).
 _NAME_CUSTOM_LOCK = threading.Lock()
 _NAME_CUSTOM_STARTED = False
+# How long server start waits for the move (a probe and one CLI call, under a
+# second when warm): well inside the desktop app's 60 s readiness cutoff,
+# which every other startup handler shares. Past it the gate still holds.
+_NAME_CUSTOM_START_WAIT = 10.0
 
 
 def _custom_label(api_url: str) -> str:
@@ -1817,19 +1819,12 @@ def _custom_label(api_url: str) -> str:
 
 def _top_level_unmovable() -> str | None:
     """Why the settings file's top level is not moved (cheap local reads),
-    else None. A hosted URL is no on-prem deployment. A bare host is used
-    VERBATIM at the top level (`https://fused.acme.com` is the API root),
-    while a table's resolves to `<host>/server/v1` (fused's rule for named
-    deployments): moving it would change where every `custom` run goes, so
-    it stays the top level, as before."""
+    else None. A hosted URL is no on-prem deployment."""
     if not fused_settings_configured():
         return "not_configured"
-    raw = fused_settings_base_url().strip()
-    api_url = fused_envs.normalize_api_url(raw) or ""
+    api_url = fused_envs.normalize_api_url(fused_settings_base_url()) or ""
     if not api_url or api_url == _FUSED_DEFAULT_API_URL or api_url in _FUSED_API_WEB_URLS:
         return "hosted"
-    if api_url != raw.rstrip("/"):
-        return "bare_host"
     return None
 
 
@@ -1920,7 +1915,7 @@ def _kick_name_custom() -> threading.Thread | None:
 
 def start_name_custom(wait: float | None = None) -> None:
     """The move at server start (an `@on_startup` hook), awaited (at most
-    `wait`, default fusedcli.CUSTOM_SETTLE_WAIT) before the first request is
+    `wait`, default `_NAME_CUSTOM_START_WAIT`) before the first request is
     served: the `fused` wrapper, written before startup, still leaves FUSED_ENV
     unset for a `custom` clone, and a session running it after the move but
     before the wrapper is rewritten (`_after_deployments_changed`) would reach
@@ -1934,7 +1929,7 @@ def start_name_custom(wait: float | None = None) -> None:
         logger.warning("could not start the move of the custom env", exc_info=True)
         return
     if thread is not None:
-        thread.join(fusedcli.CUSTOM_SETTLE_WAIT if wait is None else wait)
+        thread.join(_NAME_CUSTOM_START_WAIT if wait is None else wait)
         if thread.is_alive():
             logger.warning("the move of the custom env is still running; serving anyway")
 
