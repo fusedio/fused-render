@@ -853,9 +853,13 @@ export function ClaudeRail({
   // screen (the feed says `failed`; the last good rows are still the best
   // answer).
   const [listing, setListing] = useState<Task[] | null>(() => readListing());
+  // The first read came back failed: nothing is on its way, so the ghost
+  // rings below stand down rather than shimmer for ever.
+  const [listFailed, setListFailed] = useState(false);
   useEffect(
     () =>
       subscribeListing((ev) => {
+        setListFailed(ev.failed);
         if (!ev.failed) setListing(ev.rows);
       }),
     [],
@@ -3877,6 +3881,20 @@ export function ClaudeRail({
         </button>
       </div>
       <div className="sidebar-rail-items">
+        {/* THE LIST IS ON ITS WAY (owner, 2026-12-10: "for tasks page we have
+            ghost loader, for right rail"): until the first listing lands the
+            rail drew nothing and its rings popped in. Ghost rings stand in
+            their seats, the shell's own `.skel-bar` shimmer, as the Tasks
+            page's ghost does (TasksSkeleton). A failed read shows none. */}
+        {!anyRing && listing === null && !listFailed && (
+          <div className="claude-rail-chats claude-rail-ghosts" role="status" aria-busy="true" aria-label="Loading chats">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="claude-rail-ghost" aria-hidden="true">
+                <span className="skel-bar claude-rail-ghost-ring" />
+              </span>
+            ))}
+          </div>
+        )}
         {anyRing && (
           <div
             ref={listRef}
