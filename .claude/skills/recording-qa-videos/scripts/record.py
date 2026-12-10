@@ -1,11 +1,12 @@
-"""Record ONE side of a before/after comparison, headless.
+"""Record ONE side of a QA video, headless: a walkthrough of one build
+(--single), or one side of a before/after comparison.
 
     record.py --side base --scenes scenes.json --out out/base.webm \
         --base http://main.localhost:18801 --fix http://pr.localhost:18802 \
         --base-label main --fix-label "PR #1234"
 
-Run it once per side (the other side's server should be DOWN or idle), then
-compose.py cuts the two clips together. See SKILL.md for the scenes file.
+For a comparison run it once per side (the other side's server DOWN or idle),
+then compose.py cuts the two clips together. See SKILL.md for the scenes file.
 """
 import argparse
 import json
@@ -26,14 +27,15 @@ p.add_argument("--base-label", default="main")
 p.add_argument("--fix-label", default="PR")
 p.add_argument("--round", type=int, default=8000, help="ms per round; the same for both sides")
 p.add_argument("--port", type=int, default=18800, help="static server for compare.html")
-p.add_argument("--session", default="", help="agent-browser session name (default: beforeafter-<side>)")
+p.add_argument("--single", action="store_true", help="one build only: the panel takes the whole frame")
+p.add_argument("--session", default="", help="agent-browser session name (default: qavideo-<side>)")
 a = p.parse_args()
 
-session = a.session or f"beforeafter-{a.side}"
+session = a.session or f"qavideo-{a.side}"
 scenes = json.load(open(a.scenes))["scenes"]
 query = urllib.parse.urlencode({
     "only": a.side, "base": a.base, "fix": a.fix, "baseLabel": a.base_label, "fixLabel": a.fix_label,
-    "harness": os.path.join(HERE, "side.html"), "round": a.round,
+    "harness": os.path.join(HERE, "side.html"), "round": a.round, **({"single": 1} if a.single else {}),
 })
 page = f"http://127.0.0.1:{a.port}/compare.html?{query}"
 out = os.path.abspath(a.out)
@@ -82,8 +84,19 @@ with static_server(a.port):
     print(ab(session, "record", "stop"))
     ab(session, "close")
 
+failed = 0
 for row in log:
-    print(f"{row['side']}  {row['scene'][:50]:50}  run {row['round']}  {row['ms']:>7} ms  {row['event']}  {row.get('count')}")
+    if row.get("kind") == "walk":
+        print(f"{row['side']}  {row['scene'][:50]:50}  walkthrough  {row['ms']:>7} ms")
+        for k, step in enumerate(row["steps"]):
+            mark = ("✓" if step["ok"] else "✗") if step["checked"] or not step["ok"] else "·"
+            failed += not step["ok"]
+            print(f"      {mark} {k + 1}. {step['say'][:70]}" + ("" if step["ok"] else f"   [{step['event']}]"))
+    else:
+        failed += row["event"] != "shown"
+        print(f"{row['side']}  {row['scene'][:50]:50}  run {row['round']}  {row['ms']:>7} ms  {row['event']}  {row.get('count')}")
+if failed:
+    print(f"{failed} step(s) or run(s) did not land: fix the script or the bug before composing")
 # What compose.py reads beside the clip: every run in page time, and the page
 # time of the sync mark (runs.py).
 json.dump({"sync": float(sync), "runs": log}, open(os.path.splitext(out)[0] + ".log.json", "w"), indent=1)

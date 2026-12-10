@@ -22,6 +22,18 @@
   .veil { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 17px; background: #111; text-align: center; }
   .veil b { display: block; color: var(--fg); font-size: 22px; font-weight: 600; margin-bottom: 4px; }
   .veil.off { display: none; }
+  .state.ok { color: var(--ok); }
+  .state.bad { color: #e5534b; }
+  /* ONE BUILD: a walkthrough of a single server takes the whole frame. */
+  body.single main { grid-template-columns: 1fr; }
+  body.single section.off { display: none; }
+  /* A WALKTHROUGH (a scene with `steps`): no stopwatch unless the scene asks,
+     and the step being shown is written across the foot of the frame. */
+  body.walk:not(.timed) .clock { visibility: hidden; }
+  #caption { display: none; height: 58px; padding: 0 22px; align-items: center; gap: 14px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  #caption .n { flex: 0 0 auto; font: 600 15px ui-monospace, SFMono-Regular, Menlo, monospace; color: #111; background: #ffd43b; border-radius: 6px; padding: 5px 9px; }
+  body.walk #caption { display: flex; }
+  body.walk main { height: calc(100% - 76px - 58px); padding-bottom: 0; }
   /* THE SYNC MARK: a corner square that goes white once, before the first
      scene, at a page time the log records (`window.__sync`). runs.py finds that frame in the clip, and
      with it turns every logged page time into a clip time. 16px at 0,0 is a
@@ -44,8 +56,10 @@
     <div class="stage"><iframe></iframe><div class="veil"><div></div></div></div>
   </section>
 </main>
+<footer id="caption"><span class="n"></span><span class="t"></span></footer>
 <script>
-// The page that is RECORDED. Two panels, each a stopwatch over one server's app.
+// The page that is RECORDED. Two panels (or one, `?single=1`), each over one
+// server's app: a stopwatch for timed runs, a caption and ✓/✗ for walkthroughs.
 //
 //   ?only=base|fix     ONE side per recording. The two clips are cut together
 //                      afterwards (compose.py), so the two servers and the two
@@ -80,8 +94,12 @@ for (const [name, s] of Object.entries(SIDES)) {
   s.t0 = null; s.stopped = null; s.ready = false; s.waiters = {};
 }
 // The other panel stays on the page (the frame's geometry must be the same in
-// both clips) but is never driven.
-for (const name of Object.keys(SIDES)) if (ONLY && name !== ONLY) delete SIDES[name];
+// both clips) but is never driven. `?single=1`: there is no other build; the
+// one panel takes the frame.
+if (Q.get("single")) document.body.classList.add("single");
+for (const name of Object.keys(SIDES)) {
+  if (ONLY && name !== ONLY) { SIDES[name].el.classList.add("off"); delete SIDES[name]; }
+}
 const all = () => Object.values(SIDES);
 const both = (fn) => Promise.all(all().map(fn));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,7 +147,11 @@ const next = (s, event, timeout) => new Promise((res) => {
   s.waiters[event] = res;
   setTimeout(() => { if (s.waiters[event] === res) { delete s.waiters[event]; res(null); } }, timeout);
 });
-const say = (s, text) => { s.state.textContent = text; };
+const say = (s, text, verdict) => {
+  s.state.textContent = text;
+  s.state.classList.toggle("ok", verdict === true);
+  s.state.classList.toggle("bad", verdict === false);
+};
 const veil = (s, text) => {
   if (text === null) return s.veil.classList.add("off");
   s.veil.classList.remove("off");
@@ -179,7 +201,10 @@ window.scene = async (sc) => {
   window.__done = false;
   document.getElementById("title").textContent = sc.title || "";
   document.getElementById("sub").textContent = sc.sub || "";
+  document.body.classList.toggle("walk", !!sc.steps);
+  document.body.classList.toggle("timed", !!sc.timed);
   all().forEach((s) => { zero(s); say(s, "idle"); });
+  if (sc.steps) { await walk(sc); window.__done = true; return; }
   const rounds = sc.rounds || 1;
   const timeout = sc.timeout || 180000;
   const start = performance.now();
@@ -206,12 +231,66 @@ window.scene = async (sc) => {
       say(s, ok ? (sc.done || "{count} on screen").replace("{count}", Number(got.count).toLocaleString("en-US")) : got ? got.event : "timed out");
       // `at`: when the clock started, in this page's own time. runs.py turns it
       // into the run's place in the clip through the sync mark.
-      window.__log.push({ scene: sc.title, round: i, side: s.name, at: Math.round(t0), ms: Math.round(s.stopped - t0), event: got ? got.event : "timeout", count: got && got.count });
+      window.__log.push({ kind: "run", scene: sc.title, round: i, side: s.name, at: Math.round(t0), ms: Math.round(s.stopped - t0), event: got ? got.event : "timeout", count: got && got.count });
     });
     // A fixed round length, so run N starts at the same offset in both clips.
     await sleep(Math.max(1500, ROUND_MS - (performance.now() - t0)));
   }
   window.__done = true;
 };
+
+/**
+ * A WALKTHROUGH: a scene with `steps`. Each step is said across the foot of the
+ * frame, done in the app with the pointer and a labelled box drawn over it, and
+ * (when it has an `expect`) checked: the panel says ✓ or ✗.
+ *
+ *   steps[]:
+ *     say        the caption: what the viewer should notice, in plain words
+ *     cmd, …     a harness command and its fields (open / click / type / mark /
+ *                unmark / scroll / wait); `label` draws the box and its tag
+ *     expect     {ready, notReady}: what must be on screen afterwards
+ *     pass       the panel's words when it is (default: the caption)
+ *     hold       ms the step stays on screen after it lands (default 1800)
+ *     timeout    ms before the step counts as failed (default 15000)
+ *   timed        show the stopwatch over the whole walkthrough
+ *
+ * The log gets one row per side: the scene's place in the clip and every
+ * step's verdict.
+ */
+async function walk(sc) {
+  const cap = document.getElementById("caption");
+  const start = performance.now();
+  await both(async (s) => { veil(s, "connecting…"); await mount(s); veil(s, null); if (sc.timed) s.t0 = start; });
+  const verdicts = Object.fromEntries(all().map((s) => [s.name, []]));
+  for (let k = 0; k < sc.steps.length; k++) {
+    const { say: words, expect, pass, hold, timeout, ...cmd } = sc.steps[k];
+    const wait = timeout || 15000;
+    cap.querySelector(".n").textContent = `${k + 1} / ${sc.steps.length}`;
+    cap.querySelector(".t").textContent = words || "";
+    await both(async (s) => {
+      let got = { event: "shown" };
+      if (cmd.cmd) {
+        const landed = next(s, "*", wait + 2000);
+        send(s, cmd, k, wait);
+        got = await landed;
+      }
+      if (got && got.event === "shown" && expect) {
+        const landed = next(s, "*", wait + 2000);
+        send(s, { cmd: "wait", ...expect }, k, wait);
+        got = await landed;
+      }
+      const ok = !!got && got.event === "shown";
+      // Only a step that CHECKS something earns a tick: an action that merely ran proves nothing.
+      if (expect || !ok) say(s, ok ? `✓ ${pass || words || "as expected"}` : `✗ ${words || "step"}: ${got ? got.event : "timed out"}`, ok);
+      verdicts[s.name].push({ say: words || "", ok, checked: !!expect, event: got ? got.event : "timeout" });
+    });
+    await sleep(hold ?? 1800);
+  }
+  const end = performance.now();
+  for (const s of all()) {
+    if (sc.timed) s.stopped = end;
+    window.__log.push({ kind: "walk", scene: sc.title, side: s.name, at: Math.round(start), ms: Math.round(end - start), steps: verdicts[s.name] });
+  }
+}
 </script>
 </body></html>

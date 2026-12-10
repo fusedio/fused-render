@@ -35,16 +35,22 @@ fetch(Q.get("data") || "cards.json").then((r) => r.json()).then((d) => {
   const intro = document.getElementById("intro");
   intro.querySelector("h1").textContent = d.intro.title;
   (d.intro.lines || []).forEach((line, i) => intro.querySelector(".lines").append(el("p", line, i === 0 ? "lead" : "")));
-  intro.querySelector(".l").textContent = "left: " + d.left;
-  intro.querySelector(".r").textContent = "right: " + d.right;
+  // Two builds: the legend says which side is which. One build: no legend.
+  if (d.left && d.right) {
+    intro.querySelector(".l").textContent = "left: " + d.left;
+    intro.querySelector(".r").textContent = "right: " + d.right;
+  } else intro.querySelector(".lg").remove();
   const outro = document.getElementById("outro");
   outro.querySelector("h2").textContent = d.outro.heading;
+  // `columns`: the table's head (default: the two builds). A row is its label
+  // and one cell per column; the LAST cell is the one in green (the result).
+  const columns = d.outro.columns || ["", d.left, d.right];
   const head = document.createElement("tr");
-  head.append(el("th", ""), el("th", d.left), el("th", d.right));
+  head.append(...columns.map((c) => el("th", c || "")));
   outro.querySelector("table").append(head);
-  for (const [what, before, after] of d.outro.rows || []) {
+  for (const [what, ...cells] of d.outro.rows || []) {
     const tr = document.createElement("tr");
-    tr.append(el("td", what), el("td", before, "n"), el("td", after, "n a"));
+    tr.append(el("td", what), ...cells.map((c, i) => el("td", c, i === cells.length - 1 ? "n a" : "n")));
     outro.querySelector("table").append(tr);
   }
   outro.querySelector(".foot").textContent = d.outro.foot || "";

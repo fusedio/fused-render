@@ -1,4 +1,4 @@
-"""Where each stopwatch run sits in a recorded clip.
+"""Where each timed run and each walkthrough scene sits in a recorded clip.
 
     runs.py <clip.webm>   ->   {"offset", "runs": [[start_s, end_s], …]}
 
@@ -37,6 +37,8 @@ def find_runs(clip: str) -> dict:
         "offset": round(offset, 2),
         "runs": [[round(r["at"] / 1000.0 + offset, 2), round((r["at"] + r["ms"]) / 1000.0 + offset, 2)]
                  for r in log["runs"]],
+        # "run": a timed action. "walk": a walkthrough scene, start to end.
+        "kinds": [r.get("kind", "run") for r in log["runs"]],
     }
 
 

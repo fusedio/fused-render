@@ -24,7 +24,7 @@ os.makedirs(out, exist_ok=True)
 staged = os.path.join(HERE, "out", "cards.json")
 os.makedirs(os.path.dirname(staged), exist_ok=True)
 shutil.copyfile(a.data, staged)
-session = "beforeafter-cards"
+session = "qavideo-cards"
 with static_server(a.port):
     ab(session, "set", "viewport", str(WIDTH), str(HEIGHT))
     ab(session, "set", "media", "dark")
