@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base } from '@e2e-dev/web';
+import { appClaudeAuthEnv } from '../app-env.ts';
 
 /** A task row as GET /api/tasks returns it (only the fields tests read). */
 export type TaskRow = {
@@ -22,7 +23,7 @@ export type TasksApi = {
 };
 
 /** True when the app's own `claude` can sign in (see e2e.config.ts). */
-export const appClaudeAuth = !!(process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN);
+export const appClaudeAuth = Object.keys(appClaudeAuthEnv()).length > 0;
 
 async function call(base: string, path: string, body?: unknown): Promise<unknown> {
   const res = await fetch(new URL(path, base), {

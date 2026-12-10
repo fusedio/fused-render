@@ -13,7 +13,8 @@
 //      whose settings.json defaults every new task to Haiku at Low effort, so
 //      the tests that really run a task cost as little as possible. It is
 //      authenticated only by ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN
-//      (`claude setup-token`); with neither, those tests skip.
+//      (`claude setup-token`), from e2e/.env.local or the environment; with
+//      neither, those tests skip.
 //
 // This file is imported again by every worker and every `e2e mcp` session, so
 // it has no side effects at the top level: the server's state directory is
@@ -27,9 +28,7 @@ import type { E2EConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { claudeCode } from '@e2e-dev/acp';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-
-const envFile = new URL('.env.local', import.meta.url);
-if (existsSync(envFile)) process.loadEnvFile(envFile);
+import { appClaudeAuthEnv } from './app-env.ts';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const venvPython = join(repoRoot, '.venv', 'bin', 'python');
@@ -78,9 +77,9 @@ const app = {
     executable: python,
     args: ['-m', 'fused_render.cli', 'serve', '--port', '{port}', '--no-browser'],
     cwd: repoRoot,
-    env: () => serverState(),
-    // Auth for the app's own `claude` (see 2. above). Nothing else leaks in.
-    inheritEnv: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'],
+    // Auth for the app's own `claude` (see 2. above) comes from app-env.ts.
+    // The child gets only PATH, HOME, temp vars and this: nothing else leaks in.
+    env: () => ({ ...serverState(), ...appClaudeAuthEnv() }),
     log: '.e2e/logs/app.log',
     startupTimeout: 120_000,
   },

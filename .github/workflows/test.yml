@@ -183,7 +183,9 @@ jobs:
   # and the output is never committed, so tests always need a fresh build.
   frontend:
     needs: detect-changes
-    if: needs.detect-changes.outputs.app == 'true'
+    # e2e too: the scenario job needs the shell build, and a PR that only
+    # re-records e2e/.e2e/cache must still run it.
+    if: needs.detect-changes.outputs.app == 'true' || needs.detect-changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -317,9 +319,9 @@ jobs:
           npm ci --no-audit --no-fund
           npx @e2e-dev/web install chromium --with-deps
 
-      # The app spawns `claude` from PATH to run a task. Pinned, like Bun above.
+      # The app spawns `claude` from PATH to run a task, and its New task dialog
+      # offers Claude only when the CLI is installed. Pinned, like Bun above.
       - name: Install Claude Code CLI
-        if: env.ANTHROPIC_API_KEY != ''
         run: npm install -g @anthropic-ai/claude-code@2.1.335
 
       - name: Run scenario tests
@@ -330,6 +332,7 @@ jobs:
         if: always()
         with:
           name: e2e-report
+          include-hidden-files: true
           path: |
             e2e/.e2e/
             !e2e/.e2e/cache/
