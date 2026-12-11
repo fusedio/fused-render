@@ -14551,15 +14551,23 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616; a preference, off by default).
   Preferences → Experimental flags, "Tasks on the left"
-  (`tasks_left_enabled`, on only when stored `true`). On, a host window's two
-  sides swap. The task rail leaves the window's right edge and rides the
-  left bar's column: the bar's own icons, a hairline, the New chat door, a
-  hairline, the chats; then the favourites and the pinned bots above the
-  setup ring and Settings. Recent leaves the left bar. The panel stands next
-  to that column, its seam on its right edge, and the tabs take the rest;
-  nothing stands on the window's right edge (`--claude-rail-w` is 0). Every
+  (`tasks_left_enabled`, on only when stored `true`). On, the task rail
+  leaves the window's right edge and rides the left bar's column: the bar's
+  own icons, a hairline, a copy of the strip's + (WS-44: the same menu,
+  opening beside the bar; the strip keeps its own, and its shortcut), the New
+  chat door, then the chats with no hairline between; then the
+  favourites and the pinned bots above the setup ring and Settings. Recent
+  leaves the left bar. The panel keeps the window's right edge, its seam on
+  its left, as it is with the rail on the right; no rail stands after it
+  (`--claude-rail-w` is 0). POPUP FIRST: a rail on the left drives no panel
+  (WS-41's closed rule, whatever the panel does). A ring's hover or press
+  opens its card beside the rail, a favourite's too, with the panel open or
+  closed; a double-click, or the card's Open, takes the chat into the panel.
+  The New chat door is a card's door there: a hover previews the New task
+  card, a press holds it, and a double-click opens the panel on the Claude
+  home. The panel's chat ring wears no tab. Every
   rule of the rail's windows is the same rule in a mirror: a card stands to
   the rail's right, the same gap away; its grips are its right edge, its
   right corners, its top and its bottom, and a drag away from the rail
@@ -14568,8 +14576,7 @@ off side.
   ring into its card and ArrowLeft back out; hints open to the right. A
   pinned window that floats keeps its place on screen when the switch
   flips. The switch applies at once in every window and no tab reloads: the
-  row's DOM order (tabs, panel, rail) never changes, the panel is put first
-  by CSS `order` (TM-5). A Preferences page open in another window follows
+  row's DOM order (tabs, panel, rail) never changes (TM-5). A Preferences page open in another window follows
   that write too, so its switch never says one side while the window stands
   on the other. Under 700px the left bar stays, because it carries the tasks.
   Off, everything is as it was.

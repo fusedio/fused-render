@@ -18,9 +18,8 @@
   padding: 32px 28px 64px;
 }
 
-/* One row: the title with its environment menu, then search and New canvas
-   at the right edge — the grid's right edge. Wraps under the title in a
-   narrow window rather than squeezing the search. */
+/* One row: the title with its environment menu, then upload and New canvas
+   at the right edge — the grid's right edge. Search sits on the tabs row. */
 .canvases-head {
   display: flex;
   flex-wrap: wrap;
@@ -122,12 +121,22 @@
 /* Your canvases / Team / Public (apps/canvases/Canvases.tsx): the App page's
    line tabs — muted labels, the open one in the foreground over a 2px
    underline sitting on the row's hairline. Drawn
-   only when Team or Public holds a canvas; the caption then sits closer. */
+   only when Team or Public holds a canvas; the caption then sits closer.
+   The row (.canvases-bar) carries the hairline and ends in the search. */
+.canvases-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+.canvases-bar.has-tabs {
+  border-bottom: 1px solid var(--border);
+}
+
 .canvases-tabs {
   display: flex;
+  align-self: flex-end;
   gap: 18px;
-  margin-top: 22px;
-  border-bottom: 1px solid var(--border);
 }
 
 .canvases-tab {
@@ -169,7 +178,7 @@
   border-radius: 4px;
 }
 
-.canvases-tabs ~ .canvases-caption {
+.canvases-bar.has-tabs ~ .canvases-caption {
   margin-top: 16px;
 }
 .canvases-status {
@@ -329,19 +338,26 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 }
 
 /* Filled, not outlined: it reads as an input without adding a box to the
-   row. A fixed width, so typing never reflows the title. */
+   row. A fixed width at the tabs row's right end, so typing never reflows it;
+   shrinks before the tabs do in a narrow window. */
 .canvases-search {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 260px;
-  max-width: 100%;
+  min-width: 0;
+  flex: 0 1 auto;
+  margin-left: auto;
   height: 32px;
   padding: 0 8px 0 10px;
   border-radius: 8px;
   background: var(--bg-alt);
   color: var(--fg-faint);
   cursor: text;
+}
+/* Off the hairline, while the tabs sit on it. */
+.canvases-bar.has-tabs .canvases-search {
+  margin-bottom: 6px;
 }
 .canvases-search:focus-within {
   background: var(--bg);
@@ -1334,16 +1350,13 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
     flex-wrap: wrap;
     width: 100%;
   }
-  .canvases-search {
-    width: auto;
-    flex: 1 1 140px;
-    min-width: 0;
-  }
   .canvases-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .canvases-tabs {
     gap: 14px;
+  }
+  .canvases-bar {
     margin-top: 16px;
   }
   /* The reference-canvases chip on a line of its own: floated, it squeezed

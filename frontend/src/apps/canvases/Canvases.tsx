@@ -1250,6 +1250,8 @@ export default function Canvases() {
       }
     : {};
 
+  const searchShown = !!(status?.cli_found && env && status.logged_in && !envUnusable);
+  const tabsVisible = !!listing && tabsShown.length > 1;
   return (
     <div className="canvases-page" {...dropHandlers}>
       {dropRect && canDropZip && (
@@ -1338,18 +1340,6 @@ export default function Canvases() {
               Fused account row), not a page action. */}
           {status?.cli_found && env && status.logged_in && !envUnusable && (
             <div className="canvases-head-actions">
-              <label className="canvases-search">
-                <Search className="canvases-search-icon" aria-hidden />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  aria-label="Search canvases"
-                  placeholder="Search canvases"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <kbd aria-hidden>/</kbd>
-              </label>
               {/* A canvas zip (an export, or a zipped canvas folder) as a
                   new canvas: pick the file, then name it in the dialog.
                   Quiet beside New canvas; dropping a zip on the page does
@@ -1389,37 +1379,57 @@ export default function Canvases() {
             </div>
           )}
         </div>
-        {listing && tabsShown.length > 1 && (
-          <div
-            className="canvases-tabs"
-            role="tablist"
-            aria-label="Whose canvases"
-            onKeyDown={(e) => {
-              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-              const at = tabsShown.indexOf(shownTab);
-              const next =
-                tabsShown[(at + (e.key === "ArrowRight" ? 1 : -1) + tabsShown.length) % tabsShown.length];
-              e.preventDefault();
-              onPickTab(next);
-              (e.currentTarget.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus();
-            }}
-          >
-            {/* No counts on the tabs: the caption under them already says
-                how many the open tab holds. */}
-            {tabsShown.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                data-tab={t}
-                className="canvases-tab"
-                aria-selected={t === shownTab}
-                tabIndex={t === shownTab ? 0 : -1}
-                onClick={() => onPickTab(t)}
+        {/* The tabs row, with search at its right end. Shown for search alone
+            when there are no tabs to pick. */}
+        {(searchShown || tabsVisible) && (
+          <div className={"canvases-bar" + (tabsVisible ? " has-tabs" : "")}>
+            {tabsVisible && (
+              <div
+                className="canvases-tabs"
+                role="tablist"
+                aria-label="Whose canvases"
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                  const at = tabsShown.indexOf(shownTab);
+                  const next =
+                    tabsShown[(at + (e.key === "ArrowRight" ? 1 : -1) + tabsShown.length) % tabsShown.length];
+                  e.preventDefault();
+                  onPickTab(next);
+                  (e.currentTarget.querySelector(`[data-tab="${next}"]`) as HTMLElement | null)?.focus();
+                }}
               >
-                {TAB_LABELS[t]}
-              </button>
-            ))}
+                {/* No counts on the tabs: the caption under them already says
+                    how many the open tab holds. */}
+                {tabsShown.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    data-tab={t}
+                    className="canvases-tab"
+                    aria-selected={t === shownTab}
+                    tabIndex={t === shownTab ? 0 : -1}
+                    onClick={() => onPickTab(t)}
+                  >
+                    {TAB_LABELS[t]}
+                  </button>
+                ))}
+              </div>
+            )}
+            {searchShown && (
+              <label className="canvases-search">
+                <Search className="canvases-search-icon" aria-hidden />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  aria-label="Search canvases"
+                  placeholder="Search canvases"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <kbd aria-hidden>/</kbd>
+              </label>
+            )}
           </div>
         )}
         {errorState && <ErrorBanner fix={errorState.fix}>{errorState.text}</ErrorBanner>}

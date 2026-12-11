@@ -159,6 +159,14 @@ export class PlusPopIntent {
     if (this.pending !== null && !this.wantPin) this.cancelPending();
   }
 
+  /** THE DOOR'S CARD IS NO LONGER WANTED, PRESS OR NOT (ClaudeRail: the +'s
+   *  double-click beside a rail on the left, which takes the reader to the
+   *  panel instead): the read a hover or a press is waiting on is dropped, so
+   *  no card opens once it lands. A card already up is the caller's to close. */
+  cancelPress(): void {
+    this.cancelPending();
+  }
+
   /** The reader acted inside the card (a press, the focus on a field). */
   pinInside(): void {
     if (this.shown !== null && !this.pinnedNow) this.pinNow();

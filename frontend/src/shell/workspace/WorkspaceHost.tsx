@@ -1148,6 +1148,11 @@ export default function WorkspaceHost({
   const newTab = (): boolean => {
     // The search is up over the window (SPEC §57): the keys are its own.
     if (isSearchOpen()) return true;
+    // The left bar's copy of the menu is up (D1616): the same menu, already
+    // open, with the keyboard on it. A second one over it would leave two
+    // menus up and two answers to where the keys go when they close
+    // (Bugbot on #2867).
+    if (railMenu) return true;
     // Pressed inside a tab's frame: that frame gets the keyboard back if the
     // menu closes with nothing picked (`menuReturn`).
     const from = document.activeElement;
@@ -1168,17 +1173,19 @@ export default function WorkspaceHost({
       closeSearch();
       return true;
     }
-    if (newMenu) {
+    if (newMenu || railMenu) {
       // The menu goes either way; the search opens only where nothing else
       // is up — the same rule as below, minus the menu itself (a Tasks
       // dialog a tab asked for meanwhile, the New app composer).
       const hostOrigin = !from || from.ownerDocument === document;
       if ((!hostOrigin && blocked) || R.desk.current || modalUpIn(document, ".ws-newmenu")) {
         setNewMenu(false);
+        setRailMenu(false);
         return true;
       }
       menuToSearch.current = true;
       setNewMenu(false);
+      setRailMenu(false);
     } else if (blocked || searchBlockedIn(document)) return false;
     // What had the keyboard where the key was pressed, noted before this
     // document takes it: a close walks back down to it (the tab, the app page
@@ -2157,6 +2164,8 @@ export default function WorkspaceHost({
   const [newApp, setNewApp] = useState(false);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
+  // …and its copy on the left bar ("Tasks on the left"; D1616).
+  const [railMenu, setRailMenu] = useState(false);
   // The frame ⌘T was pressed in, until a pick (or the +'s own click) says
   // the keyboard has somewhere else to be.
   const menuReturn = useRef<HTMLIFrameElement | null>(null);
@@ -2660,12 +2669,14 @@ export default function WorkspaceHost({
 
   // The strip's + and its menu: one element while the menu's state stands.
   const home = config.home;
-  const plus = useMemo(
-    () => (
+  // …and the left bar's copy of it (D1616): the same menu behind a door of
+  // that bar, with its own open state.
+  const plusOf = (open: boolean, onOpenChange: (open: boolean) => void, rail: boolean) => (
       <NewTabMenu
         home={home}
-        open={newMenu}
-        onOpenChange={setNewMenu}
+        open={open}
+        onOpenChange={onOpenChange}
+        rail={rail}
         onOpenPage={(href) => {
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
@@ -2694,8 +2705,11 @@ export default function WorkspaceHost({
           return frame && frame.isConnected && frameShown(frame) ? frame : null;
         }}
       />
-    ),
-    [home, newMenu, frames, st],
+  );
+  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st]);
+  const railPlus = useMemo(
+    () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
+    [home, railMenu, frames, st, tasksLeft],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
@@ -2721,11 +2735,11 @@ export default function WorkspaceHost({
   );
 
   // "TASKS ON THE LEFT" (platform/lib/tasks-left-flag; Akshil and Isaac,
-  // 2026-12-11): the panel stands left of the tabs and the rail rides the
-  // left bar's column (platform/lib/rail-seat). THE ROW'S CHILDREN KEEP THEIR
-  // ORDER IN THE TREE — tabs, panel, rail — and the panel is put first by CSS
-  // (workspace.css `.tasks-left`): moving the tabs' column in the DOM would
-  // move its frames, and a moved frame reloads (TM-5). The rail waits for its
+  // 2026-12-11): the rail rides the left bar's column (platform/lib/
+  // rail-seat) and the panel keeps the row's right edge (D1615). THE ROW'S
+  // CHILDREN KEEP THEIR ORDER IN THE TREE — tabs, panel, rail — on either
+  // side: the rail's column is drawn in its seat through a portal, so no tab
+  // frame moves, and a moved frame reloads (TM-5). The rail waits for its
   // seat, and is a fresh mount on each side (the key): its cards' places are
   // worked out for the side it stands on.
   return (
@@ -2778,6 +2792,7 @@ export default function WorkspaceHost({
       {(!tasksLeft || railSeat) && <Rail
         key={tasksLeft ? `left-${railSeatCount()}` : "right"}
         seat={tasksLeft ? railSeat : null}
+        navTop={railPlus}
         place={railPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}

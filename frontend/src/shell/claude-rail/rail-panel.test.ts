@@ -1,5 +1,6 @@
 // The rail beside a workspace's panel (rail-panel.ts; SPEC §56 WS-21, WS-41).
 import { describe, expect, test } from "bun:test";
+import { setRailOnLeft } from "@platform/lib/rail-side";
 import { doorLook, panelShowsTask, railDrives, type RailPanel } from "./rail-panel";
 
 const panel = (over: Partial<RailPanel> = {}): RailPanel => ({
@@ -22,6 +23,20 @@ describe("railDrives — the panel a rail's clicks drive", () => {
     expect(railDrives(panel({ open: false }))).toBeUndefined();
     // …whatever the panel shows: the chat it shows opens its card too.
     expect(railDrives(panel({ open: false, shows: { kind: "chat", sessionId: "s1", queued: null } }))).toBeUndefined();
+  });
+
+  test("a rail on the LEFT drives nothing, panel open or closed: popup first (D1615)", () => {
+    setRailOnLeft(true);
+    try {
+      expect(railDrives(panel())).toBeUndefined();
+      expect(railDrives(panel({ shows: { kind: "home" } }))).toBeUndefined();
+      expect(railDrives(panel({ open: false }))).toBeUndefined();
+    } finally {
+      setRailOnLeft(false);
+    }
+    // …and back on the right it drives the open panel again.
+    const p = panel();
+    expect(railDrives(p)).toBe(p);
   });
 });
 
