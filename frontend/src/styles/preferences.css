@@ -2197,7 +2197,9 @@
   font-weight: 500;
 }
 
-.settings-dot-idle::before {
+/* Grey, not the dot's green: the rule is doubled so it beats
+   `.settings-dot::before`, which comes later in this file. */
+.settings-dot.settings-dot-idle::before {
   background: var(--fg-faint);
 }
 
