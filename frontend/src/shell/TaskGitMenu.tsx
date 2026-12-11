@@ -197,6 +197,25 @@ export function TaskPrButton({ prs, anchor }: { prs: PrRef[]; anchor?: RefObject
     `Pull request ${head.repo} #${head.number}` +
     (state ? ` (${state})` : "") +
     (more > 0 ? ` and ${more} more` : "");
+  // ONE PULL REQUEST IS A LINK, NOT A LIST (Akshil, 2026-12-11: "one pr
+  // shouldn't open dropdown … directly the link, if it is more than one then
+  // we do this"): no count pill and no menu — the press opens it on GitHub.
+  if (more === 0) {
+    const href = prUrl(head) ?? undefined;
+    return (
+      <a
+        className="task-head-btn task-git-prbtn"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={`Open ${words} on GitHub`}
+        data-hint={href ?? words}
+      >
+        <span className="task-pr-dot" data-status={state ?? undefined} aria-hidden="true" />
+        <span className="task-git-prnum">#{head.number}</span>
+      </a>
+    );
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
