@@ -884,10 +884,10 @@ test("a Needs-you card says why in the preview's seat, instead of the last messa
   const ask = (key: string) =>
     within(r.root.findByProps({ "data-key": key }), "ws-preview ws-ask") as Array<{ children: unknown[] }>;
   expect(ask("q")).toHaveLength(1);
-  expect(ask("q")[0].children).toEqual(["Waiting on your answer · Ship it?"]);
+  expect(text(ask("q")[0]!)).toBe("Waiting on your answer · Ship it?");
   expect(within(r.root.findByProps({ "data-key": "q" }), "ws-preview")).toHaveLength(0);
-  expect(ask("l")[0].children).toEqual(["Usage limit"]);
-  expect(ask("f")[0].children).toEqual(["Run failed"]);
+  expect(text(ask("l")[0]!)).toBe("Usage limit");
+  expect(text(ask("f")[0]!)).toBe("Run failed");
   expect(ask("ok")).toHaveLength(0);
   expect(within(r.root.findByProps({ "data-key": "ok" }), "ws-preview")).toHaveLength(1);
 });

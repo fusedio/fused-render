@@ -1708,6 +1708,9 @@ export interface Prefs {
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
+  // Search conversations on the Tasks page (`task_search_enabled`, shell/prefs.py;
+  // off by default, D1608). Optional: absent reads as off.
+  task_search?: { enabled: boolean };
   // Lean Claude sessions (`claude_strict_mcp_enabled`, shell/prefs.py; OFF by
   // default). Optional: absent (older server) reads as off.
   claude_strict_mcp?: { enabled: boolean };
@@ -2277,6 +2280,10 @@ export function putProjectQueueEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putTaskSummaryTitlesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { task_summary_titles_enabled: enabled });
+}
+
+export function putTaskSearchEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { task_search_enabled: enabled });
 }
 
 export function putClaudeDefaultPermission(mode: string): Promise<Prefs> {
@@ -4417,6 +4424,10 @@ export interface Task {
   /** Every GitHub PR this session touched, oldest first (the server collects
    *  them from the transcript). `prRefsOf` merges it with what the words name. */
   prs?: { repo: string; number: number; url: string }[];
+  /** The branches the task's work sits on — its worktrees' checked-out
+   *  branches, then its PRs' heads as far as the server has heard them
+   *  (`routers/tasks._row_branches`). Absent from an older server. */
+  branches?: string[];
   /** "summary" when prefs `task_summary_titles.enabled` is on: the row is
    *  titled by `title` alone. ABSENT otherwise. */
   title_mode?: "summary";
@@ -4646,6 +4657,84 @@ export function getTaskDefaults(): Promise<{ model: string; effort: string }> {
  *  (`readListingOnce`) rather than downloading its own copy (D1611). */
 export function getTasks(): Promise<{ tasks: Task[]; generation?: number }> {
   return getJson<{ tasks: Task[]; generation?: number }>("/api/tasks");
+}
+
+/** What `/api/tasks/search` answers: the tasks whose CONVERSATION holds the
+ *  words (the server's transcript index, `fused_render/tasks_search.py`), one
+ *  `snippet` each — a single line around the newest match. `building` is true
+ *  until the index's first pass in this server ends (either way); `indexed` / `total` are
+ *  that pass's progress in transcripts. */
+export interface TaskSearchResult {
+  /** The tokens the server looked up (folded words, or a quoted phrase; three
+   *  characters or more). Absent from an older server. */
+  tokens?: string[];
+  /** One per task whose conversation holds any token: `tokens` indexes into
+   *  the list above (which ones it holds), `count` how many of its messages
+   *  hold any, `snippet` a line from the newest message holding the most. */
+  hits: {
+    key: string;
+    snippet: string;
+    count?: number;
+    tokens?: number[];
+    /** Who said the snippet's message ("user" / "assistant"), when (epoch
+     *  seconds), and the turn its chat lands on (`msg=`). Absent from an
+     *  older server. */
+    role?: string;
+    at?: number;
+    anchor?: string;
+  }[];
+  building: boolean;
+  /** A failed index pass or query: `building` is then false, and the page
+   *  stops asking. Absent from a server that predates it. */
+  error?: boolean;
+  /** A pass is running (an incremental one after the first, too): these hits
+   *  may miss what it adds, so the page asks again. Absent from an older
+   *  server. */
+  refreshing?: boolean;
+  indexed: number;
+  total: number;
+}
+
+/** Search every task's transcript for the tokens of `q` (words, `"phrases"`).
+ *  Tokens under three characters are not looked up (the index is trigram). */
+export function searchTaskTranscripts(
+  q: string,
+  signal?: AbortSignal,
+  limit = 2000,
+  /** False for a re-ask while a pass catches up: it reads, and never starts
+   *  another pass or key-map refresh of its own. */
+  refresh = true,
+): Promise<TaskSearchResult> {
+  return getJson<TaskSearchResult>(
+    `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}${refresh ? "" : "&refresh=0"}`,
+    { signal },
+  );
+}
+
+/** One task's messages that hold the search's tokens (`GET
+ *  /api/tasks/{key}/search`): most tokens first, then newest. */
+export interface TaskSearchMessages {
+  messages: { role: string; at: number; snippet: string; anchor: string; tokens: number[] }[];
+  total: number;
+  building?: boolean;
+  /** A pass (or the server's key map) is catching up: the list may grow. */
+  refreshing?: boolean;
+  error?: boolean;
+}
+
+/** The search accordion's fetch: one task's matching messages. */
+export function searchTaskMessages(
+  key: string,
+  q: string,
+  signal?: AbortSignal,
+  limit = 200,
+  /** As `searchTaskTranscripts`' `refresh`. */
+  refresh = true,
+): Promise<TaskSearchMessages> {
+  return getJson<TaskSearchMessages>(
+    `/api/tasks/${encodeURIComponent(key)}/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}${refresh ? "" : "&refresh=0"}`,
+    { signal },
+  );
 }
 
 /** What `/api/tasks/changes` answers: the rows that moved since a generation,

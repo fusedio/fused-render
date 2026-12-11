@@ -90,6 +90,7 @@ import { dismissPopup, notify } from "@platform/lib/notifications";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
 import TabStrip from "./TabStrip";
 import { stampDeskOpen } from "./newtab-rows";
+import { useTaskSearchEnabled } from "@shell/task-search-pref";
 import { DESK_MEMO_KEY, currentApps, deskAppOfEntryUrl, parseDeskMemo, type CurrentApp } from "@shell/current-apps-lib";
 import {
   adoptLegacyRight,
@@ -444,6 +445,9 @@ export default function WorkspaceHost({
   onPagePath?: () => void;
 }) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // `task_search_enabled` (D1608): a search match line re-lands the chat
+  // already on screen (`openRightView`). Off, that chat stays as it is.
+  const taskSearch = useTaskSearchEnabled();
   // "Tasks on the left": the side the panel and the rail stand on (render, below).
   const tasksLeft = useTasksLeft();
   const railSeat = useRailSeat();
@@ -1566,7 +1570,21 @@ export default function WorkspaceHost({
   // THIS document). Null closes the panel.
   const openRightView = (view: RightView | null, how: "push" | "replace" = "push"): Promise<boolean> => {
     const cur = parseRight(st.right);
-    if (view && cur && sameRight(cur, view, (run) => runSessions.current.get(run))) return Promise.resolve(true);
+    if (view && cur && sameRight(cur, view, (run) => runSessions.current.get(run))) {
+      // THE CHAT ON SCREEN, ASKED FOR AT A TURN (a second search match line
+      // of the same task): no new mount — the turn goes into its own query,
+      // as its own write would, and its params store re-reads (D1608).
+      const msg = taskSearch && view.kind === "chat" ? new URLSearchParams(view.query).get("msg") : null;
+      if (msg && cur.kind === "chat") {
+        const q = new URLSearchParams(cur.query);
+        if (q.get("msg") !== msg) {
+          q.set("msg", msg);
+          chatHost.current?.write(q.toString(), "replace");
+          R.chatEvents.dispatchEvent(new Event("fused:urlchange"));
+        }
+      }
+      return Promise.resolve(true);
+    }
     if (!view && !cur) return Promise.resolve(true);
     const go = () => {
       // A rail chat's place tab opened a moment ago (`joinNextRight`): this

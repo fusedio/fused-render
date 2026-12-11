@@ -2771,6 +2771,24 @@ button.tasks-caret,
   overflow-wrap: anywhere;
 }
 
+/* The Board card's match snippet (task-transcript-search `SearchSnippet`), on
+   a line of its own like the waiting card's ask, but capped at two lines — it is a quote, and
+   a card that grew a paragraph per search would reshuffle the lane. */
+.tasks-card-why {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+  /* Two lines: a Board card is ~220 px wide, and a phrase match of two or
+     three words ran off a single line even with the lead trimmed. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* NO `.is-next` RULE ANY MORE, AND THAT IS THE POINT (Akshil, 2026-09-19).
    A skipped row's caption used to drop out of the muted register into
    `--status-queued` and lead with a ⤒, so one row in a lane of waiting rows read
@@ -3721,3 +3739,98 @@ button.tasks-draft-pill.is-on:focus-visible {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+
+/* -- the search's result rows (D1608, task-transcript-search.tsx) -------------
+   Drawn only while a search is on: a resting page has none of this. */
+
+/* A SEARCH RESULT'S REPLY, the first to give way, is hidden outright
+   once its room is a stub ("P…", 1px): `is-stub`, set by the row's own
+   measurement (ScheduleTaskViews `replyRef`) under 60px. Visibility only, so
+   the width it was measured at stands. */
+.tasks-title-reply.is-stub {
+  visibility: hidden;
+}
+/* …and its words leave the layout: the box's width is flex's (`1 1 0`, no
+   minimum), never its content's, so nothing measured moves — but a hidden
+   stub no longer keeps a sliver of text box for anything to find. */
+.tasks-title-reply.is-stub .tasks-title-reply-text {
+  display: none;
+}
+.tasks-title-reply-text {
+  /* The clamp the reply box had, kept on the words inside it. */
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The preview line and the accordion are the thread's own message rows
+   (`.tasks-msg`); the preview tucks under its row like the first line of a
+   thread. The seat stands where a message row's ring does, so the columns
+   line up with an opened thread's. */
+.tasks-thread--search {
+  padding-top: 0;
+}
+.tasks-match-role {
+  flex: 0 0 auto;
+  /* The ring's seat (a thread row's status ring): one box for the person
+     and the agent mark, so every snippet starts in one column. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tasks-rail-w);
+  height: var(--tasks-rail-w);
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+/* Claude's own mark wears its orange (the New task card's `--nt-mark`);
+   other agents' marks keep the ink. */
+.tasks-match-role .c-claudemark:not([class*="c-agentmark-"]) {
+  color: var(--nt-mark);
+}
+/* A FIELD'S NAME in the speaker's seat ("Branch:"), as wide as it needs:
+   the List's line, and the cards' snippet. */
+.tasks-match-role.tasks-match-field {
+  width: auto;
+  font-size: 12px;
+  padding-right: 4px;
+}
+/* A field's words are not a quote: no quotation marks. */
+.tasks-msg-body--field::before,
+.tasks-msg-body--field::after {
+  content: none;
+}
+.tasks-card-why .tasks-match-field,
+.ws-why .tasks-match-field {
+  color: var(--fg);
+}
+/* The cards' snippet speaker, inline at the text's size. */
+.tasks-card-why .tasks-match-role,
+.ws-why .tasks-match-role {
+  width: auto;
+  height: auto;
+  font-size: 12px;
+  vertical-align: -2px;
+}
+/* "Show N more": a plain muted text link in the snippet column. */
+.tasks-match-more-row {
+  padding: 4px 10px 4px calc(var(--tasks-msg-indent) + var(--tasks-rail-w) + var(--tasks-row-gap));
+}
+.tasks-match-more,
+.prefs-section .tasks-match-more {
+  all: unset;
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.tasks-match-more:hover,
+.prefs-section .tasks-match-more:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg);
+  text-decoration: underline;
+}
+.tasks-match-more:focus-visible,
+.prefs-section .tasks-match-more:focus-visible {
+  color: var(--fg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+

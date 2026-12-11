@@ -52,6 +52,7 @@ ALLOWED = {
     "shell/workspace/WorkspaceHost.tsx": "cache",   # the desk's last rows (CurrentAppsSection's memo), read to name a canvas's row for the open stamp; GET /api/current-apps is the truth
     "shell/notifications-seen-store.ts": "import",
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker
+    "shell/task-search-pref.ts": "signal",          # the Search conversations switch nudging other frames; GET /api/prefs is the truth
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
     "shell/tasksPulse.ts": "signal",                # chat-activity listener (+ seen import)
     "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)

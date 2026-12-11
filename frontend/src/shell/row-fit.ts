@@ -1065,7 +1065,17 @@ export function useStripFit(
     read();
     const ro = new ResizeObserver(schedule);
     ro.observe(el);
-    const mo = new MutationObserver(schedule);
+    // A change inside a `data-fit-quiet` box (the search field's live count
+    // and spinner, absolutely placed over the field) moves no control's
+    // width: measuring for it re-read every control's style right after the
+    // results list re-rendered, a 100-300 ms keystroke (D1608).
+    const mo = new MutationObserver((records) => {
+      const loud = records.some((r) => {
+        const at = r.target instanceof Element ? r.target : r.target.parentElement;
+        return !at?.closest("[data-fit-quiet]");
+      });
+      if (loud) schedule();
+    });
     mo.observe(el, { childList: true, subtree: true, characterData: true });
     return () => {
       readRef.current = null;
@@ -1080,8 +1090,14 @@ export function useStripFit(
   return [enabled ? level : 0, setEl];
 }
 
-export function useToolbarFit(): [ToolbarFit, (el: HTMLElement | null) => void] {
-  const [level, setEl] = useStripFit(TOOLBAR_DROPS);
+export function useToolbarFit(
+  /** Changes when the search field starts or stops holding words. A field
+   *  with words is never folded off the row (schedule.css `.has-text`), so
+   *  every rung's need changes with it: the ladder forgets and re-measures,
+   *  and the other controls fold instead of the row overflowing. */
+  resetKey?: string,
+): [ToolbarFit, (el: HTMLElement | null) => void] {
+  const [level, setEl] = useStripFit(TOOLBAR_DROPS, true, rowNeed, resetKey);
   // An object, because the caller reads `.level` and a bare number would make
   // every call site of this hook change when the shape next grows.
   const fit = useMemo<ToolbarFit>(() => ({ level }), [level]);

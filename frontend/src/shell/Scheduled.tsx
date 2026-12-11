@@ -75,6 +75,7 @@ import type {
 } from "@platform/lib/api";
 import { useRefreshOnReturn } from "@platform/lib/hooks";
 import { draftChatUrl } from "@apps/claude";
+import { announceSearchCleared } from "@platform/lib/msg-anchor";
 import {
   chatKeySession,
   fetchDrafts,
@@ -141,6 +142,19 @@ import { TaskCards } from "./TaskCards";
 import { TaskWorkspace } from "./TaskWorkspace";
 import { TasksSkeleton } from "./TasksSkeleton";
 import { missingFolders } from "./useMissingFolders";
+import {
+  matchRank,
+  SearchRankContext,
+  TranscriptContext,
+  TranscriptStore,
+  transcriptPending,
+  transcriptTokens,
+  useDelayedFlag,
+  useTranscriptSearch,
+} from "./task-transcript-search";
+import { SearchQueryContext } from "./search-highlight";
+import { EMPTY_QUERY, parseSearch, queryKey } from "@platform/lib/search-query";
+import { useTaskSearchEnabled } from "./task-search-pref";
 import { TOOLBAR_MERGE_LEVEL, useToolbarFit } from "./row-fit";
 import { TaskPeek, useTaskPeekHost, useTaskPeekLayout } from "./TaskPeek";
 import { TaskPeekFrame, useTaskPeekSlot } from "./TaskPeekFrame";
@@ -1590,10 +1604,111 @@ export default function Scheduled({
   // that view's grid to nothing, so the query it runs drops "archived" from
   // the status list while the STORED `filters` — and therefore the popover's
   // tick and the badge on List/Board — stay exactly as the user left them.
-  const shown = useMemo(
-    () => filterTasks(inScope, filtersForView(filters, view)),
-    [inScope, filters, view],
+  // THE SEARCH (2026-12-09, platform/lib/search-query): the box parsed once
+  // into tokens — every one must match somewhere a view prints, or in the
+  // conversation — and the same tokens handed to every view's marks
+  // (`SearchQueryContext`). Memoised on the query's MEANING (`queryKey`), so a
+  // trailing space re-renders nothing; while the conversations are asked the
+  // marks stay on the held rows' query (below), so a keystroke re-marks
+  // nothing. The transcript half is the server's index of every conversation
+  // (task-transcript-search.tsx). The facets still apply.
+  //
+  // THE GATE (`task_search_enabled`, default off; task-search-pref.ts): off,
+  // the query is EMPTY for everything below — no transcript request, no
+  // marks, no rank, no match lines — and the filter is the plain substring
+  // test it was before D1608, over the box's raw words.
+  const searchV2 = useTaskSearchEnabled();
+  const searchKey = searchV2 ? queryKey(parseSearch(filters.search)) : filters.search;
+  const searchQuery = useMemo(() => (searchV2 ? parseSearch(searchKey) : EMPTY_QUERY), [searchV2, searchKey]);
+  const transcript = useTranscriptSearch(searchQuery);
+  const { statuses, projects: pickedProjects, draft: draftOnly } = filters;
+  const computed = useMemo(
+    () => filterTasks(
+      inScope,
+      filtersForView({ statuses, projects: pickedProjects, draft: draftOnly, search: searchKey }, view),
+      searchV2 ? transcriptTokens(transcript) : null,
+      searchV2,
+    ),
+    [inScope, statuses, pickedProjects, draftOnly, searchKey, view, transcript, searchV2],
   );
+  // NO FALSE EMPTY WHILE THE CONVERSATIONS ARE STILL BEING ASKED: until the
+  // server answers these tokens, a token the rows lack may yet be in a
+  // conversation — so the page keeps the list it last showed (and its count)
+  // instead of flashing "No tasks match" or a blank list, and switches the
+  // moment the answer lands.
+  //
+  // ONE RENDER, ONE LIST: the held list and the answer's are swapped in the
+  // same commit the answer lands in. And never an EMPTY held list — typing
+  // through a prefix that found nothing ("PyO" on the way to "PyObjC") would
+  // otherwise hold "No tasks match" up while the real answer is coming; the
+  // empty sentence itself waits for the answer (`emptyLabel` below).
+  const pending = transcriptPending(searchQuery, transcript);
+  const lastShown = useRef<Task[]>(computed);
+  // …AND THE QUERY THEY WERE FOUND WITH: a held row's marks, chips and
+  // preview are that query's (its answer is the one the store still holds),
+  // never the new tokens' over the old answer — a card showing only "Reply"
+  // and no reason was that half-state. Swapped in the same commit as the
+  // rows, so the marks are not deferred either.
+  const lastQuery = useRef(searchQuery);
+  if (!pending) {
+    lastShown.current = computed;
+    lastQuery.current = searchQuery;
+  }
+  const holding = pending && lastShown.current.length > 0;
+  // …THE HELD ROWS ARE CANDIDATES, NOT A FROZEN LIST (review, PR #2797): the
+  // current facets still apply to them (a project ticked while the answer is
+  // coming narrows them now), and each is the listing's CURRENT row for its
+  // key, so an update landing meanwhile is not drawn stale.
+  const heldRows = lastShown.current;
+  const held = useMemo(() => {
+    if (!holding) return computed;
+    const keep = new Set(heldRows.map((t) => t.key));
+    return filterTasks(
+      inScope.filter((t) => keep.has(t.key)),
+      filtersForView({ statuses, projects: pickedProjects, draft: draftOnly, search: "" }, view),
+      null,
+      searchV2,
+    );
+  }, [holding, heldRows, computed, inScope, statuses, pickedProjects, draftOnly, view, searchV2]);
+  const markQuery = holding ? lastQuery.current : searchQuery;
+  // BEST MATCH FIRST, while searching only (D1608): a token in the id or title
+  // before one in another printed field, before the conversation alone; the
+  // existing order breaks ties (a stable sort). The List re-applies it after
+  // its own sort (`SearchRankContext`).
+  const searchRank = useMemo(() => {
+    if (markQuery.tokens.length === 0) return null;
+    return new Map(held.map((t) => [t.key, matchRank(t, markQuery)]));
+  }, [held, markQuery]);
+  const shown = useMemo(
+    () => (searchRank ? [...held].sort((a, b) => searchRank.get(a.key)! - searchRank.get(b.key)!) : held),
+    [held, searchRank],
+  );
+  // "42 tasks · 118 messages": the messages the conversations answered with,
+  // over the tasks on screen.
+  const searchMessages = useMemo(() => {
+    if (!transcript.hits) return 0;
+    let n = 0;
+    for (const t of shown) n += Math.max(0, transcript.hits.get(t.key)?.count ?? 0);
+    return n;
+  }, [shown, transcript]);
+  // One store for the server's answers; every row subscribes to its own, so
+  // an answer never re-renders the list.
+  const [transcriptStore] = useState(() => new TranscriptStore());
+  useLayoutEffect(() => {
+    transcriptStore.set(transcript.hits);
+  }, [transcriptStore, transcript]);
+  // The field's spinner: a request on the wire (or the index's first build)
+  // for longer than 300 ms, then held 400 ms (`useDelayedFlag`). Not a
+  // background refresh: over a live history one is nearly always running.
+  const searching = useDelayedFlag(transcript.inFlight || transcript.building);
+  const searchOn = searchQuery.tokens.length > 0;
+  // The box emptied: every chat drops the marks it drew for the search
+  // (apps/claude/ui/search-marks.ts), here and in the window's panel.
+  const wasSearching = useRef(false);
+  useEffect(() => {
+    if (wasSearching.current && !searchOn) announceSearchCleared();
+    wasSearching.current = searchOn;
+  }, [searchOn]);
   // Which of the shown tasks' folders the disk no longer has, so a row can say
   // "Folder missing" instead of opening an Explorer that can only answer with
   // a stat error. READ OFF THE ROWS (2026-10-09): the server stats every
@@ -1613,7 +1728,9 @@ export default function Scheduled({
   // …AND IN A WORKSPACE TAB (header) the window's right panel is the peek:
   // the views stamp their items and send their presses to it.
   // The toolbar folds its words before it clips them (shell/row-fit.ts).
-  const [toolbar, toolbarRef] = useToolbarFit();
+  // Keyed on whether the field holds words: then it stays on the row at every
+  // rung, and the ladder re-measures so other controls fold around it.
+  const [toolbar, toolbarRef] = useToolbarFit(searchV2 && filters.search ? "search-on" : undefined);
   // SCOPED OR NOT, THE SAME PEEK (2026-09-20). Until then the app page's Tasks
   // tab stayed disarmed and every press there navigated; now that tab hosts
   // the very same panel, portalled into the frame the app page draws around
@@ -1641,7 +1758,34 @@ export default function Scheduled({
   // is the page's call, not a view's — tasks-lib.emptyTasksLabel knows whether
   // the set is empty because the machine has no tasks, this app has none, the
   // filters matched none, or a grouped view is hiding an all-archived scope.
-  const emptyLabel = emptyTasksLabel(view, filters, inScope.length, scope != null);
+  // A SEARCH THAT FOUND NOTHING says so, with the words, and offers the one
+  // press that undoes it — the other facets keep the stock sentence.
+  const typed = filters.search.trim();
+  // "with the current filters" only when the reader narrowed something: a
+  // tab's own starting lanes (`defaultViewFacets`) are not a filter they set.
+  const startLanes = defaultViewFacets(view).statuses;
+  const lanesMoved =
+    filters.statuses.length !== startLanes.length || startLanes.some((l) => !filters.statuses.includes(l));
+  const facetsOn = lanesMoved || filters.projects.length > 0 || filters.draft;
+  const emptyLabel: React.ReactNode =
+    searchOn && pending ? (
+      // Not "no match" yet: the conversations have not answered.
+      "Searching conversations…"
+    ) : searchOn && inScope.length > 0 ? (
+      <>
+        No tasks match “{typed.length > 40 ? typed.slice(0, 40) + "…" : typed}”
+        {facetsOn ? " with the current filters" : ""}.{" "}
+        <button
+          type="button"
+          className="schedule-tv-empty-clear"
+          onClick={() => setFilters((f) => ({ ...f, search: "" }))}
+        >
+          Clear search
+        </button>
+      </>
+    ) : (
+      emptyTasksLabel(view, filters, inScope.length, scope != null)
+    );
 
   // PUT THE CARD AWAY — the modal's ✕, and the source chip's press, which opens
   // the task it names and cannot do that under an open card. One function, so
@@ -1943,6 +2087,9 @@ export default function Scheduled({
               (shell/row-fit.ts). */}
           <div
             className="schedule-toolbar"
+            // The view, for the stylesheet's per-view seats (the Cards wall's
+            // fuller toolbar gives the search a higher floor).
+            data-view={searchV2 ? view : undefined}
             ref={toolbarRef}
             data-fit={toolbar.level}
           >
@@ -2030,6 +2177,13 @@ export default function Scheduled({
               projects={projects}
               home={home}
               onChange={setFilters}
+              // The search's own status, inside the field: how many tasks the
+              // words found (while there are words), and the spinner while
+              // the conversations are still being searched.
+              searchV2={searchV2}
+              searchCount={searchOn ? shown.length : null}
+              searchMessages={searchOn ? searchMessages : 0}
+              searching={searchOn && searching}
               hideArchiveStatus={view === "calendar"}
               hideUpcomingStatus={view === "cards"}
               // The ladder's Project rung: one trigger instead of two, same rows
@@ -2071,144 +2225,150 @@ export default function Scheduled({
             <p className="schedule-tv-note">Tasks could not be loaded.</p>
           )}
 
-          {!tasksLoaded ? (
-            // The view's own ghost, under the toolbar the schedule already let
-            // us draw: the page has its final shape from the first paint, and
-            // the reader can tell which view they are on before a row lands.
-            <TasksSkeleton view={view} />
-          ) : view === "calendar" ? (
-            <ScheduleCalendar
-              emptyLabel={emptyLabel}
-              // The FILTERED set, same as the other two views get: the toolbar's
-              // three controls are live here now, and a filter that is shown but
-              // does nothing is worse than one that is hidden.
-              tasks={shown}
-              entries={entries}
-              queued={queued}
-              running={running}
-              onReload={reload}
-              onCreateAt={(t) => askForm({ kind: "new", at: t.getTime() })}
-              onEditEntry={editEntry}
-            />
-          ) : view === "board" ? (
-            <TaskBoard
-              tasks={shown}
-              bulkSelect
-              selectionResetKey={selectionKey}
-              home={home}
-              onReload={reload}
-              onQueued={noteQueued}
-              // A draft card's press re-opens the form it was saved from —
-              // the same gesture, and the same callback, as the List row's.
-              onOpenDraft={openDraft}
-              // …and the Draft chip as a TAG here too: the filter is the List's
-              // and the Board's, on the one shared `TaskFilters`, so switching
-              // view keeps it and keeps the chip that turns it off.
-              onPickDraft={pickDraft}
-              draftOn={filters.draft}
-              missing={missing}
-              emptyLabel={emptyLabel}
-            />
-          ) : view === "detailed" ? (
-            <TaskWorkspace
-              tasks={shown}
-              resetKey={selectionKey}
-              allTasks={inScope}
-              emptyLabel={emptyLabel}
-              home={home}
-              onReload={reload}
-              onNewTask={() => askForm({ kind: "new", at: null })}
-              onOpenDraft={openDraft}
-            />
-          ) : view === "cards" ? (
-            <TaskCards
-              emptyLabel={emptyLabel}
-              // The FILTERED set, like every other view: Cards only ORDERS it
-              // (tasks-lib.cardsForTasks — every lane, Archive last), and a
-              // Project, Status or Search the reader set on another view is a
-              // lens they meant to keep — the same argument that put the
-              // toolbar on the calendar.
-              tasks={shown}
-              bulkSelect
-              selectionResetKey={selectionKey}
-              home={home}
-              onReload={reload}
-              // The folder chip in a card's head is the List row's filter tag
-              // (Akshil, 2026-09-05): same handler, same pinned state.
-              onPickProject={pickProject}
-              pinnedProjects={filters.projects}
-              // …and the Draft chip is a TAG here too (Akshil, 2026-09-12), the
-              // same handler and the same shared `TaskFilters` the List and the
-              // Board press: three views, one filter, one gesture to set it and
-              // one to let it go.
-              onPickDraft={pickDraft}
-              draftOn={filters.draft}
-              missing={missing}
-            />
-          ) : (
-            <TaskList
-              // One instance PER VIEW (Bugbot, #1704): List, Time, Project and
-              // PR order the rows differently, so a shared instance carried the
-              // scroll offset, the reveal band and the list memory across a
-              // switch and landed mid-list on the wrong tasks. Each view keeps
-              // its own memory (tasks-lib.listMemoryKey).
-              key={view}
-              tasks={shown}
-              bulkSelect
-              selectionResetKey={selectionKey}
-              // Time / Project / PR are this List cut into sections.
-              groupBy={groupOfView(view)}
-              sortBy={sortBy}
-              onNewTaskIn={(folder) => askForm({ kind: "new", at: null, folder })}
-              home={home}
-              missing={missing}
-              // The rows NEVER fold their marks while the panel is up
-              // (Akshil, 2026-09-15): the moment the frame is narrower than the
-              // column, the list scrolls sideways to whatever the widest row
-              // needs instead of hiding anything. The same switch the frame
-              // writes as `data-floored` below, so the stylesheet and the fit
-              // ladder can never disagree.
-              floored={scrolls}
-              // A failed poll empties `tasks` too, and the List cannot tell that
-              // apart from a filter that matched nothing — but it must, because
-              // one is a reason to forget where the reader was and the other is
-              // a reason to hold onto it. See `stale` in TaskList.
-              stale={tasksFailed}
-              onEditEntry={editEntry}
-              // …and the draft row's press, which opens the same card on the
-              // form the row is carrying rather than on a stored entry.
-              onOpenDraft={openDraft}
-              // …and the thread's leading draft line, when the words it is
-              // quoting are in the form bound to that conversation rather than
-              // in its composer — the chat holds nothing of those, so that
-              // press has to reopen the card instead (Bugbot, PR #1126).
-              onOpenBoundDraft={openBoundDraft}
-              // The folder chip as a TAG: pressing one narrows the page to that
-              // project, pressing the pinned one again clears it. It REPLACES
-              // the project selection rather than adding to it — the gesture
-              // means "show me this folder", and a press that quietly widened
-              // an existing selection would be the opposite of what it looks
-              // like. Everything else about the filters is left alone, so a
-              // status or a search already on stays on.
-              onPickProject={pickProject}
-              // Which project the page is pinned to — so the chip survives the
-              // filter that makes every row agree, and shows that it is on.
-              pinnedProjects={filters.projects}
-              // The Draft chip, the same way: pressing one keeps only the rows
-              // carrying unsent words, pressing it again lets them all back.
-              onPickDraft={pickDraft}
-              draftOn={filters.draft}
-              // Cancelling a message changes server state. The 20s poll would
-              // catch it anyway, so this is about the row not looking stuck for
-              // twenty seconds, not about correctness.
-              onReload={reload}
-              // A Skip pressed on a row paints the row before the poll agrees —
-              // the same claim the Board's drag makes, held by the page so it
-              // survives the view the press was made in (see `queueOverrides`).
-              onQueued={noteQueued}
-              emptyLabel={emptyLabel}
-            />
-          )}
+          <SearchQueryContext.Provider value={markQuery}>
+            <TranscriptContext.Provider value={transcriptStore}>
+              <SearchRankContext.Provider value={searchRank}>
+                {!tasksLoaded ? (
+                  // The view's own ghost, under the toolbar the schedule already let
+                  // us draw: the page has its final shape from the first paint, and
+                  // the reader can tell which view they are on before a row lands.
+                  <TasksSkeleton view={view} />
+                ) : view === "calendar" ? (
+                  <ScheduleCalendar
+                    emptyLabel={emptyLabel}
+                    // The FILTERED set, same as the other two views get: the toolbar's
+                    // three controls are live here now, and a filter that is shown but
+                    // does nothing is worse than one that is hidden.
+                    tasks={shown}
+                    entries={entries}
+                    queued={queued}
+                    running={running}
+                    onReload={reload}
+                    onCreateAt={(t) => askForm({ kind: "new", at: t.getTime() })}
+                    onEditEntry={editEntry}
+                  />
+                ) : view === "board" ? (
+                  <TaskBoard
+                    tasks={shown}
+                    bulkSelect
+                    selectionResetKey={selectionKey}
+                    home={home}
+                    onReload={reload}
+                    onQueued={noteQueued}
+                    // A draft card's press re-opens the form it was saved from —
+                    // the same gesture, and the same callback, as the List row's.
+                    onOpenDraft={openDraft}
+                    // …and the Draft chip as a TAG here too: the filter is the List's
+                    // and the Board's, on the one shared `TaskFilters`, so switching
+                    // view keeps it and keeps the chip that turns it off.
+                    onPickDraft={pickDraft}
+                    draftOn={filters.draft}
+                    missing={missing}
+                    emptyLabel={emptyLabel}
+                  />
+                ) : view === "detailed" ? (
+                  <TaskWorkspace
+                    tasks={shown}
+                    resetKey={selectionKey}
+                    allTasks={inScope}
+                    emptyLabel={emptyLabel}
+                    home={home}
+                    onReload={reload}
+                    onNewTask={() => askForm({ kind: "new", at: null })}
+                    onOpenDraft={openDraft}
+                  />
+                ) : view === "cards" ? (
+                  <TaskCards
+                    emptyLabel={emptyLabel}
+                    // The FILTERED set, like every other view: Cards only ORDERS it
+                    // (tasks-lib.cardsForTasks — every lane, Archive last), and a
+                    // Project, Status or Search the reader set on another view is a
+                    // lens they meant to keep — the same argument that put the
+                    // toolbar on the calendar.
+                    tasks={shown}
+                    bulkSelect
+                    selectionResetKey={selectionKey}
+                    home={home}
+                    onReload={reload}
+                    // The folder chip in a card's head is the List row's filter tag
+                    // (Akshil, 2026-09-05): same handler, same pinned state.
+                    onPickProject={pickProject}
+                    pinnedProjects={filters.projects}
+                    // …and the Draft chip is a TAG here too (Akshil, 2026-09-12), the
+                    // same handler and the same shared `TaskFilters` the List and the
+                    // Board press: three views, one filter, one gesture to set it and
+                    // one to let it go.
+                    onPickDraft={pickDraft}
+                    draftOn={filters.draft}
+                    missing={missing}
+                  />
+                ) : (
+                  <TaskList
+                    // One instance PER VIEW (Bugbot, #1704): List, Time, Project and
+                    // PR order the rows differently, so a shared instance carried the
+                    // scroll offset, the reveal band and the list memory across a
+                    // switch and landed mid-list on the wrong tasks. Each view keeps
+                    // its own memory (tasks-lib.listMemoryKey).
+                    key={view}
+                    tasks={shown}
+                    bulkSelect
+                    selectionResetKey={selectionKey}
+                    // Time / Project / PR are this List cut into sections.
+                    groupBy={groupOfView(view)}
+                    sortBy={sortBy}
+                    onNewTaskIn={(folder) => askForm({ kind: "new", at: null, folder })}
+                    home={home}
+                    missing={missing}
+                    // The rows NEVER fold their marks while the panel is up
+                    // (Akshil, 2026-09-15): the moment the frame is narrower than the
+                    // column, the list scrolls sideways to whatever the widest row
+                    // needs instead of hiding anything. The same switch the frame
+                    // writes as `data-floored` below, so the stylesheet and the fit
+                    // ladder can never disagree.
+                    floored={scrolls}
+                    // A failed poll empties `tasks` too, and the List cannot tell that
+                    // apart from a filter that matched nothing — but it must, because
+                    // one is a reason to forget where the reader was and the other is
+                    // a reason to hold onto it. See `stale` in TaskList.
+                    stale={tasksFailed}
+                    onEditEntry={editEntry}
+                    // …and the draft row's press, which opens the same card on the
+                    // form the row is carrying rather than on a stored entry.
+                    onOpenDraft={openDraft}
+                    // …and the thread's leading draft line, when the words it is
+                    // quoting are in the form bound to that conversation rather than
+                    // in its composer — the chat holds nothing of those, so that
+                    // press has to reopen the card instead (Bugbot, PR #1126).
+                    onOpenBoundDraft={openBoundDraft}
+                    // The folder chip as a TAG: pressing one narrows the page to that
+                    // project, pressing the pinned one again clears it. It REPLACES
+                    // the project selection rather than adding to it — the gesture
+                    // means "show me this folder", and a press that quietly widened
+                    // an existing selection would be the opposite of what it looks
+                    // like. Everything else about the filters is left alone, so a
+                    // status or a search already on stays on.
+                    onPickProject={pickProject}
+                    // Which project the page is pinned to — so the chip survives the
+                    // filter that makes every row agree, and shows that it is on.
+                    pinnedProjects={filters.projects}
+                    // The Draft chip, the same way: pressing one keeps only the rows
+                    // carrying unsent words, pressing it again lets them all back.
+                    onPickDraft={pickDraft}
+                    draftOn={filters.draft}
+                    // Cancelling a message changes server state. The 20s poll would
+                    // catch it anyway, so this is about the row not looking stuck for
+                    // twenty seconds, not about correctness.
+                    onReload={reload}
+                    // A Skip pressed on a row paints the row before the poll agrees —
+                    // the same claim the Board's drag makes, held by the page so it
+                    // survives the view the press was made in (see `queueOverrides`).
+                    onQueued={noteQueued}
+                    emptyLabel={emptyLabel}
+                  />
+                )}
+              </SearchRankContext.Provider>
+            </TranscriptContext.Provider>
+          </SearchQueryContext.Provider>
         </section>
       )}
 
