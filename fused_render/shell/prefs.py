@@ -1358,10 +1358,10 @@ def _prefs_response() -> dict:
         # `calls` above, minus a separate `_store()` helper — there is no
         # directory fact to report alongside this one.
         "ai_idle": _ai_idle_state(),
-        # The macOS launcher's shortcuts (fused_render/launcher.py): the panel
-        # hotkey and the row modifier, with display forms, plus whether the
-        # running app could bind them (`bound` / `pinned_bound`: None until
-        # something tried — a `fused-render serve` never does). `available`
+        # The macOS launcher's shortcut (fused_render/launcher.py): the panel
+        # hotkey with its display form, plus whether the running app could
+        # bind it (`bound`: None until something tried — a `fused-render
+        # serve` never does). `available`
         # says whether the panel exists on this platform at all; the
         # Preferences section renders only then.
         "launcher": _launcher_state(),
@@ -1975,7 +1975,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     was_default, enabled_now)
             changed = True
         launcher_rebind: str | None = None
-        launcher_changed = False
         if "launcher_hotkey" in body:
             # Canonicalised before storing (`alt+space`, modifiers in display
             # order) and refused whole when malformed — a spec with no modifier
@@ -1988,16 +1987,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": f"'launcher_hotkey': {exc}"}, status_code=400)
             prefs["launcher_hotkey"] = value
             launcher_rebind = value
-            changed = launcher_changed = True
-        if "launcher_row_modifier" in body:
-            from fused_render import hotkey, launcher
-
-            try:
-                value = launcher.canonical_modifiers(body.get("launcher_row_modifier"))
-            except hotkey.SpecError as exc:
-                return JSONResponse({"error": f"'launcher_row_modifier': {exc}"}, status_code=400)
-            prefs["launcher_row_modifier"] = value
-            changed = launcher_changed = True
+            changed = True
         if "search_hotkey" in body:
             # The in-app search's key (SPEC §57): canonicalised like the
             # launcher's, refused whole when malformed or ⇧-only. Nothing to
@@ -2079,8 +2069,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
-                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey', "
-                          "'launcher_row_modifier' and/or 'search_hotkey')"},
+                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey' "
+                          "and/or 'search_hotkey')"},
                 status_code=400,
             )
         _store(prefs)
@@ -2115,7 +2105,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import fusedcli
 
         fusedcli.export_fused_cli_env()
-    if launcher_changed:
+    if launcher_rebind is not None:
         # AFTER the write, like `lan_enabled`: the app rebinds from the
         # stored preference on its main thread a tick later, so the
         # `launcher.bound` in THIS response is the previous state; the page

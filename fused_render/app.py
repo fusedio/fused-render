@@ -2483,13 +2483,12 @@ def main() -> None:
             AppHelper.callAfter(state["dock"].server_ready)
         if state["launcher"] is not None:
             # The panel loads its page off the live server, and the global
-            # shortcuts bind now — Carbon and the page live on the main thread.
+            # shortcut binds now — Carbon and the page live on the main thread.
             from PyObjCTools import AppHelper
 
             launcher_ctl = state["launcher"]
             AppHelper.callAfter(launcher_ctl.server_ready)
             AppHelper.callAfter(launcher_ctl.bind_hotkey)
-            AppHelper.callAfter(launcher_ctl.bind_pinned)
         if state["pill"] is not None:
             # The recording pill loads its page off the live server too; a
             # recording that began before this is shown once it has.
@@ -2903,13 +2902,10 @@ def main() -> None:
 
             # What the uvicorn thread may call (PUT /api/prefs, GET
             # /api/launcher): rebinding hops to the main thread; the
-            # bound flags and the open-window set are plain attribute
+            # bound flag and the open-window set are plain attribute
             # reads, safe from any thread.
             def _rebind(spec) -> None:
-                if spec:
-                    AppHelper.callAfter(launcher_ctl.bind_hotkey, spec)
-                else:  # the row modifier changed; rebind those, tell the page
-                    AppHelper.callAfter(launcher_ctl.push_settings)
+                AppHelper.callAfter(launcher_ctl.bind_hotkey, spec)
 
             def _suspend(on: bool) -> None:
                 AppHelper.callAfter(launcher_ctl.suspend_shortcuts, on)
@@ -2939,7 +2935,6 @@ def main() -> None:
                 # main thread, like the Dock's "Search Apps…" key.
                 "show": lambda anchor=None: AppHelper.callAfter(launcher_ctl.show, anchor),
                 "hotkey_bound": launcher_ctl.hotkey_bound,
-                "pinned_bound": launcher_ctl.pinned_bound,
                 "open_keys": _open_keys,
                 # GET /api/launcher/shown: the rail's Search door wears its
                 # open state while the panel stands (read on the main thread).

@@ -14606,13 +14606,15 @@ has both.
   text in the field (typed ahead of its reply, ↩, a digit or a click do
   nothing; `+0` is always Home); the field is a combobox over the list.
 - **IS-2 Keys.** ↑/↓ select, a pointer move selects, ↩ or a click opens, Esc
-  clears a query and then closes, `<row modifier>+1…9` opens the Nth row and
-  `+0` Home (the launcher's row modifier, ⌥ by default; Alt off a Mac), Tab
+  clears a query and then closes, ⌥1…9 opens the Nth row and ⌥0 Home (Alt off
+  a Mac), Tab
   stays in the field. A press on the scrim closes it; the shortcut again
   toggles it closed. While it is up it holds the overlay lock and a modal
   token (the page's own keys and another surface's Esc stand down), and in
-  the Mac app the launcher's system-wide shortcuts are suspended (as the
-  Preferences recorder suspends them) so ⌥1…9 reach it, then given back.
+  the Mac app the launcher's system-wide ⌥Space is suspended (as the
+  Preferences recorder suspends it), then given back. ⌥Space is the
+  launcher's only system-wide shortcut: the global ⌥1…9 / ⌥0 app shortcuts
+  and their row-modifier setting were removed (2026-12-11).
 - **IS-3 The shortcut.** ⌘K by default (Ctrl+K off a Mac), an in-app key —
   never a system hotkey. Stored as `search_hotkey` (`GET /api/prefs`
   `search: {hotkey}`; `PUT` canonicalises it like `launcher_hotkey` and

@@ -1795,11 +1795,10 @@ export interface Prefs {
   // Download a found app update without a click (default OFF; shell/prefs.py's
   // `auto_download_updates`). Restart stays manual. OPTIONAL: older servers omit it.
   update?: { auto_download: boolean };
-  // The macOS launcher's shortcuts (fused_render/launcher.py): the ⌥Space
-  // panel hotkey and the row modifier (`<modifier>+1…9` opens the Nth desk
-  // app, `+0` the shell). `available` is false off macOS, where the section
-  // is not rendered; `bound` / `pinned_bound` say whether the running app
-  // could register them (null until something tried). OPTIONAL like `chat`:
+  // The macOS launcher's shortcut (fused_render/launcher.py): the ⌥Space
+  // panel hotkey. `available` is false off macOS, where the section is not
+  // rendered; `bound` says whether the running app could register it (null
+  // until something tried). OPTIONAL like `chat`:
   // an older server answers without it.
   launcher?: LauncherPrefs;
   // The in-app search's shortcut (SPEC §57; shell/prefs.py `search_hotkey`):
@@ -1868,10 +1867,7 @@ export interface LauncherPrefs {
   available: boolean;
   hotkey: string;
   display: string;
-  row_modifier: string;
-  row_modifier_display: string;
   bound: boolean | null;
-  pinned_bound: boolean | null;
 }
 
 export interface AiIdlePrefs {
@@ -2229,10 +2225,6 @@ export function getLauncherShown(): Promise<{ shown: boolean }> {
   return getJson<{ shown: boolean }>("/api/launcher/shown");
 }
 
-/** The row-shortcut modifier(s), `+`-joined (`"alt"`, `"alt+cmd"`). */
-export function putLauncherRowModifier(modifier: string): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { launcher_row_modifier: modifier });
-}
 
 export function putNativeWindowsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { native_windows_enabled: enabled });

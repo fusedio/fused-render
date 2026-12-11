@@ -2,8 +2,8 @@
 // (launcher.ts, hosted in a WKWebView by launcher_panel.py) and the app window's in-app search
 // (shell/search/InAppSearch.tsx). It builds the panel (the field, the list with its Files / S3 heads, the rows, the
 // empty state, the foot), asks GET /api/launcher (newest query wins), draws the replies, and owns selection, the
-// pointer and the keys: ↑/↓, ↩, Esc (clears a query, then closes), `<row modifier>+1…9` (the Nth row) and `+0`
-// (Home), Tab held in the field. A host only says what a pick, Home and a close DO, fills the foot's shortcut
+// pointer and the keys: ↑/↓, ↩, Esc (clears a query, then closes), ⌥1…9 (the Nth row) and ⌥0 (Home) — Alt off a
+// Mac, the view's own keys, never system-wide — Tab held in the field. A host only says what a pick, Home and a close DO, fills the foot's shortcut
 // slot, and reports sizes or draws a scrim around it. Its pure parts are launcher-lib; its look is
 // styles/launcher-view.css, its colours each host's `--lv-*` variables.
 //
@@ -32,6 +32,8 @@ import {
   type LauncherReply,
   type LauncherRow,
 } from "./launcher-lib";
+
+const ROW_MODS = ["alt"];
 
 export interface LauncherViewHost {
   /** A row was picked: an app, a bot, a file, a canvas, an S3 row — or a bottom row (`home: true`, kind "home" or
@@ -62,8 +64,6 @@ export interface LauncherView {
   readonly input: HTMLInputElement;
   /** An opening: the field emptied and focused, the kept list shown, the recents asked for. */
   shown(): void;
-  /** The row modifier as Preferences has it (`alt`, `alt+cmd`) and its display (`⌥`). */
-  setRowModifier(mods: string[], display?: string): void;
   /** Draw again (the Bots gate changed). */
   refresh(): void;
   focus(): void;
@@ -152,12 +152,12 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     filesReason: "",
     answered: false, // has a reply landed for this opening's list (the kept one counts)?
     rowsFor: null as string | null, // the text the rows were answered for
-    rowMods: ["alt"] as string[],
-    rowSym: rowModifierSymbol(["alt"], undefined, host.mac),
     live: true,
   };
   const current = () => state.rowsFor === q.value;
-  const hintText = (i: number) => (i === state.sel ? "↩" : rowHint(state.shown, i, q.value, state.rowSym));
+  // The in-panel row keys: ⌥ (Alt off a Mac), fixed — the page's own keys, not a system-wide binding.
+  const ROW_SYM = rowModifierSymbol(ROW_MODS, undefined, host.mac);
+  const hintText = (i: number) => (i === state.sel ? "↩" : rowHint(state.shown, i, q.value, ROW_SYM));
   const hintOf = (li: HTMLElement) => li.querySelector(".lv-hint") as HTMLElement;
 
   function monogram(name: string) {
@@ -338,10 +338,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
         q.value = "";
         queryChanged();
       } else host.onClose();
-    } else if (rowModsHeld(e, state.rowMods, host.mac) && e.code === "Digit0") {
+    } else if (rowModsHeld(e, ROW_MODS, host.mac) && e.code === "Digit0") {
       e.preventDefault();
       pick(state.shown.find((r) => r.home && r.kind === "home") ?? HOME_ROW);
-    } else if (rowModsHeld(e, state.rowMods, host.mac) && /^Digit[1-9]$/.test(e.code)) {
+    } else if (rowModsHeld(e, ROW_MODS, host.mac) && /^Digit[1-9]$/.test(e.code)) {
       // ⌥1 arrives as e.key "¡": match the physical key, not the character.
       e.preventDefault();
       if (current()) pick(state.shown[Number(e.code.slice(5)) - 1]);
@@ -377,13 +377,6 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       render();
       query("");
       q.focus();
-    },
-    setRowModifier(mods: string[], display?: string) {
-      state.rowMods = mods;
-      state.rowSym = rowModifierSymbol(mods, display, host.mac);
-      state.els.forEach((li, i) => {
-        if (i !== state.sel) hintOf(li).textContent = hintText(i);
-      });
     },
     refresh: render,
     focus() {

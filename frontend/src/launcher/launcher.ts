@@ -20,8 +20,6 @@ interface LauncherSettings {
   hotkey?: string;
   display?: string;
   bound?: boolean;
-  row_modifier?: string;
-  row_modifier_display?: string;
 }
 
 declare global {
@@ -111,7 +109,6 @@ async function loadSettings() {
 }
 function setSettings(h: LauncherSettings) {
   state.settings = h;
-  if (h.row_modifier) view.setRowModifier(h.row_modifier.split("+"), h.row_modifier_display);
   if (state.recording) return;
   shortcut.textContent = h.display || h.hotkey || "—";
   shortcut.classList.toggle("bad", h.bound === false);
