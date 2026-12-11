@@ -137,11 +137,16 @@ const hueOf = (key: string) => {
   return h;
 };
 
-/** "Acme" from `fused.acme.example.com`. */
+/** The subdomain as the name (owner, 2026-12-11): `acme` from
+ *  `acme.fused.io` or `fused.acme.example.com`. */
 const labelFromHost = (host: string) => {
   const part = host.split(".").find((p) => p && p !== "fused" && p !== "www" && !/^\d+$/.test(p));
-  return part ? part[0].toUpperCase() + part.slice(1) : host;
+  return part ? part.toLowerCase() : host;
 };
+
+/** A label that is only a host name (a setup link may send `acme.fused.io`):
+ *  dropped, so the name falls back to the subdomain. */
+const looksLikeHost = (label: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(label.trim());
 
 /** One deployment the dialog will add (or, editing, the one it edits). */
 interface Card extends FormState {
@@ -171,7 +176,7 @@ const cardFromDraft = (d: DeploymentDraft, taken: readonly string[]): Card => {
   const key = d.key && deploymentKeyError(d.key, taken) === null ? d.key : uniqueKey(d.url, taken);
   return {
     url: d.url,
-    label: d.label && d.label !== d.key ? d.label : "",
+    label: d.label && d.label !== d.key && !looksLikeHost(d.label) ? d.label : "",
     key,
     keyTouched: true,
     auth: { ...(d.auth ?? {}) },
