@@ -120,6 +120,7 @@ export default function StatusBar({
   updates,
   system,
   models,
+  usage,
   activity,
   repoUpdates,
 }: {
@@ -137,6 +138,10 @@ export default function StatusBar({
    *  LEFT edge after Updates, everything else stays packed right. */
   system?: ReactNode;
   models?: ReactNode;
+  /** The Claude plan's usage (`shell/UsageDock.tsx`), right after Models:
+   *  persistent status too — how much of the plan is left — not transient
+   *  work. */
+  usage?: ReactNode;
   activity?: ReactNode;
   repoUpdates?: ReactNode;
 }) {
@@ -150,6 +155,7 @@ export default function StatusBar({
       )}
       {terminalDock}
       {models}
+      {usage}
       {activity ?? <DownloadManager />}
       {repoUpdates}
     </div>

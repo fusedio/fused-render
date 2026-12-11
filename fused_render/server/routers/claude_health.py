@@ -16,7 +16,7 @@ import logging
 from fastapi import APIRouter, Body, Header
 from fastapi.concurrency import run_in_threadpool
 
-from fused_render import claude_health
+from fused_render import claude_health, claude_usage
 from fused_render.server.common import _error, _require_fused
 
 logger = logging.getLogger(__name__)
@@ -34,6 +34,15 @@ async def api_claude_health():
     this one. A warm cache is a single small file read and returns immediately.
     """
     return await run_in_threadpool(claude_health.summary)
+
+
+@router.get("/api/claude/usage")
+async def api_claude_usage(force: bool = False):
+    """How much of the Claude plan is left (`claude_usage.usage`), for the
+    status bar's Usage chip. A read — no X-Fused guard; `force` only skips the
+    one-minute cache, never the endpoint's own backoff. In a threadpool: a
+    cold read is a Keychain spawn plus an HTTPS call."""
+    return await run_in_threadpool(claude_usage.usage, force)
 
 
 @router.post("/api/claude/health/refresh")

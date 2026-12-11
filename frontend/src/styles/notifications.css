@@ -2238,6 +2238,153 @@ a.sys-link {
   src: url("../assets/fonts/JetBrainsMonoNerdFontMono-Bold.woff2") format("woff2");
 }
 
+/* ---- Usage chip + popover (shell/UsageDock.tsx) --------------------------
+   The System panel's glass (`.sys-panel`) and foot (`.sys-foot`), so the two
+   persistent-status popovers read as one family. The label is figures
+   ("Usage 84%"), tabular like System's. */
+.usage-chip .dl-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-panel {
+  width: min(300px, calc(100vw - 32px));
+}
+
+/* Who the numbers belong to: name over email, above the windows. */
+.usage-account {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 10px 8px;
+  min-width: 0;
+}
+
+.usage-account-name {
+  font-size: 12px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-account-email {
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-rows {
+  margin: 0;
+  padding: 2px 10px 6px;
+  list-style: none;
+}
+
+.usage-row + .usage-row {
+  margin-top: 10px;
+}
+
+.usage-row-head,
+.usage-spend {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.usage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-pct {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-bar {
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  overflow: hidden;
+}
+
+/* GREY UNTIL IT MATTERS (Akshil: "too accent … redish orange only when
+   nearing limit, otherwise greyish"): the bars are quiet status, so they take
+   the muted text grey and only turn red-orange from 80% used, red when spent. */
+.usage-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fg-muted);
+}
+
+.usage-row.is-warn .usage-bar-fill {
+  background: var(--usage-near);
+}
+
+.usage-row.is-bad .usage-bar-fill {
+  background: var(--error);
+}
+
+.usage-chip,
+.usage-panel {
+  --usage-near: color-mix(in srgb, var(--error) 55%, var(--warning));
+}
+
+.usage-chip .sc-dot.is-warn {
+  background: var(--usage-near);
+}
+
+.usage-foot .sys-link {
+  color: var(--fg-muted);
+}
+
+.usage-foot .sys-link:hover:not(:disabled) {
+  color: var(--fg);
+}
+
+.usage-reset {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-spend {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.usage-foot {
+  justify-content: space-between;
+}
+
+.usage-updated {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+.usage-updated.is-stale {
+  color: var(--warning);
+}
+
+.usage-foot .sys-link:disabled {
+  color: var(--fg-faint);
+  cursor: default;
+  text-decoration: none;
+}
+
 /* The System chip's verdict dot. The slot is always there (`is-none` only
    hides the paint), so the chip's width never changes when a verdict appears. */
 .sc-dot {
