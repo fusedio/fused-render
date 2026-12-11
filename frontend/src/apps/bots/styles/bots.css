@@ -767,13 +767,16 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-ghost:hover { background: var(--hover); }
 .bots-page .xp-primary { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 0; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12.5px; font-weight: 600; }
 .bots-page .xp-primary:hover { filter: brightness(1.06); }
-.bots-page .xp-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; }
-.bots-page .xp-back:hover { color: var(--text); }
+.bots-page .xp-back { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; margin: -4px 0 -4px -8px; padding: 4px 10px 4px 6px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 12px; }
+.bots-page .xp-back:hover { color: var(--text); background: var(--hover); }
 .bots-page .xp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .bots-page .xp-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .bots-page .xp-tip { display: flex; gap: 10px; margin: 0; padding: 12px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--text) 18%, transparent); line-height: 1.5; font-size: 12px; }
 .bots-page .xp-tip .xp-ico { width: 15px; height: 15px; margin-top: 1px; color: var(--accent-text); }
 .bots-page .xp-tab code { font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+/* The page's button skin paints every button on hover (.bots-page button:hover): these keep their own. */
+.bots-page .xp-primary:hover { background: var(--accent); }
+.bots-page :is(.xp-wait-main, .xp-tl-q, .xp-ov .xp-ov-read):hover { background: none; }
 /* Memory */
 .bots-page .xp-fact { display: flex; flex-direction: column; gap: 7px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--ov-tile); }
 .bots-page .xp-fact:is(:hover, :focus-within) { border-color: color-mix(in srgb, var(--text) 20%, transparent); }
