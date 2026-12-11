@@ -291,13 +291,30 @@ def workbench_env() -> str:
         return pinned
     from fused_render.shell import prefs
 
-    stored_prefs = prefs.read_prefs()
+    return default_env_from(prefs.read_prefs())
+
+
+def default_env_from(stored_prefs: dict) -> str:
+    """`workbench_env()` for a prefs dict, ignoring the env-var pin."""
     enabled = _enabled_envs_from(stored_prefs)
     stored = stored_prefs.get("workbench_env")
     if stored in enabled:
         return stored
     if DEFAULT_WORKBENCH_ENV in enabled:
         return DEFAULT_WORKBENCH_ENV
+    return enabled[0]
+
+
+def next_env_after(gone: str, enabled: tuple[str, ...]) -> str:
+    """The environment that takes over as default when `gone` is turned off
+    (owner, 2026-12-11): the next one on in workbench_env_choices order,
+    wrapping round to the first."""
+    order = workbench_env_choices()
+    if gone in order:
+        i = order.index(gone)
+        for e in order[i + 1:] + order[:i]:
+            if e in enabled:
+                return e
     return enabled[0]
 
 

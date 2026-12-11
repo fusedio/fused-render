@@ -523,9 +523,11 @@ function EnvPage({
                 ? "Pinned by FUSED_RENDER_WORKBENCH_ENV."
                 : lastOn
                   ? "The only one on: turning it off turns Fused Workbench off."
-                  : internal
-                    ? "Internal. Uses your Fused prod sign-in."
-                    : "Its canvases in the Canvases list."}
+                  : isDefault && on && hasEnvChoice(prefs)
+                    ? "The default: turning it off makes the next one on the default."
+                    : internal
+                      ? "Internal. Uses your Fused prod sign-in."
+                      : "Its canvases in the Canvases list."}
             </div>
           </div>
           <div className="settings-row-control">
