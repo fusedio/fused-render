@@ -32,7 +32,7 @@
 // settings modal must not stack a second dialog for it); the others draw it
 // as a dialog.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Pencil } from "lucide-react";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
@@ -237,14 +237,14 @@ export function DeploymentDialog({
   const [parseError, setParseError] = useState<string | null>(null);
   const [open, setOpen] = useState(editing);
   const [opened, setOpened] = useState(false);
-  // The workbench's link has not come back 30 s after opening it: offer a
+  // The workbench's link has not come back 10 s after opening it: offer a
   // field to paste it by hand (a browser that does not hand fused-render://
   // links over, or a person who copied it instead).
   const [stale, setStale] = useState(false);
   useEffect(() => {
     setStale(false);
     if (!opened) return;
-    const timer = window.setTimeout(() => setStale(true), 30_000);
+    const timer = window.setTimeout(() => setStale(true), 10_000);
     return () => window.clearTimeout(timer);
   }, [opened]);
   const [check, setCheck] = useState<{ url: string; result: DeploymentCheck | null } | null>(null);
@@ -416,14 +416,20 @@ export function DeploymentDialog({
           {chipLetters(label, c.key)}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <div className="truncate text-[14px] font-medium leading-5">{label}</div>
               <div className={cn(meta, "truncate")}>{hostOf(c.url)}</div>
             </div>
             {cards.length === 1 && (
-              <button type="button" className="dd-link" onClick={() => setOpen(true)}>
-                Edit
+              <button
+                type="button"
+                className="dd-icon"
+                aria-label={`Edit ${label}`}
+                title="Edit"
+                onClick={() => setOpen(true)}
+              >
+                <Pencil size={14} aria-hidden />
               </button>
             )}
           </div>
@@ -713,7 +719,9 @@ export function DeploymentDialog({
   if (inline) {
     return (
       <div className="flex flex-col gap-4">
-        {body}
+        {/* The modal's body class, so the dd-* skins (and its field skins)
+            reach the same controls here. */}
+        <div className="deploy-body dd-inline">{body}</div>
         {footer}
       </div>
     );

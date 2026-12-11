@@ -1533,8 +1533,33 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   color: var(--fg);
   box-shadow: 0 1px 2px var(--shadow-ink);
 }
+/* Drawn inline in Preferences: the class for its skins, not the modal's box. */
+.deploy-body.dd-inline {
+  padding: 0;
+  overflow: visible;
+}
+.deploy-body button.dd-icon {
+  align-self: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0;
+  color: var(--fg-muted);
+}
+.deploy-body button.dd-icon:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-color: transparent;
+  color: var(--fg);
+}
 .deploy-body button.dd-link:focus-visible,
-.deploy-body button.dd-seg:focus-visible {
+.deploy-body button.dd-seg:focus-visible,
+.deploy-body button.dd-icon:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
