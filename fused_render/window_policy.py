@@ -472,6 +472,27 @@ def host_open_script(url: str | None) -> str:
     ) % (json.dumps(WORKSPACE_OPEN_EVENT), WORKSPACE_HANDLER_NAME, json.dumps(path))
 
 
+#: The event that hands a settings page to the settings modal already open on
+#: a window's top document (frontend platform/lib/settings-modal.ts
+#: SETTINGS_OPEN_EVENT; SettingsModalHost takes it).
+SETTINGS_OPEN_EVENT = "fused:settings-open"
+
+
+def settings_open_script(url: str) -> str:
+    """The JavaScript that shows ``url`` (a settings page) in a window: in its
+    settings modal when one is open (a workbench's setup link comes back to
+    the Add page the person left for the browser), else a tab of it when it is
+    a host, else the window loads it. Decided in the page, not by asking for a
+    value: a Chromium window cannot return one."""
+    path = tab_path(url)
+    return (
+        "(function(u){"
+        "if(!window.dispatchEvent(new CustomEvent(%s,{detail:{href:u},cancelable:true})))return;"
+        "if(window.dispatchEvent(new CustomEvent(%s,{detail:{url:u},cancelable:true})))location.assign(u);"
+        "})(%s);"
+    ) % (json.dumps(SETTINGS_OPEN_EVENT), json.dumps(WORKSPACE_OPEN_EVENT), json.dumps(path))
+
+
 def host_reopen_script() -> str:
     """The JavaScript the native side evaluates on a host window's TOP
     document for File → Reopen Closed Tab: the host takes the newest recently

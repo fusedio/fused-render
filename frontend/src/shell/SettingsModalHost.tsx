@@ -27,6 +27,8 @@ import {
   markSettingsModalClosing,
   onSettingsFrameReady,
   requestSettingsModalClose,
+  SETTINGS_OPEN_EVENT,
+  settingsOpenTarget,
   signalSettingsFrameReady,
   settingsFrameKey,
   settingsFrameSrc,
@@ -163,7 +165,19 @@ export default function SettingsModalHost() {
           );
         }, 0),
     };
+    // A settings page the native side hands this window (a workbench's setup
+    // link): into the open modal, a new frame on it, so the page reads the
+    // link from its URL as a tab would. No modal up: left unhandled, and the
+    // native script opens it as before.
+    const onNativeOpen = (e: Event) => {
+      const href = settingsOpenTarget((e as CustomEvent).detail, !!getSettingsModal(), isSettingsModalClosing());
+      if (!href) return;
+      e.preventDefault();
+      window._fusedSettingsModal?.open(href);
+    };
+    window.addEventListener(SETTINGS_OPEN_EVENT, onNativeOpen);
     return () => {
+      window.removeEventListener(SETTINGS_OPEN_EVENT, onNativeOpen);
       delete window._fusedSettingsModal;
       // Unmounted under an open modal (a hop out to the setup wizard swaps the
       // whole shell): the frame's page was torn down with its frame

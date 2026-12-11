@@ -152,6 +152,20 @@ export function settingsEscapeAction(e: {
   return "close";
 }
 
+/** The native side's hand-off of a settings page to this window (a
+ *  workbench's setup link, `window_policy.settings_open_script`): with the
+ *  modal open, it shows the page there and marks the event handled; else the
+ *  script opens it as before (a tab, or the window loads it). */
+export const SETTINGS_OPEN_EVENT = "fused:settings-open";
+
+/** The page a `SETTINGS_OPEN_EVENT` carries, when the open modal should take
+ *  it: a settings page, and a modal up that is not on its way out. */
+export function settingsOpenTarget(detail: unknown, modalOpen: boolean, closing: boolean): string | null {
+  if (!modalOpen || closing) return null;
+  const href = (detail as { href?: unknown } | null)?.href;
+  return isSettingsModalHref(href) ? href : null;
+}
+
 /** What the window drawing the modal offers its frames (SettingsModalHost). */
 export interface SettingsModalApi {
   open: (href: string) => void;

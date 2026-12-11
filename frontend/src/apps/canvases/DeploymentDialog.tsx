@@ -15,9 +15,10 @@
 // place. A bare address has no sign-in settings yet: its action opens the
 // workbench, whose link fills them in.
 //
-// The proxy is detected, not asked: an anonymous request to the workbench
-// that is redirected to a sign-in page means a gate only the local proxy
-// gets through (`deployments/check`).
+// Every new deployment opens its canvases through the local proxy (owner,
+// 2026-12-11: detecting a sign-in gate first raced a quick "Continue in
+// workbench", and a gate it missed saved the proxy off and broke the
+// sign-in). Its card's fields turn it off.
 //
 // The KEY is the environment's id everywhere (the route, the clone folder
 // ~/Fused/canvas/<key>, FUSED_ENV=<key>): suggested from the address, kept
@@ -58,7 +59,7 @@ import { envChipStyle } from "./EnvChip";
 /** The audience fused's own sign-in asks for (the server's default too). */
 const DEFAULT_AUDIENCE = "fused-python-api";
 
-type Proxy = "auto" | "on" | "off";
+type Proxy = "on" | "off";
 
 interface FormState {
   url: string;
@@ -167,7 +168,7 @@ const cardFromAddress = (url: string, existing: readonly string[]): Card => ({
   key: uniqueKey(url, existing),
   keyTouched: false,
   auth: {},
-  proxy: "auto",
+  proxy: "on",
   fromLink: false,
   known: false,
 });
@@ -180,7 +181,7 @@ const cardFromDraft = (d: DeploymentDraft, taken: readonly string[]): Card => {
     key,
     keyTouched: true,
     auth: { ...(d.auth ?? {}) },
-    proxy: typeof d.embed_proxy === "boolean" && d.source !== "link" ? (d.embed_proxy ? "on" : "off") : "auto",
+    proxy: typeof d.embed_proxy === "boolean" && d.source !== "link" && !d.embed_proxy ? "off" : "on",
     fromLink: d.source === "link",
     known: true,
   };
@@ -326,8 +327,8 @@ export function DeploymentDialog({
   const setAuth = (patch: DeploymentAuth) =>
     setCards((cs) => (cs.length === 1 ? [{ ...cs[0], auth: { ...cs[0].auth, ...patch }, known: true }] : cs));
 
-  // Ask what the one address points at once typing pauses: whether a
-  // sign-in page stands in front of its workbench (the proxy then goes on).
+  // Ask what the one address points at once typing pauses: its workbench's
+  // address (a dev API names another origin).
   const oneUrl = one && validUrl(one.url) ? withScheme(one.url) : "";
   useEffect(() => {
     if (!oneUrl) return;
@@ -342,10 +343,9 @@ export function DeploymentDialog({
       window.clearTimeout(timer);
     };
   }, [oneUrl]);
-  const gated = check && check.url === oneUrl ? (check.result?.gated ?? null) : null;
   const webUrl = (check && check.url === oneUrl && check.result?.web_url) || (oneUrl ? new URL(oneUrl).origin : "");
 
-  const proxyOf = (c: Card) => (c.proxy === "auto" ? (c === one ? gated !== false : true) : c.proxy === "on");
+  const proxyOf = (c: Card) => c.proxy === "on";
   const labelOf = (c: Card) => c.label.trim() || (hostOf(c.url) ? labelFromHost(hostOf(c.url)) : c.key);
   const keyErrors = cards.map((c, i) =>
     editing ? null : deploymentKeyError(c.key, [...existing, ...cards.slice(0, i).map((o) => o.key)]),
@@ -411,10 +411,8 @@ export function DeploymentDialog({
     const facts: [string, ReactNode][] = [
       ["Sign-in", domain || (c.known ? "Fused" : "Through its workbench")],
       ["Canvases", <span className="font-mono text-[12px]">~/Fused/canvas/{c.key}</span>],
+      ["Opens", proxyOf(c) ? "Through a local proxy" : "Directly"],
     ];
-    if (c !== one || gated !== null || c.proxy !== "auto") {
-      facts.push(["Opens", proxyOf(c) ? "Through a local proxy" : "Directly"]);
-    }
     return (
       <li key={i} className="flex gap-3 px-4 py-3.5">
         <span className="env-chip env-chip-deployment mt-px" style={envChipStyle(hueOf(c.key))} aria-hidden>
@@ -491,7 +489,7 @@ export function DeploymentDialog({
       onChange={(e) => onChange(e.target.value)}
     />
   );
-  const proxyChoices = editing ? (["on", "off"] as const) : (["auto", "on", "off"] as const);
+  const proxyChoices = ["on", "off"] as const;
   const cardFields = (c: Card) => (
     <div className="flex flex-col gap-4 px-4 py-4">
       <div className="grid grid-cols-2 gap-3">
@@ -558,7 +556,7 @@ export function DeploymentDialog({
               className="dd-seg"
               onClick={() => setOne({ proxy: p })}
             >
-              {p === "auto" ? "Automatic" : p === "on" ? "Through a proxy" : "Directly"}
+              {p === "on" ? "Through a proxy" : "Directly"}
             </button>
           ))}
         </div>
