@@ -203,7 +203,7 @@ import { botsRailDot, tasksRailDot } from "@shell/sidebar-rail-lib";
 import { useTasksPulse } from "@shell/tasksPulse";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { useBotsAvailable } from "@platform/lib/bots-available";
+import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
   draftDeltaMoved,
@@ -412,6 +412,7 @@ import { doorAction } from "./door-card-store";
 import { doorLook, panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
+import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
@@ -591,6 +592,9 @@ export interface NewTaskSeed {
  *  (CodeRabbit on #1998): a read that hangs — not fails — would otherwise
  *  hold the button disabled until the browser gave up on the request. */
 const SCHEDULE_WAIT_MS = 8000;
+
+/** How many recent tasks the + menu's Tasks list holds (rail-menu-tasks). */
+const MENU_TASKS_MAX = 50;
 
 /** THE COUNT ITEM'S LIST (ClaudeRail `moreOf`, RailMoreList): its one id. */
 const MORE_LIST_ID = "claude-rail-more-list";
@@ -1022,6 +1026,7 @@ export function ClaudeRail({
   // Only where the server offers Bots (`botsAvailable`, the left sidebar's
   // own gate) — no pulse poll on Windows.
   const botsOffered = useBotsAvailable(true);
+  const botsMissing = useBotsMissing(true);
   const botRows = useBotsRows(botsOffered);
   // …IN AN ORDER SET ONCE PER PAGE LOAD (claude-rail-lib `holdOrder`; owner,
   // 2026-11-09): a press on a bot no longer reshuffles the foot. Held at the
@@ -2293,7 +2298,7 @@ export function ClaudeRail({
       else waiting = true;
     }
     if (!waiting) aRestored.current = true;
-  }, [rows, baseSeats, intent, tasksCard, facesReady]);
+  }, [rows, baseSeats, intent, tasksCard, botsCard, botsMissing, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
@@ -2310,10 +2315,14 @@ export function ClaudeRail({
     if (pin.kind === "bots") {
       // …unless this rail draws the Bots door (the left bar's, D1620): the
       // Tasks card's way, below.
-      if (!railOnLeft() || botsCard.up || !botsCard.ready) {
-        if (railOnLeft() && botsCard.up) botsCardStore.setHeld(true);
+      if (!railOnLeft()) return true;
+      if (botsCard.up) {
+        botsCardStore.setHeld(true);
         return true;
       }
+      // Not ready yet: wait for it, as the Tasks card is waited for — unless
+      // the server said it runs no bots, where the card never comes.
+      if (!botsCard.ready) return botsMissing;
       botsCardIntent().press(BOTS_CARD_KEY);
       botsCardStore.setHeld(true);
       return true;
@@ -3194,7 +3203,9 @@ export function ClaudeRail({
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
     intent.dismiss();
-    if (!seat) return;
+    if (seat) pickSeat(seat);
+  };
+  const pickSeat = (seat: RailRow) => {
     const t = seat.pulse;
     const row = seat.row;
     hideHint();
@@ -3204,6 +3215,34 @@ export function ClaudeRail({
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
   };
+  // THE + MENU'S TASKS LIST (rail-menu-tasks; D1621): the recent tasks —
+  // EVERY task the pulse knows, newest first, not only the open tabs' that
+  // this rail seats — rowed as the count item's list rows them, a pick as a
+  // pick there. On the left bar only: the menu there is the one that lists
+  // them.
+  const menuSeats = (): RailRow[] =>
+    [...rows]
+      .sort((a, b) => (b.happened_at || b.last_active || 0) - (a.happened_at || a.last_active || 0))
+      .slice(0, MENU_TASKS_MAX)
+      .map((t) => ({ pulse: t, row: full.get(t.key) ?? null }));
+  const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {}, placeEnd: false });
+  menuTasks.current = {
+    items: () => menuSeats().map((st) => moreItem(st, panel.shows, (t) => dotCleared(marks.get(t.key), t))),
+    pick: (key) => {
+      const seat = menuSeats().find((st) => st.pulse.key === key);
+      intent.dismiss();
+      if (seat) pickSeat(seat);
+    },
+    placeEnd,
+  };
+  useEffect(() => {
+    if (!plusPops) return;
+    return offerRailMenuTasks({
+      items: () => menuTasks.current.items(),
+      pick: (key) => menuTasks.current.pick(key),
+      placeEnd: () => menuTasks.current.placeEnd,
+    });
+  }, [plusPops]);
   /** ONE COUNT ITEM, in its section's last slot. */
   const moreOf = (section: RailSection, hidden: number) => {
     const key = moreKey(section);
