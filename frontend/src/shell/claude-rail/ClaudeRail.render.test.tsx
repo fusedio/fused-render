@@ -32,6 +32,7 @@ const { TaskHead: TaskHeadC } = await import("@shell/TaskHead");
 const { resetRailSlotsForTests } = await import("./rail-slots-store");
 const { resetRailMoveForTests, windowPos } = await import("./rail-move-store");
 const { RAIL_HEAD_SELECTOR } = await import("./rail-move-lib");
+const { setRailOnLeft } = await import("@platform/lib/rail-side");
 
 const DIR = "/home/me/apps/demo";
 
@@ -59,6 +60,10 @@ function rect(left: number, top: number, width: number, height: number) {
 /** The row the rail stands in: a wide window, room for the card. */
 const ROW = { getBoundingClientRect: () => rect(0, 0, 1400, 900), parentElement: null };
 
+/** Where the fake column stands: the row's right edge, or — a rail on the
+ *  left (`setRailOnLeft`) — its left one, so a card has its room beside it. */
+let columnLeft = 1352;
+
 /** What a ref sees in the browser, as much of it as the rail touches: every
  *  node a 48px column at the row's right edge (the rail, its rings). */
 function fakeEl(): Record<string, unknown> {
@@ -68,7 +73,7 @@ function fakeEl(): Record<string, unknown> {
     style: { setProperty() {}, removeProperty() {} },
     dataset: {},
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-    getBoundingClientRect: () => rect(1352, 100, 48, 32),
+    getBoundingClientRect: () => rect(columnLeft, 100, 48, 32),
     getClientRects: () => [],
     addEventListener() {},
     removeEventListener() {},
@@ -181,7 +186,7 @@ async function mountRail(o: {
   /** The workspace's right panel (ClaudeRail `panel`): open or closed, and
    *  what its `openHome` / `hide` do (nothing unless said). CLOSED unless
    *  said — there every click keeps its card (WS-41). */
-  panel?: { open: boolean; openHome?: () => void; hide?: () => void };
+  panel?: { open: boolean; openHome?: () => void; hide?: () => void; openChat?: () => boolean };
 } = {}) {
   const rows = o.chats ?? [];
   rememberListing(rows);
@@ -197,7 +202,7 @@ async function mountRail(o: {
           panel={{
             open: o.panel?.open ?? false,
             shows: { kind: "none" as const },
-            openChat: () => false,
+            openChat: o.panel?.openChat ?? (() => false),
             openMode: () => {},
             openHome: o.panel?.openHome ?? (() => {}),
             hide: o.panel?.hide ?? (() => {}),
@@ -285,6 +290,35 @@ describe("ClaudeRail beside the workspace's panel", () => {
     }
   });
 
+  // …AND BESIDE A RAIL ON THE LEFT IT IS A CARD'S DOOR (D1615): a hover and a
+  // press are the New task card's, the double-click the panel's home.
+  test("the New task door beside a rail on the left: a hover door, its click the card's, its double-click the panel's home", async () => {
+    setRailOnLeft(true);
+    try {
+      for (const open of [false, true]) {
+        let homes = 0;
+        const r = await mountRail({ panel: { open, openHome: () => (homes += 1) } });
+        const btn = byLabel(r, "New task on demo");
+        expect(btn.length).toBe(1);
+        expect(typeof btn[0]!.props.onPointerEnter).toBe("function");
+        expect(typeof btn[0]!.props.onPointerLeave).toBe("function");
+        // A click, and an Enter (a click with no count): the card, not the panel.
+        for (const detail of [1, 0]) {
+          await act(async () => {
+            btn[0]!.props.onClick({ detail });
+          });
+        }
+        expect(homes).toBe(0);
+        await act(async () => {
+          btn[0]!.props.onClick({ detail: 2 });
+        });
+        expect(homes).toBe(1);
+      }
+    } finally {
+      setRailOnLeft(false);
+    }
+  });
+
   test("a chat here, the panel on its home or on that chat: the list stands, registered, no seam", async () => {
     for (const activeSessionId of [null, chat("a").session_id!]) {
       const r = await mountRail({ chats: [chat("a")], activeSessionId });
@@ -297,11 +331,12 @@ describe("ClaudeRail beside the workspace's panel", () => {
 });
 
 describe("ClaudeRail's card beside the closed panel", () => {
-  /** Press the ring for `key`: the card opens on that chat. */
-  async function press(r: ReactTestRenderer, key: string) {
+  /** Press the ring for `key`: the card opens on that chat. `detail` is the
+   *  click's count (2: the second click of a double-click). */
+  async function press(r: ReactTestRenderer, key: string, detail = 1) {
     const link = r.root.find((n) => n.type === "a" && typeof n.props["aria-label"] === "string" && n.props["aria-label"].startsWith(key));
     await act(async () => {
-      link.props.onClick({ preventDefault() {}, stopPropagation() {}, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, currentTarget: fakeEl() });
+      link.props.onClick({ preventDefault() {}, stopPropagation() {}, button: 0, detail, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, currentTarget: fakeEl() });
       await new Promise((res) => setTimeout(res, 0));
     });
   }
@@ -342,6 +377,44 @@ describe("ClaudeRail's card beside the closed panel", () => {
       expect(peek[0]!.findAll((n) => n.props?.className === "claude-rail-peek-note").length).toBe(0);
     } finally {
       release();
+    }
+  });
+
+  // POPUP FIRST BESIDE A RAIL ON THE LEFT (D1615; rail-panel.ts `railDrives`):
+  // the panel stands across the window there, so the rail never drives it.
+  test("beside the OPEN panel a ring's press is the panel's on the right rail, its card's on the left one; a double-click is the panel's on both", async () => {
+    for (const left of [false, true]) {
+      setRailOnLeft(left);
+      columnLeft = left ? 0 : 1352;
+      try {
+        let chats = 0;
+        const r = await mountRail({
+          chats: [chat("a"), chat("b")],
+          panel: { open: true, openChat: () => ((chats += 1), true) },
+        });
+        await press(r, "a");
+        const peek = r.root.findAllByType(RailPeek);
+        if (left) {
+          // The card, held; the panel keeps what it shows.
+          expect(chats).toBe(0);
+          expect(peek).toHaveLength(1);
+          expect(peek[0]!.props.pinned).toBe(true);
+          expect(peek[0]!.props.shown.pulse.key).toBe(chat("a").key);
+        } else {
+          // WS-21: the press is its chat in the panel, and no card.
+          expect(chats).toBe(1);
+          expect(peek.filter((p) => p.props.shown !== null)).toHaveLength(0);
+        }
+        // The second click of a double-click takes the chat to the panel
+        // (owner, 2026-12-10), and the ring's own card goes with it.
+        chats = 0;
+        await press(r, "a", 2);
+        expect(chats).toBe(1);
+        expect(r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null)).toHaveLength(0);
+      } finally {
+        setRailOnLeft(false);
+        columnLeft = 1352;
+      }
     }
   });
 

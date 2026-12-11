@@ -2,8 +2,8 @@
 // 2026-12-11: "see if we can move the task rail to the left side … under a
 // flag"). Right, as it always did; LEFT while the "Tasks on the left"
 // preference is on (platform/lib/tasks-left-flag, which is the only writer
-// here). On the left the rail's rings ride the left bar's own column, the
-// chat panel stands beside it and the tabs keep the rest of the window.
+// here). On the left the rail's rings ride the left bar's own column; the
+// chat panel keeps the window's right edge on either side (D1615).
 //
 // ONE GEOMETRY, TURNED OVER (D1614). Every rule the rail's windows have — where a
 // card stands beside the rail, which of its edges a grip moves, the width

@@ -36,7 +36,16 @@
 // icon should be a toggle, it shouldn't go away"). Its press opens the panel on its home
 // (`openHome`: the active tab's Claude home — what the driven + and a new
 // tab's "new chat" open); it is a plain button, no card.
+//
+// A RAIL ON THE LEFT DRIVES NOTHING (D1615; Akshil, 2026-12-11: "every hover and
+// click will first open popup window, and double click will open in expanded
+// sidebar on the right side"; the "Tasks on the left" preference, SPEC WS-62).
+// There the rail rides the left bar and the panel stands across the window,
+// on its right edge, so a ring's press is never the panel's: open or closed,
+// every hover and click keeps its card beside the rail, and the panel is
+// reached by a double-click or the card's own Open (`railDrives`).
 import type { Task, TaskPulseTask } from "@platform/lib/api";
+import { railOnLeft } from "@platform/lib/rail-side";
 
 /** What the panel shows, as the rail needs to know it: the item that shows
  *  it wears the open look, rests open no hover card, and a click on it does
@@ -73,8 +82,10 @@ export function panelShowsTask(shows: RailPanelShows, t: Pick<TaskPulseTask, "ke
 }
 
 /** THE PANEL A RAIL'S CLICKS DRIVE: the one it was handed — none while it is
- *  closed (WS-41: the clicks keep their cards). */
+ *  closed (WS-41: the clicks keep their cards), and none for a rail on the
+ *  LEFT, whose panel stands across the window (header: popup first). */
 export function railDrives(panel: RailPanel): RailPanel | undefined {
+  if (railOnLeft()) return undefined;
   return panel.open ? panel : undefined;
 }
 
