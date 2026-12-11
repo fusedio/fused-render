@@ -2721,11 +2721,11 @@ export default function WorkspaceHost({
   );
 
   // "TASKS ON THE LEFT" (platform/lib/tasks-left-flag; Akshil and Isaac,
-  // 2026-12-11): the panel stands left of the tabs and the rail rides the
-  // left bar's column (platform/lib/rail-seat). THE ROW'S CHILDREN KEEP THEIR
-  // ORDER IN THE TREE — tabs, panel, rail — and the panel is put first by CSS
-  // (workspace.css `.tasks-left`): moving the tabs' column in the DOM would
-  // move its frames, and a moved frame reloads (TM-5). The rail waits for its
+  // 2026-12-11): the rail rides the left bar's column (platform/lib/
+  // rail-seat) and the panel keeps the row's right edge (D1615). THE ROW'S
+  // CHILDREN KEEP THEIR ORDER IN THE TREE — tabs, panel, rail — on either
+  // side: the rail's column is drawn in its seat through a portal, so no tab
+  // frame moves, and a moved frame reloads (TM-5). The rail waits for its
   // seat, and is a fresh mount on each side (the key): its cards' places are
   // worked out for the side it stands on.
   return (

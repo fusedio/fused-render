@@ -1184,31 +1184,17 @@ html.ws-panel-detaching * {
    (platform/lib/tasks-left-flag: `tasks-left` on <html>, a Preferences switch,
    off by default; Akshil with Isaac, 2026-12-11: "see if we can move the task
    rail to the left side … under flag", "one column, we remove recent apps and
-   move right rail into left one".) The row's two sides swap: the task rail
-   rides the left bar's column (SidebarFrame's seat, platform/lib/rail-seat),
-   the panel stands next to it and the tabs take the right; nothing stands on
-   the window's right edge. Everything the rail's cards do is the same rule
-   read in a mirror (platform/lib/rail-side); these are the styles that have a
-   side.
+   move right rail into left one".) The task rail rides the left bar's column
+   (SidebarFrame's seat, platform/lib/rail-seat) and its cards open beside it:
+   the same rules read in a mirror (platform/lib/rail-side); these are the
+   styles that have a side.
 
-   THE ROW'S DOM ORDER NEVER CHANGES — tabs, panel, rail — because a tab frame
-   moved in the DOM reloads (TM-5). `order` alone puts the panel first. */
-:root.ws-host.tasks-left .ws-row > .ws-panel {
-  order: -1;
-  /* Its seam — the panel's first child — on its right edge, against the tabs. */
-  flex-direction: row-reverse;
-}
-/* A closed panel that keeps a chat is laid out where it will open. */
-:root.ws-host.tasks-left .ws-panel.is-closed {
-  left: 0;
-  right: auto;
-}
-/* The seam's hairline on the column's last pixel (preview.css
-   `.preview-side-divider::before` draws it on the first). */
-:root.ws-host.tasks-left .ws-panel > .preview-side-divider::before {
-  left: auto;
-  right: 3px;
-}
+   THE PANEL KEEPS THE WINDOW'S RIGHT EDGE (D1615; Akshil, 2026-12-11: "move the chat
+   only to the right side again, so rail changes remain to the left"): the
+   row is the tabs and then the panel, as it is with the rail on the right,
+   with no rail after it. So the panel has no rule here — its seam, its closed
+   place and its width are the ones it always had — and no tab frame moves in
+   the DOM when the switch flips (TM-5). */
 
 /* THE SEAT (SidebarFrame `railSeat`): the room between the left bar's icons
    and its foot. The task rail's column is drawn in it (ClaudeRail `seat`). */
@@ -1231,9 +1217,9 @@ html.ws-panel-detaching * {
   border-left: 0;
   background: none;
   /* ITS BOX RUNS TO THE BAR'S OUTER EDGE, over the bar's line (below), as a
-     right rail's box takes in its own border: the cards, the hints and the
-     panel's tab are all measured off that edge, so they stand the same 8px
-     from the column on either side. The 1px is padding, so the rings stay
+     right rail's box takes in its own border: the cards and the hints are
+     measured off that edge, so they stand the same 8px from the column on
+     either side. The 1px is padding, so the rings stay
      centred on the icons above them. */
   width: auto;
   align-self: stretch;
@@ -1262,11 +1248,12 @@ html.ws-panel-detaching * {
   margin: 4px 0;
   background: var(--rail-sep);
 }
-/* THE BAR'S RIGHT EDGE IS A LINE THE PANEL'S TAB CAN COVER (RailPanelTab): a
-   border is outside the bar's clip, so nothing inside could draw over it.
-   The same pixel, as an inset line over 1px of padding — the icons stay
-   where they were — and the item column clips its foot only, not its sides
-   (sidebar.css `#sidebar.sidebar-rail-only .sidebar-rail-items`). */
+/* THE BAR'S RIGHT EDGE IS A LINE THE RAIL'S BOX RUNS OVER (above: "ITS BOX
+   RUNS TO THE BAR'S OUTER EDGE"): a border is outside the bar's clip, so the
+   rail could not reach it. The same pixel, as an inset line over 1px of
+   padding — the icons stay where they were — and the item column clips its
+   foot only, not its sides (sidebar.css `#sidebar.sidebar-rail-only
+   .sidebar-rail-items`). */
 :root.ws-host.tasks-left #sidebar.sidebar-rail-only {
   border-right: 0;
   padding-right: 1px;
@@ -1275,16 +1262,6 @@ html.ws-panel-detaching * {
 :root.ws-host.tasks-left #sidebar.sidebar-rail-only > .sidebar-rail-items {
   overflow-x: visible;
   overflow-y: clip;
-}
-/* THE PANEL'S CHAT RING AS ITS TAB, mirrored (claude-rail.css
-   `.claude-rail-attach-tab`): from the ring's wash to the bar's outer edge —
-   over that line — and open on the right, where the panel is. */
-#sidebar .sidebar-rail-seat .claude-rail-attach-tab {
-  left: auto;
-  right: 0;
-  border: 1px solid var(--border);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
 }
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */

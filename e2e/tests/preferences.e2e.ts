@@ -103,9 +103,20 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar button[data-rail-door="plus"]')).toBeVisible();
     await expect.poll(async () => (await navRail.boundingBox())!.x).toBe(0);
 
+    // Popup first (D1615): the door's press holds the New task card beside the
+    // rail and opens no panel; its double-click opens the panel, which keeps
+    // the window's right edge.
+    const card = browser.locator('.modal-popover .modal-dialog');
     await door.click();
+    await card.waitFor();
+    await expect(panel).toHaveCount(0);
+    await door.click();
+    await expect(card).toHaveCount(0);
+
+    await door.dblclick();
     await panel.waitFor();
-    await expect.poll(async () => (await x(panel)) < (await x(wsLeft))).toBe(true);
+    await expect(card).toHaveCount(0);
+    await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
 
     await toggle.click();
     await expect(toggle).not.toBeChecked();
