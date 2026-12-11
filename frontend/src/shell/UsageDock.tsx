@@ -29,6 +29,7 @@
 // SystemDock and ModelsDock use, so a test renders the view with a payload.
 import { useStatusChip, type StatusChipState } from "@platform/lib/statusChip";
 import StatusChip from "@platform/ui/StatusChip";
+import { RefreshCw } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import {
   anyLongDot,
@@ -194,8 +195,15 @@ export function UsageCardView({
               {[updatedText(shown.fetched_at, nowMs), shown.stale ? shown.error : ""].filter(Boolean).join(" · ")}
             </span>
             {onRefresh && (
-              <button type="button" className="sys-link" onClick={() => onRefresh(shown.id)} disabled={refreshing}>
-                {refreshing ? "Refreshing…" : "Refresh"}
+              <button
+                type="button"
+                className={"usage-refresh" + (refreshing ? " is-busy" : "")}
+                onClick={() => onRefresh(shown.id)}
+                disabled={refreshing}
+                title={refreshing ? "Refreshing…" : "Refresh"}
+                aria-label={refreshing ? "Refreshing" : "Refresh"}
+              >
+                <RefreshCw size={12} aria-hidden />
               </button>
             )}
           </div>

@@ -2270,16 +2270,23 @@ a.sys-link {
   font-size: 11px;
 }
 
-/* Who the numbers belong to: name over email, above the windows. */
+/* Who the numbers belong to: name left, email at the row's right end
+   (Akshil: "should be in same line email on right end"). */
 .usage-tabs + .dl-section .usage-account {
   padding-top: 6px;
 }
 
 .usage-account {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
   padding: 0 10px 8px;
+  min-width: 0;
+}
+
+.usage-account-email {
+  margin-left: auto;
   min-width: 0;
 }
 
@@ -2377,12 +2384,51 @@ a.sys-link {
   background: var(--error);
 }
 
-.usage-foot .sys-link {
+/* Refresh: a muted icon button at the foot's right end; it spins while the
+   read is out. */
+.usage-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
   color: var(--fg-muted);
+  cursor: pointer;
 }
 
-.usage-foot .sys-link:hover:not(:disabled) {
+.usage-refresh:hover:not(:disabled) {
   color: var(--fg);
+  background: rgba(var(--tint), 0.09);
+}
+
+.usage-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.usage-refresh:disabled {
+  cursor: default;
+}
+
+.usage-refresh.is-busy svg {
+  animation: usage-spin 0.9s linear infinite;
+}
+
+@keyframes usage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-refresh.is-busy svg {
+    animation: none;
+    opacity: 0.5;
+  }
 }
 
 .usage-reset {
@@ -2414,11 +2460,6 @@ a.sys-link {
   color: var(--warning);
 }
 
-.usage-foot .sys-link:disabled {
-  color: var(--fg-faint);
-  cursor: default;
-  text-decoration: none;
-}
 
 /* The System chip's verdict dot. The slot is always there (`is-none` only
    hides the paint), so the chip's width never changes when a verdict appears. */
