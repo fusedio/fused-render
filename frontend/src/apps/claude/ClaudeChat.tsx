@@ -4871,7 +4871,9 @@ function ChatBody(props: ChatBodyProps) {
       const d = (e as CustomEvent<ComposerDraftDetail>).detail;
       if (!d || !d.text) return;
       const sid = controller.getState().sessionId || params.get("session_id") || "";
-      if (!sid || d.sessionId !== sid || d.file !== file) return;
+      // A chat with no session yet takes a draft addressed to none for its own folder (an expert's Overview
+      // question before its first message).
+      if (d.sessionId !== sid || !d.file || d.file !== file) return;
       strandSeq.current += 1;
       setStranded({ text: d.text, seq: strandSeq.current });
       // Handled: the breakout must not also write the persisted draft.

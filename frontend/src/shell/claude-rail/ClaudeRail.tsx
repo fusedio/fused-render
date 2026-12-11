@@ -189,6 +189,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { SquarePen } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import ContextMenu from "@platform/ui/ContextMenu";
@@ -300,13 +301,26 @@ import {
   railOpenFav,
   pulseFace,
   rowOf,
+  railNearEdge,
   statusWords,
   bottomClear,
   type Box,
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuides } from "./card-snap";
-import { isPopoverEdge, popoverDrag } from "@platform/ui/modal/popover-place";
-import { FLOAT_GRIPS, POPOVER_HEAD_SELECTOR, floatPlacement, floatResize, railPressWindow, snapResize, viewportOf } from "./rail-move-lib";
+import { popoverDrag } from "@platform/ui/modal/popover-place";
+import {
+  FLOAT_GRIPS,
+  POPOVER_HEAD_SELECTOR,
+  dockEdge,
+  dockGrips,
+  floatPlacement,
+  floatResize,
+  isDockEdge,
+  railPressWindow,
+  snapResize,
+  viewportOf,
+} from "./rail-move-lib";
+import { railIntoKey, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import {
   freezeFromDock,
   magnetBox,
@@ -387,11 +401,16 @@ import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
  *  shadcn menus and popovers (platform/lib/rail-gutter `railGutter`) — keeps
  *  off it. A hidden rail says nothing. Counted, so the width is held while any rail stands. */
 let railsUp = 0;
-function railUp(): () => void {
+/** `width`: the rail's own column on the window's right edge — or 0 for a
+ *  rail that rides the left bar's column ("Tasks on the left", platform/lib
+ *  rail-seat): nothing stands on the right edge then, and said as 0 rather
+ *  than left unsaid, because the panel's own width rule falls back to a
+ *  rail's 48px when it hears nothing (workspace.css `.ws-panel`). */
+function railUp(width: number): () => void {
   // A test renderer's document has no root element: nothing to say it to.
   const root = typeof document !== "undefined" ? document.documentElement : null;
   railsUp += 1;
-  root?.style.setProperty("--claude-rail-w", `${RAIL_W}px`);
+  root?.style.setProperty("--claude-rail-w", `${width}px`);
   return () => {
     railsUp -= 1;
     if (railsUp <= 0) {
@@ -811,6 +830,7 @@ export function ClaudeRail({
   onCardPinned,
   panel,
   otherPlaces,
+  seat,
 }: {
   /** Where the rail stands (claude-rail-lib `RailPlace`): whose chats ride
    *  it. On a canvas the selected node's file narrows it (header). The
@@ -851,6 +871,11 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces: readonly RailPlace[];
+  /** THE LEFT BAR'S SEAT ("Tasks on the left"; platform/lib/rail-seat): given,
+   *  the rail's column is drawn inside it — a portal, so every prop, store
+   *  and handler here is the same rail's — instead of on the row's right
+   *  edge. Its cards stand to its RIGHT (platform/lib rail-side). */
+  seat?: HTMLElement | null;
 }) {
   const rows = useTasksPulseRows();
   // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none
@@ -1288,7 +1313,8 @@ export function ClaudeRail({
     // starred; a blocked one is running), so no draft card is in question.
     return el ? registerRail(el, hereOf, (href) => onOpenChatRef.current(href)) : undefined;
   }, [hereOf]);
-  useLayoutEffect(() => railUp(), []);
+  const seated = !!seat;
+  useLayoutEffect(() => railUp(seated ? 0 : RAIL_W), [seated]);
   // …and WHERE THE PAGE STANDS, for the favourite card's where-chip (fav-
   // peek-store `setRailPage`): said again on every hop this rail makes in
   // place and every node selected. After the register above, in the same
@@ -1825,7 +1851,7 @@ export function ClaudeRail({
     return () => document.removeEventListener("keydown", onKey);
   }, [botPinned, botKey, dismissBotToRing]);
   const onBotRingKey = (id: string) => (e: ReactKeyboardEvent<HTMLAnchorElement>) => {
-    if (e.key === "ArrowLeft") {
+    if (e.key === railIntoKey()) {
       e.preventDefault();
       // FREE PINS: the pinned bot's ring raises its pinned window (the
       // press's rule, `pressBotRing`) — never a second card on the same chat.
@@ -1932,7 +1958,7 @@ export function ClaudeRail({
     };
   }, [anyPinned, intent, botIntent]);
   const onRingKey = (key: string) => (e: ReactKeyboardEvent<HTMLAnchorElement>) => {
-    if (e.key === "ArrowLeft") {
+    if (e.key === railIntoKey()) {
       e.preventDefault();
       // FREE PINS: a pinned task's ring raises its pinned window.
       if (raisePinOf(key)) return;
@@ -1949,7 +1975,7 @@ export function ClaudeRail({
   // ArrowLeft on a favourite's ring: the keyboard's way into ITS card (window
   // B), the same open the press makes; Escape lets the hover go.
   const onFavRingKey = (t: TaskPulseTask, href: string) => (e: ReactKeyboardEvent<HTMLAnchorElement>) => {
-    if (e.key === "ArrowLeft") {
+    if (e.key === railIntoKey()) {
       e.preventDefault();
       // FREE PINS: a pinned task's ring raises its pinned window.
       if (raisePinOf(t.key)) return;
@@ -2984,17 +3010,28 @@ export function ClaudeRail({
     // keeps its left edge and runs on to the rail's, and the count item wears
     // the tab that joins it (RailPanelTab, the panel's own; claude-rail.css
     // `.claude-rail-more-list`).
-    const attach = (box: Box): Box => ({ ...box, width: Math.round(r.left - box.left) });
+    // On the rail's near side either way (rail-side: a rail on the left
+    // has its list to its right).
+    const edge = railNearEdge(r);
+    const attach = (box: Box): Box =>
+      railOnLeft()
+        ? { ...box, left: Math.round(edge), width: Math.round(box.left + box.width - edge) }
+        : { ...box, width: Math.round(edge - box.left) };
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
     if (placed) return attach(fit(placed));
     // …NARROWER THAN A CHAT'S FLOOR (`PEEK_MIN_WIDTH`, which keeps a chat
     // from clipping): a list has no chat to clip, so it takes the room there
     // is (CodeRabbit on #2737), down to a row's worth.
-    const width = Math.min(size.width, r.left - b.left - PEEK_GAP - PEEK_INSET);
+    // Beside the rail's near edge, in the room the row leaves on that side
+    // (platform/lib rail-side: the row's right part, for a rail on the left).
+    const near = railNearEdge(r);
+    const room = railOnLeft() ? b.left + b.width - near : near - b.left;
+    const width = Math.min(size.width, room - PEEK_GAP - PEEK_INSET);
     const height = Math.min(size.height, b.height - 2 * PEEK_INSET);
     if (width < 160 || height < 72) return null;
     const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
-    return attach(fit({ left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) }));
+    const left = railOnLeft() ? near + PEEK_GAP : near - PEEK_GAP - width;
+    return attach(fit({ left: Math.round(left), top: Math.round(top), width: Math.round(width), height: Math.round(height) }));
   }, [intent, anchorOf, favBox]);
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, key: string) => {
     hideHint();
@@ -3072,7 +3109,7 @@ export function ClaudeRail({
           aria-label={words}
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-keyshortcuts="ArrowLeft"
+          aria-keyshortcuts={railIntoKey()}
           {...(open ? { "aria-controls": MORE_LIST_ID } : {})}
           onClick={(e) => pressMore(e, key)}
           onContextMenu={(e) => openMoreMenu(key, e)}
@@ -3080,7 +3117,7 @@ export function ClaudeRail({
           onPointerLeave={() => intent.leaveRing("pointer")}
           onBlur={() => intent.leaveRing("focus")}
           onKeyDown={(e) => {
-            if (e.key === "ArrowLeft") {
+            if (e.key === railIntoKey()) {
               // A deliberate way in, as a ring's: shown and pressed.
               e.preventDefault();
               intent.showNow(key, true);
@@ -3126,7 +3163,12 @@ export function ClaudeRail({
     | { kind: "bot"; id: string; x: number; y: number; at: Element | null; seq: number };
   /** How wide a task's menu may grow: window A's width (`railCardSize`),
    *  never past the room left of the pointer. Its head ellipsises. */
-  const menuRoom = (x: number): number => Math.max(220, Math.min(railCardSize(storedPeekSize()).width, x - PEEK_GAP));
+  const menuRoom = (x: number): number =>
+    Math.max(220, Math.min(railCardSize(storedPeekSize()).width, railOnLeft() ? window.innerWidth - x - PEEK_GAP : x - PEEK_GAP));
+  /** The corner at the pointer: top-right for the right rail (it grows
+   *  left), top-left for a rail on the left (rail-side) — away from the
+   *  window's edge. */
+  const menuSide = (): "left" | "right" => (railOnLeft() ? "left" : "right");
   const menuSeq = useRef(0);
   const [railMenu, setRailMenuState] = useState<RailMenu | null>(null);
   const railMenuRef = useRef<RailMenu | null>(null);
@@ -3209,7 +3251,7 @@ export function ClaudeRail({
           key={seq}
           x={railMenu.x}
           y={railMenu.y}
-          anchor="right"
+          anchor={menuSide()}
           flipUp
           anchorEl={railMenu.at}
           hintStop
@@ -3248,7 +3290,7 @@ export function ClaudeRail({
           key={railMenu.seq}
           x={railMenu.x}
           y={railMenu.y}
-          anchor="right"
+          anchor={menuSide()}
           flipUp
           maxWidth={menuRoom(railMenu.x)}
           header={header}
@@ -3325,7 +3367,7 @@ export function ClaudeRail({
         <TaskContextMenu
           x={railMenu.x}
           y={railMenu.y}
-          place={{ maxWidth: menuRoom(railMenu.x) }}
+          place={{ maxWidth: menuRoom(railMenu.x), anchor: menuSide() }}
           header={header}
           anchorEl={railMenu.at}
           hintStop
@@ -3434,7 +3476,7 @@ export function ClaudeRail({
   // with the count items (`sectionCap`), the change it came with.
   const doorHint = (words: string, cardIsCaption: boolean, win: "a" | "b" | "none" = "a") => ({
     "data-hint": cardIsCaption ? "" : words,
-    "data-hint-side": "left",
+    "data-hint-side": railOpensTo(),
     ...(!cardIsCaption
       ? { "data-hint-row": "", "data-hint-title": words, "data-hint-window": driven && win === "a" ? "none" : win }
       : {}),
@@ -3574,7 +3616,7 @@ export function ClaudeRail({
                   data-hint-reply={titleOnly ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.
-                  data-hint-side="left"
+                  data-hint-side={railOpensTo()}
                   // THE TASK'S NAME AND FACTS, NOT A TITLE TOOLTIP (Akshil,
                   // 2026-11-16: "when we hover we show a tooltip with the
                   // title of the task — instead show this as is"; hints.ts
@@ -3610,7 +3652,7 @@ export function ClaudeRail({
                     ? {
                         "aria-haspopup": "dialog" as const,
                         "aria-expanded": peeked,
-                        "aria-keyshortcuts": "ArrowLeft",
+                        "aria-keyshortcuts": railIntoKey(),
                         ...(peeked ? { "aria-controls": foot ? FAV_PEEK_ID : PEEK_ID } : {}),
                         onKeyDown: foot ? onFavRingKey(t, href) : onRingKey(t.key),
                       }
@@ -3621,7 +3663,7 @@ export function ClaudeRail({
                           // pinned — keeps the keyboard's way in (CodeRabbit
                           // on #2349): ArrowLeft opens it as a press would,
                           // or raises its pinned window (`onRingKey`).
-                          "aria-keyshortcuts": "ArrowLeft",
+                          "aria-keyshortcuts": railIntoKey(),
                           onKeyDown: onRingKey(t.key),
                         }
                     : favRing
@@ -3639,7 +3681,7 @@ export function ClaudeRail({
                             // but the keyboard still takes the window
                             // (CodeRabbit on #2154): ArrowLeft opens this
                             // favourite there, as a press would.
-                            "aria-keyshortcuts": "ArrowLeft",
+                            "aria-keyshortcuts": railIntoKey(),
                             onKeyDown: onFavRingKey(t, href),
                           }
                         : {})}
@@ -3967,8 +4009,14 @@ export function ClaudeRail({
                   // the width magnet is its left↔left case. Window
                   // B never moves for window A's card, so its box
                   // is read as it stands.
+                  // The docked card's grips on the rail's side (rail-move-lib
+                  // `dockGrips`): never one on the edge against the rail.
+                  grips: dockGrips(),
                   drag: (edge, start, dx, dy) => {
-                    if (!isPopoverEdge(edge)) return start;
+                    if (!isDockEdge(edge)) return start;
+                    // The grip as the docked rule names it (`dockEdge`); the
+                    // magnet keeps its on-screen name.
+                    const dock = dockEdge(edge);
                     const view = viewportOf(window);
                     const lim = { minWidth: PEEK_MIN_WIDTH, minHeight: PEEK_MIN_HEIGHT, maxWidth: PEEK_MAX_WIDTH };
                     const row = rowOf(railRef.current)?.getBoundingClientRect();
@@ -3977,7 +4025,7 @@ export function ClaudeRail({
                       edge,
                       dx,
                       dy,
-                      (x, y) => popoverDrag(edge, start, x, y, view, lim, floor, row ?? undefined),
+                      (x, y) => popoverDrag(dock, start, x, y, view, lim, floor, row ?? undefined),
                       magnetBox("b", false),
                       view,
                     );
@@ -4150,7 +4198,7 @@ export function ClaudeRail({
   const panelTabKey = drive
     ? ([...baseSeats.map((s) => s.pulse), ...favs.map((s) => s.pulse)].find((t) => panelShowsTask(drive.shows, t))?.key ?? null)
     : null;
-  return (
+  const column = (
     <aside
       ref={railNode}
       // The row hint stands against the rail's edge, where its windows do
@@ -4378,7 +4426,7 @@ export function ClaudeRail({
                       aria-label={`${name} — ${botStatusWords(b.status)}`}
                       data-hint={hovers ? "" : name}
                       data-hint-title={name}
-                      data-hint-side="left"
+                      data-hint-side={railOpensTo()}
                       // The rings' row whenever the face says its name
                       // (2026-11-30: one tooltip style on the rail).
                       {...(!hovers
@@ -4388,7 +4436,7 @@ export function ClaudeRail({
                         ? {
                             "aria-haspopup": "dialog" as const,
                             "aria-expanded": peeked,
-                            "aria-keyshortcuts": "ArrowLeft",
+                            "aria-keyshortcuts": railIntoKey(),
                             ...(peeked ? { "aria-controls": BOT_PEEK_ID } : {}),
                             onKeyDown: onBotRingKey(b.id),
                             // A leave is always heard (the chats' rule): the
@@ -4401,7 +4449,7 @@ export function ClaudeRail({
                           ? {
                               // …and keeps its ArrowLeft with no room for a
                               // card (`onBotRingKey` raises it).
-                              "aria-keyshortcuts": "ArrowLeft",
+                              "aria-keyshortcuts": railIntoKey(),
                               onKeyDown: onBotRingKey(b.id),
                             }
                           : {})}
@@ -4462,4 +4510,5 @@ export function ClaudeRail({
       {!hosted && card && renderCard(card)}
     </aside>
   );
+  return seat ? createPortal(column, seat) : column;
 }

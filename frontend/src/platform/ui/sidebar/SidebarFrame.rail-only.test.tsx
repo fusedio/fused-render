@@ -112,6 +112,45 @@ describe("SidebarFrame", () => {
   });
 });
 
+describe("SidebarFrame's seat for another column's items (`railSeat`; \"Tasks on the left\")", () => {
+  const foot: Item = { key: "prefs", label: "Settings", icon: null, onClick: () => {}, pinBottom: true };
+  const classes = (root: ReactTestRenderer) =>
+    root.root
+      .find((n) => n.props.className === "sidebar-rail-items")
+      .children.map((c) => (typeof c === "string" ? c : String(c.props.className ?? "").split(" ")[0]));
+
+  test("asked for: the push above the foot is a box behind a hairline, and its element reaches the owner", () => {
+    const seen: unknown[] = [];
+    act(() => {
+      r = create(<SidebarFrame rail={[...rail, foot]} railHead={head} railSeat={(el) => seen.push(el)} />, {
+        createNodeMock: (el) => ({ clientHeight: 500, closest: () => null, seatOf: el.props.className }),
+      });
+    });
+    // The icons, the hairline, the seat, then the foot — and no empty push.
+    expect(classes(r!)).toEqual(["sidebar-rail-btn", "sidebar-rail-sep", "sidebar-rail-seat", "sidebar-rail-btn"]);
+    const seat = r!.root.find((n) => n.props.className === "sidebar-rail-seat");
+    // Marked, so the rail drawn in it can tell its column from its row
+    // (claude-rail rail-peek-lib `rowOf`).
+    expect(seat.props["data-rail-seat"]).toBe("");
+    expect(seen).toHaveLength(1);
+    expect((seen[0] as { seatOf: string }).seatOf).toBe("sidebar-rail-seat");
+    // Gone with the frame: the owner hears null.
+    act(() => r!.unmount());
+    r = null;
+    expect(seen[seen.length - 1]).toBeNull();
+  });
+
+  test("not asked for: the push is the empty flex it always was, and nothing is marked", () => {
+    act(() => {
+      r = create(<SidebarFrame rail={[...rail, foot]} railHead={head} />, {
+        createNodeMock: () => ({ clientHeight: 500, closest: () => null }),
+      });
+    });
+    expect(classes(r!)).toEqual(["sidebar-rail-btn", "sidebar-rail-flex", "sidebar-rail-btn"]);
+    expect(r!.root.findAll((n) => n.props["data-rail-seat"] !== undefined)).toHaveLength(0);
+  });
+});
+
 describe("sidebarstate in a workspace host", () => {
   test("reads collapsed, refuses every move, and never writes the saved state", () => {
     setSidebarState({ width: 300, collapsed: false }, false);

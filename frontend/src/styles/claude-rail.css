@@ -456,6 +456,14 @@
   border-radius: 10px 0 0 10px;
   clip-path: inset(-48px 0 -48px -48px);
 }
+/* …ON A RAIL ON THE LEFT (the "Tasks on the left" preference), the mirror:
+   the list stands to the rail's right, its left edge the rail's line. */
+:root.tasks-left .claude-rail-more-list {
+  border-right: 1px solid var(--border);
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  clip-path: inset(-48px -48px -48px 0);
+}
 .claude-rail-more-row {
   appearance: none;
   grid-column: 1 / -1;

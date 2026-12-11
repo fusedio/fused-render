@@ -21,7 +21,9 @@ import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
 import { botsAvailable, type Config } from "@platform/lib/api";
 import { FusedMark } from "@platform/ui/FusedMark";
 import { navigateUrl } from "@platform/lib/router";
-import { currentPageUrl, workspaceHost } from "@platform/lib/workspace-bridge";
+import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
+import { useTasksLeft } from "@platform/lib/tasks-left-flag";
+import { setRailSeat } from "@platform/lib/rail-seat";
 import { openSettingsModal } from "@platform/lib/settings-modal";
 import { isBrowserHandledClick } from "@platform/lib/appEntry";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
@@ -630,7 +632,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // frame's callback asks for a render only when the fit it gives differs
   // from the one on screen (`refitTabsRail`) — every other frame costs one
   // sum and no render.
-  const tabsParts = { top: tabsTop, recents: tabsRecents, foot: tabsFoot };
+  // THE TASK RAIL RIDES THIS COLUMN ("Tasks on the left", platform/lib
+  // tasks-left-flag; Akshil, 2026-12-11: "one column, we remove recent apps
+  // and move right rail into left one"): in a workspace host with the
+  // preference on, Recent leaves the bar and the room between Community and
+  // the foot is the rail's seat (platform/lib/rail-seat) — its New chat door
+  // and chats under the hairline, its favourites and pinned bots just above
+  // the setup ring and Settings. No host, no rail: the bar is as it was.
+  const railRides = useTasksLeft() && isWorkspaceHost();
+  const tabsParts = { top: tabsTop, recents: railRides ? [] : tabsRecents, foot: tabsFoot };
   const railPx = useRef<number | null>(null);
   const tabsFit = fitTabsRail(tabsParts, railPx.current);
   const railShown = useRef({ parts: tabsParts, fit: tabsFit });
@@ -673,7 +683,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           onClose={() => setDoorMenu(null)}
         />
       )}
-      <SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />
+      <SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} {...(railRides ? { railSeat: setRailSeat } : {})} />
       {prefsPos && (
         <PreferencesPopover
           pos={prefsPos}

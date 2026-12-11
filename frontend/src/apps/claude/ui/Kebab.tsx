@@ -1092,7 +1092,7 @@ export function TaskContextMenu({
    *  window's right edge): it grows left and down from (`x`, `y`), flips up
    *  near the bottom, no wider than `maxWidth`. Absent: its top-left at the
    *  pointer, as any right-click menu. */
-  place?: { maxWidth: number };
+  place?: { maxWidth: number; anchor?: "left" | "right" };
   onDone: () => void;
 }) {
   const menu = useTaskMenu(props, true);
@@ -1118,7 +1118,7 @@ export function TaskContextMenu({
           items={menu.rows}
           onClose={close}
           {...(header ? { header } : {})}
-          {...(place ? { anchor: "right" as const, flipUp: true, maxWidth: place.maxWidth } : {})}
+          {...(place ? { anchor: place.anchor ?? ("right" as const), flipUp: true, maxWidth: place.maxWidth } : {})}
         />
       ) : null}
       {menu.dialogs}

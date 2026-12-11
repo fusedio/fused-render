@@ -54,6 +54,8 @@ import {
   RAIL_HEAD_SELECTOR,
   floatPlacement,
   floatResize,
+  dockEdge,
+  dockGrips,
   isDockEdge,
   snapResize,
   viewportOf,
@@ -67,15 +69,16 @@ import {
   PEEK_MIN_HEIGHT,
   PEEK_MIN_WIDTH,
   bottomClear,
+  bridgeBox,
   dragResize,
+  railNearEdge,
   inSafeCone,
   railCardSize,
   rowOf,
   type Box,
-  type ResizeEdge,
 } from "./rail-peek-lib";
 
-const ALL_GRIPS: readonly ResizeEdge[] = ["l", "t", "b", "tl", "bl"];
+const ALL_GRIPS = dockGrips;
 
 /** A door's box at the top of `rail`: where a held card with no door and no
  *  box of its own stands (`standsWithoutDoor`). */
@@ -263,7 +266,7 @@ export function DoorCard({
       door ?? (standsWithoutDoor && rail && store.state().held ? { getBoundingClientRect: () => railTop(rail) } : null);
     if (!rail || !d || !row) return null;
     const r = rail.getBoundingClientRect();
-    railLeft.current = r.left;
+    railLeft.current = railNearEdge(r);
     const size = cardSize();
     return placeColumn(d.getBoundingClientRect(), r, row.getBoundingClientRect(), favBox, {
       width: size.width,
@@ -337,12 +340,14 @@ export function DoorCard({
     // Never over window B's card under it (RailPeek's own floor,
     // rail-peek-lib `bottomClear`; owner, 2026-11-08).
     const bounds = row.getBoundingClientRect();
-    const dock = start.corner;
+    // The grip as the docked rules name it (rail-move-lib `dockEdge`); the
+    // magnet works in the viewport and keeps the grip's on-screen name.
+    const dock = dockEdge(start.corner);
     const floor = bottomClear(start.box, favBox);
     let next: Box;
     // WITH THE PIN (window B's card may float): the held edge's magnet on
     // either axis (`snapResize`) — the width magnet is its left↔left case.
-    const pulled = snapResize(dock, dx, dy, (x, y) => dragResize(dock, start.box, x, y, bounds, floor), start.other, viewportOf(window));
+    const pulled = snapResize(start.corner, dx, dy, (x, y) => dragResize(dock, start.box, x, y, bounds, floor), start.other, viewportOf(window));
     setSnapGuides(pulled.x, pulled.y);
     next = pulled.box;
     dragLast.current = next;
@@ -635,9 +640,7 @@ export function DoorCard({
 
   // None while FLOATING.
   const bridge =
-    !move.floating && box && railLeft.current > box.left + box.width + 1
-      ? { left: box.left + box.width, top: box.top, width: Math.max(0, railLeft.current - 3 - (box.left + box.width)), height: box.height }
-      : null;
+    !move.floating && box ? bridgeBox(box, railLeft.current) : null;
 
   // A FREE PIN IS DRAWN WHERE ITS WINDOW STANDS THIS RENDER (owner, 2026-11-19:
   // a pushed pin trailed the edge of the window being resized): `box` follows
@@ -690,7 +693,7 @@ export function DoorCard({
       >
         {visible &&
           // …and, FLOATING, the right edge and corners too (rail-move-lib).
-          (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((corner) => (
+          (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((corner) => (
             <div
               key={corner}
               className={"claude-rail-peek-grip is-" + corner + (resizing === corner ? " is-active" : "")}
@@ -703,7 +706,7 @@ export function DoorCard({
             />
           ))}
         {visible &&
-          (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
+          (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
         <div className="claude-rail-peek-card">
           {children(api)}
         </div>

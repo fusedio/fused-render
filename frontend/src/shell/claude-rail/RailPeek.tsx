@@ -168,7 +168,9 @@ import {
   STAR_MARK_MS,
   bottomClear,
   dragMaxWidth,
+  bridgeBox,
   dragResize,
+  railNearEdge,
   errorWords,
   snapWidth,
   favCardWish,
@@ -185,7 +187,6 @@ import {
   statusWords,
   type Box,
   type PeekWish,
-  type ResizeEdge,
   type StarMark,
 } from "./rail-peek-lib";
 import { publishWindowABox, setSnapGuide, setSnapGuides, windowABox } from "./card-snap";
@@ -198,6 +199,8 @@ import {
   floatResize,
   BOTH_AXES,
   dockedBAxes,
+  dockEdge,
+  dockGrips,
   isDockEdge,
   snapResize,
   type ResizeAxes,
@@ -232,7 +235,7 @@ export function storedPeekSize(
 
 /** Every grip, corners last so they paint (and hit) over the edges' ends —
  *  the favourite's card's too (header). */
-const ALL_GRIPS: readonly ResizeEdge[] = ["l", "t", "b", "tl", "bl"];
+const ALL_GRIPS = dockGrips;
 
 /** No head seat (RailPeek's chip and status seats): one object, so setting
  *  "none" twice is not a state change. */
@@ -674,7 +677,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     const anchor = anchorOf(key);
     if (!anchor || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
-    railLeft.current = rail.left;
+    railLeft.current = railNearEdge(rail);
     // Clear of the other card (`avoid`): above it, else — a column too short
     // for that — over it (rail-slots-lib `placeColumn`, below).
     // A list ring scrolled past the list's box anchors at the box's edge
@@ -792,14 +795,16 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
     }
     if (!row) return;
     const bounds = row.getBoundingClientRect();
-    const dock = start.corner;
+    // The grip as the docked rules name it (rail-move-lib `dockEdge`); the
+    // magnet works in the viewport and keeps the grip's on-screen name.
+    const dock = dockEdge(start.corner);
     let next: Box;
     if (start.magnet) {
       // WITH THE PIN (the other card may float): the held edge's magnet, on
       // either axis (`snapResize`) — the width magnet below is its
       // left↔left case.
       const pulled = snapResize(
-        dock,
+        start.corner,
         dx,
         dy,
         (x, y) => dragResize(dock, start.box, x, y, bounds, start.floor, start.cap),
@@ -1397,9 +1402,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // up (`.is-on`), like the card itself.
   // None while FLOATING (rail-move-lib): a pinned card never closes on leave.
   const bridge =
-    !move.floating && box && railLeft.current > box.left + box.width + 1
-      ? { left: box.left + box.width, top: box.top, width: Math.max(0, railLeft.current - 3 - (box.left + box.width)), height: box.height }
-      : null;
+    !move.floating && box ? bridgeBox(box, railLeft.current) : null;
 
   // THE HEAD'S SEATS (the shared head, TaskHead): the place and the ⋮.
   const placeEl = (head: SeatFacts, part?: "place" | "where") => (
@@ -1567,7 +1570,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         // affordance; the card's size is a preference, not a control the
         // keyboard needs.
         // …and, FLOATING, the right edge and corners too (rail-move-lib).
-        (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((corner) => (
+        (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((corner) => (
           <div
             key={corner}
             className={"claude-rail-peek-grip is-" + corner + (resizing === corner ? " is-active" : "")}
@@ -1580,7 +1583,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
           />
         ))}
       {gripsOn &&
-        (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
+        (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
       <div className="claude-rail-peek-card">
         {head && (
           // THE SHARED HEAD (shell/TaskHead), TWO LINES AT EVERY WIDTH (a
