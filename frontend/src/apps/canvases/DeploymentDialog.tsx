@@ -16,9 +16,9 @@
 // workbench, whose link fills them in.
 //
 // Every new deployment opens its canvases through the local proxy (owner,
-// 2026-12-11: detecting a sign-in gate first raced a quick "Continue in
-// workbench", and a gate it missed saved the proxy off and broke the
-// sign-in). Its card's fields turn it off.
+// 2026-12-11), not after probing for a sign-in gate: the probe answered
+// seconds after the address was typed, and a gate it missed could save the
+// proxy off. Its card's fields turn it off.
 //
 // The KEY is the environment's id everywhere (the route, the clone folder
 // ~/Fused/canvas/<key>, FUSED_ENV=<key>): suggested from the address, kept
