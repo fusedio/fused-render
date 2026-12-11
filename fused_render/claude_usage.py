@@ -54,10 +54,15 @@ FAIL_BACKOFF_S = 60.0
 SIGNED_OUT_TTL_S = 15.0
 #: How long a token that read fine is kept through later failed reads.
 KEEP_LAST_TOKEN_S = 600.0
-#: token hash -> {"at": epoch s, "payload": dict}
+#: token hash -> {"at": read started, "done": read answered, "payload": dict}
 _cache: dict[str, dict] = {}
-#: token hash -> epoch s before which the endpoint asked us not to ask again
-_backoff: dict[str, float] = {}
+#: token hash -> (epoch s before which we do not ask again, the reason why), so
+#: a read inside the backoff says the failure that caused it, not a guess.
+_backoff: dict[str, tuple] = {}
+#: token hashes the endpoint refused with 403: a valid sign-in with no plan
+#: to read (e.g. a `claude setup-token` credential, which lacks the profile
+#: scope). Treated as no plan until the token changes.
+_no_plan: set = set()
 #: The last credential read as (epoch s, (token, expiry), epoch s of the last
 #: read that found a token), reused for `CACHE_TTL_S`: every chip read would
 #: otherwise spawn `security` before even looking at the cache. Replaced whole,
@@ -68,16 +73,15 @@ _cred: tuple = (0.0, (None, None), 0.0)
 # --- the sign-in ---------------------------------------------------------------
 
 def _keychain_services() -> list[str]:
-    """The Keychain item names Claude Code may have used. With
-    CLAUDE_CONFIG_DIR set it suffixes the name with a hash of that dir, so a
-    second config dir keeps its own login; the plain name is the default."""
-    names = []
+    """The Keychain item Claude Code uses. With CLAUDE_CONFIG_DIR set it
+    suffixes the name with a hash of that dir, so a second config dir keeps its
+    own login — and ONLY that one is read then: falling back to the plain item
+    would show the default account's limits beside the custom dir's name."""
     custom = os.environ.get("CLAUDE_CONFIG_DIR")
     if custom:
         suffix = hashlib.sha256(custom.encode()).hexdigest()[:8]
-        names.append(f"Claude Code-credentials-{suffix}")
-    names.append("Claude Code-credentials")
-    return names
+        return [f"Claude Code-credentials-{suffix}"]
+    return ["Claude Code-credentials"]
 
 
 def _oauth_from(raw: str) -> Optional[dict]:
@@ -277,7 +281,10 @@ def _token(now: float, force: bool) -> tuple:
     global _cred
     at, value, good_at = _cred
     ttl = CACHE_TTL_S if value[0] else SIGNED_OUT_TTL_S
-    if now - at < ttl and not (force and now - at >= FORCE_FLOOR_S):
+    # A held token already past its expiry is re-read every time: Claude Code
+    # renews it in place, and the renewed one should be used at once.
+    expired = bool(value[1] and value[1] < now)
+    if not expired and now - at < ttl and not (force and now - at >= FORCE_FLOOR_S):
         return value
     fresh = _credential()
     if not fresh[0] and value[0] and now - good_at < KEEP_LAST_TOKEN_S:
@@ -301,6 +308,8 @@ def usage(force: bool = False) -> dict:
     """
     now = time.time()
     token, expires = _token(now, force)
+    if token and hashlib.sha256(token.encode()).hexdigest()[:16] in _no_plan:
+        token = None
     if not token:
         return {"state": "signed_out", "limits": [], "spend": None,
                 "fetched_at": None, "now": now}
@@ -313,8 +322,9 @@ def _usage(token: str, expires: Optional[float], now: float, force: bool) -> dic
         hit = _held(key, now, force)
         if hit:
             return hit
-        if _backoff.get(key, 0) > now:
-            return _stale(key, "Usage service busy", now)
+        until, why = _backoff.get(key, (0.0, ""))
+        if until > now:
+            return _stale(key, why, now)
     if expires and expires < now:
         # Claude Code renews it on its next request; asking with it now is a
         # guaranteed 401.
@@ -323,7 +333,7 @@ def _usage(token: str, expires: Optional[float], now: float, force: bool) -> dic
         # Whoever held the fetch lock may have just answered for us.
         with _lock:
             hit = _held(key, time.time(), force=False)
-            if hit and _cache[key]["at"] >= now:
+            if hit and _cache[key]["done"] >= now:
                 return hit
         error, wait = None, FAIL_BACKOFF_S
         try:
@@ -338,7 +348,12 @@ def _usage(token: str, expires: Optional[float], now: float, force: bool) -> dic
                 secs = float(retry) if retry and retry.isdigit() else 0.0
                 wait = min(max(secs, 60.0), 3600.0) if secs > 0 else 300.0
                 error = "Usage service busy"
-            elif e.code in (401, 403):
+            elif e.code == 403:
+                with _lock:
+                    _no_plan.add(key)
+                return {"state": "signed_out", "limits": [], "spend": None,
+                        "fetched_at": None, "now": now}
+            elif e.code == 401:
                 error = "Sign-in renewing"
             else:
                 logger.info("usage read failed: HTTP %s", e.code)
@@ -348,8 +363,10 @@ def _usage(token: str, expires: Optional[float], now: float, force: bool) -> dic
             error = "Couldn't reach Claude"
         with _lock:
             if error:
-                _backoff[key] = now + wait
+                _backoff[key] = (now + wait, error)
                 return _stale(key, error, now)
             _backoff.pop(key, None)
-            _cache[key] = {"at": now, "payload": payload}
+            # `done` is when the answer landed: a waiter that started during
+            # the read takes it instead of asking again.
+            _cache[key] = {"at": now, "done": time.time(), "payload": payload}
             return {**payload, "now": now}

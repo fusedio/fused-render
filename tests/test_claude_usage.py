@@ -75,3 +75,45 @@ def test_no_sign_in_is_signed_out(monkeypatch):
     monkeypatch.setattr(claude_usage, "_credential", lambda: (None, None))
     monkeypatch.setattr(claude_usage, "_cred", (0.0, (None, None), 0.0))
     assert claude_usage.usage()["state"] == "signed_out"
+
+
+def _fresh(monkeypatch, token="tok"):
+    monkeypatch.setattr(claude_usage, "_credential", lambda: (token, None))
+    monkeypatch.setattr(claude_usage, "_cred", (0.0, (None, None), 0.0))
+    monkeypatch.setattr(claude_usage, "_cache", {})
+    monkeypatch.setattr(claude_usage, "_backoff", {})
+    monkeypatch.setattr(claude_usage, "_no_plan", set())
+    monkeypatch.setattr(claude_usage, "_account", lambda: None)
+
+
+def _http(code):
+    import urllib.error
+    return urllib.error.HTTPError(claude_usage.URL, code, "x", {}, None)
+
+
+def test_a_403_is_no_plan_not_a_renewing_sign_in(monkeypatch):
+    _fresh(monkeypatch)
+
+    def fetch(token):
+        raise _http(403)
+
+    monkeypatch.setattr(claude_usage, "_fetch", fetch)
+    assert claude_usage.usage()["state"] == "signed_out"
+    assert claude_usage.usage(force=True)["state"] == "signed_out"
+
+
+def test_backoff_keeps_the_real_reason(monkeypatch):
+    _fresh(monkeypatch)
+
+    def fetch(token):
+        raise OSError("down")
+
+    monkeypatch.setattr(claude_usage, "_fetch", fetch)
+    assert claude_usage.usage()["error"] == "Couldn't reach Claude"
+    assert claude_usage.usage(force=True)["error"] == "Couldn't reach Claude"
+
+
+def test_custom_config_dir_reads_only_its_own_keychain_item(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/tmp/other")
+    names = claude_usage._keychain_services()
+    assert len(names) == 1 and names[0].startswith("Claude Code-credentials-")

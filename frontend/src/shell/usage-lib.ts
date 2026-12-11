@@ -147,6 +147,18 @@ export function useClaudeUsage(open: boolean) {
   useEffect(() => {
     if (open) void load();
   }, [open, load]);
+  // `usePolled` skips its first tick in a hidden tab and does not catch up on
+  // return, so a page opened in the background would show no chip for ten
+  // minutes: read once on becoming visible while nothing is held yet.
+  const hasData = data !== null;
+  useEffect(() => {
+    if (hasData) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [hasData, load]);
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
