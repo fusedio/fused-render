@@ -713,6 +713,14 @@ export default function NewTabMenu({
     // was pressed has the keyboard. Sending it to the tab's frame instead
     // blurred the window, and the card that press had just opened closed.
     if (hovers && pressedOut.current) return false;
+    // A preview HELD (the key, the door's click) and closed with nothing
+    // picked: the field that had the keyboard before the preview has it
+    // again. The tab's frame alone would leave the caret nowhere, and the
+    // next letters would go to the page's own keys.
+    if (hovers && picked.current === null && from?.isConnected) {
+      from.focus({ preventScroll: true });
+      return false;
+    }
     if (closeTarget.current === undefined) {
       closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
     }
