@@ -137,11 +137,11 @@ const hueOf = (key: string) => {
   return h;
 };
 
-/** The subdomain as the name (owner, 2026-12-11): `acme` from
- *  `acme.fused.io` or `fused.acme.example.com`. */
+/** The subdomain as the name (owner, 2026-12-11), capitalised: `Acme`
+ *  from `acme.fused.io` or `fused.acme.example.com`. */
 const labelFromHost = (host: string) => {
   const part = host.split(".").find((p) => p && p !== "fused" && p !== "www" && !/^\d+$/.test(p));
-  return part ? part.toLowerCase() : host;
+  return part ? part[0].toUpperCase() + part.slice(1).toLowerCase() : host;
 };
 
 /** A label that is only a host name (a setup link may send `acme.fused.io`):
