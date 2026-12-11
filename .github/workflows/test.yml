@@ -54,6 +54,7 @@ jobs:
       wheel: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.wheel }}
       bundle: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.bundle }}
       macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
+      windows_desktop: ${{ steps.select.outputs.full == 'true' && 'true' || steps.filter.outputs.windows_desktop }}
       # minimal-install legs: ubuntu on a PR, all three on a full run.
       install_os: ${{ steps.select.outputs.full == 'true' && '["ubuntu-latest","macos-15","windows-latest"]' || '["ubuntu-latest"]' }}
       # What the test jobs run: `ALL`, nothing (empty), or one path per line.
@@ -134,6 +135,13 @@ jobs:
               # The apple tier's Swift helper ships inside the DMG (D700).
               - 'scripts/build_apple_helper.sh'
               - 'fused_render/ai/apple/helper/**'
+            windows_packaging: &windows_packaging
+              - 'scripts/build_windows_installer.ps1'
+              - 'scripts/windows/**'
+              - 'windows/**'
+              - 'scripts/file_associations.*'
+              # Extras, DuckDB extensions and prune list the installer bundles.
+              - 'scripts/desktop_bundle.json'
             app:
               - 'fused_render/**'
               - 'tests/**'
@@ -144,6 +152,7 @@ jobs:
               - '.github/workflows/test.yml'
               - *linux_packaging
               - *macos_packaging
+              - *windows_packaging
             # What the built wheel carries (wheel job): pins, the build hook,
             # and the skills it packs.
             wheel:
@@ -177,6 +186,17 @@ jobs:
               - 'pyproject.toml'
               - '.github/workflows/test.yml'
               - *macos_packaging
+            # The Windows installer smoke (build, install, launch, /api/run,
+            # uninstall) is the whole windows-desktop job, so this one filter
+            # gates all of it: the supervisor, the updater that hands over to
+            # Setup, the dependency pins, and the packaging itself.
+            windows_desktop:
+              - 'fused_render/supervisor/**'
+              - 'fused_render/update/**'
+              - 'fused_render/installed.py'
+              - 'pyproject.toml'
+              - '.github/workflows/test.yml'
+              - *windows_packaging
 
   # The React shell (frontend/) is built once here and shared with every
   # python-version job below — fused_render/server.py refuses to start
@@ -468,6 +488,94 @@ jobs:
             coverage.xml
           retention-days: 30
           if-no-files-found: error
+
+  # The selected tests on real Windows, blocking (D1615): the same selection
+  # and shards as test-python (the whole suite on a full run). The Linux matrix above can
+  # fake a platform flag, but only this job runs the product against NTFS,
+  # CreateProcess, msvcrt locks and a cp1252 console.
+  #
+  # What keeps it from failing a PR for debt the PR did not create is
+  # tests/windows_known_failures.txt (rules: tests/_known_failures.py): listed
+  # tests are expected to fail, everything else must pass, and a listed test
+  # that starts passing fails the run until it leaves the list. The last step
+  # prints the exact lines to add or remove.
+  #
+  # One Python version: the matrix above already covers version differences,
+  # and 3.12 is the interpreter the packaged app ships.
+  test-python-windows:
+    needs: [detect-changes, frontend]
+    if: needs.detect-changes.outputs.app == 'true' && needs.frontend.result == 'success'
+    name: test-python-windows (${{ matrix.shard }})
+    # The whole suite took 65 minutes on one Windows runner, where process
+    # creation is several times slower than on Linux; a big selection is split
+    # four ways like test-python's (tests/conftest.py, FUSED_RENDER_TEST_SHARD).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect-changes.outputs.py_shards) }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # Text I/O defaults to UTF-8 instead of the runner's code page, as the
+      # packaged Windows app will run. Unpinned opens in the product are
+      # ratcheted separately (tests/test_text_encoding.py).
+      PYTHONUTF8: "1"
+      FUSED_RENDER_TEST_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: shell-dist
+          path: fused_render/static/shell-dist
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # pytest-timeout is installed here and not in [dev]: a test that hangs on
+      # Windows (a pipe nobody closes, a child that ignores terminate) would
+      # otherwise hold the job until timeout-minutes with no test named. With
+      # it the test fails by name and the edit below lists it as `skip`.
+      - name: Install fused-render (dev extra)
+        run: pip install -e ".[dev]" pytest-timeout
+
+      # --continue-on-collection-errors: a test file that cannot be imported on
+      # Windows is one entry for the list, not the end of the run.
+      - name: Run tests
+        shell: bash
+        env:
+          SELECTED: ${{ needs.detect-changes.outputs.py_tests }}
+          FUSED_RENDER_KNOWN_FAILURES_OUT: ${{ runner.temp }}/windows-known-failures-edit.txt
+        run: |
+          if [ "$SELECTED" = ALL ]; then
+            targets=(tests/)
+          elif [ -z "$SELECTED" ]; then
+            echo "No Python test is affected by this change."
+            exit 0
+          else
+            mapfile -t targets < <(printf '%s\n' "$SELECTED")
+          fi
+          python -m pytest "${targets[@]}" -q --tb=short \
+            --continue-on-collection-errors --timeout=600 -p no:cacheprovider
+
+      - name: Edit for tests/windows_known_failures.txt
+        if: always()
+        shell: bash
+        run: |
+          f="$RUNNER_TEMP/windows-known-failures-edit.txt"
+          if [[ -f "$f" ]]; then cat "$f"; else echo "The run did not finish; no edit was written."; fi
+
+      - name: Upload the edit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-known-failures-edit-${{ strategy.job-index }}-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-known-failures-edit.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
   # The optional fused execution engine (D69) — the engine the migration plan
   # promotes to default, after which the built-in executor goes away. Until this
@@ -970,6 +1078,66 @@ jobs:
           FUSED_RENDER_APPIMAGE_COMPRESSION_LEVEL: "3"
         run: bash scripts/build_linux_appimage.sh
 
+  # Windows desktop app (docs/WINDOWS_NATIVE_DESIGN.md section 5.6). The suite
+  # itself already runs on Windows in `test-python-windows`; what only this job
+  # does is build the real installer and USE it: install silently, start the
+  # packaged app, wait for /api/health, run one script through /api/run, shut
+  # down, uninstall silently and assert the install directory and every
+  # registry key are gone (scripts/windows/smoke_installer.ps1). It is the only
+  # verification the installer, the launcher and the packaged supervisor get:
+  # none of them can be run on a Linux or macOS dev machine.
+  #
+  # Secret-free: the installer is unsigned, and the ed25519 update manifest is
+  # signed in release.yml, after the build.
+  windows-desktop:
+    needs: [detect-changes, frontend]
+    if: needs.detect-changes.outputs.windows_desktop == 'true' && needs.frontend.result == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      # The wheel build's hatch hook packages this instead of running npm.
+      - uses: actions/download-artifact@v4
+        with:
+          name: shell-dist
+          path: fused_render/static/shell-dist
+
+      # uv provides the relocatable CPython the script bundles, and is itself
+      # copied into the payload as uv.exe.
+      - uses: astral-sh/setup-uv@v9.0.0
+
+      # Dropped from the windows-2025 runner image
+      # (actions/runner-images#11644); the build script finds ISCC.exe where
+      # choco installs it.
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Build the Windows installer
+        shell: pwsh
+        env:
+          # lzma2/ultra64 takes minutes of CPU on this sci-stack-sized payload
+          # and the smoke build is thrown away, so trade size for speed (the
+          # AppImage smoke does the same). release.yml leaves this unset.
+          FUSED_RENDER_INSTALLER_FAST: "1"
+        run: .\scripts\build_windows_installer.ps1
+
+      # The installer itself, for trying on a real Windows machine: the smoke
+      # below proves it installs and answers, not that the tray, the dialogs or
+      # a signed-in agent work. Fast-compressed, so larger than a release build.
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: fused-render-windows-installer-${{ github.sha }}
+          path: dist/FusedRenderPy-*-setup.exe
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Install, launch, run a script, uninstall
+        shell: pwsh
+        run: .\scripts\windows\smoke_installer.ps1
+
   # macOS menu-bar app (SPEC DM-3/DM-7). darwin has no supervisor backend (only
   # linux), so the supervisor-core tests skip here; what this job uniquely
   # covers is the macOS app entry (view-url mapping, in-process desktop
@@ -1053,7 +1221,7 @@ jobs:
     name: Test Status
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [detect-changes, frontend, frontend-unit, test-python, coverage, fused-engine, minimal-install, wheel, bundle-contents, linux-desktop, macos-desktop]
+    needs: [detect-changes, frontend, frontend-unit, test-python, test-python-windows, coverage, fused-engine, minimal-install, wheel, bundle-contents, linux-desktop, windows-desktop, macos-desktop]
     if: always()
     steps:
       - name: Check test status
@@ -1073,9 +1241,9 @@ jobs:
             echo "No relevant changes; skipped."
             exit 0
           fi
-          # app fired ⇒ these five always run (they gate on app only), so
+          # app fired ⇒ these six always run (they gate on app only), so
           # anything other than success is a failure.
-          for result in "${{ needs.frontend.result }}" "${{ needs.frontend-unit.result }}" "${{ needs.test-python.result }}" "${{ needs.fused-engine.result }}" "${{ needs.minimal-install.result }}"; do
+          for result in "${{ needs.frontend.result }}" "${{ needs.frontend-unit.result }}" "${{ needs.test-python.result }}" "${{ needs.test-python-windows.result }}" "${{ needs.fused-engine.result }}" "${{ needs.minimal-install.result }}"; do
             if [[ "$result" != "success" ]]; then
               echo "Job did not succeed: $result"
               exit 1
@@ -1084,7 +1252,7 @@ jobs:
           # These gate on their OWN filter (coverage: full runs only), so a
           # "skipped" is a legitimate pass. Truth table: success → pass,
           # skipped → pass, failure → fail, cancelled → fail.
-          for result in "${{ needs.wheel.result }}" "${{ needs.bundle-contents.result }}" "${{ needs.linux-desktop.result }}" "${{ needs.macos-desktop.result }}" "${{ needs.coverage.result }}"; do
+          for result in "${{ needs.wheel.result }}" "${{ needs.bundle-contents.result }}" "${{ needs.linux-desktop.result }}" "${{ needs.macos-desktop.result }}" "${{ needs.windows-desktop.result }}" "${{ needs.coverage.result }}"; do
             if [[ "$result" != "success" && "$result" != "skipped" ]]; then
               echo "Path-gated job did not succeed or skip: $result"
               exit 1

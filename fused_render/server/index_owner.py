@@ -164,7 +164,7 @@ class OwnerLoop:
             tmp = f"{path}.{self.pid}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
         except OSError:
             logger.warning("index owner: could not write %s", path,
                            exc_info=True)

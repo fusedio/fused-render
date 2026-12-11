@@ -3,7 +3,7 @@ installDomShim();
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, create } from "react-test-renderer";
 
-const { readBotsMissing, resetConfigReadForTests, setBotsAvailableForTests, setLauncherAvailableForTests, useBotsAvailable, useBotsMissing, useLauncherAvailable } = await import("./bots-available");
+const { readBotsMissing, resetConfigReadForTests, setBotsAvailableForTests, setLauncherAvailableForTests, useBotsAvailable, useBotsMissing, useCapabilityMissing, useLauncherAvailable } = await import("./bots-available");
 
 function Probe({ out }: { out: { bots?: boolean; launcher?: boolean } }) {
   out.bots = useBotsAvailable(true);
@@ -81,6 +81,38 @@ describe("bots missing (the experts-only Bots page)", () => {
     } finally {
       globalThis.fetch = orig;
       // The answer stays in the module once read, and the module is shared with every later suite in the run.
+      resetConfigReadForTests();
+    }
+  });
+});
+
+// THE CAPABILITY TABLE (`/api/config` `capabilities`): the Bots dialogs hide the iMessage tab and the
+// Keychain-backed profile seal where the server says the feature does not exist on its OS.
+function CapProbe({ name, out }: { name: string; out: { missing?: boolean } }) {
+  out.missing = useCapabilityMissing(name);
+  return null;
+}
+
+describe("a capability the server says is missing", () => {
+  test("only an explicit false hides a feature; absent (an older server) and true keep it", async () => {
+    const orig = globalThis.fetch;
+    globalThis.fetch = (() =>
+      Promise.resolve(new Response(JSON.stringify({ bots_available: true, capabilities: { imessage: false, bots: true } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }))) as unknown as typeof fetch;
+    try {
+      await readBotsMissing(); // lands the config read
+      const read = (name: string): boolean | undefined => {
+        const out: { missing?: boolean } = {};
+        let r!: ReturnType<typeof create>;
+        act(() => { r = create(<CapProbe name={name} out={out} />); });
+        act(() => r.unmount());
+        return out.missing;
+      };
+      expect(read("imessage")).toBe(true);
+      expect(read("bots")).toBe(false);
+      expect(read("bot_profile_encryption")).toBe(false); // not in the table: not hidden
+    } finally {
+      globalThis.fetch = orig;
       resetConfigReadForTests();
     }
   });

@@ -23,12 +23,17 @@ except Exception:  # noqa: BLE001 - discovery must never block startup
 
 import sys  # noqa: E402
 
-# `ui` is stdlib-only at import time (Linux's dialog tools are exec'd), so it
-# stays importable — and `ui.alert` usable — even when the full backend import
-# below fails. Import it straight from the OS package, not via `_backend`,
-# whose Job/instance imports are the fragile ones.
+from fused_render import _platform  # noqa: E402 - stdlib-only seam; reads no FUSED_RENDER_* env
+
+# `ui` is stdlib-only at import time on every backend (Linux's dialog tools are
+# exec'd, Windows' pywin32 pieces load lazily), so it stays importable — and
+# `ui.alert` usable — even when the full backend import below fails. Import it
+# straight from the OS package, not via `_backend`, whose Job/instance imports
+# are the fragile ones.
 if sys.platform.startswith("linux"):
     from fused_render.supervisor._linux import ui  # noqa: E402
+elif _platform.IS_WINDOWS:
+    from fused_render.supervisor._win32 import ui  # noqa: E402
 else:
     from fused_render.supervisor import _backend  # noqa: E402 - raises with a clear message
 
@@ -60,6 +65,10 @@ def main() -> None:
         _install_crashlog("supervisor")
     except Exception:  # noqa: BLE001
         pass
+    # Optional backend hook (Windows: the taskbar identity). Never fatal.
+    set_app_identity = getattr(ui, "set_app_identity", None)
+    if set_app_identity is not None:
+        set_app_identity()
 
     command: protocol.Command | None = None
     try:

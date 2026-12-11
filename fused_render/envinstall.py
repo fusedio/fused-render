@@ -1086,7 +1086,10 @@ def _write(key: str, record: dict) -> None:
     tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(record, f)
-    os.replace(tmp, path)
+    # The worker and every waiting page poll this file; on Windows a poller's
+    # open handle refuses the replace for a few ms at a time (10 s is the
+    # budget the pre-D1359 Windows build used here).
+    _platform.replace(tmp, path, timeout=10.0)
 
 
 def _write_if_absent(key: str, record: dict) -> dict | None:
@@ -1564,6 +1567,10 @@ def uv_bin() -> str | None:
     candidates = (
         os.path.join(exe_dir, "uv"),                                    # Linux
         os.path.join(os.path.dirname(exe_dir), "Resources", "bin", "uv"),  # macOS .app
+        # Windows: beside python.exe (the packaged app), or in the venv's
+        # Scripts dir, which is where `pip install uv` puts it.
+        os.path.join(exe_dir, "uv.exe"),
+        os.path.join(exe_dir, "Scripts", "uv.exe"),
     )
     for candidate in candidates:
         if os.path.isfile(candidate):
@@ -1676,7 +1683,9 @@ def _spawn(key: str, project_dir: str, acquire_python: str | None = None,
              _python_executable() or "", acquire_python or "",
              "1" if allow_build else ""],
             stdout=logf, stderr=logf, stdin=subprocess.DEVNULL,
-            env=_worker_env(), close_fds=False,
+            # POSIX: `close_fds=False` and nothing else (the worker detaches
+            # itself, see above). Windows: detached here, at spawn.
+            env=_worker_env(), **_platform.self_detach_kwargs(),
         )
     # Recorded before the pid reaches anyone else: `_pid_alive` reaps only pids in
     # here, so a worker missing from the set would never be reaped and a dead one

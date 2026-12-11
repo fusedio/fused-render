@@ -434,7 +434,7 @@ def save_applied_ignore(cfg: IndexConfig, root: str) -> None:
         tmp = cfg.applied_ignore_json + ".new"
         with open(tmp, "w") as f:
             json.dump(out, f)
-        os.replace(tmp, cfg.applied_ignore_json)
+        _platform.replace(tmp, cfg.applied_ignore_json)
 
 
 def partition_files(cfg: IndexConfig, manifest=None):
@@ -843,7 +843,7 @@ def _compact_locked(cfg: IndexConfig, root, shards_dir, pa, pq, emit=None,
     # Absent only when there was neither a dirs shard nor a previous
     # dirs.parquet to carry forward — nothing to swap in.
     if os.path.exists(dirs_parquet + ".new"):
-        os.replace(dirs_parquet + ".new", dirs_parquet)
+        _platform.replace(dirs_parquet + ".new", dirs_parquet)
     _write_manifest(cfg, {"updated": time.time(), "last_root": root,
                           "rows": total_rows, "partitions": parts,
                           "generation": generation})
@@ -927,4 +927,4 @@ def _write_manifest(cfg: IndexConfig, meta: dict) -> None:
     os.makedirs(cfg.dir, exist_ok=True)
     with open(cfg.partitions_json + ".new", "w") as f:
         json.dump(meta, f)
-    os.replace(cfg.partitions_json + ".new", cfg.partitions_json)
+    _platform.replace(cfg.partitions_json + ".new", cfg.partitions_json)

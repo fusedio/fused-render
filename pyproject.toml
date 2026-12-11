@@ -399,6 +399,18 @@ linux-desktop = [
     'PyGObject>=3.48,<3.51 ; sys_platform == "linux"',
     "fused-render[all]",
 ]
+# Windows desktop supervisor backend (fused_render/supervisor/_win32,
+# docs/WINDOWS_NATIVE_DESIGN.md). Windows-only; installed by the packaged
+# desktop build alone (scripts/build_windows_installer.ps1). Restored from the
+# pre-removal tree (D1514); the pillow ceiling matches [bundled]'s.
+windows-desktop = [
+    'pywin32>=306 ; sys_platform == "win32"',
+    'pystray>=0.19 ; sys_platform == "win32"',
+    'pillow<13 ; sys_platform == "win32"',
+    # Verifies the ed25519-signed update manifest (update/windows.py).
+    'cryptography ; sys_platform == "win32"',
+    "fused-render[all]",
+]
 
 [project.urls]
 Homepage = "https://github.com/fusedio/fused-render"
@@ -409,6 +421,13 @@ Issues = "https://github.com/fusedio/fused-render/issues"
 [project.scripts]
 fused-render = "fused_render.cli:main"
 fused-render-app = "fused_render.app:main"
+
+# No-console launcher for the Windows Explorer "Open with" registration of a
+# pip install (`fused-render-open --register`); a dedicated exe because the
+# Open With dialog displays a pythonw.exe command as "Python". The packaged
+# app does not use it (its installer registers the launcher).
+[project.gui-scripts]
+fused-render-open = "fused_render.winopen:main"
 
 # Run the suite in parallel by default (needs pytest-xdist, in the dev extra).
 # -n auto is rationed by tests/conftest.py (pytest_xdist_auto_num_workers: a

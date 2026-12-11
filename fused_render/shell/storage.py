@@ -13,6 +13,8 @@ import json
 import os
 import tempfile
 
+from fused_render import _platform
+
 
 def home_dir() -> str:
     """User-data dir for shell state. FUSED_RENDER_HOME overrides the default
@@ -55,7 +57,7 @@ def write_json(path: str, data) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)

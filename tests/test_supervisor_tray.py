@@ -10,9 +10,10 @@ from fused_render.supervisor import tray
 def test_run_dispatches_by_platform(monkeypatch):
     # _run is a thin per-OS dispatcher: it lazily imports the matching backend
     # module and forwards the same 4 args, verbatim. Pure — stubbing the
-    # backend module in sys.modules means no bus import here.
+    # backend module in sys.modules means no bus and no pystray import here.
     for platform, modname in (
         ("linux", "fused_render.supervisor._linux.tray"),
+        ("win32", "fused_render.supervisor._win32.tray"),
     ):
         calls = []
         stub = types.ModuleType(modname)
@@ -23,6 +24,9 @@ def test_run_dispatches_by_platform(monkeypatch):
         stub.run = run
         monkeypatch.setitem(sys.modules, modname, stub)
         monkeypatch.setattr(sys, "platform", platform)
+        # The dispatcher asks the platform seam about Windows (the seam guard
+        # bans a literal check), and the seam's answer is fixed at import.
+        monkeypatch.setattr(tray._platform, "IS_WINDOWS", platform == "win32")
 
         state, handle, paths = object(), object(), object()
         tray._run(1777, state, handle, paths)

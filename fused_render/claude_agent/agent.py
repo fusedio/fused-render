@@ -307,6 +307,55 @@ _OPENCODE_CANDIDATES = ("~/.opencode/bin/opencode", "~/.npm-global/bin/opencode"
 _CURSOR_CANDIDATES = ("~/.local/bin/cursor-agent", "/opt/homebrew/bin/cursor-agent",
                       "/usr/local/bin/cursor-agent")
 
+# The Windows install locations, per CLI: COPIES of each `<cli>_health.
+# WINDOWS_CANDIDATES` (and `github_setup.WINDOWS_CANDIDATES` for gh), pinned
+# equal by a test. Real `.exe` installs come before npm's `.cmd` launchers;
+# either is turned into a directly spawnable argv by `_cli_argv`.
+_WINDOWS_CLI_CANDIDATES = {
+    "claude": ("~/.local/bin/claude.exe",
+               r"%LOCALAPPDATA%\Microsoft\WinGet\Links\claude.exe",
+               r"%APPDATA%\npm\claude.cmd",
+               "~/.bun/bin/claude.exe"),
+    "copilot": (r"%LOCALAPPDATA%\Microsoft\WinGet\Links\copilot.exe",
+                r"%LOCALAPPDATA%\GitHubCopilotCLI\copilot.exe",
+                "~/.local/bin/copilot.exe",
+                r"%APPDATA%\npm\copilot.cmd"),
+    "codex": (r"%APPDATA%\npm\codex.cmd",
+              "~/.bun/bin/codex.exe",
+              r"%LOCALAPPDATA%\pnpm\codex.cmd"),
+    "gemini": (r"%APPDATA%\npm\gemini.cmd",
+               "~/.bun/bin/gemini.exe",
+               r"%LOCALAPPDATA%\pnpm\gemini.cmd"),
+    "opencode": ("~/.opencode/bin/opencode.exe",
+                 r"%LOCALAPPDATA%\opencode\bin\opencode.exe",
+                 "~/.bun/bin/opencode.exe",
+                 r"%APPDATA%\npm\opencode.cmd",
+                 r"%LOCALAPPDATA%\pnpm\opencode.cmd"),
+    "cursor": (r"%LOCALAPPDATA%\cursor-agent\cursor-agent.cmd",
+               r"%LOCALAPPDATA%\cursor-agent\agent.cmd",
+               r"%LOCALAPPDATA%\cursor-agent\cursor-agent.exe"),
+    "gh": (r"%ProgramFiles%\GitHub CLI\gh.exe",
+           r"%LOCALAPPDATA%\Microsoft\WinGet\Links\gh.exe",
+           "~/scoop/shims/gh.exe"),
+}
+
+
+def _cli_candidates(name: str, posix: tuple) -> tuple:
+    """The known install locations of one CLI on THIS platform, unexpanded:
+    `posix` (the module's own list, so a test's patch of it still holds)
+    everywhere but Windows."""
+    return _WINDOWS_CLI_CANDIDATES[name] if _platform.IS_WINDOWS else posix
+
+
+def _cli_argv(argv: list, env: dict | None = None) -> list:
+    """`argv` for a CLI spawn with no shell in between. On Windows an npm
+    `.cmd` launcher in `argv[0]` becomes `node.exe` + its entry point (or the
+    native binary): `CreateProcess` would otherwise route it through cmd.exe,
+    which reads `<live-app-state>` in our own arguments as a redirection
+    (D1615). Unchanged on every other platform."""
+    return _platform.cli_argv(argv, path=(env or {}).get("PATH"))
+
+
 # Where `gh` gets installed, for the D10 login substitute — a COPY of
 # `github_setup.candidates()`: the app's own install dir first (derived at
 # call time, `_gh_bin`), then these. Same override env var too.
@@ -828,7 +877,7 @@ def _windows_registry_path() -> list:
     a COPY of `claude_health._windows_registry_path`. A server started before
     Node was installed has a PATH without it, and an npm-installed CLI is a
     `.cmd` shim that needs `node`. Anything unreadable yields nothing."""
-    if sys.platform != "win32":
+    if not _platform.IS_WINDOWS:
         return []
     try:
         import winreg
@@ -878,7 +927,7 @@ def _claude_bin() -> str:
     found = _which("claude")
     if found:
         return found
-    candidates = _POSIX_CANDIDATES
+    candidates = _cli_candidates("claude", _POSIX_CANDIDATES)
     for candidate in candidates:
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
@@ -909,7 +958,7 @@ def _copilot_bin() -> str:
     found = _which("copilot")
     if found:
         return found
-    for candidate in _COPILOT_CANDIDATES:
+    for candidate in _cli_candidates("copilot", _COPILOT_CANDIDATES):
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
@@ -936,7 +985,7 @@ def _codex_bin() -> str:
     found = _which("codex")
     if found:
         return found
-    for candidate in _CODEX_CANDIDATES:
+    for candidate in _cli_candidates("codex", _CODEX_CANDIDATES):
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
@@ -963,7 +1012,7 @@ def _gemini_bin() -> str:
     found = _which("gemini")
     if found:
         return found
-    for candidate in _GEMINI_CANDIDATES:
+    for candidate in _cli_candidates("gemini", _GEMINI_CANDIDATES):
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
@@ -990,7 +1039,7 @@ def _opencode_bin() -> str:
     found = _which("opencode")
     if found:
         return found
-    for candidate in _OPENCODE_CANDIDATES:
+    for candidate in _cli_candidates("opencode", _OPENCODE_CANDIDATES):
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
@@ -1006,6 +1055,20 @@ def _opencode_bin() -> str:
     )
 
 
+def _cursor_agent_alias(which=None, is_windows=None) -> str:
+    """Cursor's CLI under its newer name `agent`, off the PATH, WINDOWS ONLY
+    and only when it sits in Cursor's own install folder (`…\\cursor-agent\\
+    agent.cmd`): the name is far too generic to trust anywhere else. "" when
+    there is none."""
+    if not (_platform.IS_WINDOWS if is_windows is None else is_windows):
+        return ""
+    found = (which or shutil.which)("agent") or ""
+    folder = found.replace("\\", "/").rsplit("/", 2)
+    if len(folder) == 3 and folder[1].lower() == "cursor-agent":
+        return found
+    return ""
+
+
 def _cursor_bin() -> str:
     """Path to the `cursor-agent` executable — `_gemini_bin`'s twin, same
     ladder: FUSED_RENDER_CURSOR_BIN (where `cursor_health` publishes a binary
@@ -1016,10 +1079,10 @@ def _cursor_bin() -> str:
     override = os.environ.get("FUSED_RENDER_CURSOR_BIN")
     if override and os.path.isfile(override):
         return override
-    found = _which("cursor-agent")
+    found = _which("cursor-agent") or _cursor_agent_alias()
     if found:
         return found
-    for candidate in _CURSOR_CANDIDATES:
+    for candidate in _cli_candidates("cursor", _CURSOR_CANDIDATES):
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved):
             return resolved
@@ -2206,7 +2269,7 @@ def _merged_transcript(session_id: str, copies: list) -> str:
                         dst.write(line if line.endswith("\n") else line + "\n")
         newest = max(s.st_mtime for s in stats)
         os.utime(tmp, (newest, newest))
-        os.replace(tmp, out)
+        _platform.replace(tmp, out)
     except OSError:
         return last
     _MERGED_SIG[out] = sig
@@ -2270,7 +2333,8 @@ def _session_transcript_path(workdir: str, session_id: str) -> str:
     return mine
 
 
-def _terminal_command(file: str, session_id: str = "", backend: str = "") -> dict:
+def _terminal_command(file: str, session_id: str = "", backend: str = "",
+                      shell: str = "") -> dict:
     """The shell command that continues (or starts) this target's session in a
     real terminal, for the page's "in terminal" menu item to put on the
     clipboard.
@@ -2356,11 +2420,15 @@ def _terminal_command(file: str, session_id: str = "", backend: str = "") -> dic
         if session_id:
             argv += ["--resume", session_id]
     cli_dir = _fused_cli_dir()
-    run = shlex.join(argv)
-    if cli_dir:
-        # A one-command env prefix, so nothing outlives the session.
-        run = "PATH={}:$PATH {}".format(shlex.quote(cli_dir), run)
-    command = "cd {} && {}".format(shlex.quote(workdir), run)
+    # Spelled for the shell it will be typed into: `shell` names the terminal
+    # session's own (its executable or kind), else the app terminal's default.
+    # POSIX: `cd <dir> && PATH=<cli>:$PATH <cmd>`, a one-command env prefix so
+    # nothing outlives the session. PowerShell and cmd have neither that
+    # prefix nor (Windows PowerShell 5.1) `&&`: see `shell_command_line`.
+    kind = (_platform.shell_kind(shell) if shell
+            else _platform.default_shell_kind())
+    command = _platform.shell_command_line(
+        argv, kind=kind, cwd=workdir, path_prepend=cli_dir or None)
     return {"command": command, "cwd": workdir, "backend": backend}
 
 
@@ -3922,7 +3990,7 @@ def _chat_waits_add(run_dir: str, tool_use_id: str, start: float,
             tmp = "%s.%d.tmp" % (path, os.getpid())
             with _private_open(tmp) as fh:
                 json.dump(store, fh)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
     except Exception:
         pass
 
@@ -4017,7 +4085,7 @@ def _chat_allow_add(run_dir: str, tool: str, asked) -> None:
             tmp = "%s.%d.tmp" % (path, os.getpid())
             with _private_open(tmp) as fh:
                 json.dump({"tools": tools, "bash": bash}, fh)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
     except OSError:
         pass
 
@@ -4062,31 +4130,66 @@ def _chat_allowed_denied_path(chat_id: str) -> str:
     return _state_file("claude-sessions", "allowed-denied", chat_id + ".json")
 
 
-def _allow_once_hook_cmd(grants_path: str) -> str:
-    """The PreToolUse hook command that honours the chat's grant store. It runs
-    on every tool call, so on POSIX a shell guard answers "no opinion" without
-    starting python unless a grant is pending (on Windows the hook itself
-    answers that before it takes a lock)."""
-    argv = [_stable_python(), "-I", _permission_server_path(),
+#: Above this many characters the appended system prompt rides in a file on
+#: Windows. `CreateProcess` takes 32,767 characters for the WHOLE command
+#: line (40,000 measured failing with WinError 206), and the prompt is the
+#: one piece with no bound of its own: an expert's instructions are appended
+#: to it. The usual prompt is under 3,000, so the usual spawn is unchanged.
+_APPEND_PROMPT_FILE_OVER = 12000
+
+
+def _append_prompt_argv(run_dir: str, text: str, is_windows=None) -> list:
+    """The flag that appends `text` to the system prompt: on the command line,
+    or on Windows, when it is long, through `--append-system-prompt-file`
+    with the text written (UTF-8, private) into the run dir."""
+    if is_windows is None:
+        is_windows = _platform.IS_WINDOWS
+    if not is_windows or len(text) <= _APPEND_PROMPT_FILE_OVER:
+        return ["--append-system-prompt", text]
+    path = os.path.join(run_dir, "append-system-prompt.txt")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+    return ["--append-system-prompt-file", path]
+
+
+def _allow_once_hook(grants_path: str) -> dict:
+    """The PreToolUse hook that honours the chat's grant store. It runs on
+    every tool call, so on POSIX a shell guard answers "no opinion" without
+    starting python unless a grant is pending. On Windows the hook is the
+    exec form (no shell, `_platform.hook_entry`) and the script itself
+    answers that before it takes a lock."""
+    argv = [_stable_python(), *_PY_FLAGS, _permission_server_path(),
             "--allow-once-hook=" + grants_path]
-    if os.name == "nt":
-        return subprocess.list2cmdline(argv)
-    return "[ -s %s ] || exit 0; %s" % (shlex.quote(grants_path), shlex.join(argv))
+    return _platform.hook_entry(
+        argv, timeout=5,
+        posix_command="[ -s %s ] || exit 0; %s" % (shlex.quote(grants_path),
+                                                   shlex.join(argv)))
 
 
-def _fused_cli_hook_cmd() -> str:
-    """The PreToolUse hook command (Bash only) that allows a call made only of
+def _allow_once_hook_cmd(grants_path: str) -> str:
+    """The POSIX shell form of `_allow_once_hook`, as one string."""
+    return _allow_once_hook(grants_path)["command"]
+
+
+def _fused_cli_hook() -> dict:
+    """The PreToolUse hook (Bash only) that allows a call made only of
     `fused ...` commands in the shapes the `Bash(fused:*)` prefix rule misses
     — `cd x && fused ...`, `S=dir; fused ... $S`, `fused ... 2>&1 | tail` —
     and tells the model the pre-approved shape for any other call that runs
     fused (permission_server `_fused_cli_hook`). On POSIX a shell guard
     answers "no opinion" without starting python for a call whose input never
-    mentions fused."""
-    argv = [_stable_python(), "-I", _permission_server_path(), "--fused-cli-hook"]
-    if os.name == "nt":
-        return subprocess.list2cmdline(argv)
-    return ('i=$(cat); case "$i" in *fused*) printf \'%%s\' "$i" | %s;; esac'
-            % shlex.join(argv))
+    mentions fused; Windows uses the exec form (no shell, `_platform.hook_entry`)."""
+    argv = [_stable_python(), *_PY_FLAGS, _permission_server_path(), "--fused-cli-hook"]
+    return _platform.hook_entry(
+        argv, timeout=5,
+        posix_command=('i=$(cat); case "$i" in *fused*) printf \'%%s\' "$i" | %s;; esac'
+                       % shlex.join(argv)))
+
+
+def _fused_cli_hook_cmd() -> str:
+    """The POSIX shell form of `_fused_cli_hook`, as one string."""
+    return _fused_cli_hook()["command"]
 
 
 def _allowed_denied(chat_id: str) -> set:
@@ -5109,7 +5212,7 @@ def _canvas_shot_inbox(state: str) -> dict:
                        "frame_up": bool(page.get("frame_up")),
                        "error": str(page.get("error") or "")[:300],
                        **({"node": node} if node else {})}, fh)
-        os.replace(tmp, os.path.join(beats, page_id + ".json"))
+        _platform.replace(tmp, os.path.join(beats, page_id + ".json"))
         for old in os.listdir(beats):  # pages long gone
             path = os.path.join(beats, old)
             if time.time() - os.path.getmtime(path) > CANVAS_CLAIM_TTL:
@@ -5259,7 +5362,9 @@ def _expire_app_state(run_dir: str, reason: str) -> None:
 # ----------------------------------------------------------------- start/poll
 
 # Detach the run so it outlives this 30 s executor subprocess (setsid).
-_DETACH = {"start_new_session": True}
+# Windows has no sessions: there the CLI gets its own process group (a
+# Ctrl-C in the server's console never reaches it) and no console window.
+_DETACH = _platform.no_window_kwargs(detach=True)
 
 # How `_start` launches the session host FROM THE SERVER PROCESS. `_DETACH`
 # above is for the CLI spawn inside session_host.py (its own process, where a
@@ -5272,7 +5377,12 @@ _DETACH = {"start_new_session": True}
 # absolute argv[0] — exactly these kwargs. The host then detaches ITSELF with
 # os.setsid() as its first act, so it still outlives a server restart and
 # never shares the server's session.
-_HOST_SPAWN = {"close_fds": False}
+#
+# Windows has no fork and no setsid: the host is put in its own process group
+# at spawn instead, with no console window (a console-less server would
+# otherwise flash one per chat).
+_HOST_SPAWN = (_platform.no_window_kwargs(detach=True) if _platform.IS_WINDOWS
+               else {"close_fds": False})
 
 
 # ------------------------------------------------------- Cursor warm spares
@@ -5620,10 +5730,11 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     # The fused CLI note rides every shape (file, app folder, ordinary
     # folder) because it is a fact about the machine, not the target — and
     # only when the wrapper actually exists (see _fused_cli_note).
-    cmd += ["--append-system-prompt",
-            _appended_prompt(file, pane, breakout=breakout, s3=s3)
-            + (" " + spec["append"] if spec else "")
-            + (_experts_note(task) if task else "")]
+    cmd += _append_prompt_argv(
+        run_dir,
+        _appended_prompt(file, pane, breakout=breakout, s3=s3)
+        + (" " + spec["append"] if spec else "")
+        + (_experts_note(task) if task else ""))
     settings: dict = {}
     if breakout:
         # Forced, whatever the page asked for: `acceptEdits`/`auto`/`bypass`
@@ -5640,7 +5751,7 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
         # PreToolUse hook enforces the path limit and the MCP allowlist: it runs
         # before the permission system and exit 2 blocks the call. The
         # bridge's `_breakout_policy` stays as defense in depth.
-        hook_argv = [_stable_python(), "-I",
+        hook_argv = [_stable_python(), *_PY_FLAGS,
                      _permission_server_path(),
                      "--breakout-hook=" + _breakout_handoff_dir(file)]
         # FAIL CLOSED: the CLI blocks only on exit 2, and a failure outside
@@ -5648,11 +5759,13 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
         # another non-zero code. The wrapper turns every non-zero exit into 2.
         # The CLI's own hook timeout stays non-blocking; the deny list above
         # carries every non-MCP build tool regardless.
-        if os.name == "nt":
-            hook_cmd = subprocess.list2cmdline(hook_argv) + " || exit 2"
-        else:
-            hook_cmd = shlex.join(
-                ["sh", "-c", shlex.join(hook_argv) + " || exit 2"])
+        # Windows has no shell to wrap with (Claude Code runs a hook string in
+        # Git Bash OR PowerShell, and `||` is not Windows PowerShell 5.1), so
+        # the hook is the exec form with `onFailure: block`.
+        breakout_hook = _platform.hook_entry(
+            hook_argv, timeout=10, fail_closed=True,
+            posix_command=shlex.join(
+                ["sh", "-c", shlex.join(hook_argv) + " || exit 2"]))
         settings = {
             "permissions": {"deny": [
                 "Bash", "Edit", "MultiEdit", "NotebookEdit", "Agent", "Task",
@@ -5660,8 +5773,7 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
                 "Skill"]},
             "hooks": {"PreToolUse": [{
                 "matcher": "Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
-                "hooks": [{"type": "command", "command": hook_cmd,
-                           "timeout": 10}]}]}}
+                "hooks": [breakout_hook]}]}}
     elif _in_synced_clone(file):
         # A session in a canvas clone shares the folder with the user's live
         # canvas: their adds, deletes, renames and drags land in canvas.toml
@@ -5674,29 +5786,26 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
         # (`/api/canvases/agent/hook`) and FAIL OPEN: any error, a missing
         # origin, a slow answer — the hook prints nothing and exits 0, and the
         # session carries on as if it were not there.
-        def canvas_hook(event: str) -> str:
-            argv = [_stable_python(), "-I", _canvas_hook_path(), event]
-            return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+        def canvas_hook(event: str) -> dict:
+            return _platform.hook_entry(
+                [_stable_python(), *_PY_FLAGS, _canvas_hook_path(), event],
+                timeout=5)
         settings = {"hooks": {
             "PreToolUse": [{
                 "matcher": "Write|Edit|MultiEdit|NotebookEdit",
-                "hooks": [{"type": "command", "command": canvas_hook("pre"),
-                           "timeout": 5}]}],
+                "hooks": [canvas_hook("pre")]}],
             "PostToolUse": [{
                 "matcher": "*",
-                "hooks": [{"type": "command", "command": canvas_hook("post"),
-                           "timeout": 5}]}],
+                "hooks": [canvas_hook("post")]}],
             # The turn ended: the server merges a held server move and
             # publishes the folder (the session has no sync verbs, Q7).
             "Stop": [{
-                "hooks": [{"type": "command", "command": canvas_hook("stop"),
-                           "timeout": 5}]}],
+                "hooks": [canvas_hook("stop")]}],
             # A turn begins: the server starts the clone's watcher when none
             # runs (no canvas page open), so this turn's edits have the
             # engine that merges and publishes them.
             "UserPromptSubmit": [{
-                "hooks": [{"type": "command", "command": canvas_hook("start"),
-                           "timeout": 5}]}]}}
+                "hooks": [canvas_hook("start")]}]}}
     # Reference canvases are READ-ONLY (D1478): `team/` and `public/` (and the
     # reference copy a session was started in) are refused to every editing
     # tool by deny rules, which hold under every permission mode and over
@@ -5720,9 +5829,7 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     # exactly the terms of that rule (see `_fused_cli_hook_cmd`).
     if _fused_cli_dir() and not breakout:
         settings.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
-            {"matcher": "Bash", "hooks": [{"type": "command",
-                                           "command": _fused_cli_hook_cmd(),
-                                           "timeout": 5}]})
+            {"matcher": "Bash", "hooks": [_fused_cli_hook()]})
     # The one-shot allow for a call the auto-mode classifier refused (see
     # `_allow_denied`), in every chat with a session id. It joins the PreToolUse list the branch
     # above built, AFTER that branch's own hook, so a breakout's refusal (exit
@@ -5730,9 +5837,7 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     grants_path = _chat_allow_once_path(new_session_id or session_id)
     if grants_path:
         settings.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
-            {"matcher": "*", "hooks": [{"type": "command",
-                                        "command": _allow_once_hook_cmd(grants_path),
-                                        "timeout": 5}]})
+            {"matcher": "*", "hooks": [_allow_once_hook(grants_path)]})
     cmd += ["--settings", json.dumps(settings)]
     if cli_mode:
         cmd += ["--permission-mode", cli_mode]
@@ -6856,7 +6961,9 @@ def _gh_bin(path_env: str) -> str:
     found = shutil.which("gh", path=path_env)
     if found and os.path.isabs(found):
         return found
-    for candidate in (os.path.join(_home_dir(), "bin", "gh"), *_GH_CANDIDATES):
+    for candidate in (os.path.join(_home_dir(), "bin", "gh"),
+                      os.path.join(_home_dir(), "bin", "gh.exe"),
+                      *_cli_candidates("gh", _GH_CANDIDATES)):
         resolved = os.path.expanduser(os.path.expandvars(candidate))
         if os.path.isfile(resolved) and os.access(resolved, os.X_OK):
             return resolved
@@ -6931,7 +7038,7 @@ def _stable_script(src: str) -> str:
                 with open(tmp, "wb") as fh:
                     fh.write(data)
                 os.chmod(tmp, 0o755)
-                os.replace(tmp, dst)
+                _platform.replace(tmp, dst)
             finally:
                 try:
                     os.remove(tmp)
@@ -6971,6 +7078,13 @@ def _stable_python() -> str:
         if cand and os.access(cand, os.X_OK) and not _vanishing_path(cand):
             return cand
     return sys.executable
+
+
+#: Interpreter flags for the stdlib-only scripts Claude Code runs for us
+#: (hooks). `-I` isolates them from the user's environment, which on Windows
+#: also drops PYTHONUTF8, so UTF-8 mode is asked for on the command line
+#: there: the hook's stdin is the CLI's UTF-8 JSON, not the ANSI code page.
+_PY_FLAGS = ("-X", "utf8", "-I") if _platform.IS_WINDOWS else ("-I",)
 
 
 def _permission_server_path() -> str:
@@ -7042,6 +7156,26 @@ def _opencode_env(env: dict, run_dir: str = "") -> None:
         instructions_path=str(facts.get("instructions") or "") or None,
         local=local, origin=origin, key=key,
         mcp_timeout_ms=int(facts.get("mcp_timeout_ms") or 0) or None))
+
+
+def _end_cli(cli) -> None:
+    """Kill a harness CLI a host has given up on (`Popen.kill`). On Windows
+    the whole tree goes: the child is `node.exe`, and what it started (Codex's
+    native binary, MCP servers) would otherwise outlive it, since a Windows
+    process does not die with its parent. Raises OSError like `kill`."""
+    if _platform.IS_WINDOWS and _platform.kill_tree(cli.pid):
+        return
+    cli.kill()
+
+
+def _windows_spawn_path(current: str, registry=None) -> str:
+    """The PATH a Windows spawn carries: the inherited one, then what the
+    registry holds now (an installer that ran after the server started only
+    changed that: node, npm's shim dir), then the known install dirs."""
+    known = [os.path.dirname(os.path.expanduser(os.path.expandvars(c)))
+             for group in _WINDOWS_CLI_CANDIDATES.values() for c in group]
+    found = _platform.registry_path() if registry is None else registry
+    return _platform.path_with(current, [*found, *known], platform="win32")
 
 
 def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
@@ -7143,6 +7277,8 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
         extra = [p for p in _windows_registry_path()
                  if os.path.normcase(p) not in seen]
     env["PATH"] = os.pathsep.join(parts + [p for p in extra if p not in parts])
+    if _platform.IS_WINDOWS:
+        env["PATH"] = _windows_spawn_path(os.pathsep.join(parts))
     # The claude CLI is node, and its hooks, MCP servers and the shell-prefix
     # wrapper run the *system* python3, which dies on the packaged app's
     # PYTHONHOME ("No module named 'encodings'") and fails every Bash command.
@@ -7159,6 +7295,10 @@ def _spawn_env(chat_id: str = "", backend: str = "", run_dir: str = "") -> dict:
             _opencode_env(env, run_dir)
         if backend == "cursor":
             env.setdefault("NO_OPEN_BROWSER", "1")
+            if _platform.IS_WINDOWS:
+                # What Cursor's own launcher script exports before it starts
+                # node; `_cli_argv` starts node directly.
+                env.setdefault("CURSOR_INVOKED_AS", "cursor-agent.cmd")
         if backend == "gemini":
             env.setdefault("NO_BROWSER", "1")
             # Not setdefault: the `gemini` entry point is a launcher that
@@ -7278,7 +7418,7 @@ def _write_inbox_row(run_dir: str, row: dict) -> None:
     with _private_open(tmp_path) as f:
         json.dump(row, f)
         f.write("\n")
-    os.replace(tmp_path, final_path)
+    _platform.replace(tmp_path, final_path)
 
 
 _INBOX_TIMES = "inbox_times.json"
@@ -7307,7 +7447,7 @@ def _inbox_time_record(run_dir: str, entry_uuid: str) -> None:
     try:
         with _private_open(tmp) as f:
             f.write(json.dumps(times))
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         pass
 
@@ -7332,7 +7472,7 @@ def _inbox_typed_record(run_dir: str, entry_uuid: str, typed: str) -> None:
         os.makedirs(folder, exist_ok=True)
         with _private_open(tmp) as f:
             f.write(typed)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         pass
 
@@ -9156,7 +9296,7 @@ def _record_host_mode(run_dir: str, cli_mode) -> None:
             tmp = f"{path}.{os.urandom(4).hex()}.tmp"
             with _private_open(tmp) as f:
                 json.dump(fresh, f)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
     except (OSError, ValueError):
         pass
 
@@ -9353,7 +9493,7 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
                 tmp = f"{path}.{os.urandom(4).hex()}.tmp"
                 with _private_open(tmp) as f:
                     json.dump(fresh, f)
-                os.replace(tmp, path)
+                _platform.replace(tmp, path)
         except (OSError, ValueError):
             pass
     # WHAT THIS CHAT RUNS WITH, recorded for the same reason `_start` records
@@ -11811,7 +11951,7 @@ def _write_bg_tasks(run_dir: str, bg_tasks: dict, offset: int = 0) -> None:
         tmp = f"{path}.{os.urandom(4).hex()}.tmp"
         with _private_open(tmp) as fh:
             json.dump({"offset": int(offset), "tasks": bg_tasks}, fh)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         return  # costs the next poll a stale (not wrong-forever) answer
     try:
@@ -12104,7 +12244,7 @@ def _write_json_atomic(path: str, data) -> None:
     tmp = f"{path}.{os.urandom(4).hex()}.tmp"
     with _private_open(tmp) as fh:
         json.dump(data, fh)
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 def _capture_commands(run_dir: str, row: dict) -> None:
@@ -15251,7 +15391,7 @@ def _managed_settings_path() -> str:
     """Where the CLI reads enterprise-managed settings on this OS."""
     if sys.platform == "darwin":
         return "/Library/Application Support/ClaudeCode/managed-settings.json"
-    if sys.platform.startswith("win"):
+    if _platform.IS_WINDOWS:
         return r"C:\Program Files\ClaudeCode\managed-settings.json"
     return "/etc/claude-code/managed-settings.json"
 
@@ -16941,7 +17081,7 @@ def main(action: str = "start", file: str = "", message: str = "",
          terminal_hint: str = "", task_id: str = "", backend: str = "",
          fork_at: str = "", tool_use_id: str = "",
          client_uuid: str = "", breakout: str = "", typed: str = "",
-         expert: str = "") -> dict:
+         expert: str = "", shell: str = "") -> dict:
     # `backend` (D2/§8): which agent a NEW chat starts on; ignored where a
     # session already names one (`_start` resumes, `send`, `history`), which
     # answer with the session's own under the same key.
@@ -17062,7 +17202,7 @@ def main(action: str = "start", file: str = "", message: str = "",
         # inside SHOTS before touching it.
         return _image_to_png(path)
     if action == "terminal_command":
-        return _terminal_command(file, session_id, backend)
+        return _terminal_command(file, session_id, backend, shell)
     if action == "cancel":
         result = _cancel(run_id, queued=queued == "1")
         # The session the stop was for, so the router can tell the Tasks page

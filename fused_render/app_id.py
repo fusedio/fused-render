@@ -138,7 +138,7 @@ def stamp_entry(entry_html: str, value: str) -> bool:
         existing = app_id(entry_html)
         if existing is not None:
             return existing == value
-        with open(entry_html, "r", encoding="utf-8") as fh:
+        with open(entry_html, "r", encoding="utf-8", newline="") as fh:
             text = fh.read()
         updated = _insert_tag(text, value)
         if updated is None:
@@ -150,13 +150,13 @@ def stamp_entry(entry_html: str, value: str) -> bool:
         # another — so the write only stands if it reads back.
         if id_from_text(updated) != value:
             return False
-        with open(entry_html, "w", encoding="utf-8") as fh:
+        with open(entry_html, "w", encoding="utf-8", newline="") as fh:
             fh.write(updated)
         if app_id(entry_html) == value:
             return True
         # Belt and braces: the on-disk read disagrees with the in-memory one
         # (a filesystem transcoding, a concurrent write). Put the page back.
-        with open(entry_html, "w", encoding="utf-8") as fh:
+        with open(entry_html, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         return False
     except (OSError, UnicodeError):
@@ -181,7 +181,9 @@ def reassign(entry_html: str, value: str) -> bool:
     try:
         if app_id(entry_html) is None:
             return stamp_entry(entry_html, value)
-        with open(entry_html, "r", encoding="utf-8") as fh:
+        # newline="" both ways: the page keeps its own line endings (the
+        # default would rewrite every one as "\r\n" on Windows).
+        with open(entry_html, "r", encoding="utf-8", newline="") as fh:
             text = fh.read()
         m = _TAG_TEXT_RE.search(text[:_META_SCAN_BYTES])
         if not m:
@@ -192,11 +194,11 @@ def reassign(entry_html: str, value: str) -> bool:
         updated = text[:m.start()] + tag + text[m.end():]
         if id_from_text(updated) != value:
             return False
-        with open(entry_html, "w", encoding="utf-8") as fh:
+        with open(entry_html, "w", encoding="utf-8", newline="") as fh:
             fh.write(updated)
         if app_id(entry_html) == value:
             return True
-        with open(entry_html, "w", encoding="utf-8") as fh:
+        with open(entry_html, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
         return False
     except (OSError, UnicodeError):

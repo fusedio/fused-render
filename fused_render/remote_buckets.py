@@ -60,6 +60,7 @@ import time
 import uuid
 from urllib.parse import quote
 
+from fused_render import _platform
 from fused_render import extras
 from fused_render.remote_index import Index, pseudo_root
 from fused_render.shell import storage
@@ -804,7 +805,7 @@ def _delete_store(ix: Index) -> None:
     cfg = remote_index.cfg_for(ix)
     gone = os.path.join(os.path.dirname(ix.dir), f".removed-{ix.id}-{uuid.uuid4().hex}")
     try:
-        os.replace(ix.dir, gone)
+        _platform.replace(ix.dir, gone)
     except FileNotFoundError:
         gone = None
     except OSError:
@@ -1032,7 +1033,7 @@ def _write_store(ix: Index, *, snapshot: str | None = None, changes: str | None 
             con.close()
         # The swap: dirs first, the manifest last. Until the manifest lands
         # every reader answers from the previous generation's files.
-        os.replace(cfg.dirs_parquet + ".new", cfg.dirs_parquet)
+        _platform.replace(cfg.dirs_parquet + ".new", cfg.dirs_parquet)
         store._write_manifest(cfg, {"updated": time.time(), "last_root": ix.root,
                                     "rows": total, "partitions": parts,
                                     "generation": generation})

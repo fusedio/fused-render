@@ -1342,7 +1342,7 @@ def _write_triage_file(triage_path: str, triage: dict) -> None:
     tmp = triage_path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(triage, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, triage_path)
+    _platform.replace(tmp, triage_path)
 
 
 def write_triage(session_id: str, status: str) -> None:

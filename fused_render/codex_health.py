@@ -42,6 +42,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import claude_health
 from fused_render.claude_health import (
     SUBPROCESS_KWARGS,
@@ -154,7 +155,8 @@ def _child_env() -> dict:
 def _run_probe(path: str, *args: str, timeout: float):
     """Run a bounded probe, returning the completed process (or raising)."""
     return subprocess.run(
-        [path, *args], capture_output=True, timeout=timeout,
+        _platform.cli_argv([path, *args]), capture_output=True,
+        timeout=timeout,
         env=_child_env(), **SUBPROCESS_KWARGS,
     )
 
@@ -385,7 +387,7 @@ def _app_server_probe(path: str) -> Optional[dict]:
 
     try:
         proc = subprocess.Popen(
-            [path, "app-server"],
+            _platform.cli_argv([path, "app-server"]),
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, env=_child_env(),
             **SUBPROCESS_KWARGS,

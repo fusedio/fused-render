@@ -31,6 +31,7 @@ from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
 from fused_render._view_url_codec import rooted_fs_path
+from fused_render.paths import path_key
 from fused_render.shell import storage
 
 router = APIRouter()
@@ -234,10 +235,16 @@ def post_recent_open(
     # some modes never report one at all) must not erase a title learned on a
     # PREVIOUS open — carry the old one forward when this record doesn't
     # supply a fresher one, so a known title only ever improves, never regresses.
+    #
+    # Compared by `path_key`, not `==`: on Windows `c:/x/A.py` and `C:/X/a.py`
+    # are one file, and two urls spelling it differently must be one row.
     existing_title = None
     kept = []
+    key = path_key(fs_path)
     for e in data["entries"]:
-        if isinstance(e.get("url"), str) and _decoded_fs_path(e["url"]) == fs_path:
+        if (isinstance(e.get("url"), str)
+                and (other := _decoded_fs_path(e["url"])) is not None
+                and path_key(other) == key):
             t = e.get("title")
             if existing_title is None and isinstance(t, str) and t:
                 existing_title = t

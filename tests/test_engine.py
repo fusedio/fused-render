@@ -1500,6 +1500,9 @@ def test_a_wrapper_that_does_not_work_is_rejected(bundle_like, monkeypatch):
     assert engine.app_interpreter() is None
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the interpreter wrapper is a bash script for the packaged macOS app; "
+                           "`_wrapper_interpreter` answers None on Windows")
 def test_the_wrapper_quotes_paths_with_spaces(tmp_path, monkeypatch):
     """A DMG can be mounted at `/Volumes/Fused Render`; nothing may split on it."""
     monkeypatch.setenv("FUSED_RENDER_HOME", str(tmp_path / "a state dir"))

@@ -18,14 +18,29 @@ from __future__ import annotations
 import json
 import os
 
+from fused_render import capabilities
 from fused_render.bots import paths as bpaths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PRESETS_DIR = os.path.join(HERE, "presets")
+#: Presets that drive software only one OS has: preset key -> the capability row
+#: (fused_render/capabilities.py) it needs. A preset.json may name its own with `requires`.
+#: One missing its capability is not listed and cannot be applied.
+REQUIRES = {"mac": "apple_apps", "applenotes": "apple_apps"}
 
 
-def presets():
-    """Every preset, sorted by (order, name): [{key, name, color, order, model,
+def _runs_here(key, preset, platform=None) -> bool:
+    need = preset.get("requires") or REQUIRES.get(key)
+    if not need:
+        return True
+    try:
+        return capabilities.supported(str(need), platform)
+    except KeyError:
+        return False  # names a capability this build does not know: not offered
+
+
+def presets(platform=None):
+    """Every preset this OS can run, sorted by (order, name): [{key, name, color, order, model,
     instructions, setup, skills: [{name, title, trigger, body}], apps: [starter key]}]."""
     from fused_render.bots.bot import DEFAULT_MODEL, MODELS, Bot
     out = []
@@ -40,7 +55,7 @@ def presets():
                 p = json.load(f)
         except (OSError, ValueError):
             continue
-        if not isinstance(p, dict):
+        if not isinstance(p, dict) or not _runs_here(key, p, platform):
             continue
         skills = []
         for n in sorted(x for x in os.listdir(d) if x.endswith(".md") and x != "README.md"):

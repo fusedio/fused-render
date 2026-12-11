@@ -46,6 +46,8 @@ import os
 import shutil
 import threading
 
+from fused_render import _platform
+
 logger = logging.getLogger(__name__)
 
 _STAMP_NAME = "apps_root_migration.json"
@@ -128,7 +130,7 @@ def _own_witness(app_dir: str, recorded: str) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
         f.write("\n")
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 def _git_trail(old: str, new: str) -> None:

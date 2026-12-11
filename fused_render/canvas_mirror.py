@@ -73,7 +73,7 @@ import time
 from fastapi import APIRouter, Body, Header
 from fastapi.responses import JSONResponse
 
-from fused_render import canvas_layout, canvas_marker, canvases, fixes
+from fused_render import _platform, canvas_layout, canvas_marker, canvases, fixes
 from fused_render.fusedcli import (
     is_known_env,
     workbench_env_choices,
@@ -317,7 +317,7 @@ def _save(status: MirrorStatus, *, persist: bool = True) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(record, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         try:
             os.remove(tmp)
@@ -426,32 +426,22 @@ def _argv(cli, env: str) -> list[str]:
             "--output", _root(env)]
 
 
-_POSIX = os.name != "nt"
-
-
 def _spawn_kwargs() -> dict:
-    """The child gets a process group of its own (POSIX): the CLI may be a
-    launcher (`uv run fused`, a shell wrapper) whose child is the command,
-    and a signal sent to the launcher alone leaves the command running, with
-    the root's lock. `_signal` then reaches the whole group.
-
-    Windows has no such group here: a stop reaches the direct child only, so
-    the command behind a FUSED_RENDER_FUSED_BIN launcher runs to its own end
-    (D1477; the packaged CLI is the direct child, and Windows is not a
-    supported desktop platform)."""
-    return {"start_new_session": True} if _POSIX else {}
+    """The child gets a process group of its own: the CLI may be a launcher
+    (`uv run fused`, a shell wrapper) whose child is the command, and a
+    signal sent to the launcher alone leaves the command running, with the
+    root's lock. `_signal` then reaches the whole group (on Windows, the
+    child's process tree)."""
+    return _platform.detach_kwargs()
 
 
 def _signal(proc: subprocess.Popen, sig: int | None) -> None:
-    """Send `sig` to the child's whole process group (POSIX), or terminate /
-    kill the child itself (Windows; `sig` None means kill). Never raises."""
+    """Send `sig` to the child's whole process group (`sig` None means
+    kill). Windows has no signals: the child's tree is terminated whatever
+    `sig` says, and `_clear_own_lock` removes the lock it could not drop.
+    Never raises."""
     try:
-        if _POSIX:
-            os.killpg(proc.pid, sig if sig is not None else signal.SIGKILL)
-        elif sig is None:
-            proc.kill()
-        else:
-            proc.terminate()
+        _platform.kill_group(proc.pid, sig)
     except (OSError, ValueError):
         pass  # already gone
 
@@ -459,9 +449,7 @@ def _signal(proc: subprocess.Popen, sig: int | None) -> None:
 def _stop_steps() -> list:
     """Interrupt, terminate, kill. An interrupt lets the command unwind and
     drop its lock; the rest is for one that does not."""
-    if _POSIX:
-        return [signal.SIGINT, signal.SIGTERM, None]
-    return [signal.SIGTERM, None]
+    return [signal.SIGINT, signal.SIGTERM, None]
 
 
 def _stop_child(proc: subprocess.Popen) -> None:
@@ -483,7 +471,7 @@ def _pid_alive(pid) -> bool:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
     try:
-        os.kill(pid, 0)
+        _platform.probe_pid(pid)
     except ProcessLookupError:
         return False
     except OSError:
@@ -528,15 +516,13 @@ def _clear_own_lock(env: str, pid: int) -> None:
     holder = record.get(LOCK_PID_FIELD) if isinstance(record, dict) else None
     if not isinstance(holder, int) or isinstance(holder, bool):
         return
-    if holder != pid and _POSIX:
+    if holder != pid:
         # The group was killed a moment ago; give the kernel that moment.
         deadline = time.monotonic() + 1.0
         while _pid_alive(holder) and time.monotonic() < deadline:
             time.sleep(0.02)
         if _pid_alive(holder):
             return
-    elif holder != pid:
-        return
     if _read_lock_record(path) != record:
         return  # taken over since: not the lock our child left
     try:

@@ -26,6 +26,20 @@ the race patterns that have actually broken `main`, the fix for each, and how
 to prove a fix under load. `tests/conftest.py` also stops a test from moving
 the pytest worker into a new session or signalling it.
 
+## Code that works on Windows
+
+fused-render runs on macOS, Linux and Windows, and you do not need a Windows
+machine to keep it that way. OS-specific code goes through the platform seam
+(`fused_render/_platform.py`) or into a per-OS module; a feature that is not on
+every OS adds a row to `fused_render/capabilities.py`. Two guards in the Linux
+test run (`tests/test_platform_seams.py`, `tests/test_text_encoding.py`) fail
+when a change adds a POSIX-only call, an inline OS check, a shell, or a text
+open with no encoding, and say what to use instead. The `test-python-windows`
+job runs the whole suite on Windows; `tests/windows_known_failures.txt` lists
+what does not pass there yet. The rules, and what to do when one of these
+fails, are in
+[`.claude/skills/writing-code-that-works-on-windows/SKILL.md`](.claude/skills/writing-code-that-works-on-windows/SKILL.md).
+
 ## E2E scenario tests
 
 [`e2e/`](e2e/README.md) holds end-to-end scenarios that drive the real app in a

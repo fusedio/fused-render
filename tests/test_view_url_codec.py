@@ -161,18 +161,27 @@ def test_forward_slash_drive_path_matches_backslash_form():
     assert view_url_path("C:/Users/x") == view_url_path("C:\\Users\\x")
 
 
-def test_unc_path_stays_one_segment():
+def test_unc_path_keeps_its_identity_through_its_first_segment():
+    # `//server/share/file` cannot be a URL path (empty segments are dropped),
+    # so the server name carries the two backslashes and the rest are ordinary
+    # segments the breadcrumb can split.
     assert view_url(8000, "\\\\server\\share\\file") == (
-        "http://127.0.0.1:8000/explorer/view/%5C%5Cserver%5Cshare%5Cfile"
+        "http://127.0.0.1:8000/explorer/view/%5C%5Cserver/share/file"
     )
+    assert rooted_fs_path("\\\\server/share/file") == "//server/share/file"
+    # A URL minted before UNC paths were segmented still opens.
+    assert rooted_fs_path("\\\\server\\share\\file") == "//server/share/file"
 
 
 def test_canonical_fs_path_normalizes_drive_paths_only():
     assert canonical_fs_path("C:\\Users\\foo\\app\\mine.html") == "C:/Users/foo/app/mine.html"
-    assert canonical_fs_path("c:\\data\\x.py") == "c:/data/x.py"
+    # The drive letter is upper-cased: `c:/x` and `C:/x` are one path, and a
+    # store keyed on both spellings holds every record twice.
+    assert canonical_fs_path("c:\\data\\x.py") == "C:/data/x.py"
     assert canonical_fs_path("C:/Users/foo\\app\\mine.html") == "C:/Users/foo/app/mine.html"
     assert canonical_fs_path("/home/u/we\\ird.py") == "/home/u/we\\ird.py"
-    assert canonical_fs_path("\\\\server\\share\\x.py") == "\\\\server\\share\\x.py"
+    assert canonical_fs_path("\\\\server\\share\\x.py") == "//server/share/x.py"
+    assert canonical_fs_path("//server/share/x.py") == "//server/share/x.py"
     once = canonical_fs_path("C:\\Users\\foo\\a.py")
     assert canonical_fs_path(once) == once
 

@@ -78,7 +78,19 @@ def app_support_name() -> str:
     return _APP_SUPPORT_NAME
 
 
-def app_support_base() -> str:
+def app_support_base(*, windows: bool | None = None, env=None) -> str:
+    """The app's own support directory. macOS: ~/Library/Application Support/
+    <name> (also what Linux has always been handed, unchanged). Windows:
+    %LOCALAPPDATA%\\<name>, falling back to ~\\AppData\\Local when the variable
+    is missing. `windows`/`env` are injectable for tests."""
+    if windows is None:
+        from fused_render import _platform
+        windows = _platform.IS_WINDOWS
+    if windows:
+        base = (os.environ if env is None else env).get("LOCALAPPDATA")
+        if not base:
+            base = os.path.join(os.path.expanduser("~"), "AppData", "Local")
+        return os.path.join(base, app_support_name())
     return os.path.expanduser(f"~/Library/Application Support/{app_support_name()}")
 
 

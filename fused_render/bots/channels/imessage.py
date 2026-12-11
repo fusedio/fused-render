@@ -27,6 +27,7 @@ import json
 import os
 import time
 
+from fused_render import _platform
 from fused_render.bots import imessage as im
 from fused_render.bots.channels.base import Caps, Channel, Inbound
 
@@ -217,6 +218,6 @@ class ImessageChannel(Channel):
             tmp = sp + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({**self.state, "pid": os.getpid(), "ts": time.time()}, f)
-            os.replace(tmp, sp)
+            _platform.replace(tmp, sp)
         except OSError:
             pass

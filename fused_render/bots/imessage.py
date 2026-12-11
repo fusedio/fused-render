@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 
+from fused_render import _platform
 from fused_render.bots import paths as _bpaths
 
 CHAT_DB = os.path.expanduser("~/Library/Messages/chat.db")
@@ -206,7 +207,7 @@ def save_cursor(c):
     tmp = p + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(c, f)
-    os.replace(tmp, p)
+    _platform.replace(tmp, p)
 
 
 def open_db():

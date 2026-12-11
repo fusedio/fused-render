@@ -35,6 +35,7 @@ import stat as stat_mod
 import time
 import zipfile
 
+from fused_render import _platform
 from fused_render._platform import is_within
 
 #: Bounded read size during extraction. Chunked so the size caps are checked *while*
@@ -200,7 +201,7 @@ def move_into_new_dir(
         if os.path.exists(candidate):
             continue  # cheap skip; the rename below is what actually decides
         try:
-            os.rename(src, candidate)
+            _platform.rename(src, candidate)
         except OSError as exc:
             # The destination was taken between the check and the rename (or is a file, or a
             # non-empty dir). Try the next name rather than nesting or overwriting.

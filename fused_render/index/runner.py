@@ -8,7 +8,7 @@ poll-friendly append-only log OpenIndex's page used, which drops in unchanged.
 The worker is spawned as `python -m fused_render.index.worker`, not
 `Popen([python, __file__])`: inside a py2app bundle there is no source file to
 point at. Detached so the scan outlives the request — via the worker's own
-`os.setsid()` (see _detach_kwargs for why it must NOT be
+`_platform.detach_self()` (see _detach_kwargs for why it must NOT be
 `start_new_session=True`).
 
 See specs/scan.md.
@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 
+from fused_render import _platform
 from fused_render.crashlog import describe_exit, report_child_exit
 from fused_render.index.config import IndexConfig
 from fused_render.index.ignore import MountGuard, norm
@@ -81,8 +82,9 @@ def _detach_kwargs() -> dict:
     before Python starts — the startup scan works (nothing loaded yet) and
     every later on-demand scan dies with an empty worker.log. Same discipline
     as envinstall.py. The session detach (`os.setsid`) happens inside the
-    worker itself, after exec, where it is safe."""
-    return {"close_fds": False}
+    worker itself, after exec, where it is safe. Windows never forks and
+    detaches at spawn (`_platform.self_detach_kwargs`)."""
+    return _platform.self_detach_kwargs()
 
 
 def _run_spec(run_dir: str) -> dict:

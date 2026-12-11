@@ -52,6 +52,7 @@ import subprocess
 import tempfile
 import time
 
+from fused_render import _platform
 from fused_render.shell.storage import home_dir
 from fused_render.skill_sources import PACKAGED_SKILLS_DIR, skill_sources
 
@@ -457,7 +458,7 @@ def _clone_workbench_skills(clone: str) -> None:
         # submodules), and testing for a `.git` DIRECTORY would have deleted a
         # loadable tree that merely had one. So nothing usable is thrown away.
         shutil.rmtree(clone, ignore_errors=True)
-        os.replace(dest, clone)
+        _platform.replace(dest, clone)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -677,7 +678,7 @@ def stage_workbench_plugin(source: str) -> str | None:
             logger.warning("the staged workbench plugin is not loadable; not publishing it")
             return live if live in keep and _is_loadable(live, WORKBENCH_SKILLS) else None
         try:
-            os.replace(dest, gen)  # a fresh name: an atomic rename, never over a live tree
+            _platform.replace(dest, gen)  # a fresh name: an atomic rename, never over a live tree
         except OSError:
             if not _is_loadable(gen, WORKBENCH_SKILLS):  # a concurrent stage won: fine
                 raise
@@ -872,7 +873,7 @@ def sync_skill_plugin() -> str | None:
         # the only reader is a `claude` process starting up, which either sees
         # the old complete tree or the new one.
         shutil.rmtree(root, ignore_errors=True)
-        os.replace(staging, root)
+        _platform.replace(staging, root)
         staging = None
         with open(stamp_path, "w", encoding="utf-8") as fh:
             fh.write(stamp)

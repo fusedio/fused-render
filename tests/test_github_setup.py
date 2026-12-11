@@ -125,7 +125,8 @@ def test_candidate_dirs_are_probed_when_path_is_stripped(tmp_path, monkeypatch):
     dir, Task 2's install target — are all that is left."""
     install = tmp_path / "home" / "bin"
     install.mkdir(parents=True)
-    cli = install / "gh"
+    # The name the app's own install has on this OS (`gh`, or `gh.exe`).
+    cli = install / github_setup._binary_name()
     cli.write_text("#!/bin/sh\n")
     cli.chmod(0o755)
     assert github_setup.resolve() == (str(cli), "candidate")
@@ -479,6 +480,9 @@ def test_release_url_points_at_the_tagged_release(os_kind, arch):
 
 
 def test_target_os_reads_sys_platform(monkeypatch):
+    # Windows is asked through the seam first; pinned so the test reads
+    # `sys.platform` on a Windows host too.
+    monkeypatch.setattr(github_setup._platform, "IS_WINDOWS", False)
     monkeypatch.setattr(github_setup.sys, "platform", "darwin")
     assert github_setup._target_os() == "macOS"
     monkeypatch.setattr(github_setup.sys, "platform", "linux")

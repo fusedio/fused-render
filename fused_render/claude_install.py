@@ -42,6 +42,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform, login_path
 from fused_render import claude_health, jobs
 
 logger = logging.getLogger(__name__)
@@ -188,11 +189,11 @@ def _run(action: str, cmd, display: str) -> None:
              else "Checking for updates")
     try:
         proc = subprocess.Popen(
-            cmd,
+            _platform.cli_argv(cmd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
-            env=_child_env(),
+            env=_platform.powershell_env(_child_env()),
             **claude_health.SUBPROCESS_KWARGS,
         )
     except (OSError, ValueError) as exc:
@@ -256,6 +257,7 @@ def _run(action: str, cmd, display: str) -> None:
     # happened to refresh.
     health = None
     try:
+        login_path.refresh()
         health = claude_health.summary_refreshed()
     except Exception:  # noqa: BLE001 - a probe that failed is not a failed install
         logger.warning("Claude Code %s finished but the re-probe failed", action)

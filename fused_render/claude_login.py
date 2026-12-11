@@ -64,6 +64,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import claude_health, claude_install
 
 logger = logging.getLogger(__name__)
@@ -362,7 +363,7 @@ def start() -> dict:
                 "a Claude Code sign-in is already waiting in your browser")
         try:
             proc = subprocess.Popen(
-                cmd,
+                _platform.cli_argv(cmd),
                 # A PIPE, NOT DEVNULL. Nothing is written to it on the loopback
                 # path — but closing stdin forecloses the paste fallback for a
                 # machine whose browser never opened, and buys nothing for it.

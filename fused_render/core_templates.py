@@ -31,6 +31,7 @@ import hashlib
 import os
 import shutil
 
+from fused_render import _platform
 from fused_render import __version__, tasks_store
 from fused_render.shell.storage import home_dir
 
@@ -168,7 +169,7 @@ def _carry_venv(old: str, new: str) -> None:
     venv = os.path.join(old, ".venv")
     if (os.path.isfile(os.path.join(new, "pyproject.toml"))
             and os.path.isfile(os.path.join(venv, READY_MARKER))):
-        os.rename(venv, os.path.join(new, ".venv"))
+        _platform.rename(venv, os.path.join(new, ".venv"))
         if _declaration(old) != _declaration(new):
             os.remove(os.path.join(new, ".venv", SIDECAR_NAME))
 
@@ -196,7 +197,7 @@ def _stage(core_dir: str, expected: str) -> None:
             _carry_venv(os.path.join(core_dir, name), os.path.join(staging, name))
     shutil.rmtree(core_dir, ignore_errors=True)
     try:
-        os.replace(staging, core_dir)
+        _platform.replace(staging, core_dir)
     except OSError:
         if os.path.isdir(core_dir):
             # Lost a swap race: another instance already put this exact tree

@@ -47,6 +47,7 @@ import os
 import time
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
+from fused_render import _platform
 from fused_render import _flavor
 from fused_render._branch import branch_dir
 from fused_render._view_url_codec import _is_drive_path, canonical_fs_path, rooted_fs_path
@@ -125,7 +126,7 @@ def _run() -> None:
             return
         try:
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            os.rename(src, dst)
+            _platform.rename(src, dst)
         except OSError as exc:
             logger.warning("could not move %s to %s (%s); nothing was changed",
                            src, dst, exc)

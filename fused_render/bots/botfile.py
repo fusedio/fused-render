@@ -31,6 +31,7 @@ import time
 import uuid
 import zlib
 
+from fused_render import _platform
 from fused_render import appfile, appfile_container
 from fused_render.bots import paths as bpaths
 
@@ -349,7 +350,7 @@ def _stage(path: str, idx: dict, folders: list[str]) -> dict[str, str]:
             tmp = tempfile.mkdtemp(dir=staging, prefix=".x-")
             try:
                 appfile_container.extract(path, {"files": [entry], "_data_start": idx["_data_start"]}, tmp)
-                os.replace(os.path.join(tmp, "apps", folder + ".fused"), dst)
+                _platform.replace(os.path.join(tmp, "apps", folder + ".fused"), dst)
             except (appfile_container.ContainerError, OSError) as e:
                 raise BotFileError(f"could not unpack the app {folder}: {e}") from None
             finally:
@@ -1041,7 +1042,7 @@ def _copy_folder_members(path: str, idx: dict, bid: str, warnings: list[str], re
                 try:
                     with open(tmp, "xb") as f:
                         f.write(raw)
-                    os.replace(tmp, dst)
+                    _platform.replace(tmp, dst)
                     copied = True
                 except OSError:
                     try:
@@ -1165,12 +1166,12 @@ def _write_skills(b, members: list[tuple[str, bytes]], warnings: list[str]) -> N
         old = None
         if os.path.lexists(d):
             old = os.path.join(parent, f".skills-old-{uuid.uuid4().hex[:8]}")
-            os.rename(d, old)
+            _platform.rename(d, old)
         try:
-            os.rename(tmp, d)
+            _platform.rename(tmp, d)
         except OSError:
             if old is not None:
-                os.rename(old, d)
+                _platform.rename(old, d)
             raise
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1183,7 +1184,7 @@ def _write_skills(b, members: list[tuple[str, bytes]], warnings: list[str]) -> N
     try:
         for n in os.listdir(old):
             if not (n.endswith(".md") and not n.startswith(".")) and not os.path.lexists(os.path.join(d, n)):
-                os.rename(os.path.join(old, n), os.path.join(d, n))
+                _platform.rename(os.path.join(old, n), os.path.join(d, n))
     except OSError:
         logger.warning("bot package: could not carry %s's non-playbook files over", b.id, exc_info=True)
     shutil.rmtree(old, ignore_errors=True)

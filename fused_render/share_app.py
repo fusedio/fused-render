@@ -46,6 +46,7 @@ import time
 from fastapi import APIRouter, Body, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse
 
+from fused_render import _platform
 from fused_render import app_id as app_identity
 from fused_render import backend_canvas
 from fused_render import app_listing, appfile
@@ -123,7 +124,7 @@ def _write_records(records: dict) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=1, sort_keys=True)
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 def get_record(app_id: str) -> dict | None:

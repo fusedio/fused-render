@@ -60,6 +60,7 @@ import re
 import time
 from urllib.parse import urlparse
 
+from fused_render import _platform
 from fused_render.bots import apptools, tasktools
 from fused_render.bots.channels import base as chan
 
@@ -443,12 +444,15 @@ def effective_build_access(bot) -> str:
 
 
 def terminal_enabled(bot) -> bool:
-    """Whether this bot may drive its own terminal right now. All of: not
-    Windows (the pty is POSIX-only), the bot's own `terminal` setting is on, it is not Super Bot (which
+    """Whether this bot may drive its own terminal right now. All of: a pty
+    backend exists (always on POSIX; pywinpty on Windows), the bot's own `terminal` setting is on, it is not Super Bot (which
     already has Bash), and its engine resolves to `agent` (the steps engine,
     local models, never gets terminal tools)."""
-    if os.name == "nt":
-        return False
+    if _platform.IS_WINDOWS:
+        from fused_render import pty_session
+
+        if not pty_session.terminal_available():
+            return False
     if (getattr(bot, "meta", None) or {}).get("terminal") is not True or is_super(bot):
         return False
     from fused_render.bots import bot as bot_mod
@@ -1867,7 +1871,8 @@ def _terminal_exec(bot, act: str, d: dict) -> str:
         if _terminal_busy(sess):
             return "error: terminal is busy; read it or interrupt"
         before = sess.shell_state.done_count
-        sess.write(command.encode("utf-8") + b"\n")
+        # Enter is CR to a ConPTY console (PowerShell's line editor ignores a bare LF).
+        sess.write(command.encode("utf-8") + (b"\r" if _platform.IS_WINDOWS else b"\n"))
         deadline = time.monotonic() + wait_s
         while sess.shell_state.done_count == before and sess.alive and time.monotonic() < deadline:
             time.sleep(0.05)
