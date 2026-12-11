@@ -15,7 +15,7 @@ from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
-from fused_render.experts import appdoor, chat, history, launch, notes, owned, services, show, store, tasks, update
+from fused_render.experts import appdoor, chat, history, launch, notes, overview, owned, services, show, store, tasks, update
 from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
@@ -374,6 +374,12 @@ def experts_skill_delete(spec_id: str, name: str, x_fused: str | None = Header(d
     return _skill_write(spec_id, name, lambda home: hm.skill_delete(home, name) or name.strip())
 
 
+@router.get(P + "/{spec_id}/overview")
+@_handled
+def experts_overview(spec_id: str):
+    return overview.read(_spec(spec_id))
+
+
 @router.get(P + "/{spec_id}/notes")
 @_handled
 def experts_notes(spec_id: str):
@@ -401,7 +407,7 @@ def experts_changes(spec_id: str):
 def experts_change(spec_id: str, sha: str):
     home = _spec(spec_id).home
     text = history.diff(home, sha)
-    return _error("no such change", 404) if text is None else {"diff": text, **history.learned(home, sha)}
+    return _error("no such change", 404) if text is None else {"diff": text, **history.change_facts(home, sha), **history.learned(home, sha)}
 
 
 @router.post(P + "/{spec_id}/update")
