@@ -1250,8 +1250,19 @@ html.ws-panel-detaching * {
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"] {
   margin-bottom: 0;
 }
-#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="plus"], [data-rail-door="new-tab"]):is(:hover, .is-open) {
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="plus"], [data-rail-door="new-tab"], [data-rail-door="tasks"], [data-rail-door="bots"]):is(:hover, .is-open) {
   background: rgba(var(--tint), 0.08);
+}
+/* THE BOTS AND TASKS DOORS (D1620) wear the same 28px tile: the wash while
+   their card previews, a step firmer with the hairline once a press holds
+   it — never the rings' wider box. */
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="tasks"], [data-rail-door="bots"]):is(:hover, .is-open)::after {
+  background: none;
+  box-shadow: none;
+}
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="tasks"], [data-rail-door="bots"]).is-open.is-pinned {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
 /* …the bar's 28px wash, not the rings' wider one (claude-rail.css
    `.claude-rail-nav .sidebar-rail-btn::after`). */

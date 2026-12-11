@@ -14551,14 +14551,21 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1619; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1619, D1620; a preference, off by default).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut), Bots, Tasks, the New chat door, then the chats; then the
-  favourites and the pinned bots above the setup ring and Settings. Recent,
+  favourites and the pinned bots above the setup ring and Settings. Bots and
+  Tasks there are the rail's own doors (D1620), each with a window A card as
+  the New chat door has: a hover previews the page's card (the Tasks page; the
+  bots' list, a bot's chat on a row's press), a press holds it, the door's
+  press closes a temp card, one window A card at a time. A double-click, a
+  modified press, the card's Open and the right-click's Open are the page in
+  its tab; the door keeps the icon's dot, words and "Mark all as read". The +
+  has no card. Recent,
   AI Models and Community leave the left bar: "Models" is the Settings
   menu's first row (the page in a tab of its own, as the icon opened it; a
   resident model's dot shows on Settings when no update's does) and

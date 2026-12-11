@@ -201,7 +201,7 @@ describe("railPages", () => {
     expect([...railPages(false)]).toEqual(["tasks", "bots", "ai-models", "marketplace"]);
   });
 
-  test("carrying the task rail it reads Bots, Tasks — AI Models and Community are in the menus", () => {
-    expect([...railPages(true)]).toEqual(["bots", "tasks"]);
+  test("carrying the task rail it draws none: Bots and Tasks are the rail's doors, the other two are in the menus", () => {
+    expect([...railPages(true)]).toEqual([]);
   });
 });

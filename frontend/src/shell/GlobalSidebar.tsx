@@ -7,7 +7,8 @@
 // (shell/sidebar-rail-lib `fitTabsRail`). CARRYING THE TASK RAIL ("Tasks on
 // the left") the top reads +, Bots, Tasks, New task with no hairline, AI
 // Models heads the Settings menu as "Models" and Community is a row of the +
-// menu (D1619; sidebar-rail-lib `railPages`). No favourites (owner, 2026-12-05:
+// menu (D1619; sidebar-rail-lib `railPages`) — Bots and Tasks there are the
+// rail's own doors, with their window A cards (D1620), not icons of this bar. No favourites (owner, 2026-12-05:
 // "bookmarks need to be removed from bottom left sidebar rail"; the tab
 // strip's + menu still lists them). Settings opens a menu holding everything
 // else (Config, Templates, Preferences, …).

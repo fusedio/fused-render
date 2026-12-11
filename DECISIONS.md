@@ -5601,6 +5601,7 @@ Reverses "Tasks and Bots are never tabs" for Tasks.
 
 ## D1555: Bots is a left tab; the rail's Bots door and the panel's Bots view are gone (2026-12-01)
 Superseded by D1575 (the + menu's page rows).
+Amended by D1620.
 - **Decision.** In tabs mode `/bots…` is one left tab for all its subpages (`sameTab`); the panel's Bots view and the rail's Bots door are removed. A bare `/bots` only switches to the tab, keeping the reader's place. The page treats a hidden tab as hidden (`isPageHidden`) for mark-read, notifications and polling. The host handles `show_bot`'s `fused:bots-open` by opening the Bots tab. Where Bots are off, a `/bots` tab shows the unrecognized-address page.
 - **Why.** Owner: "Bots page entirely will be on the left side ... remove the bots icon ... the right panel will only open Claude chats". `document.hidden` stays false in a hidden tab, so bots were marked read unseen. An unheard `show_bot` rewrote the host's address, losing `_tabs`. Redirecting Home looped with the host's put-back net. Rejected: navigating on bare `/bots`; dropping the title count in a tab; the host closing such tabs.
 
@@ -5870,5 +5871,11 @@ Amended by D1619.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.
+Amended by D1620.
 - **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
 - **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
+
+## D1620: On the left bar the rail draws Bots and Tasks doors again, each with its window A card (2026-12-11)
+Amends D1555, D1619.
+- **Decision.** With "Tasks on the left" on, Bots and Tasks are the rail's own doors under the + (`ClaudeRail` `navDoor`), not the bar's icons (`railPages` gives the bar none). Each has a window A card as the New task door has: a hover previews it, a press holds it, the door's press closes a temp card, and the two cards, the list's card and the New task card put each other down. The Tasks card is `TasksPeek`; the Bots card is `BotsPeek` with `BotPickList` and `bots-peek-store`, restored as they were. A double-click or modified press opens the page in its tab; the doors keep the icons' dots, words and right-click menu. The + has no card. A rail on the right draws neither door.
+- **Why.** Akshil: "we had tasks page and bots page hover, we bring that back, the whole window A behaviour, copy as is … for new chat, for bots and for tasks, except for + button". The cards' rules live in the rail, so the doors moved back into it instead of teaching the bar's icons those rules.
