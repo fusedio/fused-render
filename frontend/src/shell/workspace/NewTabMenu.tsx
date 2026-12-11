@@ -402,6 +402,7 @@ function NestMenu({
   children,
   rows,
   empty,
+  dot = false,
   listClass = "",
   className,
   onLive,
@@ -415,6 +416,9 @@ function NestMenu({
   rows: number;
   /** What the list reads with no rows ("No apps yet"). */
   empty: string;
+  /** A mark at the row's end: something in the list waits (Community's
+   *  updates, under Local apps) — where the bar's + showed its own dot. */
+  dot?: boolean;
   listClass?: string;
   className: string;
   onLive: (open: boolean) => void;
@@ -428,6 +432,7 @@ function NestMenu({
           {glyph}
         </span>
         <span className="ws-newmenu-name">{label}</span>
+        {dot && <span className="ws-newmenu-dot" aria-hidden="true" />}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent
         finalFocus={finalFocus}
@@ -752,6 +757,7 @@ export default function NewTabMenu({
                 <DropdownMenuItem
                   key={it.key}
                   className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
+                  {...(it.current ? { "aria-current": "true" as const } : {})}
                   label={it.title}
                   onClick={() => {
                     picked.current = "own";
@@ -795,6 +801,7 @@ export default function NewTabMenu({
               finalFocus={subFinalFocus}
               rows={nest.apps.length}
               empty="No apps yet"
+              dot={marketWaits}
               head={
                 <>
                   <DropdownMenuItem

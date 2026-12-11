@@ -2765,6 +2765,12 @@ export function ClaudeRail({
   plusDoorRef.current = () => {
     if (waiting) return false;
     if (card && !card.pop) return true;
+    // The New task card already up: the button that says "New task" keeps
+    // it (and raises a pinned one) — only the door's own press toggles.
+    if (card?.pop && (card.door || PLUS_DOOR) === PLUS_DOOR) {
+      if (card.held) noteFrontWindow("a", PLUS_PIN);
+      return true;
+    }
     pressPopDoor(PLUS_DOOR);
     return true;
   };
@@ -3219,19 +3225,39 @@ export function ClaudeRail({
   // EVERY task the pulse knows, newest first, not only the open tabs' that
   // this rail seats — rowed as the count item's list rows them, a pick as a
   // pick there. On the left bar only: the menu there is the one that lists
-  // them.
+  // them. ARCHIVED TASKS ARE NOT LISTED, as the rail seats none (they would
+  // also take live tasks' places in the fifty).
   const menuSeats = (): RailRow[] =>
-    [...rows]
+    rows
+      .filter((t) => taskColumn(t) !== "archived")
       .sort((a, b) => (b.happened_at || b.last_active || 0) - (a.happened_at || a.last_active || 0))
       .slice(0, MENU_TASKS_MAX)
       .map((t) => ({ pulse: t, row: full.get(t.key) ?? null }));
   const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {}, placeEnd: false });
   menuTasks.current = {
     items: () => menuSeats().map((st) => moreItem(st, panel.shows, (t) => dotCleared(marks.get(t.key), t))),
+    // The row is looked up among EVERY task, not the fifty of this moment:
+    // the list the press was made in is the menu's snapshot, and a row that
+    // has since left the fifty is still the one pressed.
     pick: (key) => {
-      const seat = menuSeats().find((st) => st.pulse.key === key);
+      const t = rows.find((r) => r.key === key);
       intent.dismiss();
-      if (seat) pickSeat(seat);
+      if (!t) return;
+      const seat: RailRow = { pulse: t, row: full.get(t.key) ?? null };
+      if (baseSeats.some((st) => st.pulse.key === key)) {
+        pickSeat(seat);
+        return;
+      }
+      // NO RING ON THIS RAIL (another page's task): its chat in the panel,
+      // or — a task with no chat yet, which the panel cannot show — its own
+      // page. Never `pressRing`: a card pinned on a ring this rail does not
+      // draw shows nothing and quiets the rings' hover.
+      hideHint();
+      clearUnread(t);
+      setLastChat(lastChatId(t));
+      if (openInPanel(t, seat.row)) return;
+      const href = seatHref(seat);
+      if (href) void openChat(href);
     },
     placeEnd,
   };
