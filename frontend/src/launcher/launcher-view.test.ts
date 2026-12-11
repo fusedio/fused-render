@@ -210,9 +210,8 @@ describe("the launcher view", () => {
     expect(m.panel.querySelector(".lv-empty")!.textContent).toContain("No app, bot or file matches");
   });
 
-  test("the row modifier is the host's: words off a Mac", async () => {
+  test("the row modifier is ⌥: words off a Mac", async () => {
     const m = mount({ mac: false });
-    m.view.setRowModifier(["alt"], "⌥");
     m.view.shown();
     m.net.waiting[0].land([A, B]);
     await settle();

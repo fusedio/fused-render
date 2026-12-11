@@ -1004,3 +1004,11 @@
   }
 }
 
+
+/* THE TASKS SEARCH'S MARKS INSIDE THE CHAT (D1608, ui/search-marks.ts): the
+   page's `.search-mark` look on the words the search matched, drawn over the
+   rendered text by the CSS Custom Highlight API. */
+::highlight(fused-search) {
+  background-color: rgba(var(--accent-rgb), 0.22);
+  color: var(--fg);
+}

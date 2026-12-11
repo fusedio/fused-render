@@ -3,7 +3,7 @@
 // close button, an Undo toast and a keyboard map. Its rules live in
 // workspace-lib; this file draws them and runs the two polls the rows need
 // (ports and holds), asked for the visible rows only.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveTask,
   fetchTaskHolds,
@@ -29,6 +29,13 @@ import { BulkBar, GroupCheck, RowCheck, useBulkArchive, type BulkSelect } from "
 import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, workspaceOwnsKey } from "@shell/task-peek-store";
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
+import { Highlight, useSearchQuery } from "./search-highlight";
+import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
+import { MESSAGE_ANCHOR_PARAM, type SearchField } from "./tasks-lib";
+
+/** What a Detailed card prints beyond its title, id and folder. Not `reply`:
+ *  the card's second line is the preview or the waiting caption. */
+const WS_PRINTS: readonly SearchField[] = ["preview", "branch", "pr"];
 import {
   type FilingIntent,
   basename,
@@ -400,7 +407,7 @@ function WorkspaceCard({
           <IdChip id={task.task_id} kind="task" />
           {file ? <FileAct file={file} onPress={() => onFile(file)} /> : null}
         </span>
-        <span className={"ws-title" + (task.unread > 0 ? " is-unread" : "")}>{task.title || "(untitled)"}</span>
+        <span className={"ws-title" + (task.unread > 0 ? " is-unread" : "")}><Highlight text={task.title || "(untitled)"} /></span>
         {task.status !== "archived" && !isDraftTask(task) && (
           <button
             type="button"
@@ -430,10 +437,10 @@ function WorkspaceCard({
       {hasContext && (
         <div className="ws-card-ctx">
           {showChip && <IdentityChip name={basename(task.project)} title={tildePath(task.project, home)} />}
-          {preview && <span className="ws-preview">{preview}</span>}
+          {preview && <span className="ws-preview"><Highlight text={preview} /></span>}
           {ask && (
             <span className="ws-preview ws-ask" title={ask}>
-              {ask}
+              <Highlight text={ask} />
             </span>
           )}
         </div>
@@ -445,7 +452,7 @@ function WorkspaceCard({
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="6" y1="3" x2="6" y2="15" /><circle cx="18" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M18 9a9 9 0 0 1-9 9" />
               </svg>
-              <span className="ws-branch-name">{branch.name}</span>
+              <span className="ws-branch-name"><Highlight text={branch.name} /></span>
             </span>
           )}
           <PrChips task={task} states={states} />
@@ -494,6 +501,9 @@ function WorkspaceCard({
       )}
         </div>
       )}
+      {/* Why the card matched, when its title does not say so (D1608): the
+          conversation's best message, or a field it does not print. */}
+      <SearchSnippet task={task} title={task.title || ""} className="ws-why" also={WS_PRINTS} more={[preview, ask]} />
     </li>
   );
 }
@@ -515,7 +525,7 @@ export function TaskWorkspace({
   tasks: Task[];
   /** Every task, archived included: the palette's corpus. */
   allTasks: Task[];
-  emptyLabel: string;
+  emptyLabel: React.ReactNode;
   onReload: () => void;
   onNewTask: () => void;
   /** A draft row's press: reopens the New task form it was saved from (the
@@ -527,6 +537,17 @@ export function TaskWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
+  // WHILE THE PAGE SEARCHES, EVERY GROUP HOLDING A MATCH IS OPEN (D1608): a
+  // folded "Archived" hid most of a search's answers. The reader's folds in
+  // the meantime live here, never in the stored ones, so clearing the search
+  // brings their own layout back exactly.
+  const pageQuery = useSearchQuery();
+  const pageSearch = pageQuery.tokens.length > 0;
+  const transcripts = useContext(TranscriptContext);
+  const [searchFolds, setSearchFolds] = useState<Readonly<Record<string, boolean>>>({});
+  useEffect(() => {
+    if (!pageSearch) setSearchFolds({});
+  }, [pageSearch]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<{ key: string; text: string } | null>(null);
@@ -626,10 +647,10 @@ export function TaskWorkspace({
     () =>
       groups.map((g) => {
         const { shown, more } = visibleGroupTasks(g.tasks, expanded.has(g.key));
-        const folded = groupCollapsed(g.key, collapsed);
+        const folded = pageSearch ? !!searchFolds[g.key] : groupCollapsed(g.key, collapsed);
         return { ...g, folded, shown: folded ? [] : shown, more: folded ? 0 : more };
       }),
-    [groups, expanded, collapsed],
+    [groups, expanded, collapsed, pageSearch, searchFolds],
   );
   const rows = useMemo(() => shownGroups.flatMap((g) => g.shown), [shownGroups]);
   const ports = useRowPorts(useMemo(() => rows.map((t) => t.key), [rows]));
@@ -637,8 +658,8 @@ export function TaskWorkspace({
   const showProject = useMemo(() => spansProjects(rows), [rows]);
 
   // What the key handler reads, kept current without re-binding it.
-  const live = useRef({ rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected });
-  live.current = { rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected };
+  const live = useRef({ rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected, pageSearch });
+  live.current = { rows, groups, collapsed, selected, peekedKey, searching, selection, archiveSelected, pageSearch };
 
   // Writes run one at a time (across every Workspace — module header) and
   // each sends the list as it is when it starts, so the last PUT always
@@ -695,6 +716,10 @@ export function TaskWorkspace({
   dropPinsRef.current = dropPins;
 
   const toggleGroup = useCallback((key: WorkspaceGroupKey): void => {
+    if (live.current.pageSearch) {
+      setSearchFolds((f) => ({ ...f, [key]: !f[key] }));
+      return;
+    }
     const next = { ...live.current.collapsed, [key]: !groupCollapsed(key, live.current.collapsed) };
     writeCollapsed(next);
     setCollapsed(next);
@@ -726,10 +751,12 @@ export function TaskWorkspace({
       return;
     }
     if (!peekOpenable(task)) return;
-    if (openPeek(task.key)) return;
+    // A search result opens on its best match, the words marked (D1608).
+    const anchor = searchLanding(transcripts, task.key, pageQuery);
+    if (openPeek(task.key, anchor ? { anchor } : undefined)) return;
     const intent = openThreadIntent(task);
-    if (intent) navigateUrl(intent.href);
-  }, [onOpenDraft]);
+    if (intent) navigateUrl(anchor ? `${intent.href}&${MESSAGE_ANCHOR_PARAM}=${encodeURIComponent(anchor)}` : intent.href);
+  }, [onOpenDraft, transcripts, pageQuery]);
 
   const archiveAsk = useArchiveConfirm();
   const doClose = useCallback(
@@ -861,7 +888,8 @@ export function TaskWorkspace({
               const hit = st.groups.find((x) => x.key === key)?.tasks.find(needsYou);
               if (!hit) continue;
               to = hit.key;
-              if (groupCollapsed(key, st.collapsed)) {
+              if (st.pageSearch) setSearchFolds((f) => ({ ...f, [key]: false }));
+              else if (groupCollapsed(key, st.collapsed)) {
                 const next = { ...st.collapsed, [key]: false };
                 writeCollapsed(next);
                 setCollapsed(next);

@@ -19,6 +19,7 @@ import {
   putChatRecapEnabled,
   putTaskSummaryTitlesEnabled,
   putTaskRowPlaceEndEnabled,
+  putTaskSearchEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
   putContribRemixEnabled,
@@ -36,6 +37,7 @@ import {
   publishChatRecapEnabled,
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
+import { publishTaskSearchEnabled } from "../task-search-pref";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
@@ -84,6 +86,20 @@ export function TaskSummaryTitlesControl({ prefs, onChange }: PrefControlProps) 
       id="task-summary-titles"
       checked={prefs.task_summary_titles?.enabled === true}
       put={putTaskSummaryTitlesEnabled}
+      onChange={onChange}
+    />
+  );
+}
+
+// Search conversations on the Tasks page (D1608). OFF unless stored true;
+// published so a Tasks page already on screen switches at once.
+export function TaskSearchControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="task-search"
+      checked={prefs.task_search?.enabled === true}
+      put={putTaskSearchEnabled}
+      after={(next) => publishTaskSearchEnabled(next.task_search?.enabled === true)}
       onChange={onChange}
     />
   );

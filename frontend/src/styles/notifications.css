@@ -2238,6 +2238,229 @@ a.sys-link {
   src: url("../assets/fonts/JetBrainsMonoNerdFontMono-Bold.woff2") format("woff2");
 }
 
+/* ---- Usage chip + popover (shell/UsageDock.tsx) --------------------------
+   The System panel's glass (`.sys-panel`) and foot (`.sys-foot`), so the two
+   persistent-status popovers read as one family. The label is figures
+   ("Usage 84%"), tabular like System's. */
+.usage-chip .dl-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-panel {
+  width: min(300px, calc(100vw - 32px));
+}
+
+/* The harness tabs (two or more): the Templates page's segmented control,
+   full width, with a tab's near-limit dot after its name. */
+.usage-tabs {
+  padding: 8px 10px 4px;
+}
+
+.usage-tabs .templates-seg {
+  display: flex;
+}
+
+.usage-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+/* Who the numbers belong to: name left, email at the row's right end
+   (Akshil: "should be in same line email on right end"). */
+.usage-tabs + .dl-section .usage-account {
+  padding-top: 6px;
+}
+
+.usage-account {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 10px 8px;
+  min-width: 0;
+}
+
+.usage-account-email {
+  margin-left: auto;
+  min-width: 0;
+}
+
+.usage-account-name {
+  font-size: 12px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-account-email {
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-rows {
+  margin: 0;
+  padding: 2px 10px 6px;
+  list-style: none;
+}
+
+.usage-row + .usage-row {
+  margin-top: 10px;
+}
+
+.usage-row-head,
+.usage-spend {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.usage-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-pct {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-bar {
+  height: 4px;
+  margin-top: 5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  overflow: hidden;
+}
+
+/* GREY UNTIL IT MATTERS (Akshil: "too accent … redish orange only when
+   nearing limit, otherwise greyish"): the bars are quiet status, so they take
+   the muted text grey and only turn red-orange from 80% used, red when spent. */
+.usage-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fg-muted);
+}
+
+.usage-row.is-warn .usage-bar-fill {
+  background: var(--usage-near);
+}
+
+.usage-row.is-bad .usage-bar-fill {
+  background: var(--error);
+}
+
+.usage-chip,
+.usage-panel {
+  --usage-near: color-mix(in srgb, var(--error) 55%, var(--warning));
+}
+
+/* The chip's session line: grey like the popup's bars, not the accent the
+   download line uses — it is always there, so it must not pull the eye until
+   the window is nearly spent. */
+.usage-chip .sc-progress-fill {
+  background: var(--fg-muted);
+}
+
+.usage-chip.is-line-warn .sc-progress-fill {
+  background: var(--usage-near);
+}
+
+.usage-chip.is-line-bad .sc-progress-fill {
+  background: var(--error);
+}
+
+/* Refresh: a muted icon button at the foot's right end; it spins while the
+   read is out. */
+.usage-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.usage-refresh:hover:not(:disabled) {
+  color: var(--fg);
+  background: rgba(var(--tint), 0.09);
+}
+
+.usage-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.usage-refresh:disabled {
+  cursor: default;
+}
+
+.usage-refresh.is-busy svg {
+  animation: usage-spin 0.9s linear infinite;
+}
+
+@keyframes usage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .usage-refresh.is-busy svg {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.usage-reset {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-spend {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.usage-foot {
+  justify-content: space-between;
+}
+
+.usage-updated {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+.usage-updated.is-stale {
+  color: var(--warning);
+}
+
+
 /* The System chip's verdict dot. The slot is always there (`is-none` only
    hides the paint), so the chip's width never changes when a verdict appears. */
 .sc-dot {

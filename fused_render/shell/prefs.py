@@ -515,6 +515,15 @@ def task_summary_titles_enabled() -> bool:
     "Stable AI titles"; the key predates that name.
     Rows then carry `title_mode: "summary"`; the key is absent when off."""
     return read_prefs().get("task_summary_titles_enabled") is True
+
+
+def task_search_enabled() -> bool:
+    """Whether the Tasks search also searches every conversation and shows
+    where it matched (D1608): the transcript index (`tasks_search`), its two
+    endpoints, and the page's marks, match lines and chat landings. Default
+    off; only a stored `true` is on. Off, `/api/tasks/search` answers
+    `disabled` without starting the index and the page filters as before."""
+    return read_prefs().get("task_search_enabled") is True
 # ---- moved off localStorage (D1386) -----------------------------------------
 #
 # The four below were browser localStorage keys until D1386. localStorage is
@@ -1313,6 +1322,8 @@ def _prefs_response() -> dict:
         # The rail's task rows: folder pill after the title
         # (`task_row_place_end_enabled`, Experimental, default off).
         "task_row_place_end": {"enabled": task_row_place_end_enabled()},
+        # Search conversations on the Tasks page (`task_search_enabled`, D1608).
+        "task_search": {"enabled": task_search_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
         "claude_strict_mcp": {"enabled": claude_strict_mcp_enabled()},
         "claude_default_permission": claude_default_permission(),
@@ -1375,10 +1386,10 @@ def _prefs_response() -> dict:
         # `calls` above, minus a separate `_store()` helper — there is no
         # directory fact to report alongside this one.
         "ai_idle": _ai_idle_state(),
-        # The macOS launcher's shortcuts (fused_render/launcher.py): the panel
-        # hotkey and the row modifier, with display forms, plus whether the
-        # running app could bind them (`bound` / `pinned_bound`: None until
-        # something tried — a `fused-render serve` never does). `available`
+        # The macOS launcher's shortcut (fused_render/launcher.py): the panel
+        # hotkey with its display form, plus whether the running app could
+        # bind it (`bound`: None until something tried — a `fused-render
+        # serve` never does). `available`
         # says whether the panel exists on this platform at all; the
         # Preferences section renders only then.
         "launcher": _launcher_state(),
@@ -1713,6 +1724,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["task_row_place_end_enabled"] = value
             changed = True
+        if "task_search_enabled" in body:
+            value = body.get("task_search_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'task_search_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["task_search_enabled"] = value
+            changed = True
         for key in ("bots_autostage", "bots_sounds", "bots_clear_enabled"):
             if key in body:
                 value = body.get(key)
@@ -1999,7 +2017,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     was_default, enabled_now)
             changed = True
         launcher_rebind: str | None = None
-        launcher_changed = False
         if "launcher_hotkey" in body:
             # Canonicalised before storing (`alt+space`, modifiers in display
             # order) and refused whole when malformed — a spec with no modifier
@@ -2012,16 +2029,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": f"'launcher_hotkey': {exc}"}, status_code=400)
             prefs["launcher_hotkey"] = value
             launcher_rebind = value
-            changed = launcher_changed = True
-        if "launcher_row_modifier" in body:
-            from fused_render import hotkey, launcher
-
-            try:
-                value = launcher.canonical_modifiers(body.get("launcher_row_modifier"))
-            except hotkey.SpecError as exc:
-                return JSONResponse({"error": f"'launcher_row_modifier': {exc}"}, status_code=400)
-            prefs["launcher_row_modifier"] = value
-            changed = launcher_changed = True
+            changed = True
         if "search_hotkey" in body:
             # The in-app search's key (SPEC §57): canonicalised like the
             # launcher's, refused whole when malformed or ⇧-only. Nothing to
@@ -2091,6 +2099,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'canvas_shot_slow_fallback_enabled', "
                           "'task_summary_titles_enabled', "
                           "'task_row_place_end_enabled', "
+                          "'task_search_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
                           "'tasks_view_tabs', 'pinned_tasks', "
@@ -2104,8 +2113,8 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
-                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey', "
-                          "'launcher_row_modifier' and/or 'search_hotkey')"},
+                          "'ai_idle_unload_minutes', 'workbench_env', 'workbench_envs_enabled', 'launcher_hotkey' "
+                          "and/or 'search_hotkey')"},
                 status_code=400,
             )
         _store(prefs)
@@ -2140,7 +2149,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         from fused_render import fusedcli
 
         fusedcli.export_fused_cli_env()
-    if launcher_changed:
+    if launcher_rebind is not None:
         # AFTER the write, like `lan_enabled`: the app rebinds from the
         # stored preference on its main thread a tick later, so the
         # `launcher.bound` in THIS response is the previous state; the page

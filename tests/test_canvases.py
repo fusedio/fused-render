@@ -931,6 +931,31 @@ def test_forget_file_sessions_fallback_refusal_is_a_skip(tmp_path, monkeypatch):
     assert forgotten == []
 
 
+def test_forget_file_sessions_fallback_takes_the_words_out_of_the_search(tmp_path, monkeypatch):
+    """A transcript that is not a task, erased: the conversation search's
+    index loses its words too, as `erase_task` does."""
+    from fused_render.server.routers import tasks as tasks_router
+
+    path = str(tmp_path / "s9.jsonl")
+
+    class Agent:
+        def _cli_sessions(self, file, limit=30):
+            return [{"id": "s9", "running": False, "backend": "claude", "path": path}]
+
+    monkeypatch.setattr(canvases_mod, "_agent_module", lambda: Agent())
+    monkeypatch.setattr(tasks_router, "_collect", lambda: {})
+    monkeypatch.setattr(tasks_router, "_erase_session_files",
+                        lambda sid, p: (1, True, 0, 0))
+    monkeypatch.setattr(tasks_router.sessions, "forget_triage", lambda sid: None)
+    monkeypatch.setattr(tasks_router.tasks_store, "forget_session", lambda sid: {})
+    forgotten = []
+    monkeypatch.setattr(tasks_router.tasks_search, "forget",
+                        lambda sid, transcript=None: forgotten.append((sid, transcript)))
+    out = canvases_mod.forget_file_sessions(["/clone/udf_9.py"])
+    assert out["erased"] == ["s9"]
+    assert forgotten == [("s9", path)]
+
+
 def test_forget_file_sessions_without_an_agent_module_is_a_no_op(monkeypatch):
     monkeypatch.setattr(canvases_mod, "_agent_module", lambda: None)
     assert canvases_mod.forget_file_sessions(["/clone/udf_2.py"]) == {

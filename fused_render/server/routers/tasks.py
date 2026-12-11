@@ -159,6 +159,7 @@ from fused_render import (
     session_liveness,
     skill_plugin,
     tasks_index,
+    tasks_search,
     tasks_store,
     tasks_watch,
 )
@@ -436,9 +437,10 @@ _WINDOW_MAX = 16
 def reset_cache() -> None:
     """Forget every cached transcript read. For tests, and for any caller that
     wants the next listing to re-read from disk unconditionally."""
-    global _snapshot, _builder_on, _builder_thread, _HOLDS_COLLECT
+    global _snapshot, _builder_on, _builder_thread, _HOLDS_COLLECT, _SEARCH_KEYS
     global _reindex_thread
     _HOLDS_COLLECT = None
+    _SEARCH_KEYS = None
     # The re-derivation of adopted facts first: it writes `_SCAN` and the head
     # cache, which the lines below clear.
     _reindex_stop.set()
@@ -453,6 +455,7 @@ def reset_cache() -> None:
     with _GZ_LOCK:
         _GZ_CACHE.clear()
     tasks_index.forget()
+    tasks_search.reset()
     # The builder loop ends on the flag, but it is parked in `tasks_watch.wait`
     # — so bump the watcher to wake it, and JOIN it before the snapshot is
     # nulled and the watcher reset: a build still in flight would otherwise
@@ -5156,6 +5159,10 @@ def _row(task: dict, number: str, triage: dict, read: dict, now: float,
         "last_reply": _last_reply(rec, status, said),
         # Every PR this session touched, oldest first (`_row_prs`).
         "prs": prs,
+        # The branches this task's work sits on (`_row_branches`): what the
+        # Detailed view's branch chip prints, here so the search can find a
+        # task by it in every view.
+        "branches": _row_branches(rec, prs),
         # Deferred by §12 — Claude Code stores no summary, so filling this needs
         # an LLM call. Read from the entry so a store that grows the field later
         # starts working without a change here.
@@ -6902,6 +6909,85 @@ def _row_prs(sid: str, rec: dict | None, settings: dict | None,
     return merged
 
 
+_BRANCH_CACHE: dict[str, tuple[int, str]] = {}   # HEAD path -> (mtime_ns, branch)
+_GITDIR_CACHE: dict[str, tuple[int, str]] = {}   # `.git` file -> (mtime_ns, git dir)
+_BRANCH_MISS: dict[str, float] = {}              # worktree path -> when it was not there
+_BRANCH_MISS_SEC = 30.0
+
+
+def _worktree_branch(path: str) -> str:
+    """The branch checked out in a LINKED worktree, read off its HEAD file (no
+    `git` process): "" when the folder is gone, is not a linked worktree, or
+    HEAD is detached.
+
+    Only a linked worktree counts: its `.git` is a FILE naming its git dir. A
+    `.git` DIRECTORY is a main checkout, and its branch (usually `main`) says
+    nothing about this task — every row would read "main". The `.git` file's
+    resolution is cached on its mtime, the branch on HEAD's mtime, and a path
+    that is not there is not stat'ed again for `_BRANCH_MISS_SEC`."""
+    now = time.monotonic()
+    missed = _BRANCH_MISS.get(path)
+    if missed is not None and now - missed < _BRANCH_MISS_SEC:
+        return ""
+    dot_git = os.path.join(path, ".git")
+    try:
+        st = os.stat(dot_git)
+        if not os.path.isfile(dot_git):
+            return ""
+        hit = _GITDIR_CACHE.get(dot_git)
+        if hit is not None and hit[0] == st.st_mtime_ns:
+            git_dir = hit[1]
+        else:
+            with open(dot_git, encoding="utf-8", errors="replace") as fh:
+                line = fh.read(4096).strip()
+            if not line.startswith("gitdir:"):
+                return ""
+            git_dir = line[len("gitdir:"):].strip()
+            if not os.path.isabs(git_dir):
+                git_dir = os.path.normpath(os.path.join(path, git_dir))
+            if len(_GITDIR_CACHE) > 4000:
+                _GITDIR_CACHE.clear()
+            _GITDIR_CACHE[dot_git] = (st.st_mtime_ns, git_dir)
+        head = os.path.join(git_dir, "HEAD")
+        mtime = os.stat(head).st_mtime_ns
+        cached = _BRANCH_CACHE.get(head)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+        with open(head, encoding="utf-8", errors="replace") as fh:
+            ref = fh.read(4096).strip()
+    except OSError:
+        if len(_BRANCH_MISS) > 4000:
+            _BRANCH_MISS.clear()
+        _BRANCH_MISS[path] = now
+        return ""
+    _BRANCH_MISS.pop(path, None)
+    branch = ref[len("ref: refs/heads/"):] if ref.startswith("ref: refs/heads/") else ""
+    if len(_BRANCH_CACHE) > 4000:
+        _BRANCH_CACHE.clear()
+    _BRANCH_CACHE[head] = (mtime, branch)
+    return branch
+
+
+def _row_branches(rec: dict | None, prs: list[dict]) -> list[str]:
+    """The branches a row names, deduped in order: the worktrees the session
+    made (their checked-out branch), then its PRs' head branches as far as
+    `pr_status` has heard them — the Detailed view's `pickBranch` order. `[]`
+    for none, which is nearly every row."""
+    out: list[str] = []
+    for path in (rec or {}).get("worktrees") or []:
+        branch = _worktree_branch(str(path))
+        if branch and branch not in out:
+            out.append(branch)
+    refs = [f"{p.get('repo')}#{p.get('number')}" for p in prs if p.get("repo")]
+    if refs:
+        heads = pr_status.head_refs(refs)
+        for ref in refs:
+            branch = heads.get(ref)
+            if branch and branch not in out:
+                out.append(branch)
+    return out
+
+
 def _row_hash(row: dict) -> str:
     """A short digest of a row's content, for the page's "is this the row I
     already hold" test. Field order is the build's own and stable, so the plain
@@ -7880,7 +7966,8 @@ _HOLDS_COLLECT_LOCK = threading.Lock()
 
 
 def _collect_for_holds() -> dict[str, dict]:
-    """`_collect()` shared across the consecutive chunk calls of one holds poll."""
+    """`_collect()` shared across the consecutive chunk calls of one holds poll,
+    and across the keystrokes (and building re-polls) of one transcript search."""
     global _HOLDS_COLLECT
     now = time.monotonic()
     gen = tasks_watch.generation()
@@ -7892,6 +7979,176 @@ def _collect_for_holds() -> dict[str, dict]:
     with _HOLDS_COLLECT_LOCK:
         _HOLDS_COLLECT = (now, gen, tasks)
     return tasks
+
+
+#: What both search endpoints answer while `task_search_enabled` is off: no
+#: hits, nothing building, so the page never polls.
+_SEARCH_DISABLED: dict = {"disabled": True, "building": False, "refreshing": False, "error": False}
+
+
+@router.get("/api/tasks/search")
+async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000),
+                           refresh: bool = Query(True)):
+    """`{"tokens", "hits": [{key, snippet, count, tokens}], "building", "error",
+    "refreshing", "indexed", "total"}` — the tasks whose CONVERSATION (typed
+    prose and Claude's text, `tasks_search`) holds any of `q`'s tokens (words,
+    or a `"quoted phrase"`, three characters or more; folded substring). Each
+    hit names which tokens (indexes into `tokens`) its conversation holds: the
+    Tasks page ANDs every token across a row's own fields and this answer, so
+    one word may be in the title and the next only in the thread.
+
+    Keys are the listing's: a transcript counts only as the file `_collect`
+    filed its task on (a session's stub twin answers nothing), and archived
+    tasks are included — the page's Status facet decides. Below three
+    characters there is no trigram to look up, so no hits. The first call
+    starts the index's background build; `building` stays true until this
+    process's first pass ends and the page re-asks meanwhile; `refreshing`
+    (any pass running, a later incremental one too) earns one more ask after
+    it. `error` is a failed pass or query; `building` is then false, so nobody
+    polls forever. `refresh=0` (the page's re-asks) only READS: no pass and no
+    key-map refresh is started for it, so polling waits out the one the first
+    ask found or started instead of starting the next.
+
+    THE GATE (`task_search_enabled`, default off, D1608): off, the answer is
+    `disabled` and empty, and the index is never built or opened."""
+    if not shell_prefs.task_search_enabled():
+        return _SEARCH_DISABLED | {"tokens": [], "hits": [], "indexed": 0, "total": 0}
+
+    def work() -> dict:
+        if refresh:
+            tasks_search.ensure_fresh()
+        query = q.strip()[:tasks_search.MAX_QUERY]
+        tokens = tasks_search.lookup_tokens(query)
+        if not tokens:
+            return {"tokens": [], "hits": [], **tasks_search.status()}
+        keys = _search_keys(refresh)
+        status = _search_status()
+        hits, ready, failed = tasks_search.query(query, keys, limit)
+        if not ready and not status["error"]:
+            status["building"] = True  # the file or its schema is not there yet
+        if failed:
+            status["error"] = True
+            status["building"] = False
+        return {"tokens": tokens, "hits": hits, **status}
+
+    return await run_in_threadpool(work)
+
+
+@router.get("/api/tasks/{key}/search")
+async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, ge=1, le=2000),
+                          refresh: bool = Query(True)):
+    """`{"messages": [{role, at, snippet, anchor, tokens}], "total", "building",
+    "refreshing", "error"}` — the messages of ONE task's conversation that hold every token
+    it holds, else any (`tasks_search.task_messages`): most tokens first, then
+    newest. The
+    Tasks page's search accordion fetches it when a result row is expanded;
+    `anchor` is the turn its chat lands on (`msg=`). 404 for a key the listing
+    does not file on a transcript (D1608). Off (`task_search_enabled`), an
+    empty `disabled` answer, the index untouched. `refresh=0`: as
+    `api_tasks_search`'s."""
+    if not shell_prefs.task_search_enabled():
+        return _SEARCH_DISABLED | {"messages": [], "total": 0}
+
+    def work():
+        if refresh:
+            tasks_search.ensure_fresh()
+        keys = _search_keys(refresh)
+        status = _search_status()
+        path = next((p for p, k in keys.items() if k == key), None)
+        if path is None:
+            return None
+        messages, total, ready, failed = tasks_search.task_messages(
+            q.strip()[:tasks_search.MAX_QUERY], path, limit)
+        # `refreshing`: a pass (or the key map) is catching up, so this answer
+        # may grow — the accordion asks again rather than caching it.
+        return {"messages": messages, "total": total,
+                "building": status["building"] or not ready,
+                "refreshing": status["refreshing"],
+                "error": status["error"] or failed}
+
+    answer = await run_in_threadpool(work)
+    if answer is None:
+        raise HTTPException(status_code=404, detail=f"no transcript task with key {key!r}")
+    return answer
+
+
+_SEARCH_COLLECT_LOCK = threading.Lock()
+_SEARCH_COLLECT_STATE = threading.Lock()
+_SEARCH_KEYS: tuple[float, dict[str, str]] | None = None
+_SEARCH_KEYS_TTL_S = 15.0
+
+
+def _search_keys(refresh: bool = True) -> dict[str, str]:
+    """transcript path -> task key, as `_collect` files them, for the search.
+
+    `_collect()` costs ~0.5 s on the owner's machine, and the holds route's
+    shared cache (`_collect_for_holds`) is dropped whenever the tasks watcher's
+    generation moves — which, with any session live, is every few seconds, so
+    nearly every search paid it ("the api" took 0.8 s end to end, 0.2 s of it
+    the query). The map only changes when a task appears, is deleted or is
+    re-filed, so it is held `_SEARCH_KEYS_TTL_S` regardless of the generation:
+    a brand-new task can be searched by its conversation that much later (its
+    row still matches on what it prints at once). SINGLE-FLIGHT: a burst of
+    searches on a miss pays one collect.
+
+    STALE WHILE IT REFRESHES (D1608): an expired map is still answered from,
+    and a background thread re-collects it. Waiting on it put a 1.2-3 s
+    collect (more beside an index pass) inside every fifteenth second's
+    search — the Detailed view sat on the last query's results that long.
+    Only the very first search of a process waits. A re-ask (`refresh`
+    false) never starts the refresh: it is waiting for one to end."""
+    global _SEARCH_KEYS
+    hit = _SEARCH_KEYS
+    if hit is not None:
+        if refresh and time.monotonic() - hit[0] >= _SEARCH_KEYS_TTL_S:
+            _refresh_search_keys_soon()
+        return hit[1]
+    with _SEARCH_COLLECT_LOCK:
+        hit = _SEARCH_KEYS
+        return hit[1] if hit is not None else _collect_search_keys()
+
+
+def _collect_search_keys() -> dict[str, str]:
+    """Collect the map now and keep it (the caller holds the collect lock)."""
+    global _SEARCH_KEYS
+    tasks = _collect_for_holds()
+    keys = {task["path"]: key for key, task in tasks.items() if task.get("path")}
+    _SEARCH_KEYS = (time.monotonic(), keys)
+    return keys
+
+
+_SEARCH_KEYS_REFRESHING = threading.Event()
+
+
+def _search_status() -> dict:
+    """`tasks_search.status()`, with the KEY MAP's refresh counted as
+    `refreshing` (review, PR #2797): a task the expired map does not name yet
+    answers nothing until the refresh lands, and the page re-asks only while
+    something says it is catching up. Read after `_search_keys()`, which is
+    what starts that refresh."""
+    status = tasks_search.status()
+    if _SEARCH_KEYS_REFRESHING.is_set():
+        status["refreshing"] = True
+    return status
+
+
+def _refresh_search_keys_soon() -> None:
+    """Re-collect the map in the background, one refresh at a time."""
+    with _SEARCH_COLLECT_STATE:
+        if _SEARCH_KEYS_REFRESHING.is_set():
+            return
+        _SEARCH_KEYS_REFRESHING.set()
+
+    def run() -> None:
+        try:
+            with _SEARCH_COLLECT_LOCK:
+                _collect_search_keys()
+        except Exception:  # noqa: BLE001 - the stale map keeps answering
+            logger.warning("tasks search: key map refresh failed", exc_info=True)
+        finally:
+            _SEARCH_KEYS_REFRESHING.clear()
+
+    threading.Thread(target=run, name="tasks-search-keys", daemon=True).start()
 
 
 @router.post("/api/tasks/holds")
@@ -9796,6 +10053,10 @@ def erase_task(key: str, task: dict) -> dict:
                         "see the server log"))
         sessions.forget_triage(session_id)
         tasks_store.forget_session(session_id)
+        # …and the conversation search's copy of its words (D1608): the
+        # index is a second copy of the transcript on disk, so it goes before
+        # this answers, whether or not the search is switched on.
+        tasks_search.forget(session_id, task["path"])
         # Nothing about this session survives an erase, and unsent text is
         # emphatically something about it — there is no conversation left for
         # it to be typed into.

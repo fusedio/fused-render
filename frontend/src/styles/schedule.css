@@ -3200,6 +3200,18 @@ input.schedule-when-field {
   min-width: 0;
 }
 
+/* THE CONVERSATION SEARCH'S FIELD (`task_search_enabled`, D1608; the class is
+   TaskFilterControls' `searchV2`). Off, the field above is the whole story. */
+.schedule-tv-search--v2 {
+  /* Never the 90 px sliver a crowded toolbar (the Cards wall's) squeezed it
+     to: 180, or the whole row when the row is narrower than that. The fit
+     ladder's own floor (`--fit-natural`, below) wins where it applies. */
+  min-width: min(180px, 100%);
+  /* A size container everywhere, so the trailing count can leave a narrow
+     field (below); the ladder's rule names the same container. */
+  container: tasks-search / inline-size;
+}
+
 .schedule-tv-search-icon {
   position: absolute;
   left: 9px;
@@ -3215,6 +3227,104 @@ input.schedule-when-field {
   min-width: 0;
   padding-left: 28px;
   font-size: 12px;
+}
+
+/* THE SEARCH'S STATUS, pinned inside the field's right edge like the
+   Explorer's match count (`.listing-search-count`): "12 tasks", and a spinner
+   while conversations are still being searched. The field makes room only
+   while there is something to show, so a resting toolbar is unchanged. The
+   native cancel × is hidden (it would sit under the count); Esc clears. */
+.schedule-tv-search--v2 .schedule-tv-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.schedule-tv-search.has-status .schedule-tv-search-input {
+  padding-right: var(--search-status-w, 30px);
+}
+/* ONE FLEX ROW IN THE FIELD'S RIGHT EDGE — spinner, count, clear — so the
+   three can never overlap each other, and its measured width is the input's
+   right padding (ScheduleTaskViews `TaskFilterControls`), so they never
+   overlap the words either. */
+.schedule-tv-search-trail {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.schedule-tv-search-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+
+.schedule-tv-search-clear {
+  pointer-events: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+/* Sized outright, like the magnifier (ICON_SEARCH, 13px): a button's svg in a
+   flex box otherwise computed to 0 wide and drew an empty rounded box. */
+.schedule-tv-search-clear svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.schedule-tv-search-clear:hover,
+.schedule-tv-search-clear:focus-visible {
+  color: var(--fg);
+  background: var(--row-bg-hover);
+}
+.schedule-tv-search-spin {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+  animation: schedule-search-spin 0.9s linear infinite;
+}
+.schedule-tv-search-spin svg {
+  width: 12px;
+  height: 12px;
+}
+@keyframes schedule-search-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .schedule-tv-search-spin { animation: none; }
+}
+
+/* The empty sentence's one press: clear the search. A quiet text button in
+   the sentence's own register. */
+.schedule-tv-empty-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.schedule-tv-empty-clear:hover,
+.schedule-tv-empty-clear:focus-visible {
+  color: var(--accent-soft, var(--fg));
 }
 
 .schedule-tv-pop-wrap {
@@ -3485,6 +3595,13 @@ input.schedule-when-field {
   padding: 0 12px 8px 56px;
   font-size: 11px;
   color: var(--error);
+}
+
+/* The calendar's "no match in these days" line (D1608): the empty voice, one
+   short line between the bar and the grid rather than a page-sized gap. */
+.schedule-tv-empty.schedule-cal-nomatch {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .schedule-tv-empty {
@@ -4396,6 +4513,12 @@ input.schedule-when-field {
   container: tasks-search / inline-size;
 }
 
+/* The Cards wall's toolbar is the fullest, and squeezed the field to 168px:
+   there its floor is 180, which the ladder reads like any other. */
+.schedule-toolbar[data-fit][data-view="cards"] .schedule-tv-search {
+  --fit-natural: 180px;
+}
+
 /* THE PLACEHOLDER IS WHOLE OR IT IS GONE — never "Sea".
    132 is the width at which the caption stops fitting; the floor above is 140,
    STRICTLY WIDER, so in the ordinary run of things this rule never fires: the
@@ -4502,8 +4625,23 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-search:not(.schedule-tv-pop-search) {
+  .schedule-tv-search:not(.schedule-tv-pop-search):not(.has-text) {
   display: none;
+}
+
+/* …A FIELD HOLDING WORDS STAYS (the search is on, and the reader must see
+   it, and be able to clear it), counted by the ladder as present
+   (`useToolbarFit`'s reset key), so the controls fold around it. At the last
+   rungs, where only List, + and the overflow are left, it gives up its
+   140px floor rather than push the row past its edge. */
+.schedule-toolbar:is(
+    [data-fit="8"],
+    [data-fit="9"],
+    [data-fit="10"]
+  )
+  .schedule-tv-search.has-text {
+  --fit-natural: 96px;
+  flex-basis: 96px;
 }
 
 /* …BUT NOT THE ONE INSIDE THE PROJECT MENU. The facet's "Find a folder…" box
@@ -4549,7 +4687,7 @@ input.schedule-when-field {
     [data-fit="9"],
     [data-fit="10"]
   )
-  .schedule-tv-filters {
+  .schedule-tv-filters:not(:has(> .schedule-tv-search.has-text)) {
   display: none;
 }
 

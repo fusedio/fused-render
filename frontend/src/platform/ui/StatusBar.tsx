@@ -120,6 +120,7 @@ export default function StatusBar({
   updates,
   system,
   models,
+  usage,
   activity,
   repoUpdates,
 }: {
@@ -137,14 +138,19 @@ export default function StatusBar({
    *  LEFT edge after Updates, everything else stays packed right. */
   system?: ReactNode;
   models?: ReactNode;
+  /** Every harness's plan limits (`shell/UsageDock.tsx`, the Tokens chip):
+   *  in the LEFT group just before System (Akshil: "have it before process
+   *  monitor") — account status, not transient work. */
+  usage?: ReactNode;
   activity?: ReactNode;
   repoUpdates?: ReactNode;
 }) {
   return (
     <div className="status-bar">
-      {(updates || system) && (
+      {(updates || system || usage) && (
         <div className="status-bar-start">
           {updates}
+          {usage}
           {system}
         </div>
       )}

@@ -212,16 +212,6 @@ const ENTRIES = [
     available: ({ prefs }) => !!prefs.launcher?.available,
   },
   {
-    id: "launcher-row",
-    group: "general",
-    section: "Keyboard",
-    label: "Open the Nth app",
-    description: "Hold this and press 1–9 to open a recent app from anywhere. 0 opens the home window.",
-    keywords: "shortcut modifier number recent hotkey keyboard digit",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.launcher?.available,
-  },
-  {
     id: "auto-update",
     needs: "update",
     group: "general",
@@ -513,6 +503,14 @@ const ENTRIES = [
     label: "Tasks on the left",
     description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
     keywords: "tasks rail left panel layout sidebar chat experimental",
+  },
+  {
+    id: "task-search",
+    group: "features",
+    section: "Other",
+    label: "Search conversations",
+    description: "Tasks search also finds words in conversations and shows where they matched.",
+    keywords: "search find conversation transcript messages match highlight tasks experimental flag",
   },
   {
     id: "chromium-windows",

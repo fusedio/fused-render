@@ -12,7 +12,6 @@
 // the keyboard goes after one (`afterPick`). Closed with nothing picked, the keyboard goes back to what had it
 // when the search opened (`fallbackFocus` when that is gone).
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { getPrefsShared } from "@platform/lib/api";
 import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
 import { useLauncherAvailable } from "@platform/lib/bots-available";
 import { isMac } from "@platform/lib/platform";
@@ -79,17 +78,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
     });
     view.current = v;
     v.shown();
-    let live = true;
-    // The row modifier as Preferences has it.
-    getPrefsShared().then(
-      (p) => {
-        const l = p.launcher;
-        if (live && l?.row_modifier) v.setRowModifier(l.row_modifier.split("+"), l.row_modifier_display);
-      },
-      () => undefined,
-    );
     return () => {
-      live = false;
       view.current = null;
       v.destroy();
     };
@@ -119,7 +108,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
     };
   }, []);
 
-  // The Mac app's launcher hotkeys are system-wide: while this is up they would take ⌥1…9 (and ⌥Space) first.
+  // The Mac app's launcher hotkey is system-wide: while this is up ⌥Space would open the native panel over it.
   // The hold is this opening's own (`holder`): the server binds them again only when the last hold goes — another
   // window's search, or the Preferences recorder, keeps them off — and re-asserted inside its expiry, so a window
   // that dies holding lets go on its own (launcher.py `suspend_hold`).
