@@ -58,7 +58,7 @@ import {
 } from "./accounts";
 import { PointerRow } from "./ai";
 import { hasEnvChoice, type SettingId } from "./registry";
-import { RowSwitch, SettingsViewContext, rowId, usePrefWrite, type PrefControlProps } from "./SettingRow";
+import { RowSwitch, SettingsViewContext, labelId, rowId, usePrefWrite, type PrefControlProps } from "./SettingRow";
 import { CanvasesControl } from "./toggles";
 
 // ── Where the page is ───────────────────────────────────────────────────────
@@ -369,8 +369,10 @@ export function WorkbenchPageView({
           status={status}
           initialSetup={page.setup}
           onClose={onBack}
-          onSaved={(key) => {
-            void afterDeploymentChange(onChange);
+          onSaved={async (key) => {
+            // After the status names it, or the page's gone-check sends it
+            // straight back to the grid.
+            await afterDeploymentChange(onChange);
             onOpen({ kind: "env", env: key });
           }}
         />
@@ -517,7 +519,9 @@ function EnvPage({
       <div className="settings-card">
         <div className="settings-row">
           <div className="settings-row-main">
-            <div className="settings-row-label">Show in Canvases</div>
+            <div className="settings-row-label" id={labelId(`wb-${env}`)}>
+              Show in Canvases
+            </div>
             <div className="settings-row-status">
               {pinned
                 ? "Pinned by FUSED_RENDER_WORKBENCH_ENV."
@@ -545,7 +549,7 @@ function EnvPage({
             <CliMissingLine />
           </div>
         )}
-        {status && on && !internal && status.cli_found && supported && !problem && (
+        {status && on && !internal && status.cli_found && (!deployment || supported) && !problem && (
           <SignInRow env={env} locked={!usable} />
         )}
       </div>

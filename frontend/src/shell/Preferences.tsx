@@ -292,6 +292,7 @@ function PreferencesPage({ claudeConfig }: { claudeConfig: boolean | null }) {
   const closePage = useCallback(() => {
     setWbPage(null);
     setTarget(null);
+    setFlash(null);
     replaceSearch(
       urlWith((q) => {
         q.delete(WB_PAGE_PARAM);
