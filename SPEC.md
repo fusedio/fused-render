@@ -14551,6 +14551,28 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
+- **WS-62 Tasks on the left** (D1614; a preference, off by default).
+  Preferences → Experimental flags, "Tasks on the left"
+  (`tasks_left_enabled`, on only when stored `true`). On, a host window's two
+  sides swap. The task rail leaves the window's right edge and rides the
+  left bar's column: the bar's own icons, a hairline, the New chat door, a
+  hairline, the chats; then the favourites and the pinned bots above the
+  setup ring and Settings. Recent leaves the left bar. The panel stands next
+  to that column, its seam on its right edge, and the tabs take the rest;
+  nothing stands on the window's right edge (`--claude-rail-w` is 0). Every
+  rule of the rail's windows is the same rule in a mirror: a card stands to
+  the rail's right, the same gap away; its grips are its right edge, its
+  right corners, its top and its bottom, and a drag away from the rail
+  widens it; the width magnet, the push that clears a pin, the first pin's
+  place and the safe cone are turned the same way; ArrowRight steps from a
+  ring into its card and ArrowLeft back out; hints open to the right. A
+  pinned window that floats keeps its place on screen when the switch
+  flips. The switch applies at once in every window and no tab reloads: the
+  row's DOM order (tabs, panel, rail) never changes, the panel is put first
+  by CSS `order` (TM-5). A Preferences page open in another window follows
+  that write too, so its switch never says one side while the window stands
+  on the other. Under 700px the left bar stays, because it carries the tasks.
+  Off, everything is as it was.
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 

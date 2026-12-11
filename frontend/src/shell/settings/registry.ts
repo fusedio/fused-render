@@ -504,6 +504,16 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
+  // Tasks on the left is an experiment, not an appearance choice (Akshil,
+  // 2026-12-11): it sits here, on every platform, so this group is always drawn.
+  {
+    id: "tasks-left",
+    group: "features",
+    section: "Other",
+    label: "Tasks on the left",
+    description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
+    keywords: "tasks rail left panel layout sidebar chat experimental",
+  },
   {
     id: "chromium-windows",
     group: "features",

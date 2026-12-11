@@ -78,6 +78,8 @@ import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatTarget } from "@shell/tasks-lib";
 import { WorkspacePanel } from "./WorkspacePanel";
+import { useTasksLeft } from "@platform/lib/tasks-left-flag";
+import { railSeatCount, useRailSeat } from "@platform/lib/rail-seat";
 import type { PanelParamsHost } from "./panel-params";
 import { heldQuery, holdQuery, NO_SEATS, stepSeats, type ChatSeats, type SeatHow } from "./panel-chats";
 import type { PanelAsk } from "./WorkspacePanel";
@@ -442,6 +444,9 @@ export default function WorkspaceHost({
   onPagePath?: () => void;
 }) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // "Tasks on the left": the side the panel and the rail stand on (render, below).
+  const tasksLeft = useTasksLeft();
+  const railSeat = useRailSeat();
   const onPagePathRef = useRef(onPagePath);
   onPagePathRef.current = onPagePath;
 
@@ -2697,6 +2702,14 @@ export default function WorkspaceHost({
     />
   );
 
+  // "TASKS ON THE LEFT" (platform/lib/tasks-left-flag; Akshil and Isaac,
+  // 2026-12-11): the panel stands left of the tabs and the rail rides the
+  // left bar's column (platform/lib/rail-seat). THE ROW'S CHILDREN KEEP THEIR
+  // ORDER IN THE TREE — tabs, panel, rail — and the panel is put first by CSS
+  // (workspace.css `.tasks-left`): moving the tabs' column in the DOM would
+  // move its frames, and a moved frame reloads (TM-5). The rail waits for its
+  // seat, and is a fresh mount on each side (the key): its cards' places are
+  // worked out for the side it stands on.
   return (
     <div className="shell-main-row ws-row">
       <div className="ws-left">
@@ -2744,7 +2757,9 @@ export default function WorkspaceHost({
       {/* THE WINDOW'S ONE RAIL (WS-20): fed by what the active tab's page
           published, its clicks the panel's (`panel`). No Git door (WS-21):
           Git is a page mode in the tab. */}
-      <Rail
+      {(!tasksLeft || railSeat) && <Rail
+        key={tasksLeft ? `left-${railSeatCount()}` : "right"}
+        seat={tasksLeft ? railSeat : null}
         place={railPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
@@ -2753,7 +2768,7 @@ export default function WorkspaceHost({
         {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
-      />
+      />}
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
       {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,
           as the New app composer is — a frame could only cover itself. A

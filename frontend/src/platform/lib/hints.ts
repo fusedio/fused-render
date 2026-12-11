@@ -180,8 +180,14 @@ function placeBeside(el: Element): void {
     Math.max(EDGE, r.top + r.height / 2 - h / 2),
   );
   // `data-hint-side="right"` (the left rail's icons) mirrors it: 8px right of
-  // the element, the same placement from the other side.
-  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, r.right + 8) : left;
+  // the element, the same placement from the other side — and the row form
+  // against the far edge of the column its host names (`data-hint-edge`: the
+  // task rail on the left, platform/lib rail-side), where that column's own
+  // windows stand. An icon with no such host (the left rail's own) is as it
+  // was: beside itself.
+  const col = p.classList.contains("is-row") ? el.closest("[data-hint-edge]") : null;
+  const farEdge = col ? col.getBoundingClientRect().right : r.right;
+  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, farEdge + 8) : left;
   p.style.left = `${Math.round(x)}px`;
   p.style.top = `${Math.round(top)}px`;
 }

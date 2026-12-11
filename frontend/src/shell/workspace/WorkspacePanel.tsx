@@ -46,6 +46,8 @@ import { WS_SEAM_DRAG_CLASS } from "@platform/lib/workspace-bridge";
 import { usePanelDetach } from "./panel-detach";
 import { detachTaskKey } from "./panel-detach-lib";
 import { useTasksPulseRows } from "@shell/tasksPulse";
+import { railOnLeft } from "@platform/lib/rail-side";
+import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 
 /** How far under the floor a drag shuts the panel. */
 const CLOSE_UNDER = 60;
@@ -133,6 +135,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
   // BESIDE THE TABS OR OVER THEM (workspace-lib `panelLayout`): the row and
   // the rail measured, never the frames, so a drag reflows nothing extra.
   const [layout, setLayout] = useState<{ overlay: boolean; width: number; right: number }>({ overlay: false, width: PANEL_MIN_W, right: 0 });
+  const tasksLeft = useTasksLeft();
   useLayoutEffect(() => {
     const row = boxRef.current?.parentElement;
     if (!drawn || !row) return;
@@ -147,7 +150,9 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     ro.observe(row);
     if (rail) ro.observe(rail);
     return () => ro.disconnect();
-  }, [drawn]);
+    // `tasksLeft`: the rail leaves the row (or comes back) when the
+    // preference flips, so the rail measured is looked up again.
+  }, [drawn, tasksLeft]);
   const overlay = layout.overlay;
 
   // A DRAG WHOSE SEAM WENT AWAY (the panel closed or went over the tabs under
@@ -162,6 +167,14 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     }
   });
   useLayoutEffect(() => () => dragStop.current?.(), []);
+  // …AND A DRAG WHOSE PANEL CHANGED SIDES under the hand (the "Tasks on the
+  // left" switch, flipped in another window): what the gesture read at its
+  // press is the other side's geometry, so it is over (CodeRabbit, #2856).
+  useLayoutEffect(() => {
+    if (!dragStop.current) return;
+    dragStop.current();
+    setDragging(false);
+  }, [tasksLeft]);
 
   // THE HEAD'S DRAG-OUT (header): the shown chat, read at the press.
   const live = useRef(p);
@@ -211,6 +224,10 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     row.classList.add(WS_SEAM_DRAG_CLASS);
     // What a cancelled drag-close puts back.
     const startW = getPanelWidth();
+    // "TASKS ON THE LEFT" (platform/lib rail-side): the panel stands left of
+    // the tabs, its LEFT edge still (against the left bar) and its seam on
+    // its right — the same drag, read from the other edge.
+    const onLeft = railOnLeft();
     // THE GEOMETRY IS READ ONCE (2026-12-03), NOT PER MOVE. The panel grows
     // leftward: its right edge (the rail's left) and the row's left stand
     // still while the seam is dragged. Read per move, each read came right
@@ -219,7 +236,8 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     // own. Read again only if the ROW itself changes under the drag (the
     // window resized, the sidebar folded by a key): an observer's callback
     // runs on a clean layout, so that read forces nothing (CodeRabbit, #2650).
-    let right = 0;
+    // The panel's edge that stands still (its right one; `onLeft`, its left).
+    let still = 0;
     // The room the row leaves it: everything but the tabs' floor and what
     // stands right of the panel (the rail).
     let room = 0;
@@ -228,8 +246,10 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     // a close.
     let floor = 0;
     const measure = () => {
-      right = box.getBoundingClientRect().right;
-      room = right - row.getBoundingClientRect().left - LEFT_MIN_W;
+      const b = box.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      still = onLeft ? b.left : b.right;
+      room = (onLeft ? r.right - still : still - r.left) - LEFT_MIN_W;
       floor = Math.min(PANEL_MIN_W, Math.max(0, room));
     };
     measure();
@@ -245,7 +265,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     const apply = () => {
       frame = 0;
       if (pointerX === null) return;
-      const implied = right - pointerX;
+      const implied = onLeft ? pointerX - still : still - pointerX;
       pointerX = null;
       last = Math.max(PANEL_MIN_W, Math.min(implied, Math.max(PANEL_MIN_W, room)));
       if (implied < floor - CLOSE_UNDER) last = -1;

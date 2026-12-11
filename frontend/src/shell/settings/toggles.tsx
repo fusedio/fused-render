@@ -6,10 +6,12 @@
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
 import {
+  prefsSuperseded,
   putAppSharingEnabled,
   putCanvasesEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
+  putTasksLeftEnabled,
   putMonitorEnabled,
   putProjectQueueEnabled,
   putReaderEnabled,
@@ -24,6 +26,7 @@ import { publishContribFlags } from "@platform/lib/contrib-flags";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
+import { publishTasksLeft } from "@platform/lib/tasks-left-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
 import {
   publishDefaultPermission,
@@ -179,6 +182,29 @@ export function LivePreviewsControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.live_previews?.enabled === true}
       put={putLivePreviewsEnabled}
       after={(next) => publishLivePreviewsEnabled(next.live_previews?.enabled === true)}
+      onChange={onChange}
+    />
+  );
+}
+
+// The task rail and the chat panel on the left of the window. OFF by default;
+// `=== true` because a server that predates the field has no such pref. The
+// publish moves the window's layout at once (it also reaches the parent
+// document through the memo's storage event: this page is an iframe). An
+// answer that comes back after a newer prefs write was heard — another
+// window's — is not published over it (CodeRabbit, #2856): the layout would
+// swing back to the older side in every window. The page drops that answer
+// too (Preferences follows the prefs channel), so the switch keeps saying what
+// the layout does.
+export function TasksLeftControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="tasks-left"
+      checked={prefs.tasks_left_enabled === true}
+      put={putTasksLeftEnabled}
+      after={(next) => {
+        if (!prefsSuperseded(next)) publishTasksLeft(next.tasks_left_enabled === true);
+      }}
       onChange={onChange}
     />
   );

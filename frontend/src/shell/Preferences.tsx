@@ -40,7 +40,7 @@ import {
   X,
 } from "lucide-react";
 import { useClaudeConfigStatus } from "@apps/claude_config/available";
-import { getPrefs, type Prefs } from "@platform/lib/api";
+import { getPrefs, onPrefsWrittenElsewhere, type Prefs } from "@platform/lib/api";
 import { replaceSearch } from "@platform/lib/router";
 import { ClaudeMark } from "@platform/ui/ClaudeMark";
 import { isMac } from "@platform/lib/platform";
@@ -174,6 +174,24 @@ function PreferencesPage({ claudeConfig }: { claudeConfig: boolean | null }) {
     lastPrefs = p;
     setPrefsState(p);
   }, []);
+  // ANOTHER TAB OR WINDOW'S PREFS WRITE is followed here too, whole. The flag
+  // modules and the window's layout already follow it (api.ts
+  // `onPrefsWrittenElsewhere`); a page that did not would show a switch on one
+  // side while the window stood on the other, and its own slower PUT, answered
+  // after that write, would pass the guard above — which only knew the answers
+  // this page had been given — and put the older switch back (CodeRabbit,
+  // #2856). The echo of this page's own PUT carries the revision this page
+  // already shows and changes nothing.
+  const shown = useRef(prefs);
+  shown.current = prefs;
+  useEffect(
+    () =>
+      onPrefsWrittenElsewhere((p) => {
+        if (typeof p.revision === "number" && p.revision === shown.current?.revision) return;
+        setPrefs(p);
+      }),
+    [setPrefs],
+  );
   const [error, setError] = useState<string | null>(null);
   const params = new URLSearchParams(location.search);
   const [query, setQueryState] = useState(() => params.get("q") ?? "");
