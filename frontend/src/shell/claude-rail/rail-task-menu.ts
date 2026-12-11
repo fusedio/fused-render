@@ -55,6 +55,8 @@ export function railTaskMenu(
       sessionId: t.session_id,
       running: column === "in_progress" || column === "queued",
       asking: column === "needs_attention",
+      // The rail head's archive button asks on these same facts (RailPeek).
+      archiveFacts: { status: t.status, kind: row?.kind ?? "task", background_jobs: t.background_jobs },
       queued: column === "queued",
       onErased: on.onFiled,
       onArchived: on.onFiled,
@@ -84,5 +86,20 @@ export async function starFromMenu(key: string, on: boolean, after?: () => void)
  *  mark unread"): the whole task read, or its newest message unread again
  *  (`/api/tasks/read` `unread`); the pulse poked to say so. */
 export function readFromMenu(key: string, unread: boolean): void {
-  void (unread ? markTaskUnread(key) : markWholeTaskRead(key)).catch(() => {}).finally(() => pokeTasks());
+  if (!unread) {
+    void markWholeTaskRead(key)
+      .catch(() => {})
+      .finally(() => pokeTasks());
+    return;
+  }
+  // A task with nothing that has happened yet (a scheduled one still
+  // pending) has no message to take back: the server changes nothing, and
+  // says so with a count of zero — said here, not passed off as done
+  // (CodeRabbit, PR #2850).
+  void markTaskUnread(key)
+    .then((res) => {
+      if (res.unread === 0) notify({ title: "Nothing to mark unread yet — no message has arrived" });
+    })
+    .catch(() => {})
+    .finally(() => pokeTasks());
 }

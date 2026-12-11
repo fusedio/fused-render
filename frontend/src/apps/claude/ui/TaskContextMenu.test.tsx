@@ -85,3 +85,26 @@ test("the rail's rows lead the menu, most used first; filing stays last (owner, 
   expect(row(menu.rows, "favourite")?.label).toBe("Remove from favourites");
   expect(row(menu.rows, "read")?.label).toBe("Mark as unread");
 });
+
+test("Archive on a Done task still holding a live background job asks first (the rail head's rule)", () => {
+  primeTaskMenu(SID, { archived: false, running: false, taskId: "T1" });
+  const job = { count: 1, run_id: "r", jobs: [{ id: "j", title: "" }] };
+  let menu!: ReturnType<typeof useTaskMenu>;
+  function Probe() {
+    menu = useTaskMenu(
+      { file: "/tmp/x", sessionId: SID, running: false, archiveFacts: { status: "done", background_jobs: job } },
+      true,
+    );
+    return menu.dialogs as never;
+  }
+  let r!: ReactTestRenderer;
+  act(() => {
+    r = create(createElement(Probe));
+  });
+  renderers.push(r);
+  act(() => {
+    menu.onOpenChange(false);
+    row(menu.rows, "archive")!.onClick!();
+  });
+  expect(r.root.findAllByProps({ title: "Archive task" }).length).toBeGreaterThan(0);
+});

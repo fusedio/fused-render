@@ -4276,6 +4276,16 @@ def test_mark_unread_keeps_a_middle_message_s_neighbours_read(state_dir):
     assert tasks_store.read_count(state, "k", 4) == 3
 
 
+def test_mark_unread_does_not_keep_an_unhappened_message_read(state_dir):
+    """A pending message under the floor is not kept read as an id: the
+    listing's count already leaves it out as waiting, and counting it read
+    too would hide the unread mark (CodeRabbit, PR #2850)."""
+    tasks_store.mark_read_many("k", ["MSG-001", "MSG-002"])
+    rec = tasks_store.mark_unread("k", "MSG-001", unhappened={"MSG-002"})
+    assert rec["read_floor"] == 0
+    assert rec["read_ids"] == []
+    assert tasks_store.read_count(tasks_store.read_state(), "k", 2) == 0
+
 def test_a_whole_task_mark_leaves_a_pending_message_alone(client, projects_dir,
                                                           state_dir):
     """A message that has not happened has no response to have missed, so it is

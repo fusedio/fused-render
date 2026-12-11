@@ -1156,7 +1156,8 @@ def mark_read_many(key: str, ids_to_mark, now: float | None = None) -> dict:
     return _update(READ_FILE, mutate)
 
 
-def mark_unread(key: str, message_id: str, now: float | None = None) -> dict:
+def mark_unread(key: str, message_id: str, now: float | None = None,
+                unhappened=()) -> dict:
     """Take ONE message's read mark back; return the task's stored record.
 
     The rail's "Mark as unread" (owner, 2026-12-11: the right-click menu had
@@ -1164,7 +1165,10 @@ def mark_unread(key: str, message_id: str, now: float | None = None) -> dict:
     nothing else moves. The watermark is the only thing to undo with care —
     a floor at or past the message drops below it, and every message the
     floor covered above it is kept read as an explicit id, so taking one mark
-    back never un-reads its neighbours."""
+    back never un-reads its neighbours. `unhappened`: ids above the message
+    that have not happened yet (pending, cancelled…) — they are not kept read,
+    because the listing's count already leaves them out (`_unread_count`'s
+    `waiting`), and keeping them would subtract them twice."""
     key = str(key)
     n = message_number(message_id)
     if n <= 0:
@@ -1174,7 +1178,8 @@ def mark_unread(key: str, message_id: str, now: float | None = None) -> dict:
     def mutate(state: dict):
         floor, ids = _read_record(state, key)
         if floor >= n:
-            ids |= {format_message_id(i) for i in range(n + 1, floor + 1)}
+            ids |= ({format_message_id(i) for i in range(n + 1, floor + 1)}
+                    - set(unhappened))
             floor = n - 1
         ids.discard(format_message_id(n))
         ids = {i for i in ids if message_number(i) > floor}

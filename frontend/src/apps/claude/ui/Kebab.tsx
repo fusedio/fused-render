@@ -59,7 +59,7 @@ import { fetchTerminalCommand as fetchAgentTerminalCommand } from "../protocol/a
 import { forgetSessionSeed } from "./useRecentTasks";
 import { useAgent } from "./agent-context";
 import ContextMenu, { type MenuItem } from "@platform/ui/ContextMenu";
-import { useArchiveConfirm } from "@shell/archive-confirm";
+import { archiveNeedsConfirm, useArchiveConfirm, type ArchiveFacts } from "@shell/archive-confirm";
 import { readListingOnce } from "@shell/tasksPulse";
 import { agentNamed, isBackendOff, useAgentBackends } from "@platform/lib/agent-backends";
 
@@ -280,6 +280,11 @@ export interface KebabProps {
    *  denies the card and ends the run). So an open card lifts `running`'s
    *  hold on the two items; the listing's `in_progress` still holds. */
   asking?: boolean;
+  /** The task's archive facts, where the caller has them (the rail's rings and
+   *  windows): a Done task still holding a live background job asks before
+   *  Archive stops it, as the rail head's archive button does
+   *  (`archiveNeedsConfirm`). Absent: only an open card asks. */
+  archiveFacts?: ArchiveFacts;
   /** The session is GONE. Every cache keyed by it is dropped here (this menu
    *  owns them), so the caller only has to leave the transcript — "Back to
    *  chats" IS the way out (T:13352-13366). */
@@ -413,6 +418,7 @@ export function useTaskMenu(
     queued = false,
     breakout,
     asking = false,
+    archiveFacts,
     extraItems,
     openChat,
     favourite,
@@ -783,12 +789,19 @@ export function useTaskMenu(
   // must not be let go in between.
   const [guarding, setGuarding] = useState(false);
   const askSeen = useRef(false);
+  // THE RUN AS IT IS AT THE CONFIRM, not at the press: a parked chat that
+  // resumed while the ask stood is live again, and Archive would stop it.
+  const liveNow = useRef(live);
+  liveNow.current = live;
   const askArchive = useCallback(async (): Promise<void> => {
-    if (!filed && asking) {
+    const askFirst = asking || (!!archiveFacts && archiveNeedsConfirm(archiveFacts));
+    if (!filed && askFirst) {
       setGuarding(true);
-      archiveAsk.guard({ status: "needs_attention" }, () => void onArchive());
+      archiveAsk.guard({ status: "needs_attention" }, () => {
+        if (!liveNow.current) void onArchive();
+      });
     } else await onArchive();
-  }, [filed, asking, archiveAsk, onArchive]);
+  }, [filed, asking, archiveFacts, archiveAsk, onArchive]);
   const askUp = !!archiveAsk.node;
   useEffect(() => {
     if (!guarding) return;
@@ -1078,6 +1091,7 @@ export function TaskContextMenu({
   hintStop,
   header,
   place,
+  autoFocus = false,
   onDone,
   ...props
 }: KebabProps & {
@@ -1093,6 +1107,8 @@ export function TaskContextMenu({
    *  near the bottom, no wider than `maxWidth`. Absent: its top-left at the
    *  pointer, as any right-click menu. */
   place?: { maxWidth: number; anchor?: "left" | "right" };
+  /** Raised from the keyboard: its first row takes the focus. */
+  autoFocus?: boolean;
   onDone: () => void;
 }) {
   const menu = useTaskMenu(props, true);
@@ -1115,6 +1131,7 @@ export function TaskContextMenu({
           y={y}
           anchorEl={anchorEl}
           hintStop={hintStop}
+          autoFocus={autoFocus}
           items={menu.rows}
           onClose={close}
           {...(header ? { header } : {})}

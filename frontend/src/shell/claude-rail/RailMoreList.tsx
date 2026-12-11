@@ -44,6 +44,7 @@ import { createPortal } from "react-dom";
 import { StatusIcon } from "@shell/ScheduleTaskViews";
 import type { Box } from "./rail-peek-lib";
 import { railBackKey, railOpensTo } from "@platform/lib/rail-side";
+import { fromKeyboard } from "@shell/rail-menu-lib";
 
 /** One hidden task, in the hover row's words. */
 export interface MoreListItem {
@@ -117,7 +118,7 @@ export default function RailMoreList({
   placeEnd?: boolean;
   /** A row's right-click: its task's menu at the pointer (ClaudeRail
    *  `openTaskMenuAt`, the ⋮'s own rows). */
-  onRowMenu?: (key: string, x: number, y: number, at: Element) => void;
+  onRowMenu?: (key: string, x: number, y: number, at: Element, kbd: boolean) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -227,7 +228,7 @@ export default function RailMoreList({
                 onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onRowMenu(it.key, e.clientX, e.clientY, e.currentTarget);
+                  onRowMenu(it.key, e.clientX, e.clientY, e.currentTarget, fromKeyboard(e));
                 },
               }
             : {})}

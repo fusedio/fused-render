@@ -51,7 +51,14 @@ function onReread(fresh: Promise<Prefs>) {
     .then((p) => {
       if (generation === departed) set(answer(p));
     })
-    .catch(() => {});
+    .catch(() => {
+      // A failed re-read answers nothing (CodeRabbit, PR #2850): hand the
+      // floor back to the read it superseded, and if no answer has landed at
+      // all, let the next mount ask again.
+      if (generation !== departed) return;
+      generation = departed - 1;
+      if (enabled === null) reading = null;
+    });
 }
 
 function read(): Promise<void> {

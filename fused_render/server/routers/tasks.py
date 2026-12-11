@@ -8750,7 +8750,10 @@ def _unread_newest(key: str) -> dict:
     newest = max(happened,
                  key=lambda m: tasks_store.message_number(m["message_id"]))
     if not newest["unread"]:
-        tasks_store.mark_unread(key, newest["message_id"])
+        tasks_store.mark_unread(
+            key, newest["message_id"],
+            unhappened={m["message_id"] for m in messages
+                        if m not in happened})
         _mark_unread(messages, key, tasks_store.read_state())
         tasks_watch.notify({key})
     return {"ok": True, "unread": sum(1 for m in messages if m["unread"])}

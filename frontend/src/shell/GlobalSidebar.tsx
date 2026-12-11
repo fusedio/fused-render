@@ -14,7 +14,7 @@
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import ContextMenu from "@platform/ui/ContextMenu";
-import { markAllBotsRead, markAllTasksRead, railDoorRows } from "@shell/rail-menu-lib";
+import { fromKeyboard, markAllBotsRead, markAllTasksRead, railDoorRows } from "@shell/rail-menu-lib";
 import { Store } from "lucide-react";
 import { SidebarFrame } from "@platform/ui/sidebar/SidebarFrame";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
@@ -469,11 +469,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   const [railRowMenu, setRailRowMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
   /** THE TASKS AND BOTS DOORS' RIGHT-CLICK (owner, 2026-12-11; rail-menu-lib
    *  `railDoorRows`): at the pointer, as the Recent icons' menus are. */
-  const [doorMenu, setDoorMenu] = useState<{ x: number; y: number; door: "tasks" | "bots" } | null>(null);
+  const [doorMenu, setDoorMenu] = useState<{ x: number; y: number; door: "tasks" | "bots"; kbd: boolean } | null>(null);
   const doorMenuAt = (door: "tasks" | "bots") => (e: ReactMouseEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    setDoorMenu({ x: e.clientX, y: e.clientY, door });
+    setDoorMenu({ x: e.clientX, y: e.clientY, door, kbd: fromKeyboard(e) });
   };
 
   // The rail's foot: the setup meter and Settings.
@@ -675,6 +675,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           // At the pointer, growing away from the rail (right and down — the
           // right rail's menus grow left), up near the bottom.
           flipUp
+          autoFocus={doorMenu.kbd}
           items={railDoorRows(
             doorMenu.door === "tasks"
               ? { onOpen: pageTab("/tasks"), onRead: markAllTasksRead }

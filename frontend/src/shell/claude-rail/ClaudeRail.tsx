@@ -196,7 +196,7 @@ import ContextMenu from "@platform/ui/ContextMenu";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
-import { archiveAllTasks, botRingRows, railTasksRows } from "@shell/rail-menu-lib";
+import { archiveAllTasks, botRingRows, fromKeyboard, railTasksRows } from "@shell/rail-menu-lib";
 import { useBotsAvailable } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
@@ -3157,10 +3157,13 @@ export function ClaudeRail({
   // is the window's right edge, so it grows left and down — flipped up near
   // the bottom, kept on screen (ContextMenu `anchor="right"`, `flipUp`). A
   // ctrl-click is the same `contextmenu` event.
-  type RailMenu =
-    | { kind: "task"; seat: RailRow; x: number; y: number; at: Element | null; seq: number; inList: boolean }
-    | { kind: "more"; key: string; x: number; y: number; at: Element | null; seq: number }
-    | { kind: "bot"; id: string; x: number; y: number; at: Element | null; seq: number };
+  // `kbd`: raised from the keyboard (`fromKeyboard`) — its first row takes
+  // the focus.
+  type RailMenu = { x: number; y: number; at: Element | null; seq: number; kbd: boolean } & (
+    | { kind: "task"; seat: RailRow; inList: boolean }
+    | { kind: "more"; key: string }
+    | { kind: "bot"; id: string }
+  );
   /** How wide a task's menu may grow: window A's width (`railCardSize`),
    *  never past the room left of the pointer. Its head ellipsises. */
   const menuRoom = (x: number): number =>
@@ -3185,7 +3188,7 @@ export function ClaudeRail({
     },
     [intent],
   );
-  const openTaskMenuAt = (seat: RailRow, x: number, y: number, at: Element, inList: boolean) => {
+  const openTaskMenuAt = (seat: RailRow, x: number, y: number, at: Element, inList: boolean, kbd: boolean) => {
     hideHint();
     const t = seat.pulse;
     // What the rail already holds, so Archive and Delete are in the first
@@ -3198,7 +3201,7 @@ export function ClaudeRail({
       running: column === "in_progress" || column === "queued",
       taskId: t.task_id,
     });
-    setRailMenu({ kind: "task", seat, x, y, at, seq: ++menuSeq.current, inList });
+    setRailMenu({ kind: "task", seat, x, y, at, seq: ++menuSeq.current, inList, kbd });
   };
   const openTaskMenu = (
     seat: RailRow,
@@ -3208,14 +3211,14 @@ export function ClaudeRail({
     e.preventDefault();
     e.stopPropagation();
     win.forget(seat.pulse.key);
-    openTaskMenuAt(seat, e.clientX, e.clientY, e.currentTarget, false);
+    openTaskMenuAt(seat, e.clientX, e.clientY, e.currentTarget, false, fromKeyboard(e));
   };
   const openMoreMenu = (key: string, e: ReactMouseEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     hideHint();
     intent.forget(key);
-    setRailMenu({ kind: "more", key, x: e.clientX, y: e.clientY, at: e.currentTarget, seq: ++menuSeq.current });
+    setRailMenu({ kind: "more", key, x: e.clientX, y: e.clientY, at: e.currentTarget, seq: ++menuSeq.current, kbd: fromKeyboard(e) });
   };
   /** Menu `seq` is done: it goes, unless another took its place. */
   const closeRailMenu = useCallback(
@@ -3255,6 +3258,7 @@ export function ClaudeRail({
           flipUp
           anchorEl={railMenu.at}
           hintStop
+          autoFocus={railMenu.kbd}
           items={items}
           onClose={closeShownMenu}
         />
@@ -3296,6 +3300,7 @@ export function ClaudeRail({
           header={header}
           anchorEl={railMenu.at}
           hintStop
+          autoFocus={railMenu.kbd}
           items={items}
           onClose={closeShownMenu}
         />
@@ -3371,6 +3376,7 @@ export function ClaudeRail({
           header={header}
           anchorEl={railMenu.at}
           hintStop
+          autoFocus={railMenu.kbd}
           onDone={closeShownMenu}
           {...menu.props}
         />
@@ -3398,9 +3404,9 @@ export function ClaudeRail({
       }}
       onClose={dismissToRing}
       placeEnd={placeEnd}
-      onRowMenu={(key, x, y, at) => {
+      onRowMenu={(key, x, y, at, kbd) => {
         const seat = shownMore.seats.find((st) => st.pulse.key === key);
-        if (seat?.pulse.session_id) openTaskMenuAt(seat, x, y, at, true);
+        if (seat?.pulse.session_id) openTaskMenuAt(seat, x, y, at, true, kbd);
       }}
     />
   ) : null;
@@ -4468,7 +4474,15 @@ export function ClaudeRail({
                         e.stopPropagation();
                         hideHint();
                         botIntent.forget(b.id);
-                        setRailMenu({ kind: "bot", id: b.id, x: e.clientX, y: e.clientY, at: e.currentTarget, seq: ++menuSeq.current });
+                        setRailMenu({
+                          kind: "bot",
+                          id: b.id,
+                          x: e.clientX,
+                          y: e.clientY,
+                          at: e.currentTarget,
+                          seq: ++menuSeq.current,
+                          kbd: fromKeyboard(e),
+                        });
                       }}
                       onClick={(e) => {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
