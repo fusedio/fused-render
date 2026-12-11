@@ -14559,8 +14559,8 @@ off side.
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut; D1621: a hover previews the menu, a click holds it, and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
-  Files, Community — each of the four a list whose head row ("+ New task",
-  "+ Canvas", "+ New app", "Home") stays in view over the scrolling recent
+  Files — each a list whose head ("+ New task"; "+ Canvas"; "+ New app" and
+  Community; "Home") stays in view over the scrolling recent
   tasks, canvases, apps and favourites), Bots, Tasks, the New chat door, then the chats; then the
   favourites and the pinned bots above the setup ring and Settings. Bots and
   Tasks there are the rail's own doors (D1620), each with a window A card as
@@ -14573,9 +14573,9 @@ off side.
   AI Models and Community leave the left bar: "Models" is the Settings
   menu's first row (the page in a tab of its own, as the icon opened it; a
   resident model's dot shows on Settings when no update's does) and
-  "Community" is a row of the + menu under its "+" rows, in both copies (the
-  Installed page while an update waits, its dot on the row and on the bar's
-  +). The panel keeps the window's right edge, its seam on
+  "Community" is a row of the + menu, in both copies — under "+ New app" in
+  the Local apps list (D1621) — (the Installed page while an update waits,
+  its dot on the row and on the bar's +). The panel keeps the window's right edge, its seam on
   its left, as it is with the rail on the right; no rail stands after it
   (`--claude-rail-w` is 0). POPUP FIRST: a rail on the left drives no panel
   (WS-41's closed rule, whatever the panel does). A ring's hover or press

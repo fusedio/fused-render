@@ -85,7 +85,9 @@
 // tasks, rowed as its count item's list rows them (rail-menu-tasks,
 // RailMoreList `MoreRowCells`; a pick opens the chat as a pick there does),
 // the recent canvases, the recent apps, the favourites (one saved on an
-// app's page wears the app's name and glyph). Community follows them. No
+// app's page wears the app's name and glyph). Community is the apps' second
+// head row, under "+ New app" and over the hairline (Akshil, 2026-12-11:
+// "community should be inside apps below + new and above separator"). No
 // list has a search field: Search is the menu's first row. And the bar's +
 // is a door like its neighbours (Bots, Tasks, New task): the pointer resting
 // on it PREVIEWS the menu, which goes when the pointer leaves door and menu;
@@ -779,16 +781,32 @@ export default function NewTabMenu({
               finalFocus={subFinalFocus}
               rows={nest.apps.length}
               head={
-                <DropdownMenuItem
-                  className={ITEM + " ws-newmenu-add"}
-                  onClick={() => {
-                    picked.current = "own";
-                    onNewApp();
-                  }}
-                >
-                  {plusIco}
-                  <span className="ws-newmenu-name">New app</span>
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuItem
+                    className={ITEM + " ws-newmenu-add"}
+                    onClick={() => {
+                      picked.current = "own";
+                      onNewApp();
+                    }}
+                  >
+                    {plusIco}
+                    <span className="ws-newmenu-name">New app</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className={ITEM}
+                    title={marketTip || undefined}
+                    onClick={() => {
+                      picked.current = "page";
+                      onOpenPage(marketWaits ? "/marketplace/installed" : "/marketplace");
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      <Store {...LUCIDE} />
+                    </span>
+                    <span className="ws-newmenu-name">Community</span>
+                    {marketWaits && <span className="ws-newmenu-dot" aria-hidden="true" />}
+                  </DropdownMenuItem>
+                </>
               }
             >
               {nest.apps.map(rowOf)}
@@ -817,21 +835,6 @@ export default function NewTabMenu({
             >
               {nest.favourites.map(rowOf)}
             </NestMenu>
-            <DropdownMenuSeparator className="ws-newmenu-sep" />
-            <DropdownMenuItem
-              className={ITEM}
-              title={marketTip || undefined}
-              onClick={() => {
-                picked.current = "page";
-                onOpenPage(marketWaits ? "/marketplace/installed" : "/marketplace");
-              }}
-            >
-              <span className="ws-newtab-ico" aria-hidden="true">
-                <Store {...LUCIDE} />
-              </span>
-              <span className="ws-newmenu-name">Community</span>
-              {marketWaits && <span className="ws-newmenu-dot" aria-hidden="true" />}
-            </DropdownMenuItem>
           </>
         ) : (
           <>

@@ -168,7 +168,9 @@ describe('Preferences', () => {
     for (const name of ['Search', 'Tasks', 'Local apps', 'Files']) {
       await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toBeVisible();
     }
-    const community = browser.locator('.ws-newmenu [role="menuitem"]:has-text("Community")');
+    // Community is the Local apps list's second head row.
+    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Local apps")').click();
+    const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
     await community.waitFor();
     await community.click();
     await browser.locator('iframe[title="Community"]').waitFor();
