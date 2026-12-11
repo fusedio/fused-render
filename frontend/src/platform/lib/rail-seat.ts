@@ -58,6 +58,38 @@ export function useRailSeat(): HTMLElement | null {
   return useSyncExternalStore(subscribe, railSeat, () => null);
 }
 
+// THE +'S SEAT, OVER THE BAR'S PAGE ICONS (D1619; Akshil, 2026-12-11: the
+// bar reads +, Bots, Tasks, New task). The + is the workspace host's (its
+// menu, NewTabMenu `rail`) and Bots and Tasks are the bar's own, so the + can
+// not stay in the rail's column under them: the frame draws a second, small
+// box above its first icon and the host draws the + in it, as the rail is
+// drawn in the seat.
+let topSeat: HTMLElement | null = null;
+const topListeners = new Set<() => void>();
+
+/** The frame's ref callback for the +'s box: its element, null when it goes. */
+export function setRailTopSeat(el: HTMLElement | null): void {
+  if (topSeat === el) return;
+  topSeat = el;
+  for (const fn of [...topListeners]) fn();
+}
+
+function railTopSeat(): HTMLElement | null {
+  return topSeat;
+}
+
+function subscribeTop(fn: () => void): () => void {
+  topListeners.add(fn);
+  return () => {
+    topListeners.delete(fn);
+  };
+}
+
+/** The +'s box as it stands: null until the left bar has drawn it. */
+export function useRailTopSeat(): HTMLElement | null {
+  return useSyncExternalStore(subscribeTop, railTopSeat, () => null);
+}
+
 /** Marks the seat's element (SidebarFrame), so the rail's row can be told
  *  from the column it is drawn in (claude-rail rail-peek-lib `rowOf`). */
 export const RAIL_SEAT_ATTR = "data-rail-seat";

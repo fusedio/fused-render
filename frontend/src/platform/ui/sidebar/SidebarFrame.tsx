@@ -48,8 +48,9 @@ export interface SidebarRailItem {
   menuOpen?: boolean;
 }
 
-/** `seat`: the box drawn where the bottom push would be (`SidebarFrameProps.railSeat`). */
-function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null) => void) {
+/** `seat`: the box drawn where the bottom push would be (`SidebarFrameProps.railSeat`).
+ *  `flush`: no hairline over it (`SidebarFrameProps.railTop`). */
+function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null) => void, flush = false) {
   // THE RIGHT RAIL'S TOOLTIP (owner, 2026-12-04: "left rail tooltip don't
   // match right rail tooltip, follow right rail tooltip"): the app's instant
   // hint (platform/lib/hints), beside the icon — to its right, as the right
@@ -77,7 +78,7 @@ function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null
           // column's items are drawn in it. Its hairline is the group
           // boundary under the icons above.
           <>
-            <span className="sidebar-rail-sep" aria-hidden="true" />
+            {!flush && <span className="sidebar-rail-sep" aria-hidden="true" />}
             <div className="sidebar-rail-seat" {...{ [RAIL_SEAT_ATTR]: "" }} ref={seat} />
           </>
         ) : (
@@ -146,9 +147,15 @@ export interface SidebarFrameProps {
       draws nothing in it and stays ignorant of what does. Needs a
       `pinBottom` item to stand above. */
   railSeat?: (el: HTMLDivElement | null) => void;
+  /** A SECOND, SMALL BOX ABOVE THE FIRST ICON (D1619): one door of another
+      owner's stands in it (the workspace host's +, platform/lib/rail-seat
+      `setRailTopSeat`), so the column reads that door, the icons, then the
+      seat — with no hairline over the seat: the icons and the seat's first
+      door are one run. */
+  railTop?: (el: HTMLDivElement | null) => void;
 }
 
-export function SidebarFrame({ rail, railHead, onRailSpace, railSeat }: SidebarFrameProps) {
+export function SidebarFrame({ rail, railHead, onRailSpace, railSeat, railTop }: SidebarFrameProps) {
   // THE ITEM COLUMN'S HEIGHT, for an owner that fits its icons to it
   // (`onRailSpace`). The column is `flex: 1 1 auto; min-height: 0` in the
   // nav's column (styles/sidebar.css), so its height is the room left under
@@ -197,7 +204,8 @@ export function SidebarFrame({ rail, railHead, onRailSpace, railSeat }: SidebarF
         {renderRailItem(railHead)}
         {rail.length > 0 && (
           <div className="sidebar-rail-items" ref={railItemsRef}>
-            {rail.map((item) => renderRailItem(item, railSeat))}
+            {railTop && <div className="sidebar-rail-top-seat" ref={railTop} />}
+            {rail.map((item) => renderRailItem(item, railSeat, !!railTop))}
           </div>
         )}
       </nav>

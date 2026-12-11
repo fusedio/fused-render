@@ -140,6 +140,21 @@ describe("SidebarFrame's seat for another column's items (`railSeat`; \"Tasks on
     expect(seen[seen.length - 1]).toBeNull();
   });
 
+  test("with a box for another owner's door on top (`railTop`; D1619): the box, the icons, the seat — no hairline", () => {
+    const seen: unknown[] = [];
+    act(() => {
+      r = create(<SidebarFrame rail={[...rail, foot]} railHead={head} railSeat={() => {}} railTop={(el) => seen.push(el)} />, {
+        createNodeMock: (el) => ({ clientHeight: 500, closest: () => null, seatOf: el.props.className }),
+      });
+    });
+    expect(classes(r!)).toEqual(["sidebar-rail-top-seat", "sidebar-rail-btn", "sidebar-rail-seat", "sidebar-rail-btn"]);
+    expect((seen[0] as { seatOf: string }).seatOf).toBe("sidebar-rail-top-seat");
+    // Gone with the frame: the owner hears null.
+    act(() => r!.unmount());
+    r = null;
+    expect(seen[seen.length - 1]).toBeNull();
+  });
+
   test("not asked for: the push is the empty flex it always was, and nothing is marked", () => {
     act(() => {
       r = create(<SidebarFrame rail={[...rail, foot]} railHead={head} />, {
