@@ -194,9 +194,8 @@ describe('Preferences', () => {
     const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
     const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
     const menu = browser.locator('.ws-newmenu:not(.ws-newmenu-sub)');
-    const row = (name: string) => menu.locator(`[role="menuitem"]:has-text("${name}")`);
-    const list = (name: string) => browser.locator(`.ws-newmenu-nest[aria-label="${name}"]`);
-    const head = (name: string, item: string) => list(name).locator(`[role="menuitem"]:has-text("${item}")`);
+    const row = (name: string) => browser.locator(`.ws-newmenu:not(.ws-newmenu-sub) > [role="menuitem"]:has-text("${name}")`);
+    const head = (name: string, item: string) => browser.locator(`.ws-newmenu-nest[aria-label="${name}"] > [role="menuitem"]:has-text("${item}")`);
 
     await app.open('/preferences?tab=features');
     await toggle.waitFor();
@@ -209,25 +208,34 @@ describe('Preferences', () => {
     await plus.hover();
     await menu.waitFor();
     await expect(browser).not.toHaveClass(plus, /\bis-pinned\b/);
-    await browser.locator('div.ws-left').hover();
+    // (While the menu is up the page behind takes no hover of its own, so
+    // the pointer is moved by its coordinates.)
+    await browser.mouse.move(900, 600);
     await expect(menu).toHaveCount(0);
 
     // Held: a click keeps it while the pointer is elsewhere.
     await plus.click();
     await menu.waitFor();
     await expect(browser).toHaveClass(plus, /\bis-pinned\b/);
-    await browser.locator('div.ws-left').hover();
+    await browser.mouse.move(900, 600);
     await expect(menu).toBeVisible();
 
-    // Each row's list: its head rows, then the list or the line saying it is empty.
-    await row('Tasks').click();
+    // Each row's list: its head rows, then the list or the line saying it is
+    // empty. The pointer resting on a row opens its list (moved by its
+    // coordinates: with one list open, the menu's other rows take no
+    // locator's click until the pointer is back over them).
+    const rest = async (name: string) => {
+      const b = (await row(name).boundingBox())!;
+      await browser.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    };
+    await rest('Tasks');
     await expect(head('Tasks', 'New task')).toBeVisible();
-    await row('Local apps').click();
+    await rest('Local apps');
     await expect(head('Local apps', 'New app')).toBeVisible();
     await expect(head('Local apps', 'Community')).toBeVisible();
-    await row('Files').click();
+    await rest('Files');
     await expect(head('Files', 'Home')).toBeVisible();
-    await expect(list('Files').locator('[role="separator"]')).toHaveCount(1);
+    await expect(browser.locator('.ws-newmenu-nest[aria-label="Files"] > [role="separator"]')).toHaveCount(1);
 
     // A pick closes the menu and opens the page in a tab: S3, under Home.
     await head('Files', 'S3').click();
