@@ -2312,15 +2312,17 @@ export function ClaudeRail({
    *  TEMP card of the reader's own standing in window A — the other door's,
    *  the +'s, a ring's: opening the pinned card now would close theirs (one
    *  temp card at a time), seconds after they opened it. Theirs stays; the
-   *  pinned door is one press away, and its mark is kept. */
+   *  pinned door is one press away, and its mark is kept. A card they
+   *  PRESSED for, that is (`pinned`, rail-pin-lib's "temp"): a hover's
+   *  preview is nobody's to keep, and the pinned card comes over it. */
   function lateOverTheirs(): boolean {
     if (!aRestoreWaited.current) return false;
     const c = cardRef.current;
     return (
-      (tasksCard.up && !tasksCard.held) ||
-      (botsCard.up && !botsCard.held) ||
+      (tasksCard.up && tasksCard.pinned && !tasksCard.held) ||
+      (botsCard.up && botsCard.pinned && !botsCard.held) ||
       (!!c?.pop && !c.held) ||
-      (pinNow.current.peekKey !== null && !pinNow.current.pinned)
+      (pinNow.current.peekKey !== null && pinNow.current.pinned)
     );
   }
   function restorePinnedDoor(pin: Exclude<APin, { kind: "task" }>): boolean {

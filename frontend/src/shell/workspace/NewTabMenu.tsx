@@ -588,6 +588,13 @@ export default function NewTabMenu({
     return () => setPlusMenuHeld(false);
   }, [hovers, open, held]);
 
+  // …and a window of the rail's that opens while the door PREVIEWS (a pin
+  // restored late, a key) takes the preview's place: `previews` only stops
+  // the next one.
+  useEffect(() => {
+    if (railOpen && open && hovers && !heldNow.current) onOpenChange(false);
+  }, [railOpen, open, hovers, onOpenChange]);
+
   // The window lost focus: the menu closes — and hands the keyboard to
   // nobody (`finalFocus`). The focus has gone where the reader put it, a
   // tab's frame they pressed or another app; sending it back to the frame ⌘T
@@ -601,8 +608,10 @@ export default function NewTabMenu({
     pressedOut.current = false;
     const close = () => {
       // A PREVIEW never had the keyboard (below): the window's blur is the
-      // frame the reader types in taking it back, not a press elsewhere.
-      if (hovers && !heldNow.current) return;
+      // frame the reader types in taking it back, not a press elsewhere —
+      // while this window still has the focus, that is. Another app or
+      // window taking it closes a preview as it closes a held menu.
+      if (hovers && !heldNow.current && document.hasFocus()) return;
       blurred.current = true;
       onOpenChange(false);
     };
