@@ -193,7 +193,7 @@ export function ExpertPane({ s }: { s: Expert }) {
           ov ? <Overview s={s} o={ov} waiting={data.notes.length} onRead={readLearned} /> : <p className="xp-empty">Loading…</p>
         ) : tab === "memory" ? <MemoryTab s={s} memory={data.memory} path={path} chat={chat} />
           : tab === "skills" ? <SkillsTab key={s.id} s={s} skills={data.skills} chat={chat} onSettings={() => openDialog({ kind: "settings", tab: "skills" })} />
-          : <LearningTab s={s} waiting={data.notes} changes={changes} run={run} detail={detail} onRun={openRun} onLearnNow={learnNow} onDelete={deleteNote} />}
+          : <LearningTab key={s.id} s={s} waiting={data.notes} changes={changes} run={run} detail={detail} onRun={openRun} onLearnNow={learnNow} onDelete={deleteNote} />}
       </div>
     </div>
   );

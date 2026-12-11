@@ -211,7 +211,7 @@ function itemOf(c: ExpertChange): Item {
   if (c.label === "Update") {
     if (!c.changed) return { kind: "quiet", c, title: `Read ${plural(c.read, "entry", "entries")}, changed nothing`, sub: c.said };
     const title = f.added ? `Learned ${plural(f.added, "thing")}` : f.confirmed ? `Confirmed ${plural(f.confirmed, "thing")}`
-      : f.removed ? `Retired ${plural(f.removed, "thing")}` : "Updated its skills";
+      : f.removed ? `Retired ${plural(f.removed, "thing")}` : "Updated itself";
     return { kind: "learn", c, title, sub: c.said };
   }
   if (c.label.startsWith("Chat: ")) return { kind: "chat", c, title: "Changed in chat", sub: `“${c.label.slice(6)}”` };
@@ -283,7 +283,7 @@ export function LearningTab({ s, waiting, changes, run, detail, onRun, onLearnNo
             ))}</ul>
           </Section> : null}
           {d.skills?.length ? <Section label="Skills it changed"><div className="xp-chips">{d.skills.map((n) => <span key={n} className="xp-chip">{n}</span>)}</div></Section> : null}
-          {!d.facts?.length && !d.skills?.length ? <p className="xp-none muted">It changed nothing.</p> : null}
+          {!d.facts?.length && !d.skills?.length && !d.diff.trim() ? <p className="xp-none muted">It changed nothing.</p> : null}
           {d.diff.trim() ? <div className="xp-actions"><button type="button" className="xp-ghost" onClick={() => setRaw(!raw)}>{raw ? "Hide the raw diff" : "Show the raw diff"}</button></div> : null}
           {raw ? <DiffView diff={d.diff} /> : null}
         </>}

@@ -746,6 +746,8 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-ov-ask:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
 .bots-page .xp-ov-learned { margin-top: 10px; padding: 0 2px; }
 .bots-page .xp-ov-learned .xp-line { margin: 0 0 4px; font-size: 11px; }
+.bots-page .xp-ov-learned .xp-line > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bots-page .xp-ov-learned .xp-ov-read { flex: none; }
 .bots-page .xp-ov .xp-ov-read { padding: 0; border: 0; background: none; font: inherit; color: color-mix(in srgb, var(--text) 70%, transparent); cursor: pointer; }
 .bots-page .xp-ov .xp-ov-read:hover { color: var(--text); text-decoration: underline; }
 .bots-page .xp-ov-said { margin: 0; color: color-mix(in srgb, var(--text) 62%, transparent); font-size: 12px; line-height: 1.5;
@@ -785,8 +787,8 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-pips span { width: 10px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 12%, transparent); }
 .bots-page .xp-pips span.on { background: #6fc7b8; }
 .bots-page .xp-fact-when { margin-left: auto; }
-.bots-page .xp-fact-acts { display: none; margin-left: auto; gap: 4px; }
-.bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-acts { display: inline-flex; }
+.bots-page .xp-fact-acts { display: inline-flex; opacity: 0; margin-left: auto; gap: 4px; }
+.bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-acts { opacity: 1; }
 .bots-page .xp-fact:is(:hover, :focus-within) .xp-fact-when { display: none; }
 .bots-page .xp-chipbtn { padding: 1px 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); background: none; color: var(--text); font-size: 11px; }
 .bots-page .xp-chipbtn:hover { background: var(--hover); }

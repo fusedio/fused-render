@@ -312,9 +312,11 @@ def facts(patch: str) -> list[dict]:
             continue
         m = FACT.match(ln[1:])
         if m:
-            (plus if ln[0] == "+" else minus)[m.group(2)] = int(m.group(1) or 1)
-    return ([{"kind": "confirmed" if t in minus else "added", "text": t, "n": n} for t, n in plus.items()]
-            + [{"kind": "removed", "text": t, "n": n} for t, n in minus.items() if t not in plus])
+            (plus if ln[0] == "+" else minus)[m.group(2)] = (int(m.group(1) or 1), ln[1:].strip())
+    # A line only moved (the same on both sides) is no change.
+    return ([{"kind": "confirmed" if t in minus else "added", "text": t, "n": n} for t, (n, raw) in plus.items()
+             if minus.get(t, (0, ""))[1] != raw]
+            + [{"kind": "removed", "text": t, "n": n} for t, (n, _) in minus.items() if t not in plus])
 
 
 def _tally(items: list[dict]) -> dict:
@@ -330,7 +332,7 @@ def changes(home: str) -> list[dict]:
     rows = []
     log = _git(home, "log", "--no-renames", "--format=%x1e%H%x1f%ct%x1f%P%x1f%s", "--name-status").stdout
     patches = {}
-    for block in _git(home, "log", "-p", "-U0", "--no-color", "--no-ext-diff", "--format=%x1e%H", "--",
+    for block in _git(home, "log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x1e%H", "--",
                       "memory.md").stdout.split("\x1e")[1:]:
         sha, _, patch = block.partition("\n")
         patches[sha.strip()] = patch
@@ -353,7 +355,7 @@ def changes(home: str) -> list[dict]:
 
 def change_facts(home: str, sha: str) -> dict:
     """What one commit did to the knowledge: `{facts: [{kind, text, n}], skills: [name]}`."""
-    patch = _git(home, "show", "-U0", "--format=", "--no-color", "--no-ext-diff", sha, "--", "memory.md").stdout
+    patch = _git(home, "show", "-U0", "--format=", "--no-color", "--no-ext-diff", "--no-textconv", sha, "--", "memory.md").stdout
     paths = _git(home, "show", "--format=", "--name-only", "--no-renames", sha, "--", ".claude/skills").stdout.split()
     skills = sorted({p.split("/")[2] for p in paths if p.count("/") >= 3})
     return {"facts": facts(patch), "skills": skills}
