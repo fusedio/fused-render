@@ -187,11 +187,6 @@ export function WorkbenchSection({
                 {showInternal ? "Hide internal environments" : `Internal environments (${internal.length})`}
               </button>
             )}
-            {hasEnvChoice(prefs) && defaultEnv && (
-              <button type="button" onClick={() => onOpen({ kind: "env", env: defaultEnv })}>
-                Default: {envInfo(defaultEnv, status).tag}
-              </button>
-            )}
             <button type="button" disabled={!status} onClick={() => setEditingFile(true)}>
               Edit settings.toml
             </button>
