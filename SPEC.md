@@ -14552,7 +14552,7 @@ off side.
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
 - **WS-62 Tasks on the left** (D1614; a preference, off by default).
-  Preferences → General → Appearance, "Tasks on the left"
+  Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, a host window's two
   sides swap. The task rail leaves the window's right edge and rides the
   left bar's column: the bar's own icons, a hairline, the New chat door, a

@@ -86,7 +86,7 @@ describe('Preferences', () => {
     const wsLeft = browser.locator('div.ws-left');
     const x = async (l: typeof wsLeft) => (await l.boundingBox())!.x;
 
-    await app.open('/preferences');
+    await app.open('/preferences?tab=features');
     await toggle.waitFor();
     await expect(rowRail).toBeVisible();
     await expect(browser.locator('nav#sidebar aside.claude-rail')).toHaveCount(0);
