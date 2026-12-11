@@ -2250,7 +2250,31 @@ a.sys-link {
   width: min(300px, calc(100vw - 32px));
 }
 
+/* The harness tabs (two or more): the Templates page's segmented control,
+   full width, with a tab's near-limit dot after its name. */
+.usage-tabs {
+  padding: 8px 10px 4px;
+}
+
+.usage-tabs .templates-seg {
+  display: flex;
+}
+
+.usage-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
 /* Who the numbers belong to: name over email, above the windows. */
+.usage-tabs + .dl-section .usage-account {
+  padding-top: 6px;
+}
+
 .usage-account {
   display: flex;
   flex-direction: column;

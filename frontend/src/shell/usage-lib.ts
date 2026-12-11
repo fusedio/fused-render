@@ -1,7 +1,7 @@
-// THE CLAUDE PLAN'S USAGE, for the status bar's Usage chip (shell/UsageDock.tsx)
-// — the wire shape of `GET /api/claude/usage` (fused_render/claude_usage.py)
-// and the words the chip and its popup say about it, kept pure where they can
-// be.
+// EVERY HARNESS'S PLAN LIMITS, for the status bar's Token chip
+// (shell/UsageDock.tsx) — the wire shape of `GET /api/agent-usage`
+// (fused_render/agent_usage.py) and the words the chip and its popup say about
+// it, kept pure where they can be.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getJson } from "@platform/lib/api";
 import { clockText } from "@apps/claude/protocol/quota";
@@ -11,6 +11,9 @@ export interface UsageLimit {
   key: string;
   /** Claude Code's own `/usage` heading: "Current session", "Current week (all models)". */
   label: string;
+  /** "short" (hours — the chip's top line) or "long" (a week or a month —
+   *  the chip's dot). */
+  window: "short" | "long";
   /** Percent USED, 0–100 (can pass 100 on a plan that allows overage). */
   percent: number;
   /** Epoch seconds the window reopens; null when the server did not say. */
@@ -30,21 +33,34 @@ export interface UsageAccount {
   org: string | null;
 }
 
-export interface ClaudeUsage {
-  state: "ok" | "signed_out" | "error";
+export interface HarnessUsage {
+  /** The harness's id (`claude`, `copilot`, `codex`) and its label. */
+  id: string;
+  label: string;
+  state: "ok" | "error";
   limits: UsageLimit[];
   spend: UsageSpend | null;
   fetched_at: number | null;
   now: number;
-  /** Who is signed in, from Claude Code's own account record. */
+  /** Who is signed in, as the harness itself records it. */
   account?: UsageAccount | null;
   /** The newest read failed; these are the last good numbers. */
   stale?: boolean;
   error?: string | null;
 }
 
-export function getClaudeUsage(force = false): Promise<ClaudeUsage> {
-  return getJson<ClaudeUsage>(`/api/claude/usage${force ? "?force=1" : ""}`);
+export interface AgentUsage {
+  /** Switched-on harnesses with limits to show, in the app's harness order. */
+  harnesses: HarnessUsage[];
+  /** The default harness's id. */
+  default: string;
+  now: number;
+}
+
+/** `harness` names the one a forced read is for (the open tab's Refresh). */
+export function getAgentUsage(force = false, harness?: string): Promise<AgentUsage> {
+  const q = force ? `?force=1${harness ? `&harness=${encodeURIComponent(harness)}` : ""}` : "";
+  return getJson<AgentUsage>(`/api/agent-usage${q}`);
 }
 
 /** From here the chip's dot turns amber. */
@@ -62,9 +78,10 @@ export function levelOf(pct: number): UsageLevel {
   return "ok";
 }
 
-/** The five-hour session window — the chip's progress line along its top. */
-export function sessionLimit(limits: readonly UsageLimit[]): UsageLimit | null {
-  return limits.find((l) => l.key === "session") ?? null;
+/** The chip's top line: the harness's short window (Claude's five-hour
+ *  session), else — a harness with only monthly allowances — its first one. */
+export function lineLimit(limits: readonly UsageLimit[]): UsageLimit | null {
+  return limits.find((l) => l.window === "short") ?? limits[0] ?? null;
 }
 
 /** From here a weekly window paints the chip's dot yellow; spent paints it red. */
@@ -77,10 +94,53 @@ export const LONG_WARN_PCT = 90;
  */
 export function longWindowDot(limits: readonly UsageLimit[]): "none" | "warn" | "bad" {
   let worst = 0;
-  for (const l of limits) if (l.key !== "session") worst = Math.max(worst, Math.round(l.percent));
+  for (const l of limits) if (l.window !== "short") worst = Math.max(worst, Math.round(l.percent));
   if (worst >= FULL_PCT) return "bad";
   if (worst >= LONG_WARN_PCT) return "warn";
   return "none";
+}
+
+/** The chip's dot over every harness: the worst of theirs, so a week nearly
+ *  spent on a tab that is not open still shows. */
+export function anyLongDot(harnesses: readonly HarnessUsage[]): "none" | "warn" | "bad" {
+  const dots = harnesses.map((h) => longWindowDot(h.limits));
+  if (dots.includes("bad")) return "bad";
+  if (dots.includes("warn")) return "warn";
+  return "none";
+}
+
+/** Where the popup's last picked tab is remembered. */
+export const USAGE_TAB_KEY = "fused-render:usage-tab";
+
+export function readUsageTab(): string | null {
+  try {
+    return localStorage.getItem(USAGE_TAB_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeUsageTab(id: string): void {
+  try {
+    localStorage.setItem(USAGE_TAB_KEY, id);
+  } catch {
+    // Private mode / blocked storage: the pick lasts this page only.
+  }
+}
+
+/** The tab to show: the remembered one while it is still listed, else the
+ *  default harness, else the first. */
+export function pickHarness(
+  harnesses: readonly HarnessUsage[],
+  remembered: string | null,
+  fallback: string,
+): HarnessUsage | null {
+  return (
+    harnesses.find((h) => h.id === remembered) ??
+    harnesses.find((h) => h.id === fallback) ??
+    harnesses[0] ??
+    null
+  );
 }
 
 /** "Resets 4:00pm" / "Resets Mon 2:00am" — "" when the server named no time,
@@ -132,8 +192,8 @@ export const USAGE_POLL_MS = 10 * 60_000;
  * popup's Refresh: past the hold, but never more than once a minute and never
  * through the endpoint's backoff; `busy` is true while it is out.
  */
-export function useClaudeUsage(open: boolean) {
-  const [data, setData] = useState<ClaudeUsage | null>(null);
+export function useAgentUsage(open: boolean) {
+  const [data, setData] = useState<AgentUsage | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
   useEffect(() => {
@@ -142,9 +202,9 @@ export function useClaudeUsage(open: boolean) {
       live.current = false;
     };
   }, []);
-  const load = useCallback(async (force = false) => {
+  const load = useCallback(async (force = false, harness?: string) => {
     try {
-      const d = await getClaudeUsage(force);
+      const d = await getAgentUsage(force, harness);
       if (live.current) setData(d);
     } catch {
       // The server itself was unreachable: keep whatever is showing.
@@ -166,10 +226,10 @@ export function useClaudeUsage(open: boolean) {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [hasData, load]);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (harness?: string) => {
     setBusy(true);
     try {
-      await load(true);
+      await load(true, harness);
     } finally {
       if (live.current) setBusy(false);
     }

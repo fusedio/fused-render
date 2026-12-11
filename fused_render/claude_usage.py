@@ -211,6 +211,7 @@ def normalize(data: dict) -> dict:
         limits.append({
             "key": f"{kind}:{model}" if model else kind,
             "label": _label(kind, model),
+            "window": "short" if kind == "session" else "long",
             "percent": max(0.0, float(pct)),
             "resets_at": _epoch(lim.get("resets_at")),
             "severity": lim.get("severity") or "normal",
@@ -222,6 +223,7 @@ def normalize(data: dict) -> dict:
                 limits.append({
                     "key": kind,
                     "label": _label(kind, None),
+                    "window": "short" if kind == "session" else "long",
                     "percent": max(0.0, float(win["utilization"])),
                     "resets_at": _epoch(win.get("resets_at")),
                     "severity": "normal",
