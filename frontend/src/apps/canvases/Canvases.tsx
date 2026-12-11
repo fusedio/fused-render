@@ -1338,18 +1338,6 @@ export default function Canvases() {
               Fused account row), not a page action. */}
           {status?.cli_found && env && status.logged_in && !envUnusable && (
             <div className="canvases-head-actions">
-              <label className="canvases-search">
-                <Search className="canvases-search-icon" aria-hidden />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  aria-label="Search canvases"
-                  placeholder="Search canvases"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                <kbd aria-hidden>/</kbd>
-              </label>
               {/* A canvas zip (an export, or a zipped canvas folder) as a
                   new canvas: pick the file, then name it in the dialog.
                   Quiet beside New canvas; dropping a zip on the page does
@@ -1389,6 +1377,21 @@ export default function Canvases() {
             </div>
           )}
         </div>
+        {/* Search on its own line under the head, the grid's full width. */}
+        {status?.cli_found && env && status.logged_in && !envUnusable && (
+          <label className="canvases-search">
+            <Search className="canvases-search-icon" aria-hidden />
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label="Search canvases"
+              placeholder="Search canvases"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <kbd aria-hidden>/</kbd>
+          </label>
+        )}
         {listing && tabsShown.length > 1 && (
           <div
             className="canvases-tabs"
