@@ -126,4 +126,54 @@ describe('Preferences', () => {
     await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
   });
+
+  // The left bar's own + (D1616): the strip's New tab menu, above New task.
+  // Plain locators here too.
+  test('with Tasks on the left, the + in the left bar opens the New tab menu', async ({ app, browser, prefs }) => {
+    void prefs; // puts the switch back in its finally
+    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const barPlus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
+    const door = browser.locator('nav#sidebar button[data-rail-door="plus"]');
+    const menu = browser.locator('[role="menu"][aria-label="New tab"]');
+    const box = async (l: typeof menu) => (await l.boundingBox())!;
+
+    await app.open('/preferences?tab=features');
+    await toggle.waitFor();
+    await toggle.click();
+    await door.waitFor();
+
+    await barPlus.click();
+    await menu.waitFor();
+
+    await expect(menu.getByRole('menuitem', /^Search/)).toBeVisible();
+    await expect.poll(async () => (await box(barPlus)).y < (await box(door)).y).toBe(true);
+    // Beside the bar, as the rail's cards stand: never over its doors.
+    await expect.poll(async () => { const b = await box(barPlus); return (await box(menu)).x > b.x + b.width; }).toBe(true);
+    await expect(browser.locator('.modal-popover .modal-dialog')).toHaveCount(0);
+    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toHaveCount(0);
+  });
+
+  // That + is a guest on the rail, not a door of its windows (D1617): its
+  // press is a press on the page, so a card held open closes under it.
+  test('with Tasks on the left, the + in the left bar closes a held New task card', async ({ app, browser, prefs }) => {
+    void prefs; // puts the switch back in its finally
+    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const barPlus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
+    const door = browser.locator('nav#sidebar button[data-rail-door="plus"]');
+    const menu = browser.locator('[role="menu"][aria-label="New tab"]');
+    const card = browser.locator('.modal-popover .modal-dialog');
+
+    await app.open('/preferences?tab=features');
+    await toggle.waitFor();
+    await toggle.click();
+    await door.click();
+    await card.waitFor();
+
+    await barPlus.click();
+    await menu.waitFor();
+
+    await expect(card).toHaveCount(0);
+    await expect(menu).toBeVisible();
+    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toHaveCount(0);
+  });
 });
