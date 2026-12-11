@@ -35,6 +35,10 @@
 //            the place tags; null deselects, so both sides agree)
 //   parent → { type: "fused-embed-pushed", push_seq, changed }  after a push, for the
 //            workbench's save chip ("Published"); it triggers no reload.
+//   parent → { type: "fused-embed-open-comment", threadId }  the URL's
+//            `comment=<thread id>` (api `CANVAS_COMMENT_PARAM`), spent once:
+//            the workbench opens its comments drawer on that thread (an
+//            older workbench ignores it).
 //   iframe → { type: "fused-embed-open-code", udfName, backendId? }  LEGACY:
 //            a workbench on the body channel (`caps: ["body"]`) toggles its
 //            OWN code pane from the node toolbar's code button and never
@@ -247,7 +251,10 @@ import {
   syncEventsUrl,
   type WorkbenchEnv,
   canvasNameFromPath,
+  CANVAS_COMMENT_PARAM,
   CANVAS_FOCUS_PARAM,
+  commentThreadFromSearch,
+  nodeAfterBareHop,
   type CanvasFocus,
 } from "./api";
 import { findHostAiModel, hostAiModels } from "./host-ai";
@@ -467,6 +474,36 @@ function takeFocusFromUrl(): CanvasFocus | null {
   return focus;
 }
 
+/** THE COMMENT ASK ON THE URL (`comment=<thread id>`), taken off the address
+ *  as it is read, like `focus=`: spent once, on the frame's hello (or at
+ *  once, by a hop while the frame is up). */
+function takeCommentFromUrl(): string | null {
+  const url = new URL(window.location.href);
+  const threadId = commentThreadFromSearch(url.search);
+  if (!url.searchParams.has(CANVAS_COMMENT_PARAM)) return null;
+  url.searchParams.delete(CANVAS_COMMENT_PARAM);
+  window.history.replaceState(window.history.state, "", url);
+  return threadId;
+}
+
+// The page's node onto its URL, so a reload lands on it.
+function mirrorNodeToUrl(node: NodeSel | null): void {
+  const url = new URL(window.location.href);
+  if (node) {
+    url.searchParams.set("node", node.udfName);
+    url.searchParams.set("node_file", node.file);
+  } else {
+    url.searchParams.delete("node");
+    url.searchParams.delete("node_file");
+  }
+  // `node_tab` is from the days the pane had a Code tab: an old link's is
+  // dropped.
+  url.searchParams.delete("node_tab");
+  if (url.href !== window.location.href) {
+    window.history.replaceState(window.history.state, "", url);
+  }
+}
+
 // The last `fused whoami` handle per env (localStorage): see the whoami
 // step in the boot effect. A bare string, no JSON — nothing to parse wrong.
 const HANDLE_KEY = "canvases:handle:";
@@ -633,6 +670,10 @@ export default function CanvasWorkspace({
   // would run every render and drop a hop's ask off the URL — reviewer).
   const [bootFocus] = useState<CanvasFocus | null>(() => takeFocusFromUrl());
   const bootFocusRef = useRef<CanvasFocus | null>(bootFocus);
+  // The URL's comment ask (`takeCommentFromUrl`), the same way: spent on
+  // the frame's hello, or at once by a hop while the frame is up.
+  const [bootComment] = useState<string | null>(() => takeCommentFromUrl());
+  const pendingCommentRef = useRef<string | null>(bootComment);
   // WHAT THE WORKBENCH HOLDS SELECTED, as its echoes last said (the
   // `fused-embed-selection` listener): the pane's node is NOT the same
   // thing any more (2026-11-06) — a task's door shows a node's chat while
@@ -1317,6 +1358,17 @@ export default function CanvasWorkspace({
     if (!frame?.contentWindow || !origin) return;
     frame.contentWindow.postMessage({ type: "fused-embed-select", udfName }, origin);
   }, []);
+  // Open a comment thread in the workbench's comments drawer. Exact
+  // targetOrigin, like every message to the frame.
+  const sendOpenComment = useCallback((threadId: string) => {
+    const frame = frameRef.current;
+    const origin = baseOriginRef.current;
+    if (!frame?.contentWindow || !origin) return;
+    frame.contentWindow.postMessage({ type: "fused-embed-open-comment", threadId }, origin);
+  }, []);
+  // For the nav listener, which is set up once per canvas.
+  const sendOpenCommentRef = useRef(sendOpenComment);
+  sendOpenCommentRef.current = sendOpenComment;
   // FIT THE WHOLE CANVAS (owner, 2026-11-06: the chat head's Canvas tag
   // "deselects everything and fitViews the canvas"): `fused-embed-fit`,
   // which the workbench answers with its own fitView (application
@@ -2075,6 +2127,11 @@ export default function CanvasWorkspace({
       if (!here || here.env !== env || here.name !== name) return;
       const next = nodeFromUrl();
       const focus = takeFocusFromUrl();
+      const comment = takeCommentFromUrl();
+      if (comment) {
+        if (frameUpRef.current) sendOpenCommentRef.current?.(comment);
+        else pendingCommentRef.current = comment;
+      }
       const cur = nodeRef.current;
       // The hop's own view ask (`focus=`, the place tags from another
       // page): spent now, with the frame up — else on its hello.
@@ -2090,8 +2147,12 @@ export default function CanvasWorkspace({
       if (!next) {
         // A hop naming no node (a canvas task's door) leaves the workbench's
         // selection ALONE (owner, 2026-11-06: "opening and closing a task
-        // shouldn't select or deselect a node; only the tag selects").
-        if (cur) setNode(null);
+        // shouldn't select or deselect a node; only the tag selects"). A
+        // comment link keeps the page's node and its chat, and puts it back
+        // on the URL the link replaced.
+        const kept = nodeAfterBareHop(cur, comment);
+        if (kept) mirrorNodeToUrl(kept);
+        else if (cur) setNode(null);
         spendFocus();
         return;
       }
@@ -2320,6 +2381,11 @@ export default function CanvasWorkspace({
         // the full state sent above — its first delta ack — or after
         // HELLO_SETTLE_MS, whichever comes first.
         if (!kept && (focus === "node" || focus === "canvas")) armViewReask(ask);
+        // The URL's comment ask: the workbench keeps it until its comments
+        // are up, so it goes now.
+        const comment = pendingCommentRef.current;
+        pendingCommentRef.current = null;
+        if (comment) sendOpenComment(comment);
       }
       if (type === "fused-embed-delta-applied" || type === "fused-embed-delta-rejected") {
         // The ack moves the server's picture of THIS frame: only it may send one.
@@ -2491,7 +2557,7 @@ export default function CanvasWorkspace({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [seedToken, sendSelect, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
+  }, [seedToken, sendSelect, sendOpenComment, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
 
   // The hosted editor's URL, for the sync strip's workbench link.
   const workbenchUrl =
@@ -2500,22 +2566,7 @@ export default function CanvasWorkspace({
       : null;
 
   // Mirror the node onto this page's URL so a reload lands on it.
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (node) {
-      url.searchParams.set("node", node.udfName);
-      url.searchParams.set("node_file", node.file);
-    } else {
-      url.searchParams.delete("node");
-      url.searchParams.delete("node_file");
-    }
-    // `node_tab` is from the days the pane had a Code tab: an old link's is
-    // dropped.
-    url.searchParams.delete("node_tab");
-    if (url.href !== window.location.href) {
-      window.history.replaceState(window.history.state, "", url);
-    }
-  }, [node]);
+  useEffect(() => mirrorNodeToUrl(node), [node]);
 
   // After every push, tell the workbench's save chip it is published. This
   // names the UDFs it changed; the frame never reloads or re-fetches on it (the

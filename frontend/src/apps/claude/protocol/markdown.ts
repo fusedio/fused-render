@@ -7,7 +7,7 @@ import { Marked, type Tokenizer, type Tokens } from "marked";
 
 import { canRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 
-import { localPathFromHref } from "./filePaths";
+import { appRouteFromHref, localPathFromHref } from "./filePaths";
 import { faviconHtml, localLinkIconHtml, withLeadHtml } from "./link-icons";
 
 let md: ((t: string) => string) | null = null;
@@ -101,6 +101,11 @@ function mdSetup(): (t: string) => string {
             ` target="_blank" rel="noopener noreferrer">${withLeadHtml(localLinkIconHtml(local), text)}</a>`
           );
         }
+        // A link to one of the app's own pages (a canvas comment thread) is
+        // tagged `data-app-route`: MarkdownView opens it in place, and the
+        // href stays real so Cmd/Ctrl/middle-click still opens a tab.
+        const route = appRouteFromHref(href);
+        if (route) return `<a${cls} href="${attr(route)}" data-app-route="${attr(route)}">${text}</a>`;
         return `<a${cls} href="${attr(href || "")}" target="_blank" rel="noopener noreferrer">${withLeadHtml(faviconHtml(href || ""), text)}</a>`;
       },
     },

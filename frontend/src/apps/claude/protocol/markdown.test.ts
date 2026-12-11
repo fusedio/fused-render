@@ -165,3 +165,12 @@ test("a prose-labelled link does not get c-link-url", () => {
   expect(h).not.toContain("c-link-url");
   expect(h).toContain("c-link-lead");
 });
+
+test("a link to a canvas comment thread opens in the app, not the file preview or a new tab", () => {
+  const html = md("[the map thread](/canvases/prod/Wildfire?comment=thr_1)\n");
+  expect(html).toContain('href="/canvases/prod/Wildfire?comment=thr_1"');
+  expect(html).toContain('data-app-route="/canvases/prod/Wildfire?comment=thr_1"');
+  expect(html).not.toContain("data-path");
+  expect(html).not.toContain('target="_blank"');
+  expect(html).toContain(">the map thread</a>");
+});

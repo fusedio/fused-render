@@ -1109,3 +1109,21 @@ def test_a_layout_picture_without_the_app_origin_is_a_sentence(run_dir):
         assert "could not be drawn" in json.loads(res["content"][0]["text"])["error"]
     finally:
         server.close()
+
+
+def test_a_canvas_target_is_told_how_to_link_a_comment_thread(agent, tmp_path, monkeypatch):
+    """The link names this clone's own canvas page: nothing in the clone
+    says which environment it is, so the model is handed the path."""
+    root = tmp_path / "canvas"
+    clone = root / "unstable" / "user" / "demo"
+    clone.mkdir(parents=True)
+    (clone / "udf_1.py").write_text("def udf(): pass\n", encoding="utf-8")
+    monkeypatch.setattr(agent, "_canvases_root", lambda: str(root))
+    for target in (clone, clone / "udf_1.py"):
+        note = agent._canvas_comment_link_note(str(target))
+        assert "/canvases/unstable/demo?comment=<thread id>" in note
+    assert agent._canvas_comment_link_note(str(tmp_path / "elsewhere.py")) == ""
+    # A reference copy has no canvas page of its own to open.
+    ref = root / "unstable" / "team" / "demo"
+    ref.mkdir(parents=True)
+    assert agent._canvas_comment_link_note(str(ref)) == ""

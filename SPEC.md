@@ -14000,6 +14000,24 @@ off side.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+  *Opening a comment thread.* `comment=<thread id>` on a canvas page's URL
+  is a one-shot ask like `focus=`: the page takes it off the URL (replace,
+  no history entry) and posts `{type: "fused-embed-open-comment", threadId}`
+  to the workbench frame at its exact origin — on the frame's
+  `fused-embed-hello`, or at once when the frame is already up and the URL
+  changes in place. The workbench opens that thread beside its node or map
+  location when that is on the canvas, else in its comments drawer (canvas comments, the server-side threads of the Fused API; not the
+  `canvas.toml` notes). A workbench without the message ignores it.
+  `canvasPagePath(..., {comment})` builds one. *The agent links to a thread*
+  with it: a session on a canvas clone is told its own page path
+  (`_canvas_comment_link_note`) and writes `[label](/canvases/<env>/<name>?comment=<thread id>)`.
+  The chat renders a `/canvases/<env>/<name>` href as an in-app link
+  (`data-app-route`, no new tab, no file preview, which a bare `/x` href
+  otherwise gets): a click is an in-app hop, so on the canvas's own page it
+  is the page reading its new `comment=` ask; Cmd/Ctrl/middle-click opens
+  the href in a tab. The link names no node, but unlike another hop naming
+  none (a canvas task's door) it keeps the page's node and its chat, and
+  puts `node=` back on the URL (`nodeAfterBareHop`).
   A tag pressed in a rail card (window A or B, hover or click) keeps that
   card up across the tab it opens or switches to (D1592): the place change,
   the host's new path and the new tab's frame taking the keyboard do not
