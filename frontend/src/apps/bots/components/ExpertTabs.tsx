@@ -25,7 +25,10 @@ const KIND: Record<string, string> = { note: "Note", task: "Task", breakout: "Br
 
 const I = {
   file: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" /><path d="M14 3v5h5" /></svg>,
-  book: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19V5" /></svg>,
+  // A skill: a tool the agent picks up, so a wrench with AI sparkles.
+  tool: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 7.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.4-3.4a5.5 5.5 0 0 1-7.3 7.3l-6.3 6.3a2 2 0 0 1-2.8-2.8l6.3-6.3a5.5 5.5 0 0 1 7.3-7.3z" />
+    <path d="M5.5 1.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" strokeWidth="1" />
+    <path d="M19 15.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor" strokeWidth="1" /></svg>,
   right: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>,
   back: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>,
   down: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>,
@@ -151,7 +154,7 @@ export function SkillsTab({ s, skills, chat, onSettings }: { s: Expert; skills: 
       <div className="xp-tab">
         <button type="button" className="xp-back" onClick={() => { setOpen(null); setFull(false); }}><span className="xp-ico">{I.back}</span>All skills</button>
         <div className="xp-skhead">
-          <span className="xp-skico big">{I.book}</span>
+          <span className="xp-skico big">{I.tool}</span>
           <span><b>{skillTitle(k)}</b><code>{k.name} · {w.toLocaleString()} words</code></span>
         </div>
         {trig.length ? <Section label="Opens when you mention"><div className="xp-chips">{trig.map((t) => <span key={t} className="xp-chip">{t}</span>)}</div></Section> : null}
@@ -183,13 +186,13 @@ export function SkillsTab({ s, skills, chat, onSettings }: { s: Expert; skills: 
   }
   return (
     <div className="xp-tab">
-      <div className="xp-sum"><span>{plural(skills.length, "skill")} · it opens one when your words match</span>
+      <div className="xp-sum"><span>{plural(skills.length, "skill")}</span>
         <button type="button" className="xp-ghost" onClick={onSettings}><span className="xp-ico">{I.plus}</span>New</button></div>
       <ul className="xp-cards">
         {skills.map((x) => (
           <li key={x.name}>
             <button type="button" className="xp-skill" onClick={() => setOpen(x.name)}>
-              <span className="xp-skico">{I.book}</span>
+              <span className="xp-skico">{I.tool}</span>
               <span className="xp-skill-t"><b>{skillTitle(x)}</b><span>{Math.max(1, Math.round(words(x) / 230))} min read</span></span>
               <span className="xp-ico dim">{I.right}</span>
             </button>
