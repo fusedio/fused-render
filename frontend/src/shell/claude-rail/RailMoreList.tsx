@@ -26,6 +26,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Box } from "./rail-peek-lib";
+import { railBackKey, railOpensTo } from "@platform/lib/rail-side";
 
 /** One hidden task, in the hover row's words. */
 export interface MoreListItem {
@@ -81,7 +82,8 @@ export default function RailMoreList({
   onPointerLeave: () => void;
   /** A press inside: window A's (it is no outside press). */
   onPressInside: () => void;
-  /** Escape, ArrowRight, Tab: the window goes, the keyboard back to its ring. */
+  /** Escape, the arrow towards the rail (rail-side `railBackKey`), Tab: the
+   *  window goes, the keyboard back to its ring. */
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -138,7 +140,7 @@ export default function RailMoreList({
       const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
       if (t && t.scrollWidth > t.clientWidth + 1) {
         row.setAttribute("data-hint", t.textContent ?? "");
-        row.setAttribute("data-hint-side", "left");
+        row.setAttribute("data-hint-side", railOpensTo());
       } else {
         row.removeAttribute("data-hint");
         row.removeAttribute("data-hint-side");
@@ -157,7 +159,7 @@ export default function RailMoreList({
     else if (e.key === "ArrowUp") go(at < 0 ? rows.length - 1 : at - 1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(rows.length - 1);
-    else if (e.key === "Escape" || e.key === "ArrowRight" || e.key === "Tab") {
+    else if (e.key === "Escape" || e.key === railBackKey() || e.key === "Tab") {
       e.preventDefault();
       e.stopPropagation();
       onClose();

@@ -40,6 +40,7 @@ import {
   type PopoverGrip,
   type PopoverLimits,
 } from "./popover-place";
+import { flipGrip, railOnLeft } from "@platform/lib/rail-side";
 import { OVERLAY_EXIT_MS } from "@platform/lib/exit-animation";
 import {
   CLOSE_CONTROL_SELECTOR,
@@ -356,6 +357,13 @@ export interface ModalProps {
 }
 
 const POPOVER_GRIPS: readonly PopoverEdge[] = ["l", "t", "b", "tl", "bl"];
+
+/** …as they stand on screen: beside a rail on the left (platform/lib
+ *  rail-side) the mirror's, the edge away from the rail being the right one.
+ *  A held grip is named back for `popoverDrag` by the same turn. */
+function popoverGrips(): readonly PopoverGrip[] {
+  return railOnLeft() ? POPOVER_GRIPS.map(flipGrip) : POPOVER_GRIPS;
+}
 
 /** Presses inside these never dismiss a popover-mode dialog (Modal `popover`). */
 const POPOVER_KEEP = '.modal-overlay, [role="dialog"], [data-radix-popper-content-wrapper], [data-modal-popover-keep]';
@@ -808,9 +816,10 @@ export function Modal({
     let next: PopoverBox & { height: number };
     if (resize.drag) next = resize.drag(start.edge, start.box, e.clientX - start.x, e.clientY - start.y);
     else {
-      if (!view || !isPopoverEdge(start.edge)) return;
+      const edge = railOnLeft() ? flipGrip(start.edge) : start.edge;
+      if (!view || !isPopoverEdge(edge)) return;
       const asked = popoverDrag(
-        start.edge,
+        edge,
         start.box,
         e.clientX - start.x,
         e.clientY - start.y,
@@ -819,7 +828,7 @@ export function Modal({
         start.floor,
         start.bounds ?? undefined,
       );
-      next = resize.adjust ? resize.adjust(asked, start.edge, start.box) : asked;
+      next = resize.adjust ? resize.adjust(asked, edge, start.box) : asked;
     }
     dragLast.current = next;
     setDragBox((was) =>
@@ -1091,7 +1100,7 @@ export function Modal({
             height: dragBox?.height ?? place?.height ?? 0,
           }}
         >
-          {(resize.grips ?? POPOVER_GRIPS).map((edge) => (
+          {(resize.grips ?? popoverGrips()).map((edge) => (
             <div
               key={edge}
               className={"modal-popover-grip is-" + edge + (gripHeld === edge ? " is-active" : "")}
@@ -1112,7 +1121,7 @@ export function Modal({
               onLostPointerCapture={() => dragStart.current && endDrag()}
             />
           ))}
-          {(resize.grips ?? POPOVER_GRIPS).map((e) => (
+          {(resize.grips ?? popoverGrips()).map((e) => (
             <div key={"ring-" + e} className={"rail-grip-ring is-" + e} />
           ))}
         </div>

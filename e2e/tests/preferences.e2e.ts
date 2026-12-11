@@ -70,6 +70,49 @@ describe('Preferences', () => {
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
-    expect(await prefs.read()).toEqual({ reader: true, monitor: false });
+    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false });
+  });
+
+  // Plain locators, no agent.act: nothing here needs a recording. The rail is
+  // the shell's `aside.claude-rail`; it moves into the left nav live.
+  test('turning Tasks on the left on moves the task rail into the left nav', async ({ app, browser, prefs }) => {
+    void prefs; // puts the switch back in its finally
+    const html = browser.locator('html');
+    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const rowRail = browser.locator('div.shell-main-row.ws-row > aside.claude-rail[aria-label="Claude"]');
+    const navRail = browser.locator('nav#sidebar div.sidebar-rail-seat aside.claude-rail[aria-label="Claude"]');
+    const door = browser.locator('button[data-rail-door="plus"]');
+    const panel = browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)');
+    const wsLeft = browser.locator('div.ws-left');
+    const x = async (l: typeof wsLeft) => (await l.boundingBox())!.x;
+
+    await app.open('/preferences');
+    await toggle.waitFor();
+    await expect(rowRail).toBeVisible();
+    await expect(browser.locator('nav#sidebar aside.claude-rail')).toHaveCount(0);
+    await expect(toggle).not.toBeChecked();
+    const width = await browser.evaluate(() => window.innerWidth);
+    await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
+
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(browser).toHaveClass(html, /\btasks-left\b/);
+    await expect(navRail).toBeVisible();
+    await expect(browser.locator('aside.claude-rail')).toHaveCount(1);
+    await expect(rowRail).toHaveCount(0);
+    await expect(browser.locator('nav#sidebar button[data-rail-door="plus"]')).toBeVisible();
+    await expect.poll(async () => (await navRail.boundingBox())!.x).toBe(0);
+
+    await door.click();
+    await panel.waitFor();
+    await expect.poll(async () => (await x(panel)) < (await x(wsLeft))).toBe(true);
+
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(browser).not.toHaveClass(html, /\btasks-left\b/);
+    await expect(rowRail).toBeVisible();
+    await expect(navRail).toHaveCount(0);
+    await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
+    await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
   });
 });

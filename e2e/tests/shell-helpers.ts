@@ -21,7 +21,7 @@ import { test as base } from './fixtures.ts';
 type TerminalRow = { id: string; kind?: string };
 
 /** The switches the Preferences tests flip, as GET /api/prefs reports them. */
-export type PrefSwitches = { reader: boolean; monitor: boolean };
+export type PrefSwitches = { reader: boolean; monitor: boolean; tasksLeft: boolean };
 
 export type PrefsApi = {
   /** The current values of the switches the tests flip. */
@@ -46,8 +46,12 @@ async function shellIds(baseUrl: string): Promise<string[]> {
 async function readSwitches(baseUrl: string): Promise<PrefSwitches> {
   const res = await fetch(new URL('/api/prefs', baseUrl));
   expect(res.status).toBe(200);
-  const body = (await res.json()) as { reader: { enabled: boolean }; monitor: { enabled: boolean } };
-  return { reader: body.reader.enabled, monitor: body.monitor.enabled };
+  const body = (await res.json()) as {
+    reader: { enabled: boolean };
+    monitor: { enabled: boolean };
+    tasks_left_enabled?: boolean;
+  };
+  return { reader: body.reader.enabled, monitor: body.monitor.enabled, tasksLeft: body.tasks_left_enabled === true };
 }
 
 async function closedCount(baseUrl: string): Promise<number> {
@@ -88,7 +92,11 @@ export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: 
       const res = await fetch(new URL('/api/prefs', app.baseUrl), {
         method: 'PUT',
         headers: FUSED,
-        body: JSON.stringify({ reader_enabled: original.reader, monitor_enabled: original.monitor }),
+        body: JSON.stringify({
+          reader_enabled: original.reader,
+          monitor_enabled: original.monitor,
+          tasks_left_enabled: original.tasksLeft,
+        }),
       });
       expect(res.status).toBe(200);
     }

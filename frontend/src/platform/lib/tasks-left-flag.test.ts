@@ -1,0 +1,213 @@
+// The flag's contract (tasks-left-flag.ts): the memo is the first answer and
+// puts the class on <html> at init, the one prefs read overrides it (unless a
+// publish happened meanwhile), a failed read keeps the memo, a `storage` event
+// from another document is adopted, and subscribers hear only a real change.
+// Each test loads a FRESH module instance (bun keys modules by specifier, query
+// included) because the module reads its memo and wires its listener at import.
+import { installDomShim } from "@platform/lib/testDomShim";
+installDomShim();
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { dropSharedPrefsRead } from "@platform/lib/api";
+
+type Mod = typeof import("@platform/lib/tasks-left-flag");
+type Deferred = { resolve: (v: unknown) => void; reject: (e: Error) => void };
+
+const KEY = "fused-render:tasks-left";
+const g = globalThis as Record<string, unknown>;
+const saved = { window: g.window, document: g.document, localStorage: g.localStorage, fetch: g.fetch };
+
+let store: Map<string, string>;
+let classes: Set<string>;
+let storageListeners: ((e: { key: string | null; newValue: string | null }) => void)[];
+let pending: Deferred[];
+let n = 0;
+
+beforeEach(() => {
+  store = new Map();
+  classes = new Set();
+  storageListeners = [];
+  pending = [];
+  g.localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  g.window = {
+    addEventListener: (t: string, fn: never) => {
+      if (t === "storage") storageListeners.push(fn);
+    },
+    removeEventListener() {},
+  };
+  g.document = {
+    documentElement: {
+      classList: {
+        toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)),
+        contains: (c: string) => classes.has(c),
+      },
+    },
+  };
+  dropSharedPrefsRead();
+  g.fetch = (() =>
+    new Promise((resolve, reject) => {
+      pending.push({
+        resolve: (body) => resolve({ ok: true, status: 200, json: async () => body }),
+        reject,
+      });
+    })) as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  g.window = saved.window;
+  g.document = saved.document;
+  g.localStorage = saved.localStorage;
+  g.fetch = saved.fetch;
+});
+
+async function load(): Promise<Mod> {
+  const specifier = `./tasks-left-flag.ts?case${n++}`; // a variable: tsc must not resolve the query path
+  return (await import(specifier)) as Mod;
+}
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+async function answer(i: number, body: unknown) {
+  pending[i].resolve(body);
+  await settle();
+}
+function count(m: Mod): { calls: number; off: () => void } {
+  const box = { calls: 0, off: () => {} };
+  box.off = m.subscribeTasksLeft(() => void box.calls++);
+  return box;
+}
+const fireStorage = (key: string | null, newValue: string | null) =>
+  storageListeners.forEach((fn) => fn({ key, newValue }));
+
+test("with no memo the flag is off, there is no class, and one prefs read is made", async () => {
+  const m = await load();
+  expect(m.tasksLeftNow()).toBe(false);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(false);
+  expect(pending).toHaveLength(1);
+});
+
+test("a memo of 1 is the value and the class at init, before the read answers", async () => {
+  store.set(KEY, "1");
+  const m = await load();
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});
+
+test("the prefs read overrides the memo, rewrites it, fixes the class, and tells subscribers once", async () => {
+  store.set(KEY, "1");
+  const m = await load();
+  const sub = count(m);
+  await answer(0, { tasks_left_enabled: false });
+  expect(m.tasksLeftNow()).toBe(false);
+  expect(store.get(KEY)).toBe("0");
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(false);
+  expect(sub.calls).toBe(1);
+});
+
+test("a read that agrees with the memo changes nothing and tells nobody; absence reads as off", async () => {
+  store.set(KEY, "1");
+  const m = await load();
+  const sub = count(m);
+  await answer(0, { tasks_left_enabled: true });
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(sub.calls).toBe(0);
+
+  store.clear();
+  const m2 = await load();
+  await answer(1, {});
+  expect(m2.tasksLeftNow()).toBe(false);
+  expect(store.get(KEY)).toBe("0");
+});
+
+test("a failed read keeps the memo's value", async () => {
+  store.set(KEY, "1");
+  const m = await load();
+  pending[0].reject(new Error("offline"));
+  await settle();
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});
+
+test("a publish sets the value, memo and class, and beats a read still in flight", async () => {
+  const m = await load();
+  const sub = count(m);
+  m.publishTasksLeft(true);
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+  expect(sub.calls).toBe(1);
+
+  await answer(0, { tasks_left_enabled: false }); // departed before the publish
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(sub.calls).toBe(1);
+
+  m.publishTasksLeft(false);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(false);
+  expect(sub.calls).toBe(2);
+});
+
+test("subscribers hear only a real change, and not after they unsubscribe", async () => {
+  const m = await load();
+  const sub = count(m);
+  m.publishTasksLeft(false); // already off
+  expect(sub.calls).toBe(0);
+  m.publishTasksLeft(true);
+  m.publishTasksLeft(true);
+  expect(sub.calls).toBe(1);
+  sub.off();
+  m.publishTasksLeft(false);
+  expect(sub.calls).toBe(1);
+});
+
+test("a storage event from another document updates value, class and subscribers without writing the memo", async () => {
+  const m = await load();
+  const sub = count(m);
+  await answer(0, { tasks_left_enabled: false });
+  const writes: string[] = [];
+  const realSet = (g.localStorage as Storage).setItem;
+  (g.localStorage as Storage).setItem = (k: string, v: string) => {
+    writes.push(k);
+    realSet.call(g.localStorage, k, v);
+  };
+
+  fireStorage("some-other-key", "1"); // not ours
+  expect(m.tasksLeftNow()).toBe(false);
+
+  fireStorage(KEY, "1");
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+  expect(sub.calls).toBe(1);
+
+  fireStorage(KEY, "1"); // same value: no notice
+  expect(sub.calls).toBe(1);
+
+  fireStorage(KEY, "0");
+  expect(m.tasksLeftNow()).toBe(false);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(false);
+  expect(sub.calls).toBe(2);
+  expect(writes).toEqual([]);
+});
+
+test("a storage event beats a read still in flight", async () => {
+  const m = await load();
+  fireStorage(KEY, "1");
+  await answer(0, { tasks_left_enabled: false });
+  expect(m.tasksLeftNow()).toBe(true);
+});
+
+test("localStorage that throws is tolerated", async () => {
+  g.localStorage = {
+    getItem: () => {
+      throw new Error("denied");
+    },
+    setItem: () => {
+      throw new Error("denied");
+    },
+  };
+  const m = await load();
+  expect(m.tasksLeftNow()).toBe(false);
+  m.publishTasksLeft(true);
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});

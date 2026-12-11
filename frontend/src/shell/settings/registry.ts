@@ -179,6 +179,14 @@ const ENTRIES = [
     keywords: "theme palette contrast high-contrast midnight color accessibility",
   },
   {
+    id: "tasks-left",
+    group: "general",
+    section: "Appearance",
+    label: "Tasks on the left",
+    description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
+    keywords: "tasks rail left panel layout sidebar chat",
+  },
+  {
     id: "native-windows",
     needs: "native_windows",
     group: "general",
