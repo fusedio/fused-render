@@ -36,6 +36,7 @@ import faulthandler
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1057,6 +1058,35 @@ def _no_contrib_sweep_thread(monkeypatch):
     from fused_render.contrib import refresh
 
     monkeypatch.setattr(refresh, "start", lambda: None)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_real_github():
+    """No test may run the real `gh` (contrib/gh.py's `_spawn_gh`, the one
+    place the contribution loop spawns it).
+
+    The per-thread fixtures above keep finding the same leak one thread at a
+    time: contrib's job, classify, inbox and merge threads all end in
+    `_Real._api` -> `_spawn_gh` when `FUSED_RENDER_CONTRIB_FAKE_GH` is unset,
+    and outlive the test that started them. On CI the runner HAS a `gh` on
+    PATH, so such a thread ran real `gh api` mid-way through
+    test_index_runner, whose global `subprocess.Popen` fake caught the two
+    calls (`assert 3 == 1`); on a developer machine it would hit GitHub as
+    the developer. Guarded at the spawn, for the whole session (a leaked
+    thread fires between tests too), answering what an unauthenticated `gh`
+    answers: exit 4, signed out. Tests that need GitHub use the fake."""
+    from fused_render.contrib import gh
+
+    real = gh._spawn_gh
+
+    def signed_out(cmd, stdin_text, timeout):
+        return subprocess.CompletedProcess(
+            cmd, 4, stdout="",
+            stderr="To get started with GitHub CLI, please run:  gh auth login\n")
+
+    gh._spawn_gh = signed_out
+    yield
+    gh._spawn_gh = real
 
 
 @pytest.fixture(autouse=True)
