@@ -103,7 +103,7 @@ import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
 import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
 import SettingsModalHost from "@shell/SettingsModalHost";
-import { IS_SETTINGS_FRAME } from "@platform/lib/settings-modal";
+import { IS_SETTINGS_FRAME, deferSettingsOpen } from "@platform/lib/settings-modal";
 import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
@@ -766,6 +766,14 @@ export default function App({ config }: { config: Config }) {
   // else — an embed, the right panel — it is Home. A host may
   // sit on it (it mirrors its active tab) and keeps its query and state.
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
+    history.replaceState(null, "", "/home");
+  }
+  // PREFERENCES IS ONLY EVER THE MODAL (settings-modal.ts): a window that
+  // loads it (a direct URL, a deep link) shows Home with the modal over it.
+  // Only where the modal is drawn (SettingsModalHost, below); a host's tab on
+  // it is the host's to close (WorkspaceHost `adoptArrival`).
+  if (location.pathname === "/preferences" && !wsHost && !NO_SHELL_CHROME) {
+    deferSettingsOpen(location.pathname + location.search + location.hash);
     history.replaceState(null, "", "/home");
   }
   // The server runs no bots on Windows, but the Bots page still opens there for

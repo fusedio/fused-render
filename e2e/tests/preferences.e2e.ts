@@ -1,5 +1,5 @@
-// The Preferences page (/preferences), opened as a tab: the page renders in
-// the iframe titled "Preferences". Switch names carry their info button's
+// The Preferences page (/preferences), only ever the settings modal: the page
+// renders in the modal's iframe titled "Preferences". Switch names carry their info button's
 // label ("Reader About Reader") and group buttons their setting count
 // ("Chats & tasks 9"), so both are matched by their start.
 import { describe, expect } from 'e2e';

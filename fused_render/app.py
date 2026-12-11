@@ -2119,12 +2119,12 @@ def main() -> None:
             setup = deployment_payload_from(raw)
             if setup and state["ready"] and state["windows"] is not None:
                 # A workbench's setup link comes back to the window the
-                # person left for the browser (its Add dialog reopens on the
-                # link there), not a new one.
+                # person left for the browser: into its open settings modal
+                # (the Add page reopens on the link there), not a new one.
                 from PyObjCTools import AppHelper
 
                 AppHelper.callAfter(
-                    state["windows"].open_in_last_used,
+                    state["windows"].open_settings_in_last_used,
                     f"http://127.0.0.1:{port}{DEPLOYMENT_PREFS_PAGE}&{ADD_DEPLOYMENT_PARAM}={setup}")
                 continue
             app_dir = openurls_app_folder(raw)

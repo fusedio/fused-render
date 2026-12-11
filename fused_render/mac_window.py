@@ -1861,18 +1861,24 @@ class WindowManager:
         else:
             win.show()
 
-    def open_in_last_used(self, url: str) -> None:
-        """Show ``url`` in the window last used (an app's run window and
-        popups skipped) instead of a new one: a tab of it when it is a host,
-        else it loads ``url``. A new window only when none is open. Main
-        thread."""
+    def open_settings_in_last_used(self, url: str) -> None:
+        """Show ``url`` (a settings page) in the window last used (an app's
+        run window and popups skipped) instead of a new one, in its settings
+        modal (`window_policy.settings_open_script`, decided in the page). A
+        new window only when none is open. Main thread."""
         win = self._pick([w for w in self._windows
                           if w.ns is not None and w.view != "embed" and not w._popup])
-        if win is None:
+        if win is None or win.webview is None:
             self.open(url)
-        elif not self.send_to_host(win, url):
-            self.load_here(win, url)
-            win.show()
+            return
+        try:
+            win.webview.evaluateJavaScript_completionHandler_(
+                window_policy.settings_open_script(url), None)
+        except Exception:  # noqa: BLE001 — the link is never lost to the page
+            logger.exception("could not hand %s to the window", url)
+            self.open(url)
+            return
+        win.show()
 
     def show_bot(self, bid: str, as_tab: bool = True) -> None:
         """The menu-bar Dock's bot tiles: select bot ``bid`` in a Bots-page
