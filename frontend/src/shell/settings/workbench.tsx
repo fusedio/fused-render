@@ -165,7 +165,7 @@ export function WorkbenchSection({
                 key={env}
                 env={env}
                 status={status}
-                isDefault={env === defaultEnv && hasEnvChoice(prefs)}
+                isDefault={env === defaultEnv && (prefs.workbench?.enabled ?? []).includes(env)}
                 onOpen={() => onOpen({ kind: "env", env })}
               />
             ))}
@@ -468,7 +468,7 @@ function EnvPage({
           <h2>{info.label}</h2>
           <p>{info.host || "No URL"}</p>
         </div>
-        {isDefault && hasEnvChoice(prefs) && <span className="wb-tag wb-tag-default">Default</span>}
+        {isDefault && on && <span className="wb-tag wb-tag-default">Default</span>}
         {deployment && (
           <div className="wb-page-actions">
             <Button
