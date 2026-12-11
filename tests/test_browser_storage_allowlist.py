@@ -54,6 +54,7 @@ ALLOWED = {
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker
     "shell/tasks-lib.ts": "display",                # Tasks "Sort by" choice (per viewer)
     "shell/tasksPulse.ts": "signal",                # chat-activity listener (+ seen import)
+    "shell/usage-lib.ts": "display",                # Token chip's last picked harness tab (per viewer)
     # ---- apps -------------------------------------------------------------
     "apps/ai_models/local/HubSearchScreen.tsx": "cache",
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)

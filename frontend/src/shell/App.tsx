@@ -85,6 +85,7 @@ import { STEP_PARAM as ONBOARDING_STEP_PARAM } from "@shell/onboarding/nav";
 import StatusBar from "@platform/ui/StatusBar";
 import ModelsDock from "@shell/ModelsDock";
 import SystemDock from "@shell/SystemDock";
+import UsageDock from "@shell/UsageDock";
 import UpdatesDock from "@shell/UpdatesDock";
 import { useMonitorFeature } from "@platform/lib/monitor-flag";
 import ActivityDock from "@shell/ActivityDock";
@@ -1352,6 +1353,7 @@ export default function App({ config }: { config: Config }) {
             updates={<UpdatesDock version={config.version} hasUpdater={config.update != null} />}
             system={monitorOn === true && <SystemDock />}
             models={<ModelsDock />}
+            usage={<UsageDock />}
             /* D586/D662: every terminal job is re-routed from Activity to
                Notifications, and this is the one place both sections are in
                scope. Plain prop wiring on purpose — the alternative was a
