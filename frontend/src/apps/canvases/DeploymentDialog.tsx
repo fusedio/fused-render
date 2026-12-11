@@ -719,9 +719,9 @@ export function DeploymentDialog({
   if (inline) {
     return (
       <div className="flex flex-col gap-4">
-        {/* The modal's body class, so the dd-* skins (and its field skins)
-            reach the same controls here. */}
-        <div className="deploy-body dd-inline">{body}</div>
+        {/* dd-inline: the dd-* skins the modal keys off .deploy-body
+            (canvases.css), without its generic button skin. */}
+        <div className="dd-inline">{body}</div>
         {footer}
       </div>
     );

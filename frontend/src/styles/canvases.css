@@ -1497,8 +1497,9 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 
 /* Add deployment dialog (DeploymentDialog.tsx): its quiet text actions and
    segmented control. Plain CSS, not utilities, because the modal's generic
-   `.deploy-body button` skin is unlayered and would win over Tailwind. */
-.deploy-body button.dd-link {
+   `.deploy-body button` skin is unlayered and would win over Tailwind.
+   .dd-inline: the same form drawn in Preferences (no modal body). */
+:is(.deploy-body, .dd-inline) button.dd-link {
   align-self: auto;
   border: 0;
   border-radius: 6px;
@@ -1507,12 +1508,12 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   font-size: 12.5px;
   color: var(--fg-muted);
 }
-.deploy-body button.dd-link:hover:not(:disabled) {
+:is(.deploy-body, .dd-inline) button.dd-link:hover:not(:disabled) {
   background: transparent;
   border-color: transparent;
   color: var(--fg);
 }
-.deploy-body button.dd-seg {
+:is(.deploy-body, .dd-inline) button.dd-seg {
   align-self: auto;
   height: 28px;
   border: 0;
@@ -1522,23 +1523,18 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   font-size: 12.5px;
   color: var(--fg-muted);
 }
-.deploy-body button.dd-seg:hover:not(:disabled) {
+:is(.deploy-body, .dd-inline) button.dd-seg:hover:not(:disabled) {
   background: transparent;
   border-color: transparent;
   color: var(--fg);
 }
-.deploy-body button.dd-seg[aria-checked="true"],
-.deploy-body button.dd-seg[aria-checked="true"]:hover:not(:disabled) {
+:is(.deploy-body, .dd-inline) button.dd-seg[aria-checked="true"],
+:is(.deploy-body, .dd-inline) button.dd-seg[aria-checked="true"]:hover:not(:disabled) {
   background: var(--bg-popover, var(--bg));
   color: var(--fg);
   box-shadow: 0 1px 2px var(--shadow-ink);
 }
-/* Drawn inline in Preferences: the class for its skins, not the modal's box. */
-.deploy-body.dd-inline {
-  padding: 0;
-  overflow: visible;
-}
-.deploy-body button.dd-icon {
+:is(.deploy-body, .dd-inline) button.dd-icon {
   align-self: auto;
   display: inline-flex;
   align-items: center;
@@ -1552,14 +1548,14 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   padding: 0;
   color: var(--fg-muted);
 }
-.deploy-body button.dd-icon:hover:not(:disabled) {
+:is(.deploy-body, .dd-inline) button.dd-icon:hover:not(:disabled) {
   background: color-mix(in srgb, var(--fg) 8%, transparent);
   border-color: transparent;
   color: var(--fg);
 }
-.deploy-body button.dd-link:focus-visible,
-.deploy-body button.dd-seg:focus-visible,
-.deploy-body button.dd-icon:focus-visible {
+:is(.deploy-body, .dd-inline) button.dd-link:focus-visible,
+:is(.deploy-body, .dd-inline) button.dd-seg:focus-visible,
+:is(.deploy-body, .dd-inline) button.dd-icon:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
