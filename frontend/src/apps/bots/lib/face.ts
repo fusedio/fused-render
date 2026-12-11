@@ -72,7 +72,7 @@ export const faceOf = (b: FaceSubject): FaceDraft => {
     shape: f.shape && FACE_SHAPES[f.shape] ? f.shape : keys[h % keys.length],
     // A locked mark (Super Bot) always sits on its own disc colour: a stored colour from an earlier build (or the
     // mark's own orange) would otherwise paint the disc the same as the rays and swallow the mark.
-    color: icon && BRANDS[icon].locked ? BRANDS[icon].color : okColor ? c : icon ? BRANDS[icon].color : FACE_COLORS[1 + (h >> 4) % (FACE_COLORS.length - 1)],
+    color: icon && BRANDS[icon].locked ? BRANDS[icon].color : okColor ? c : icon ? BRANDS[icon].color : FACE_COLORS[1 + (h >>> 4) % (FACE_COLORS.length - 1)],
     icon,
   };
 };

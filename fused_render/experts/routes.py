@@ -15,7 +15,7 @@ from fastapi import APIRouter, Body, Header, Query
 from fastapi.responses import JSONResponse
 
 from fused_render.server.common import _error, _require_fused
-from fused_render.experts import appdoor, chat, history, launch, notes, owned, services, show, store, tasks, update
+from fused_render.experts import appdoor, chat, history, launch, notes, overview, owned, services, show, store, tasks, update
 from fused_render.bots import tasktools
 from fused_render.experts import home as hm
 
@@ -372,6 +372,12 @@ def experts_skill_delete(spec_id: str, name: str, x_fused: str | None = Header(d
     if guard := _require_fused(x_fused):
         return guard
     return _skill_write(spec_id, name, lambda home: hm.skill_delete(home, name) or name.strip())
+
+
+@router.get(P + "/{spec_id}/overview")
+@_handled
+def experts_overview(spec_id: str):
+    return overview.read(_spec(spec_id))
 
 
 @router.get(P + "/{spec_id}/notes")

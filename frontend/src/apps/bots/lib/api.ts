@@ -588,6 +588,21 @@ export interface ExpertPackagePlan {
   text_problem: string | null; memory_text_problem: string | null;
 }
 /** /api/experts/<id>/… (fused_render/experts/routes.py). */
+/** GET /api/experts/<id>/overview (experts/overview.py): the Overview tab. `card` is the learning run's own words
+ *  (null until one writes it); `helped` counts conversations by kind; `recent` the 3 newest (a task's
+ *  `session_id` opens it in Tasks); `ask` the card's questions, else `topics` from its skills. */
+export interface ExpertOverview {
+  card: { line: string; sub: string; stat: { value: string; label: string } | null; ask: string[] } | null;
+  helped: { task: number; breakout: number; chat: number; app: number };
+  recent: { kind: "task" | "breakout" | "chat" | "app"; title: string; at: number; session_id: string }[];
+  facts: number;
+  skills: number;
+  ask: string[];
+  topics: string[];
+  learned: { sha: string; at: number; text: string } | null;
+  session_id: string;
+}
+
 export const expertApi = {
   create: (body: ExpertBody) => post<Expert>("/api/experts", body, "new expert"),
   patch: (id: string, body: ExpertBody) => request<Expert>("PATCH", sid(id), body, "expert settings"),
@@ -600,6 +615,7 @@ export const expertApi = {
   /** Pin to the top of the Bots list, or unpin. */
   pin: (id: string, pinned: boolean) => post<Ok>(`${sid(id)}/pin`, { pinned }, "pin"),
   memory: (id: string) => get<{ text: string }>(`${sid(id)}/memory`, "expert memory"),
+  overview: (id: string) => get<ExpertOverview>(`${sid(id)}/overview`, "expert overview"),
   packagePlan: (id: string) => get<ExpertPackagePlan>(`${sid(id)}/package`, "expert package plan"),
   packageWrite: (id: string, body: { memory: boolean; file_name?: string }) => post<{ ok: true; path: string }>(`${sid(id)}/package`, body, "export expert"),
   skills: (id: string) => get<{ skills: ExpertSkill[] }>(`${sid(id)}/skills`, "expert skills"),

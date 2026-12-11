@@ -698,6 +698,58 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page :is(button.xp-head, .xp-head.static) { display: flex; flex-direction: column; gap: 3px; width: 100%; min-width: 0; padding: 7px 10px;
   border-radius: 7px; background: transparent; color: var(--muted); text-align: left; font-size: 12px; font-weight: inherit; line-height: 1.45; }
 .bots-page button.xp-head:hover { background: var(--hover); }
+/* Overview (ExpertPane): its card in its own words, two tiles, Lately, questions, and quietly what it last learned. */
+.bots-page .xp-ov { --ov-tile: color-mix(in srgb, var(--text) 3.5%, transparent); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding-bottom: 12px; color: var(--muted); font-size: 12.5px; }
+.bots-page .xp-ov .k-task { --k: #7fb0ff; } .bots-page .xp-ov .k-breakout { --k: #b994ff; }
+.bots-page .xp-ov .k-chat { --k: #9a9da4; } .bots-page .xp-ov .k-app { --k: #e6a83e; }
+.bots-page .xp-ov-sec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bots-page .xp-ov-sec > .xp-lbl { display: flex; align-items: baseline; margin: 0 0 0 2px; font-size: 10.5px; letter-spacing: .08em; }
+.bots-page .xp-ov-card { display: flex; flex-direction: column; gap: 12px; padding: 18px 16px 16px; border-radius: 18px; border: 1px solid var(--line);
+  background: radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--face, var(--accent)) 10%, transparent), transparent 60%), var(--ov-tile); }
+.bots-page .xp-ov-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bots-page .xp-ov-face { flex: none; width: 60px; height: 60px; margin: -4px 0 -4px -4px; }
+.bots-page .xp-ov-face svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.bots-page .xp-ov-name { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.bots-page .xp-ov-name b { color: var(--text); font-size: 15.5px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bots-page .xp-ov-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 8px; border-radius: 999px; font-size: 11.5px; line-height: 16px;
+  color: color-mix(in srgb, var(--text) 82%, transparent); background: color-mix(in srgb, var(--text) 7%, transparent); }
+.bots-page .xp-ov-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.bots-page .xp-ov-pill.wait::before { background: #e6a83e; }
+.bots-page .xp-ov-pill.busy::before { background: var(--accent); animation: xp-ov-pulse 1.4s ease-in-out infinite; }
+@keyframes xp-ov-pulse { 50% { opacity: .35; } }
+.bots-page .xp-ov-line { margin: 2px 0 0; color: var(--text); font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.012em; text-wrap: balance; }
+.bots-page .xp-ov-sub { margin: -6px 0 0; color: color-mix(in srgb, var(--text) 68%, transparent); font-size: 12.5px; line-height: 1.45; }
+.bots-page .xp-ov-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.bots-page .xp-ov-bar span { min-width: 6px; background: var(--k); }
+.bots-page .xp-ov-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: -6px 0 0; font-size: 11px; }
+.bots-page .xp-ov-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.bots-page .xp-ov-legend span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--k); }
+.bots-page .xp-ov-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+.bots-page .xp-ov-tile { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--ov-tile); }
+.bots-page .xp-ov-tile b { flex: none; color: var(--text); font-size: 22px; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bots-page .xp-ov-tile.own b { color: var(--accent-text); }
+.bots-page .xp-ov-tile[class*=" k-"] b { color: var(--k); }
+.bots-page .xp-ov-tile span { min-width: 0; font-size: 12px; line-height: 1.3; }
+.bots-page .xp-ov-total { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 11px; }
+.bots-page .xp-ov .xp-rows { gap: 6px; }
+.bots-page .xp-ov .xp-row { border-radius: 12px; background: var(--ov-tile); }
+.bots-page .xp-ov .xp-head { padding: 9px 12px; border-radius: 12px; }
+.bots-page .xp-ov .xp-line { gap: 10px; font-size: 12.5px; }
+.bots-page .xp-ov .xp-when { font-size: 11.5px; color: var(--muted); }
+.bots-page a.xp-head.xp-ov-link { display: flex; flex-direction: column; color: var(--muted); text-decoration: none; }
+.bots-page a.xp-head.xp-ov-link:hover { background: var(--hover); }
+.bots-page .xp-ov-kind { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 11px; line-height: 16px;
+  color: color-mix(in srgb, var(--k) 80%, var(--text)); background: color-mix(in srgb, var(--k) 16%, transparent); }
+.bots-page .xp-ov-asks { display: flex; flex-wrap: wrap; gap: 6px; }
+.bots-page .xp-ov-ask { max-width: 100%; padding: 6px 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); background: transparent;
+  color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background .12s, border-color .12s; }
+.bots-page .xp-ov-ask:hover { background: var(--hover); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.bots-page .xp-ov-learned { margin-top: 10px; padding: 0 2px; }
+.bots-page .xp-ov-learned .xp-line { margin: 0 0 4px; font-size: 11px; }
+.bots-page .xp-ov .xp-ov-read { padding: 0; border: 0; background: none; font: inherit; color: color-mix(in srgb, var(--text) 70%, transparent); cursor: pointer; }
+.bots-page .xp-ov .xp-ov-read:hover { color: var(--text); text-decoration: underline; }
+.bots-page .xp-ov-said { margin: 0; color: color-mix(in srgb, var(--text) 62%, transparent); font-size: 12px; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bots-page .xp-detail { display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 10px; min-width: 0; }
 .bots-page .shotwrap img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .bots-page .shotwrap .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); background: var(--card); text-align: center; padding: 20px; font-size: 12px; }

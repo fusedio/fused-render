@@ -50,6 +50,8 @@ folder exists, an expert's sessions never list as tasks (`tasks._expert_session`
         .claude/settings.json     exactly {"autoMemoryEnabled": false}
         inbox/*.md                what the next learning run reads (§5)
         inbox-archive/*.md        entries a clean run learned from, moved there, same names; nothing reads them
+        overview.json             the Overview card in its own words (§6, §11), written by a learning run; absent
+                                  until one does; committed but not knowledge (no `changed`), never exported
         .gitignore                `.expert/`
         .expert/state.json    the app's state for this home (below); not in git
         .git/                     history, committed only by the app (§7)
@@ -422,7 +424,10 @@ text; the app measures nothing. A line it
 removes or replaces because it is out of date, merged or making room goes to `memory-archive.md` with the date, but
 one shown wrong is simply deleted (the charter tells the main chat the same); is told the app archives `inbox/` when
 it finishes; then says in a few plain sentences what the conversations showed working or failing, what it added,
-changed and left out and why, without mentioning files, transcripts, reports or how this works. No agent file is
+changed and left out and why, without mentioning files, transcripts, reports or how this works. It also rewrites
+`overview.json`, its Overview card, in its own voice: `line` (first person, playful, ≤60 chars, no numbers), `sub`
+(one concrete sentence, ≤110), `stat` (`{value ≤10, label}`, its best measured result, or null) and `ask` (three
+questions, ≤50 each); `overview.read` shape-checks and clips it, so a bad file only falls back. No agent file is
 needed: CLI 2.1.328's `Agent` tool takes `model` per call, and a reader inherits the run's mode and permission
 server.
 
@@ -579,6 +584,9 @@ installed app with that id, both null when it owns none or none is found).
     DELETE /api/experts/{id}/notes/{name}     {"ok": true}; 404 "no such note"
     GET    /api/experts/{id}/changes          {"changes": [{sha, at, label, read, changed}]}; commits hand edits first
     GET    /api/experts/{id}/changes/{sha}    {"diff", "reply"?, "read"?: [{kind, title}]}; 404 "no such change"
+    GET    /api/experts/{id}/overview         {card|null, helped: {task, breakout, chat, app}, recent: [{kind, title, at,
+                                               session_id}] (3 newest), facts, skills, ask, topics, learned: {sha, at,
+                                               text}|null, session_id} (`overview.py`, read-only; §11)
     POST   /api/experts/{id}/update           202 {"started": true} | 200 {"started": false}; 409 busy
 
     POST   /api/experts/{id}/app_send {text, files?, addr?}   {"ok", "addr", "started", "files", "vision", "seq"};
@@ -666,7 +674,7 @@ false`; a failed config read counts as bots being there) drive it:
   which loads them read-only. A learning run never shows here, and never holds a send back.
 - **Owned by an app.** A row with `app_name` carries a quiet "from <App>" in the list row and under the chat's
   header, and its settings dialog says "This one is from <App>." (§19).
-- **The pane** (`ExpertPane.tsx`, in the preview column): tabs Memory (rendered `memory.md`, its path, and Edit,
+- **The pane** (`ExpertPane.tsx`, in the preview column): tabs Overview (first and default), Memory (rendered `memory.md`, its path, and Edit,
   which opens the file in the explorer), Skills (name and description; a row opens to the text; read-only here, edited in Settings › Skills) and
   Learning ("Learning · n" while entries wait). Learning: one sentence on what it learns from; **Waiting · n** with
   **Learn now** (disabled with nothing waiting or while learning) and "Learning now…" or "Last learned <when>.";
@@ -675,6 +683,15 @@ false`; a failed config read counts as bots being there) drive it:
   or "Read n entries, changed nothing", opening to what it read, its reply and its diff (or "It changed nothing."),
   any other change to its diff (`PaneParts.tsx` `DiffView`). Opening the tab posts `seen`. Memory, skills and
   entries reload on mount, when the row moves, and every 10 s; the Learned list only while the tab is open.
+  **Overview** (`GET …/overview`, read on mount and when the row's chat or learning state moves, never on the
+  tick: `learned` reads git): a card with the face, name, a status pill, the card's `line` and `sub` (else "Hi,
+  I'm <name>." and `about`) and, when it helped in two or more ways, a bar of the kinds; two tiles, the card's
+  `stat` (else its biggest helped kind) and "n things it knows" (memory lines + skills); **Lately**, the three
+  newest conversations from `inbox/` + `inbox-archive/` (one per session; a note counts as a task, an app message
+  as App), a task opening `/tasks?peek=<session>`; **Try asking**, the card's questions (else **Ask about** its
+  skills' topics), each put in its chat's composer (`COMPOSER_DRAFT_EVENT`; a chat with no session yet takes a
+  draft for its folder); and quietly at the bottom what it said when it last learned (the newest Update that
+  changed something, two lines), **Read** opening that run in Learning.
 - **The `≡` menu** (`menuIcons.tsx`, `BotMenu.tsx`): Settings…, Export expert… (§17), Export transcript (`GET …/chat/export`, `{name,
   text}`: the current main chat through the task chat's own `routers/tasks._export_markdown`, titled with the
   expert's name; earlier, cleared chats are not in it; with no chat yet it answers 409 "There is no chat to export
