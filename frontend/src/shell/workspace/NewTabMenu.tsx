@@ -56,8 +56,16 @@
 // page never hears it), to the tab on screen, which is what was pressed;
 // with nothing picked otherwise (Esc, the +'s second click), back to the
 // frame ⌘T was pressed in, else the +.
+//
+// ITS COPY ON THE LEFT BAR (`rail`; D1616; Akshil, 2026-12-11: "the + we
+// have, bring it as is above the new chat icon … copy that plus here"): with
+// the task rail on the left bar (WS-62) a second + stands over the New task
+// door, the same menu behind it. It is a door of that bar — the bar's button,
+// the rail's caption, the keyboard's Tab — and its menu opens beside the bar,
+// where the rail's cards do. ⌘T stays the strip's.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Search, Star } from "lucide-react";
+import { railOpensTo } from "@platform/lib/rail-side";
 import { armBookmark } from "@platform/lib/bookmarks";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
@@ -338,6 +346,7 @@ export default function NewTabMenu({
   onNewApp,
   onSearch,
   returnFocus,
+  rail = false,
 }: {
   home: string;
   open: boolean;
@@ -353,6 +362,8 @@ export default function NewTabMenu({
    *  the frame ⌘T was pressed in. Null: the menu's own default (the +).
    *  False: nowhere — something else took it (the search's key). */
   returnFocus?: (toShownTab: boolean) => HTMLElement | null | false;
+  /** The left bar's copy (header): the bar's door, its menu beside it. */
+  rail?: boolean;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -450,22 +461,40 @@ export default function NewTabMenu({
     >
       <DropdownMenuTrigger
         render={
-          // A pointer target like the arrows; the keyboard has ⌘T.
-          <button
-            type="button"
-            className={"ws-strip-new" + (open ? " is-open" : "")}
-            tabIndex={-1}
-            aria-label="New tab"
-            title={open ? undefined : `New tab (${chordLabel([MOD_LABEL, "T"])})`}
-          >
-            <Plus size={14} strokeWidth={2} aria-hidden="true" />
-          </button>
+          rail ? (
+            // The bar's door (header): its caption is the rail's own row
+            // hint, gone while the menu stands; no window of the rail's.
+            <button
+              type="button"
+              data-rail-door="new-tab"
+              className={"sidebar-rail-btn claude-rail-item" + (open ? " is-open" : "")}
+              aria-label="New tab"
+              data-hint={open ? "" : "New tab"}
+              data-hint-side={railOpensTo()}
+              {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+          ) : (
+            // A pointer target like the arrows; the keyboard has ⌘T.
+            <button
+              type="button"
+              className={"ws-strip-new" + (open ? " is-open" : "")}
+              tabIndex={-1}
+              aria-label="New tab"
+              title={open ? undefined : `New tab (${chordLabel([MOD_LABEL, "T"])})`}
+            >
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )
         }
       />
       <DropdownMenuContent
-        side="bottom"
+        side={rail ? railOpensTo() : "bottom"}
         align="start"
-        sideOffset={4}
+        // The bar's copy: clear of the bar (its edge is 10px past the door)
+        // by the 8px the rail's cards keep from it.
+        sideOffset={rail ? 18 : 4}
         aria-label="New tab"
         className={POPUP}
         finalFocus={finalFocus}

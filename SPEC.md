@@ -14551,11 +14551,13 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616; a preference, off by default).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column: the bar's
-  own icons, a hairline, the New chat door, a hairline, the chats; then the
+  own icons, a hairline, a copy of the strip's + (WS-44: the same menu,
+  opening beside the bar; the strip keeps its own, and its shortcut), the New
+  chat door, then the chats with no hairline between; then the
   favourites and the pinned bots above the setup ring and Settings. Recent
   leaves the left bar. The panel keeps the window's right edge, its seam on
   its left, as it is with the rail on the right; no rail stands after it

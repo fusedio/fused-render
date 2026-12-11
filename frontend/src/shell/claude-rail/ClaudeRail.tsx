@@ -793,6 +793,7 @@ export function ClaudeRail({
   panel,
   otherPlaces,
   seat,
+  navTop,
 }: {
   /** Where the rail stands (claude-rail-lib `RailPlace`): whose chats ride
    *  it. On a canvas the selected node's file narrows it (header). The
@@ -838,6 +839,9 @@ export function ClaudeRail({
    *  and handler here is the same rail's — instead of on the row's right
    *  edge. Its cards stand to its RIGHT (platform/lib rail-side). */
   seat?: HTMLElement | null;
+  /** A door over the New task door: the left bar's copy of the strip's +
+   *  (NewTabMenu `rail`; D1616), handed by the host with the seat. */
+  navTop?: ReactNode;
 }) {
   const rows = useTasksPulseRows();
   // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none
@@ -3928,6 +3932,7 @@ export function ClaudeRail({
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
           expand sidebar icon, instead first icon will be +"). */}
       <div className="claude-rail-nav">
+        {navTop}
         <button
           ref={plusRef}
           type="button"
