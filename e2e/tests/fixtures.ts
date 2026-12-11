@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base } from '@e2e-dev/web';
 import { appClaudeAuthEnv } from '../app-env.ts';
+import { failOnPageErrors, watchPageErrors } from './page-errors.ts';
 
 /** A task row as GET /api/tasks returns it (only the fields tests read). */
 export type TaskRow = {
@@ -46,11 +47,13 @@ export function daysFromNow(days: number, hourUtc: number): Date {
 /** True when the app's own `claude` can sign in (see e2e.config.ts). */
 export const appClaudeAuth = Object.keys(appClaudeAuthEnv()).length > 0;
 
+/** Headers for a state-changing request: the server refuses one without `X-Fused` (CSRF). */
+export const FUSED_HEADERS = { 'X-Fused': '1', 'Content-Type': 'application/json' };
+
 async function call(base: string, path: string, body?: unknown): Promise<unknown> {
   const res = await fetch(new URL(path, base), {
     method: body === undefined ? 'GET' : 'POST',
-    // The server refuses state-changing requests without this header (CSRF).
-    headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
+    headers: FUSED_HEADERS,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok && res.status !== 409) {
@@ -59,7 +62,41 @@ async function call(base: string, path: string, body?: unknown): Promise<unknown
   return res.status === 409 ? null : res.json();
 }
 
-export const test = base.extend<{ tasks: TasksApi }>({
+const errorNet = process.env.E2E_ERROR_NET !== '0';
+
+export const test = base.extend<{ tasks: TasksApi; pageErrors: void; superBotSetup: void }>({
+  /**
+   * Fails the test when the app throws, rejects unhandled or React renders a
+   * crash, in any same-origin frame (page-errors.ts). On for every test;
+   * E2E_ERROR_NET=0 turns it off. This arms it; the afterEach below judges.
+   */
+  pageErrors: [
+    async ({ browser }, use) => {
+      if (errorNet) await watchPageErrors(browser);
+      await use();
+    },
+    { auto: true },
+  ],
+  /**
+   * Super Bot's first open starts its one-time setup: a real `claude` run that
+   * opens Google's sign-in in a real Chrome window and waits there for good.
+   * So its open never reaches the server; every other bot's does.
+   */
+  superBotSetup: [
+    async ({ app, browser }, use) => {
+      let superId: Promise<string | undefined> | undefined;
+      await browser.route({ method: 'POST', url: /\/api\/bots\/[^/]+\/open$/ }, async (route) => {
+        superId ??= call(app.baseUrl, '/api/bots?fast=1').then(
+          (r) => (r as { bots: { id: string; kind?: string }[] }).bots.find((b) => b.kind === 'super')?.id,
+        );
+        const id = decodeURIComponent(/\/api\/bots\/([^/]+)\/open$/.exec(new URL(route.request.url).pathname)![1]!);
+        if (id === (await superId)) await route.fulfill({ json: { ok: true, setup: 'none' } });
+        else await route.fallback();
+      });
+      await use();
+    },
+    { auto: true },
+  ],
   /**
    * Every test starts on a server with onboarding done and no tasks.
    * A task that is still running cannot be deleted (409), so it is archived.
@@ -109,4 +146,10 @@ export const test = base.extend<{ tasks: TasksApi }>({
     },
     { auto: true },
   ],
+});
+
+// The error net judges when the body ends, before any fixture's teardown
+// deletes state under the still-open page.
+test.afterEach(async ({ browser }) => {
+  if (errorNet) await failOnPageErrors(browser);
 });

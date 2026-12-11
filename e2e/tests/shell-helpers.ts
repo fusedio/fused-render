@@ -10,12 +10,18 @@
 // - `closedTabs`: closing a tab pushes it onto the server's Recently closed
 //   list (`/api/workspace/closed`, what Reopen Closed Tab pops), so the
 //   entries a test added are popped again.
+// - `deskApp`: an app folder put on the desk, which is what the left rail's
+//   Recent lists. Seeded with seedFolder() (files.ts), so its URL has the
+//   fixed seeded shape. It is taken off the desk, then its folder removed.
 //
 // The open tabs and the Appearance choice need no fixture: tabs live in the
 // URL (`_tabs`) and the theme in the browser's localStorage, and every test
 // gets a fresh browser context.
+import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { expect } from 'e2e';
-import { test as base } from './fixtures.ts';
+import { seedFolder } from './files.ts';
+import { FUSED_HEADERS, test as base } from './fixtures.ts';
 
 /** A drawer entry as GET /api/terminal lists it (only the fields read here). */
 type TerminalRow = { id: string; kind?: string };
@@ -27,8 +33,6 @@ export type PrefsApi = {
   /** The current values of the switches the tests flip. */
   read(): Promise<PrefSwitches>;
 };
-
-const FUSED = { 'X-Fused': '1', 'Content-Type': 'application/json' };
 
 /**
  * The real shells the drawer shows. Its "Claude" tabs are read-only views of
@@ -60,7 +64,10 @@ async function closedCount(baseUrl: string): Promise<number> {
   return ((await res.json()) as { entries: unknown[] }).entries.length;
 }
 
-export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: void }>({
+/** A folder named `name` whose `index.html` is `html`, on the desk; returns its path. */
+export type DeskApp = (name: string, html: string) => Promise<string>;
+
+export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: void; deskApp: DeskApp }>({
   terminals: async ({ app, browser }, use) => {
     const before = new Set(await shellIds(app.baseUrl));
     // The drawer lists this machine's Claude Code commands as extra "Claude"
@@ -78,7 +85,7 @@ export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: 
     } finally {
       for (const id of await shellIds(app.baseUrl)) {
         if (before.has(id)) continue;
-        const res = await fetch(new URL(`/api/terminal/${id}`, app.baseUrl), { method: 'DELETE', headers: FUSED });
+        const res = await fetch(new URL(`/api/terminal/${id}`, app.baseUrl), { method: 'DELETE', headers: FUSED_HEADERS });
         expect([200, 404]).toContain(res.status);
       }
     }
@@ -91,7 +98,7 @@ export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: 
     } finally {
       const res = await fetch(new URL('/api/prefs', app.baseUrl), {
         method: 'PUT',
-        headers: FUSED,
+        headers: FUSED_HEADERS,
         body: JSON.stringify({
           reader_enabled: original.reader,
           monitor_enabled: original.monitor,
@@ -111,10 +118,39 @@ export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: 
       for (let extra = (await closedCount(app.baseUrl)) - before; extra > 0; extra--) {
         const res = await fetch(new URL('/api/workspace/closed/pop', app.baseUrl), {
           method: 'POST',
-          headers: FUSED,
+          headers: FUSED_HEADERS,
           body: JSON.stringify({}),
         });
         expect(res.status).toBe(200);
+      }
+    }
+  },
+
+  deskApp: async ({ app }, use) => {
+    const folders: string[] = [];
+    try {
+      await use(async (name, html) => {
+        const folder = seedFolder({ 'index.html': html }, name);
+        folders.push(folder);
+        const res = await fetch(new URL('/api/current-apps/add', app.baseUrl), {
+          method: 'POST',
+          headers: FUSED_HEADERS,
+          body: JSON.stringify({ path: folder }),
+        });
+        expect(res.status).toBe(200);
+        return folder;
+      });
+    } finally {
+      for (const folder of folders) {
+        try {
+          const res = await fetch(new URL(`/api/current-apps?path=${encodeURIComponent(folder)}`, app.baseUrl), {
+            method: 'DELETE',
+            headers: FUSED_HEADERS,
+          });
+          expect([200, 404]).toContain(res.status);
+        } finally {
+          rmSync(dirname(folder), { recursive: true, force: true });
+        }
       }
     }
   },

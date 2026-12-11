@@ -1,0 +1,795 @@
+#!/usr/bin/env python3
+"""A scripted stand-in for the `claude` CLI, for the e2e scenario tests.
+
+The test server is started with FUSED_RENDER_CLAUDE_BIN pointing here (see
+e2e.config.ts), so EVERY `claude` the app runs comes through this file first:
+
+- When a test scripted the folder the CLI runs in, this plays that script as
+  `claude -p --input-format stream-json --output-format stream-json` would:
+  stream-json rows on stdout (what the app's `_poll` reads from the run's
+  out.jsonl) AND the session transcript under
+  `$CLAUDE_CONFIG_DIR/projects/<munged cwd>/<session>.jsonl` (what the chat
+  re-reads once a turn is over, `_history`). No network, no API key.
+- Anything else (`claude --version`, `claude auth status`, a chat in a folder
+  nobody scripted, the real-CLI tests tagged `claude`) execs the real `claude`
+  from PATH with the same argv and stdin, untouched. That includes the
+  server's own one-shot AI calls around a scripted chat (the task's AI title:
+  `-p --no-session-persistence`, cwd = the server's): with an app key set they
+  reach the real model, without one they fail and the task keeps its prompt
+  as its title.
+
+WHICH RUN IS SCRIPTED: the CLI's cwd. A test writes
+`$E2E_FAKE_CLAUDE_DIR/<key>.json` where key = sha256(realpath(folder))[:16]
+(tests/chat-helpers.ts `fakeClaude.script(folder, turns)` does it). A chat on
+that folder runs with cwd = the folder, so it finds the script; a seeded folder
+has a random uuid in its path, so two tests (or two runs) never share one.
+
+THE SCRIPT: {"turns": [[step, ...], ...]}. Each user message that opens a turn
+plays the next turn's steps; which turn is next is kept in `<key>.state.json`,
+so a follow-up that lands on a NEW process (`--resume`, after the session host
+reaped the old one) carries on where the last one stopped. A turn whose steps
+run out without a `result` step ends with a plain success result. Steps:
+
+  {"text": "markdown"}
+      an assistant text block.
+  {"tool": "Bash", "input": {...}, "output": "text", "error": false}
+      a built-in tool call the CLI ran without asking: assistant tool_use, then
+      the user tool_result carrying `output`.
+  {"ask": [question, ...]}
+      AskUserQuestion. The questions are the tool's own input shape
+      ({question, header, multiSelect, options: [{label, description}]}).
+      Asked through the run's permission tool (the `fused_render` MCP server
+      named in --mcp-config, the same call the real CLI makes), so the chat
+      shows its question card and the step blocks until it is answered. The
+      answer (or refusal) is logged as {"answers": ...} / {"denied": ...} and
+      becomes the tool_result: an answer worded as the CLI words it, a refusal
+      as an is_error result carrying the server's message (that wording is
+      not copied from the CLI).
+  {"wait": true}
+      wait for the next user message sent while this turn runs (a mid-run
+      send); it is echoed and the turn goes on.
+  {"result": {...}}
+      ends the turn. The row is a success whose `result` is the turn's
+      assistant text; the given fields are laid over it, e.g. the #2796 shape
+      {"is_error": true, "terminal_reason": "completed", "errors": ["... [auto_mode_unchecked]"]}.
+      Steps after it still play: rows the CLI writes after a turn's end (a
+      background subagent still working, a wake). The sessions registry says
+      idle from here.
+  {"apiError": "Not logged in · Please run /login", "error": "authentication_failed",
+   "api_error": "no_credential"}
+      a failed API call, as the CLI reports one: a `<synthetic>` assistant row
+      marked is_api_error_message (isApiErrorMessage in the transcript), then a
+      `result` with is_error and terminal_reason "api_error". Ends the turn
+      (later steps play as after `result`).
+  {"limit": "You've hit your 5-hour limit · resets {reset}", "resetsIn": 3600, "kind": "five_hour"}
+      the plan's usage limit. `{reset}` becomes the reset's clock ("3:30pm",
+      or "Jan 4" when not today); `resetsIn` seconds from now is resolved when
+      the step plays, so a replay never carries a stale epoch. `kind` is the
+      rateLimitType ("five_hour", "seven_day", "overage"). Rows: a
+      `rate_limit_event` with status "rejected", the `<synthetic>` assistant
+      row (error "rate_limit"), a `result` with is_error. The stdout half is
+      the three rows tests/test_claude_quota.py `_limit_hit` captured from a
+      headless run, plus what two real stream-json runs that hit the limit
+      (2026-12-11, runs 20261211-141845-7e4379 and 20261211-153537-561b43)
+      carried on both the `<synthetic>` row and the result: api_error
+      "usage_limit_reached", api_error_status 429, and on the result
+      terminal_reason "api_error", stop_reason "stop_sequence". The transcript
+      row is a real 2.1.316 one (apiError, apiErrorParams, quotaLimits,
+      apiErrorStatus 429). Ends the turn (later steps play as after `result`).
+  {"background": "Build the notes index", "command": "make index"}
+      a Bash call run in the background: tool_use (run_in_background), its
+      `task_started` (local_bash, is_backgrounded), and the "Command running
+      in background with ID: ..." tool_result.
+  {"wake": "Build the notes index"}
+  {"wake": {"summary": "Background command \"pytest -q\" completed (exit code 0)", "status": "completed"}}
+      a background job finished, after the turn's `result`: its
+      `task_notification`, then the replayed `<task-notification>` user row
+      (origin kind "task-notification") with which the CLI wakes the model;
+      no user bubble. The string form names a `background` step's job (same
+      process) and words the summary as the CLI does; the object form gives
+      summary and status for a job no step started. The transcript gets the
+      `<task-notification>` text as a user row with origin kind
+      "task-notification" (the persisted shape in test_claude_agent_segments.py,
+      plus the origin real rows carry). Opens a new turn: the steps after it are
+      the model's answer, ended by a `result` step or a plain success.
+  {"subagent": "Check the runs", "prompt": "..."}
+      the Agent tool, run in the background: tool_use, `task_started`
+      (local_agent), the subagent's opening user row (parent_tool_use_id +
+      agent_id), and the async-launch tool_result (isAsync,
+      status "async_launched").
+  {"subagentWork": "Check the runs", "jobs": ["Poll runs"], "permissionCheck": true}
+      rows of that subagent's own work, on stdout only (the CLI keeps them in
+      a subagents/ transcript): per job a Bash tool_use, the job's
+      `task_started` / `task_notification` (owned_by_subagent, summary = the
+      job), and its tool_result; then a `system/permission_check_status`
+      checking/done pair with agent_id. The agent's ids derive from the
+      session and its description, so a later turn (or process) can name an
+      agent an earlier one launched.
+  {"echoAfter": seconds}
+      first step of a turn only: hold the replay of the turn's opening user
+      message that long. The real CLI echoes it only after its SessionStart
+      hooks and control requests (agent.py `_first_turn_pending`, 2.1.296).
+  {"sleep": seconds}
+      the turn stays open that long (a slow tool, say) before the next step;
+      Stop cuts it short. Without one a whole turn lands within one poll.
+  {"hold": "reply"}
+      the turn stays open until the test releases it
+      (`fakeClaude.release(folder, "reply")` writes `<key>.release-reply`);
+      Stop cuts it short.
+  {"raw": {...}}
+      one stdout row, verbatim (session_id added when absent). For a shape no
+      step covers yet; the transcript does not get it.
+
+Shapes are copied from the real CLI's output (2.1.335 out.jsonl rows and
+session transcripts and the sessions/<pid>.json registry; subagent, background
+job, wake and permission_check_status rows from 2.1.33x runs; the auto-mode
+result from #2796's pytest fixture; the limit as `limit` says), with ids,
+prompts and paths replaced and trimmed to the fields the app reads. Each assistant message streams as one
+delta per block (--include-partial-messages); that is what the app draws a
+live reply from, and each is followed by the `allowed` rate_limit_event the CLI
+writes after every API response (the latest one is the chat's plan window).
+What is NOT reproduced: thinking blocks, hooks,
+system/status, task_progress, task_updated, tool_progress and
+command_lifecycle rows, the subagents/ transcripts, file-history snapshots, and the
+transcript's bookkeeping records (cost-state, last-prompt, queue-operation,
+api-request-*). Ask before leaning on any of those.
+
+TEARDOWN: `<key>.stop` (written by the fixture) ends an open turn the way Stop
+does and, a second later, the process, so its task can be deleted. Once the fixture has removed the script the
+fake writes no more files, and it quits by itself when orphaned (ppid 1) or
+10 minutes after it started, so no `wait`/`hold`/`sleep` outlives its test.
+
+THE LOG: `<key>.log.jsonl`, one JSON object per line: {"argv"}, {"user": text}
+per user message, {"answers"}/{"denied"} per question, {"control": subtype}.
+"""
+import datetime
+import hashlib
+import json
+import os
+import queue
+import random
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+ARGV = sys.argv[1:]
+
+
+# Where the app itself looks when PATH has no `claude` (agent.py
+# `_POSIX_CANDIDATES`): FUSED_RENDER_CLAUDE_BIN, which points here, stops that
+# lookup, so the fall-through repeats it.
+POSIX_CANDIDATES = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
+
+
+def real_claude():
+    """The first `claude` on PATH, else in the app's install spots, that is not this file."""
+    me = os.path.realpath(__file__)
+    cands = [os.path.join(d, "claude") for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    cands += [os.path.expanduser(c) for c in POSIX_CANDIDATES]
+    for cand in cands:
+        if os.path.isfile(cand) and os.access(cand, os.X_OK) and os.path.realpath(cand) != me:
+            return cand
+    return None
+
+
+def fall_through():
+    real = real_claude()
+    if not real:
+        sys.stderr.write("claude: command not found (e2e fake-claude has no script for %s)\n" % os.getcwd())
+        sys.exit(127)
+    os.execv(real, [real] + ARGV)
+
+
+def flag(name, default=""):
+    return ARGV[ARGV.index(name) + 1] if name in ARGV and ARGV.index(name) + 1 < len(ARGV) else default
+
+
+def script_key(folder):
+    return hashlib.sha256(os.path.realpath(folder).encode("utf-8")).hexdigest()[:16]
+
+
+SCRIPTS = os.environ.get("E2E_FAKE_CLAUDE_DIR", "")
+KEY = script_key(os.getcwd())
+SCRIPT_PATH = os.path.join(SCRIPTS, KEY + ".json") if SCRIPTS else ""
+if not (SCRIPT_PATH and os.path.isfile(SCRIPT_PATH) and "-p" in ARGV
+        and flag("--input-format") == "stream-json"):
+    fall_through()
+
+STATE_PATH = os.path.join(SCRIPTS, KEY + ".state.json")
+STOP_PATH = os.path.join(SCRIPTS, KEY + ".stop")
+LOG_PATH = os.path.join(SCRIPTS, KEY + ".log.jsonl")
+_out_lock = threading.Lock()
+_log_lock = threading.Lock()
+
+
+def now_iso():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def new_id():
+    return str(uuid.uuid4())
+
+
+def log(**row):
+    # Not once the test's teardown has removed the script: a session that
+    # outlives its test must leave nothing behind in the shared folder.
+    if not os.path.exists(SCRIPT_PATH):
+        return
+    with _log_lock, open(LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def emit(row):
+    row.setdefault("session_id", SESSION)
+    with _out_lock:
+        sys.stdout.write(json.dumps(row) + "\n")
+        sys.stdout.flush()
+
+
+# The session this process writes: a fork's new id, else the one resumed, else
+# the one the app minted (--session-id), else our own.
+SESSION = (flag("--session-id") if "--fork-session" in ARGV else "") or flag("--resume") \
+    or flag("--session-id") or new_id()
+MODEL = flag("--model") or "claude-haiku-4-5"
+CWD = os.getcwd()
+_config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+TRANSCRIPT = os.path.join(_config, "projects", "".join(c if c.isalnum() else "-" for c in CWD),
+                          SESSION + ".jsonl")
+_last_uuid = [None]
+REGISTRY = os.path.join(_config, "sessions", "%d.json" % os.getpid())
+_started_ms = int(datetime.datetime.now().timestamp() * 1000)
+
+
+def registry(status):
+    """The CLI's live-process record (`<config>/sessions/<pid>.json`): the app
+    reads busy/idle off it to tell a running chat from a finished one."""
+    now_ms = int(datetime.datetime.now().timestamp() * 1000)
+    row = {"pid": os.getpid(), "sessionId": SESSION, "cwd": CWD, "startedAt": _started_ms,
+           "version": "2.1.335", "kind": "interactive", "entrypoint": "sdk-cli", "status": status,
+           "updatedAt": now_ms, "statusUpdatedAt": now_ms}
+    os.makedirs(os.path.dirname(REGISTRY), exist_ok=True)
+    tmp = REGISTRY + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(row, f)
+    os.replace(tmp, REGISTRY)
+
+
+def transcript(row):
+    """Append one record to the session transcript, chained by parentUuid as the CLI does."""
+    row = dict(row, parentUuid=_last_uuid[0], isSidechain=False, userType="external", cwd=CWD,
+               sessionId=SESSION, version="2.1.335", gitBranch="", timestamp=row.get("timestamp") or now_iso())
+    row.setdefault("uuid", new_id())
+    _last_uuid[0] = row["uuid"]
+    os.makedirs(os.path.dirname(TRANSCRIPT), exist_ok=True)
+    with open(TRANSCRIPT, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def _transcript_tail():
+    """The last record's uuid, so a resumed process chains on."""
+    try:
+        with open(TRANSCRIPT, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    _last_uuid[0] = json.loads(line).get("uuid") or _last_uuid[0]
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+
+
+class Mcp:
+    """A minimal MCP client over one server's stdio (initialize, then tools/call)."""
+
+    def __init__(self, spec):
+        env = dict(os.environ)
+        env.update(spec.get("env") or {})
+        self.proc = subprocess.Popen([spec["command"]] + list(spec.get("args") or []), env=env,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                     encoding="utf-8", bufsize=1)
+        self.seq = 0
+        self.lock = threading.Lock()
+        self.waiting = {}
+        threading.Thread(target=self._read, daemon=True).start()
+        init = self.request("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                           "clientInfo": {"name": "fake-claude", "version": "0"}}).get(timeout=30)
+        if "result" not in init:
+            raise RuntimeError("MCP initialize failed: %r" % (init,))
+        with self.lock:
+            self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+            self.proc.stdin.flush()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            box = self.waiting.pop(msg.get("id"), None)
+            if box is not None:
+                box.put(msg)
+
+    def request(self, method, params):
+        with self.lock:
+            self.seq += 1
+            box = queue.Queue()
+            self.waiting[self.seq] = box
+            self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.seq, "method": method,
+                                              "params": params}) + "\n")
+            self.proc.stdin.flush()
+        return box
+
+
+_mcp = [None]
+
+
+def permission(tool_name, tool_input, tool_use_id):
+    """Ask the --permission-prompt-tool, as the CLI does; returns its JSON verdict."""
+    tool = flag("--permission-prompt-tool")  # mcp__<server>__<tool>
+    _, server, name = tool.split("__", 2)
+    if _mcp[0] is None:
+        with open(flag("--mcp-config"), encoding="utf-8") as f:
+            _mcp[0] = Mcp(json.load(f)["mcpServers"][server])
+    box = _mcp[0].request("tools/call", {"name": name, "arguments": {
+        "tool_name": tool_name, "input": tool_input, "tool_use_id": tool_use_id}})
+    resp = None
+    while resp is None:
+        if abort.is_set():
+            return {"behavior": "deny", "message": "Stopped before the question was answered."}
+        try:
+            resp = box.get(timeout=0.1)
+        except queue.Empty:
+            pass
+    text = "".join(b.get("text", "") for b in (resp.get("result") or {}).get("content", []))
+    return json.loads(text)
+
+
+def usage(out=4):
+    return {"input_tokens": 120, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+            "output_tokens": out, "service_tier": "standard"}
+
+
+def stream_event(event):
+    emit({"type": "stream_event", "event": event, "parent_tool_use_id": None, "uuid": new_id()})
+
+
+def assistant(content, stop_reason=None, **extra):
+    """One assistant message, on stdout and in the transcript."""
+    msg = {"model": MODEL, "id": "msg_fake_" + uuid.uuid4().hex[:20], "type": "message", "role": "assistant",
+           "content": content, "stop_reason": stop_reason, "stop_sequence": None, "usage": usage()}
+    msg.update(extra.pop("message", {}))
+    streamed = msg["model"] != "<synthetic>"
+    if streamed:
+        # --include-partial-messages: the app draws a live reply from these deltas.
+        stream_event({"type": "message_start", "message": dict(msg, content=[], stop_reason=None)})
+        for i, block in enumerate(content):
+            empty = dict(block, input={}) if block["type"] == "tool_use" else dict(block, text="")
+            stream_event({"type": "content_block_start", "index": i, "content_block": empty})
+            delta = ({"type": "input_json_delta", "partial_json": json.dumps(block.get("input") or {})}
+                     if block["type"] == "tool_use" else {"type": "text_delta", "text": block.get("text", "")})
+            stream_event({"type": "content_block_delta", "index": i, "delta": delta})
+            if i < len(content) - 1:
+                stream_event({"type": "content_block_stop", "index": i})
+    row_uuid, ts = new_id(), now_iso()
+    # The CLI writes the assistant row before its last block's content_block_stop.
+    emit(dict({"type": "assistant", "message": msg, "parent_tool_use_id": None, "uuid": row_uuid,
+               "timestamp": ts}, **extra.get("stream", {})))
+    if streamed:
+        stream_event({"type": "content_block_stop", "index": len(content) - 1})
+        stream_event({"type": "message_delta", "delta": {"stop_reason": stop_reason or "end_turn",
+                                                         "stop_sequence": None}, "usage": msg["usage"]})
+        stream_event({"type": "message_stop"})
+        plan_window()
+    transcript(dict({"type": "assistant", "message": msg, "uuid": row_uuid, "timestamp": ts,
+                     "requestId": "req_fake_" + uuid.uuid4().hex[:16]}, **extra.get("record", {})))
+
+
+def plan_window():
+    """The `rate_limit_event` the CLI writes after every API response: the plan
+    window, allowed (2.1.335 shape, numbers made up)."""
+    resets = int(time.time()) // 3600 * 3600 + 4 * 3600
+    emit({"type": "rate_limit_event", "uuid": new_id(), "rate_limit_info": {
+        "status": "allowed", "resetsAt": resets, "rateLimitType": "five_hour", "overageStatus": "rejected",
+        "overageDisabledReason": "group_zero_credit_limit", "isUsingOverage": False,
+        "unifiedWindows": {"five_hour": {"utilization": 0.03, "resetsAt": resets, "status": "allowed"},
+                           "seven_day": {"utilization": 0.19, "resetsAt": resets + 3 * 86400, "status": "allowed"}}}})
+
+
+def tool_result(tool_use_id, content, is_error=False, result=None):
+    """The user row carrying a tool's result, on stdout and in the transcript."""
+    block = {"type": "tool_result", "content": content, "tool_use_id": tool_use_id}
+    if is_error:
+        block["is_error"] = True
+    msg = {"role": "user", "content": [block]}
+    row_uuid, ts = new_id(), now_iso()
+    emit({"type": "user", "message": msg, "parent_tool_use_id": None, "uuid": row_uuid, "timestamp": ts,
+          "tool_use_result": result if result is not None else content})
+    transcript({"type": "user", "message": msg, "uuid": row_uuid, "timestamp": ts,
+                "toolUseResult": result if result is not None else content})
+
+
+def answered_text(answers):
+    """The CLI's own tool_result wording for an answered AskUserQuestion (2.1.335)."""
+    pairs = ", ".join('"%s"="%s"' % (q, a) for q, a in answers.items())
+    return "Your questions have been answered: %s. You can now continue with these answers in mind." % pairs
+
+
+# ------------------------------------------------------------------ the turn loop
+
+inbox = queue.Queue()  # user messages: (text, uuid), None at EOF
+abort = threading.Event()
+
+
+def reader():
+    for line in sys.stdin:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("type") == "user":
+            content = (msg.get("message") or {}).get("content")
+            text = content if isinstance(content, str) else "".join(
+                b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text")
+            inbox.put((msg, text))
+        elif msg.get("type") == "control_request":
+            sub = (msg.get("request") or {}).get("subtype")
+            log(control=sub)
+            emit({"type": "control_response", "response": {
+                "subtype": "success", "request_id": msg.get("request_id"), "response": {}}})
+            if sub == "interrupt":
+                abort.set()
+    inbox.put(None)
+
+
+MAX_LIFE_S = 600
+
+
+def quit_now():
+    """Leave at once, taking the live-process record with us."""
+    try:
+        os.remove(REGISTRY)
+    except OSError:
+        pass
+    os._exit(0)
+
+
+def stop_watch():
+    """The fixture's teardown drops `<key>.stop`: end the open turn as Stop would.
+    (The Tasks cancel route cannot reach a run started on /tmp, whose task
+    records the CLI's realpath /private/tmp.) And never outlive the test: a
+    `wait`, `hold` or `sleep` would otherwise keep a process whose server is
+    gone (an orphan, ppid 1) or whose session host was orphaned with it
+    forever, so the fake quits when orphaned or after MAX_LIFE_S."""
+    born = time.time()
+    stopped = None
+    while True:
+        if stopped is None and os.path.exists(STOP_PATH):
+            abort.set()
+            stopped = time.time()
+        # The open turn has ended its way (its result is out); the test is
+        # over, so the process goes too rather than idle until the reap. Latched:
+        # the teardown may delete the stop file within that second.
+        if stopped is not None and time.time() - stopped > 1:
+            quit_now()
+        if os.getppid() == 1 or time.time() - born > MAX_LIFE_S:
+            abort.set()
+            quit_now()
+        threading.Event().wait(0.05)
+
+
+def accept(msg, text):
+    """Echo a user message (--replay-user-messages) and record it."""
+    row_uuid = msg.get("uuid") or new_id()
+    content = (msg.get("message") or {}).get("content")
+    log(user=text)
+    emit({"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None,
+          "uuid": row_uuid, "timestamp": now_iso(), "isReplay": True})
+    transcript({"type": "user", "message": {"role": "user", "content": content}, "uuid": row_uuid,
+                "permissionMode": flag("--permission-mode") or "default"})
+    return row_uuid
+
+
+def next_turn():
+    """The steps of the next scripted turn, advancing the shared counter."""
+    try:
+        with open(SCRIPT_PATH, encoding="utf-8") as f:
+            turns = json.load(f).get("turns") or []
+    except (OSError, ValueError):
+        return []  # the test is over (teardown removed its script)
+    try:
+        with open(STATE_PATH, encoding="utf-8") as f:
+            n = int(json.load(f).get("turn", 0))
+    except (OSError, ValueError):
+        n = 0
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump({"turn": n + 1}, f)
+    return turns[n] if n < len(turns) else []
+
+
+def result_row(said, user_uuid, **over):
+    row = {"type": "result", "subtype": "success", "is_error": False, "duration_ms": 120,
+           "duration_api_ms": 100, "num_turns": 1, "result": said, "stop_reason": "end_turn",
+           "total_cost_usd": 0, "usage": usage(), "permission_denials": [], "terminal_reason": "completed",
+           "uuid": new_id(), "user_message_uuid": user_uuid, "user_message_uuids": [user_uuid]}
+    row.update(over)
+    return row
+
+
+def limit_hit(step, user_uuid):
+    """The plan's usage limit: three rows on stdout, one in the transcript."""
+    resets = int(time.time() + float(step.get("resetsIn", 3600)))
+    kind = step.get("kind", "five_hour")
+    clock = datetime.datetime.fromtimestamp(resets).astimezone()
+    when = (clock.strftime("%I:%M%p").lstrip("0").replace(":00", "").lower()
+            if clock.date() == datetime.date.today() else clock.strftime("%b %d").replace(" 0", " "))
+    text = step["limit"].replace("{reset}", when)
+    info = {"status": "rejected", "resetsAt": resets, "rateLimitType": kind, "overageStatus": "rejected",
+            "overageDisabledReason": "group_zero_credit_limit", "isUsingOverage": False}
+    emit({"type": "rate_limit_event", "uuid": new_id(), "rate_limit_info": dict(
+        info, unifiedWindows={kind: {"utilization": 1, "resetsAt": resets, "status": "rejected"}})})
+    assistant([{"type": "text", "text": text}], stop_reason="stop_sequence",
+              message={"model": "<synthetic>", "stop_sequence": "", "usage": usage(0)},
+              stream={"error": "rate_limit", "is_api_error_message": True, "api_error_status": 429,
+                      "api_error": "usage_limit_reached"},
+              record={"error": "rate_limit", "isApiErrorMessage": True, "apiError": "usage_limit_reached",
+                      "apiErrorStatus": 429, "apiErrorParams": {"rate_limit_info": info},
+                      "quotaLimits": dict(info, unifiedRateLimitFallbackAvailable=False)})
+    emit(result_row(text, user_uuid, is_error=True, terminal_reason="api_error", stop_reason="stop_sequence",
+                    usage=usage(0), api_error_status=429, api_error="usage_limit_reached"))
+
+
+def short_id(prefix, n):
+    return prefix + "".join(random.choice("0123456789abcdefghijklmnopqrstuvwxyz") for _ in range(n))
+
+
+def run_id():
+    return short_id("0mx", 6) + "-" + uuid.uuid4().hex[:8]
+
+
+JOBS = {}  # a main-thread background Bash's description -> (task id, tool_use id, output file, run id)
+
+
+def background(step):
+    """A Bash call the model ran in the background: tool_use, task_started, the
+    "Command running in background" tool_result."""
+    desc = step["background"]
+    tid, job, rid = "toolu_fake_" + uuid.uuid4().hex[:20], short_id("b", 8), run_id()
+    out = os.path.join(tempfile.gettempdir(), "fake-claude-tasks", job + ".output")
+    JOBS[desc] = (job, tid, out, rid)
+    assistant([{"type": "tool_use", "id": tid, "name": "Bash", "input": {
+        "command": step.get("command", "true"), "description": desc, "run_in_background": True}}],
+        stop_reason="tool_use")
+    emit({"type": "system", "subtype": "task_started", "task_id": job, "run_id": rid, "tool_use_id": tid,
+          "description": desc, "is_backgrounded": True, "task_type": "local_bash", "uuid": new_id()})
+    tool_result(tid, "Command running in background with ID: %s. Output is being written to: %s You will be "
+                "notified when it completes. To check interim output, use Read on that file path." % (job, out),
+                result={"stdout": "", "stderr": "", "interrupted": False, "isImage": False,
+                        "noOutputExpected": False, "backgroundTaskId": job, "backgroundOutputPath": out})
+
+
+def wake(step):
+    """A main-thread background job finished: its task_notification, then the
+    CLI wakes the model with a replayed `<task-notification>` user row, which
+    draws no user bubble. The transcript gets the same row as a plain user
+    row (its persisted shape in tests/test_claude_agent_segments.py
+    `test_persisted_task_notification_row_is_a_wake`)."""
+    spec = step["wake"]
+    if isinstance(spec, dict):
+        desc, summary, status = "", spec.get("summary", ""), spec.get("status", "completed")
+    else:
+        desc, status = spec, "completed"
+        summary = 'Background command "%s" completed (exit code 0)' % desc
+    job, tid, out, rid = JOBS.get(desc) or (short_id("b", 8), "toolu_fake_" + uuid.uuid4().hex[:20], "", run_id())
+    emit({"type": "system", "subtype": "task_notification", "task_id": job, "run_id": rid, "tool_use_id": tid,
+          "status": status, "output_file": out, "summary": summary, "duration_ms": 1200, "uuid": new_id()})
+    body = ("<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>%s</tool-use-id>\n<output-file>%s"
+            "</output-file>\n<status>%s</status>\n<summary>%s</summary>\n</task-notification>"
+            % (job, tid, out, status, summary))
+    row_uuid = new_id()
+    emit({"type": "user", "message": {"role": "user", "content": body}, "parent_tool_use_id": None,
+          "uuid": row_uuid, "timestamp": now_iso(), "isReplay": True,
+          "origin": {"kind": "task-notification", "producer": "session-task", "runId": rid}})
+    transcript({"type": "user", "message": {"role": "user", "content": body}, "uuid": row_uuid,
+                "origin": {"kind": "task-notification"}})
+
+
+def _agent_ids(desc):
+    """A subagent's ids, the same in every process of this session, so a later
+    turn's `subagentWork` names the agent an earlier turn launched."""
+    h = hashlib.sha256((SESSION + desc).encode("utf-8")).hexdigest()
+    return "a" + h[:16], "toolu_fake_" + h[16:36], "0mx" + h[36:42] + "-" + h[42:50]
+
+
+def subagent(step):
+    """The model starts a subagent (the Agent tool) in the background: the
+    tool_use, its task_started, the subagent's opening prompt row, then the
+    async-launch tool_result. The subagent's own rows are `subagentWork`."""
+    desc = step["subagent"]
+    agent_id, tid, rid = _agent_ids(desc)
+    prompt = step.get("prompt", desc)
+    assistant([{"type": "tool_use", "id": tid, "name": "Agent", "input": {
+        "description": desc, "subagent_type": "general-purpose", "run_in_background": True, "prompt": prompt}}],
+        stop_reason="tool_use")
+    emit({"type": "system", "subtype": "task_started", "task_id": agent_id, "run_id": rid, "tool_use_id": tid,
+          "description": desc, "subagent_type": "general-purpose", "is_backgrounded": True, "spawn_depth": 1,
+          "task_type": "local_agent", "prompt": prompt, "uuid": new_id()})
+    emit(dict({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": prompt}]},
+               "uuid": new_id(), "timestamp": now_iso()}, **_sub(desc)))
+    out = os.path.join(tempfile.gettempdir(), "fake-claude-tasks", agent_id + ".output")
+    tool_result(tid, "Async agent launched successfully.\nagentId: %s\noutput_file: %s" % (agent_id, out),
+                result={"isAsync": True, "status": "async_launched", "agentId": agent_id, "description": desc,
+                        "resolvedModel": MODEL, "prompt": prompt, "outputFile": out,
+                        "canReadOutputFile": True, "canContinueAgent": True})
+
+
+def _sub(desc):
+    agent_id, tid, _ = _agent_ids(desc)
+    return {"parent_tool_use_id": tid, "agent_id": agent_id, "subagent_type": "general-purpose",
+            "task_description": desc}
+
+
+def subagent_work(step):
+    """The subagent's own rows (stdout only; the CLI keeps them in a
+    subagents/ transcript the app does not read): per job a Bash tool_use, the
+    job's task_started / task_notification marked owned_by_subagent, the
+    tool_result; then, if asked, a permission_check_status pair."""
+    desc = step["subagentWork"]
+    agent_id, _, _ = _agent_ids(desc)
+    for job_desc in step.get("jobs") or []:
+        btid, job = "toolu_fake_" + uuid.uuid4().hex[:20], short_id("b", 8)
+        emit(dict({"type": "assistant", "message": {
+            "model": MODEL, "id": "msg_fake_" + uuid.uuid4().hex[:20], "type": "message", "role": "assistant",
+            "content": [{"type": "tool_use", "id": btid, "name": "Bash",
+                         "input": {"command": "true", "description": job_desc}}],
+            "stop_reason": None, "stop_sequence": None, "usage": usage()},
+            "uuid": new_id(), "timestamp": now_iso()}, **_sub(desc)))
+        rid = run_id()
+        emit({"type": "system", "subtype": "task_started", "task_id": job, "run_id": rid, "owned_by_subagent": True,
+              "tool_use_id": btid, "description": job_desc, "is_backgrounded": False, "parent_task_id": agent_id,
+              "task_type": "local_bash", "uuid": new_id()})
+        emit({"type": "system", "subtype": "task_notification", "task_id": job, "run_id": rid,
+              "owned_by_subagent": True, "tool_use_id": btid, "status": "completed", "output_file": "",
+              "summary": job_desc, "duration_ms": 1100, "uuid": new_id()})
+        emit(dict({"type": "user", "message": {"role": "user", "content": [
+            {"tool_use_id": btid, "type": "tool_result", "content": "ok", "is_error": False}]},
+            "uuid": new_id(), "timestamp": now_iso()}, **_sub(desc)))
+    if step.get("permissionCheck"):
+        ptid = "toolu_fake_" + uuid.uuid4().hex[:20]
+        for status in ("checking", "done"):
+            emit({"type": "system", "subtype": "permission_check_status", "tool_use_id": ptid,
+                  "agent_id": agent_id, "status": status, "uuid": new_id()})
+
+
+def play(steps, user_uuid):
+    said = []
+    ended = False  # a `result` (or a failure's) is out: later steps are rows after the turn's end
+    for step in steps:
+        if abort.is_set():
+            break
+        if "text" in step:
+            said.append(step["text"])
+            assistant([{"type": "text", "text": step["text"]}])
+        elif "tool" in step:
+            tid = "toolu_fake_" + uuid.uuid4().hex[:20]
+            assistant([{"type": "tool_use", "id": tid, "name": step["tool"], "input": step.get("input") or {}}],
+                      stop_reason="tool_use")
+            tool_result(tid, step.get("output", ""), bool(step.get("error")))
+        elif "ask" in step:
+            tid = "toolu_fake_" + uuid.uuid4().hex[:20]
+            ask = {"questions": step["ask"]}
+            assistant([{"type": "tool_use", "id": tid, "name": "AskUserQuestion", "input": ask}],
+                      stop_reason="tool_use")
+            verdict = permission("AskUserQuestion", ask, tid)
+            if verdict.get("behavior") == "allow":
+                answers = (verdict.get("updatedInput") or {}).get("answers") or {}
+                log(answers=answers)
+                tool_result(tid, answered_text(answers), result=dict(ask, answers=answers))
+            else:
+                log(denied=verdict.get("message", ""))
+                tool_result(tid, verdict.get("message", ""), is_error=True,
+                            result="Error: " + verdict.get("message", ""))
+        elif "wait" in step:
+            got = False
+            while got is False and not abort.is_set():
+                try:
+                    got = inbox.get(timeout=0.1)
+                except queue.Empty:
+                    pass
+            if got is None:
+                return
+            if got is not False:
+                accept(*got)
+        elif "result" in step:
+            emit(result_row("\n\n".join(said), user_uuid, **(step["result"] or {})))
+            said, ended = [], True
+            registry("idle")
+        elif "apiError" in step:
+            text = step["apiError"]
+            fail = {"error": step.get("error", "unknown"), "api_error": step.get("api_error")}
+            assistant([{"type": "text", "text": text}], stop_reason="stop_sequence",
+                      message={"model": "<synthetic>", "stop_sequence": "", "usage": usage(0)},
+                      stream=dict(fail, is_api_error_message=True),
+                      record=dict(error=fail["error"], isApiErrorMessage=True))
+            emit(result_row(text, user_uuid, is_error=True, terminal_reason="api_error",
+                            stop_reason="stop_sequence", api_error=fail["api_error"],
+                            api_error_status=step.get("status"), usage=usage(0)))
+            said, ended = [], True
+            registry("idle")
+        elif "limit" in step:
+            limit_hit(step, user_uuid)
+            said, ended = [], True
+            registry("idle")
+        elif "background" in step:
+            background(step)
+        elif "wake" in step:
+            # The model is working again: a new turn, whose end is a new result.
+            wake(step)
+            ended = False
+            registry("busy")
+        elif "subagent" in step:
+            subagent(step)
+        elif "subagentWork" in step:
+            subagent_work(step)
+        elif "echoAfter" in step:
+            pass  # handled before the echo (main)
+        elif "sleep" in step:
+            abort.wait(float(step["sleep"]))
+        elif "hold" in step:
+            release = os.path.join(SCRIPTS, "%s.release-%s" % (KEY, step["hold"]))
+            while not os.path.exists(release) and not abort.wait(0.1):
+                pass
+        elif "raw" in step:
+            emit(dict(step["raw"]))
+        else:
+            raise ValueError("fake-claude: unknown step %r" % (step,))
+    if ended:
+        return
+    if abort.is_set():
+        # Stop (an interrupt control_request). Shape as the bots fake's; not from a real payload.
+        emit(result_row("", user_uuid, subtype="error_during_execution", is_error=True,
+                        terminal_reason="aborted_streaming"))
+    else:
+        emit(result_row("\n\n".join(said), user_uuid))
+
+
+def main():
+    log(argv=ARGV)
+    _transcript_tail()
+    registry("idle")
+    threading.Thread(target=reader, daemon=True).start()
+    threading.Thread(target=stop_watch, daemon=True).start()
+    emit({"type": "system", "subtype": "init", "cwd": CWD, "tools": ["AskUserQuestion", "Bash", "Read"],
+          "mcp_servers": [{"name": "fused_render", "status": "connected", "source": "dynamic"}],
+          "model": MODEL, "permissionMode": flag("--permission-mode") or "default",
+          "apiKeySource": "none", "claude_code_version": "2.1.335", "uuid": new_id()})
+    while True:
+        got = inbox.get()
+        if got is None:
+            break
+        abort.clear()
+        steps = next_turn()
+        if steps and "echoAfter" in steps[0]:
+            # The real CLI runs its SessionStart hooks and answers control
+            # requests before it dequeues the prompt and replays it.
+            abort.wait(float(steps[0]["echoAfter"]))
+        registry("busy")
+        user_uuid = accept(*got)
+        play(steps, user_uuid)
+        registry("idle")
+    try:
+        os.remove(REGISTRY)
+    except OSError:
+        pass
+    if _mcp[0] is not None:
+        try:
+            _mcp[0].proc.stdin.close()
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

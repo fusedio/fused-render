@@ -28,7 +28,7 @@ import type { E2EConfig } from 'e2e';
 import { web } from '@e2e-dev/web';
 import { claudeCode } from '@e2e-dev/acp';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { appClaudeAuthEnv, localEnv } from './app-env.ts';
+import { appClaudeAuthEnv, fakeClaudeEnv, localEnv } from './app-env.ts';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const venvPython = join(repoRoot, '.venv', 'bin', 'python');
@@ -77,9 +77,10 @@ const app = {
     executable: python,
     args: ['-m', 'fused_render.cli', 'serve', '--port', '{port}', '--no-browser'],
     cwd: repoRoot,
-    // Auth for the app's own `claude` (see 2. above) comes from app-env.ts.
+    // Auth for the app's own `claude` (see 2. above) and its scripted
+    // stand-in (fake-claude/claude) come from app-env.ts.
     // The child gets only PATH, HOME, temp vars and this: nothing else leaks in.
-    env: () => ({ ...serverState(), ...appClaudeAuthEnv() }),
+    env: () => ({ ...serverState(), ...appClaudeAuthEnv(), ...fakeClaudeEnv() }),
     log: '.e2e/logs/app.log',
     startupTimeout: 120_000,
   },
