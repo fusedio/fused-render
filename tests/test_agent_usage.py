@@ -46,12 +46,16 @@ def test_only_switched_on_harnesses_with_limits_are_listed(monkeypatch):
         def read(self, force=False):
             return {"state": "ok", "limits": []}
 
+    reads = []
+
     class Never:
         def read(self, force=False):
-            raise AssertionError("a switched-off harness was read")
+            reads.append("codex")
+            return {"state": "ok", "limits": [{"key": "x", "window": "long", "percent": 1}]}
 
     monkeypatch.setattr(agent_usage, "_READERS", {"copilot": Empty(), "codex": Never()})
     out = agent_usage.usage()
+    assert reads == []  # switched off: never read
     assert [h["id"] for h in out["harnesses"]] == ["claude"]
     assert out["harnesses"][0]["label"] == "Claude"
     assert out["default"] == "claude"
@@ -64,4 +68,19 @@ def test_held_reader_asks_once_per_hold(monkeypatch):
     assert held.read()["state"] == "ok"
     assert held.read()["state"] == "ok"
     assert held.read(force=True)["state"] == "ok"  # inside the force floor
+    assert len(calls) == 1
+
+
+def test_a_refused_credential_is_not_asked_again():
+    import urllib.error
+    calls = []
+
+    def fetch(token):
+        calls.append(token)
+        raise urllib.error.HTTPError("u", 403, "x", {}, None)
+
+    held = agent_usage._Held(lambda: "tok", fetch)
+    assert held.read() is None
+    held.cred = (0.0, None)  # past the hold: the credential is read again
+    assert held.read(force=True) is None
     assert len(calls) == 1

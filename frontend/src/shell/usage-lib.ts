@@ -196,6 +196,10 @@ export function useAgentUsage(open: boolean) {
   const [data, setData] = useState<AgentUsage | null>(null);
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
+  // Each read is numbered; an answer lands only if no later read has landed
+  // first — a slow poll must not roll a Refresh's fresh numbers back.
+  const sent = useRef(0);
+  const landed = useRef(0);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -203,9 +207,12 @@ export function useAgentUsage(open: boolean) {
     };
   }, []);
   const load = useCallback(async (force = false, harness?: string) => {
+    const mine = ++sent.current;
     try {
       const d = await getAgentUsage(force, harness);
-      if (live.current) setData(d);
+      if (!live.current || mine < landed.current) return;
+      landed.current = mine;
+      setData(d);
     } catch {
       // The server itself was unreachable: keep whatever is showing.
     }

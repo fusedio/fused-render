@@ -60,20 +60,24 @@ def _get_json(url: str, headers: dict) -> dict:
 
 
 class _Held:
-    """One harness's read, held per credential. `fetch(token)` returns the
-    `{limits, account?}` part, or raises; `credential()` returns a token or
-    None (no sign-in to read)."""
+    """One harness's read, held per credential. `credential()` returns an
+    opaque credential (a token, or a tuple read from ONE snapshot of its
+    file) or None (no sign-in to read); `fetch(credential)` returns the
+    `{limits, account?}` part, or raises."""
 
-    def __init__(self, credential: Callable[[], Optional[str]],
-                 fetch: Callable[[str], dict]):
+    def __init__(self, credential: Callable[[], Any],
+                 fetch: Callable[[Any], dict]):
         self.credential = credential
         self.fetch = fetch
         self.lock = threading.Lock()
         self.cache: dict[str, dict] = {}
         self.backoff: dict[str, tuple] = {}
         self.cred: tuple = (0.0, None)
+        #: credential hashes the endpoint refused (401/403): never asked again
+        #: until the credential changes.
+        self.refused: set = set()
 
-    def _token(self, now: float, force: bool) -> Optional[str]:
+    def _token(self, now: float, force: bool) -> Any:
         at, token = self.cred
         if now - at < HOLD_S and not (force and now - at >= FORCE_FLOOR_S):
             return token
@@ -86,8 +90,10 @@ class _Held:
         token = self._token(now, force)
         if not token:
             return None
-        key = hashlib.sha256(token.encode()).hexdigest()[:16]
+        key = hashlib.sha256(repr(token).encode()).hexdigest()[:16]
         with self.lock:
+            if key in self.refused:
+                return None
             held = self.cache.get(key)
             if held:
                 age = now - held["at"]
@@ -101,7 +107,10 @@ class _Held:
                 part = self.fetch(token)
             except urllib.error.HTTPError as e:
                 if e.code in (401, 403):
-                    return None  # a credential this endpoint will not read
+                    # A credential this endpoint will not read: remember it, so
+                    # each popup open does not ask again with it.
+                    self.refused.add(key)
+                    return None
                 error = ("Usage service busy" if e.code == 429
                          else f"Couldn't reach the service (HTTP {e.code})")
             except (OSError, ValueError, TypeError, AttributeError, KeyError) as e:
@@ -202,9 +211,14 @@ def _codex_auth() -> Optional[dict]:
     return tokens
 
 
-def _codex_credential() -> Optional[str]:
+def _codex_credential() -> Optional[tuple]:
+    """(access token, account id) from ONE read of auth.json, so a request
+    never pairs one login's token with another's account."""
     tokens = _codex_auth()
-    return tokens["access_token"] if tokens else None
+    if not tokens:
+        return None
+    account = tokens.get("account_id")
+    return tokens["access_token"], account if isinstance(account, str) else None
 
 
 def codex_limits(data: dict, now: Optional[float] = None) -> dict:
@@ -232,11 +246,11 @@ def codex_limits(data: dict, now: Optional[float] = None) -> dict:
     return {"limits": limits, "account": None}
 
 
-def _codex_fetch(token: str) -> dict:
-    tokens = _codex_auth() or {}
+def _codex_fetch(cred: tuple) -> dict:
+    token, account = cred
     headers = {"Authorization": f"Bearer {token}"}
-    if isinstance(tokens.get("account_id"), str):
-        headers["ChatGPT-Account-Id"] = tokens["account_id"]
+    if account:
+        headers["ChatGPT-Account-Id"] = account
     return codex_limits(_get_json(CODEX_URL, headers))
 
 

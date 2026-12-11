@@ -68,6 +68,10 @@ _no_plan: set = set()
 #: otherwise spawn `security` before even looking at the cache. Replaced whole,
 #: so no reader sees half of it.
 _cred: tuple = (0.0, (None, None), 0.0)
+#: Who `_cred`'s token belongs to, read in the same breath as it (and kept
+#: with it on a missed re-read), so the popup never names a new login above
+#: the previous login's limits.
+_acct: Optional[dict] = None
 
 
 # --- the sign-in ---------------------------------------------------------------
@@ -110,7 +114,8 @@ def _credential() -> tuple[Optional[str], Optional[float]]:
                 # spawn in the codebase follows (_env_install_worker.py).
                 res = subprocess.run(
                     ["/usr/bin/security", "find-generic-password", "-s", service, "-w"],
-                    capture_output=True, text=True, timeout=10, close_fds=False,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=10, close_fds=False,
                 )
             except (OSError, subprocess.SubprocessError) as e:
                 logger.warning("keychain read failed: %s", type(e).__name__)
@@ -217,12 +222,15 @@ def normalize(data: dict) -> dict:
             "severity": lim.get("severity") or "normal",
         })
     if not limits:
-        for key, kind in (("five_hour", "session"), ("seven_day", "weekly_all")):
+        for key, kind, model in (("five_hour", "session", None),
+                                 ("seven_day", "weekly_all", None),
+                                 ("seven_day_sonnet", "weekly_scoped", "Sonnet"),
+                                 ("seven_day_opus", "weekly_scoped", "Opus")):
             win = data.get(key)
             if isinstance(win, dict) and isinstance(win.get("utilization"), (int, float)):
                 limits.append({
-                    "key": kind,
-                    "label": _label(kind, None),
+                    "key": f"{kind}:{model}" if model else kind,
+                    "label": _label(kind, model),
                     "window": "short" if kind == "session" else "long",
                     "percent": max(0.0, float(win["utilization"])),
                     "resets_at": _epoch(win.get("resets_at")),
@@ -280,7 +288,7 @@ def _held(key: str, now: float, force: bool) -> Optional[dict]:
 
 
 def _token(now: float, force: bool) -> tuple:
-    global _cred
+    global _cred, _acct
     at, value, good_at = _cred
     ttl = CACHE_TTL_S if value[0] else SIGNED_OUT_TTL_S
     # A held token already past its expiry is re-read every time: Claude Code
@@ -289,6 +297,7 @@ def _token(now: float, force: bool) -> tuple:
     if not expired and now - at < ttl and not (force and now - at >= FORCE_FLOOR_S):
         return value
     fresh = _credential()
+    fresh_acct = _account() if fresh[0] else None
     if not fresh[0] and value[0] and now - good_at < KEEP_LAST_TOKEN_S:
         # A miss right after a hit is a failed spawn or Claude Code rewriting
         # its Keychain item on a token renewal, not a sign-out: keep the last
@@ -296,6 +305,7 @@ def _token(now: float, force: bool) -> tuple:
         _cred = (now - CACHE_TTL_S + SIGNED_OUT_TTL_S, value, good_at)
         return value
     _cred = (now, fresh, now if fresh[0] else good_at)
+    _acct = fresh_acct
     return fresh
 
 
@@ -315,7 +325,7 @@ def usage(force: bool = False) -> dict:
     if not token:
         return {"state": "signed_out", "limits": [], "spend": None,
                 "fetched_at": None, "now": now}
-    return {**_usage(token, expires, now, force), "account": _account()}
+    return {**_usage(token, expires, now, force), "account": _acct}
 
 
 def _usage(token: str, expires: Optional[float], now: float, force: bool) -> dict:
@@ -334,9 +344,17 @@ def _usage(token: str, expires: Optional[float], now: float, force: bool) -> dic
     with _fetch_lock:
         # Whoever held the fetch lock may have just answered for us.
         with _lock:
-            hit = _held(key, time.time(), force=False)
+            later = time.time()
+            hit = _held(key, later, force=False)
             if hit and _cache[key]["done"] >= now:
                 return hit
+            # …or failed for us: a backoff set while we waited holds us too.
+            until, why = _backoff.get(key, (0.0, ""))
+            if until > later:
+                return _stale(key, why, later)
+            if key in _no_plan:
+                return {"state": "signed_out", "limits": [], "spend": None,
+                        "fetched_at": None, "now": later}
         error, wait = None, FAIL_BACKOFF_S
         try:
             data = _fetch(token)

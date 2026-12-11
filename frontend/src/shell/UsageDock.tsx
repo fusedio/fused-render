@@ -26,7 +26,7 @@
 // SystemDock and ModelsDock use, so a test renders the view with a payload.
 import { useStatusChip, type StatusChipState } from "@platform/lib/statusChip";
 import StatusChip from "@platform/ui/StatusChip";
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import {
   anyLongDot,
   levelOf,
@@ -74,6 +74,22 @@ export function UsageCardView({
   const dot = anyLongDot(data.harnesses);
   const reset = line ? resetText(line.resets_at, nowMs) : "";
   const tabs = data.harnesses.length > 1;
+  const tabId = (id: string) => `usage-tab-${id}`;
+  // Arrow keys move between tabs (and select, as a tablist's tabs do); only
+  // the selected tab sits in the Tab order.
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const list = data.harnesses;
+    const at = list.findIndex((h) => h.id === shown.id);
+    const next =
+      e.key === "Home" ? 0
+      : e.key === "End" ? list.length - 1
+      : (at + (e.key === "ArrowRight" ? 1 : -1) + list.length) % list.length;
+    onTab?.(list[next].id);
+    const btn = e.currentTarget.querySelector<HTMLButtonElement>(`#${tabId(list[next].id)}`);
+    btn?.focus();
+  };
   return (
     <div className="dl-host usage-chip" {...hostProps}>
       <StatusChip
@@ -95,15 +111,18 @@ export function UsageCardView({
         <div className="dl-panel sys-panel usage-panel">
           {tabs && (
             <div className="usage-tabs">
-              <div className="templates-seg" role="tablist" aria-label="Harness">
+              <div className="templates-seg" role="tablist" aria-label="Harness" onKeyDown={onTabKey}>
                 {data.harnesses.map((h) => {
                   const hd = longWindowDot(h.limits);
                   return (
                     <button
                       key={h.id}
+                      id={tabId(h.id)}
                       type="button"
                       role="tab"
                       aria-selected={h.id === shown.id}
+                      aria-controls="usage-tabpanel"
+                      tabIndex={h.id === shown.id ? 0 : -1}
                       className={"templates-seg-btn usage-tab" + (h.id === shown.id ? " active" : "")}
                       onClick={() => onTab?.(h.id)}
                     >
@@ -115,7 +134,12 @@ export function UsageCardView({
               </div>
             </div>
           )}
-          <div className="dl-section">
+          <div
+            className="dl-section"
+            {...(tabs
+              ? { id: "usage-tabpanel", role: "tabpanel", "aria-labelledby": tabId(shown.id) }
+              : {})}
+          >
             {!tabs && <div className="dl-section-head">{shown.label} plan</div>}
             {shown.account && (
               <div className="usage-account">
