@@ -185,4 +185,54 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar a[aria-label="AI Models"]')).toHaveCount(0);
     await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
   });
+
+  // Plain locators (D1621): the bar's + is a door — the pointer resting on it
+  // previews the menu, a click holds it — and each of the menu's rows has a
+  // list behind it whose head rows open their pages.
+  test('with Tasks on the left on, the + previews its menu on hover, holds it on a click, and its rows open lists', async ({ app, browser, prefs }) => {
+    void prefs; // puts the switch back in its finally
+    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
+    const menu = browser.locator('.ws-newmenu:not(.ws-newmenu-sub)');
+    const row = (name: string) => menu.locator(`[role="menuitem"]:has-text("${name}")`);
+    const list = (name: string) => browser.locator(`.ws-newmenu-nest[aria-label="${name}"]`);
+    const head = (name: string, item: string) => list(name).locator(`[role="menuitem"]:has-text("${item}")`);
+
+    await app.open('/preferences?tab=features');
+    await toggle.waitFor();
+    await toggle.click();
+    await plus.waitFor();
+    await browser.locator(CLOSE_PREFS).click();
+    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
+
+    // A preview: up while the pointer rests on the door, gone once it leaves.
+    await plus.hover();
+    await menu.waitFor();
+    await expect(browser).not.toHaveClass(plus, /\bis-pinned\b/);
+    await browser.locator('div.ws-left').hover();
+    await expect(menu).toHaveCount(0);
+
+    // Held: a click keeps it while the pointer is elsewhere.
+    await plus.click();
+    await menu.waitFor();
+    await expect(browser).toHaveClass(plus, /\bis-pinned\b/);
+    await browser.locator('div.ws-left').hover();
+    await expect(menu).toBeVisible();
+
+    // Each row's list: its head rows, then the list or the line saying it is empty.
+    await row('Tasks').click();
+    await expect(head('Tasks', 'New task')).toBeVisible();
+    await row('Local apps').click();
+    await expect(head('Local apps', 'New app')).toBeVisible();
+    await expect(head('Local apps', 'Community')).toBeVisible();
+    await row('Files').click();
+    await expect(head('Files', 'Home')).toBeVisible();
+    await expect(list('Files').locator('[role="separator"]')).toHaveCount(1);
+
+    // A pick closes the menu and opens the page in a tab: S3, under Home.
+    await head('Files', 'S3').click();
+    await browser.locator('iframe[title="S3"]').waitFor();
+    await expect(menu).toHaveCount(0);
+    await expect(browser).not.toHaveClass(plus, /\bis-pinned\b/);
+  });
 });
