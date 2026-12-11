@@ -360,6 +360,7 @@ import { RailPeek, storedPeekSize, type RailPeekHandle, type RailPeekProps } fro
 import { botHasUnread, botsPulseAnswered, useBotsRows } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
+import { readHeldOpenTasks } from "@shell/task-open-read";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
 import { topWorkspaceHost } from "@platform/lib/workspace-bridge";
@@ -2208,7 +2209,7 @@ export function ClaudeRail({
       // never a press on its window (owner, 2026-12-10: it "must not …
       // change window A/B state"). Anywhere else — inside a rail window —
       // a right-click still raises that window, as ever.
-      if ((e.button === 2 || (e.button === 0 && e.ctrlKey)) && e.target instanceof Element && e.target.closest(".claude-rail-chat, .claude-rail-bot")) return;
+      if ((e.button === 2 || (isMac && e.button === 0 && e.ctrlKey)) && e.target instanceof Element && e.target.closest(".claude-rail-chat, .claude-rail-bot")) return;
       const win = railPressWindow(e.target instanceof Element ? e.target : null);
       if (win) noteFrontWindow(win);
     };
@@ -3275,6 +3276,9 @@ export function ClaudeRail({
         // row has no room for one.
         onOpen: () => {
           if (botRingRoute({ noRoom: botNoRoom }) !== "card" && !botPinIds.includes(b.id)) void navigateUrl(href);
+          // Its card already up: Open keeps it — the ring's own press would
+          // shut a temp card (rail-pin-lib `ringClick`).
+          else if (botKey === b.id && !hasBotPin(b.id)) hideHint();
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
@@ -3316,6 +3320,7 @@ export function ClaudeRail({
     // the pulse agrees.
     const read = (x: TaskPulseTask) => dotCleared(marks.get(x.key), x);
     const unread = t.unread > 0 && !read(t);
+    const onScreen = (panel.open && panelShowsTask(panel.shows, t)) || readHeldOpenTasks().includes(t.key);
     const facts = moreItem(seat, panel.shows, read);
     const menu = railTaskMenu(t, seat.row, {
       onFiled: () => refreshListing(),
@@ -3331,7 +3336,10 @@ export function ClaudeRail({
               openInPanel(t, seat.row);
             },
       star: { on: !!t.starred, onToggle: () => void starFromMenu(t.key, !t.starred, refreshListing) },
-      read: {
+      // A CHAT ON SCREEN (the right panel, a window holding it) reads its own
+      // news again, so an unread mark would undo itself: only "Mark as read"
+      // there, as the window's ⋮ (RailPeek).
+      read: onScreen && !unread ? undefined : {
         unread,
         onToggle: () => {
           if (unread) {

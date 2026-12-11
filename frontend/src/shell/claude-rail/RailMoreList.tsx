@@ -45,6 +45,7 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import type { Box } from "./rail-peek-lib";
 import { railBackKey, railOpensTo } from "@platform/lib/rail-side";
 import { fromKeyboard } from "@shell/rail-menu-lib";
+import { isMac } from "@platform/lib/platform";
 
 /** One hidden task, in the hover row's words. */
 export interface MoreListItem {
@@ -210,7 +211,7 @@ export default function RailMoreList({
       style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: 0, top: 0, visibility: "hidden" }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      onPointerDownCapture={(e) => onPressInside(e.button === 0 && e.ctrlKey ? 2 : e.button)}
+      onPointerDownCapture={(e) => onPressInside(isMac && e.button === 0 && e.ctrlKey ? 2 : e.button)}
       onKeyDown={onKey}
     >
       {items.map((it) => (
