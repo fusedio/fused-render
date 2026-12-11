@@ -134,6 +134,7 @@ import { TASKS_ICON } from "@shell/nav-icons";
 import { MoreRowCells } from "@shell/claude-rail/RailMoreList";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
+import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
@@ -461,6 +462,28 @@ function NestMenu({
   );
 }
 
+/** What has the keyboard, through the tabs' frames: a tab's frame that holds
+ *  it answers with the element inside (a composer's field), frame within
+ *  frame while they can be read. Focusing a FRAME hands the keys to its
+ *  document, not back to the field that had them, so the field itself is
+ *  what a preview must give them back to. Null: nothing (the body). */
+function keyboardHolder(): HTMLElement | null {
+  let el: Element | null = document.activeElement;
+  while (el && el.tagName === "IFRAME") {
+    let inner: Element | null = null;
+    try {
+      const doc = (el as HTMLIFrameElement).contentDocument;
+      inner = doc && doc.activeElement !== doc.body ? doc.activeElement : null;
+    } catch {
+      inner = null;
+    }
+    if (!inner) break;
+    el = inner;
+  }
+  if (!el || el === document.body || typeof (el as HTMLElement).focus !== "function") return null;
+  return el as HTMLElement;
+}
+
 export default function NewTabMenu({
   home,
   open,
@@ -536,6 +559,10 @@ export default function NewTabMenu({
   const [held, setHeld] = useState(true);
   const heldNow = useRef(held);
   heldNow.current = held;
+  // Did the door's press in hand begin on a preview? (See `onOpenChange`.)
+  const pressOnPreview = useRef(false);
+  const pressTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(pressTimer.current), []);
   // The host's ask (⌘T over a preview): hold what stands.
   const holdSeen = useRef(holdSeq);
   useEffect(() => {
@@ -549,6 +576,17 @@ export default function NewTabMenu({
   const marketTip = marketplacePulseTitle(market);
   const marketWaits = community && market.updates > 0;
   const hovers = rail && community;
+  // ONE WINDOW AT A TIME WITH THE RAIL'S (plus-menu-store; D1622): while a
+  // window of the rail's is open — pinned or clicked — the door does not
+  // preview, as no ring or door of the rail does; and the menu HELD quiets
+  // the rail's previews in turn.
+  const railOpen = useRailWindowOpen();
+  const previews = hovers && !railOpen;
+  useEffect(() => {
+    if (!hovers) return;
+    setPlusMenuHeld(open && held);
+    return () => setPlusMenuHeld(false);
+  }, [hovers, open, held]);
 
   // The window lost focus: the menu closes — and hands the keyboard to
   // nobody (`finalFocus`). The focus has gone where the reader put it, a
@@ -562,12 +600,45 @@ export default function NewTabMenu({
     blurred.current = false;
     pressedOut.current = false;
     const close = () => {
+      // A PREVIEW never had the keyboard (below): the window's blur is the
+      // frame the reader types in taking it back, not a press elsewhere.
+      if (hovers && !heldNow.current) return;
       blurred.current = true;
       onOpenChange(false);
     };
     window.addEventListener("blur", close);
     return () => window.removeEventListener("blur", close);
-  }, [open, onOpenChange]);
+  }, [open, onOpenChange, hovers]);
+
+  // A PREVIEW DOES NOT TAKE THE KEYBOARD (D1622; the hover cards of the
+  // other doors never did): the menu library focuses its popup on every
+  // opening, a hover's included, so words typed in a composer went nowhere
+  // while the pointer rested on the +, and the caret was lost when it left.
+  // While the menu only previews, focus landing in it goes straight back to
+  // what had it. Held — a click, the key — the menu takes the keyboard as
+  // any menu does.
+  useEffect(() => {
+    if (!open || !hovers || held) return;
+    const giveBack = () => {
+      const from = previewFrom.current;
+      if (!from || !from.isConnected) return;
+      if (!document.activeElement?.closest(".ws-newmenu")) return;
+      from.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", giveBack);
+    // The popup may already have it (this effect runs after the opening).
+    giveBack();
+    return () => document.removeEventListener("focusin", giveBack);
+  }, [open, hovers, held]);
+  // …and a preview HELD (the door's click, the key) takes it then.
+  const heldSeen = useRef(held);
+  useEffect(() => {
+    const was = heldSeen.current;
+    heldSeen.current = held;
+    if (!open || !hovers || !held || was) return;
+    const popup = document.querySelector<HTMLElement>(".ws-newmenu:not(.ws-newmenu-sub)");
+    if (popup && !popup.contains(document.activeElement)) popup.focus({ preventScroll: true });
+  }, [open, hovers, held]);
 
   // A PREVIEW GOES WHEN THE POINTER LEAVES A NESTED LIST TOO (D1621): the
   // menu's own hover rule watches the door and the menu's first popup, so a
@@ -620,11 +691,19 @@ export default function NewTabMenu({
   // back to the + over the modal.
   const finalFocus = () => {
     if (picked.current === "own" || blurred.current) return false;
-    // A preview that came and went with nothing picked (D1621).
+    // A preview that came and went with nothing picked (D1621): the
+    // keyboard never left what had it (D1622, below) — nothing to hand over.
+    // (Had the menu kept it all the same, it goes back now.)
     const from = previewFrom.current;
     if (!heldNow.current && picked.current === null && !pressedOut.current && from) {
-      return from.isConnected && from !== document.body ? from : false;
+      if (from.isConnected && document.activeElement?.closest(".ws-newmenu")) from.focus({ preventScroll: true });
+      return false;
     }
+    // The bar's copy, closed by a press outside it: it is not modal
+    // (below), so the press LANDED — on a door, a ring, a field — and what
+    // was pressed has the keyboard. Sending it to the tab's frame instead
+    // blurred the window, and the card that press had just opened closed.
+    if (hovers && pressedOut.current) return false;
     if (closeTarget.current === undefined) {
       closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
     }
@@ -653,22 +732,38 @@ export default function NewTabMenu({
   return (
     <DropdownMenu
       open={open}
+      // The bar's copy is a window among the rail's, not a modal: a press on
+      // another door closes it AND reaches that door (a modal menu's backdrop
+      // took the press, and a preview held by a click had none — two
+      // behaviours for one menu).
+      modal={!hovers}
       onOpenChange={(next, details) => {
         const reason = details?.reason;
         if (hovers) {
           if (next) {
             const byHover = reason === "trigger-hover";
-            const from = document.activeElement;
-            previewFrom.current = byHover && from instanceof HTMLElement ? from : null;
+            previewFrom.current = byHover ? keyboardHolder() : null;
             setHeld(!byHover);
           } else if (reason === "trigger-hover" && heldNow.current) {
             // Held: the pointer leaving does not take it.
             details?.cancel();
             return;
-          } else if (reason === "trigger-press" && !heldNow.current) {
-            // The door's click on its preview holds it.
+          } else if (reason === "trigger-press" && (!heldNow.current || pressOnPreview.current)) {
+            // The door's click on its preview holds it. `pressOnPreview`:
+            // the press BEGAN on a preview — the menu's own answer to it
+            // can come after the click below has already held the menu
+            // (WebKit), and read as a second press that closes it.
             details?.cancel();
             setHeld(true);
+            return;
+          } else if (reason === "focus-out") {
+            // Focus leaving the menu never closes the bar's copy: a preview
+            // gives the keyboard back on purpose (above), and a held menu
+            // is a window — a press outside, Esc, a pick or its door close
+            // it. (WebKit does not focus a pressed button: the door's own
+            // click on a preview read as focus leaving, and closed what it
+            // had just held.)
+            details?.cancel();
             return;
           }
         }
@@ -679,7 +774,7 @@ export default function NewTabMenu({
       <DropdownMenuTrigger
         // The door previews as its neighbours do (rail-peek-lib's 150 ms in,
         // 250 ms of grace out).
-        openOnHover={hovers}
+        openOnHover={previews}
         delay={150}
         closeDelay={250}
         render={
@@ -691,6 +786,13 @@ export default function NewTabMenu({
               data-rail-door="new-tab"
               className={"sidebar-rail-btn claude-rail-item" + (open ? " is-open" + (hovers && held ? " is-pinned" : "") : "")}
               aria-label="New tab"
+              onPointerDown={() => {
+                pressOnPreview.current = hovers && openNow.current && !heldNow.current;
+                window.clearTimeout(pressTimer.current);
+                pressTimer.current = window.setTimeout(() => {
+                  pressOnPreview.current = false;
+                }, 600);
+              }}
               // A click the menu lets pass (just after its preview came up)
               // still holds it.
               onClick={() => {
@@ -698,9 +800,9 @@ export default function NewTabMenu({
               }}
               // …and with its menu previewing on a hover (D1621) the menu
               // is the caption: no row hint to stand over it.
-              data-hint={open || hovers ? "" : "New tab"}
+              data-hint={open || previews ? "" : "New tab"}
               data-hint-side={railOpensTo()}
-              {...(open || hovers ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
+              {...(open || previews ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
               {marketWaits && <span className="sidebar-rail-dot is-update" title={marketTip} />}

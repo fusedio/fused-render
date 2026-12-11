@@ -413,6 +413,7 @@ import { doorAction } from "./door-card-store";
 import { doorLook, panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
+import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -2638,7 +2639,7 @@ export function ClaudeRail({
   // dims the one window its click would replace: its section's non-pin, if
   // one is open — never a pin (tasks.css). A hover's own preview is not a
   // window "open": with nothing pinned or clicked, hovers preview as before.
-  const railQuiet =
+  const ownWindowOpen =
     aWords.length > 0 ||
       favPinKeys.length > 0 ||
       botPinIds.length > 0 ||
@@ -2648,6 +2649,17 @@ export function ClaudeRail({
       (botsCard.up && botsCard.pinned) ||
       openFavKey !== null ||
       (botPinned && botKey !== null);
+  // …and the bar's + menu, HELD, is a window open too (plus-menu-store;
+  // D1622): its door is one of this bar's doors. The + in turn stops
+  // previewing while a window of the rail's is open.
+  const plusMenuHeld = usePlusMenuHeld();
+  const onLeftBar = railOnLeft();
+  const railQuiet = ownWindowOpen || (onLeftBar && plusMenuHeld);
+  useEffect(() => {
+    if (!onLeftBar) return;
+    setRailWindowOpen(ownWindowOpen);
+    return () => setRailWindowOpen(false);
+  }, [onLeftBar, ownWindowOpen]);
   // BESIDE THE OPEN PANEL (WS-41) window A has no hover cards: a ring or a
   // door says its title only (Akshil, 2026-11-29), its click drives the panel.
   const aHovers = () =>

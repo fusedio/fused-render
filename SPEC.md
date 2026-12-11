@@ -14557,7 +14557,9 @@ off side.
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
-  its shortcut; D1621: a hover previews the menu, a click holds it, and with
+  its shortcut; D1621: a hover previews the menu, a click holds it (D1622:
+  the preview leaves the keyboard where it was, the held menu is not modal,
+  and it and the rail's windows quiet each other's previews), and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
   Files — each a list whose head ("+ New task"; "+ Canvas"; "+ New app" and
   Community; "Home" and S3) stays in view over the scrolling recent
