@@ -1765,8 +1765,20 @@
 }
 
 .wb-card-name {
+  overflow: hidden;
   font-size: 14px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Default / Internal sit under the host: beside the name they left a
+   250px card ~30px for it, and the name ran under the tags. */
+.wb-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
 }
 
 .wb-card-host {

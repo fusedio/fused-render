@@ -255,9 +255,13 @@ function EnvCard({
             {info.host || "No URL"}
             {entry?.embed_proxy ? " · local proxy" : ""}
           </div>
+          {(isDefault || internal) && (
+            <div className="wb-card-tags">
+              {isDefault && <span className="wb-tag wb-tag-default">Default</span>}
+              {internal && <span className="wb-tag">Internal</span>}
+            </div>
+          )}
         </div>
-        {isDefault && <span className="wb-tag wb-tag-default">Default</span>}
-        {internal && <span className="wb-tag">Internal</span>}
       </div>
       <div className="wb-card-foot">{foot}</div>
     </div>
