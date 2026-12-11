@@ -2270,6 +2270,9 @@ export function ClaudeRail({
   // nothing about which chats this view has).
   const aRestored = useRef(false);
   const aRestoredWords = useRef(new Set<string>());
+  // A door's card was not ready on the first pass and is being waited for:
+  // by the time it is, the reader may have opened a card of their own.
+  const aRestoreWaited = useRef(false);
   // THE PANEL OPENS, THE CLICK PREVIEWS GO (WS-41): beside the open panel
   // window A shows no new card, so a hover's preview or a click preview (a
   // temp card) that stands as the panel opens closes. A PINNED card stays
@@ -2299,10 +2302,26 @@ export function ClaudeRail({
       else waiting = true;
     }
     if (!waiting) aRestored.current = true;
+    else aRestoreWaited.current = true;
   }, [rows, baseSeats, intent, tasksCard, botsCard, botsMissing, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
+  /** A LATE restore (the door's card came ready after the first pass) with a
+   *  TEMP card of the reader's own standing in window A — the other door's,
+   *  the +'s, a ring's: opening the pinned card now would close theirs (one
+   *  temp card at a time), seconds after they opened it. Theirs stays; the
+   *  pinned door is one press away, and its mark is kept. */
+  function lateOverTheirs(): boolean {
+    if (!aRestoreWaited.current) return false;
+    const c = cardRef.current;
+    return (
+      (tasksCard.up && !tasksCard.held) ||
+      (botsCard.up && !botsCard.held) ||
+      (!!c?.pop && !c.held) ||
+      (pinNow.current.peekKey !== null && !pinNow.current.pinned)
+    );
+  }
   function restorePinnedDoor(pin: Exclude<APin, { kind: "task" }>): boolean {
     if (pin.kind === "plus") {
       const c = cardRef.current;
@@ -2324,6 +2343,7 @@ export function ClaudeRail({
       // Not ready yet: wait for it, as the Tasks card is waited for — unless
       // the server said it runs no bots, where the card never comes.
       if (!botsCard.ready) return botsMissing;
+      if (lateOverTheirs()) return true;
       botsCardIntent().press(BOTS_CARD_KEY);
       botsCardStore.setHeld(true);
       return true;
@@ -2334,6 +2354,7 @@ export function ClaudeRail({
       return true;
     }
     if (!tasksCard.ready) return false;
+    if (lateOverTheirs()) return true;
     tasksCardIntent().press(TASKS_CARD_KEY);
     tasksCardStore.setHeld(true);
     return true;
