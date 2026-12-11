@@ -14560,8 +14560,8 @@ off side.
   its shortcut; D1621: a hover previews the menu, a click holds it, and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
   Files — each a list whose head ("+ New task"; "+ Canvas"; "+ New app" and
-  Community; "Home") stays in view over the scrolling recent
-  tasks, canvases, apps and favourites), Bots, Tasks, the New chat door, then the chats; then the
+  Community; "Home" and S3) stays in view over the scrolling recent
+  tasks, canvases, apps and favourites, or a line saying there are none), Bots, Tasks, the New chat door, then the chats; then the
   favourites and the pinned bots above the setup ring and Settings. Bots and
   Tasks there are the rail's own doors (D1620), each with a window A card as
   the New chat door has: a hover previews the page's card (the Tasks page; the

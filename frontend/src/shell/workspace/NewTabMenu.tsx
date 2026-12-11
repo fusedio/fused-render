@@ -85,7 +85,11 @@
 // tasks, rowed as its count item's list rows them (rail-menu-tasks,
 // RailMoreList `MoreRowCells`; a pick opens the chat as a pick there does),
 // the recent canvases, the recent apps, the favourites (one saved on an
-// app's page wears the app's name and glyph). Community is the apps' second
+// app's page wears the app's name and glyph). A list with nothing in it
+// says so under the hairline ("No apps yet"), and Files' head has a second
+// row, S3, the S3 home that Home's S3 tile leads to (Akshil, 2026-12-11: "if
+// empty show empty state below … and below home have another option s3 that
+// opens s3 thing like we have in home page"). Community is the apps' second
 // head row, under "+ New app" and over the hairline (Akshil, 2026-12-11:
 // "community should be inside apps below + new and above separator"). No
 // list has a search field: Search is the menu's first row. And the bar's +
@@ -95,7 +99,9 @@
 // click, a press outside, Esc or a pick. A preview hands the keyboard back
 // to where it was.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Clock, FolderOpen, Home, Plus, Search, Star, Store } from "lucide-react";
+import { spaLinkProps } from "@platform/lib/router";
+import { REMOTE_HOME } from "@platform/lib/remote";
+import { Clock, Cloud, FolderOpen, Home, Plus, Search, Star, Store } from "lucide-react";
 import { railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -151,6 +157,9 @@ const POPUP = "ws-newmenu w-auto";
 // — it used to go the moment the pointer left its row, up to 160 ms before
 // the next came, which is the blink. `subClass` says which one that is.
 const ITEM = "ws-newmenu-item";
+/** The S3 home (S3Home: every index of the account), the explorer's bare
+ *  `s3://` location — where Home's S3 tile's "See all" goes. */
+const S3_PAGE = spaLinkProps(REMOTE_HOME, { isDir: true }).href;
 
 function kindLabel(k: NewTabMenuKind) {
   return (
@@ -385,13 +394,14 @@ function KindMenu({
 
 /** ONE ROW WITH A LIST BEHIND IT, the nested menu's (header; D1621): `head`
  *  — the list's first row — stays in view; under a hairline `children`, the
- *  list's rows, scroll. No rows: the head alone. */
+ *  list's rows, scroll. No rows: `empty`, a line saying so, in their place. */
 function NestMenu({
   label,
   glyph,
   head,
   children,
   rows,
+  empty,
   listClass = "",
   className,
   onLive,
@@ -403,6 +413,8 @@ function NestMenu({
   children: ReactNode;
   /** How many rows `children` holds. */
   rows: number;
+  /** What the list reads with no rows ("No apps yet"). */
+  empty: string;
   listClass?: string;
   className: string;
   onLive: (open: boolean) => void;
@@ -433,11 +445,11 @@ function NestMenu({
         }}
       >
         {head}
-        {rows > 0 && (
-          <>
-            <DropdownMenuSeparator className="ws-newmenu-sep" />
-            <div className={"ws-newmenu-list" + (listClass ? " " + listClass : "")}>{children}</div>
-          </>
+        <DropdownMenuSeparator className="ws-newmenu-sep" />
+        {rows > 0 ? (
+          <div className={"ws-newmenu-list" + (listClass ? " " + listClass : "")}>{children}</div>
+        ) : (
+          <div className="ws-newmenu-empty">{empty}</div>
         )}
       </DropdownMenuSubContent>
     </DropdownMenuSub>
@@ -717,6 +729,7 @@ export default function NewTabMenu({
               onLive={onLive("tasks")}
               finalFocus={subFinalFocus}
               rows={taskRows.length}
+              empty="No tasks yet"
               listClass="ws-newmenu-tasks"
               head={
                 <DropdownMenuItem
@@ -757,6 +770,7 @@ export default function NewTabMenu({
                 onLive={onLive("canvases")}
                 finalFocus={subFinalFocus}
                 rows={nest.canvases.length}
+                empty="No canvases yet"
                 head={
                   <DropdownMenuItem
                     className={ITEM + " ws-newmenu-add"}
@@ -780,6 +794,7 @@ export default function NewTabMenu({
               onLive={onLive("projects")}
               finalFocus={subFinalFocus}
               rows={nest.apps.length}
+              empty="No apps yet"
               head={
                 <>
                   <DropdownMenuItem
@@ -818,19 +833,34 @@ export default function NewTabMenu({
               onLive={onLive("files")}
               finalFocus={subFinalFocus}
               rows={nest.favourites.length}
+              empty="No favourites yet"
               head={
-                <DropdownMenuItem
-                  className={ITEM}
-                  onClick={() => {
-                    picked.current = "page";
-                    onOpenPage("/home");
-                  }}
-                >
-                  <span className="ws-newtab-ico" aria-hidden="true">
-                    <Home {...LUCIDE} />
-                  </span>
-                  <span className="ws-newmenu-name">Home</span>
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuItem
+                    className={ITEM}
+                    onClick={() => {
+                      picked.current = "page";
+                      onOpenPage("/home");
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      <Home {...LUCIDE} />
+                    </span>
+                    <span className="ws-newmenu-name">Home</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className={ITEM}
+                    onClick={() => {
+                      picked.current = "page";
+                      onOpenPage(S3_PAGE);
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      <Cloud {...LUCIDE} />
+                    </span>
+                    <span className="ws-newmenu-name">S3</span>
+                  </DropdownMenuItem>
+                </>
               }
             >
               {nest.favourites.map(rowOf)}
