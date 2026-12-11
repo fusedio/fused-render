@@ -70,7 +70,7 @@ PROMPT = ("Time to learn. These files in inbox/ wait for you; read each one:\n{f
           "questions the user might ask you next, each at most 50 characters.\n"
           "Your final message is all the user sees: in it, say in a few plain sentences what the conversations showed working or failing, "
           "what you added, what you changed, and what you left out and why, without mentioning files, folders, "
-          "notes, transcripts, reports or how this works.")
+          "notes, transcripts, reports, the Overview card or how this works.")
 #: How the transcripts are read, per agent (`{readers}`): Claude Code hands each to a cheap subagent; an agent
 #: without that tool (Copilot, Cursor) reads them itself with the same grep commands.
 READERS = {
