@@ -256,9 +256,9 @@ STATUSES = ("upcoming", "queued", "in_progress", "needs_attention", "blocked",
 # listing hides nothing, the row says `bound_draft` instead, and there is no
 # pair left for any view to fold together.
 
-# What `blocked_reason` may say. "" is the answer for every task that is neither
-# blocked nor waiting on anybody — most of them.
-BLOCKED_REASONS = ("permission", "question", "failed", "usage_limit", "")
+# What `blocked_reason` may say: "permission", "question", "failed",
+# "usage_limit", or "" — the answer for every task that is neither blocked nor
+# waiting on anybody, most of them.
 
 # The ONE triage word this router still reads. `archived` is a FILING state —
 # the user put the task away — and filing is the only decision about a task that
@@ -589,7 +589,7 @@ _TRUE_VALUES = ("true", " true")
 # 500 — and the chat, meanwhile, has SCHEDULED a continuation for the moment the
 # window reopens (PR #1107). Nothing is broken and there is nothing to retry:
 # the run is waiting on a clock. Matched by substring on the same screened line,
-# lowercased, for the same reason every other hint here is — see `_reply_fate`.
+# lowercased, for the same reason every other hint here is — see `_line_verdict`.
 # "your 5-hour limit" / "weekly limit": the CLI's newer sentences ("You've hit your
 # 5-hour limit · resets 9pm", "…your weekly limit…").
 _LIMIT_HINTS = ("usage limit", "session limit", "your 5-hour limit", "weekly limit")
@@ -635,25 +635,13 @@ def _types(line: str) -> tuple[bool, bool, bool]:
 
 
 def _line_verdict(line: str) -> tuple[bool | None, bool]:
-    """`(_reply_fate(line), _assistant_row(line))`, each hint looked for once.
-    The two questions share every test but the last, and both scan paths ask
-    both of every line."""
-    user, assistant, text = _types(line)
-    if user:
-        return None, False
-    if _key_says(line, _SIDECHAIN_KEY, _TRUE_VALUES):
-        return None, False  # a subagent's row: not this conversation's turn
-    if _key_says(line, _API_ERROR_KEY, _TRUE_VALUES):
-        return True, assistant  # checked first: an error row is a text row as well
-    if assistant and text:
-        return False, True
-    return None, assistant
+    """`(fate, _assistant_row(line))` for one raw transcript line, each hint
+    looked for once. The two questions share every test but the last, and both
+    scan paths ask both of every line.
 
-
-def _reply_fate(line: str) -> bool | None:
-    """What one raw transcript line says about the newest prompt's LAST answer:
-    True for "it failed with an API error", False for "it was answered
-    normally", None for a line that is not an assistant reply.
+    THE FATE is what the line says about the newest prompt's LAST answer: True
+    for "it failed with an API error", False for "it was answered normally",
+    None for a line that is not an assistant reply.
 
     False is as load-bearing as True. A turn that errored and was RETRIED — the
     Wi-Fi came back, the limit reset — has an ordinary reply after the error
@@ -672,13 +660,22 @@ def _reply_fate(line: str) -> bool | None:
     and the turn keeps its old reading; a missed mark costs the old answer,
     a stolen prompt costs a message.
     """
-    return _line_verdict(line)[0]
+    user, assistant, text = _types(line)
+    if user:
+        return None, False
+    if _key_says(line, _SIDECHAIN_KEY, _TRUE_VALUES):
+        return None, False  # a subagent's row: not this conversation's turn
+    if _key_says(line, _API_ERROR_KEY, _TRUE_VALUES):
+        return True, assistant  # checked first: an error row is a text row as well
+    if assistant and text:
+        return False, True
+    return None, assistant
 
 
 def _limit_hit(line: str) -> bool:
     """Is this API-error line the plan's usage limit rather than a break?
 
-    Asked only of a line `_reply_fate` has already called an error, so the test
+    Asked only of a line `_line_verdict` has already called an error, so the test
     is just which KIND. See `_LIMIT_HINTS` for why it is a substring."""
     text = line.lower()
     return any(hint in text for hint in _LIMIT_HINTS)
@@ -744,13 +741,13 @@ def _limit_resolved(prompt: dict, now: float | None = None) -> bool:
 
 def _assistant_row(line: str) -> bool:
     """Is this raw line an assistant row of THIS conversation (any content —
-    text or a bare tool call)? Substring screen, like `_reply_fate`'s."""
+    text or a bare tool call)? The second half of `_line_verdict`."""
     return _line_verdict(line)[1]
 
 
 def _note_served(prompts: list[dict], rec: dict | None, line: str,
                  fate: bool | None, assistant: bool | None = None) -> None:
-    """What a NON-ERROR assistant row says that `_reply_fate` does not.
+    """What a NON-ERROR assistant row says that its fate (`_line_verdict`) does not.
 
     * THE API SERVED A REQUEST, so the plan's window is open: a usage-limit
       mark on the newest prompt is cleared by ANY later assistant row — a bare
@@ -1028,7 +1025,7 @@ def _absorb(rec: dict, line: str) -> None:
         _note_worktrees(rec, line)
     # An assistant reply is the one non-user line with a fact to contribute:
     # whether the newest prompt's last answer was an API error. Substring tests
-    # only, and it stays on this side of `json.loads`. See `_reply_fate`.
+    # only, and it stays on this side of `json.loads`. See `_line_verdict`.
     fate, assistant = _line_verdict(line)
     _note_served(rec["tail"], rec, line, fate, assistant)
     if fate is not None:
@@ -1558,7 +1555,7 @@ def _scheduled_message(entry: dict, at: float, ran_at: float,
     # `failed` off a closing record — while the chat draws what the transcript
     # holds. So once the turn is over (never while it runs, never over a
     # Stop) and the prompt it became has a reply on file, that reply decides:
-    # an answer is done, an error row (`_reply_fate`) is blocked — and a
+    # an answer is done, an error row (`_line_verdict`) is blocked — and a
     # usage-limit row is `limited`, the same fact `_chat_message` carries. A
     # prompt nothing answered keeps the watcher's word: the chat draws its own
     # red line for a turn that died (agent.py `_died_mid_turn`).
@@ -1849,7 +1846,7 @@ def _turn_of_newest_chat(messages: list[dict], live: bool,
     for message in reversed(messages):
         if message["kind"] == "chat":
             # NOT over an API failure. The failed turn is a FACT read out of
-            # the transcript (`_reply_fate`); liveness is a heuristic about the
+            # the transcript (`_line_verdict`); liveness is a heuristic about the
             # file's mtime, and letting it write "" / "idle" here handed the
             # broken turn straight back to Done — the R2-3 defect surviving its
             # own fix, one function later.
@@ -1935,7 +1932,7 @@ def _message_verdict(message: dict) -> str | None:
     (`_entry_turn`), so the board and the dock describe the stop identically.
 
     `error` joins `unknown` in the blocked answers: it is a chat turn whose
-    last reply out of the transcript was an API failure (`_reply_fate`), which is a
+    last reply out of the transcript was an API failure (`_line_verdict`), which is a
     turn nobody answered — the same reader-must-do-something fact `unknown`
     carries, arrived at from the transcript instead of from the watcher.
     """
@@ -3235,7 +3232,7 @@ def _failed(speaker: dict | None) -> bool:
     row contradicts itself (whole-stack review, PR1). `_message_verdict` reads
     `state == "error"` and, for a delivered message, `turn in ("unknown",
     "error")` as `blocked`; this used to read only the first two. So a chat turn
-    whose last reply out of the transcript was an API failure (`_reply_fate`
+    whose last reply out of the transcript was an API failure (`_line_verdict`
     writes `turn: "error"`) filed under `blocked` with `failed: False` on the
     row, while `_row`'s `blocked_reason` — which falls back on the status — said
     `"failed"` in the same breath. One row, two answers: the ring stayed un-red

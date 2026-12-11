@@ -1091,12 +1091,12 @@ def read_count(state: dict, key: str, total: int) -> int:
     that was read and then the transcript replaced) cannot drive an unread count
     negative."""
     floor, ids = _read_record(state, key)
-    counted = min(floor, total)
-    for mid in ids:
-        n = message_number(mid)
-        if counted < n <= total:
-            counted += 1
-    return counted
+    # Each id above the floor counts once. NOT `counted < n`: that compared an id
+    # with the running tally, so whether an id counted depended on the set's
+    # iteration order (it changes with the hash seed), and the row kept "unread"
+    # messages the thread itself showed as read — a badge nothing could clear.
+    return min(floor, total) + sum(
+        1 for n in {message_number(mid) for mid in ids} if floor < n <= total)
 
 
 def mark_read(key: str, message_id: str, now: float | None = None) -> dict:
@@ -1867,8 +1867,8 @@ def forget_session(session_id: str) -> dict:
 # few thousand sessions.
 
 # path -> (size_at_parse, cwd, first_ts, first_prompt, pane_file, entrypoint,
-# settled). Same cache shape, and the same append-only reasoning, as
-# claude_sessions._HEAD_CACHE.
+# settled). The one head cache: the sessions inbox (claude_sessions._summarize)
+# reads it too.
 _HEAD_CACHE: dict[str, tuple[int, str | None, float | None, str, str,
                              str | None, bool]] = {}
 
@@ -1928,7 +1928,7 @@ def epoch(value) -> float | None:
 def first_text(content) -> str:
     """First text block of a message's content. "" for tool_result-only
     content, which is how a tool result is kept from being read as something
-    the human typed (mirrors claude_sessions._first_text)."""
+    the human typed."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -2297,15 +2297,15 @@ def user_words(text: str) -> str:
     else the client's own name for what the send carried. "" only for a record
     that carried nothing a reader could name.
 
-    ONE RULE, SPELLED ONCE, for the three readers that had drifted: this module's
-    own `_parse_head`, `claude_sessions._parse_head` and `tasks.py::_prompt`. The
-    first two already took the second step (`strip_machinery(raw) or
-    ann_notes(raw)`); none of them took the third, so a screenshot sent with no
-    words was dropped by all three.
+    ONE RULE, SPELLED ONCE, for the readers that had drifted: this module's own
+    `_parse_head` (which the sessions inbox now reads too) and
+    `tasks.py::_prompt`. The head reader already took the second step
+    (`strip_machinery(raw) or ann_notes(raw)`); none took the third, so a
+    screenshot sent with no words was dropped.
 
     A reader that must not put a MARKER where a real message would do asks the
-    three steps in this order but at its own precedence — the two head readers
-    keep scanning for words before settling for a marker, because a row titled
+    three steps in this order but at its own precedence — the head reader keeps
+    scanning for words before settling for a marker, because a row titled
     "pane screenshot" while the words that could name it sit two records further
     down is the bug this fallback exists to fix, told from the other side.
     """

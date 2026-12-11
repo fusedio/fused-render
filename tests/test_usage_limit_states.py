@@ -67,7 +67,6 @@ def state_dir(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _quiet(monkeypatch):
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
     schedule._events.clear()
     schedule._watched.clear()
     monkeypatch.setattr(schedule_wake, "sync", lambda due: None)
@@ -78,7 +77,6 @@ def _quiet(monkeypatch):
     monkeypatch.setattr(schedule, "_run_live", lambda session, target: False)
     yield
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
     schedule._events.clear()
     schedule._watched.clear()
 

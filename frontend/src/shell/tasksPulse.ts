@@ -811,6 +811,50 @@ let feedLoad: (() => void) | null = null;
  *  below already makes overlapping reads harmless — this only has to collapse
  *  the burst, not rate-limit the endpoint. */
 let refreshQueued = false;
+/** How many listing reads this document has started, and whether the newest
+ *  one is still out — what `readListingOnce` asks before it trusts the held
+ *  rows over the read on its way. */
+let readsStarted = 0;
+let readInFlight = false;
+/** The long-poll sat a hidden spell out, so the held rows may be missing what
+ *  moved meanwhile — until its first answer after waking, or a full read that
+ *  started after waking (`behindUntil`: reads started by then), lands. */
+let listingBehind = false;
+let behindUntil = Infinity;
+/** The long-poll is answering: false from the feed's start to its first
+ *  answer, and through every error backoff. Held rows are not current while
+ *  nothing is telling us what moved. */
+let pollHealthy = false;
+/** `readListingOnce` callers waiting on a read. `after` is how many reads had
+ *  started when the caller asked: only a read started later answers it. */
+interface ReadWaiter {
+  after: number;
+  resolve(rows: Task[]): void;
+  reject(err: unknown): void;
+}
+const readWaiters = new Set<ReadWaiter>();
+
+/** An answer's rows as every reader takes them: rows with no key dropped. */
+function keyedRows(res: { tasks?: Task[] } | null | undefined): Task[] {
+  return (Array.isArray(res?.tasks) ? res.tasks : []).filter((t): t is Task => !!t && !!t.key);
+}
+
+/** A read has settled (applied, dropped as older, or failed): answer every
+ *  waiter it can, and if any are left that it could not — they asked for a
+ *  read that started after it — start exactly ONE more for all of them, unless
+ *  one is already out or queued. A waiter never supersedes a read in flight:
+ *  on a listing that takes seconds, retries spaced under that would otherwise
+ *  throw every read away before it landed, for this caller and for the Tasks
+ *  page and the rail beside it. */
+function settleReads(started: number, outcome: { rows: Task[] } | { error: unknown }) {
+  for (const w of [...readWaiters]) {
+    if (w.after >= started) continue;
+    readWaiters.delete(w);
+    if ("rows" in outcome) w.resolve(outcome.rows);
+    else w.reject(outcome.error);
+  }
+  if (readWaiters.size > 0 && !readInFlight && !refreshQueued) refreshListing();
+}
 
 function emitDrafts(delta: DraftsDelta | undefined) {
   if (!delta) return;
@@ -884,30 +928,42 @@ function startFeed(env: ListingEnv) {
 
   const load = async () => {
     const mine = ++seat;
+    const started = ++readsStarted;
+    readInFlight = true;
     try {
       const res = await read();
       if (stopped || seat !== mine) return;
+      readInFlight = false;
       // The catch-up has landed (or this read superseded it): deltas count again.
       catchingUp = false;
-      const fresh = (Array.isArray(res?.tasks) ? res.tasks : []).filter(
-        (t): t is Task => !!t && !!t.key,
-      );
+      const fresh = keyedRows(res);
       // A full listing that left before a delta landed is OLDER than what is on
       // screen; applying it would roll the rows back and the generation with
-      // them. The next read catches up.
+      // them. The next read catches up. A caller waiting on this read gets the
+      // held rows, which are newer than it.
       if (typeof res?.generation === "number") {
-        if (res.generation < listingGen) return;
+        if (res.generation < listingGen) {
+          settleReads(started, { rows: readListing() ?? fresh });
+          return;
+        }
         listingGen = res.generation;
       }
       listingFailed = false;
+      // A whole listing read after the tab came back covers the hidden spell.
+      if (started > behindUntil) {
+        listingBehind = false;
+        behindUntil = Infinity;
+      }
       // Same object for a row the read did not change, so the memoised rows
       // below it stand still (`reuseUnchangedRows`).
       const rows = reuseUnchangedRows(readListing(), fresh);
       rememberListing(rows);
       publishTasks(rows);
       emitListing({ rows, failed: false, delta: null });
-    } catch {
+      settleReads(started, { rows });
+    } catch (err) {
       if (stopped || seat !== mine) return;
+      readInFlight = false;
       // A FAILED catch-up still ends it: holding deltas for ever behind a read
       // that will never land is worse than folding them into whatever comes next,
       // and the failure below forgets the rows anyway.
@@ -919,6 +975,7 @@ function startFeed(env: ListingEnv) {
       listingGen = -1;
       forgetListing();
       emitListing({ rows: [], failed: true, delta: null });
+      settleReads(started, { error: err });
     }
   };
 
@@ -926,10 +983,13 @@ function startFeed(env: ListingEnv) {
     let gen = -1;
     while (!stopped) {
       if (env.hidden()) {
+        listingBehind = true;
+        behindUntil = Infinity;
         const wait = env.whenVisible();
         waking = wait;
         await wait.promise;
         waking = null;
+        behindUntil = readsStarted;
         continue;
       }
       const ctl = new AbortController();
@@ -955,6 +1015,7 @@ function startFeed(env: ListingEnv) {
           : await viaGet();
       } catch {
         if (ctl.signal.aborted) return;
+        pollHealthy = false;
         await env.sleep(CHANGES_BACKOFF_MS);
         continue;
       } finally {
@@ -967,6 +1028,11 @@ function startFeed(env: ListingEnv) {
       // the pulse is never polled (`fedElsewhere`), so without this the map was
       // read once per document and a dot dismissed elsewhere stayed lit here.
       adoptServerSeen(r.seen, departedSeen);
+      // An answer after a hidden spell names everything that moved during it,
+      // and is folded below before anything else can ask for the rows.
+      listingBehind = false;
+      behindUntil = Infinity;
+      pollHealthy = true;
       // The first call is a handshake that only learns the current generation
       // (T:18387-18389); the floor refresh covers what moved inside it.
       const handshake = gen < 0;
@@ -1072,6 +1138,10 @@ function startFeed(env: ListingEnv) {
   return () => {
     stopped = true;
     feedLoad = null;
+    readInFlight = false;
+    listingBehind = false;
+    behindUntil = Infinity;
+    pollHealthy = false;
     if (abort) {
       abort.abort();
       abort = null;
@@ -1193,6 +1263,65 @@ export function announceDraftsGone(keys: readonly string[]): void {
   for (const sub of draftSubs) sub([], [...gone], true);
 }
 
+/** Draft versions this document has heard the feed announce, by key; and, for
+ *  a key announced gone whose held row still showed a draft, the stamp of the
+ *  draft it last re-read for. Together they tell a draft that moved from the
+ *  feed's noise (`draftDeltaMoved`). */
+const draftsHeard = new Map<string, number>();
+const draftsGoneAsked = new Map<string, number>();
+
+/**
+ * DID A DRAFT MOVE — could a re-read of the listing change a row's `draft`?
+ *
+ * The feed announces a draft delta with EVERY change answer, and its `gone` is
+ * every key that moved and has no draft (`DraftsDelta`): a chat that is merely
+ * running is named there about once a second. A reader that re-read the whole
+ * listing on each announcement — the rail did, to keep the rows' `draft` join
+ * current — downloaded the machine's listing again on every beat of every
+ * running chat, in every window (D1612).
+ *
+ * `changed`: a record at a version this document has not heard for that key.
+ * `gone`: a key it HAD heard a version for; or one whose held row still shows
+ * a draft, asked for once per draft stamp — a row can wear a bound card's
+ * draft, a different record that this key's `gone` says nothing about, and
+ * that must not ring on every beat either. `certain` (this document's own
+ * delete, `announceDraftsGone`): always.
+ */
+export function draftDeltaMoved(
+  changed: readonly { key: string; version: number }[],
+  gone: readonly string[],
+  certain: boolean,
+): boolean {
+  let moved = false;
+  for (const c of changed) {
+    draftsGoneAsked.delete(c.key);
+    if (draftsHeard.get(c.key) === c.version) continue;
+    draftsHeard.set(c.key, c.version);
+    moved = true;
+  }
+  if (!gone.length) return moved;
+  if (certain) {
+    for (const key of gone) draftsHeard.delete(key);
+    return true;
+  }
+  const held = readListing();
+  for (const key of gone) {
+    if (draftsHeard.delete(key)) {
+      moved = true;
+      continue;
+    }
+    const draft = held?.find((t) => t.key === key)?.draft;
+    if (!draft) {
+      draftsGoneAsked.delete(key);
+      continue;
+    }
+    if (draftsGoneAsked.get(key) === draft.updated_at) continue;
+    draftsGoneAsked.set(key, draft.updated_at);
+    moved = true;
+  }
+  return moved;
+}
+
 export function onDraftChange(cb: DraftChangeListener): () => void {
   draftSubs.add(cb);
   return () => {
@@ -1308,6 +1437,67 @@ export function listingFeedLive(): boolean {
   return listingSubs.size > 0;
 }
 
+/**
+ * THE LISTING, ONCE — for a reader that wants the rows at one moment rather
+ * than following them (the Home widget, the chat's menu, its usage-limit word,
+ * its queue caption, the New task card's title lookup).
+ *
+ * Each of those used to `GET /api/tasks` on its own: the whole machine's
+ * listing, megabytes of JSON, downloaded again beside the copy this module
+ * already holds and keeps fresh. Where that copy exists they read it (D1611).
+ *
+ * NO FEED IN THIS DOCUMENT (an embed pane, which runs none on purpose): one
+ * plain read, exactly as before. The feed is never started for one answer —
+ * it would leave its long-poll and socket open for the life of the document.
+ *
+ * WITH THE FEED LIVE, the held rows when they are current: no read out or
+ * queued, the long-poll answering, no hidden spell it has not caught up on.
+ * Otherwise the read already on its way, or one started for the purpose.
+ *
+ * `fresh`: only a read that STARTS after this call answers, for a caller
+ * reacting to a change the held rows may not have yet (a turn just ended, an
+ * archive just landed, `tasks-changed` just rang). A read in flight is never
+ * thrown away for it: the caller waits it out, then one follow-up read answers
+ * every caller still waiting.
+ *
+ * `needs`: what the caller is looking for is in these rows (this session's
+ * row, its number). Held rows without it are not an answer, and the call is
+ * `fresh` — a chat that has just started is not in them yet.
+ *
+ * Rejects with the read's error when that read fails.
+ */
+export function readListingOnce(
+  opts: { fresh?: boolean; needs?: (rows: Task[]) => boolean } = {},
+  read: () => Promise<{ tasks?: Task[] }> = getTasks,
+): Promise<Task[]> {
+  if (listingSubs.size === 0) return read().then(keyedRows);
+  const held = readListing();
+  const fresh = !!opts.fresh || (held !== null && !!opts.needs && !opts.needs(held));
+  const pending = readInFlight || refreshQueued;
+  if (!fresh && held !== null && !pending && pollHealthy && !listingBehind) {
+    return Promise.resolve(held);
+  }
+  return new Promise<Task[]>((resolve, reject) => {
+    // Held for the length of the wait so the feed cannot stop under it. The
+    // feed is live, so this starts nothing. A closure of its own: `listingSubs`
+    // is a Set.
+    const off = subscribeListing(() => {});
+    readWaiters.add({
+      // Unforced, the read already on its way answers; forced, only a later one.
+      after: fresh ? readsStarted : 0,
+      resolve: (rows) => {
+        off();
+        resolve(rows);
+      },
+      reject: (err) => {
+        off();
+        reject(err);
+      },
+    });
+    if (!pending) refreshListing();
+  });
+}
+
 /** Test seam: the seen map this document currently holds. */
 export function readTasksSeenForTests(): TasksSeen {
   return seen;
@@ -1325,4 +1515,12 @@ export function resetListingFeedForTests() {
   listingFailed = false;
   refreshQueued = false;
   listing = null;
+  draftsHeard.clear();
+  draftsGoneAsked.clear();
+  readWaiters.clear();
+  readsStarted = 0;
+  readInFlight = false;
+  listingBehind = false;
+  behindUntil = Infinity;
+  pollHealthy = false;
 }

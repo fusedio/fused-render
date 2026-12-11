@@ -245,7 +245,28 @@ export function readRow(row: HTMLElement): { box: RowBox; seats: Seat[] } {
     // `display: none` stays an explicit test rather than being inferred from
     // the zero: it is the honest read of "not laid out" (T:12246), and the two
     // together cover both ways a child can be nothing.
-    if (s.display === "none" || width === 0) {
+    //
+    // EXCEPT THE SPACER, which is zero-wide exactly when it matters (Akshil,
+    // 2026-12-10). It is slack, so it collapses to nothing the moment the
+    // candidate being priced does NOT fit — and skipping it there dropped its
+    // gap from the sum, so every too-wide candidate came out one gap (6px, 3px
+    // from `tight`) cheaper than it was. A row up to a gap short of the full
+    // need was told `full` fits and spilled Send a few pixels past the row.
+    // Laid out, it is a seat at any width — `rowNeed`'s own rule (T:12240).
+    //
+    // AND A CHILD OUT OF FLOW holds no seat either: the chat's Send is pinned
+    // `position: absolute` to the card's corner, and the row keeps its room as
+    // `padding-right` (composer.css `.c-composer-chat`). Charged as a seat as
+    // well, it was paid for twice — a send button and a gap too many — and a
+    // min-width chat composer dropped the paperclip with ~50px of empty row
+    // in front of Send (same report).
+    const spacer = child.classList.contains("c-spacer");
+    if (
+      s.display === "none" ||
+      s.position === "absolute" ||
+      s.position === "fixed" ||
+      (width === 0 && !spacer)
+    ) {
       seats.push({ width: 0, marginLeft: 0, marginRight: 0, hidden: true });
       continue;
     }
@@ -253,7 +274,7 @@ export function readRow(row: HTMLElement): { box: RowBox; seats: Seat[] } {
       width,
       marginLeft: parseFloat(s.marginLeft) || 0,
       marginRight: parseFloat(s.marginRight) || 0,
-      spacer: child.classList.contains("c-spacer"),
+      spacer,
     });
   }
   return {

@@ -63,13 +63,11 @@ def clean_registries(monkeypatch):
     monkeypatch.setattr(schedule_wake, "sync", lambda due: None)
     schedule._watched.clear()
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
     yield
     jobs.reset()
     schedule._events.clear()
     schedule._watched.clear()
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
 
 
 @pytest.fixture()
