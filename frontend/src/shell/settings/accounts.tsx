@@ -13,8 +13,6 @@ import {
   STAFF_WORKBENCH_ENVS,
   USER_WORKBENCH_ENVS,
   cancelLogin,
-  envInfo,
-  isEnvSlug,
   isKnownEnv,
   loginBusyEnvOf,
   loginOutcome,
@@ -27,9 +25,6 @@ import {
   type CanvasesStatus,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
-import { DeploymentDialog } from "@apps/canvases/DeploymentDialog";
-import { EnvChip, useWorkbenchEnvs } from "@apps/canvases/EnvChip";
-import { FusedSettingsModal } from "@apps/canvases/FusedSettingsModal";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import {
   cancelHfLogin,
@@ -37,7 +32,6 @@ import {
   getPrefs,
   hfLogout,
   putCanvasesEnabled,
-  putWorkbenchEnv,
   putWorkbenchEnvsEnabled,
   startHfLogin,
   type HfAuth,
@@ -46,13 +40,14 @@ import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { GitHubSignIn } from "@platform/ui/GitHubSignIn";
 import { getGithubStatus, type GithubStatus } from "@platform/lib/github-setup";
 import { Button } from "@platform/shadcn/ui/button";
-import { RowSwitch, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
+import { SettingRow, type PrefControlProps } from "./SettingRow";
 
 const FUSED_LOGIN_POLL_MS = 1500;
 
-// FUSED WORKBENCH (Preferences > Integrations > Fused Workbench): one row per environment a
-// person can turn on — Fused prod (prod) and each named deployment — each a
-// switch. The internal ones (Unstable, Staging) get the same row, but only
+// FUSED WORKBENCH (Preferences > Integrations > Fused Workbench): the shared
+// store and the machines behind the section settings/workbench.tsx draws (a
+// card per environment, a page per environment). One environment a person can
+// turn on — Fused prod (prod) and each named deployment — each has a switch. The internal ones (Unstable, Staging) get the same row, but only
 // for a Fused employee signed in to Fused prod (fusedcli.is_staff; the
 // registry leaves their rows out otherwise); they ride that sign-in, so
 // they carry no sign-in line of their own. An environment that is on shows its own sign-in line under
@@ -157,7 +152,7 @@ export function noteWorkbenchAuthChanged(): void {
  *  on (switching that off is Fused Workbench off), and the write. Shared by
  *  the fixed rows and the deployment rows — one store, one in-flight write,
  *  one list. */
-function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onChange"]) {
+export function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onChange"]) {
   const { status } = useWorkbenchShared();
   const [error, setError] = useState<string | null>(null);
   const enabled = status ? enabledEnvsOf(status) : [];
@@ -206,73 +201,7 @@ function useWorkbenchToggle(env: WorkbenchEnv, onChange: PrefControlProps["onCha
   return { on, lastOn, internal, error, onToggle };
 }
 
-function WorkbenchEnvRow({ env, prefs, onChange }: { env: WorkbenchEnv } & PrefControlProps) {
-  const { status, error: loadError, toggling: busy } = useWorkbenchShared();
-  const { on, lastOn, internal, error, onToggle } = useWorkbenchToggle(env, onChange);
-  const id = `workbench-${env}`;
-
-  const enabled = status ? enabledEnvsOf(status) : [];
-  const pinned = status?.locked === true;
-
-  // The staff verdict comes from a whoami (a sign-in on this page, or the
-  // server's background check), after the page read its preferences: when
-  // the status disagrees with them, re-read so the internal rows appear (or
-  // go) without a reload. One row does it, once per verdict.
-  const staff = status?.staff;
-  const staffSeenRef = useRef<boolean | undefined>(undefined);
-  useEffect(() => {
-    if (env !== "prod" || staff === undefined || staffSeenRef.current === staff) return;
-    staffSeenRef.current = staff;
-    if (staff !== (prefs.workbench?.staff === true)) void getPrefs().then(onChange, () => {});
-  }, [env, staff, prefs.workbench?.staff, onChange]);
-
-  // FUSED_RENDER_WORKBENCH_ENV pins an environment that is none of the three
-  // (stg, dev, a PR): every switch is off and locked, and the Production row
-  // carries the one sign-in there is, the pinned environment's.
-  const pinnedElsewhere = pinned && enabled.length === 0 && env === "prod";
-
-  return (
-    <SettingRow
-      id={id}
-      off={!!status && !on}
-      status={
-        !status ? (
-          loadError ? undefined : "Checking…"
-        ) : (pinned && on) || pinnedElsewhere ? (
-          <>
-            Pinned to <b>{status.workbench_env}</b> by <code>FUSED_RENDER_WORKBENCH_ENV</code>.
-          </>
-        ) : (
-          hostOf(status.envs?.[env]?.base_url ?? "")
-        )
-      }
-      control={
-        status ? (
-          <RowSwitch
-            id={id}
-            checked={on}
-            disabled={busy || pinned || !prefs.canvases?.enabled}
-            title={
-              pinned
-                ? "Pinned by FUSED_RENDER_WORKBENCH_ENV"
-                : lastOn
-                  ? "Switching this off turns Fused Workbench off"
-                  : undefined
-            }
-            onChange={(v) => void onToggle(v)}
-          />
-        ) : undefined
-      }
-    >
-      {(error || loadError) && <ErrorBanner>{error || loadError}</ErrorBanner>}
-      {status && on && !status.cli_found && <CliMissingLine />}
-      {status && on && status.cli_found && !internal && <WorkbenchEnvSignIn env={env} locked={false} />}
-      {status && pinnedElsewhere && status.cli_found && <WorkbenchEnvSignIn env={null} locked={false} />}
-    </SettingRow>
-  );
-}
-
-function CliMissingLine() {
+export function CliMissingLine() {
   return (
     <div className="settings-subrow">
       <span className="settings-subrow-main">
@@ -284,7 +213,7 @@ function CliMissingLine() {
 }
 
 /** The fused CLI predates named deployments (`status.named_envs_supported`). */
-function CliOutdatedLine() {
+export function CliOutdatedLine() {
   return (
     <div className="settings-subrow">
       <span className="settings-subrow-main">
@@ -297,88 +226,9 @@ function CliOutdatedLine() {
   );
 }
 
-// NAMED DEPLOYMENTS: one row per `[envs.<key>]` table in
-// ~/.fused/settings.toml (`status.deployments`, in file order, valid or not),
-// each the fixed rows' twin — the switch writes the same list, the sign-in
-// line is the same machine — plus its chip, its key, an Edit button (the
-// Add/Edit dialog, which also removes) and its config problem. Under them,
-// Add deployment and the raw file editor.
-function DeploymentRow({
-  env,
-  prefs,
-  onChange,
-  onEdit,
-}: { env: WorkbenchEnv; onEdit: () => void } & PrefControlProps) {
-  const { status, toggling: busy } = useWorkbenchShared();
-  const { on, lastOn, error, onToggle } = useWorkbenchToggle(env, onChange);
-  const id = `workbench-env-${env}`;
-  const entry = status?.envs?.[env];
-  const info = envInfo(env, status);
-  const supported = status?.named_envs_supported !== false;
-  const pinned = status?.locked === true;
-  const problem = entry?.problem ?? null;
-  const usable = !!entry?.available && supported && !problem;
-  return (
-    <SettingRow
-      id={id}
-      entry={{
-        id,
-        group: "integrations",
-        section: "Fused Workbench",
-        label: info.label,
-        description: "",
-        child: true,
-        keywords: `${env} ${info.host} deployment on-prem fused workbench sign in`,
-      }}
-      off={!!status && !on}
-      labelLead={<EnvChip env={env} status={status} />}
-      labelAside={<code className="text-[12px] font-normal text-[var(--fg-muted)]">{env}</code>}
-      status={
-        <>
-          {info.host || "No URL"}
-          {entry?.embed_proxy ? " · through a local proxy" : ""}
-        </>
-      }
-      control={
-        <>
-          <Button variant="outline" size="sm" onClick={onEdit}>
-            Edit
-          </Button>
-          <RowSwitch
-            id={id}
-            checked={on}
-            disabled={busy || pinned || !prefs.canvases?.enabled || !supported}
-            title={
-              pinned
-                ? "Pinned by FUSED_RENDER_WORKBENCH_ENV"
-                : !supported
-                  ? "Needs a newer fused CLI"
-                  : lastOn
-                    ? "Switching this off turns Fused Workbench off"
-                    : undefined
-            }
-            onChange={(v) => void onToggle(v)}
-          />
-        </>
-      }
-    >
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-      {problem && (
-        <ErrorBanner>
-          {env}: {problem}
-        </ErrorBanner>
-      )}
-      {status && on && !status.cli_found && <CliMissingLine />}
-      {status && on && status.cli_found && supported && !problem && (
-        <WorkbenchEnvSignIn env={env} locked={!usable} lockedTitle="Fix the deployment's settings first" />
-      )}
-    </SettingRow>
-  );
-}
-
 /** After a deployment was added, edited or removed: the status (rows, chips)
  *  and the prefs (a new key is turned on, which the registry's rows read). */
-async function afterDeploymentChange(onChange: PrefControlProps["onChange"]): Promise<void> {
+export async function afterDeploymentChange(onChange: PrefControlProps["onChange"]): Promise<void> {
   await reloadWorkbenchShared(true);
   noteWorkbenchAuthChanged();
   try {
@@ -388,99 +238,16 @@ async function afterDeploymentChange(onChange: PrefControlProps["onChange"]): Pr
   }
 }
 
-export function WorkbenchDeploymentsControl({ prefs, onChange }: PrefControlProps) {
-  const { status, error: loadError } = useWorkbenchShared();
-  // A workbench's Connect Fused Render link lands here as
-  // `?add-deployment=<setup>` (deeplink.py): the Add dialog opens on it, and
-  // the param is dropped so a reload does not open it again.
-  const [dialog, setDialog] = useState<{ key: string | null; setup?: string } | null>(() => {
-    const setup = new URLSearchParams(window.location.search).get("add-deployment");
-    if (!setup) return null;
-    const url = new URL(window.location.href);
-    url.searchParams.delete("add-deployment");
-    window.history.replaceState(window.history.state, "", url.toString());
-    return { key: null, setup: `fused-render://open?deployment=${setup}` };
-  });
-  const [editingFile, setEditingFile] = useState(false);
-  const keys = status?.deployments ?? [];
-  const supported = status?.named_envs_supported !== false;
-  return (
-    <>
-      <SettingRow
-        id="workbench-deployments"
-        status={
-          !status
-            ? loadError
-              ? undefined
-              : "Checking…"
-            : keys.length === 0
-              ? "Your company's own Fused. Add one by its URL."
-              : "Your company's own Fused. Each has its own sign-in and canvases."
-        }
-        control={
-          <>
-            <Button
-              variant="accent"
-              size="sm"
-              disabled={!status || !supported || !prefs.canvases?.enabled}
-              title={!supported ? "Needs a newer fused CLI" : undefined}
-              onClick={() => setDialog({ key: null })}
-            >
-              Add deployment
-            </Button>
-            <Button variant="outline" size="sm" disabled={!status} onClick={() => setEditingFile(true)}>
-              Edit file
-            </Button>
-          </>
-        }
-      >
-        {status && !supported && <CliOutdatedLine />}
-      </SettingRow>
-      {keys.map((k) => (
-        <DeploymentRow key={k} env={k} prefs={prefs} onChange={onChange} onEdit={() => setDialog({ key: k })} />
-      ))}
-      {dialog && (
-        <DeploymentDialog
-          envKey={dialog.key}
-          status={status}
-          initialSetup={dialog.setup}
-          onClose={() => setDialog(null)}
-          onSaved={() => {
-            setDialog(null);
-            void afterDeploymentChange(onChange);
-          }}
-          onRemoved={() => {
-            setDialog(null);
-            void afterDeploymentChange(onChange);
-          }}
-        />
-      )}
-      {editingFile && (
-        <FusedSettingsModal
-          onClose={() => {
-            setEditingFile(false);
-            void reloadWorkbenchShared(true);
-          }}
-          onSaved={() => {
-            setEditingFile(false);
-            void afterDeploymentChange(onChange);
-          }}
-        />
-      )}
-    </>
-  );
-}
-
 // One environment's sign-in line: the `fused login` store that environment
-// reads (prod and unstable share one; each deployment has its own). Log out
+// reads (prod and unstable share one; each deployment has its own). Sign out
 // also stops canvas sync — said in the button's title, the one consequence a
 // reader would not expect. `locked`: the env is not usable yet, so the
 // button waits.
 // `env` null is the env-less login: the server answers in its auth env.
 //
-// THE MACHINE IS A HOOK, the row below is one drawing of it: the first-run
-// wizard's Sign in step (shell/onboarding/SignInStep) draws the same machine
-// as a first-run screen, so there is one sign-in flow and two looks.
+// THE MACHINE IS A HOOK, drawn three ways: an environment's card and its page
+// in Preferences (settings/workbench.tsx), and the first-run wizard's Sign in
+// step (shell/onboarding/SignInStep), so there is one sign-in flow.
 export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const { authGen, status: shared } = useSyncExternalStore(subscribeWorkbench, () => workbenchShared);
   const [status, setStatus] = useState<CanvasesStatus | null>(null);
@@ -668,123 +435,6 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
     return () => window.clearInterval(timer);
   }, [waitingOn]);
   return { status, handle, signedIn, loggingIn, loginUrl, busy, error, waitingOn, shared, onLogin, onCancel, onLogout };
-}
-
-/** One environment's sign-in line (any env: the fixed ones and every named
- *  deployment). `locked`: the env is not usable yet (a deployment with a
- *  problem); `lockedTitle` says why. */
-export function WorkbenchEnvSignIn({
-  env,
-  locked,
-  lockedTitle,
-}: {
-  env: WorkbenchEnv | null;
-  locked: boolean;
-  lockedTitle?: string;
-}) {
-  const { status, handle, signedIn, loggingIn, loginUrl, busy, error, waitingOn, shared, onLogin, onCancel, onLogout } =
-    useWorkbenchSignIn(env, locked);
-  return (
-    <>
-      <div className="settings-subrow">
-        <span className="settings-subrow-main">
-          {!status ? (
-            error ? null : "Checking…"
-          ) : loggingIn ? (
-            <>
-              Complete the sign-in in the browser window that just opened.
-              {loginUrl && (
-                <>
-                  {" "}No window?{" "}
-                  <a href={loginUrl} target="_blank" rel="noreferrer">
-                    Open the sign-in page
-                  </a>
-                  .
-                </>
-              )}
-            </>
-          ) : signedIn ? (
-            <span className="settings-dot settings-dot-ok">Signed in{handle ? <> as <b>{handle}</b></> : null}</span>
-          ) : waitingOn ? (
-            <span className="settings-dot settings-dot-warn">{signingInText(waitingOn, shared)}</span>
-          ) : (
-            <span className="settings-dot settings-dot-idle">Not signed in</span>
-          )}
-        </span>
-        {!status ? null : loggingIn ? (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void onCancel()}>
-            Cancel
-          </Button>
-        ) : signedIn ? (
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={busy}
-            title="Sign out of Fused on this machine. Canvas sync stops until you sign in again."
-            onClick={() => void onLogout()}
-          >
-            Log out
-          </Button>
-        ) : (
-          <Button
-            variant={locked || waitingOn ? "outline" : "accent"}
-            size="sm"
-            disabled={busy || locked || !!waitingOn}
-            title={locked ? lockedTitle : waitingOn ? "One sign-in at a time" : undefined}
-            onClick={() => void onLogin()}
-          >
-            Sign in
-          </Button>
-        )}
-      </div>
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-    </>
-  );
-}
-
-/** The "Fused" heading over prod and the internal environments. */
-export const WorkbenchHostedHeading = () => <SettingRow id="workbench-hosted" />;
-export const WorkbenchProdControl = (props: PrefControlProps) => <WorkbenchEnvRow env="prod" {...props} />;
-export const WorkbenchUnstableControl = (props: PrefControlProps) => <WorkbenchEnvRow env="unstable" {...props} />;
-export const WorkbenchStagingControl = (props: PrefControlProps) => <WorkbenchEnvRow env="staging" {...props} />;
-
-// DEFAULT ENVIRONMENT (owner, 2026-12-01): the one writer of `workbench_env`.
-// The canvas catalog's picker used to write it on every pick, which moved
-// the `fused` command line's env, sharing's target and S3's buckets (a full
-// re-sync) as a side effect of browsing; the pick is now that page's own
-// view state (apps/canvases/Canvases.tsx). The registry draws this row only
-// with two or more environments on (`hasEnvChoice`), from the page's prefs,
-// which the switches above update with each write's answer — so it comes and
-// goes as they are toggled. Open S3 pages follow the write through the prefs
-// broadcast (shell/home/data.ts `useS3Buckets`).
-export function WorkbenchDefaultControl({ prefs, onChange }: PrefControlProps) {
-  const { busy, error, run } = usePrefWrite(onChange);
-  // Deployments are named by their labels once any status read says them.
-  useWorkbenchEnvs();
-  const wb = prefs.workbench;
-  const pinned = wb?.locked === true;
-  const options = (wb?.enabled ?? []).filter(isEnvSlug).map((e) => ({ key: e, label: envInfo(e).tag }));
-  return (
-    <SettingRow
-      id="workbench-default"
-      status="Where the canvas list starts, and what the fused command line, sharing and S3 buckets use."
-      control={
-        <span title={pinned ? "Pinned by FUSED_RENDER_WORKBENCH_ENV" : undefined} className="inline-flex">
-          <SettingSelect
-            id="workbench-default"
-            value={wb?.env ?? ""}
-            options={options}
-            disabled={busy || pinned}
-            onChange={(v) => {
-              if (isEnvSlug(v) && v !== wb?.env) void run(() => putWorkbenchEnv(v));
-            }}
-          />
-        </span>
-      }
-    >
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-    </SettingRow>
-  );
 }
 
 // GitHub (server/routers/github.py): where the `github` fix lands

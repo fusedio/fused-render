@@ -1848,22 +1848,30 @@ def api_canvases_deployments_save(body: dict = Body(...), x_fused: str | None = 
     if existing is None:
         _enable_env(key)
     _after_deployments_changed()
+    if existing is None:
+        try:  # S3 lists buckets from the default env, which just moved
+            from fused_render import remote_buckets
+
+            remote_buckets.kick()
+        except Exception:  # noqa: BLE001
+            logger.warning("bucket index kick failed", exc_info=True)
     return {"ok": True, "key": key}
 
 
 def _enable_env(key: str) -> None:
-    """Turn `key` on in `workbench_envs_enabled` (a deployment someone just
-    added is one they mean to use)."""
+    """Turn `key` on in `workbench_envs_enabled` and make it the default
+    environment (a deployment someone just added is one they mean to use;
+    owner, 2026-12-11: it becomes the default too)."""
     from fused_render import fusedcli
     from fused_render.shell import prefs
 
     try:
         stored = prefs.read_prefs()
         current = list(fusedcli._enabled_envs_from(stored))
-        if key in current:
-            return
-        user = [e for e in current if e in fusedcli.user_workbench_envs()] + [key]
-        prefs.write_pref("workbench_envs_enabled", user)
+        if key not in current:
+            user = [e for e in current if e in fusedcli.user_workbench_envs()] + [key]
+            prefs.write_pref("workbench_envs_enabled", user)
+        prefs.write_pref("workbench_env", key)
     except Exception:  # noqa: BLE001 — the deployment exists either way
         logger.warning("could not turn on deployment %s", key, exc_info=True)
 

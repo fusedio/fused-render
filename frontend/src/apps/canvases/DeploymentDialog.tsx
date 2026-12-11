@@ -27,9 +27,12 @@
 // (`status.envs[key].auth`), with Remove in the footer.
 //
 // Shared by Preferences (Fused Workbench), the Canvases catalog (a
-// deployment with a problem) and the first-run sign-in step.
+// deployment with a problem) and the first-run sign-in step. Preferences
+// draws it `inline`, as a page of its own in the settings column (the
+// settings modal must not stack a second dialog for it); the others draw it
+// as a dialog.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Pencil } from "lucide-react";
 import { Modal } from "@platform/ui/modal/Modal";
 import { Button } from "@platform/shadcn/ui/button";
 import { Input } from "@platform/shadcn/ui/input";
@@ -134,11 +137,16 @@ const hueOf = (key: string) => {
   return h;
 };
 
-/** "Acme" from `fused.acme.example.com`. */
+/** The subdomain as the name (owner, 2026-12-11), capitalised: `Acme`
+ *  from `acme.fused.io` or `fused.acme.example.com`. */
 const labelFromHost = (host: string) => {
   const part = host.split(".").find((p) => p && p !== "fused" && p !== "www" && !/^\d+$/.test(p));
-  return part ? part[0].toUpperCase() + part.slice(1) : host;
+  return part ? part[0].toUpperCase() + part.slice(1).toLowerCase() : host;
 };
+
+/** A label that is only a host name (a setup link may send `acme.fused.io`):
+ *  dropped, so the name falls back to the subdomain. */
+const looksLikeHost = (label: string) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(label.trim());
 
 /** One deployment the dialog will add (or, editing, the one it edits). */
 interface Card extends FormState {
@@ -168,7 +176,7 @@ const cardFromDraft = (d: DeploymentDraft, taken: readonly string[]): Card => {
   const key = d.key && deploymentKeyError(d.key, taken) === null ? d.key : uniqueKey(d.url, taken);
   return {
     url: d.url,
-    label: d.label && d.label !== d.key ? d.label : "",
+    label: d.label && d.label !== d.key && !looksLikeHost(d.label) ? d.label : "",
     key,
     keyTouched: true,
     auth: { ...(d.auth ?? {}) },
@@ -185,7 +193,11 @@ export function DeploymentDialog({
   onClose,
   onSaved,
   onRemoved,
+  inline = false,
 }: {
+  /** Drawn in the page (Preferences' Add / Edit page), not as a dialog: the
+   *  same box, cards and buttons, with Cancel going back. */
+  inline?: boolean;
   /** The deployment to edit; absent: add new ones. */
   envKey?: string | null;
   /** The status in hand: the existing keys (for the key check) and, when
@@ -230,14 +242,14 @@ export function DeploymentDialog({
   const [parseError, setParseError] = useState<string | null>(null);
   const [open, setOpen] = useState(editing);
   const [opened, setOpened] = useState(false);
-  // The workbench's link has not come back 30 s after opening it: offer a
+  // The workbench's link has not come back 10 s after opening it: offer a
   // field to paste it by hand (a browser that does not hand fused-render://
   // links over, or a person who copied it instead).
   const [stale, setStale] = useState(false);
   useEffect(() => {
     setStale(false);
     if (!opened) return;
-    const timer = window.setTimeout(() => setStale(true), 30_000);
+    const timer = window.setTimeout(() => setStale(true), 10_000);
     return () => window.clearTimeout(timer);
   }, [opened]);
   const [check, setCheck] = useState<{ url: string; result: DeploymentCheck | null } | null>(null);
@@ -251,8 +263,11 @@ export function DeploymentDialog({
   const [focusSignal, setFocusSignal] = useState(0);
   useEffect(() => {
     boxRef.current = document.getElementById(editing ? "deployment-label" : "deployment-input");
-    if (boxRef.current) setFocusSignal((n) => n + 1);
-  }, [editing]);
+    if (!boxRef.current) return;
+    // A page has no dialog to hand the focus over: the box takes it here.
+    if (inline) boxRef.current.focus();
+    else setFocusSignal((n) => n + 1);
+  }, [editing, inline]);
 
   // The box grows with what is in it: one line for an address, the whole
   // block for pasted settings (up to a cap, then it scrolls).
@@ -406,14 +421,20 @@ export function DeploymentDialog({
           {chipLetters(label, c.key)}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex items-baseline gap-2">
+          <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <div className="truncate text-[14px] font-medium leading-5">{label}</div>
               <div className={cn(meta, "truncate")}>{hostOf(c.url)}</div>
             </div>
             {cards.length === 1 && (
-              <button type="button" className="dd-link" onClick={() => setOpen(true)}>
-                Edit
+              <button
+                type="button"
+                className="dd-icon"
+                aria-label={`Edit ${label}`}
+                title="Edit"
+                onClick={() => setOpen(true)}
+              >
+                <Pencil size={14} aria-hidden />
               </button>
             )}
           </div>
@@ -585,6 +606,132 @@ export function DeploymentDialog({
 
   const setup = looksLikeSetup(text);
 
+  const footer = (
+    confirmRemove ? (
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto text-[13px] text-[var(--fg-muted)]">
+          Remove {envInfo(envKey!, status).label}? Its{" "}
+          {clones === 1 ? "canvas stays" : clones > 1 ? `${clones} canvases stay` : "canvases stay"} in
+          ~/Fused/canvas/{envKey}.
+        </span>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmRemove(false)}>
+          Cancel
+        </Button>
+        <Button variant="destructive" size="sm" disabled={busy} onClick={() => void onRemove()}>
+          {busy ? "Removing…" : "Remove"}
+        </Button>
+      </div>
+    ) : (
+      <div className="flex w-full items-center justify-end gap-2">
+        {editing && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mr-auto text-[var(--destructive)] hover:text-[var(--destructive)]"
+            disabled={busy}
+            onClick={() => setConfirmRemove(true)}
+          >
+            Remove
+          </Button>
+        )}
+        <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
+          Cancel
+        </Button>
+        {primary}
+      </div>
+    )
+  );
+
+  const body = (
+    <div className="flex flex-col gap-3">
+      {!editing && (
+        <Textarea
+          id="deployment-input"
+          aria-label="Address, setup link or settings"
+          rows={1}
+          className={cn(
+            "min-h-[40px] resize-none overflow-y-auto px-3 py-[9px] text-[14px] leading-5 [scrollbar-width:thin]",
+            setup && "font-mono text-[12px] leading-[19px]",
+            parseError && "border-[color-mix(in_srgb,var(--destructive)_55%,transparent)]",
+          )}
+          value={text}
+          placeholder="fused.yourcompany.com, a setup link, or settings"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          disabled={busy}
+          onChange={(e) => {
+            setText(e.target.value);
+            setOpened(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || setup) return;
+            e.preventDefault();
+            if (!needsWorkbench) void onAdd();
+          }}
+        />
+      )}
+      {parseError && (
+        <p className="m-0 text-[12.5px] leading-[18px] text-[var(--destructive)]" role="alert">
+          {parseError}
+        </p>
+      )}
+      {cards.length > 0 && (
+        <div className="overflow-hidden rounded-[10px] border border-[color-mix(in_srgb,var(--fg)_10%,transparent)] bg-[color-mix(in_srgb,var(--fg)_3%,transparent)]">
+          {one && open ? (
+            cardFields(one)
+          ) : (
+            <ul className="m-0 list-none divide-y divide-[color-mix(in_srgb,var(--fg)_8%,transparent)] p-0">
+              {cards.map(cardView)}
+            </ul>
+          )}
+        </div>
+      )}
+      {needsWorkbench && opened && !stale && (
+        <p className={meta}>Finish in the workbench. This fills in once it sends the settings back.</p>
+      )}
+      {needsWorkbench && opened && stale && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="deployment-link" className={meta}>
+            Not back yet? Paste the link the workbench gave you.
+          </label>
+          <Input
+            id="deployment-link"
+            className="h-8 font-mono text-[12px]"
+            placeholder="fused-render://open?deployment=…"
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="off"
+            disabled={busy}
+            onChange={(e) => {
+              const v = e.target.value.trim();
+              if (v) {
+                setText(v);
+                setOpened(false);
+              }
+            }}
+          />
+        </div>
+      )}
+      {err && (
+        <p className="canvases-settings-error" role="alert">
+          {err}
+        </p>
+      )}
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <div className="flex flex-col gap-4">
+        {/* dd-inline: the dd-* skins the modal keys off .deploy-body
+            (canvases.css), without its generic button skin. */}
+        <div className="dd-inline">{body}</div>
+        {footer}
+      </div>
+    );
+  }
+
   return (
     <Modal
       title={title}
@@ -594,118 +741,9 @@ export function DeploymentDialog({
       width={editing || open ? 500 : 460}
       initialFocus={boxRef}
       focusSignal={focusSignal}
-      footer={
-        confirmRemove ? (
-          <div className="flex w-full flex-wrap items-center justify-end gap-2">
-            <span className="mr-auto text-[13px] text-[var(--fg-muted)]">
-              Remove {envInfo(envKey!, status).label}? Its{" "}
-              {clones === 1 ? "canvas stays" : clones > 1 ? `${clones} canvases stay` : "canvases stay"} in
-              ~/Fused/canvas/{envKey}.
-            </span>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => setConfirmRemove(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" size="sm" disabled={busy} onClick={() => void onRemove()}>
-              {busy ? "Removing…" : "Remove"}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex w-full items-center justify-end gap-2">
-            {editing && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mr-auto text-[var(--destructive)] hover:text-[var(--destructive)]"
-                disabled={busy}
-                onClick={() => setConfirmRemove(true)}
-              >
-                Remove
-              </Button>
-            )}
-            <Button variant="outline" size="sm" disabled={busy} onClick={onClose}>
-              Cancel
-            </Button>
-            {primary}
-          </div>
-        )
-      }
+      footer={footer}
     >
-      <div className="flex flex-col gap-3">
-        {!editing && (
-          <Textarea
-            id="deployment-input"
-            aria-label="Address, setup link or settings"
-            rows={1}
-            className={cn(
-              "min-h-[40px] resize-none overflow-y-auto px-3 py-[9px] text-[14px] leading-5 [scrollbar-width:thin]",
-              setup && "font-mono text-[12px] leading-[19px]",
-              parseError && "border-[color-mix(in_srgb,var(--destructive)_55%,transparent)]",
-            )}
-            value={text}
-            placeholder="fused.yourcompany.com, a setup link, or settings"
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            disabled={busy}
-            onChange={(e) => {
-              setText(e.target.value);
-              setOpened(false);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.shiftKey || setup) return;
-              e.preventDefault();
-              if (!needsWorkbench) void onAdd();
-            }}
-          />
-        )}
-        {parseError && (
-          <p className="m-0 text-[12.5px] leading-[18px] text-[var(--destructive)]" role="alert">
-            {parseError}
-          </p>
-        )}
-        {cards.length > 0 && (
-          <div className="overflow-hidden rounded-[10px] border border-[color-mix(in_srgb,var(--fg)_10%,transparent)] bg-[color-mix(in_srgb,var(--fg)_3%,transparent)]">
-            {one && open ? (
-              cardFields(one)
-            ) : (
-              <ul className="m-0 list-none divide-y divide-[color-mix(in_srgb,var(--fg)_8%,transparent)] p-0">
-                {cards.map(cardView)}
-              </ul>
-            )}
-          </div>
-        )}
-        {needsWorkbench && opened && !stale && (
-          <p className={meta}>Finish in the workbench. This fills in once it sends the settings back.</p>
-        )}
-        {needsWorkbench && opened && stale && (
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="deployment-link" className={meta}>
-              Not back yet? Paste the link the workbench gave you.
-            </label>
-            <Input
-              id="deployment-link"
-              className="h-8 font-mono text-[12px]"
-              placeholder="fused-render://open?deployment=…"
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-              disabled={busy}
-              onChange={(e) => {
-                const v = e.target.value.trim();
-                if (v) {
-                  setText(v);
-                  setOpened(false);
-                }
-              }}
-            />
-          </div>
-        )}
-        {err && (
-          <p className="canvases-settings-error" role="alert">
-            {err}
-          </p>
-        )}
-      </div>
+      {body}
     </Modal>
   );
 }
