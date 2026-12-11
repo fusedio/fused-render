@@ -81,6 +81,8 @@ import {
   floatPlacement,
   floatResize,
   dockedBAxes,
+  dockEdge,
+  dockGrips,
   isDockEdge,
   snapResize,
   type ResizeAxes,
@@ -97,7 +99,9 @@ import {
   PEEK_MIN_HEIGHT,
   PEEK_MIN_WIDTH,
   dragMaxWidth,
+  bridgeBox,
   dragResize,
+  railNearEdge,
   favCardWish,
   favMaxHeight,
   inSafeCone,
@@ -106,7 +110,6 @@ import {
   snapWidth,
   type Box,
   type PeekWish,
-  type ResizeEdge,
 } from "./rail-peek-lib";
 
 const BotChat = lazy(() => import("@apps/bots/components/BotChat"));
@@ -143,7 +146,7 @@ function storedPeekSize(): { width: number; height: number } | null {
   };
 }
 
-const ALL_GRIPS: readonly ResizeEdge[] = ["l", "t", "b", "tl", "bl"];
+const ALL_GRIPS = dockGrips;
 
 export interface BotPeekHandle {
   /** The keyboard into the card: the composer, else its first button. */
@@ -278,7 +281,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     if (at) return floatPlacement(at, move.size() ?? wishSize(wish()), viewportOf(window));
     if (!anchorOf(key) || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
-    railLeft.current = rail.left;
+    railLeft.current = railNearEdge(rail);
     return peekPlacement(rail, rail, row.getBoundingClientRect(), wish());
   };
 
@@ -360,13 +363,15 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     }
     if (!row) return;
     const bounds = row.getBoundingClientRect();
-    const dock = start.corner;
+    // The grip as the docked rules name it (rail-move-lib `dockEdge`); the
+    // magnet works in the viewport and keeps the grip's on-screen name.
+    const dock = dockEdge(start.corner);
     let next: Box;
     if (start.magnet) {
       // WITH THE PIN: the held edge's magnet on the axes window A holds
       // still on (`snapResize`) — the width magnet is its left↔left case.
       const pulled = snapResize(
-        dock,
+        start.corner,
         dx,
         dy,
         (x, y) => dragResize(dock, start.box, x, y, bounds, start.floor, start.cap),
@@ -631,9 +636,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
   // THE BRIDGE over the gap to the rail (RailPeek).
   // None while FLOATING.
   const bridge =
-    !move.floating && box && railLeft.current > box.left + box.width + 1
-      ? { left: box.left + box.width, top: box.top, width: Math.max(0, railLeft.current - 3 - (box.left + box.width)), height: box.height }
-      : null;
+    !move.floating && box ? bridgeBox(box, railLeft.current) : null;
 
   // A FREE PIN IS DRAWN WHERE ITS WINDOW STANDS THIS RENDER (owner, 2026-11-19:
   // a pushed pin trailed the edge of the window being resized): `box` follows
@@ -671,7 +674,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
       >
         {gripsOn &&
           // …and, FLOATING, the right edge and corners too (rail-move-lib).
-          (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((corner) => (
+          (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((corner) => (
             <div
               key={corner}
               className={"claude-rail-peek-grip is-" + corner + (resizing === corner ? " is-active" : "")}
@@ -684,7 +687,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
             />
           ))}
         {gripsOn &&
-          (move.floating ? FLOAT_GRIPS : ALL_GRIPS).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
+          (move.floating ? FLOAT_GRIPS : ALL_GRIPS()).map((e) => <div key={"ring-" + e} className={"rail-grip-ring is-" + e} aria-hidden="true" />)}
         <div className="claude-rail-peek-card">
           {view && subject && (
             <div className="claude-rail-peek-head">

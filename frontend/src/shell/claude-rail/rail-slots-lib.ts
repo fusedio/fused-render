@@ -124,6 +124,7 @@ import {
   type PeekWish,
 } from "./rail-peek-lib";
 import type { Pos, RailWindow, Size } from "./rail-move-lib";
+import { flipBox, mirrorWidth, railOnLeft } from "@platform/lib/rail-side";
 
 /** A pin's frozen box as the window's mark keeps it: where it stands and —
  *  how big it is. A mark with no size is the older format (a pinned window
@@ -179,6 +180,14 @@ export function serialisePinBox(box: Box): string {
  *  foot at the favourite card's — inside the viewport. `rail`: the rail's box,
  *  or null on a page with none (the viewport's right edge then). */
 export function defaultPinBox(win: RailWindow, rail: Box | null, viewport: Size): Box {
+  if (!railOnLeft()) return defaultPinBoxRight(win, rail, viewport);
+  // A rail on the LEFT (platform/lib rail-side): the mirror's answer, turned
+  // back — beside the rail's right edge, or the viewport's left one.
+  const vw = Number.isFinite(viewport.width) ? viewport.width : 1280;
+  return flipBox(defaultPinBoxRight(win, rail && flipBox(rail, vw), viewport), vw);
+}
+
+function defaultPinBoxRight(win: RailWindow, rail: Box | null, viewport: Size): Box {
   const vw = Number.isFinite(viewport.width) ? viewport.width : 1280;
   const vh = Number.isFinite(viewport.height) ? viewport.height : 800;
   const width = Math.min(win === "a" ? PEEK_WIDTH : FAV_WIDTH, Math.max(0, vw - 2 * PEEK_INSET));
@@ -247,6 +256,31 @@ export function pushedPos(
   gap = PUSH_GAP,
   floor = PEEK_INSET,
   keepOff: readonly Box[] = [],
+): PushedPos {
+  if (!railOnLeft()) return pushedPosRight(home, size, docks, gap, floor, keepOff);
+  // A rail on the LEFT (platform/lib rail-side): "left" above is AWAY FROM
+  // THE RAIL, which is to the right there — the mirror's rule, turned back.
+  // `home` comes back as itself when nothing moved it, as it does on the
+  // right: callers tell a pushed pin by that.
+  const vw = mirrorWidth();
+  const turned = turnPos(home, size.width, vw);
+  const at = pushedPosRight(turned, size, docks.map((d) => flipBox(d, vw)), gap, floor, keepOff.map((d) => flipBox(d, vw)));
+  return at === turned ? home : turnPos(at, size.width, vw);
+}
+
+/** A top-left corner turned about the window's middle, for a box `width` wide
+ *  (rail-side `flipBox`, for a position that carries no width of its own). */
+function turnPos<P extends Pos>(pos: P, width: number, vw: number): P {
+  return { ...pos, left: vw - pos.left - width };
+}
+
+function pushedPosRight(
+  home: Pos,
+  size: Size,
+  docks: readonly Box[],
+  gap: number,
+  floor: number,
+  keepOff: readonly Box[],
 ): PushedPos {
   if (docks.length === 0) return home;
   const own: Box = { left: home.left, top: home.top, width: size.width, height: size.height };
@@ -331,6 +365,31 @@ export function pushedPins<K extends string>(
   docks: readonly Box[],
   gap = PUSH_GAP,
 ): Record<K, PushedPos | null> {
+  if (!railOnLeft()) return pushedPinsRight(pins, docks, gap);
+  // A rail on the LEFT (platform/lib rail-side): every pin and non-pin turned
+  // over, the right-hand solver asked, each answer turned back — and a pin
+  // nothing moved handed back as its own position, as on the right.
+  const vw = mirrorWidth();
+  const turned = {} as Partial<Record<K, PinAt | null>>;
+  for (const k of Object.keys(pins) as K[]) {
+    const pin = pins[k];
+    turned[k] = pin ? { pos: turnPos(pin.pos, pin.size.width, vw), size: pin.size } : null;
+  }
+  const solved = pushedPinsRight(turned, docks.map((d) => flipBox(d, vw)), gap);
+  const out = {} as Record<K, PushedPos | null>;
+  for (const k of Object.keys(solved) as K[]) {
+    const at = solved[k];
+    const pin = pins[k];
+    out[k] = !at || !pin ? null : at === turned[k]!.pos ? pin.pos : turnPos(at, pin.size.width, vw);
+  }
+  return out;
+}
+
+function pushedPinsRight<K extends string>(
+  pins: Partial<Record<K, PinAt | null>>,
+  docks: readonly Box[],
+  gap: number,
+): Record<K, PushedPos | null> {
   const out = {} as Record<K, PushedPos | null>;
   const keys = Object.keys(pins) as K[];
   for (const k of keys) out[k] = null;
@@ -352,7 +411,7 @@ export function pushedPins<K extends string>(
       const home: Box = done ? done.home : theirs;
       if (!overlaps(boxAt(pin.pos), home)) keepOff.push(theirs);
     }
-    let pos = pushedPos(pin.pos, pin.size, docks, gap, PEEK_INSET, keepOff);
+    let pos = pushedPosRight(pin.pos, pin.size, docks, gap, PEEK_INSET, keepOff);
     // A PIN THE PUSH MOVED IS IN THIS ONE'S WAY ONLY WHERE IT REALLY LANDS ON
     // IT (owner, 2026-11-19, of two pins stacked one above the other, the
     // lower one clear of the non-pin: "it moves one way off than the other …
@@ -364,7 +423,7 @@ export function pushedPins<K extends string>(
       if (overlaps(boxAt(pin.pos), other.home)) continue;
       if (!overlaps(boxAt(pos), other.at)) continue;
       // Asked again from home, the moved pin one more thing in its way.
-      pos = pushedPos(pin.pos, pin.size, [...docks, other.at], gap, PEEK_INSET, keepOff);
+      pos = pushedPosRight(pin.pos, pin.size, [...docks, other.at], gap, PEEK_INSET, keepOff);
     }
     out[w] = pos;
     placed.push({ win: w, home: boxAt(pin.pos), at: boxAt(pos), moved: pos !== pin.pos });

@@ -6,6 +6,7 @@ import React, { useLayoutEffect, useRef } from "react";
 import { hideHint } from "@platform/lib/hints";
 import { navigateUrl } from "@platform/lib/router";
 import { takeNewTabClick } from "@platform/lib/workspace-bridge";
+import { RAIL_SEAT_ATTR } from "@platform/lib/rail-seat";
 
 /** One icon on the rail, and it is always a DESTINATION or an action: click
     navigates there (or runs `onClick`). The frame stays ignorant of what the
@@ -47,7 +48,8 @@ export interface SidebarRailItem {
   menuOpen?: boolean;
 }
 
-function renderRailItem(item: SidebarRailItem) {
+/** `seat`: the box drawn where the bottom push would be (`SidebarFrameProps.railSeat`). */
+function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null) => void) {
   // THE RIGHT RAIL'S TOOLTIP (owner, 2026-12-04: "left rail tooltip don't
   // match right rail tooltip, follow right rail tooltip"): the app's instant
   // hint (platform/lib/hints), beside the icon — to its right, as the right
@@ -68,7 +70,19 @@ function renderRailItem(item: SidebarRailItem) {
   return (
     <React.Fragment key={item.key}>
       {/* The push and hairline the item asks for above itself. */}
-      {item.pinBottom && <span className="sidebar-rail-flex" aria-hidden="true" />}
+      {item.pinBottom &&
+        (seat ? (
+          // THE SEAT (`railSeat`): the push itself, made a box — it takes the
+          // room between the icons above and the bottom cluster, and another
+          // column's items are drawn in it. Its hairline is the group
+          // boundary under the icons above.
+          <>
+            <span className="sidebar-rail-sep" aria-hidden="true" />
+            <div className="sidebar-rail-seat" {...{ [RAIL_SEAT_ATTR]: "" }} ref={seat} />
+          </>
+        ) : (
+          <span className="sidebar-rail-flex" aria-hidden="true" />
+        ))}
       {item.dividerBefore && <span className="sidebar-rail-sep" aria-hidden="true" />}
       {item.href === undefined ? (
         <button
@@ -125,9 +139,16 @@ export interface SidebarFrameProps {
       the item column never scrolls, and anything past the bottom edge is
       clipped. Called per frame of a resize drag: keep it cheap. */
   onRailSpace?: (px: number) => void;
+  /** A SEAT FOR ANOTHER COLUMN'S ITEMS (platform/lib/rail-seat; the shell's
+      task rail while "Tasks on the left" is on): given, the push above the
+      bottom-pinned cluster is drawn as a box filling that room, behind a
+      hairline, and its element is handed here (null when it goes). The frame
+      draws nothing in it and stays ignorant of what does. Needs a
+      `pinBottom` item to stand above. */
+  railSeat?: (el: HTMLDivElement | null) => void;
 }
 
-export function SidebarFrame({ rail, railHead, onRailSpace }: SidebarFrameProps) {
+export function SidebarFrame({ rail, railHead, onRailSpace, railSeat }: SidebarFrameProps) {
   // THE ITEM COLUMN'S HEIGHT, for an owner that fits its icons to it
   // (`onRailSpace`). The column is `flex: 1 1 auto; min-height: 0` in the
   // nav's column (styles/sidebar.css), so its height is the room left under
@@ -176,7 +197,7 @@ export function SidebarFrame({ rail, railHead, onRailSpace }: SidebarFrameProps)
         {renderRailItem(railHead)}
         {rail.length > 0 && (
           <div className="sidebar-rail-items" ref={railItemsRef}>
-            {rail.map((item) => renderRailItem(item))}
+            {rail.map((item) => renderRailItem(item, railSeat))}
           </div>
         )}
       </nav>

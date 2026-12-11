@@ -222,15 +222,17 @@ describe("visibility", () => {
     expect(visibleSettings(on).map((s) => s.id)).toContain("chromium-windows");
   });
 
-  test("Experimental flags: one card; capability rows come and go, Search conversations stays", () => {
+  test("Experimental flags: one card; Tasks on the left and Search conversations always, the rest only when available", () => {
     const on = ctx({}, { chromium_windows: { available: true, enabled: false } } as unknown as Partial<Prefs>);
     const secs = sectionsOf(visibleSettings(on), "features");
     expect(secs.map((s) => s.section)).toEqual(["Other"]);
-    expect(secs[0].entries.map((e) => e.id)).toEqual(["task-search", "chromium-windows"]);
+    expect(secs[0].entries.map((e) => e.id)).toEqual(["tasks-left", "task-search", "chromium-windows"]);
     // Without a capability its row is simply missing; the always-available
-    // Search conversations flag keeps the group (D1608).
-    expect(sectionsOf(visibleSettings(ctx()), "features")[0].entries.map((e) => e.id)).toEqual(["task-search"]);
+    // flags (Tasks on the left, Search conversations — D1608) keep the group.
+    const bare = sectionsOf(visibleSettings(ctx()), "features");
+    expect(bare[0].entries.map((e) => e.id)).toEqual(["tasks-left", "task-search"]);
     expect(visibleGroups(visibleSettings(ctx())).map((g) => g.id)).toContain("features");
+    expect(sectionsOf(visibleSettings(ctx()), "general").flatMap((s) => s.entries.map((e) => e.id))).not.toContain("tasks-left");
   });
 });
 

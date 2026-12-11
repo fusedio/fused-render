@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { localPathFromHref, pathCandidate, prosePathMatches, resolveAgainst, touchedFiles } from "./filePaths";
+import { appRouteFromHref, localPathFromHref, pathCandidate, prosePathMatches, resolveAgainst, touchedFiles } from "./filePaths";
 import type { Segment } from "./types";
 
 const tool = (name: string, input: Record<string, unknown>, children?: Segment[]): Segment =>
@@ -106,4 +106,18 @@ test("prosePathMatches: slash commands, URLs, relative paths and globs never mat
   for (const t of ["/clear", "run /clear now", "in /tmp", "https://x.com/a/b.md", "foo/bar/baz.ts", "/a/*.md"]) {
     expect(prosePathMatches(t)).toEqual([]);
   }
+});
+
+test("appRouteFromHref: a canvas page is an app route, not a local file", () => {
+  expect(appRouteFromHref("/canvases/prod/Wildfire?comment=thr_1")).toBe("/canvases/prod/Wildfire?comment=thr_1");
+  expect(appRouteFromHref("/canvases/my-deploy/a_b")).toBe("/canvases/my-deploy/a_b");
+  expect(appRouteFromHref("/canvases/prod/Wildfire/?comment=thr_1")).toBe("/canvases/prod/Wildfire?comment=thr_1");
+  expect(appRouteFromHref("/canvases/prod/Wildfire/")).toBe("/canvases/prod/Wildfire");
+  expect(localPathFromHref("/canvases/prod/Wildfire?comment=thr_1")).toBeNull();
+  // Deeper, or a name a canvas cannot have, is still a path.
+  expect(appRouteFromHref("/canvases/prod/Wildfire/udf.py")).toBeNull();
+  expect(appRouteFromHref("/canvases/prod")).toBeNull();
+  expect(appRouteFromHref("/canvasesx/prod/a")).toBeNull();
+  expect(appRouteFromHref("https://x.test/canvases/prod/a")).toBeNull();
+  expect(localPathFromHref("/canvases/prod/Wildfire/udf.py")).toBe("/canvases/prod/Wildfire/udf.py");
 });

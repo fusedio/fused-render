@@ -36,6 +36,7 @@ ALLOWED = {
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
     "platform/lib/restart-store.ts": "signal",
+    "platform/lib/tasks-left-flag.ts": "cache",    # last "Tasks on the left" answer, re-read on boot; its storage event tells the window's other documents (D1614)
     "platform/lib/theme.ts": "display",
     "platform/lib/ui-layout.ts": "import",
     "platform/ui/IconPicker.tsx": "display",        # picker recents / colour (per viewer)

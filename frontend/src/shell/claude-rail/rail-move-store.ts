@@ -18,6 +18,7 @@
 // (`pinOrder`, `pinZ`).
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { pinIdSection, pinPosIds, pinPosRaw, setPinPosRaw, subscribePinPos } from "@platform/lib/last-chat";
+import { mirrorWidth } from "@platform/lib/rail-side";
 import { clampPos, serialisePos, viewportOf, type Pos, type RailWindow, type Size } from "./rail-move-lib";
 import type { Box } from "./rail-peek-lib";
 import { parsePinMark, pushedPins, serialisePinBox, type PinAt, type PinMark, type PushedPos } from "./rail-slots-lib";
@@ -102,7 +103,12 @@ function pushedFor(key: MoveKey, mark: PinMark): PushedPos {
   const keys = pinKeys();
   const ats = keys.map((k) => pinAt(k));
   const sig = (p: PinAt | null) => (p ? `${p.pos.left},${p.pos.top},${p.size.width}x${p.size.height}` : "-");
-  const sigKey = `${pushVersion}|${keys.map((k, i) => `${k}=${sig(ats[i]!)}`).join("|")}`;
+  // The window's width is one of the solver's inputs — a pushed pin is held
+  // inside the window, and with the rail on the left the mirror turns about
+  // it — so a resize is a new answer, not the remembered one (CodeRabbit,
+  // #2856: a pin held at a narrow window's edge stayed over the docked card
+  // after the window widened).
+  const sigKey = `${pushVersion}|${mirrorWidth()}|${keys.map((k, i) => `${k}=${sig(ats[i]!)}`).join("|")}`;
   const marks = keys.map((k) => stored(k));
   if (!solved || solved.key !== sigKey || solved.marks.length !== marks.length || solved.marks.some((m, i) => m !== marks[i])) {
     const pins: Record<string, PinAt | null> = {};

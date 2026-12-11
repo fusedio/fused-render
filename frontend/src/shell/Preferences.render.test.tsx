@@ -135,3 +135,67 @@ describe("switching groups in Preferences", () => {
     expect(hits["/api/prefs"]).toBe(1);
   });
 });
+
+// The page follows prefs written in another tab or window (the prefs channel),
+// the way the flag modules and the window's layout do: a switch must not show
+// one side while the window stands on the other.
+describe("prefs written in another window", () => {
+  test("are followed, and this page's own slower PUT answered after them does not put the older switch back", async () => {
+    if (typeof BroadcastChannel !== "function") return; // no channel here: nothing to follow
+    const { resetPrefsChannelForTests } = await import("@platform/lib/api");
+    const { RowSwitch } = await import("./settings/SettingRow");
+    (globalThis.location as unknown as { search: string }).search = "?tab=features";
+    // The first answer is `emptyPrefs` with two real fields, and notes every
+    // corner the page reads. What comes over the channel has to be a plain
+    // object (a Proxy cannot be posted), so it is given those same corners.
+    const corners = new Set<string>();
+    const first = new Proxy({ revision: 10, tasks_left_enabled: false } as Record<string, unknown>, {
+      get: (t, k) => {
+        if (k === "then" || typeof k === "symbol") return undefined;
+        corners.add(k);
+        return k in t ? t[k] : "";
+      },
+    });
+    const plain = (over: Record<string, unknown>) => ({ ...Object.fromEntries([...corners].map((k) => [k, ""])), ...over });
+    const reply = (body: unknown) => ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
+    let answerPut: (body: unknown) => void = () => {};
+    globalThis.fetch = ((url: string | URL, init?: RequestInit) => {
+      if (String(url).split("?")[0] !== "/api/prefs") return fakeFetch(url);
+      if (init?.method !== "PUT") return Promise.resolve(reply(first));
+      return new Promise<Response>((resolve) => {
+        answerPut = (body) => resolve(reply(body));
+      });
+    }) as typeof fetch;
+    const tell = (prefs: unknown) => {
+      const ch = new BroadcastChannel("fused-render:prefs");
+      ch.postMessage({ prefs });
+      ch.close();
+    };
+    const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    let box: ReactTestRenderer | null = null;
+    try {
+      const page = (box = await mount());
+      const row = () => page.root.findAllByType(RowSwitch).find((n) => n.props.id === "tasks-left")!.props;
+      expect(row().checked).toBe(false);
+
+      await act(async () => {
+        row().onChange(true); // this page's PUT leaves (it will be revision 11)…
+      });
+      tell(plain({ revision: 12, tasks_left_enabled: false })); // …and another window's later write is heard first
+      for (let i = 0; i < 10; i++) await wait();
+      await act(async () => {
+        answerPut(plain({ revision: 11, tasks_left_enabled: true }));
+      });
+      await wait();
+      expect(row().checked).toBe(false); // the older answer does not come back over the newer one
+
+      tell(plain({ revision: 13, tasks_left_enabled: true }));
+      for (let i = 0; i < 20 && !row().checked; i++) await wait();
+      expect(row().checked).toBe(true); // the page follows the other window
+    } finally {
+      const mounted = box;
+      if (mounted) await act(async () => mounted.unmount());
+      resetPrefsChannelForTests();
+    }
+  });
+});

@@ -2403,7 +2403,13 @@ offer it — a plain `.toml` never shows the mode at all.
     mime, width, height, nodes, folders, edges, focus}`, or 422 `{error,
     no_browser?}`: no file, a file that does not parse or is not a canvas, a
     `focus` naming nothing (the names are listed), no browser, a browser
-    that failed. `canvas_layout_shot.py` starts one headless Chrome (the
+    that failed. Inside the macOS desktop app (D1613) the app draws it in a
+    hidden view of the engine its windows get — Chromium (an `FRChromiumView`
+    in a window never on screen, driven over `callDevToolsMethod:`) with
+    `chromium_windows_enabled` on and an engine that answers it, else WebKit
+    (a `WKWebView` in no window, `takeSnapshot`) — so no browser process of
+    its own starts and nothing reaches the Dock. Elsewhere (a `fused-render
+    serve`, Linux, Windows) `canvas_layout_shot.py` starts one headless Chrome (the
     browser the Bots look for; 1568 x 980 at scale 1; a profile of its own in
     a temp folder), loads the view, polls `data-cv` over DevTools, takes the
     PNG and ends the browser; two at a time, and 30 s at most INCLUDING the
@@ -13994,6 +14000,24 @@ off side.
   own canvas tab: its view ask (`focus=`, the node) rides along and the
   chat's `session_id` is dropped (a canvas URL with one is a panel chat
   door), so the canvas tab fits, or selects and zooms to the node.
+  *Opening a comment thread.* `comment=<thread id>` on a canvas page's URL
+  is a one-shot ask like `focus=`: the page takes it off the URL (replace,
+  no history entry) and posts `{type: "fused-embed-open-comment", threadId}`
+  to the workbench frame at its exact origin — on the frame's
+  `fused-embed-hello`, or at once when the frame is already up and the URL
+  changes in place. The workbench opens that thread beside its node or map
+  location when that is on the canvas, else in its comments drawer (canvas comments, the server-side threads of the Fused API; not the
+  `canvas.toml` notes). A workbench without the message ignores it.
+  `canvasPagePath(..., {comment})` builds one. *The agent links to a thread*
+  with it: a session on a canvas clone is told its own page path
+  (`_canvas_comment_link_note`) and writes `[label](/canvases/<env>/<name>?comment=<thread id>)`.
+  The chat renders a `/canvases/<env>/<name>` href as an in-app link
+  (`data-app-route`, no new tab, no file preview, which a bare `/x` href
+  otherwise gets): a click is an in-app hop, so on the canvas's own page it
+  is the page reading its new `comment=` ask; Cmd/Ctrl/middle-click opens
+  the href in a tab. The link names no node, but unlike another hop naming
+  none (a canvas task's door) it keeps the page's node and its chat, and
+  puts `node=` back on the URL (`nodeAfterBareHop`).
   A tag pressed in a rail card (window A or B, hover or click) keeps that
   card up across the tab it opens or switches to (D1592): the place change,
   the host's new path and the new tab's frame taking the keyboard do not
@@ -14527,6 +14551,28 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
+- **WS-62 Tasks on the left** (D1614; a preference, off by default).
+  Preferences → Experimental flags, "Tasks on the left"
+  (`tasks_left_enabled`, on only when stored `true`). On, a host window's two
+  sides swap. The task rail leaves the window's right edge and rides the
+  left bar's column: the bar's own icons, a hairline, the New chat door, a
+  hairline, the chats; then the favourites and the pinned bots above the
+  setup ring and Settings. Recent leaves the left bar. The panel stands next
+  to that column, its seam on its right edge, and the tabs take the rest;
+  nothing stands on the window's right edge (`--claude-rail-w` is 0). Every
+  rule of the rail's windows is the same rule in a mirror: a card stands to
+  the rail's right, the same gap away; its grips are its right edge, its
+  right corners, its top and its bottom, and a drag away from the rail
+  widens it; the width magnet, the push that clears a pin, the first pin's
+  place and the safe cone are turned the same way; ArrowRight steps from a
+  ring into its card and ArrowLeft back out; hints open to the right. A
+  pinned window that floats keeps its place on screen when the switch
+  flips. The switch applies at once in every window and no tab reloads: the
+  row's DOM order (tabs, panel, rail) never changes, the panel is put first
+  by CSS `order` (TM-5). A Preferences page open in another window follows
+  that write too, so its switch never says one side while the window stands
+  on the other. Under 700px the left bar stays, because it carries the tasks.
+  Off, everything is as it was.
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 

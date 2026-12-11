@@ -44,6 +44,8 @@
 import type { TaskPulseTask } from "@platform/lib/api";
 import { inFlight, liveJobRow, taskColumn } from "@shell/tasks-lib";
 import { usualPace, type HoverPace } from "./rail-zone-lib";
+import { flipBox, flipX, mirrorWidth, railOnLeft } from "@platform/lib/rail-side";
+import { RAIL_SEAT_ATTR } from "@platform/lib/rail-seat";
 
 /** A BLOCKED CHAT (owner, 2026-11-05: "blocked tasks will also be added on
  *  top of favourites, so we know something is blocked — even a non-fav
@@ -214,6 +216,17 @@ export interface PeekWish {
  *  leaves no room at all. `wish` is a number for the height cap alone, or
  *  the fuller `PeekWish`. */
 export function peekPlacement(anchor: Box, rail: Box, bounds: Box, wish: number | PeekWish = PEEK_MAX_HEIGHT): Box | null {
+  if (!railOnLeft()) return peekPlacementRight(anchor, rail, bounds, wish);
+  // A rail on the LEFT (platform/lib rail-side): the same rule, asked in the
+  // mirror — the card stands to the rail's RIGHT, the same gap away.
+  const vw = mirrorWidth();
+  const box = peekPlacementRight(flipBox(anchor, vw), flipBox(rail, vw), flipBox(bounds, vw), wish);
+  return box && flipBox(box, vw);
+}
+
+/** The rule itself, for a rail on the right (every rule below that knows the
+ *  rail's side has one: the name, then `Right`). */
+function peekPlacementRight(anchor: Box, rail: Box, bounds: Box, wish: number | PeekWish): Box | null {
   const w: PeekWish = typeof wish === "number" ? { maxHeight: wish } : wish;
   const room = rail.left - bounds.left - PEEK_GAP - PEEK_INSET;
   const width = Math.min(w.width ?? PEEK_WIDTH, PEEK_MAX_WIDTH, room);
@@ -249,7 +262,12 @@ export function clampAnchor(anchor: Box, scroller: Box | null): Box {
 /** Which grip a resize drag holds: one of the card's LEFT corners (`tl`,
  *  `bl`), or one of its edges — the LEFT (`l`, the width alone), the TOP
  *  (`t`, the height, growing up) or the BOTTOM (`b`, the height, growing
- *  down). The right edge stands against the rail: no grip there. */
+ *  down). The right edge stands against the rail: no grip there.
+ *
+ *  NAMED AS ON A RIGHT RAIL, WHATEVER THE SIDE (platform/lib rail-side): `l`
+ *  is the edge AWAY from the rail. Beside a rail on the left that edge is the
+ *  card's right one, and the grip the reader holds there is called `r` on
+ *  screen (rail-move-lib `dockGrips`); `dockEdge` gives its name here. */
 export type ResizeEdge = "tl" | "bl" | "l" | "t" | "b";
 
 /** The box a resize drag asks for: `edge` is the grip held, `start` the box
@@ -268,6 +286,21 @@ export function dragResize(
   bounds: Box,
   maxBottom?: number,
   /** A ceiling on the height (the favourite's card: `favMaxHeight`). */
+  maxHeight?: number,
+): Box {
+  if (!railOnLeft()) return dragResizeRight(edge, start, dx, dy, bounds, maxBottom, maxHeight);
+  // In the mirror the pointer's travel runs the other way.
+  const vw = mirrorWidth();
+  return flipBox(dragResizeRight(edge, flipBox(start, vw), -dx, dy, flipBox(bounds, vw), maxBottom, maxHeight), vw);
+}
+
+function dragResizeRight(
+  edge: ResizeEdge,
+  start: Box,
+  dx: number,
+  dy: number,
+  bounds: Box,
+  maxBottom?: number,
   maxHeight?: number,
 ): Box {
   // The row wins over the minimums: a row with less room than PEEK_MIN_*
@@ -312,6 +345,22 @@ export function snapWidth(
   minWidth: number,
   maxWidth: number,
 ): { box: Box; guide: { x: number; top: number; bottom: number } | null } {
+  if (!railOnLeft()) return snapWidthRight(next, edge, other, minWidth, maxWidth);
+  const vw = mirrorWidth();
+  const snapped = snapWidthRight(flipBox(next, vw), edge, other && flipBox(other, vw), minWidth, maxWidth);
+  return {
+    box: flipBox(snapped.box, vw),
+    guide: snapped.guide && { ...snapped.guide, x: flipX(snapped.guide.x, vw) },
+  };
+}
+
+function snapWidthRight(
+  next: Box,
+  edge: ResizeEdge,
+  other: Box | null,
+  minWidth: number,
+  maxWidth: number,
+): { box: Box; guide: { x: number; top: number; bottom: number } | null } {
   if (!other || edge === "t" || edge === "b") return { box: next, guide: null };
   const right = next.left + next.width;
   const otherRight = other.left + other.width;
@@ -332,6 +381,14 @@ export function snapWidth(
 /** The widest a drag from `start` may make the card inside `bounds`
  *  (`dragResize`'s own width cap). */
 export function dragMaxWidth(start: Box, bounds: Box): number {
+  if (railOnLeft()) {
+    const vw = mirrorWidth();
+    return dragMaxWidthRight(flipBox(start, vw), flipBox(bounds, vw));
+  }
+  return dragMaxWidthRight(start, bounds);
+}
+
+function dragMaxWidthRight(start: Box, bounds: Box): number {
   return Math.min(PEEK_MAX_WIDTH, start.left + start.width - (bounds.left + PEEK_INSET));
 }
 
@@ -346,6 +403,28 @@ export function bottomClear(box: Box, avoid: Box | null): number | undefined {
   const sideBySide = box.left >= avoid.left + avoid.width || box.left + box.width <= avoid.left;
   if (sideBySide || box.top + box.height > avoid.top) return undefined;
   return avoid.top - PEEK_GAP - PEEK_INSET;
+}
+
+/** The rail's edge its cards stand beside: its left one, or — a rail on the
+ *  left (platform/lib rail-side) — its right one. */
+export function railNearEdge(rail: { left: number; width: number }): number {
+  return railOnLeft() ? rail.left + rail.width : rail.left;
+}
+
+/** THE BRIDGE'S BOX (RailPeek "THE BRIDGE"): the gap between a docked card
+ *  and the rail, the card's full height, stopping 3px short of the rail so
+ *  the rail's own seam keeps its hit area. `railEdge` is `railNearEdge` as
+ *  of the card's last placement. Null when the two already touch — and when
+ *  the edge has not been measured yet (0, which on the right is already no
+ *  gap: no rail's near edge is at the window's own). */
+export function bridgeBox(box: Box, railEdge: number): Box | null {
+  if (railOnLeft()) {
+    if (!(railEdge > 0) || !(box.left > railEdge + 1)) return null;
+    return { left: railEdge + 3, top: box.top, width: Math.max(0, box.left - railEdge - 3), height: box.height };
+  }
+  const right = box.left + box.width;
+  if (!(railEdge > right + 1)) return null;
+  return { left: right, top: box.top, width: Math.max(0, railEdge - 3 - right), height: box.height };
 }
 
 export interface Point {
@@ -364,6 +443,13 @@ export interface Point {
  * those.
  */
 export function inSafeCone(p: Point, apex: Point, card: Box, pad = PEEK_CONE_PAD): boolean {
+  if (!railOnLeft()) return inSafeConeRight(p, apex, card, pad);
+  // Beside a rail on the left the cone widens from left to right.
+  const vw = mirrorWidth();
+  return inSafeConeRight({ x: flipX(p.x, vw), y: p.y }, { x: flipX(apex.x, vw), y: apex.y }, flipBox(card, vw), pad);
+}
+
+function inSafeConeRight(p: Point, apex: Point, card: Box, pad: number): boolean {
   const edgeX = card.left + card.width;
   if (p.x >= apex.x || p.x < edgeX) return false;
   const top: Point = { x: edgeX, y: card.top - pad };
@@ -1013,6 +1099,14 @@ export function favPressClears(route: "pane" | "door" | "card", pressed: string,
  *  FavouritePeek (its no-room reset: a sidebar folding widens the row, not
  *  the 48px rail). */
 export function rowOf(rail: HTMLElement | null): HTMLElement | null {
+  // A RAIL RIDING THE LEFT BAR ("Tasks on the left", platform/lib/rail-seat):
+  // it is drawn in the bar's 48px column, but its cards stand where they
+  // always did — in the window's workspace row, beside that column.
+  // (A test's stand-in rail has no `closest`: it rides nothing.)
+  if (rail && typeof rail.closest === "function" && rail.closest(`[${RAIL_SEAT_ATTR}]`)) {
+    const row = rail.ownerDocument.querySelector<HTMLElement>(".shell-main-row.ws-row");
+    if (row) return row;
+  }
   let el = rail?.parentElement ?? null;
   while (el && getComputedStyle(el).display === "contents") el = el.parentElement;
   return el;

@@ -14,7 +14,14 @@
 // paints over it (a ring is positioned, the tab earlier in tree order) and
 // keeps every hover and press. The ring's own wash steps aside while it is
 // the tab (`data-attached`, claude-rail.css).
+//
+// A RAIL ON THE LEFT (platform/lib rail-side; the "Tasks on the left"
+// preference): the panel stands to the rail's RIGHT, so the tab is the
+// mirror's — open on its right, from the ring's wash to the rail's right
+// edge, filled with what stands just right of the rail (claude-rail.css
+// `html.tasks-left .claude-rail-attach-tab`).
 import { useLayoutEffect, useRef, useState } from "react";
+import { railOnLeft } from "@platform/lib/rail-side";
 
 /** The ring of `key` in `rail`: the list's ring first, else the favourites'
  *  (the same chat can stand in both). */
@@ -24,19 +31,24 @@ export function ringIn(rail: HTMLElement | null, key: string | null): HTMLElemen
   return rail.querySelector<HTMLElement>(`.claude-rail-chats ${sel}`) ?? rail.querySelector<HTMLElement>(sel);
 }
 
-/** The background of what stands just left of the rail at height `y`: the
+/** The background of what stands just left of the rail (just right of one on
+ *  the left) at height `y`: the
  *  first painted background up from the element there. Null when nothing
  *  paints one (the tab keeps its default, the rail's own).
  *  …READ IN THE PANEL'S OWN HEIGHT: the rail's foot runs down over the
  *  status bar and an open terminal drawer, which stop at its edge, so a
  *  favourite ring there would take their fill (Bugbot on #2764). */
 function fillBeside(rail: HTMLElement, box: DOMRect, y: number): string | null {
-  const panel = rail.parentElement?.querySelector<HTMLElement>(":scope > .ws-panel");
+  // The rail's own row, or — a rail on the left rides the left bar's column,
+  // outside the row — the window's one workspace row.
+  const panel =
+    rail.parentElement?.querySelector<HTMLElement>(":scope > .ws-panel") ??
+    (railOnLeft() ? document.querySelector<HTMLElement>(".ws-row > .ws-panel") : null);
   if (panel) {
     const p = panel.getBoundingClientRect();
     if (p.height > 2) y = Math.min(Math.max(y, p.top + 1), p.bottom - 1);
   }
-  let el = document.elementFromPoint(box.left - 3, y);
+  let el = document.elementFromPoint(railOnLeft() ? box.right + 3 : box.left - 3, y);
   while (el) {
     const bg = getComputedStyle(el).backgroundColor;
     if (bg && bg !== "transparent" && !/^rgba\(.*,\s*0\)$/.test(bg)) return bg;
@@ -112,9 +124,12 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured 
     const next: Measured = {
       top: Math.round(top - b.top),
       height: Math.round(bottom - top),
-      // From the rail's outer edge to the wash's right edge (9px short of
-      // the ring's box on each side, `inset: -2px -9px`).
-      width: Math.round(r.right + 9 - b.left),
+      // From the rail's outer edge to the wash's far edge (9px short of
+      // the ring's box on each side, `inset: -2px -9px`): its right edge
+      // from the rail's left one, or the mirror's (a rail on the left: its
+      // box runs over the left bar's line, workspace.css "ITS BOX RUNS TO
+      // THE BAR'S OUTER EDGE").
+      width: Math.round(railOnLeft() ? b.right - (r.left - 9) : r.right + 9 - b.left),
       fill: fillBeside(rail, b, r.top + r.height / 2),
     };
     if (same(was.current, next)) return;
