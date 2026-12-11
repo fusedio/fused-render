@@ -1708,6 +1708,10 @@ export interface Prefs {
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
+  // The rail's task rows say their folder pill after the title
+  // (`task_row_place_end_enabled`, shell/prefs.py; Experimental, off by
+  // default). Optional: absent reads as off.
+  task_row_place_end?: { enabled: boolean };
   // Search conversations on the Tasks page (`task_search_enabled`, shell/prefs.py;
   // off by default, D1608). Optional: absent reads as off.
   task_search?: { enabled: boolean };
@@ -2280,6 +2284,10 @@ export function putProjectQueueEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putTaskSummaryTitlesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { task_summary_titles_enabled: enabled });
+}
+
+export function putTaskRowPlaceEndEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { task_row_place_end_enabled: enabled });
 }
 
 export function putTaskSearchEnabled(enabled: boolean): Promise<Prefs> {
@@ -5186,6 +5194,17 @@ export function markWholeTaskRead(
   });
 }
 
+// …AND BACK: the task's newest message reads unread again (owner, 2026-12-11:
+// the rail's right-click "Mark as unread"). Same endpoint, the third object.
+export function markTaskUnread(
+  key: string,
+): Promise<{ ok: boolean; unread: number }> {
+  return postJson<{ ok: boolean; unread: number }>("/api/tasks/read", {
+    key,
+    unread: true,
+  });
+}
+
 // WHAT THIS CHAT RUNS WITH, written on every pill pick.
 //
 // The composer's model/effort used to be remembered by the URL and nothing
@@ -5296,8 +5315,13 @@ export function onTaskArchived(fn: ArchiveListener): () => void {
   };
 }
 
-export async function archiveTask(key: string): Promise<ArchiveResult> {
-  const res = await postJson<ArchiveResult>("/api/tasks/archive", { key });
+export async function archiveTask(key: string, opts?: { teardown?: false }): Promise<ArchiveResult> {
+  // `teardown: false` — file it away and leave its session and worktree be,
+  // as the folder archive does (rail-menu-lib `archiveAllTasks`).
+  const res = await postJson<ArchiveResult>(
+    "/api/tasks/archive",
+    opts?.teardown === false ? { key, teardown: false } : { key },
+  );
   for (const fn of [...archiveListeners]) {
     try {
       fn(key, res);

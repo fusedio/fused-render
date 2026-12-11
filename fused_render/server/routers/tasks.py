@@ -8653,6 +8653,10 @@ class ReadPatch(BaseModel):
     # (400) rather than quietly clearing a whole thread.
     message_id: str | None = None
     all: bool = False
+    # THE OTHER WAY (owner, 2026-12-11: the rail's right-click "Mark as
+    # unread"): with `unread`, the task's NEWEST message that has happened
+    # reads unread again — alone, never with `message_id` or `all`.
+    unread: bool = False
 
 
 @router.post("/api/tasks/read")
@@ -8683,6 +8687,13 @@ def api_task_read(patch: ReadPatch,
     key = patch.key.strip()
     if not key:
         raise HTTPException(status_code=400, detail="missing task key")
+
+    if patch.unread:
+        if patch.message_id or patch.all:
+            raise HTTPException(
+                status_code=400,
+                detail="send unread alone, not with message_id or all")
+        return _unread_newest(key)
 
     if patch.all:
         if patch.message_id:
@@ -8720,6 +8731,32 @@ def api_task_read(patch: ReadPatch,
     messages = _thread(task, tasks_store.read_state(), time.time())
     return {"ok": True,
             "unread": sum(1 for m in messages if m["unread"])}
+
+
+def _unread_newest(key: str) -> dict:
+    """Mark a task's newest message that has HAPPENED unread again
+    (`tasks_store.mark_unread`), and report the count — read back off disk,
+    as the read branches do. Nothing has happened (or the task is gone):
+    nothing is written."""
+    task = _collect().get(key)
+    if task is None:
+        return {"ok": True, "unread": 0}
+    _place(task)
+    messages = _thread(task, tasks_store.read_state(), time.time())
+    happened = [m for m in messages if m["state"] not in (
+        "pending", "sending", "cancelled", "skipped")]
+    if not happened:
+        return {"ok": True, "unread": sum(1 for m in messages if m["unread"])}
+    newest = max(happened,
+                 key=lambda m: tasks_store.message_number(m["message_id"]))
+    if not newest["unread"]:
+        tasks_store.mark_unread(
+            key, newest["message_id"],
+            unhappened={m["message_id"] for m in messages
+                        if m not in happened})
+        _mark_unread(messages, key, tasks_store.read_state())
+        tasks_watch.notify({key})
+    return {"ok": True, "unread": sum(1 for m in messages if m["unread"])}
 
 
 def _read_whole_task(key: str) -> dict:
@@ -8970,6 +9007,12 @@ def api_task_settings(patch: SettingsPatch,
 
 class ArchivePatch(BaseModel):
     key: str
+    # False files the task away and leaves its session and worktree alone —
+    # the folder archive's way (`current_apps._archive_folder`), which the
+    # right rail's "Archive all tasks" shares (owner, 2026-12-10: consistent
+    # with the left rail canvas menu). The ⋮'s single archive keeps the
+    # teardown.
+    teardown: bool = True
 
 
 @router.post("/api/tasks/archive")
@@ -8993,7 +9036,8 @@ def api_task_archive(patch: ArchivePatch,
     task = _collect().get(key)
     if task is None:
         raise HTTPException(status_code=404, detail=f"no task with key {key!r}")
-    cancelled, filed, stopped = archive_task(task, _parked_runs())
+    cancelled, filed, stopped = archive_task(task, _parked_runs(),
+                                             teardown=patch.teardown)
     # THE UNSENT TEXT IS NOT TOUCHED (Akshil, 2026-09-15; design.md, PR C:
     # "Archive/unarchive touch NO drafts").
     #

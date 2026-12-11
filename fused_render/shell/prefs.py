@@ -36,6 +36,10 @@ and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
 **spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
 ``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight —
 experimental, opt-in, default off; see ``spotlight_apps_enabled``),
+**task_row_place_end_enabled** (whether a task row in the right rail's
+count-item list and its ring's hover row says its folder pill AFTER the
+title, beside the message count — experimental, opt-in, default off; see
+``task_row_place_end_enabled``),
 **marketplace_enabled** and **contrib_enabled** (legacy, no longer read: the
 Community and the GitHub contribution loop were opt-in switches until
 2026-10-29 and are always on now — ``marketplace_enabled()`` and
@@ -490,6 +494,16 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     Same idiom as `project_queue_enabled`: only a stored `true` is on.
     """
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
+
+
+def task_row_place_end_enabled() -> bool:
+    """Whether a task row in the right rail's count-item list (the "+N"
+    item's list) and its ring's hover row draws its folder pill AFTER the
+    title — `status ring · title … folder · count · time` — rather than
+    before it (owner, 2026-12-10). An Experimental flag: default off, only a
+    stored `true` is on (the `project_queue_enabled` idiom). The server reads
+    nothing off it; the rail does (GET /api/prefs → `task_row_place_end`)."""
+    return read_prefs().get("task_row_place_end_enabled") is True
 
 
 def task_summary_titles_enabled() -> bool:
@@ -1305,6 +1319,9 @@ def _prefs_response() -> dict:
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
+        # The rail's task rows: folder pill after the title
+        # (`task_row_place_end_enabled`, Experimental, default off).
+        "task_row_place_end": {"enabled": task_row_place_end_enabled()},
         # Search conversations on the Tasks page (`task_search_enabled`, D1608).
         "task_search": {"enabled": task_search_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
@@ -1700,6 +1717,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["task_summary_titles_enabled"] = value
             changed = True
+        if "task_row_place_end_enabled" in body:
+            value = body.get("task_row_place_end_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'task_row_place_end_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["task_row_place_end_enabled"] = value
+            changed = True
         if "task_search_enabled" in body:
             value = body.get("task_search_enabled")
             if not isinstance(value, bool):
@@ -2074,6 +2098,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'task_summary_titles_enabled', "
+                          "'task_row_place_end_enabled', "
                           "'task_search_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "

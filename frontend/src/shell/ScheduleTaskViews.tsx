@@ -213,6 +213,7 @@ import type {
 } from "./tasks-lib";
 import { missingFolderHint, taskFolder, toastMissingFolder } from "./useMissingFolders";
 import { useProjectQueueEnabled } from "@apps/claude/feature-flag";
+import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { usePrStatuses } from "@platform/lib/prStatus";
 import { prRefsOf } from "@platform/lib/task-prs";
 import { runAgent } from "@apps/claude/protocol/agent";
@@ -4594,6 +4595,14 @@ function TaskNode({
     if (openInNewTab(url)) e.preventDefault();
     else window.open(url, "_blank", "noopener");
   };
+  /** A DOUBLE-CLICK TAKES BOTH SIDES (owner, 2026-12-11): its first click
+   *  opened the chat in the right panel, as ever; the second — the OS's own
+   *  threshold, the click's `detail` — also takes the LEFT side to the
+   *  task's folder, its canvas for a canvas task (the Open door's own
+   *  `openPlaceAndChat`). False — a borrowed row, a draft, a folder gone, a
+   *  row with no place or no workspace — and the press is a plain one. */
+  const openRowPlace = (): boolean =>
+    !chatVariant && !openDraft && !folderMissing && !!chat && openPlaceAndChat(task, task.session_id ? taskHref(task) : null);
   const pressRow = {
     onClick: (e: React.MouseEvent) => {
       if (!href) return;
@@ -4601,6 +4610,7 @@ function TaskNode({
         openElsewhere(e, href);
         return;
       }
+      if (e.detail >= 2 && openRowPlace()) return;
       activate();
     },
     onAuxClick: (e: React.MouseEvent) => {
@@ -4716,6 +4726,29 @@ function TaskNode({
     </a>
   );
 
+  // THE FOLDER TAG, before the id — or AFTER THE TITLE, beside the message
+  // count (owner, 2026-12-11, the Experimental "Folder after title in task
+  // rows": the Tasks page's List reads `… title … folder · count · time`, as
+  // the right rail's +N list and a ring's hover row do). Moved, not changed:
+  // the a/b row never folds it (row-fit `ROW_DROP_SELECTOR.project`), so at
+  // the row's right end it keeps its whole width and the title gives way.
+  const placeEnd = useTaskRowPlaceEnd();
+  const projectChip = showProject ? (
+    <IdentityChip
+      name={basename(task.project)}
+      title={tildePath(task.project, home)}
+      // A TAG, not a label (Akshil, 2026-08-23): pressing it narrows the
+      // page to this folder, and pressing it again lets it go. Only on
+      // the List — the Board card's foot keeps the plain chip, because a
+      // card is a drag target first and a button inside one competes with
+      // the gesture that moves it.
+      onPick={onPickProject && (() => onPickProject(task.project))}
+      // …and while the filter is on, the chip SAYS SO. Without this the
+      // one row-level trace of an active filter was the toolbar's little
+      // "1", four hundred pixels away from the rows it was acting on.
+      active={pinned}
+    />
+  ) : null;
   return (
     <div className="tasks-node" ref={nodeRef}>
       {archiveAsk.node}
@@ -4872,6 +4905,7 @@ function TaskNode({
             onClick={(e) => {
               if (opensElsewhere(e)) return;
               e.preventDefault();
+              if (e.detail >= 2 && openRowPlace()) return;
               activate();
             }}
           />
@@ -4942,22 +4976,7 @@ function TaskNode({
         {/* THE FAVOURITE STAR sits over the count (`.tasks-bseat--fav`
             below). The a/b row puts the folder first: status, folder, id,
             title. */}
-        {showProject && (
-          <IdentityChip
-            name={basename(task.project)}
-            title={tildePath(task.project, home)}
-            // A TAG, not a label (Akshil, 2026-08-23): pressing it narrows the
-            // page to this folder, and pressing it again lets it go. Only on
-            // the List — the Board card's foot keeps the plain chip, because a
-            // card is a drag target first and a button inside one competes with
-            // the gesture that moves it.
-            onPick={onPickProject && (() => onPickProject(task.project))}
-            // …and while the filter is on, the chip SAYS SO. Without this the
-            // one row-level trace of an active filter was the toolbar's little
-            // "1", four hundred pixels away from the rows it was acting on.
-            active={pinned}
-          />
-        )}
+        {!placeEnd && projectChip}
         {/* THE ID SLOT (a/b row): TASK-nnn at rest, the filing button under
             the pointer, in the same box (`.tasks-idslot`, tasks.css) — the mark
             slot's technique, one seat to the right. The button is out of flow
@@ -5071,6 +5090,7 @@ function TaskNode({
                 openElsewhere(e, href);
                 return;
               }
+              if (e.detail >= 2 && openRowPlace()) return;
               activate();
             }}
             // Middle-click never reaches onClick (it is `auxclick`), and on the
@@ -5109,6 +5129,7 @@ function TaskNode({
                 openElsewhere(e, href);
                 return;
               }
+              if (e.detail >= 2 && openRowPlace()) return;
               activate();
             }}
             onAuxClick={(e) => {
@@ -5507,6 +5528,7 @@ function TaskNode({
             active={draftOn}
           />
         )}
+        {placeEnd && projectChip}
         {/* HOW MANY MESSAGES this task holds, between the folder and the time
             (Akshil, 2026-08-23). The row already says where the work happened
             and when it last moved; the one thing it could not say is how much
@@ -7171,6 +7193,10 @@ function TaskCard({
           // (Akshil, 2026-09-12).
           if (onOpenDraft && isDraftTask(task)) onOpenDraft(task);
           else if (folderMissing) onMissing();
+          // A DOUBLE-CLICK TAKES BOTH SIDES (owner, 2026-12-11; the List
+          // row's `openRowPlace`): the folder on the left, the chat in the
+          // panel — a card with no place keeps its single press.
+          else if (e.detail >= 2 && open && openPlaceAndChat(task, task.session_id ? taskHref(task) : null)) return;
           else if (open) onOpen(open);
         }}
       >

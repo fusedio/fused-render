@@ -3361,6 +3361,31 @@ def test_archiving_cancels_the_work_and_files_the_session(client, projects_dir,
     assert _by_key(client)["sess-a"]["status"] == "archived"
 
 
+def test_archive_with_teardown_false_passes_it_through(client, projects_dir,
+                                                       monkeypatch):
+    """The right rail's "Archive all tasks" files each hidden task with
+    `teardown: false`, the folder archive's way (`_archive_folder`): no live
+    session stopped, no worktree removed. The single archive keeps it."""
+    import fused_render.server.routers.tasks as tasks_router
+    _write_transcript(projects_dir, "sess-a", "/p", [_user("hi", T9)])
+    seen = []
+    real = tasks_router.archive_task
+
+    def spy(task, parked, teardown=True):
+        seen.append(teardown)
+        return real(task, parked, teardown=teardown)
+
+    monkeypatch.setattr(tasks_router, "archive_task", spy)
+    r = client.post("/api/tasks/archive", headers={"X-Fused": "1"},
+                    json={"key": "sess-a", "teardown": False})
+    assert r.status_code == 200, r.text
+    assert r.json()["filed"] is True
+    r = client.post("/api/tasks/archive", headers={"X-Fused": "1"},
+                    json={"key": "sess-a"})
+    assert r.status_code == 200, r.text
+    assert seen == [False, True]
+
+
 def test_archiving_stops_the_rule_behind_the_next_occurrence(client,
                                                              projects_dir):
     """A recurring rule that keeps materialising occurrences is a rule that
@@ -4209,6 +4234,57 @@ def test_marking_a_whole_task_read_is_one_call(client, projects_dir, state_dir):
     assert record["read_floor"] == 5
     assert record["read_ids"] == []
 
+
+def test_mark_unread_takes_back_the_newest_message_alone(client, projects_dir,
+                                                       state_dir):
+    """The rail's right-click "Mark as unread" (owner, 2026-12-11): the newest
+    message that has happened reads unread again; the ones before it stay
+    read, and a second ask changes nothing."""
+    _already_using(state_dir)
+    _write_transcript(projects_dir, "sess-a", "/p", [
+        _user("one", T9, uuid="u1"),
+        _user("two", T10, uuid="u2"),
+        _user("three", T11, uuid="u3"),
+    ])
+    client.post("/api/tasks/read", headers={"X-Fused": "1"}, json={"key": "sess-a", "all": True})
+    assert _by_key(client)["sess-a"]["unread"] == 0
+
+    r = client.post("/api/tasks/read", headers={"X-Fused": "1"}, json={"key": "sess-a", "unread": True})
+    assert r.json() == {"ok": True, "unread": 1}
+    messages = client.get("/api/tasks/sess-a/messages").json()["messages"]
+    assert {m["message_id"]: m["unread"] for m in messages} == {
+        "MSG-003": True, "MSG-002": False, "MSG-001": False}
+    assert client.post("/api/tasks/read", headers={"X-Fused": "1"},
+                       json={"key": "sess-a", "unread": True}).json() == {"ok": True, "unread": 1}
+    # …and it reads again like any other unread message.
+    assert client.post("/api/tasks/read", headers={"X-Fused": "1"},
+                       json={"key": "sess-a", "all": True}).json() == {"ok": True, "unread": 0}
+    # Alone, never with message_id or all.
+    assert client.post("/api/tasks/read", headers={"X-Fused": "1"},
+                       json={"key": "sess-a", "unread": True, "all": True}).status_code == 400
+
+
+def test_mark_unread_keeps_a_middle_message_s_neighbours_read(state_dir):
+    """Under the watermark: the floor drops below the message, and the ones
+    above it that it covered stay read as ids."""
+    tasks_store.mark_read_many("k", ["MSG-001", "MSG-002", "MSG-003", "MSG-004"])
+    rec = tasks_store.mark_unread("k", "MSG-002")
+    assert rec["read_floor"] == 1
+    assert rec["read_ids"] == ["MSG-003", "MSG-004"]
+    state = tasks_store.read_state()
+    assert not tasks_store.is_read(state, "k", "MSG-002")
+    assert tasks_store.read_count(state, "k", 4) == 3
+
+
+def test_mark_unread_does_not_keep_an_unhappened_message_read(state_dir):
+    """A pending message under the floor is not kept read as an id: the
+    listing's count already leaves it out as waiting, and counting it read
+    too would hide the unread mark (CodeRabbit, PR #2850)."""
+    tasks_store.mark_read_many("k", ["MSG-001", "MSG-002"])
+    rec = tasks_store.mark_unread("k", "MSG-001", unhappened={"MSG-002"})
+    assert rec["read_floor"] == 0
+    assert rec["read_ids"] == []
+    assert tasks_store.read_count(tasks_store.read_state(), "k", 2) == 0
 
 def test_a_whole_task_mark_leaves_a_pending_message_alone(client, projects_dir,
                                                           state_dir):

@@ -15,6 +15,8 @@ export type TaskRow = {
   effort: string;
   failed: boolean;
   unread: number;
+  /** The folder the task runs in. */
+  target: string;
 };
 
 export type ScheduleOptions = {

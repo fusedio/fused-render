@@ -1271,6 +1271,17 @@ html.ws-panel-detaching * {
   overflow-x: visible;
   overflow-y: clip;
 }
+/* THE COUNT ITEM'S TAB, mirrored (claude-rail.css `.claude-rail-attach-tab`;
+   the panel's own tab stands on no rail on the left, D1615): its list stands
+   right of the rail, so the tab runs from the item's wash to the bar's outer
+   edge — over that line — and is open on the right, where the list is. */
+#sidebar .sidebar-rail-seat .claude-rail-attach-tab {
+  left: auto;
+  right: 0;
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+}
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */
 @media (max-width: 700px) {

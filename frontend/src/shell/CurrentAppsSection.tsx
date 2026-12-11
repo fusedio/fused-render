@@ -12,7 +12,6 @@
 // 2026-10-23: "only by recency, no user order, no dragging").
 import React, { useEffect, useRef, useState } from "react";
 import {
-  archiveCurrentAppTasks,
   getCurrentApps,
   readCurrentAppTasks,
   removeCurrentApp,
@@ -49,7 +48,7 @@ import { canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { shareBotRow } from "@apps/explorer/lib/share-bot-row";
 import { friendlyFsError } from "@apps/explorer/lib/fs-actions";
 import { duplicateApp, renameFolder, revealInFinder } from "@apps/explorer/lib/app-folder-actions";
-import { railRowMenu } from "@shell/rail-menu-lib";
+import { archiveAllTasks, railRowMenu } from "@shell/rail-menu-lib";
 
 // A cross-window nudge, not a store: set to the stamp after POST
 // /api/current-apps/open lands, so the other windows refetch the
@@ -206,11 +205,7 @@ export function RailRowMenu({
         .catch(() => {})
         .finally(() => pokeTasks());
     },
-    onArchive: () => {
-      archiveCurrentAppTasks(dir)
-        .catch(() => {})
-        .finally(() => pokeTasks());
-    },
+    onArchive: () => archiveAllTasks({ folder: dir }),
     onHide: () => {
       removeCurrentApp(dir)
         .catch(() => {})

@@ -131,7 +131,7 @@ import { useArchiveConfirm } from "@shell/archive-confirm";
 import { shortTaskId } from "@platform/lib/task-id";
 import { ChatMount, draftHref } from "@apps/claude";
 import { breakoutOpener } from "@platform/lib/breakouts";
-import { Kebab, type KebabExtraItem } from "@apps/claude/ui/Kebab";
+import { Kebab } from "@apps/claude/ui/Kebab";
 import type { BreakoutControl } from "@apps/claude/ClaudeChat";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { timeAgo } from "@platform/lib/format";
@@ -144,7 +144,6 @@ import {
   messageStamp,
   nextRunAt,
   relativeWhen,
-  taskColumn,
   taskHref,
   taskWhen,
   type CardTitle,
@@ -158,7 +157,7 @@ import { PlaceTags } from "./PlaceTags";
 // THE ONE TASK HEAD (design.md "One task head, everywhere").
 import { TaskHead } from "@shell/TaskHead";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { openInTasksItem } from "@platform/ui/openInTasks";
+import { railTaskMenu, readFromMenu } from "./rail-task-menu";
 import { CANVAS_FOCUS_PARAM } from "@apps/canvases/api";
 import {
   PEEK_MAX_HEIGHT,
@@ -1470,38 +1469,39 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       <Star size={14} fill={starOf(head.t) ? "currentColor" : "none"} aria-hidden="true" />
     </button>
   );
-  const kebabFor = (head: SeatFacts, hostItems?: KebabExtraItem[]) => {
-    // OPEN IN TASKS (off the Tasks page): the Open door's close, after a hop
-    // to the Tasks page with this task's panel up.
-    const inTasks = openInTasksItem({
-      on: true,
-      taskKey: head.t.session_id ? head.t.key : null,
-      onOpen: (href) => {
+  const kebabFor = (head: SeatFacts) => {
+    // The rail's one task menu (rail-task-menu `railTaskMenu`), the rows a
+    // right-click on this task's ring shows too. OPEN IN TASKS (off the Tasks
+    // page): the Open door's close, after a hop to the Tasks page with this
+    // task's panel up.
+    const menu = railTaskMenu(head.t, head.row, {
+      onFiled,
+      onOpenInTasks: (href) => {
         void navigateUrl(href);
         onHeld(false);
         onDismiss("door");
       },
+      // The ring's right-click's own rows (owner, 2026-12-11), minus Open
+      // chat — the chat is this window: the head's star in words, and the
+      // read mark.
+      star: { on: starOf(head.t), onToggle: () => void toggleStar(head.t) },
+      // Only "Mark as read": this window holds the chat open, and the open
+      // chat reads its news again — an unread mark here would undo itself
+      // (CodeRabbit on #2850).
+      ...(head.t.unread > 0 ? { read: { unread: true, onToggle: () => readFromMenu(head.t.key, false) } } : {}),
     });
-    const extraItems = inTasks ? [...(hostItems ?? []), inTasks] : hostItems;
     return (
-    <AgentProvider backend={head.row?.backend ?? head.t.backend ?? ""}>
+    <AgentProvider backend={menu.backend}>
       <Kebab
         // Keyed per chat: the menu caches its labels per session.
         key={head.t.key}
-        file={head.row?.target || head.t.target || head.t.project}
-        sessionId={head.t.session_id}
-        running={taskColumn(head.t) === "in_progress" || taskColumn(head.t) === "queued"}
-        asking={taskColumn(head.t) === "needs_attention"}
-        queued={taskColumn(head.t) === "queued"}
-        onErased={onFiled}
-        onArchived={onFiled}
+        {...menu.props}
         {...(breakoutCtls[head.t.key]?.available ? {
           breakout: {
             picking: breakoutCtls[head.t.key]!.picking,
             onToggle: breakoutCtls[head.t.key]!.toggle,
           },
         } : {})}
-        {...(extraItems ? { extraItems } : {})}
       />
     </AgentProvider>
     );

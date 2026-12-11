@@ -15,12 +15,23 @@
 // keeps every hover and press. The ring's own wash steps aside while it is
 // the tab (`data-attached`, claude-rail.css).
 //
-// A RAIL ON THE LEFT HAS NO TAB (platform/lib rail-side; the "Tasks on the
-// left" preference): its panel stands across the window, on the right edge,
-// so there is no shape for ring and panel to make together — and that rail
-// drives no panel (rail-panel.ts `railDrives`), so ClaudeRail hands this no
-// ring.
+// A RAIL ON THE LEFT HAS NO PANEL TAB (platform/lib rail-side; the "Tasks on
+// the left" preference): its panel stands across the window, on the right
+// edge, so there is no shape for ring and panel to make together — and that
+// rail drives no panel (rail-panel.ts `railDrives`), so ClaudeRail hands this
+// no ring.
+//
+// …AND THE COUNT ITEM'S LIST, the same tab (owner, 2026-12-11: the 9+ list
+// "floats with a gap left of the rail and no connector" — make it look like
+// part of the rail): while its list stands flush against the rail
+// (ClaudeRail `moreBox`), the count item sits in this tab in the list's own
+// ground (`fill`), so list and item read as one shape, as panel and ring do.
+// On a rail on the left that list stands to the rail's RIGHT, so the count
+// item's tab is the mirror's — open on its right, from the item's wash to the
+// rail's right edge (workspace.css `#sidebar .sidebar-rail-seat
+// .claude-rail-attach-tab`).
 import { useLayoutEffect, useRef, useState } from "react";
+import { railOnLeft } from "@platform/lib/rail-side";
 
 /** The ring of `key` in `rail`: the list's ring first, else the favourites'
  *  (the same chat can stand in both). */
@@ -82,13 +93,13 @@ function same(a: Measured | null, b: Measured): boolean {
  *  DOM yet; #2560's CodeRabbit fix): on any scroll (the list scrolls its
  *  rings), any resize, two frames after the key lands (the panel beside it
  *  has painted), and after every render of the rail; set only when moved. */
-function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured | null {
+function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?: string, fixedFill?: string): Measured | null {
   const [m, setM] = useState<Measured | null>(null);
   const was = useRef<Measured | null>(null);
   const ringRef = useRef<HTMLElement | null>(null);
   const measure = useRef<() => void>(() => {});
   measure.current = () => {
-    const ring = ringIn(rail, ringKey);
+    const ring = selector ? (ringKey ? (rail?.querySelector<HTMLElement>(selector) ?? null) : null) : ringIn(rail, ringKey);
     if (ring !== ringRef.current) {
       ringRef.current?.removeAttribute("data-attached");
       ring?.setAttribute("data-attached", "");
@@ -118,10 +129,13 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured 
     const next: Measured = {
       top: Math.round(top - b.top),
       height: Math.round(bottom - top),
-      // From the rail's outer edge to the wash's right edge (9px short of
-      // the ring's box on each side, `inset: -2px -9px`).
-      width: Math.round(r.right + 9 - b.left),
-      fill: fillBeside(rail, b, r.top + r.height / 2),
+      // From the rail's outer edge to the wash's far edge (9px short of
+      // the ring's box on each side, `inset: -2px -9px`): its right edge
+      // from the rail's left one, or the mirror's (a rail on the left — only
+      // the count item's tab stands there: its box runs over the left bar's
+      // line, workspace.css "ITS BOX RUNS TO THE BAR'S OUTER EDGE").
+      width: Math.round(railOnLeft() ? b.right - (r.left - 9) : r.right + 9 - b.left),
+      fill: fixedFill ?? fillBeside(rail, b, r.top + r.height / 2),
     };
     if (same(was.current, next)) return;
     was.current = next;
@@ -143,7 +157,7 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured 
       window.removeEventListener("resize", run);
       ro?.disconnect();
     };
-  }, [rail, ringKey]);
+  }, [rail, ringKey, selector]);
   // The rail re-rendered: the ring may have come, gone or moved (a re-sort).
   useLayoutEffect(() => measure.current());
   // Unmounted: the mark goes with it.
@@ -158,9 +172,21 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null): Measured 
 }
 
 /** THE TAB, in the rail (ClaudeRail draws it first among the rail's
- *  children); none while `ringKey` is null (the panel shut, or on no chat). */
-export function RailPanelTab({ rail, ringKey }: { rail: HTMLElement | null; ringKey: string | null }) {
-  const m = useRingRow(rail, ringKey);
+ *  children); none while `ringKey` is null (the panel shut, or on no chat).
+ *  `selector`: the seat is that element of the rail rather than a task's
+ *  ring (the count item); `fill`: its ground as given, not read beside it. */
+export function RailPanelTab({
+  rail,
+  ringKey,
+  selector,
+  fill,
+}: {
+  rail: HTMLElement | null;
+  ringKey: string | null;
+  selector?: string;
+  fill?: string;
+}) {
+  const m = useRingRow(rail, ringKey, selector, fill);
   if (!m) return null;
   return (
     <span

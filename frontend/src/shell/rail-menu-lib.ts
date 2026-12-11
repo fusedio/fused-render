@@ -6,7 +6,13 @@
 // icon opens it. A folder that is gone keeps the explorer rows, disabled.
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
+import { archiveCurrentAppTasks, archiveTask, markWholeTaskRead } from "@platform/lib/api";
+import { botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
+import { api, expertApi, markBotSeen } from "@apps/bots/lib/api";
+import { MI } from "@apps/bots/components/menuIcons";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
+import { pokeTasks, readTasksRows } from "@shell/tasksPulse";
+import { BULK_CONCURRENCY, runPool } from "@shell/task-selection";
 
 export interface RailRowActions {
   /** A canvas's own Rename… (the server and the clone together); absent, the
@@ -15,6 +21,120 @@ export interface RailRowActions {
   onRead: () => void;
   onArchive: () => void;
   onHide: () => void;
+}
+
+/** A GROUP OF TASKS' TWO ROWS — read them all, archive them all: a canvas's
+ *  tasks here, and the right rail's count item's hidden tasks (ClaudeRail
+ *  `openMoreMenu`; owner, 2026-12-10: its right-click "consistent with the
+ *  left rail canvas menu extras"). One copy of the words and marks. */
+export function railTasksRows(on: { onRead: () => void; onArchive: () => void }): MenuEntry[] {
+  return [
+    { label: "Mark all tasks as read", icon: MenuIcons.unread, onClick: on.onRead },
+    { label: "Archive all tasks", icon: MenuIcons.compress, onClick: on.onArchive },
+  ];
+}
+
+/** "ARCHIVE ALL TASKS", ONE DOOR for both rails (owner, 2026-12-10: the
+ *  right rail's count item "consistent with the left rail canvas menu"): a
+ *  canvas's folder in one call (`/api/current-apps/archive`), or the count
+ *  item's hidden tasks one by one through `/api/tasks/archive` by task key
+ *  (a never-run scheduled task has a key and no session; a few at a time,
+ *  the Tasks page's bulk pace). The left rail's behaviour for both:
+ *  everything asked for is archived, quietly, with NO teardown — no live
+ *  session stopped, no worktree removed (`_archive_folder`'s
+ *  `teardown=False`) — and the listing is read again. */
+export function archiveAllTasks(what: { folder: string } | { keys: readonly string[] }): void {
+  const run: Promise<unknown> =
+    "folder" in what
+      ? archiveCurrentAppTasks(what.folder)
+      : runPool([...what.keys], BULK_CONCURRENCY, (key) => archiveTask(key, { teardown: false }));
+  void run.catch(() => {}).finally(() => pokeTasks());
+}
+
+/** THE TASKS AND BOTS DOORS' RIGHT-CLICK (owner, 2026-12-11): "Open" — the
+ *  door's own press — and "Mark all as read" over everything that door's
+ *  dot counts. Nothing else; the rail's other doors keep no menu. */
+export function railDoorRows(on: { onOpen: () => void; onRead: () => void }): MenuEntry[] {
+  return [
+    { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
+    "separator",
+    { label: "Mark all as read", icon: MenuIcons.unread, onClick: on.onRead },
+  ];
+}
+
+/** A `contextmenu` the KEYBOARD raised (the ContextMenu key, Shift+F10):
+ *  no pointer behind it — `pointerType` "" is Chromium's word for a
+ *  key-made event. Its menu takes the focus, as the tab strip's does
+ *  (CodeRabbit, PR #2850); a pointer's menu never does. */
+export const fromKeyboard = (e: { nativeEvent: Event }): boolean =>
+  (e.nativeEvent as Partial<PointerEvent>).pointerType === "";
+
+/** EVERY UNREAD TASK READ (the Tasks door's "Mark all as read"): each task
+ *  the pulse holds unread, whole (`markWholeTaskRead`, the ring's own read),
+ *  a few at a time at the Tasks page's bulk pace. The door's "finished, not
+ *  read" dot goes with the unread counts it is made of — no visit stamp, which
+ *  would also dismiss a completion that landed mid-way and was never read
+ *  (CodeRabbit on #2850). */
+export function markAllTasksRead(): void {
+  const keys = readTasksRows()
+    .filter((t) => t.unread > 0 && t.status !== "archived")
+    .map((t) => t.key);
+  void runPool(keys, BULK_CONCURRENCY, (key) => markWholeTaskRead(key))
+    .catch(() => {})
+    .finally(() => pokeTasks());
+}
+
+/** BOTS' THREADS READ (the Bots door's "Mark all as read", a pinned bot's
+ *  "Mark as read"): there is no bulk read, so each unread bot's own mark
+ *  (`markBotSeen`, the thread's open) at its newest message — the dots
+ *  cleared here at once, as the Bots page's own mark clears them. Experts
+ *  carry no read mark. No ids: every bot. */
+export function markBotsRead(ids?: readonly string[]): void {
+  const rows = botsRowsNow();
+  const newest = (b: BotPulseRow) => (typeof b.news_seq === "number" ? b.news_seq : b.seq || 0);
+  // A hidden bot is not on the door's count (botsPulse): not on its read.
+  const unread = rows.filter((b) => !b.expert && botHasUnread(b) && (ids ? ids.includes(b.id) : !b.hidden));
+  if (unread.length === 0) return;
+  for (const b of unread)
+    void markBotSeen(b.id, newest(b)).catch(() => {
+      // A REFUSED MARK PUTS ITS DOT BACK (CodeRabbit, PR #2850), unless a
+      // pulse has already replaced the row with the server's word.
+      publishBots(botsRowsNow().map((r) => (r.id === b.id && r.seen_seq === newest(b) ? { ...r, seen_seq: b.seen_seq } : r)));
+    });
+  const seen = new Set(unread.map((b) => b.id));
+  publishBots(rows.map((b) => (seen.has(b.id) ? { ...b, seen_seq: newest(b) } : b)));
+}
+export const markAllBotsRead = (): void => markBotsRead();
+
+/** A PINNED BOT'S RIGHT-CLICK (owner, 2026-12-11: "consistent with the task
+ *  menu"), the Bots page menu's own rows a rail ring can act on with no Bots
+ *  page behind it (apps/bots menuIcons `menuItems`, BotMenu
+ *  `runMenuAction`): Open (the ring's press) and Open in Bots (its page),
+ *  then Mark as read (when there is news past the mark), then Unpin — the
+ *  bots backend's flag, or an expert's own pin — which takes it off the
+ *  rail. The page's dialogs (Settings, Skills, Routines, Export, Clone,
+ *  Delete) stay the page's. */
+export function botRingRows(
+  b: BotPulseRow,
+  on: { onOpen: () => void; onOpenPage: () => void },
+): MenuEntry[] {
+  const rows: MenuEntry[] = [
+    { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
+    { label: "Open in Bots", icon: MI.live, onClick: on.onOpenPage },
+  ];
+  if (!b.expert && botHasUnread(b)) {
+    rows.push("separator", { label: "Mark as read", icon: MI.read, onClick: () => markBotsRead([b.id]) });
+  }
+  rows.push("separator", { label: "Unpin", icon: MI.unpin, onClick: () => unpinBot(b) });
+  return rows;
+}
+
+/** Off the rail: the pin flag cleared (the Bots page's "Unpin"), the ring
+ *  gone at once, the server's answer read back on the next poll. */
+function unpinBot(b: BotPulseRow): void {
+  const call = b.expert ? expertApi.pin(b.id, false) : api.flag(b.id, { pinned: false });
+  void call.catch(() => {});
+  publishBots(botsRowsNow().map((x) => (x.id === b.id ? { ...x, pinned: false } : x)));
 }
 
 export function railRowMenu(
@@ -29,8 +149,7 @@ export function railRowMenu(
   const rail: MenuEntry[] = [
     { label: "Rename…", icon: MenuIcons.rename, disabled: !on.onRenameCanvas, onClick: () => on.onRenameCanvas?.() },
     "separator",
-    { label: "Mark all tasks as read", icon: MenuIcons.unread, onClick: on.onRead },
-    { label: "Archive all tasks", icon: MenuIcons.compress, onClick: on.onArchive },
+    ...railTasksRows(on),
     "separator",
     { label: "Hide from canvases", icon: MenuIcons.trash, onClick: on.onHide },
   ];

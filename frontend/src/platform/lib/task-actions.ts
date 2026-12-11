@@ -27,6 +27,13 @@ export const TASK_ACTION_LABELS = {
   unarchive: "Unarchive task",
   delete: "Delete task",
   openInTasks: "Open in Tasks",
+  // The rail's task rows (owner, 2026-12-11; apps/claude/ui/Kebab
+  // `useTaskMenu`): the head's star in words, the read mark both ways.
+  openChat: "Open chat",
+  favourite: "Add to favourites",
+  unfavourite: "Remove from favourites",
+  markRead: "Mark as read",
+  markUnread: "Mark as unread",
 } as const;
 
 /** The refusal a running task's Archive/Delete wear, in the words the server

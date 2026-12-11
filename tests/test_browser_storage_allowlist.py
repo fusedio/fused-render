@@ -32,6 +32,7 @@ ALLOWED = {
     "platform/lib/botsPulse.ts": "cache",          # pinned bot rows until the next poll lands
     "platform/lib/claude-defaults.ts": "signal",
     "platform/lib/last-chat.ts": "tab",            # last chat picked, per window (sessionStorage)
+    "platform/lib/task-row-place-end-flag.ts": "signal",  # flip announced to the host rail across documents
     "platform/lib/peek-session.ts": "tab",         # chats mounted in this window's panes (sessionStorage)
     "platform/lib/pending-claude-ask.ts": "tab",
     "platform/lib/presence.ts": "signal",
