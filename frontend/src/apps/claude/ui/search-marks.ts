@@ -9,6 +9,8 @@
 // One registry entry per document; each transcript holds its own ranges
 // (`owner`), so a wall of chats (the Cards view) marks each one.
 
+import { fold, matchRanges, type SearchQuery } from "@platform/lib/search-query";
+
 export { SEARCH_CLEARED } from "@platform/lib/msg-anchor";
 
 const NAME = "fused-search";
@@ -34,20 +36,23 @@ function publish(doc: Document): void {
  *  its opened fold included. Replaces this owner's earlier marks. */
 export function markExchange(owner: object, from: HTMLElement, tokens: readonly string[]): void {
   const doc = from.ownerDocument;
-  const want = [...new Set(tokens.map((t) => t.toLowerCase()).filter((t) => t.length > 0))];
+  const want = [...new Set(tokens.map(fold).filter((t) => t.length > 0))];
+  // Substrings, as these marks always were (`phrase`, never `short`): the
+  // ranges come from `matchRanges`, which maps a folded match back to the
+  // node's OWN offsets — folding can change a string's length ("İ"), and a
+  // folded offset set on the original node threw or marked the wrong letters.
+  const q: SearchQuery = { tokens: want.map((text) => ({ text, raw: text, short: false, phrase: true })) };
   const ranges: Range[] = [];
   for (let el: Element | null = from; el && ranges.length < MAX_RANGES; el = el.nextElementSibling) {
     if (el !== from && el.matches(".turn[data-msg]")) break;
     const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n && ranges.length < MAX_RANGES; n = walk.nextNode()) {
-      const text = (n.nodeValue ?? "").toLowerCase();
-      for (const t of want) {
-        for (let at = text.indexOf(t); at >= 0 && ranges.length < MAX_RANGES; at = text.indexOf(t, at + t.length)) {
-          const r = doc.createRange();
-          r.setStart(n, at);
-          r.setEnd(n, at + t.length);
-          ranges.push(r);
-        }
+      for (const [start, end] of matchRanges(n.nodeValue ?? "", q)) {
+        if (ranges.length >= MAX_RANGES) break;
+        const r = doc.createRange();
+        r.setStart(n, start);
+        r.setEnd(n, end);
+        ranges.push(r);
       }
     }
   }

@@ -4714,6 +4714,8 @@ export interface TaskSearchMessages {
   messages: { role: string; at: number; snippet: string; anchor: string; tokens: number[] }[];
   total: number;
   building?: boolean;
+  /** A pass (or the server's key map) is catching up: the list may grow. */
+  refreshing?: boolean;
   error?: boolean;
 }
 

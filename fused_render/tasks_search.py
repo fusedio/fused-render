@@ -19,9 +19,9 @@ a line is screened by bytes before `json.loads`, exactly like
 line is parsed only when it can be a user row or an assistant row with a text
 block. Each file is read incrementally: its row remembers the byte offset just
 past the last complete line, the size and the mtime, plus the 64 bytes before
-that offset. A file that grew and still holds those bytes there is read from
-the offset only; anything else (shrunk, or rewritten so those bytes differ) is
-re-indexed whole, which costs one file. Only those bytes are checked: a rewrite
+that offset. A file still at least that long and still holding those bytes
+there is read from the offset only; anything else (shrunk below the offset, or
+rewritten so those bytes differ) is re-indexed whole, which costs one file. Only those bytes are checked: a rewrite
 that keeps them and does not shrink the file reads as an append, and its
 earlier rows stay. Claude Code only appends to a transcript, so that is the
 trade for never re-reading a whole file to compare it.
@@ -38,14 +38,18 @@ until this process's first full pass completes. Later searches start a cheap
 incremental pass when the last one is more than `FRESH_AFTER_SEC` old.
 
 SQLite FTS5 with the `trigram` tokenizer: any substring of three or more
-characters matches, case- and diacritic-insensitively (`remove_diacritics`,
-where the sqlite has it), which is the same contract as the client's own
-filter (`task-search-query.ts`: folded substring).
+characters matches, case- and diacritic-insensitively, which is the same
+contract as the client's own filter (`search-query.ts`: folded substring).
+The tokenizer folds accents itself (`remove_diacritics`) on a sqlite that has
+the option (3.45+); on an older one the indexed column holds the text already
+FOLDED (`fold`) and `raw` keeps the words as said, for snippets (review, PR
+#2797: "cafe" must find "Café" on every runtime).
 
 QUERIES ARE TOKENS (2026-12-09, round 2). `parse_query` splits the words on
 whitespace, keeps a `"quoted run"` as one exact phrase, and drops tokens under
 three characters (no trigram to look them up; the client matches those on the
-row alone). A task's conversation answers each token on its own — anywhere in
+row alone). A word and the same word quoted are two tokens, as the page parses
+them (`parseSearch`), so a hit's token indexes are the page's own positions. A task's conversation answers each token on its own — anywhere in
 the thread, not all in one message — because the page ANDs tokens across
 everything a task has: "deploy rollback" finds the task titled "deploy" whose
 conversation says "rollback". So every hit says WHICH tokens its transcript
@@ -121,7 +125,7 @@ _LOCK = threading.Lock()  # one pass at a time in this process
 _STATE = threading.Lock()  # guards the fields below
 _thread: threading.Thread | None = None
 _built = False  # this process finished one full pass
-_failed = False  # the last pass raised (cleared by the next one that ends)
+_failed = False  # the last pass raised (cleared when the next one starts)
 _last_pass = 0.0  # monotonic end of the last pass
 _progress = (0, 0)  # (files done, files seen) of the running or last pass
 _stamp: str | None = None
@@ -198,8 +202,8 @@ def _connect() -> sqlite3.Connection:
     # one file's rows without scanning the whole table.
     con.execute(
         "CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5("
-        f" body, file_id UNINDEXED, role UNINDEXED, at UNINDEXED, anchor UNINDEXED,"
-        f" tokenize='{_tokenizer(con)}')")
+        f" body, raw UNINDEXED, file_id UNINDEXED, role UNINDEXED, at UNINDEXED,"
+        f" anchor UNINDEXED, tokenize='{_tokenizer(con)}')")
     con.execute(
         "CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY, file_id INTEGER NOT NULL)")
     con.execute("CREATE INDEX IF NOT EXISTS msgs_file ON msgs(file_id)")
@@ -224,7 +228,8 @@ def _connect() -> sqlite3.Connection:
 
 def _tokenizer(con: sqlite3.Connection) -> str:
     """`trigram` folding case and diacritics; without `remove_diacritics` on a
-    sqlite older than 3.45, which does not know the option (case only)."""
+    sqlite older than 3.45, which does not know the option (case only) — the
+    pass then indexes folded text itself (`_folds`)."""
     full = "trigram case_sensitive 0 remove_diacritics 1"
     try:
         con.execute(f"CREATE VIRTUAL TABLE temp.probe USING fts5(x, tokenize='{full}')")
@@ -232,6 +237,13 @@ def _tokenizer(con: sqlite3.Connection) -> str:
         return full
     except sqlite3.OperationalError:
         return "trigram case_sensitive 0"
+
+
+def _folds(con: sqlite3.Connection) -> bool:
+    """Does this file index FOLDED text (`body` = `fold(raw)`)? True on a
+    sqlite whose tokenizer cannot strip accents itself (`_tokenizer`)."""
+    made = con.execute("SELECT sql FROM sqlite_master WHERE name='docs'").fetchone()
+    return "remove_diacritics" not in (made[0] if made else "")
 
 
 def _reader() -> sqlite3.Connection | None:
@@ -450,10 +462,12 @@ def _drop_file(con: sqlite3.Connection, file_id: int) -> None:
     con.execute("DELETE FROM msgs WHERE file_id=?", (file_id,))
 
 
-def _index_one(con: sqlite3.Connection, p: str, size: int, mtime_ns: int) -> bool:
+def _index_one(con: sqlite3.Connection, p: str, size: int, mtime_ns: int,
+               folds: bool = False) -> bool:
     """Bring one file's rows up to date. Inside the caller's write transaction,
     and re-reads the file's row there, so two processes sharing the file can
-    never both append the same bytes. True when it wrote anything."""
+    never both append the same bytes. True when it wrote anything. `folds`:
+    index `fold(text)` and keep the text in `raw` (`_folds`)."""
     row = con.execute("SELECT id, size, mtime_ns, offset, guard, turn FROM files WHERE path=?",
                       (p,)).fetchone()
     start = 0
@@ -481,8 +495,9 @@ def _index_one(con: sqlite3.Connection, p: str, size: int, mtime_ns: int) -> boo
                     (size, mtime_ns, offset, guard, turn, file_id))
     for role, when, anchor, text in texts:
         rowid = con.execute("INSERT INTO msgs (file_id) VALUES (?)", (file_id,)).lastrowid
-        con.execute("INSERT INTO docs (rowid, body, file_id, role, at, anchor) VALUES (?,?,?,?,?,?)",
-                    (rowid, text, file_id, role, when, anchor))
+        con.execute(
+            "INSERT INTO docs (rowid, body, raw, file_id, role, at, anchor) VALUES (?,?,?,?,?,?,?)",
+            (rowid, fold(text) if folds else text, text if folds else "", file_id, role, when, anchor))
     return True
 
 
@@ -500,6 +515,7 @@ def sync() -> int:
         wrote = 0
         try:
             known = {p: fid for fid, p in con.execute("SELECT id, path FROM files")}
+            folds = _folds(con)
             pending = 0
             con.execute("BEGIN IMMEDIATE")
             for i, p in enumerate(paths):
@@ -507,7 +523,7 @@ def sync() -> int:
                     st = os.stat(p)
                 except OSError:
                     continue
-                if _index_one(con, p, st.st_size, st.st_mtime_ns):
+                if _index_one(con, p, st.st_size, st.st_mtime_ns, folds):
                     wrote += 1
                     pending += 1
                 if pending >= _COMMIT_EVERY:
@@ -555,13 +571,19 @@ def _run() -> None:
 
 def ensure_fresh() -> None:
     """Start a background pass unless one is running or the last one is
-    younger than `FRESH_AFTER_SEC`. Never waits."""
-    global _thread
+    younger than `FRESH_AFTER_SEC`. Never waits.
+
+    A RETRY CLEARS THE LAST FAILURE as it starts (review, PR #2797): left set,
+    the answers read during the retry said `error` beside `refreshing`, the
+    page stopped asking, and what the retry found never reached it. A retry
+    that fails again sets it again (`_run`)."""
+    global _thread, _failed
     with _STATE:
         if _thread is not None:
             return
         if (_built or _failed) and time.monotonic() - _last_pass < FRESH_AFTER_SEC:
             return
+        _failed = False
         _thread = threading.Thread(target=_run, name="tasks-search", daemon=True)
         _thread.start()
 
@@ -577,6 +599,51 @@ def status() -> dict:
         return {"building": not (_built or _failed), "error": _failed,
                 "refreshing": _thread is not None,
                 "indexed": done, "total": seen}
+
+
+def forget(session_id: str, transcript: str | None = None) -> None:
+    """AN ERASED SESSION'S WORDS LEAVE THE INDEX before the erase answers
+    (`routers/tasks.erase_task`; review, PR #2797). The index is a second copy
+    of the conversation on disk, and a pass only drops a gone file's rows the
+    next time somebody searches — so every `tasks-search-*` file in the state
+    dir (this stamp's and any other's) loses its rows for `<session_id>.jsonl`
+    in every project dir, and `transcript` itself. `secure_delete` zeroes the
+    freed pages rather than leaving the text in them.
+
+    Called AFTER the transcript is off the disk, and a pass writes under the
+    file's write lock: one that read the file before it went commits first and
+    this delete then takes its rows; one that starts after can no longer read
+    it. A file whose rows cannot be deleted (locked past the timeout, another
+    derivation's schema, corrupt) is unlinked instead: it is a cache, and the
+    next search rebuilds it. Never raises."""
+    name = f"{session_id}.jsonl"
+    state = tasks_store.STATE_DIR
+    try:
+        files = [n for n in os.listdir(state) if n.startswith(_PREFIX) and n.endswith(_SUFFIX)]
+    except OSError:
+        return
+    for fname in files:
+        full = os.path.join(state, fname)
+        try:
+            con = sqlite3.connect(full, timeout=30.0, isolation_level=None)
+            try:
+                con.execute("PRAGMA secure_delete=ON")
+                con.execute("BEGIN IMMEDIATE")
+                for fid, p in con.execute("SELECT id, path FROM files").fetchall():
+                    if p == transcript or os.path.basename(p) == name:
+                        _drop_file(con, fid)
+                        con.execute("DELETE FROM files WHERE id=?", (fid,))
+                con.execute("COMMIT")
+            finally:
+                con.close()
+        except Exception:  # noqa: BLE001 - the words must still go: drop the cache
+            logger.warning("tasks search: could not forget %s in %s; removing it",
+                           session_id, fname, exc_info=True)
+            for suffix in ("", "-wal", "-shm"):
+                try:
+                    os.unlink(full + suffix)
+                except OSError:
+                    pass
 
 
 # --------------------------------------------------------------------- query
@@ -596,28 +663,31 @@ def fold(text: str) -> str:
 _TOKEN = re.compile(r'"([^"]*)"?|(\S+)')
 
 
-def parse_query(q: str, accents: bool = True) -> list[str]:
+def parse_query(q: str) -> list[str]:
     """The tokens of a search, folded: whitespace-separated words, a `"quoted
     run"` (an unclosed quote runs to the end) as one phrase with its inner
     whitespace collapsed. Cut at `MAX_QUERY` characters. Includes short ones:
-    `lookup_tokens` is what drops them. `accents=False` only lower-cases: an
-    index built without `remove_diacritics` still holds "café", and a token
-    folded to "cafe" would never find it."""
+    `lookup_tokens` is what drops them. Duplicates collapse the page's way
+    (`parseSearch`): `deploy deploy` is one token, `deploy "deploy"` two —
+    the page sends both and reads a hit's indexes as ITS positions."""
     out: list[str] = []
+    seen: set[str] = set()
     for phrase, word in _TOKEN.findall((q or "")[:MAX_QUERY]):
-        raw = _WS.sub(" ", phrase).strip() if phrase else word
-        token = fold(raw) if accents else raw.lower()
-        if token and token not in out:
+        token = fold(_WS.sub(" ", phrase).strip() if phrase else word)
+        spelled = ('"' if phrase else "") + token
+        if token and spelled not in seen:
+            seen.add(spelled)
             out.append(token)
     return out
 
 
-def lookup_tokens(q: str, accents: bool = True) -> list[str]:
+def lookup_tokens(q: str) -> list[str]:
     """The tokens the index can answer: three characters or more, at most
     `MAX_TOKENS` of them. Never reorders or merges what the page sent (it
-    already dropped short tokens and duplicates), so a hit's token indexes are
-    the page's own."""
-    return [t for t in parse_query(q, accents) if len(t) >= MIN_QUERY][:MAX_TOKENS]
+    already dropped short tokens), so a hit's token indexes are the page's
+    own; a token sent twice (a word and its quoted twin) is LOOKED UP once
+    (`_query`) and answered at both positions."""
+    return [t for t in parse_query(q) if len(t) >= MIN_QUERY][:MAX_TOKENS]
 
 
 def snippet(highlighted: str) -> str:
@@ -727,8 +797,7 @@ def query(q: str, keys_by_path: dict[str, str],
         if con is None:
             return [], False, False
         try:
-            made = con.execute("SELECT sql FROM sqlite_master WHERE name='docs'").fetchone()
-            tokens = lookup_tokens(q, accents="remove_diacritics" in (made[0] if made else ""))
+            tokens = lookup_tokens(q)
             # One read transaction: the rowids the token SELECTs pick and the
             # snippets the last one reads them by come from the same snapshot,
             # so a pass committing between them cannot hand one task's
@@ -760,10 +829,13 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     # holding any (the order key, and the snippet's fallback).
     held: dict[int, list[int]] = {}
     newest: dict[int, int] = {}
+    looked: dict[str, list[tuple[int, int]]] = {}  # one lookup per distinct token
     for i, phrase in enumerate(phrases):
-        for f, last in con.execute(
+        if phrase not in looked:
+            looked[phrase] = con.execute(
                 "SELECT file_id, MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
-                (phrase,)):
+                (phrase,)).fetchall()
+        for f, last in looked[phrase]:
             if keys_by_path.get(paths.get(f, "")) is None:
                 continue
             held.setdefault(f, []).append(i)
@@ -779,7 +851,7 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     for f, idx in held.items():
         groups.setdefault(tuple(idx), set()).add(f)
     for idx, files in groups.items():
-        match = " AND ".join(phrases[i] for i in idx)
+        match = " AND ".join(dict.fromkeys(phrases[i] for i in idx))
         for f, n, last in con.execute(
                 "SELECT file_id, COUNT(*), MAX(rowid) FROM docs WHERE docs MATCH ? GROUP BY file_id",
                 (match,)):
@@ -791,7 +863,7 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     for idx, files in groups.items():
         if len(idx) < 2 or all(f in count for f in files):
             continue
-        match = " OR ".join(phrases[i] for i in idx)
+        match = " OR ".join(dict.fromkeys(phrases[i] for i in idx))
         for f, n in con.execute(
                 "SELECT file_id, COUNT(*) FROM docs WHERE docs MATCH ? GROUP BY file_id", (match,)):
             if f in files and f not in count:
@@ -807,9 +879,9 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         marks = ",".join("?" * len(part))
-        for rowid, body, role, when, anchor in con.execute(
-                f"SELECT rowid, body, role, at, anchor FROM docs WHERE rowid IN ({marks})", part):
-            rows[rowid] = (body, role or "", float(when or 0), anchor or "")
+        for rowid, body, raw, role, when, anchor in con.execute(
+                f"SELECT rowid, body, raw, role, at, anchor FROM docs WHERE rowid IN ({marks})", part):
+            rows[rowid] = (raw or body, role or "", float(when or 0), anchor or "")
     out = []
     for f in order:
         body, role, when, anchor = rows.get(best[f], ("", "", 0.0, ""))
@@ -839,17 +911,19 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
             return [], 0, False, False
         try:
             con.execute("BEGIN")
-            made = con.execute("SELECT sql FROM sqlite_master WHERE name='docs'").fetchone()
-            tokens = lookup_tokens(q, accents="remove_diacritics" in (made[0] if made else ""))
+            tokens = lookup_tokens(q)
             found = con.execute("SELECT id FROM files WHERE path=?", (path,)).fetchone()
             if found is None:
                 return [], 0, True, False
             held: dict[int, list[int]] = {}
+            looked: dict[str, list[tuple[int]]] = {}  # one lookup per distinct token
             for i, token in enumerate(tokens):
-                for (rowid,) in con.execute(
+                if token not in looked:
+                    looked[token] = con.execute(
                         "SELECT rowid FROM docs WHERE docs MATCH ?"
                         " AND rowid IN (SELECT id FROM msgs WHERE file_id=?)",
-                        (_phrase(token), found[0])):
+                        (_phrase(token), found[0])).fetchall()
+                for (rowid,) in looked[token]:
                     held.setdefault(rowid, []).append(i)
             # The messages holding EVERY token this conversation holds (the
             # hit's `count`); when those never meet in one message, every
@@ -862,8 +936,8 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
             for i in range(0, len(page), 500):
                 part = page[i:i + 500]
                 marks = ",".join("?" * len(part))
-                got = {r[0]: r[1:] for r in con.execute(
-                    f"SELECT rowid, body, role, at, anchor FROM docs WHERE rowid IN ({marks})", part)}
+                got = {r[0]: (r[2] or r[1], *r[3:]) for r in con.execute(
+                    f"SELECT rowid, body, raw, role, at, anchor FROM docs WHERE rowid IN ({marks})", part)}
                 for rowid in part:
                     body, role, when, anchor = got.get(rowid, ("", "", 0, ""))
                     out.append({"role": role or "", "at": float(when or 0),

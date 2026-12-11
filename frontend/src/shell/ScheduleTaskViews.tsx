@@ -88,7 +88,7 @@ import {
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { openPlaceAndChat } from "./claude-rail/place-tab";
-import { MESSAGE_ANCHOR_PARAM, taskHref } from "./tasks-lib";
+import { MESSAGE_ANCHOR_PARAM, taskHref, type SearchField } from "./tasks-lib";
 import { announceDraftsGone, dropListingKeys, restoreListingRows } from "./tasksPulse";
 import type { Task, TaskMessage } from "@platform/lib/api";
 import { navigateUrl } from "@platform/lib/router";
@@ -449,6 +449,9 @@ export const OPEN_DOOR_LABEL = (
     Open
   </>
 );
+/** A card whose draft the peek holds prints no Draft chip (`draftHeldByPeek`). */
+const HIDDEN_DRAFT_CHIP: readonly SearchField[] = ["draftchip"];
+
 /** The peeked row's own close, beside `ICON_OPEN` because the two swap. */
 const ICON_CLOSE = icon(<path d="M6 6l12 12M18 6L6 18" />, 12);
 const ICON_OPEN = icon(
@@ -3979,9 +3982,13 @@ function TaskNode({
   const why = useMemo(
     () =>
       searching
-        ? matchReason(task, searchQ, hit, [label, task.last_reply ?? ""], prRef ? { also: ["pr"] } : {})
+        ? matchReason(task, searchQ, hit, [label, task.last_reply ?? ""], {
+            ...(prRef ? { also: ["pr"] as const } : {}),
+            // The Draft chip steps aside while the peek holds the draft.
+            ...(draftHeldByPeek(task, peeked) ? { hidden: ["draftchip"] as const } : {}),
+          })
         : { hit: null, field: null },
-    [searching, task, searchQ, hit, label, prRef],
+    [searching, task, searchQ, hit, label, prRef, peeked],
   );
   // Whether this row's work is still ahead of it, which is the one thing that
   // greys its title. tasks-lib.isUpcomingTask owns both halves of the question
@@ -5662,6 +5669,9 @@ function TaskNode({
 
       {open && searching && (
         <div className="tasks-thread tasks-thread--search">
+          {/* The field that matched stays said when the row opens: the
+              accordion lists conversation messages only. */}
+          {why.field && <SearchFieldRow field={why.field} />}
           <SearchMatchRows taskKey={task.key} backend={task.backend} hrefOf={turnLink} onOpen={openTurn} />
         </div>
       )}
@@ -6283,30 +6293,55 @@ export function TaskBoard({
   // at once, because a refusal is exactly when the reader wants to retry.
   const inFlightRef = useRef<Set<string>>(new Set());
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(() => new Set());
+  // RELEASED ON EVIDENCE FOR THAT TASK, not on a new array (review, PR
+  // #2797): a search answer hands the board a new array of the SAME rows, and
+  // releasing on it let a Draft still standing be dropped — and run — twice.
+  // The listing keeps an unchanged row's object (`row_hash`,
+  // tasksPulse.reuseUnchangedRows), so the lock waits for the row it was taken
+  // on (`heldRow`) to become a different object, or none: the re-read that
+  // moved or removed the card.
   const settledRef = useRef<Set<string>>(new Set());
+  const heldRow = useRef<Map<string, Task | undefined>>(new Map());
+  const tasksNow = useRef(tasks);
+  tasksNow.current = tasks;
   const holdDrop = (key: string): boolean => {
     if (inFlightRef.current.has(key)) return false;
     inFlightRef.current.add(key);
+    heldRow.current.set(key, tasksNow.current.find((t) => t.key === key));
     setInFlight(new Set(inFlightRef.current));
     return true;
   };
   const freeDrop = (key: string) => {
     inFlightRef.current.delete(key);
     settledRef.current.delete(key);
+    heldRow.current.delete(key);
     setInFlight(new Set(inFlightRef.current));
   };
-  /** The drop landed: keep the lock, and let the next listing release it. */
+  /** Free every settled drop whose row the listing has re-read since. */
+  const freeMoved = useCallback(() => {
+    if (!settledRef.current.size) return;
+    const now = new Map(tasksNow.current.map((t) => [t.key, t]));
+    let freed = false;
+    for (const key of settledRef.current) {
+      if (now.get(key) === heldRow.current.get(key)) continue;
+      inFlightRef.current.delete(key);
+      settledRef.current.delete(key);
+      heldRow.current.delete(key);
+      freed = true;
+    }
+    if (freed) setInFlight(new Set(inFlightRef.current));
+  }, []);
+  /** The drop landed: keep the lock until the listing re-reads this row — at
+   *  once when one already did while the call was out. */
   const settleDrop = (key: string) => {
     settledRef.current.add(key);
+    freeMoved();
   };
   useEffect(() => {
     // Refs and one stable setter only, so `tasks` can be the sole dependency:
-    // this is "the listing changed", nothing else.
-    if (!settledRef.current.size) return;
-    for (const key of settledRef.current) inFlightRef.current.delete(key);
-    settledRef.current.clear();
-    setInFlight(new Set(inFlightRef.current));
-  }, [tasks]);
+    // this is "the listing changed", and `freeMoved` asks which rows did.
+    freeMoved();
+  }, [tasks, freeMoved]);
 
   const drop = async (lane: BoardLane, confirmed?: Task) => {
     const task = confirmed ?? dragging;
@@ -7304,7 +7339,12 @@ function TaskCard({
         {/* Why the card matched the search, when its title does not say so —
             the conversation's best message, two lines at most
             (task-transcript-search `SearchSnippet`). */}
-        <SearchSnippet task={task} title={line.text || ""} className="tasks-card-why" />
+        <SearchSnippet
+          task={task}
+          title={line.text || ""}
+          className="tasks-card-why"
+          hidden={heldInPeek ? HIDDEN_DRAFT_CHIP : undefined}
+        />
         {/* The foot is the folder and the run ahead, so when neither says
             anything (spansProjects — every card in a board filtered to one
             project repeats it — and a card with no run coming) the whole line

@@ -504,17 +504,33 @@ export const Transcript = memo(function Transcript({
   // in the frame the turn was painted in.
   const lastTurnKey = state.turns.length ? state.turns[state.turns.length - 1].key : "";
   const userTurns = state.turns.filter((t) => t.role === "user").length;
+  // The newest bubble THIS page sent (a live send's key is `u:<seq>`, or it
+  // carries its `clientId`; a re-read history turn has neither), "" for none.
+  let lastSent = "";
+  for (let i = state.turns.length - 1; i >= 0; i--) {
+    const t = state.turns[i]!;
+    if (t.role !== "user") continue;
+    if (t.clientId || t.key.startsWith("u:")) lastSent = t.key;
+    break;
+  }
+  const sentSeen = useRef(lastSent);
   useLayoutEffect(() => {
+    const sent = lastSent !== "" && lastSent !== sentSeen.current;
+    sentSeen.current = lastSent;
     // A chat landed on a search match stays there (until the reader scrolls):
-    // a live history re-read changes the user-turn count without anyone sending.
-    if (landed.current) return;
+    // a live history re-read changes the user-turn count without anyone
+    // sending. A SEND is the reader asking for the tail (review, PR #2797):
+    // the composer sits outside the log, so its keys never reached the
+    // landing's own `forget` — the landing ends here and the follow re-arms.
+    if (landed.current && !sent) return;
+    landed.current = null;
     followTail.current = true;
     // …and the gesture that turned it off is spent (CodeRabbit, PR #1748): a
     // send inside a flick's window would otherwise see this write's own scroll
     // event, read it as the flick, and drop the follow of the reply just asked for.
     clearGesture.current?.();
     if (port.current) port.current.scrollTop = port.current.scrollHeight;
-  }, [userTurns]);
+  }, [userTurns, lastSent]);
   useLayoutEffect(() => {
     // Everything the reader did NOT ask for goes through the flag.
     if (followTail.current && port.current) port.current.scrollTop = port.current.scrollHeight;
@@ -769,6 +785,10 @@ export const Transcript = memo(function Transcript({
       setReland(was.anchor);
     } else landed.current = null;
     const off = () => {
+      // The landing's delayed re-marks (400 / 1200 ms) and its retries go
+      // with it (review, PR #2797): left running they drew the marks back.
+      anchorSeek.current?.();
+      anchorSeek.current = null;
       landed.current = null;
       clearMarks(marker);
     };

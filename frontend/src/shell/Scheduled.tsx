@@ -1655,7 +1655,21 @@ export default function Scheduled({
     lastQuery.current = searchQuery;
   }
   const holding = pending && lastShown.current.length > 0;
-  const held = holding ? lastShown.current : computed;
+  // …THE HELD ROWS ARE CANDIDATES, NOT A FROZEN LIST (review, PR #2797): the
+  // current facets still apply to them (a project ticked while the answer is
+  // coming narrows them now), and each is the listing's CURRENT row for its
+  // key, so an update landing meanwhile is not drawn stale.
+  const heldRows = lastShown.current;
+  const held = useMemo(() => {
+    if (!holding) return computed;
+    const keep = new Set(heldRows.map((t) => t.key));
+    return filterTasks(
+      inScope.filter((t) => keep.has(t.key)),
+      filtersForView({ statuses, projects: pickedProjects, draft: draftOnly, search: "" }, view),
+      null,
+      searchV2,
+    );
+  }, [holding, heldRows, computed, inScope, statuses, pickedProjects, draftOnly, view, searchV2]);
   const markQuery = holding ? lastQuery.current : searchQuery;
   // BEST MATCH FIRST, while searching only (D1608): a token in the id or title
   // before one in another printed field, before the conversation alone; the

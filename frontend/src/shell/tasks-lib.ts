@@ -42,6 +42,7 @@ import type { PrState } from "@platform/lib/prStatus";
 import { prKey, prRefsOf, type PrRef } from "@platform/lib/task-prs";
 import { labelForSource } from "@platform/lib/format";
 import {
+  asksServer,
   EMPTY_QUERY,
   fieldFind,
   fold,
@@ -3658,7 +3659,9 @@ export function taskMatches(
   const q = parsedSearch(filters.search);
   if (q.tokens.length === 0) return true;
   const said = transcriptHits?.get(task.key);
-  return q.tokens.every((t) => tokenOnTask(task, t) || !!said?.has(t.text));
+  // Only a token the index was ASKED can be satisfied by its answer: a PR
+  // token shares its text with a quoted twin that was (review, PR #2797).
+  return q.tokens.every((t) => tokenOnTask(task, t) || (asksServer(t) && !!said?.has(t.text)));
 }
 
 /**
@@ -3778,7 +3781,13 @@ export function fieldMatches(f: FieldText, token: SearchToken): boolean {
     // The printed id answers an id-shaped token by NUMBER only: "t1" names
     // T001, never T1001 by the prefix of its text.
     if (token.id.kind === "task" && f.field === "id") return idNumber(f.text) === n;
-    if (token.id.kind === "message" && f.field === "message" && idNumber(f.text.split(" ")[0]) === n) return true;
+    if (token.id.kind === "message" && f.field === "message") {
+      if (idNumber(f.text.split(" ")[0]) === n) return true;
+      // A mismatched id is never a substring match ("msg-0" in "MSG-001"):
+      // only the message's own words may still say the token (review, PR #2797).
+      const body = f.folded.indexOf(" ");
+      return body >= 0 && fieldFind(f.folded.slice(body + 1), token) >= 0;
+    }
     if (token.id.kind === "pr") return f.field === "pr" && idNumber(f.text) === n;
   }
   return fieldFind(f.folded, token) >= 0;

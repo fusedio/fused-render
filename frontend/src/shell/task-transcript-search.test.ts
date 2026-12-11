@@ -20,6 +20,7 @@ import {
   TranscriptStore,
   type TranscriptHit,
 } from "./task-transcript-search";
+import { filterTasks } from "./tasks-lib";
 
 function row(over: Partial<Task>): Task {
   return {
@@ -177,5 +178,39 @@ describe("the answers store", () => {
     store.set(null);
     store.set(new Map());
     expect(woke).toBe(3);
+  });
+});
+
+describe("review round (PR #2797)", () => {
+  const empty = { statuses: [], projects: [], draft: false };
+
+  it("never satisfies a PR token from its quoted twin's transcript hit", () => {
+    // `"#123"` is asked (and finds "#1234" by substring); `#123` is not.
+    const t = row({ key: "a", title: "Unrelated" });
+    const said = { get: (k: string) => (k === "a" ? new Set(["#123"]) : undefined) };
+    expect(filterTasks([t], { ...empty, search: '"#123" #123' }, said)).toEqual([]);
+    expect(filterTasks([t], { ...empty, search: '"#123"' }, said)).toEqual([t]);
+  });
+
+  it("matches a message id by number, never as a substring of another id", () => {
+    const t = row({
+      key: "a",
+      messages: [{ message_id: "MSG-001", body: "hello there" } as unknown as NonNullable<Task["messages"]>[number]],
+    });
+    expect(filterTasks([t], { ...empty, search: "msg-0" })).toEqual([]);
+    expect(filterTasks([t], { ...empty, search: "msg-1" })).toEqual([t]);
+    // The message's own words still answer the token as text.
+    const said = row({
+      key: "b",
+      messages: [{ message_id: "MSG-001", body: "see msg-0 notes" } as unknown as NonNullable<Task["messages"]>[number]],
+    });
+    expect(filterTasks([said], { ...empty, search: "msg-0" })).toEqual([said]);
+  });
+
+  it("names the Draft match when the peek has hidden the chip", () => {
+    const t = row({ key: "a", title: "Plan", draft: { preview: "hello" } as Task["draft"] });
+    const q = parseSearch("draft");
+    expect(matchReason(t, q, null, ["Plan"]).field).toBeNull();
+    expect(matchReason(t, q, null, ["Plan"], { hidden: ["draftchip"] }).field).toEqual({ label: "Draft", text: "hello" });
   });
 });

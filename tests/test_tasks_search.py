@@ -219,7 +219,8 @@ def test_a_running_pass_reports_refreshing():
 
 
 def test_the_reader_opens_a_path_that_needs_quoting(projects_dir, tmp_path, monkeypatch):
-    d = tmp_path / "state dir #1?"
+    # A space and `#` still need quoting, and both are legal on Windows.
+    d = tmp_path / "state dir #1"
     d.mkdir()
     monkeypatch.setattr(tasks_store, "STATE_DIR", str(d))
     p = _write(projects_dir, "s1", [_user("november words")])
@@ -265,6 +266,24 @@ def test_a_failed_pass_ends_building_with_an_error(monkeypatch):
     assert tasks_search.status()["error"] is True
 
 
+def test_a_retry_clears_the_last_failure_as_it_starts(monkeypatch):
+    # While the retry runs the answer is `refreshing`, not `error`: the page
+    # keeps asking, and sees what the retry finds.
+    import threading
+    gate = threading.Event()
+    monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 0.0)
+    with tasks_search._STATE:
+        tasks_search._failed = True
+    monkeypatch.setattr(tasks_search, "sync", gate.wait)
+    tasks_search.ensure_fresh()
+    try:
+        status = tasks_search.status()
+        assert status["error"] is False and status["refreshing"] is True
+    finally:
+        gate.set()
+        tasks_search.reset()
+
+
 def test_snippet_is_one_line_around_the_match():
     body = "line one\n\n" + "x " * 80 + "\x02Needle\x03 tail\nend"
     out = tasks_search.snippet(body)
@@ -306,12 +325,73 @@ def test_endpoint_maps_hits_to_listing_keys(projects_dir, tmp_path):
 def test_tokens_parse_like_the_page():
     assert tasks_search.parse_query('  Deploy  "the CAFÉ   menu" deploy ab') == [
         "deploy", "the cafe menu", "ab"]
+    # A word and the same word quoted are two tokens, as the page parses them.
+    assert tasks_search.parse_query('deploy "deploy" zebra deploy') == ["deploy", "deploy", "zebra"]
     assert tasks_search.parse_query('"half typed') == ["half typed"]
     assert tasks_search.lookup_tokens("ab deploy xyz") == ["deploy", "xyz"]
     assert tasks_search.lookup_tokens("x" * 500) == ["x" * tasks_search.MAX_QUERY]
     assert tasks_search.lookup_tokens("") == []
-    # An index without `remove_diacritics` is asked unfolded words.
-    assert tasks_search.parse_query("Café", accents=False) == ["café"]
+
+
+def test_a_token_sent_twice_is_answered_at_both_positions(projects_dir):
+    # `deploy "deploy" zebra` is three tokens on the page; a hit's indexes are
+    # its positions, so `zebra` must come back as 2, never as 1 ("deploy").
+    p = _write(projects_dir, "s", [_user("zebra crossing")])
+    q = _write(projects_dir, "t", [_user("deploy it"), _user("zebra too", i=1)])
+    tasks_search.sync()
+    by = {h["key"]: h for h in tasks_search.search('deploy "deploy" zebra', _keys(p, q))}
+    assert by["s"]["tokens"] == [2]
+    assert by["t"]["tokens"] == [0, 1, 2] and by["t"]["count"] == 2
+    msgs = tasks_search.task_messages('deploy "deploy" zebra', str(q))[0]
+    assert sorted(m["tokens"] for m in msgs) == [[0, 1], [2]]
+
+
+def test_accents_fold_on_a_sqlite_without_remove_diacritics(projects_dir, monkeypatch):
+    # sqlite < 3.45 rejects the option: the pass indexes folded text itself,
+    # and the snippet still reads the words as said.
+    monkeypatch.setattr(tasks_search, "_tokenizer", lambda con: "trigram case_sensitive 0")
+    p = _write(projects_dir, "s", [_user("the Café menu is ready")])
+    tasks_search.sync()
+    keys = _keys(p)
+    [hit] = tasks_search.search('"cafe menu"', keys)
+    assert hit["key"] == "s" and "Café menu" in hit["snippet"]
+    assert [h["key"] for h in tasks_search.search("CAFÉ", keys)] == ["s"]
+    [msg] = tasks_search.task_messages("cafe", str(p))[0]
+    assert "Café" in msg["snippet"]
+
+
+def test_erase_takes_the_conversation_out_of_the_index(projects_dir, state_dir, tmp_path):
+    p = _write(projects_dir, "sess-a", [_user("romeo words"), _user("more romeo", i=1)])
+    keep = _write(projects_dir, "sess-b", [_user("romeo elsewhere")])
+    tasks_search.sync()
+    # Another stamp's cache holding the same conversation goes too.
+    other = state_dir / "tasks-search-0000000000000000.sqlite"
+    other.write_bytes(open(tasks_search.path(), "rb").read())
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    assert {h["key"] for h in client.get("/api/tasks/search", params={"q": "romeo"}).json()["hits"]} \
+        == {"sess-a", "sess-b"}
+    r = client.post("/api/tasks/erase", headers={"X-Fused": "1"}, json={"key": "sess-a"})
+    assert r.status_code == 200 and not p.exists()
+    # Gone from the index before the erase answered, without another pass.
+    assert _rows() == 1
+    con = tasks_search._connect()
+    try:
+        assert [row[0] for row in con.execute("SELECT path FROM files")] == [str(keep)]
+    finally:
+        con.close()
+    import sqlite3
+    con = sqlite3.connect(str(other))
+    try:
+        assert con.execute("SELECT COUNT(*) FROM msgs").fetchone()[0] == 1
+    finally:
+        con.close()
+
+
+def test_forget_drops_a_cache_it_cannot_edit(state_dir):
+    junk = state_dir / "tasks-search-ffffffffffffffff.sqlite"
+    junk.write_bytes(b"not a database")
+    tasks_search.forget("sess-a")
+    assert not junk.exists()
 
 
 def test_each_token_is_answered_anywhere_in_the_thread(projects_dir):
@@ -430,6 +510,7 @@ def test_task_messages_lists_one_tasks_matching_messages(projects_dir, tmp_path)
     client = TestClient(create_app(start_dir=str(tmp_path)))
     body = client.get("/api/tasks/sess-a/search", params={"q": "rail deploy"}).json()
     assert body["total"] == 2 and len(body["messages"]) == 2 and body["error"] is False
+    assert body["refreshing"] is False
     assert client.get("/api/tasks/nope/search", params={"q": "rail"}).status_code == 404
 
 
@@ -510,3 +591,14 @@ def test_endpoints_answer_disabled_and_never_build_while_the_pref_is_off(
     assert one.json() == {"disabled": True, "building": False, "refreshing": False,
                           "error": False, "messages": [], "total": 0}
     assert touched == []
+
+
+def test_a_key_map_refresh_reads_as_refreshing():
+    # A task the expired map does not name yet answers nothing until the
+    # refresh lands: the page re-asks only while something says so.
+    assert tasks_mod._search_status()["refreshing"] is False
+    tasks_mod._SEARCH_KEYS_REFRESHING.set()
+    try:
+        assert tasks_mod._search_status()["refreshing"] is True
+    finally:
+        tasks_mod._SEARCH_KEYS_REFRESHING.clear()

@@ -40,6 +40,7 @@ import { joinAnchor } from "@platform/lib/msg-anchor";
 import { agentLabel } from "@platform/lib/agent-backends";
 import { AgentMark } from "@platform/ui/AgentMark";
 import {
+  asksServer,
   leadTrim,
   matchRanges,
   serverQuery,
@@ -110,10 +111,13 @@ function sameHits(
 /**
  * The server's answer for the page's parsed query, or `NONE`. Debounced, the
  * request in flight aborted when the tokens change, re-asked every 2 s (for up
- * to a minute) while the index is still being BUILT, and once more after a
- * refreshing pass (an incremental pass over a live history is nearly always
- * running; re-asking until it stopped kept the spinner up for seconds) — never
- * after the server reports an error.
+ * to a minute) while the index is still being BUILT or a pass (or the key
+ * map) is REFRESHING, until it says it is done — never after the server
+ * reports an error. A refresh's re-asks are QUIET: they never raise
+ * `inFlight`, so the field's spinner is not held up by a background pass
+ * (an incremental one over a live history is nearly always running). One
+ * re-ask per refresh missed a pass that took longer than it (review, PR
+ * #2797): its matches never reached an unchanged query.
  *
  * NO FLICKER WHILE TYPING: the previous answer stays until the next one lands.
  * Clearing the box (no server token left) drops it at once. An answer
@@ -131,9 +135,8 @@ export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
     const ctrl = new AbortController();
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout>;
-    let refreshedOnce = false;
-    const ask = async () => {
-      setState((cur) => (cur.inFlight ? cur : { ...cur, inFlight: true }));
+    const ask = async (quiet = false) => {
+      if (!quiet) setState((cur) => (cur.inFlight ? cur : { ...cur, inFlight: true }));
       let res;
       try {
         res = await searchTaskTranscripts(query, ctrl.signal);
@@ -165,9 +168,8 @@ export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
       const within = Date.now() - started < BUILDING_POLL_CAP_MS;
       if (building && within) {
         timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
-      } else if (res.refreshing && !res.error && !refreshedOnce && within) {
-        refreshedOnce = true;
-        timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
+      } else if (res.refreshing && !res.error && within) {
+        timer = setTimeout(() => void ask(true), BUILDING_POLL_MS);
       }
     };
     timer = setTimeout(() => void ask(), DEBOUNCE_MS);
@@ -285,6 +287,7 @@ const FIELD_LABEL: Partial<Record<SearchField, string>> = {
   message: "Message",
   preview: "Message",
   draft: "Draft",
+  draftchip: "Draft",
   reply: "Reply",
   pr: "PR",
 };
@@ -339,12 +342,14 @@ export function matchReason(
    *  reply or preview line where it prints one. */
   shownTexts: readonly string[],
   /** `compact`: a Board or Detailed card. `also`: fields this view prints
-   *  beyond its usual ones (the PR view's `#N`). */
-  view: { compact?: boolean; also?: readonly SearchField[] } = {},
+   *  beyond its usual ones (the PR view's `#N`). `hidden`: fields it usually
+   *  prints but not right now (the Draft chip while the peek holds the draft). */
+  view: { compact?: boolean; also?: readonly SearchField[]; hidden?: readonly SearchField[] } = {},
 ): MatchReason {
   if (q.tokens.length === 0) return { hit: null, field: null };
   const compact = !!view.compact;
   const prints = new Set([...(compact ? CARD_PRINTS : LIST_PRINTS), ...(view.also ?? [])]);
+  for (const f of view.hidden ?? []) prints.delete(f);
   const fields = searchFields(task);
   const printed = (t: SearchToken) => fields.some((f) => prints.has(f.field) && fieldMatches(f, t));
   let shown = hit && hit.snippet ? hit : null;
@@ -362,15 +367,19 @@ export function matchReason(
   ) {
     shown = null;
   }
-  const unseen = q.tokens.filter((t) => !printed(t) && !(shown && shown.tokens.has(t.text)));
+  // The conversation answers only a token it was asked (`asksServer`).
+  const said = (h: TranscriptHit | null, t: SearchToken) => !!h && asksServer(t) && h.tokens.has(t.text);
+  const unseen = q.tokens.filter((t) => !printed(t) && !said(shown, t));
   let field: FieldReason | null = null;
   for (const t of unseen) {
     // A token the conversation holds is that line's (a skipped repeat of the
     // title still marks it there); only a field nothing shows gets a line.
-    if (hit && hit.tokens.has(t.text)) continue;
+    if (said(hit, t)) continue;
     const f = fields.find((x) => !prints.has(x.field) && FIELD_LABEL[x.field] && fieldMatches(x, t));
     if (f) {
-      field = { label: FIELD_LABEL[f.field]!, text: f.text };
+      // The hidden Draft chip names itself, beside the draft's own words.
+      const text = f.field === "draftchip" ? (fields.find((x) => x.field === "draft")?.text ?? "") : f.text;
+      field = { label: FIELD_LABEL[f.field]!, text };
       break;
     }
   }
@@ -500,6 +509,9 @@ export function searchLanding(store: TranscriptStore | null, key: string, q: Sea
 
 /** How many matching messages the accordion shows before "Show N more". */
 export const MATCHES_SHOWN = 5;
+/** How many it fetches at a time, and the most the server lists at all. */
+const MATCHES_PAGE = 200;
+const MATCHES_MAX = 2000;
 
 type MatchList = TaskSearchMessages["messages"];
 /** A settled answer is reused this long: the conversation can grow. */
@@ -530,8 +542,11 @@ interface MatchAnswer {
  * THE ACCORDION'S BODY (List, while searching): the messages of this task that
  * hold every token its conversation holds (else every one holding any), as
  * `SearchMatchRow`s — five, then a "Show N more" row. Fetched per (task,
- * query); only a SETTLED answer is cached (30 s) — one given while the index
- * is still building is asked again until it settles. A query that changes
+ * query), `MATCHES_PAGE` at a time: "Show N more" counts the server's `total`
+ * and fetches the next page when the loaded ones run out (review, PR #2797:
+ * the 201st message was unreachable). Only a SETTLED answer is cached (30 s)
+ * — one given while the index is still building, or while a pass or the key
+ * map is refreshing, is asked again until it settles. A query that changes
  * mid-fetch aborts it.
  */
 export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
@@ -549,9 +564,15 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
   });
   const [failed, setFailed] = useState(false);
   const [shown, setShown] = useState(MATCHES_SHOWN);
+  /** The (task, query) the held answer is for: a page fetched for an older
+   *  query must not land on this one's. */
+  const current = useRef(cacheKey);
+  current.current = cacheKey;
+  const [paging, setPaging] = useState(false);
   useEffect(() => {
     setShown(MATCHES_SHOWN);
     setFailed(false);
+    setPaging(false);
     const held = cachedMatches(cacheKey);
     if (held) {
       setGot({ ...held, building: false, error: false });
@@ -568,10 +589,11 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
           if (ctrl.signal.aborted) return;
           const answer = { messages: r.messages, total: r.total, building: !!r.building, error: !!r.error };
           setGot(answer);
-          if (!answer.building && !answer.error) {
+          const catchingUp = (answer.building || !!r.refreshing) && !answer.error;
+          if (!catchingUp && !answer.error) {
             if (MATCH_CACHE.size > 200) MATCH_CACHE.clear();
             MATCH_CACHE.set(cacheKey, { messages: r.messages, total: r.total, at: Date.now() });
-          } else if (answer.building && Date.now() - started < BUILDING_POLL_CAP_MS) {
+          } else if (catchingUp && Date.now() - started < BUILDING_POLL_CAP_MS) {
             timer = window.setTimeout(ask, BUILDING_POLL_MS);
           }
         })
@@ -594,7 +616,27 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
       <p className="tasks-thread-loading">{got.building ? "Searching…" : "No message holds these words."}</p>
     );
   }
-  const rest = got.messages.length - shown;
+  const loaded = got.messages.length;
+  const rest = Math.min(Math.max(got.total, loaded), MATCHES_MAX) - shown;
+  const more = () => {
+    const next = shown + 20;
+    setShown(next);
+    if (next <= loaded || loaded >= Math.min(got.total, MATCHES_MAX) || paging) return;
+    // The loaded page is spent: the next one, then shown from where it was.
+    const asked = cacheKey;
+    setPaging(true);
+    searchTaskMessages(taskKey, sent, undefined, Math.min(loaded + MATCHES_PAGE, MATCHES_MAX))
+      .then((r) => {
+        if (current.current !== asked) return;
+        setGot((g) => (g && r.messages.length > g.messages.length ? { ...g, messages: r.messages, total: r.total } : g));
+        const held = MATCH_CACHE.get(asked);
+        if (held) MATCH_CACHE.set(asked, { ...held, messages: r.messages, total: r.total });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (current.current === asked) setPaging(false);
+      });
+  };
   return (
     <>
       {got.messages.slice(0, shown).map((m, i) => (
@@ -608,7 +650,7 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
           onOpen={() => onOpen(landingAnchor(m.anchor, m.snippet, q))}
         />
       ))}
-      {got.building && <p className="tasks-thread-loading">Searching…</p>}
+      {(got.building || (paging && shown > loaded)) && <p className="tasks-thread-loading">Searching…</p>}
       {rest > 0 && (
         <div className="tasks-match-more-row">
           <button
@@ -616,7 +658,7 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
             className="tasks-match-more"
             onClick={(e) => {
               e.stopPropagation();
-              setShown((n) => n + 20);
+              more();
             }}
           >
             Show {Math.min(rest, 20)} more
@@ -644,7 +686,7 @@ export function SearchFieldRow({ field }: { field: FieldReason }) {
  *  it; else the conversation's best message with its speaker, or a field's
  *  labelled words — at most two lines (the card's own clamp). Nothing while
  *  not searching. */
-export function SearchSnippet({ task, title, className, also, more }: {
+export function SearchSnippet({ task, title, className, also, more, hidden }: {
   task: Task;
   title: string;
   className: string;
@@ -652,18 +694,22 @@ export function SearchSnippet({ task, title, className, also, more }: {
   also?: readonly SearchField[];
   /** The card's other printed lines (a reply, a preview). */
   more?: readonly string[];
+  /** Fields it usually prints but not now (`matchReason`'s `hidden`). */
+  hidden?: readonly SearchField[];
 }) {
   const q = useSearchQuery();
   const hit = useTranscriptHit(task.key);
   const alsoKey = (also ?? []).join(",");
   const moreKey = (more ?? []).join("\u0000");
+  const hiddenKey = (hidden ?? []).join(",");
   const why = useMemo(
     () =>
       matchReason(task, q, hit, [title, ...(moreKey ? moreKey.split("\u0000") : [])], {
         compact: true,
         also: alsoKey ? (alsoKey.split(",") as SearchField[]) : [],
+        hidden: hiddenKey ? (hiddenKey.split(",") as SearchField[]) : [],
       }),
-    [task, q, hit, title, alsoKey, moreKey],
+    [task, q, hit, title, alsoKey, moreKey, hiddenKey],
   );
   if (why.hit) {
     return (

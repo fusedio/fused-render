@@ -109,7 +109,14 @@ export function queryKey(q: SearchQuery): string {
  *  Other id-shaped tokens go too — `t800` or `m365` may be words in a
  *  conversation; the page ORs the id match and the text match. */
 export function serverTokens(q: SearchQuery): SearchToken[] {
-  return q.tokens.filter((t) => !t.short && t.id?.kind !== "pr");
+  return q.tokens.filter(asksServer);
+}
+
+/** Is `t` one the transcript index is asked — and so one its answer may
+ *  satisfy? A PR token never is, even when a quoted twin with the same text
+ *  was asked (`"#123"` finds "#1234"; `#123` must not). */
+export function asksServer(t: SearchToken): boolean {
+  return !t.short && t.id?.kind !== "pr";
 }
 
 /** What the transcript search is sent for `q`, or "" when nothing is asked:

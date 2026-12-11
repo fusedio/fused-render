@@ -17,7 +17,8 @@
 // frame of its own) through the `storage` broadcast apps/claude/feature-flag.ts
 // uses for the chat recap switch.
 import { useEffect, useState } from "react";
-import { getPrefs } from "@platform/lib/api";
+import { getPrefs, type Prefs } from "@platform/lib/api";
+import { onPrefsReread } from "@platform/lib/prefs-reread";
 
 let enabled: boolean | null = null;
 let reading: Promise<void> | null = null;
@@ -30,7 +31,21 @@ function set(next: boolean) {
   for (const listener of listeners) listener(next);
 }
 
+/** A window coming back re-reads (platform/lib/prefs-reread): the recovery for
+ *  a broadcast this document never got (review, PR #2797) — a resolved first
+ *  read is otherwise the answer for as long as the page lives. The generation
+ *  check keeps a toggle made meanwhile from being overwritten. */
+function onReread(fresh: Promise<Prefs>) {
+  const departed = generation;
+  fresh
+    .then((p) => {
+      if (generation === departed) set(p.task_search?.enabled === true);
+    })
+    .catch(() => {});
+}
+
 function read(): Promise<void> {
+  onPrefsReread(onReread);
   if (reading) return reading;
   const departed = generation;
   reading = getPrefs()

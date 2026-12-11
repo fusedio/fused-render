@@ -8013,12 +8013,13 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
 
     def work() -> dict:
         tasks_search.ensure_fresh()
-        status = tasks_search.status()
         query = q.strip()[:tasks_search.MAX_QUERY]
         tokens = tasks_search.lookup_tokens(query)
         if not tokens:
-            return {"tokens": [], "hits": [], **status}
-        hits, ready, failed = tasks_search.query(query, _search_keys(), limit)
+            return {"tokens": [], "hits": [], **tasks_search.status()}
+        keys = _search_keys()
+        status = _search_status()
+        hits, ready, failed = tasks_search.query(query, keys, limit)
         if not ready and not status["error"]:
             status["building"] = True  # the file or its schema is not there yet
         if failed:
@@ -8032,7 +8033,7 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
 @router.get("/api/tasks/{key}/search")
 async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, ge=1, le=2000)):
     """`{"messages": [{role, at, snippet, anchor, tokens}], "total", "building",
-    "error"}` — the messages of ONE task's conversation that hold every token
+    "refreshing", "error"}` — the messages of ONE task's conversation that hold every token
     it holds, else any (`tasks_search.task_messages`): most tokens first, then
     newest. The
     Tasks page's search accordion fetches it when a result row is expanded;
@@ -8044,14 +8045,18 @@ async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, 
 
     def work():
         tasks_search.ensure_fresh()
-        status = tasks_search.status()
-        path = next((p for p, k in _search_keys().items() if k == key), None)
+        keys = _search_keys()
+        status = _search_status()
+        path = next((p for p, k in keys.items() if k == key), None)
         if path is None:
             return None
         messages, total, ready, failed = tasks_search.task_messages(
             q.strip()[:tasks_search.MAX_QUERY], path, limit)
+        # `refreshing`: a pass (or the key map) is catching up, so this answer
+        # may grow — the accordion asks again rather than caching it.
         return {"messages": messages, "total": total,
                 "building": status["building"] or not ready,
+                "refreshing": status["refreshing"],
                 "error": status["error"] or failed}
 
     answer = await run_in_threadpool(work)
@@ -8105,6 +8110,18 @@ def _collect_search_keys() -> dict[str, str]:
 
 
 _SEARCH_KEYS_REFRESHING = threading.Event()
+
+
+def _search_status() -> dict:
+    """`tasks_search.status()`, with the KEY MAP's refresh counted as
+    `refreshing` (review, PR #2797): a task the expired map does not name yet
+    answers nothing until the refresh lands, and the page re-asks only while
+    something says it is catching up. Read after `_search_keys()`, which is
+    what starts that refresh."""
+    status = tasks_search.status()
+    if _SEARCH_KEYS_REFRESHING.is_set():
+        status["refreshing"] = True
+    return status
 
 
 def _refresh_search_keys_soon() -> None:
@@ -9987,6 +10004,10 @@ def erase_task(key: str, task: dict) -> dict:
                         "see the server log"))
         sessions.forget_triage(session_id)
         tasks_store.forget_session(session_id)
+        # …and the conversation search's copy of its words (D1608): the
+        # index is a second copy of the transcript on disk, so it goes before
+        # this answers, whether or not the search is switched on.
+        tasks_search.forget(session_id, task["path"])
         # Nothing about this session survives an erase, and unsent text is
         # emphatically something about it — there is no conversation left for
         # it to be typed into.

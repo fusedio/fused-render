@@ -33,8 +33,9 @@ import { Highlight, useSearchQuery } from "./search-highlight";
 import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
 import { MESSAGE_ANCHOR_PARAM, type SearchField } from "./tasks-lib";
 
-/** What a Detailed card prints beyond its title, id and folder. */
-const WS_PRINTS: readonly SearchField[] = ["preview", "branch", "pr", "reply"];
+/** What a Detailed card prints beyond its title, id and folder. Not `reply`:
+ *  the card's second line is the preview or the waiting caption. */
+const WS_PRINTS: readonly SearchField[] = ["preview", "branch", "pr"];
 import {
   type FilingIntent,
   basename,

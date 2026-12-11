@@ -1000,6 +1000,9 @@ export default function ScheduleCalendar({
   // not have it": either not fetched yet, or the call failed.
   const [windowed, setWindowed] = useState<Record<string, TaskMessage[]> | null>(null);
   const { from, to } = useMemo(() => windowBounds(days), [days]);
+  /** The bounds `windowed` answers: a range just moved to still holds the
+   *  last one's messages until its own request lands. */
+  const [windowedFor, setWindowedFor] = useState("");
 
   // Re-fetched whenever the window moves — the arrows, Today, and the range
   // toggle all move it, and all three land here as a changed `from`/`to`. Also
@@ -1013,7 +1016,11 @@ export default function ScheduleCalendar({
     if (!from && !to) return;
     let live = true;
     getTasksScheduled(from, to).then(
-      (r) => live && setWindowed(groupScheduled(r.items ?? [])),
+      (r) => {
+        if (!live) return;
+        setWindowed(groupScheduled(r.items ?? []));
+        setWindowedFor(`${from}|${to}`);
+      },
       // Not cleared to null on failure: the previous window's threads are stale
       // but taskChips only ever reads the days it was handed, so stale rows for
       // days now off-screen cost nothing, and dropping them would blank chips
@@ -1131,7 +1138,13 @@ export default function ScheduleCalendar({
   // counts them, the grid draws none — say so, in the page's empty voice. A
   // quiet range with no search is the grid's own answer and says nothing.
   const searchOn = useSearchQuery().tokens.length > 0;
-  const noneHere = searchOn && windowed !== null && ![...chipsByDay.values()].some((c) => c.length > 0);
+  // Only once THESE days have loaded (review, PR #2797): until then the grid
+  // is the last range's messages, and matching chips may still come.
+  const noneHere =
+    searchOn &&
+    windowed !== null &&
+    windowedFor === `${from}|${to}` &&
+    ![...chipsByDay.values()].some((c) => c.length > 0);
 
   // The grid below unmounts while the set is empty, and with it the scroll box
   // the placement effect aims. Forget the aim with it, or the effect on remount
