@@ -407,7 +407,7 @@ def experts_changes(spec_id: str):
 def experts_change(spec_id: str, sha: str):
     home = _spec(spec_id).home
     text = history.diff(home, sha)
-    return _error("no such change", 404) if text is None else {"diff": text, **history.learned(home, sha)}
+    return _error("no such change", 404) if text is None else {"diff": text, **history.change_facts(home, sha), **history.learned(home, sha)}
 
 
 @router.post(P + "/{spec_id}/update")

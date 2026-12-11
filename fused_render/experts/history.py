@@ -289,13 +289,56 @@ def after_turn(home: str, session_id: str) -> None:
         commit(home, "Chat: " + chat.words(users[-1]["text"]), (".", ":(exclude)inbox"))
 
 
+#: A memory line, `- [count · date] fact` (the count part optional): group 1 the count, group 2 the fact.
+FACT = re.compile(r"^\s*[-*]\s+(?:\[\s*(\d+)\s*·[^\]]*\]\s*)?(\S.*?)\s*$")
+#: How long a run's summary (`said`) may be.
+SAID_MAX = 400
+
+
+def plain(text: str, cap: int = SAID_MAX) -> str:
+    """A reply's first paragraph as plain text: Markdown emphasis, code ticks and a list bullet dropped."""
+    para = next((p for p in re.split(r"\n\s*\n", (text or "").strip()) if p.strip()), "")
+    para = re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", para, flags=re.M)
+    para = " ".join(re.sub(r"\*\*|__|`|^#+\s*", "", para, flags=re.M).split())
+    return para if len(para) <= cap else para[: cap - 1].rstrip() + "…"
+
+
+def facts(patch: str) -> list[dict]:
+    """A memory.md patch's facts, `[{kind, text, n}]`: "confirmed" for a fact whose line changed but whose words
+    did not (its count raised or date moved), "added" and "removed" for the rest; `n` the count it now has."""
+    plus, minus = {}, {}
+    for ln in patch.splitlines():
+        if ln[:1] not in "+-" or ln.startswith(("+++", "---")):
+            continue
+        m = FACT.match(ln[1:])
+        if m:
+            (plus if ln[0] == "+" else minus)[m.group(2)] = int(m.group(1) or 1)
+    return ([{"kind": "confirmed" if t in minus else "added", "text": t, "n": n} for t, n in plus.items()]
+            + [{"kind": "removed", "text": t, "n": n} for t, n in minus.items() if t not in plus])
+
+
+def _tally(items: list[dict]) -> dict:
+    return {k: sum(f["kind"] == k for f in items) for k in ("added", "confirmed", "removed")}
+
+
 def changes(home: str) -> list[dict]:
-    """`[{sha, at, label, read, changed}]`, newest first: every learning run ("Update"; `read` counts the inbox
-    entries it moved to the archive) and every other commit that changed memory or skills, the first commit excepted."""
+    """`[{sha, at, label, read, changed, facts, said}]`, newest first: every learning run ("Update"; `read` counts
+    the inbox entries it moved to the archive) and every other commit that changed memory or skills, the first
+    commit excepted. `facts` tallies its memory lines (`facts()`), `said` is a run's reply in brief (`plain`)."""
     if not available() or not os.path.isdir(os.path.join(home, ".git")):
         return []
     rows = []
     log = _git(home, "log", "--no-renames", "--format=%x1e%H%x1f%ct%x1f%P%x1f%s", "--name-status").stdout
+    patches = {}
+    for block in _git(home, "log", "-p", "-U0", "--no-color", "--no-ext-diff", "--format=%x1e%H", "--",
+                      "memory.md").stdout.split("\x1e")[1:]:
+        sha, _, patch = block.partition("\n")
+        patches[sha.strip()] = patch
+    bodies = {}
+    for block in _git(home, "log", "--format=%x1e%H%x1f%s%x1f%b").stdout.split("\x1e")[1:]:
+        sha, subject, body = (block.split("\x1f", 2) + ["", ""])[:3]
+        if subject == "Update":
+            bodies[sha] = body
     for block in log.split("\x1e")[1:]:
         head, _, files = block.partition("\n")
         sha, at, parents, subject = head.split("\x1f")
@@ -303,8 +346,17 @@ def changes(home: str) -> list[dict]:
         changed = any(p.startswith(KNOWLEDGE) for _, *ps in names for p in ps)
         if parents and (changed or subject == "Update"):
             rows.append({"sha": sha, "at": float(at), "label": subject, "changed": changed,
-                         "read": sum(st == "D" and ps[0].startswith("inbox/") for st, *ps in names)})
+                         "read": sum(st == "D" and ps[0].startswith("inbox/") for st, *ps in names),
+                         "facts": _tally(facts(patches.get(sha, ""))), "said": plain(bodies.get(sha, ""))})
     return rows
+
+
+def change_facts(home: str, sha: str) -> dict:
+    """What one commit did to the knowledge: `{facts: [{kind, text, n}], skills: [name]}`."""
+    patch = _git(home, "show", "-U0", "--format=", "--no-color", "--no-ext-diff", sha, "--", "memory.md").stdout
+    paths = _git(home, "show", "--format=", "--name-only", "--no-renames", sha, "--", ".claude/skills").stdout.split()
+    skills = sorted({p.split("/")[2] for p in paths if p.count("/") >= 3})
+    return {"facts": facts(patch), "skills": skills}
 
 
 def learned(home: str, sha: str) -> dict:

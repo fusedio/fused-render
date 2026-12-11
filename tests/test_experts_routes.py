@@ -122,11 +122,12 @@ def test_changes_and_a_diff(client):
 
     s = make_expert()
     assert req(client, "GET", f"/api/experts/{s.id}/changes") == (200, {"changes": []})
-    hm.write_text(os.path.join(s.home, "memory.md"), "By hand.\n")
+    hm.write_text(os.path.join(s.home, "memory.md"), "- [2 · 2026-12-10] By hand.\n")
     (row,) = req(client, "GET", f"/api/experts/{s.id}/changes")[1]["changes"]
-    assert set(row) == {"sha", "at", "label", "read", "changed"} and row["label"] == "You edited memory"
+    assert row["label"] == "You edited memory" and row["facts"] == {"added": 1, "confirmed": 0, "removed": 0}
     st, out = req(client, "GET", f"/api/experts/{s.id}/changes/{row['sha']}")
-    assert st == 200 and "+By hand." in out["diff"] and set(out) == {"diff"}
+    assert st == 200 and "By hand." in out["diff"] and set(out) == {"diff", "facts", "skills"}
+    assert out["facts"] == [{"kind": "added", "text": "By hand.", "n": 2}] and out["skills"] == []
     assert req(client, "GET", f"/api/experts/{s.id}/changes/{'0' * 40}")[0] == 404
 
 

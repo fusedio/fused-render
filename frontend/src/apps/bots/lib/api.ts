@@ -571,7 +571,14 @@ export interface ExpertBody { name: string; about: string; folder: string; face:
 /** An inbox file: a note's text, or a conversation's pointer; `kind` and `title` from its first line. */
 export interface ExpertEntry { name: string; text: string; at: number; kind: "note" | "task" | "breakout" | "chat"; title: string }
 /** A commit of its history: a learning run ("Update"; `read` entries) or a change to memory or skills. */
-export interface ExpertChange { sha: string; at: number; label: string; read: number; changed: boolean }
+/** One commit of an expert's history (experts/history.py `changes`): `facts` tallies its memory lines, `said` is a
+ *  learning run's reply in brief ("" for any other commit). */
+export interface ExpertChange {
+  sha: string; at: number; label: string; read: number; changed: boolean;
+  facts: { added: number; confirmed: number; removed: number }; said: string;
+}
+/** A memory line a commit touched: "confirmed" when only its count or date moved; `n` the count it now has. */
+export interface ExpertFact { kind: "added" | "confirmed" | "removed"; text: string; n: number }
 /** One Claude Code skill of its home: `text` is the whole SKILL.md, `body` the part after the frontmatter. */
 export interface ExpertSkill { name: string; description: string; text: string; body: string }
 export interface ExpertChat { session_id: string | null; folded: { session_id: string; at: number }[] }
@@ -627,7 +634,7 @@ export const expertApi = {
   deleteNote: (id: string, name: string) => request<Ok>("DELETE", `${sid(id)}/notes/${encodeURIComponent(name)}`, undefined, "delete note"),
   changes: (id: string) => get<{ changes: ExpertChange[] }>(`${sid(id)}/changes`, "expert changes"),
   /** `reply` and `read` for a learning run only. */
-  diff: (id: string, sha: string) => get<{ diff: string; reply?: string; read?: { kind: string; title: string }[] }>(
+  diff: (id: string, sha: string) => get<{ diff: string; facts: ExpertFact[]; skills: string[]; reply?: string; read?: { kind: string; title: string }[] }>(
     `${sid(id)}/changes/${encodeURIComponent(sha)}`, "expert diff"),
   /** Learn now. `started` false: nothing was waiting. */
   update: (id: string) => post<{ started: boolean }>(`${sid(id)}/update`, {}, "learn now"),

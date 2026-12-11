@@ -582,8 +582,12 @@ installed app with that id, both null when it owns none or none is found).
     DELETE /api/experts/{id}/skills/{name}    the same object; removes the skill's folder
     GET    /api/experts/{id}/notes            {"notes": [{name, text, at, kind, title}]}, oldest first
     DELETE /api/experts/{id}/notes/{name}     {"ok": true}; 404 "no such note"
-    GET    /api/experts/{id}/changes          {"changes": [{sha, at, label, read, changed}]}; commits hand edits first
-    GET    /api/experts/{id}/changes/{sha}    {"diff", "reply"?, "read"?: [{kind, title}]}; 404 "no such change"
+    GET    /api/experts/{id}/changes          {"changes": [{sha, at, label, read, changed, facts: {added, confirmed,
+                                               removed}, said}]}; commits hand edits first; `facts` tallies its
+                                               memory.md lines (`history.facts`: a line whose words stayed and whose
+                                               count or date moved is confirmed), `said` a run's reply in brief
+    GET    /api/experts/{id}/changes/{sha}    {"diff", "facts": [{kind, text, n}], "skills": [name], "reply"?, "read"?:
+                                               [{kind, title}]}; 404 "no such change"
     GET    /api/experts/{id}/overview         {card|null, helped: {task, breakout, chat, app}, recent: [{kind, title, at,
                                                session_id}] (3 newest), facts, skills, ask, topics, learned: {sha, at,
                                                text}|null, session_id} (`overview.py`, read-only; §11)
@@ -674,15 +678,23 @@ false`; a failed config read counts as bots being there) drive it:
   which loads them read-only. A learning run never shows here, and never holds a send back.
 - **Owned by an app.** A row with `app_name` carries a quiet "from <App>" in the list row and under the chat's
   header, and its settings dialog says "This one is from <App>." (§19).
-- **The pane** (`ExpertPane.tsx`, in the preview column): tabs Overview (first and default), Memory (rendered `memory.md`, its path, and Edit,
-  which opens the file in the explorer), Skills (name and description; a row opens to the text; read-only here, edited in Settings › Skills) and
-  Learning ("Learning · n" while entries wait). Learning: one sentence on what it learns from; **Waiting · n** with
-  **Learn now** (disabled with nothing waiting or while learning) and "Learning now…" or "Last learned <when>.";
-  the entries newest first as kind, title and age, a note opening to its text, a conversation to "It will read this
-  conversation from where it last stopped.", each with Delete; then **Learned**: a run as "Learned from n entries"
-  or "Read n entries, changed nothing", opening to what it read, its reply and its diff (or "It changed nothing."),
-  any other change to its diff (`PaneParts.tsx` `DiffView`). Opening the tab posts `seen`. Memory, skills and
-  entries reload on mount, when the row moves, and every 10 s; the Learned list only while the tab is open.
+- **The pane** (`ExpertPane.tsx`, in the preview column): tabs Overview (first and default), Memory (with its
+  line count), Skills (with its count) and Learning (a dot while entries wait); the last three in `ExpertTabs.tsx`.
+  **Memory**: "n things · m confirmed more than once" and a memory.md button (opens it in the explorer); each
+  `- [count · date] fact` line a card, strongest first, with a five-step strength bar, "Confirmed n×" or "Seen
+  once" and its day; grouped Sure of / Seen once from six lines with both; hovering a card shows Ask and Forget,
+  each a request put in its chat's composer (the pane never edits memory itself). A file with no such lines shows
+  as written. **Skills**: a card per skill (its title, the description's first sentence, and minutes to read);
+  one opens to the words that open it (the description's "Use when…" list), an outline of its `##` sections,
+  Read it all and Edit in Settings (Settings opens on Skills); none shows what a skill is with Ask it to write one.
+  **Learning**: a status card (what waits, a ring of the day since it last learned, "Learns on its own in …",
+  Learn now); the waiting entries (kind, title, age; a note opens to its text, a conversation to "It will read
+  this conversation from where it last stopped.", × removes it); then History, a timeline of `changes`: a run
+  that changed memory as "Learned/Confirmed/Retired n things" with +/↑/− counts and `said`, a chat's commit as
+  "Changed in chat", a hand edit by its label, and consecutive runs that changed nothing folded into "n quiet
+  runs". A row opens the run: what it read, what it said (beside its face), the facts it changed as cards, the
+  skills it changed, and the raw diff on demand. Opening the tab posts `seen`. Memory, skills and
+  entries reload on mount, when the row moves, and every 10 s; the history only while the tab is open.
   **Overview** (`GET …/overview`, read on mount and when the row's chat or learning state moves, never on the
   tick: `learned` reads git): a card with the face, name, a status pill, the card's `line` and `sub` (else "Hi,
   I'm <name>." and `about`) and, when it helped in two or more ways, a bar of the kinds; two tiles, the card's

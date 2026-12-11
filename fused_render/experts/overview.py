@@ -27,7 +27,6 @@ CARD = "overview.json"
 LINE_MAX, SUB_MAX, VALUE_MAX, LABEL_MAX, ASK_MAX, ASK_N = 80, 140, 14, 28, 80, 3
 RECENT_N = 3
 TOPIC_MAX = 48
-LEARNED_MAX = 400
 #: An inbox file's name: `<YYYYMMDD-HHMMSS>-<8 chars of the session id>-<6 hex>.md` (notes.add, update.point).
 _NAME = re.compile(r"^(\d{8}-\d{6})-([A-Za-z0-9]{1,8})-[0-9A-Za-z]+\.md$")
 #: A main-chat message an app page sent (`appdoor`): its chat title starts so.
@@ -112,18 +111,10 @@ def _topics(skills: list[dict]) -> list[str]:
     return out[:ASK_N]
 
 
-def _plain(text: str) -> str:
-    """A reply's first paragraph as plain text: Markdown emphasis, code ticks and a list bullet dropped."""
-    para = next((p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()), "")
-    para = re.sub(r"^\s*(?:[-*]|\d+\.)\s+", "", para, flags=re.M)
-    para = re.sub(r"\*\*|__|`|^#+\s*", "", para, flags=re.M)
-    return _clip(para, LEARNED_MAX)
-
-
 def learned(home: str) -> dict | None:
     for c in history.changes(home):
         if c["label"] == "Update" and c["changed"]:
-            text = _plain(history.learned(home, c["sha"]).get("reply") or "")
+            text = c["said"]
             return {"sha": c["sha"], "at": c["at"], "text": text} if text else None
     return None
 
