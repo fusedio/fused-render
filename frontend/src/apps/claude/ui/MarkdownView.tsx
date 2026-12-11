@@ -155,7 +155,8 @@ export const MarkdownView = memo(function MarkdownView({
       }}
       onKeyDown={(ev) => {
         if (ev.key !== "Enter" && ev.key !== " ") return;
-        if (onPathActivate(ev.target)) ev.preventDefault();
+        const newTab = ev.metaKey || ev.ctrlKey || ev.shiftKey;
+        if (onPathActivate(ev.target, newTab)) ev.preventDefault();
       }}
     />
   );

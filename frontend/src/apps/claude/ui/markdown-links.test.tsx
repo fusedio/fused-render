@@ -169,6 +169,15 @@ test("a link to a canvas comment thread is an in-app hop; a new-tab gesture keep
     act(() => root(r).props.onClick({ target, metaKey: true, preventDefault: () => void (prevented += 1) }));
     expect(hops).toEqual([route]);
     expect(prevented).toBe(1);
+    // The keyboard the same way: Enter hops, Cmd/Ctrl+Enter keeps the href.
+    act(() => root(r).props.onKeyDown({ key: "Enter", target, preventDefault: () => void (prevented += 1) }));
+    expect(hops).toEqual([route, route]);
+    expect(prevented).toBe(2);
+    act(() =>
+      root(r).props.onKeyDown({ key: "Enter", ctrlKey: true, target, preventDefault: () => void (prevented += 1) }),
+    );
+    expect(hops).toEqual([route, route]);
+    expect(prevented).toBe(2);
   } finally {
     installNavSink(null);
   }

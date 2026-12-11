@@ -111,6 +111,8 @@ test("prosePathMatches: slash commands, URLs, relative paths and globs never mat
 test("appRouteFromHref: a canvas page is an app route, not a local file", () => {
   expect(appRouteFromHref("/canvases/prod/Wildfire?comment=thr_1")).toBe("/canvases/prod/Wildfire?comment=thr_1");
   expect(appRouteFromHref("/canvases/my-deploy/a_b")).toBe("/canvases/my-deploy/a_b");
+  expect(appRouteFromHref("/canvases/prod/Wildfire/?comment=thr_1")).toBe("/canvases/prod/Wildfire?comment=thr_1");
+  expect(appRouteFromHref("/canvases/prod/Wildfire/")).toBe("/canvases/prod/Wildfire");
   expect(localPathFromHref("/canvases/prod/Wildfire?comment=thr_1")).toBeNull();
   // Deeper, or a name a canvas cannot have, is still a path.
   expect(appRouteFromHref("/canvases/prod/Wildfire/udf.py")).toBeNull();

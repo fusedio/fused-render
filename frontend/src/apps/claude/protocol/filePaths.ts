@@ -111,10 +111,12 @@ export function prosePathMatches(text: string): ProsePathMatch[] {
  *  `/canvases/<env>/<name>` with its query (the agent links a comment thread
  *  as `?comment=<thread id>`, agent.py `_canvas_comment_link_note`). Such a
  *  link opens in the app rather than in the file preview, which a bare `/x`
- *  href would otherwise be taken for. */
+ *  href would otherwise be taken for. A trailing slash on the page path is
+ *  dropped. */
 export function appRouteFromHref(href: string): string | null {
-  const h = (href || "").trim();
-  return /^\/canvases\/[A-Za-z0-9_-]+\/[A-Za-z0-9_]+\/?(?:[?#]|$)/.test(h) ? h : null;
+  const m = /^(\/canvases\/[A-Za-z0-9_-]+\/[A-Za-z0-9_]+)\/?([?#].*)?$/.exec((href || "").trim());
+  // A trailing slash is dropped: the canvas router names the page without one.
+  return m ? m[1] + (m[2] ?? "") : null;
 }
 
 /** A markdown link whose href names a LOCAL file rather than a web address:
