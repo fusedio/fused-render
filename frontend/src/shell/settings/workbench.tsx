@@ -11,8 +11,8 @@
 //   internal ones (staff only) behind a link, and an Add deployment card;
 // - a card shows where it points and who is signed in, with Sign in on it
 //   when nobody is; everything else is on its page;
-// - the page (switch "Show in Canvases", the sign-in, Make default,
-//   connection, address, canvas folder, Remove) REPLACES the settings column,
+// - the page (Edit and Remove icons in its head, switch "Show in Canvases",
+//   the sign-in, Make default, address, connection, canvas folder) REPLACES the settings column,
 //   with a back link. Not a side sheet and not a second dialog: Preferences
 //   itself opens as a modal from the Settings menu (D1582), and a panel over
 //   the modal looked wrong (owner). Escape goes back before it closes.
@@ -27,7 +27,7 @@
 // `useWorkbenchSignIn` (one sign-in at a time). Adding and editing a
 // deployment is the DeploymentDialog body, drawn `inline`.
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, Plus } from "lucide-react";
+import { ChevronLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   STAFF_WORKBENCH_ENVS,
   envInfo,
@@ -474,7 +474,47 @@ function EnvPage({
           <p>{info.host || "No URL"}</p>
         </div>
         {isDefault && hasEnvChoice(prefs) && <span className="wb-tag wb-tag-default">Default</span>}
+        {deployment && (
+          <div className="wb-page-actions">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Edit ${info.label}`}
+              title="Edit"
+              disabled={!status || !supported}
+              onClick={onEdit}
+            >
+              <Pencil />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="wb-page-delete"
+              aria-label={`Remove ${info.label}`}
+              title="Remove"
+              disabled={!status || !supported || removing}
+              onClick={() => setConfirmRemove(true)}
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        )}
       </div>
+
+      {confirmRemove && (
+        <div className="settings-card wb-confirm">
+          <span>
+            Remove {info.label}? Its canvases stay in <code>~/Fused/canvas/{env}</code>.
+          </span>
+          <Button variant="outline" size="sm" disabled={removing} onClick={() => setConfirmRemove(false)}>
+            Cancel
+          </Button>
+          <Button variant="destructive" size="sm" disabled={removing} onClick={() => void onRemove()}>
+            {removing ? "Removing…" : "Remove"}
+          </Button>
+        </div>
+      )}
+      {removeError && <ErrorBanner>{removeError}</ErrorBanner>}
 
       {(loadError || error) && <ErrorBanner>{loadError || error}</ErrorBanner>}
       {problem && <ErrorBanner>{problem}</ErrorBanner>}
@@ -551,11 +591,6 @@ function EnvPage({
                 <div className="settings-row-label">Address</div>
                 <div className="settings-row-status">{entry?.api_url || entry?.base_url || "No URL"}</div>
               </div>
-              <div className="settings-row-control">
-                <Button variant="outline" size="sm" disabled={!status || !supported} onClick={onEdit}>
-                  Edit
-                </Button>
-              </div>
             </div>
             <div className="settings-row">
               <div className="settings-row-main">
@@ -575,25 +610,6 @@ function EnvPage({
         </div>
       </div>
 
-      {deployment &&
-        (confirmRemove ? (
-          <div className="wb-confirm">
-            <span>
-              Remove {info.label}? Its canvases stay in <code>~/Fused/canvas/{env}</code>.
-            </span>
-            <Button variant="outline" size="sm" disabled={removing} onClick={() => setConfirmRemove(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" size="sm" disabled={removing} onClick={() => void onRemove()}>
-              {removing ? "Removing…" : "Remove"}
-            </Button>
-          </div>
-        ) : (
-          <button type="button" className="wb-remove" disabled={!status || !supported} onClick={() => setConfirmRemove(true)}>
-            Remove {info.label}
-          </button>
-        ))}
-      {removeError && <ErrorBanner>{removeError}</ErrorBanner>}
     </div>
   );
 }

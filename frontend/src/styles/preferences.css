@@ -1974,25 +1974,25 @@
   overflow-wrap: anywhere;
 }
 
+.wb-page-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.wb-page-actions svg {
+  width: 16px;
+  height: 16px;
+}
+
+.wb-page-delete:hover:not(:disabled) {
+  color: var(--error);
+}
+
 .wb-row-value {
   font-size: 13px;
   color: var(--fg-muted);
-}
-
-.wb-remove {
-  align-self: flex-start;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--error);
-  cursor: pointer;
-}
-
-.wb-remove:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 .wb-confirm {
@@ -2000,6 +2000,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  padding: 12px 16px;
 }
 
 .wb-confirm > span {
