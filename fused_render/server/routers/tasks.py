@@ -7981,6 +7981,11 @@ def _collect_for_holds() -> dict[str, dict]:
     return tasks
 
 
+#: What both search endpoints answer while `task_search_enabled` is off: no
+#: hits, nothing building, so the page never polls.
+_SEARCH_DISABLED: dict = {"disabled": True, "building": False, "refreshing": False, "error": False}
+
+
 @router.get("/api/tasks/search")
 async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000)):
     """`{"tokens", "hits": [{key, snippet, count, tokens}], "building", "error",
@@ -7999,7 +8004,13 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
     process's first pass ends and the page re-asks meanwhile; `refreshing`
     (any pass running, a later incremental one too) earns one more ask after
     it. `error` is a failed pass or query; `building` is then false, so nobody
-    polls forever."""
+    polls forever.
+
+    THE GATE (`task_search_enabled`, default off, D1608): off, the answer is
+    `disabled` and empty, and the index is never built or opened."""
+    if not shell_prefs.task_search_enabled():
+        return _SEARCH_DISABLED | {"tokens": [], "hits": [], "indexed": 0, "total": 0}
+
     def work() -> dict:
         tasks_search.ensure_fresh()
         status = tasks_search.status()
@@ -8026,7 +8037,11 @@ async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, 
     newest. The
     Tasks page's search accordion fetches it when a result row is expanded;
     `anchor` is the turn its chat lands on (`msg=`). 404 for a key the listing
-    does not file on a transcript (D1608)."""
+    does not file on a transcript (D1608). Off (`task_search_enabled`), an
+    empty `disabled` answer, the index untouched."""
+    if not shell_prefs.task_search_enabled():
+        return _SEARCH_DISABLED | {"messages": [], "total": 0}
+
     def work():
         tasks_search.ensure_fresh()
         status = tasks_search.status()

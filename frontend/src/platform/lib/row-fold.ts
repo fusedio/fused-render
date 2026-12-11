@@ -200,6 +200,10 @@ export function useRowFold(
   listRef: RefObject<HTMLElement | null>,
   live: unknown,
   rootOf?: (list: HTMLElement) => Element | null,
+  /** Place a row the observer has never reported by its index instead of
+   *  folding it (`known`, below). The Tasks List with `task_search_enabled`
+   *  on (D1608); every other list folds it, as before. */
+  placeUnseen = false,
 ): RowFold {
   // KEYED BY THE ROW'S REACT KEY, NOT `task.key` (Bugbot, #1384): the List's
   // `rowKeys` stay on the task's number through the `pending:<entry>` →
@@ -326,7 +330,7 @@ export function useRowFold(
     onNode,
     folds: (key, ix, seedFrom) => {
       if (focusedKey === key) return false;
-      if (observed.current && !known.current.has(key)) {
+      if (placeUnseen && observed.current && !known.current.has(key)) {
         const list = listRef.current;
         const root = list ? (rootOfRef.current ? rootOfRef.current(list) : list) : null;
         const top = root ? root.scrollTop : typeof window !== "undefined" ? window.scrollY : 0;

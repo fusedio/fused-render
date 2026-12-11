@@ -45,10 +45,20 @@ def _clean(monkeypatch):
     # `sync()` themselves and the next search must not race another one.
     monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 1e9)
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
+    tasks_store._HEAD_CACHE.clear()
     yield
     tasks_mod.reset_cache()
-    sessions_mod._HEAD_CACHE.clear()
+    tasks_store._HEAD_CACHE.clear()
+
+
+_REAL_TASK_SEARCH_ENABLED = tasks_mod.shell_prefs.task_search_enabled
+
+
+@pytest.fixture(autouse=True)
+def search_on(monkeypatch):
+    # The endpoints answer only behind `task_search_enabled` (default off);
+    # every test here but the gate's own runs with it on.
+    monkeypatch.setattr(tasks_mod.shell_prefs, "task_search_enabled", lambda: True)
 
 
 @pytest.fixture(autouse=True)
@@ -479,3 +489,24 @@ def test_a_snippet_is_marked_on_the_plain_words(projects_dir):
     tasks_search.sync()
     [hit] = tasks_search.search("openvpn server", _keys(p))
     assert hit["snippet"].startswith("OpenVPN now") and "**" not in hit["snippet"] and "|" not in hit["snippet"]
+
+
+def test_endpoints_answer_disabled_and_never_build_while_the_pref_is_off(
+        projects_dir, tmp_path, monkeypatch):
+    # THE GATE (D1608): with `task_search_enabled` off (its default) neither
+    # endpoint starts, opens or queries the index — the page filters as before.
+    monkeypatch.setattr(tasks_mod.shell_prefs, "task_search_enabled", _REAL_TASK_SEARCH_ENABLED)
+    _write(projects_dir, "sess-a", [_user("lima in the thread")])
+    touched = []
+    for name in ("ensure_fresh", "status", "query", "task_messages", "sync"):
+        monkeypatch.setattr(tasks_search, name, lambda *a, _n=name, **k: touched.append(_n))
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+
+    body = client.get("/api/tasks/search", params={"q": "lima"}).json()
+    assert body == {"disabled": True, "building": False, "refreshing": False, "error": False,
+                    "tokens": [], "hits": [], "indexed": 0, "total": 0}
+    one = client.get("/api/tasks/sess-a/search", params={"q": "lima"})
+    assert one.status_code == 200
+    assert one.json() == {"disabled": True, "building": False, "refreshing": False,
+                          "error": False, "messages": [], "total": 0}
+    assert touched == []

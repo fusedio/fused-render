@@ -487,6 +487,15 @@ def task_summary_titles_enabled() -> bool:
     "Stable AI titles"; the key predates that name.
     Rows then carry `title_mode: "summary"`; the key is absent when off."""
     return read_prefs().get("task_summary_titles_enabled") is True
+
+
+def task_search_enabled() -> bool:
+    """Whether the Tasks search also searches every conversation and shows
+    where it matched (D1608): the transcript index (`tasks_search`), its two
+    endpoints, and the page's marks, match lines and chat landings. Default
+    off; only a stored `true` is on. Off, `/api/tasks/search` answers
+    `disabled` without starting the index and the page filters as before."""
+    return read_prefs().get("task_search_enabled") is True
 # ---- moved off localStorage (D1386) -----------------------------------------
 #
 # The four below were browser localStorage keys until D1386. localStorage is
@@ -1279,6 +1288,8 @@ def _prefs_response() -> dict:
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
+        # Search conversations on the Tasks page (`task_search_enabled`, D1608).
+        "task_search": {"enabled": task_search_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
         "claude_strict_mcp": {"enabled": claude_strict_mcp_enabled()},
         "claude_default_permission": claude_default_permission(),
@@ -1666,6 +1677,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["task_summary_titles_enabled"] = value
             changed = True
+        if "task_search_enabled" in body:
+            value = body.get("task_search_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'task_search_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["task_search_enabled"] = value
+            changed = True
         for key in ("bots_autostage", "bots_sounds", "bots_clear_enabled"):
             if key in body:
                 value = body.get(key)
@@ -2035,6 +2053,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'chat_recap_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'task_summary_titles_enabled', "
+                          "'task_search_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
                           "'tasks_view_tabs', 'pinned_tasks', "

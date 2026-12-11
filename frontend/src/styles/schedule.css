@@ -3197,6 +3197,12 @@ input.schedule-when-field {
   display: flex;
   width: 260px;
   max-width: 100%;
+  min-width: 0;
+}
+
+/* THE CONVERSATION SEARCH'S FIELD (`task_search_enabled`, D1608; the class is
+   TaskFilterControls' `searchV2`). Off, the field above is the whole story. */
+.schedule-tv-search--v2 {
   /* Never the 90 px sliver a crowded toolbar (the Cards wall's) squeezed it
      to: 180, or the whole row when the row is narrower than that. The fit
      ladder's own floor (`--fit-natural`, below) wins where it applies. */
@@ -3228,7 +3234,7 @@ input.schedule-when-field {
    while conversations are still being searched. The field makes room only
    while there is something to show, so a resting toolbar is unchanged. The
    native cancel × is hidden (it would sit under the count); Esc clears. */
-.schedule-tv-search .schedule-tv-search-input::-webkit-search-cancel-button {
+.schedule-tv-search--v2 .schedule-tv-search-input::-webkit-search-cancel-button {
   -webkit-appearance: none;
   appearance: none;
 }

@@ -41,6 +41,7 @@ import {
   useTranscriptHit,
 } from "./task-transcript-search";
 import { measureSoon } from "./measure-batch";
+import { useTaskSearchEnabled } from "./task-search-pref";
 import { Highlight, useSearchQuery } from "./search-highlight";
 import { idNumber, queryKey } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
@@ -1662,11 +1663,16 @@ export function TaskFilterControls({
   hideArchiveStatus = false,
   hideUpcomingStatus = false,
   merged = false,
+  searchV2 = false,
   searchCount = null,
   searchMessages = 0,
   searching = false,
 }: {
   filters: TaskFilters;
+  /** `task_search_enabled` (D1608): the field's trailing seat (count,
+   *  spinner, ×), Esc clearing it, and its floor. Off, the field is the one
+   *  before D1608. */
+  searchV2?: boolean;
   /** How many matching messages the conversations answered with, over the
    *  tasks shown — "42 tasks · 118 messages" when the field has the room. */
   searchMessages?: number;
@@ -1724,11 +1730,17 @@ export function TaskFilterControls({
     // Guarded: a test renderer hands back host stubs with no `style` API.
     const pad = () => box.style?.setProperty?.("--search-status-w", `${Math.ceil(seat.getBoundingClientRect?.().width ?? 0) + 10}px`);
     pad();
-    if (typeof ResizeObserver === "undefined") return;
+    // Unmounted with the switch: the field goes back to its own padding.
+    const unpad = () => box.style?.removeProperty?.("--search-status-w");
+    if (typeof ResizeObserver === "undefined") return unpad;
     const ro = new ResizeObserver(pad);
     ro.observe(seat);
-    return () => ro.disconnect();
-  }, []);
+    return () => {
+      ro.disconnect();
+      unpad();
+    };
+    // The seat mounts with the switch (`searchV2`), live.
+  }, [searchV2]);
   // THE COUNT NEVER EATS THE WORDS: it is drawn only in the room LEFT after
   // the typed text, measured — "N tasks · M messages", else "N tasks", else
   // nothing. The room is reckoned from the field's own width less the
@@ -1891,7 +1903,11 @@ export function TaskFilterControls({
     <div className="schedule-tv-filters">
       <div
         ref={searchBox}
-        className={"schedule-tv-search" + (filters.search ? " has-text has-status" : searching ? " has-status" : "")}
+        className={
+          "schedule-tv-search"
+          + (!searchV2 ? "" : " schedule-tv-search--v2"
+            + (filters.search ? " has-text has-status" : searching ? " has-status" : ""))
+        }
       >
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
         <input
@@ -1903,6 +1919,11 @@ export function TaskFilterControls({
           aria-label="Search tasks"
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
           onKeyDown={(e) => {
+            // Off (`searchV2`), Esc leaves the field, as it did before D1608.
+            if (!searchV2) {
+              if (e.key === "Escape") e.currentTarget.blur();
+              return;
+            }
             // An IME composing (Japanese, Chinese…) owns Esc: it cancels the
             // candidate, never the search.
             if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
@@ -1925,35 +1946,37 @@ export function TaskFilterControls({
             (the native one is hidden). The input's right padding is this
             seat's MEASURED width, so nothing in it overlaps another or the
             words (`useTrailingSeat`). */}
-        <span className="schedule-tv-search-trail" ref={trail} data-fit-quiet="">
-          <span className="schedule-tv-search-status" role="status" aria-live="polite">
-            {searching && (
-              <span className="schedule-tv-search-spin" aria-label="Searching conversations">
-                {MenuIcons.spinner}
-              </span>
-            )}
-            {tasksText && countFit !== "none" && (
-              <span className="schedule-tv-search-count">
-                {tasksText}
-                {countFit === "full" && msgsText}
-              </span>
+        {searchV2 && (
+          <span className="schedule-tv-search-trail" ref={trail} data-fit-quiet="">
+            <span className="schedule-tv-search-status" role="status" aria-live="polite">
+              {searching && (
+                <span className="schedule-tv-search-spin" aria-label="Searching conversations">
+                  {MenuIcons.spinner}
+                </span>
+              )}
+              {tasksText && countFit !== "none" && (
+                <span className="schedule-tv-search-count">
+                  {tasksText}
+                  {countFit === "full" && msgsText}
+                </span>
+              )}
+            </span>
+            {filters.search && (
+              <button
+                type="button"
+                className="schedule-tv-search-clear"
+                aria-label="Clear search"
+                data-hint="Clear search (Esc)"
+                onClick={() => onChange({ ...filters, search: "" })}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M18 6 6 18" />
+                  <path d="m6 6 12 12" />
+                </svg>
+              </button>
             )}
           </span>
-          {filters.search && (
-            <button
-              type="button"
-              className="schedule-tv-search-clear"
-              aria-label="Clear search"
-              data-hint="Clear search (Esc)"
-              onClick={() => onChange({ ...filters, search: "" })}
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
-            </button>
-          )}
-        </span>
+        )}
       </div>
 
       {/* MERGED, at the toolbar's last rung (see `merged`): one trigger, both
@@ -2606,6 +2629,9 @@ export function TaskList({
   // open by themselves) and last until the query changes.
   const listQuery = useSearchQuery();
   const searching = listQuery.tokens.length > 0;
+  // `task_search_enabled` (D1608): only the fold's placement of a fresh
+  // answer's rows asks it here; everything else reads the page's query.
+  const searchV2 = useTaskSearchEnabled();
   const searchKey = queryKey(listQuery);
   const [searchToggled, setSearchToggled] = useState<{ query: string; open: ReadonlyMap<string, boolean> }>(
     () => ({ query: "", open: new Map() }),
@@ -3045,7 +3071,7 @@ export function TaskList({
   // scroller, so the observer is rooted on `listRef` itself, and it is rebuilt
   // as the scroller mounts with the first rows and unmounts with the last
   // (`hasRows`, declared below this hook).
-  const fold = useRowFold(listRef, tasks.length > 0);
+  const fold = useRowFold(listRef, tasks.length > 0, undefined, searchV2);
   // The offset still owed to the reader, or null once it has been paid (or given
   // up on). Rows grow as their fetched threads land, so the wanted offset is
   // often past the end of the list for the first few frames; it is re-applied

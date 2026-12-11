@@ -153,7 +153,8 @@ import {
   useTranscriptSearch,
 } from "./task-transcript-search";
 import { SearchQueryContext } from "./search-highlight";
-import { parseSearch, queryKey } from "@platform/lib/search-query";
+import { EMPTY_QUERY, parseSearch, queryKey } from "@platform/lib/search-query";
+import { useTaskSearchEnabled } from "./task-search-pref";
 import { TOOLBAR_MERGE_LEVEL, useToolbarFit } from "./row-fit";
 import { TaskPeek, useTaskPeekHost, useTaskPeekLayout } from "./TaskPeek";
 import { TaskPeekFrame, useTaskPeekSlot } from "./TaskPeekFrame";
@@ -1611,17 +1612,24 @@ export default function Scheduled({
   // marks stay on the held rows' query (below), so a keystroke re-marks
   // nothing. The transcript half is the server's index of every conversation
   // (task-transcript-search.tsx). The facets still apply.
-  const searchKey = queryKey(parseSearch(filters.search));
-  const searchQuery = useMemo(() => parseSearch(searchKey), [searchKey]);
+  //
+  // THE GATE (`task_search_enabled`, default off; task-search-pref.ts): off,
+  // the query is EMPTY for everything below — no transcript request, no
+  // marks, no rank, no match lines — and the filter is the plain substring
+  // test it was before D1608, over the box's raw words.
+  const searchV2 = useTaskSearchEnabled();
+  const searchKey = searchV2 ? queryKey(parseSearch(filters.search)) : filters.search;
+  const searchQuery = useMemo(() => (searchV2 ? parseSearch(searchKey) : EMPTY_QUERY), [searchV2, searchKey]);
   const transcript = useTranscriptSearch(searchQuery);
   const { statuses, projects: pickedProjects, draft: draftOnly } = filters;
   const computed = useMemo(
     () => filterTasks(
       inScope,
       filtersForView({ statuses, projects: pickedProjects, draft: draftOnly, search: searchKey }, view),
-      transcriptTokens(transcript),
+      searchV2 ? transcriptTokens(transcript) : null,
+      searchV2,
     ),
-    [inScope, statuses, pickedProjects, draftOnly, searchKey, view, transcript],
+    [inScope, statuses, pickedProjects, draftOnly, searchKey, view, transcript, searchV2],
   );
   // NO FALSE EMPTY WHILE THE CONVERSATIONS ARE STILL BEING ASKED: until the
   // server answers these tokens, a token the rows lack may yet be in a
@@ -1708,7 +1716,7 @@ export default function Scheduled({
   // The toolbar folds its words before it clips them (shell/row-fit.ts).
   // Keyed on whether the field holds words: then it stays on the row at every
   // rung, and the ladder re-measures so other controls fold around it.
-  const [toolbar, toolbarRef] = useToolbarFit(filters.search ? "search-on" : "");
+  const [toolbar, toolbarRef] = useToolbarFit(searchV2 && filters.search ? "search-on" : undefined);
   // SCOPED OR NOT, THE SAME PEEK (2026-09-20). Until then the app page's Tasks
   // tab stayed disarmed and every press there navigated; now that tab hosts
   // the very same panel, portalled into the frame the app page draws around
@@ -2067,7 +2075,7 @@ export default function Scheduled({
             className="schedule-toolbar"
             // The view, for the stylesheet's per-view seats (the Cards wall's
             // fuller toolbar gives the search a higher floor).
-            data-view={view}
+            data-view={searchV2 ? view : undefined}
             ref={toolbarRef}
             data-fit={toolbar.level}
           >
@@ -2158,6 +2166,7 @@ export default function Scheduled({
               // The search's own status, inside the field: how many tasks the
               // words found (while there are words), and the spinner while
               // the conversations are still being searched.
+              searchV2={searchV2}
               searchCount={searchOn ? shown.length : null}
               searchMessages={searchOn ? searchMessages : 0}
               searching={searchOn && searching}
