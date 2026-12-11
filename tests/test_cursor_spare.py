@@ -20,6 +20,8 @@ import time
 
 import pytest
 
+import _proc
+
 AGENT_DIR = os.path.abspath(os.path.join("fused_render", "claude_agent"))
 HOST = os.path.join(AGENT_DIR, "cursor_host.py")
 AGENT = os.path.join(AGENT_DIR, "agent.py")
@@ -76,11 +78,7 @@ def _pid_gone(pid):
 
 
 def _kill(pid):
-    for fn in (os.killpg, os.kill):
-        try:
-            fn(pid, signal.SIGKILL)
-        except OSError:
-            pass
+    _proc.kill_hard(pid)
 
 
 @pytest.fixture()

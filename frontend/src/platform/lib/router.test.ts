@@ -749,8 +749,8 @@ describe("fs path <-> url codec", () => {
     expect(encodeFsPathSegments("/home/u/we\\ird")).toBe("home/u/we%5Cird");
   });
 
-  test("a UNC path stays one segment", () => {
-    expect(encodeFsPathSegments("\\\\server\\share\\f")).toBe("%5C%5Cserver%5Cshare%5Cf");
+  test("a UNC path is segmented, its server name carrying the two backslashes", () => {
+    expect(encodeFsPathSegments("\\\\server\\share\\f")).toBe("%5C%5Cserver/share/f");
   });
 });
 

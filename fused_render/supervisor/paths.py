@@ -11,9 +11,10 @@ byte-for-byte the same dir the dev/CLI and the released macOS app use
 config lives in one known place. Sharing
 with the dev/CLI is the product intent, not an accident: the desktop app and
 the CLI operate on the same prefs, and templates. logs/ and temp/
-are subdirs of that root. The disposable cache stays under $XDG_CACHE_HOME
-to stay out of backup scope; runtime stays on $XDG_RUNTIME_DIR (tmpfs, 0700,
-socket-safe).
+are subdirs of that root. The disposable cache stays OS-native
+($XDG_CACHE_HOME, or %LOCALAPPDATA% on Windows) to stay out of backup scope;
+runtime stays on $XDG_RUNTIME_DIR (tmpfs, 0700, socket-safe), or beside the
+cache on Windows.
 """
 from __future__ import annotations
 
@@ -79,7 +80,37 @@ class DesktopPaths:
 
     @classmethod
     def discover(cls) -> "DesktopPaths":
-        return cls.discover_linux()
+        if os.name == "posix":
+            return cls.discover_linux()
+        return cls.discover_windows()
+
+    @classmethod
+    def discover_windows(
+        cls, env: "dict[str, str] | None" = None, home: "Path | None" = None
+    ) -> "DesktopPaths":
+        """Windows layout. Durable state IS the flat ~/.fused-render dotdir
+        (D131: one known place, shared with the dev/CLI by design, the same as
+        Linux and macOS); logs/ and temp/ are subdirs of it. The disposable
+        cache and the per-session runtime dir sit under
+        %LOCALAPPDATA%/FusedRender, which is per-machine (never roamed) and
+        out of backup scope. A missing LOCALAPPDATA is not fatal: it only
+        steers those two, so they fall back under the dotdir.
+
+        `env` and `home` are injectable so the computation is tested on any
+        platform."""
+        if env is None:
+            env = os.environ
+        root = (Path.home() if home is None else home) / ".fused-render"
+        local_app_data = env.get("LOCALAPPDATA")
+        local = Path(local_app_data) / "FusedRender" if local_app_data else root
+        return cls(
+            root=root,
+            state=root,
+            cache=local / "cache",
+            runtime=local / "runtime",
+            temp=root / "temp",
+            logs=root / "logs",
+        )
 
     @classmethod
     def discover_linux(cls) -> "DesktopPaths":
@@ -90,7 +121,8 @@ class DesktopPaths:
         stays OS-native under $XDG_CACHE_HOME (~/.cache) so its GBs of
         uv/duckdb caches stay out of backup scope; runtime stays under
         $XDG_RUNTIME_DIR (see linux_runtime_dir — tmpfs, 0700, socket-safe).
-        XDG_DATA_HOME no longer steers the root.
+        XDG_DATA_HOME no longer steers the root. child_environment() is
+        contract-identical to Windows regardless: same FUSED_RENDER_* keys.
 
         Exposed as its own classmethod (not folded into discover) so the pure
         path computation is unit-testable on any platform, not only Linux.

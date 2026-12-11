@@ -463,7 +463,7 @@ def test_text_then_done(server, fake_cli, monkeypatch):
         assert f.read() == agent_engine.SYSTEM_PROMPT
     cfg = json.load(open(argv[argv.index("--mcp-config") + 1]))
     srv = cfg["mcpServers"]["bot"]
-    assert srv["args"][1:3] == [server, B1] and srv["timeout"] == (agent_engine.APPROVAL_WAIT_S + 60) * 1000
+    assert srv["args"][-3:-1] == [server, B1] and srv["timeout"] == (agent_engine.APPROVAL_WAIT_S + 60) * 1000
     tools_listed = fake_cli("tools")[0]["tools"]
     assert "goto" in tools_listed and "tool" not in tools_listed and "text" not in tools_listed
     first = fake_cli("user")[0]["user"]

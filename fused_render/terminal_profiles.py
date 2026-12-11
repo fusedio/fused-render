@@ -63,13 +63,82 @@ class TerminalProfile:
     cwd: str
 
 
+#: Windows only: the shell the terminal opens instead of the default order.
+#: A path to a shell, or one of `pwsh`, `powershell`, `cmd`, `git-bash`.
+SHELL_ENV = "FUSED_RENDER_TERMINAL_SHELL"
+
+#: Where Git for Windows keeps its bash. Never `where bash`: on a machine
+#: with WSL that is `System32\bash.exe`, the WSL launcher.
+_GIT_BASH_CANDIDATES = (
+    r"%ProgramFiles%\Git\bin\bash.exe",
+    r"%ProgramFiles(x86)%\Git\bin\bash.exe",
+    r"%LOCALAPPDATA%\Programs\Git\bin\bash.exe",
+)
+
+
+def git_bash(which=None, isfile=None, expandvars=None) -> Optional[str]:
+    """Git for Windows' `bash.exe`, or None when it is not installed: beside
+    the `git.exe` on PATH (`<root>/cmd/git.exe` -> `<root>/bin/bash.exe`),
+    else in the installer's usual folders. Pure with the three injected."""
+    which = which or shutil.which
+    isfile = isfile or os.path.isfile
+    expandvars = expandvars or os.path.expandvars
+    found = []
+    git = which("git")
+    if git:
+        root = git.replace("/", "\\").rsplit("\\", 2)[0]
+        found.append(root + "\\bin\\bash.exe")
+    found.extend(expandvars(c) for c in _GIT_BASH_CANDIDATES)
+    for candidate in found:
+        if "%" not in candidate and isfile(candidate):
+            return candidate
+    return None
+
+
+def windows_profiles(which=None, env=None, isfile=None) -> list:
+    """The shells a Windows terminal can open, in default order, as
+    `{"id", "label", "shell"}`: PowerShell 7, Windows PowerShell, cmd, and
+    Git Bash when Git for Windows is installed."""
+    which = which or shutil.which
+    env = os.environ if env is None else env
+    rows = (("pwsh", "PowerShell", which("pwsh")),
+            ("powershell", "Windows PowerShell", which("powershell")),
+            ("cmd", "Command Prompt", env.get("ComSpec") or env.get("COMSPEC")),
+            ("git-bash", "Git Bash", git_bash(which=which, isfile=isfile)))
+    return [{"id": id_, "label": label, "shell": shell}
+            for id_, label, shell in rows if shell]
+
+
+def _windows_shells(which=None, env=None, isfile=None) -> tuple:
+    """Candidate shells on Windows: the `SHELL_ENV` choice first (a profile
+    id or a path), then every profile in default order."""
+    which = which or shutil.which
+    env = os.environ if env is None else env
+    default = (which("pwsh"), which("powershell"),
+               env.get("ComSpec") or env.get("COMSPEC"))
+    chosen = (env.get(SHELL_ENV) or "").strip()
+    if not chosen:
+        return default
+    by_id = {"pwsh": default[0], "powershell": default[1], "cmd": default[2]}
+    if chosen.lower() == "git-bash":
+        first = git_bash(which=which, isfile=isfile)
+    else:
+        first = by_id.get(chosen.lower(), chosen)
+    return (first, *default)
+
+
 def _default_shells() -> tuple:
     """Candidate shells in preference order: PowerShell 7, Windows
-    PowerShell, then cmd.exe on Windows; `$SHELL`, bash, sh elsewhere."""
+    PowerShell, then cmd.exe on Windows (after a `SHELL_ENV` choice);
+    `$SHELL`, bash, sh elsewhere."""
     if _platform.IS_WINDOWS:
-        return (shutil.which("pwsh"), shutil.which("powershell"),
-                os.environ.get("ComSpec"))
+        return _windows_shells()
     return (os.environ.get("SHELL"), "/bin/bash", "/bin/sh")
+
+
+def _is_bash(shell: str) -> bool:
+    name = shell.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name in ("bash", "bash.exe")
 
 
 def _is_powershell(shell: str) -> bool:
@@ -90,7 +159,8 @@ def resolve_profile(cwd: Optional[str] = None, shells: Optional[tuple] = None) -
     else:
         return None
 
-    env = dict(os.environ)
+    # `merge_env`: one `PATH` on Windows, never `Path` beside it.
+    env = _platform.merge_env(os.environ)
     # FUSED_RENDER_ORIGIN and friends (and PYTHONHOME/PYTHONPATH — see the
     # module docstring for why those two are NOT scrubbed here) are left to
     # the default (inherit); the child gets whatever the server process
@@ -112,6 +182,18 @@ def resolve_profile(cwd: Optional[str] = None, shells: Optional[tuple] = None) -
         # passed: the user's $PROFILE should load. cmd.exe takes no flags.
         if _is_powershell(shell):
             argv.append("-NoLogo")
+            if _platform.shell_kind(shell) == "powershell":
+                # Windows PowerShell 5.1 under a server started from pwsh 7:
+                # pwsh's PSModulePath would break its own modules.
+                env = _platform.powershell_env(env, platform="win32")
+        elif _is_bash(shell):
+            # Git Bash: a login shell is what runs /etc/profile, which puts
+            # its own /usr/bin on PATH; CHERE_INVOKING keeps that profile
+            # from changing to $HOME, and MSYSTEM picks the MinGW toolchain
+            # the Git Bash shortcut itself runs under.
+            argv += ["--login", "-i"]
+            env.setdefault("MSYSTEM", "MINGW64")
+            env["CHERE_INVOKING"] = "1"
     elif sys.platform == "darwin" or _wsl.is_wsl(platform=sys.platform):
         argv.append("-l")
 

@@ -2125,6 +2125,8 @@ def test_pid_alive_only_trusts_a_real_no_such_process(monkeypatch):
     assert mac._pid_alive(0) is True  # a process group, never swept on
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="the macOS updater probes a pid with signal 0, which is a console Ctrl-C on Windows")
 def test_sweep_on_a_real_dead_pid(tmp_path):
     """The default liveness probe, against a pid that has really exited."""
     proc = subprocess.Popen([sys.executable, "-c", "pass"])

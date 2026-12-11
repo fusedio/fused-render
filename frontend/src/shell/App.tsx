@@ -43,6 +43,7 @@ import { useRecentsTracking } from "@apps/explorer/lib/recents";
 // The route parser, not the barrel: api.ts is already in the main bundle (the
 // sidebar's sign-in probe imports it); the barrel would pull the sub-app in.
 import { canvasNameFromPath, envInfo } from "@apps/canvases/api";
+import { setTerminalShellKind } from "@platform/lib/terminalSession";
 import {
   appIconUrl,
   getAppIcon,
@@ -772,6 +773,9 @@ export default function App({ config }: { config: Config }) {
   // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`), so a
   // bookmarked /bots URL always opens it.
   const terminalOn = terminalAvailable(config);
+  // Commands typed into the terminal for the user (`cd <dir> && …`) are
+  // spelled for the shell the server's terminal runs.
+  setTerminalShellKind(config?.terminal_shell);
   // A fresh install's first load lands on the setup wizard instead (its own
   // route, shell/onboarding). Once per page load and only from the front
   // door: a deep link (a bookmark, an app URL from the CLI) is honoured, and

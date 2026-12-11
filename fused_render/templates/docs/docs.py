@@ -34,6 +34,7 @@ if "__file__" not in globals():
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "shared"))
 from procutil import pid_alive as _pid_alive
+from procutil import detach_kwargs as _detach_kwargs
 import pandoc_bin
 
 CACHE_ROOT = os.path.join(os.path.expanduser("~"), ".fused-render", "cache", "docs")
@@ -140,7 +141,7 @@ def _typst_install():
     child = subprocess.Popen(
         [sys.executable, worker, TYPST_VERSION, BIN_DIR, TYPST_INSTALL_DIR],
         stdout=logf, stderr=logf, stdin=subprocess.DEVNULL, cwd=HERE,
-        start_new_session=True)
+        **_detach_kwargs())
     logf.close()
     stamp = os.path.join(TYPST_INSTALL_DIR, "progress.json")
     with open(stamp + ".tmp", "w", encoding="utf-8") as f:

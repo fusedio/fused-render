@@ -36,6 +36,16 @@ except ModuleNotFoundError as exc:
     if exc.name != "remote_cache":
         raise
     remote_cache = None
+try:
+    # 0444 on POSIX; nothing on Windows, where a read-only file can be neither
+    # removed nor replaced and the next preview has to swap this copy out.
+    from platutil import make_readonly as _make_readonly  # noqa: E402
+except ModuleNotFoundError as exc:
+    if exc.name != "platutil":
+        raise
+
+    def _make_readonly(path):
+        os.chmod(path, 0o444)
 
 # Compression suffixes for a single (non-tar) compressed file, longest first so
 # ".tar.gz" is never treated as a plain ".gz" wrapper. Maps suffix -> opener.
@@ -144,7 +154,7 @@ def _write_target(src, target, dest_root, readonly):
     try:
         with src, os.fdopen(fd, "wb") as dst:
             shutil.copyfileobj(src, dst)
-        os.chmod(tmp, 0o444)
+        _make_readonly(tmp)
         os.replace(tmp, target)
     except BaseException:
         try:

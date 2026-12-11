@@ -43,6 +43,7 @@ RELEASE_PARTS = [
     ("build-sign-notarize-release", "macOS (Apple silicon)"),
     ("build-sign-notarize-release-intel", "macOS (Intel)"),
     ("build-linux-release", "Linux"),
+    ("build-windows-release", "Windows"),
     ("publish-pypi", "PyPI"),
     ("bump-homebrew", "Homebrew"),
     ("publish-download-page", "Download page"),

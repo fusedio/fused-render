@@ -27,15 +27,15 @@ from fused_render.desktop_probe import DESKTOP_INSTANCE_ID as _INSTANCE_ID
 from fused_render.supervisor import _backend, protocol, tray
 from fused_render.supervisor.paths import DesktopPaths
 
-# The single live backend (Linux today). Every platform-specific call in this
+# The single live backend (Linux or Windows). Every platform-specific call in this
 # module goes through these names; see supervisor/_backend.py for the contract.
 Job = _backend.Job
 instance = _backend.instance
 startup = _backend.startup
 ui = _backend.ui
 
-# Optional backend hook (Linux): the native-window host. None elsewhere, and on
-# Linux until the launch-time start succeeds — `_open_browser` then uses the
+# Optional backend hook (Linux): the native-window host. None elsewhere
+# (Windows opens browser tabs by design), and on Linux until the launch-time start succeeds — `_open_browser` then uses the
 # browser.
 _window_host = None
 _activation: str | None = None  # see _claim_activation_token
@@ -63,6 +63,7 @@ _host_start_lock = threading.Lock()
 #: keeps starting either way.
 _HOST_WAIT_S = 3.0
 
+update = getattr(_backend, "update", None)  # optional hook (Windows only)
 deintegrate = getattr(_backend, "deintegrate", None)  # optional hook (Linux only)
 
 _READY_TIMEOUT_S = 20.0
@@ -86,9 +87,9 @@ class _ExitReason(Enum):
     UPGRADE = auto()        # installer sent ShutdownForUpgrade over the pipe
     SERVER_DIED = auto()    # the Python server exited on its own
     RELAUNCH = auto()       # fused-render://relaunch: quit, then respawn the
-                             # AppImage on disk (Linux only — see
-                             # _open_command's appimage_path() capability
-                             # probe and _respawn_after_relaunch)
+                             # app (Linux: the AppImage on disk; Windows: the
+                             # launcher — see _can_relaunch and
+                             # _respawn_after_relaunch)
 
 
 def run(initial: protocol.Command) -> None:
@@ -128,6 +129,11 @@ def run(initial: protocol.Command) -> None:
     # Primary instance.
     if isinstance(initial, protocol.ShutdownForUpgrade):
         inst.release()
+        # No primary to tear down, but detached workers (template daemons)
+        # may still hold the install directory locked (Windows-only hook).
+        reap = getattr(instance, "reap_payload_processes", None)
+        if reap is not None:
+            reap(20.0)
         return
 
     paths = DesktopPaths.discover()
@@ -150,6 +156,8 @@ def run(initial: protocol.Command) -> None:
         login_enabled = False
 
     tray_handle = tray.start(port, login_enabled, paths)
+    if update is not None:
+        update.start_auto_checks(paths, tray_handle.set_update_available)
     pipe_requests: "queue.Queue[instance.Request]" = queue.Queue()
     pipe_thread = inst.serve(pipe_requests, paths.log)
 
@@ -239,6 +247,13 @@ def _event_loop(
                 _spawn_file_dialog(port, paths, relaunch=relaunch_requested)
             elif action is tray.TrayAction.OPEN_LOGS:
                 _spawn_call(paths, lambda: ui.open_path(paths.logs))
+            elif action is tray.TrayAction.DEFAULT_APPS:
+                open_default_apps = getattr(ui, "open_default_apps", None)
+                if open_default_apps is not None:
+                    _spawn_call(paths, open_default_apps)
+            elif action is tray.TrayAction.CHECK_UPDATES:
+                if update is not None:
+                    _spawn_update_check(paths)
             elif action is tray.TrayAction.UNINSTALL:
                 _spawn_uninstall_confirm(uninstall_confirm)
             elif action is tray.TrayAction.EXIT:
@@ -420,6 +435,15 @@ def _spawn_open(
     threading.Thread(target=worker, daemon=True, name="fused-render-open").start()
 
 
+def _spawn_update_check(paths: DesktopPaths) -> None:
+    """Run the manual update check off the loop — it blocks on network I/O and
+    its own dialogs. update.check is self-guarded, so a second click while a
+    check is already running is a no-op."""
+    threading.Thread(
+        target=update.check, args=(paths,), daemon=True, name="fused-render-update"
+    ).start()
+
+
 def _spawn_call(paths: DesktopPaths, action) -> None:
     """Run a tray action (Open app logs, ...) on a dedicated thread
     (same idiom as `_spawn_open`). These land on the loop thread that services
@@ -520,20 +544,20 @@ def _open_command(
             from fused_render import deeplink
 
             if deeplink.is_relaunch_url(command.path):
-                # fused-render://relaunch (D273), Linux only: signal the
+                # fused-render://relaunch (D273): signal the
                 # event loop rather than tearing the process down HERE — this
                 # runs on one of `_spawn_open`'s worker threads, and
                 # `_teardown` (tray -> pipe -> graceful shutdown -> job.close)
                 # must run on the loop thread that owns those queues/handles.
-                # `hasattr(startup, "appimage_path")` is the same capability
-                # probe `_respawn_after_relaunch` uses for the actual respawn:
-                # present on the Linux backend; a backend without it degrades
-                # to the untouched pre-Task-5 behaviour below (no tab, no
-                # relaunch; same as is_launch_url). `?reason=fda`
+                # `_can_relaunch()` is the same capability probe
+                # `_respawn_after_relaunch` uses for the actual respawn; a
+                # backend that cannot respawn degrades to the untouched
+                # pre-Task-5 behaviour below (no tab, no relaunch; same as
+                # is_launch_url). `?reason=fda`
                 # (deeplink.is_fda_relaunch_url) never reaches this branch —
                 # the two match disjoint, mutually exclusive URL forms — so it
                 # keeps falling through exactly as before.
-                if relaunch is not None and hasattr(startup, "appimage_path"):
+                if relaunch is not None and _can_relaunch():
                     relaunch.put(None)
                 return
             if deeplink.is_launch_url(command.path):
@@ -690,6 +714,12 @@ def _window_host_environment(paths: DesktopPaths) -> dict[str, str]:
     return module.server_environment(paths)
 
 
+def _can_relaunch() -> bool:
+    """Whether the live backend can restart the app: `startup.appimage_path`
+    (Linux) or `startup.respawn` (Windows)."""
+    return hasattr(startup, "appimage_path") or hasattr(startup, "respawn")
+
+
 def _respawn_after_relaunch(paths: DesktopPaths) -> None:
     """fused-render://relaunch, after `run()`'s call to `_teardown` above has
     already stopped the tray, pipe, and supervised server exactly as for
@@ -703,9 +733,26 @@ def _respawn_after_relaunch(paths: DesktopPaths) -> None:
     guard. `appimage_path()` itself returning None means this Linux process
     isn't running from an AppImage at all (an unpackaged dev supervisor) —
     nothing to Popen, so the process just exits."""
+    # A staged update takes the relaunch over (Windows: the downloaded
+    # installer is run now, with nothing of ours left running, and starts the
+    # new version itself). False on every other platform and when nothing is
+    # staged — see fused_render/update/__init__.py.
+    from fused_render import update as _update
+
+    if _update.apply_on_relaunch(paths.log):
+        return
     appimage_path = getattr(startup, "appimage_path", None)
     appimage = appimage_path() if appimage_path is not None else None
     if appimage is None:
+        # No AppImage: a backend with `startup.respawn` (Windows) starts its
+        # own successor. There it has to be created outside the Job Object,
+        # which only the backend knows how to do.
+        respawn = getattr(startup, "respawn", None)
+        if respawn is not None:
+            try:
+                respawn()
+            except OSError as error:
+                paths.log(f"relaunch respawn failed: {error}")
         return
     try:
         subprocess.Popen([str(appimage)], start_new_session=True, close_fds=True)
@@ -786,7 +833,11 @@ def _start_server(job: Job, paths: DesktopPaths, port: int, token: str):
     python = Path(sys.executable)
     if not python.is_file():
         raise FileNotFoundError(f"private Python runtime not found: {python}")
-    arguments = ["-I", "-m", "fused_render.cli", "serve", "--no-browser", "--port", str(port)]
+    arguments = [
+        "-I",
+        *getattr(_backend, "PYTHON_FLAGS", ()),  # optional backend hook
+        "-m", "fused_render.cli", "serve", "--no-browser", "--port", str(port),
+    ]
     return job.spawn(
         python,
         arguments,

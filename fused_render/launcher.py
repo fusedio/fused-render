@@ -60,7 +60,7 @@ import threading
 import time
 import urllib.parse
 
-from fused_render import _flavor, hotkey
+from fused_render import _flavor, _platform, hotkey
 from fused_render._view_url_codec import (app_page_path, canonical_fs_path, embed_url_path,
                                           entry_view_url_path, view_url_path)
 
@@ -803,7 +803,7 @@ def path_row(query: str) -> dict | None:
     if not (s.startswith(("/", "~")) or _DRIVE_RE.match(s) or s.startswith("\\\\")):
         return None
     candidates = [s]
-    if sys.platform != "win32" and "\\" in s:
+    if not _platform.IS_WINDOWS and "\\" in s:
         candidates.append(re.sub(r"\\(.)", r"\1", s))
     for c in candidates:
         try:

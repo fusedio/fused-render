@@ -124,8 +124,14 @@ def _fused_cli() -> str:
     directory = cli_dir()
     if not directory:
         return ""
-    candidate = os.path.join(directory, "fused")
-    return candidate if os.path.isfile(candidate) else ""
+    # `fused.cmd` exists only where the server wrote one: Windows, where the
+    # extensionless `fused` beside it is a sh script for Git Bash and not
+    # something a host can spawn (D549: the bare .cmd, no cmd.exe hop).
+    for name in ("fused.cmd", "fused"):
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate):
+            return candidate
+    return ""
 
 
 def _toml():

@@ -75,6 +75,7 @@ import secrets
 import threading
 import time
 
+from fused_render import _platform
 from fused_render import git_upstream as gu
 from fused_render.contrib import follow, replay, store
 
@@ -945,17 +946,17 @@ def _set_hook(root, on: bool) -> bool:
             return False
         os.makedirs(hooks, exist_ok=True)
         if current is not None and not os.path.exists(saved):
-            os.replace(path, saved)
+            _platform.replace(path, saved)
         tmp = path + ".fused-tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(_HOOK)
         os.chmod(tmp, 0o755)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
         return True
     if not ours:
         return False
     if os.path.exists(saved):
-        os.replace(saved, path)
+        _platform.replace(saved, path)
     else:
         os.unlink(path)
     return True

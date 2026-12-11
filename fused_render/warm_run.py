@@ -46,7 +46,6 @@ import json
 import logging
 import os
 import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -54,6 +53,8 @@ import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
+
+from fused_render import _platform
 
 logger = logging.getLogger(__name__)
 
@@ -279,10 +280,7 @@ def _kill(spare: _Spare) -> None:
     they do on the cold path)."""
     proc = spare.proc
     if spare.kind == "fused":
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            pass
+        _platform.kill_group(proc.pid)
     try:
         proc.kill()
     except OSError:

@@ -1814,6 +1814,36 @@ def _s3_sweep(base: str, keep: str) -> None:
             pass
 
 
+#: How long `_replace` rides out a Windows sharing violation.
+_REPLACE_RETRY_S = 2.0
+
+
+def _replace(src: str, dst: str) -> None:
+    """`os.replace`, retried on Windows while it is refused because the
+    target is momentarily held: another handle on it, or another replace of
+    the same name in flight (two identical calls in parallel, which is how
+    `s3_read` came back "Access is denied" there). WinError 5 and 32 only, on
+    a short backoff for up to `_REPLACE_RETRY_S`; any other failure, and every
+    failure on POSIX (where `winerror` is never set), is raised at once.
+    The seam's `replace` is the same thing; this script cannot import it."""
+    deadline = None
+    delay = 0.005
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32):
+                raise
+            now = time.monotonic()
+            if deadline is None:
+                deadline = now + _REPLACE_RETRY_S
+            elif now >= deadline:
+                raise
+            time.sleep(delay)
+            delay = min(delay * 2, 0.1)
+
+
 def _s3_save(url: str, start: int, end: int, head: bytes, rest) -> str:
     """Write `head` and then every chunk of `rest` to a scratch file; its path.
     Written to a temp name of this call's own and renamed only when exactly
@@ -1843,7 +1873,7 @@ def _s3_save(url: str, start: int, end: int, head: bytes, rest) -> str:
         if total != end - start:
             raise OSError("the read was cut short: %d of %d bytes arrived; try again"
                           % (total, end - start))
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)

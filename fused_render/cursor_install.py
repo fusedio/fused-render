@@ -17,6 +17,7 @@ import subprocess
 import threading
 import time
 
+from fused_render import _platform, login_path
 from fused_render import cursor_health, jobs
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -40,6 +41,9 @@ def install_argv() -> tuple:
     cursor_health.INSTALL_COMMAND_POSIX, shown before it runs — is exactly
     what runs."""
     display = cursor_health.install_command()
+    if _platform.IS_WINDOWS:
+        return (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-Command", display], display)
     return (["bash", "-c", display], display)
 
 
@@ -99,11 +103,11 @@ def _run(action: str, cmd, display: str) -> None:
              else "Checking for updates")
     try:
         proc = subprocess.Popen(
-            cmd,
+            _platform.cli_argv(cmd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
-            env=cursor_health._child_env(),
+            env=_platform.powershell_env(cursor_health._child_env()),
             **SUBPROCESS_KWARGS,
         )
     except (OSError, ValueError) as exc:
@@ -158,6 +162,7 @@ def _run(action: str, cmd, display: str) -> None:
     # on the augmented PATH) and re-adopts a shell-only one.
     health = None
     try:
+        login_path.refresh()
         health = cursor_health.summary_refreshed()
     except Exception:  # noqa: BLE001 - a probe that failed is not a failed install
         logger.warning("Cursor CLI %s finished but the re-probe failed", action)

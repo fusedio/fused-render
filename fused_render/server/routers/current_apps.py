@@ -46,6 +46,7 @@ import time
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel
 
+from fused_render import _platform
 from fused_render import current_apps, tasks_store, tasks_watch
 from fused_render._view_url_codec import canonical_fs_path
 from fused_render.server.common import _require_fused
@@ -273,7 +274,7 @@ def api_current_apps_rename(patch: RenamePatch):
     # has no place to keep that list.
     app_fused_dir.ensure(folder)
     try:
-        os.rename(folder, new)
+        _platform.rename(folder, new)
     except OSError as e:
         raise HTTPException(status_code=400, detail=f"rename failed: {e}")
     recorded = app_fused_dir.recorded_app_dir(new)

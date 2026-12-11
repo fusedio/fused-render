@@ -4751,6 +4751,7 @@ Extends D1343.
 - **Why.** The paired device is the user's own, not a stranger's text. The Mac-screen operations (take-over, profiles, encryption, access) must not reach the phone.
 
 ## D1359: Windows support removed (2026-10-14)
+Superseded by D1615.
 - **Decision.** macOS and Linux only: the Windows installer, supervisor backend, capture and clipboard backends, every `win32`/`nt` branch, the extra and the CI jobs are gone. `cli.main()` explicitly refuses on `win32`. File associations and the manifest signer moved to shared modules. Existing installs stop receiving updates.
 - **Why.** Owner-approved. Keeping dead branches lets them rot and keeps the Windows CI question alive. The wheel is platform-agnostic, so without the guard the first failure would be a random POSIX import.
 
@@ -5852,3 +5853,8 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 ## D1614: "Tasks on the left" is the right rail's geometry in a mirror, behind a preference (2026-12-11)
 - **Decision.** A Preferences switch (`tasks_left_enabled`, off by default; under Experimental flags) moves the task rail into the left bar's column (`SidebarFrame` `railSeat`; `ClaudeRail` portals its column into it), drops Recent from that bar, and puts the panel left of the tabs with CSS `order`. The row's DOM order is untouched. Placement rules stay written for a rail on the right: each rule that knows the side (`peekPlacement`, `dragResize`, `snapWidth`, `pushedPos`, `defaultPinBox`, `popoverPlacement`, `popoverDrag`, the safe cone) turns its boxes about the viewport's middle, asks the right-hand rule and turns the answer back (`platform/lib/rail-side`). Grip names in the rules stay as on a right rail; `dockGrips` and `dockEdge` translate to and from what is on screen. SPEC §56 WS-62.
 - **Why.** Akshil with Isaac: "see if we can move the task rail to the left side … under flag"; "one column, we remove recent apps and move right rail into left one"; "all interaction and UX and functionality should stay intact". A hand-written left-hand copy of each rule would drift from the right-hand one. A tab frame moved in the DOM reloads (TM-5), so the swap is CSS only.
+
+## D1615: Windows comes back behind a seam, with guardrails first (2026-11-28)
+Supersedes D1359.
+- **Decision.** Windows 10/11 x64 is a third backend behind the platform seam (`templates/shared/platutil.py`, `fused_render/paths.py`), never inline `win32` branches. It opens in the default browser (no native windows), ships an unsigned Inno Setup installer updated through the ed25519 manifest, and never starts a CLI through `cmd.exe` (`cli_argv`). Linux ratchets (`test_platform_seams.py`, `test_text_encoding.py`) fail a new POSIX-only call, inline OS check, bare `os.replace` or unpinned text open. `capabilities.py` declares what is off on Windows. `test-python-windows` blocks PRs, with `tests/windows_known_failures.txt` as the strict list of what does not pass yet.
+- **Why.** D1359 dropped Windows for rot: unexercised branches and a CI lane red on POSIX test assumptions. Each failure mode gets a mechanism before features port. Long form, measurements and open issues: `docs/WINDOWS_NATIVE_DESIGN.md` (decision record).

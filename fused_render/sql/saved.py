@@ -45,6 +45,8 @@ import shutil
 import threading
 import time
 
+from fused_render import _platform
+
 MAX_AGE_S = 7 * 24 * 3600.0
 STAGING_MAX_AGE_S = 3600.0
 #: Most files one run may hold.
@@ -166,12 +168,11 @@ def stage(run: str, index, src: str, account: str = "") -> None:
     dst = os.path.join(folder, str(index))
     tmp = os.path.join(folder, f".{index}.{secrets.token_hex(6)}.part")
     _link_or_copy(src, tmp)
-    if os.name != "nt":
-        # The same inode as the engine's `files/<name>`: read-only, so SQL
-        # writing that name cannot change the bytes kept here (files.py
-        # makes its links read-only for the same reason).
-        os.chmod(tmp, 0o444)
-    os.replace(tmp, dst)
+    # The same inode as the engine's `files/<name>`: read-only, so SQL
+    # writing that name cannot change the bytes kept here (files.py makes its
+    # links read-only for the same reason). POSIX only, inside the seam.
+    _platform.make_readonly(tmp)
+    _platform.replace(tmp, dst)
     # Touched so the staging sweep measures from the last file, not the first.
     os.utime(folder)
 
@@ -232,8 +233,8 @@ def commit(run: str, key: str, count, account: str = "") -> dict:
             old = None
             if os.path.exists(dst):
                 old = os.path.join(_runs_dir(), f".old-{key}-{secrets.token_hex(6)}")
-                os.replace(dst, old)
-            os.replace(folder, dst)
+                _platform.replace(dst, old)
+            _platform.replace(folder, dst)
         if old:
             # Engines that linked the old files keep them: a hard link
             # outlives the directory entry removed here.

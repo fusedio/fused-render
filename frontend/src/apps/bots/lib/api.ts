@@ -488,7 +488,8 @@ export const api = {
   browsers: () => get<{ ok: true; browsers: BrowserRow[] }>(`${B}/browsers`, "browsers"),
   browserOp: (id: string, body: BrowserOpBody) =>
     post<{ ok: true; name?: string; bot?: string }>(`${B}/browsers/${encodeURIComponent(id)}`, body, `browser ${body.op}`),
-  profiles: () => get<{ ok: true; profiles: ChromeProfile[] }>(`${B}/profiles`, "profiles"),
+  /** `note`: what to say before a copy (Windows: the copy starts signed out); "" or absent when nothing. */
+  profiles: () => get<{ ok: true; profiles: ChromeProfile[]; note?: string }>(`${B}/profiles`, "profiles"),
   presets: () => get<{ ok: true; presets: Preset[] }>(`${B}/presets`, "presets"),
   usage: () => get<UsageSummary>(`${B}/usage`, "usage"),
   failures: (id: string) => get<{ failures: UsageFailure[] }>(`${bid(id)}/failures`, "failures"),

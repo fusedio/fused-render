@@ -338,18 +338,48 @@ class _FakeRunPaths:
 
 
 class _FakeTrayHandle:
-    """Stand-in for `tray.TrayHandle`."""
+    """Stand-in for `tray.TrayHandle`. Carries `set_update_available` because
+    `run()` passes it to the backend's `update` module whenever there is one
+    (Windows): a fake without it raises AttributeError the moment that branch
+    runs."""
 
     actions = queue.Queue()
 
+    def __init__(self):
+        self.update_calls = []
+
     def stop(self) -> None:
         pass
+
+    def set_update_available(self, version: str) -> None:
+        self.update_calls.append(version)
+
+
+class _FakeUpdateModule:
+    """Stand-in for the backend's optional `update` module: calls `notify`
+    synchronously, so a test sees the real callable
+    (`tray_handle.set_update_available`) get invoked instead of merely
+    skipping past the `update is not None` branch."""
+
+    def __init__(self):
+        self.checked = threading.Event()
+
+    def start_auto_checks(self, paths, notify) -> None:
+        notify("9.9.9")
+
+    def check(self, paths) -> None:
+        self.checked.set()
 
 
 def _patch_run_up_to_the_event_loop(monkeypatch, calls, *, teardown):
     """Stub out every collaborator `run()` touches before and after
     `_event_loop` so the primary-instance branch runs for real, down to the
-    finally block under test, without spawning a real server, tray or pipe."""
+    finally block under test, without spawning a real server, tray or pipe.
+
+    Installs a fake `update` module too, so `run()` takes the
+    `update is not None` branch on every OS, not only where the real backend
+    supplies one."""
+    monkeypatch.setattr(core, "update", _FakeUpdateModule())
     inst = _FakePrimaryInstance(calls)
     monkeypatch.setattr(core.instance, "acquire", lambda names: inst)
     monkeypatch.setattr(core, "DesktopPaths", _FakeRunPaths)
@@ -389,6 +419,7 @@ def test_relaunch_releases_the_lock_before_respawning(monkeypatch):
     core.run(protocol.Open("fused-render://relaunch"))
 
     assert calls == ["release", "respawn"]
+    assert tray_handles[0].update_calls == ["9.9.9"]
 
 
 def test_relaunch_still_respawns_when_teardown_raises_supervisor_stopped_error(monkeypatch):
@@ -410,6 +441,149 @@ def test_relaunch_still_respawns_when_teardown_raises_supervisor_stopped_error(m
         core.run(protocol.Open("fused-render://relaunch"))
 
     assert calls == ["release", "respawn"]
+
+
+# ---- optional backend hooks the Windows backend supplies --------------------
+
+
+class _FakeStartupWithRespawn:
+    """Stand-in for the Windows `startup` module: no `appimage_path`, but a
+    `respawn()` that starts the successor itself (outside the Job Object)."""
+
+    def __init__(self, error=None):
+        self.calls = 0
+        self._error = error
+
+    def respawn(self):
+        self.calls += 1
+        if self._error:
+            raise self._error
+
+
+def test_open_command_signals_relaunch_when_the_backend_can_respawn(monkeypatch):
+    monkeypatch.setattr(core, "startup", _FakeStartupWithRespawn())
+    monkeypatch.setattr(core, "_open_browser", lambda url, token=None: pytest.fail(url))
+    relaunch = queue.Queue()
+
+    core._open_command(9000, protocol.Open("fused-render://relaunch"), relaunch)
+
+    assert relaunch.get_nowait() is None
+
+
+def test_respawn_after_relaunch_uses_the_backend_respawn_hook(monkeypatch):
+    startup = _FakeStartupWithRespawn()
+    monkeypatch.setattr(core, "startup", startup)
+    monkeypatch.setattr(core.subprocess, "Popen", lambda *a, **kw: pytest.fail("core spawned"))
+
+    core._respawn_after_relaunch(_Paths())
+
+    assert startup.calls == 1
+
+
+def test_a_failed_backend_respawn_is_logged_not_raised(monkeypatch):
+    monkeypatch.setattr(core, "startup", _FakeStartupWithRespawn(OSError("no launcher")))
+    paths = _Paths()
+
+    core._respawn_after_relaunch(paths)
+
+    assert paths.messages == ["relaunch respawn failed: no launcher"]
+
+
+def test_primary_shutdown_for_upgrade_runs_the_reap_hook(monkeypatch):
+    # No primary was running, so this launch is elected. Detached workers can
+    # still hold the install directory open; a backend with the hook sweeps.
+    calls = []
+    inst = _FakePrimaryInstance(calls)
+    monkeypatch.setattr(core.instance, "acquire", lambda names: inst)
+    monkeypatch.setattr(core.instance, "reap_payload_processes",
+                        lambda timeout: calls.append(("reap", timeout)), raising=False)
+
+    core.run(protocol.ShutdownForUpgrade())
+
+    assert calls == ["release", ("reap", 20.0)]
+
+
+def test_a_reap_timeout_fails_the_shutdown(monkeypatch):
+    # The installer reads the exit code: a sweep that could not clear the
+    # directory must not report a clean shutdown.
+    inst = _FakePrimaryInstance([])
+    monkeypatch.setattr(core.instance, "acquire", lambda names: inst)
+
+    def boom(timeout):
+        raise TimeoutError("processes under the installed payload did not stop")
+
+    monkeypatch.setattr(core.instance, "reap_payload_processes", boom, raising=False)
+    with pytest.raises(TimeoutError):
+        core.run(protocol.ShutdownForUpgrade())
+
+
+class _FakeJob:
+    def __init__(self):
+        self.spawned = None
+
+    def spawn(self, python, arguments, environment=None, output=None):
+        self.spawned = arguments
+        return object()
+
+
+def _server_arguments(monkeypatch, tmp_path):
+    monkeypatch.setattr(core, "_window_host_environment", lambda paths: {})
+    job = _FakeJob()
+    core._start_server(job, core.DesktopPaths.under(tmp_path), 9000, "token")
+    return job.spawned
+
+
+def test_the_server_gets_the_backends_interpreter_flags(monkeypatch, tmp_path):
+    # `-I` makes the interpreter ignore PYTHONUTF8, so the Windows backend asks
+    # for UTF-8 mode with a flag, which has to come before `-m`.
+    monkeypatch.setattr(core._backend, "PYTHON_FLAGS", ("-X", "utf8"), raising=False)
+    arguments = _server_arguments(monkeypatch, tmp_path)
+    assert arguments[:5] == ["-I", "-X", "utf8", "-m", "fused_render.cli"]
+
+
+def test_the_server_command_is_unchanged_without_interpreter_flags(monkeypatch, tmp_path):
+    monkeypatch.delattr(core._backend, "PYTHON_FLAGS", raising=False)
+    arguments = _server_arguments(monkeypatch, tmp_path)
+    assert arguments == ["-I", "-m", "fused_render.cli", "serve", "--no-browser",
+                         "--port", "9000"]
+
+
+class _ExitedProcess:
+    def wait(self, timeout_ms):
+        return True
+
+
+def _run_tray_action(monkeypatch, action):
+    """One pass of the event loop with `action` queued; the loop then ends
+    because the fake server has exited."""
+    tray_actions = queue.Queue()
+    tray_actions.put(action)
+    reason, _ = core._event_loop(9000, _ExitedProcess(), _Paths(), tray_actions, queue.Queue())
+    assert reason is core._ExitReason.SERVER_DIED
+
+
+def test_check_updates_runs_the_backend_update_check_off_the_loop(monkeypatch):
+    update = _FakeUpdateModule()
+    monkeypatch.setattr(core, "update", update)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.CHECK_UPDATES)
+    assert update.checked.wait(10)
+
+
+def test_check_updates_is_ignored_without_an_update_module(monkeypatch):
+    monkeypatch.setattr(core, "update", None)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.CHECK_UPDATES)  # must not raise
+
+
+def test_default_apps_opens_the_backends_settings_page(monkeypatch):
+    opened = threading.Event()
+    monkeypatch.setattr(core.ui, "open_default_apps", opened.set, raising=False)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.DEFAULT_APPS)
+    assert opened.wait(10)
+
+
+def test_default_apps_is_ignored_where_the_backend_has_none(monkeypatch):
+    monkeypatch.delattr(core.ui, "open_default_apps", raising=False)
+    _run_tray_action(monkeypatch, core.tray.TrayAction.DEFAULT_APPS)  # must not raise
 
 
 # ---- native-window host routing (Linux backend only; core._window_host) ----

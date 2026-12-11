@@ -1866,7 +1866,9 @@ def test_follow_waits_when_a_foreign_cursor_has_no_matching_records(
     out = run_cli(monkeypatch, capsys, "--follow", "--since-cursor", "other-5",
                   "--page", "/app/mine.html", "--timeout", "1", "--since", "all")
     assert "no new calls within 1s" in out, "must wait, not answer at once"
-    assert time.monotonic() - started >= 1.0, "the wait really happened"
+    # A tick of slack: the Windows monotonic clock steps ~16 ms, so a full
+    # 1 s wait can read as 0.99 s.
+    assert time.monotonic() - started >= 0.95, "the wait really happened"
 
 
 def test_follow_waits_when_the_cursor_cannot_be_found(store, monkeypatch, capsys):

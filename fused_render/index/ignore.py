@@ -27,17 +27,24 @@ import hashlib
 import os
 import re
 
-WINDOWS = os.sep == "\\"
+from fused_render import _platform
+from fused_render.paths import canon as _canon
 
 
-def norm(p: str) -> str:
+def norm(p: str, *, windows: bool | None = None) -> str:
     """Canonical path form for everything stored, matched, or compared:
-    forward slashes, no trailing slash (except a bare root). Windows accepts
-    `/` in every filesystem call, so the canonical form stays usable as-is —
-    which is why normalizing at the edges is enough and no code downstream
-    needs to think about separators. See specs/platform.md."""
-    if WINDOWS:
-        p = p.replace("\\", "/")
+    forward slashes, an upper-case drive letter (`fused_render.paths.canon`),
+    no trailing slash (except a bare root). Windows accepts `/` in every
+    filesystem call, so the canonical form stays usable as-is, which is why
+    normalizing at the edges is enough and no code downstream needs to think
+    about separators. See specs/platform.md.
+
+    The identity off Windows. `windows` is injectable so the Windows form is
+    tested on any host."""
+    if _platform.IS_WINDOWS if windows is None else windows:
+        # canon first: it knows `\\\\?\\C:\\x` and `\\\\server\\share`. The replace
+        # after it covers a relative or drive-relative spelling.
+        p = _canon(p).replace("\\", "/")
     return p
 
 

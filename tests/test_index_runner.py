@@ -48,6 +48,8 @@ def test_start_spawns_the_worker_as_a_module_not_a_file(tmp_path, spawned):
     assert argv[3] == os.path.join(cfg.runs_dir, started["run_id"])
 
 
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="fork vs posix_spawn is a POSIX concern: Windows spawns with CreateProcess")
 def test_start_spawns_without_forking_the_server(tmp_path, spawned):
     """The spawn kwargs must keep CPython on posix_spawn. `start_new_session`
     (or `preexec_fn`, or `close_fds=True`) forces fork()+exec, and a fork of

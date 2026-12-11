@@ -16,6 +16,8 @@ import os
 import sys
 import time
 
+from fused_render import _platform
+
 _FSE_MUST_SCAN_SUBDIRS = 0x01
 # user dropped | kernel dropped | id wrapped | root changed
 _FSE_BAD_FLAGS = 0x02 | 0x04 | 0x08 | 0x20
@@ -184,7 +186,7 @@ def save_state(cfg, root, event_id, uuid, devs):
     os.makedirs(cfg.dir, exist_ok=True)
     with open(cfg.fsevents_json + ".new", "w") as f:
         json.dump({"roots": roots}, f)
-    os.replace(cfg.fsevents_json + ".new", cfg.fsevents_json)
+    _platform.replace(cfg.fsevents_json + ".new", cfg.fsevents_json)
 
 
 def hint(cfg, root):

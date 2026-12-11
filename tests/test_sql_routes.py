@@ -425,11 +425,17 @@ def test_sql_cannot_reach_outside_files_from_any_session(client, home, sql):
     etc = os.path.join(os.path.abspath(os.sep), "etc", "passwd") if os.name != "nt" else str(outside)
     stmt = sql.format(outside=outside.resolve(), home=home.resolve(), etc=etc, port=9)
     sessions = (new_session(client), new_session(client))
-    before = set(os.listdir(home))
+    def entries():
+        # Not the `*-health.json` caches: the server's background CLI health
+        # warm-up writes them whenever its probe finishes, which on a slow
+        # Windows runner is in the middle of this test.
+        return {n for n in os.listdir(home) if not n.endswith("-health.json")}
+
+    before = entries()
     for sid in sessions:
         r = q(client, sid, stmt)
         assert r.status_code == 400 and r.json()["code"] == "engine_error", (stmt, r.text)
-    assert set(os.listdir(home)) == before
+    assert entries() == before
 
 
 def test_reading_inside_files_by_absolute_path_works(client):

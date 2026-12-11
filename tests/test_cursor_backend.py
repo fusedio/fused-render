@@ -434,8 +434,12 @@ def test_login_refuses_without_a_cli():
 
 # -------------------------------------------------------------- install
 
-def test_the_install_and_update_lines():
-    from fused_render import cursor_install
+def test_the_install_and_update_lines(monkeypatch):
+    from fused_render import _platform, cursor_install
+    # The POSIX installer; the PowerShell one Windows runs is pinned by
+    # test_agent_cli_windows.py. cursor_install and cursor_health both read
+    # this copy of the flag.
+    monkeypatch.setattr(_platform, "IS_WINDOWS", False)
     argv, display = cursor_install.install_argv()
     assert argv == ["bash", "-c", "curl https://cursor.com/install -fsS | bash"]
     assert display == cursor_health.INSTALL_COMMAND_POSIX

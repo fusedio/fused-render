@@ -27,7 +27,6 @@ import time
 from fastapi import APIRouter, Body, Header, Query, Request, Response
 from starlette.responses import StreamingResponse
 
-from fused_render import _platform
 from fused_render._platform import is_within
 from fused_render.bots import paths as bpaths
 from fused_render.bots import registry
@@ -67,7 +66,7 @@ async def forward_middleware(request: Request, call_next):
         # (the LAN listener admits a fixed set of ops under this prefix, lan.py `_DOORS`) would reach an op it
         # never admitted. No route has a dot segment, so the owner answers 404 to it as well.
         return _error("not found", 404)
-    if path.startswith(OWNED_PREFIXES) and not _platform.IS_WINDOWS and registry.needs_start():
+    if path.startswith(OWNED_PREFIXES) and registry.needs_start():
         # The boot hook starts the scheduler only on a machine that has used bots; the first bots request on
         # any other starts it (idempotent), so creating the first bot from the UI brings the scheduler up.
         import asyncio
@@ -464,7 +463,9 @@ def bots_browser_op(bid: str, body: dict = Body(...), x_fused: str | None = Head
 @router.get("/api/bots/profiles")
 @_handled
 def bots_profiles():
-    return {"ok": True, "profiles": _botmod().chrome_profiles()}
+    bm = _botmod()
+    # `note`: what the person must know before copying (Windows: the copy starts signed out), "" when nothing.
+    return {"ok": True, "profiles": bm.chrome_profiles(), "note": bm.chrome_profile_note()}
 
 
 @router.get("/api/bots/presets")

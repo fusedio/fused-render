@@ -77,6 +77,7 @@ import { pollBody, type SegmentView } from "./segments";
 import { advanceTurnClock } from "./turn-clock";
 import { inboxKey } from "./inbox";
 import { endActiveTasks, isActive, stillShown } from "./tasks";
+import { isAbsFsPath } from "@platform/lib/path-url";
 import { isNetworkFailure, isUnknownRun, troubleFromError, troubleFromMessage, troubleOf } from "./trouble";
 import type {
   Activity,
@@ -921,7 +922,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // The path a standing hint really names: an agent hint's own is empty, its
     // `prev` is the main agent's worktree.
     const standing = !cur ? null : cur.via === "agent" ? (cur.prev ?? null) : cur;
-    if (hint && hint.via === "exit" && hint.removed && standing && standing.path.startsWith("/") && standing.path !== hint.removed) return;
+    if (hint && hint.via === "exit" && hint.removed && standing && isAbsFsPath(standing.path) && standing.path !== hint.removed) return;
     let next = hint && hint.via !== "exit" ? hint : null;
     // Removing the checkout an agent hint's `prev` names drops only `prev`: the
     // isolated task is still running, so its label stays.
@@ -932,7 +933,7 @@ export function createChatController(deps: ControllerDeps): ChatController {
     // An isolated Task must not make the page forget the worktree the main
     // agent stands in: carry it as `prev` (the server does the same in a window
     // that can see it).
-    if (hint && hint.via !== "exit" && next && next.via === "agent" && !next.prev && standing && standing.path.startsWith("/") && standing.via !== "exit") {
+    if (hint && hint.via !== "exit" && next && next.via === "agent" && !next.prev && standing && isAbsFsPath(standing.path) && standing.via !== "exit") {
       next = { ...next, prev: { path: standing.path, branch: standing.branch, via: standing.via } };
     }
     if (next && next.via !== "agent" && cur && cur.via !== "agent" && cur.path !== next.path) replacedHint = cur;

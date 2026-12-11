@@ -17,6 +17,7 @@ import os
 import threading
 import time
 
+from fused_render import _platform
 from fused_render.index import fsevents
 from fused_render.index.config import IndexConfig
 from fused_render.index.ignore import (
@@ -206,7 +207,7 @@ def _child_progress(current=""):
         json.dump({"dirs": s.dirs, "files": s.files, "reused": s.reused,
                    "udirs": s.udirs, "devs": sorted(_CHILD["devs"]),
                    "current": current}, f)
-    os.replace(tmp, _CHILD["progress"])
+    _platform.replace(tmp, _CHILD["progress"])
 
 
 def _scan_subtree(subroot):

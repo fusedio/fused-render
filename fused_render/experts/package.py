@@ -22,6 +22,7 @@ import shutil
 import tempfile
 from datetime import datetime, timezone
 
+from fused_render import _platform
 from fused_render import appfile_container as container
 from fused_render.experts import home as hm
 from fused_render.experts import store
@@ -288,7 +289,7 @@ def write_to(spec_id: str, dest_path: str, *, memory: bool = False, origin_id: s
                  "origin": {"expert_id": lineage, "exported_at": now}}
         try:
             container.write(tmp, index, members, kind="expert")
-            os.replace(tmp, dest_path)
+            _platform.replace(tmp, dest_path)
         except container.ContainerError as e:
             raise ValueError(str(e))
         except OSError as e:

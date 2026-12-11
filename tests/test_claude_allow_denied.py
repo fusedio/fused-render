@@ -362,13 +362,20 @@ def _hooks(argv):
     return json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"]
 
 
+def _hook_line(hook):
+    """Everything a hook entry runs, as one string: the shell form's `command`
+    (POSIX), or the exec form's `command` + `args` (Windows, where no shell
+    quoting is valid in both Git Bash and PowerShell: `_platform.hook_entry`)."""
+    return " ".join([hook["command"], *hook.get("args", [])])
+
+
 def test_every_chat_gets_the_allow_once_hook(agent, tmp_path):
     (entry,) = _hooks(_argv(agent, tmp_path))
     assert entry["matcher"] == "*"
     (hook,) = entry["hooks"]
     assert hook["type"] == "command"
     assert ("--allow-once-hook=" + agent._chat_allow_once_path("chat1")
-            in hook["command"])
+            in _hook_line(hook))
 
 
 def test_a_chat_with_the_fused_cli_gets_its_bash_hook(agent, tmp_path, monkeypatch):
@@ -423,9 +430,9 @@ def test_breakout_keeps_its_hook_and_gains_the_allow_once_one(agent, tmp_path):
     argv = _argv(agent, tmp_path, breakout=True)
     breakout, allow_once = _hooks(argv)
     assert breakout["matcher"] == "Write|Edit|MultiEdit|NotebookEdit|mcp__.*"
-    assert "--breakout-hook=" in breakout["hooks"][0]["command"]
+    assert "--breakout-hook=" in _hook_line(breakout["hooks"][0])
     assert breakout["hooks"][0]["timeout"] == 10
-    assert "--allow-once-hook=" in allow_once["hooks"][0]["command"]
+    assert "--allow-once-hook=" in _hook_line(allow_once["hooks"][0])
     assert "Bash" in json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
 
 
@@ -435,7 +442,7 @@ def test_canvas_clone_keeps_its_hooks_and_gains_the_allow_once_one(
     argv = _argv(agent, tmp_path)
     settings = json.loads(argv[argv.index("--settings") + 1])["hooks"]
     assert len(settings["PreToolUse"]) == 2 and "PostToolUse" in settings
-    assert "--allow-once-hook=" in settings["PreToolUse"][-1]["hooks"][0]["command"]
+    assert "--allow-once-hook=" in _hook_line(settings["PreToolUse"][-1]["hooks"][0])
 
 
 def test_a_grant_from_before_the_server_rename_still_matches(tmp_path):

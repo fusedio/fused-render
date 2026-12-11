@@ -1240,7 +1240,7 @@ def write_sidecar(venv_dir: str, project_dir: str, digest: str) -> None:
     tmp = os.path.join(venv_dir, SIDECAR_NAME + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"path": _venv_identity(project_dir), "digest": digest}, f)
-    os.replace(tmp, os.path.join(venv_dir, SIDECAR_NAME))
+    _platform.replace(tmp, os.path.join(venv_dir, SIDECAR_NAME))
 
 
 def sidecar_matches(venv_dir: str, project_dir: str) -> bool:
