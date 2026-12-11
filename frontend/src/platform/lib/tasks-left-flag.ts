@@ -1,5 +1,5 @@
 // Whether the task rail and the chat panel stand on the LEFT of the window —
-// the `tasks_left_enabled` preference (shell/prefs.py). On, the left bar's
+// the `tasks_left_enabled` preference (shell/prefs.py; D1614, SPEC WS-62). On, the left bar's
 // recent apps leave it to make room. Default OFF — opt-in. While it is on,
 // TASKS_LEFT_CLASS sits on <html>, so CSS and the layout code can key on it.
 //

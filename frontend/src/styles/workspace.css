@@ -1180,7 +1180,7 @@ html.ws-panel-detaching * {
   cursor: grabbing !important;
 }
 
-/* ---- "TASKS ON THE LEFT" ----------------------------------------------------
+/* ---- "TASKS ON THE LEFT" (D1614, SPEC WS-62) --------------------------------
    (platform/lib/tasks-left-flag: `tasks-left` on <html>, a Preferences switch,
    off by default; Akshil with Isaac, 2026-12-11: "see if we can move the task
    rail to the left side … under flag", "one column, we remove recent apps and

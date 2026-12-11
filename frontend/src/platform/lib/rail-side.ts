@@ -5,7 +5,7 @@
 // here). On the left the rail's rings ride the left bar's own column, the
 // chat panel stands beside it and the tabs keep the rest of the window.
 //
-// ONE GEOMETRY, TURNED OVER. Every rule the rail's windows have — where a
+// ONE GEOMETRY, TURNED OVER (D1614). Every rule the rail's windows have — where a
 // card stands beside the rail, which of its edges a grip moves, the width
 // magnet, the push that clears a pin, the safe cone — was written for a rail
 // on the RIGHT, and each is proved there (rail-peek-lib, rail-slots-lib,
