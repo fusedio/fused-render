@@ -2362,6 +2362,21 @@ a.sys-link {
   --usage-near: color-mix(in srgb, var(--error) 55%, var(--warning));
 }
 
+/* The chip's session line: grey like the popup's bars, not the accent the
+   download line uses — it is always there, so it must not pull the eye until
+   the window is nearly spent. */
+.usage-chip .sc-progress-fill {
+  background: var(--fg-muted);
+}
+
+.usage-chip.is-line-warn .sc-progress-fill {
+  background: var(--usage-near);
+}
+
+.usage-chip.is-line-bad .sc-progress-fill {
+  background: var(--error);
+}
+
 .usage-foot .sys-link {
   color: var(--fg-muted);
 }

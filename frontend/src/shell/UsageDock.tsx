@@ -1,12 +1,15 @@
-// The status bar's Token chip, bottom left beside the System (monitor) chip:
+// The status bar's Tokens chip, bottom left just before the System (process
+// monitor) chip:
 // how much of each harness's plan is left, so a limit is not a surprise that
-// stops a chat halfway (Akshil: "call it token instead of usage, and put it
-// lower left side next to monitor").
+// stops a chat halfway (Akshil: "call it token instead of usage", then
+// "token → tokens … have it before process monitor").
 //
 // THE CHIP IS A WORD AND A LINE, NO FIGURE (Akshil: "don't show percentage
-// instead like we do in download we show a bar on top"): "Token", with the
+// instead like we do in download we show a bar on top"): "Tokens", with the
 // shown harness's short window (Claude's session) as the status chips' own
-// progress line along its top, and a dot only for the long windows — yellow
+// progress line along its top — grey, red-orange from 80% and red when spent
+// ("instead of accent color … normal white/grey, and when it is near limit we
+// change color") — and a dot only for the long windows — yellow
 // from 90% of a week or a month, red once one is spent — over EVERY harness,
 // so a nearly spent week on a tab that is not open still shows.
 //
@@ -73,6 +76,7 @@ export function UsageCardView({
   const line = shown.state === "ok" ? lineLimit(shown.limits) : null;
   const dot = anyLongDot(data.harnesses);
   const reset = line ? resetText(line.resets_at, nowMs) : "";
+  const lineLevel = line ? levelOf(line.percent) : "ok";
   const tabs = data.harnesses.length > 1;
   const tabId = (id: string) => `usage-tab-${id}`;
   // Arrow keys move between tabs (and select, as a tablist's tabs do); only
@@ -91,9 +95,9 @@ export function UsageCardView({
     btn?.focus();
   };
   return (
-    <div className="dl-host usage-chip" {...hostProps}>
+    <div className={`dl-host usage-chip is-line-${lineLevel}`} {...hostProps}>
       <StatusChip
-        label="Token"
+        label="Tokens"
         tone={dot === "none" ? "idle" : "on"}
         progress={line ? Math.min(1, Math.max(0, line.percent / 100)) : undefined}
         open={!collapsed}

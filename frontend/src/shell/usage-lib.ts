@@ -1,4 +1,4 @@
-// EVERY HARNESS'S PLAN LIMITS, for the status bar's Token chip
+// EVERY HARNESS'S PLAN LIMITS, for the status bar's Tokens chip
 // (shell/UsageDock.tsx) — the wire shape of `GET /api/agent-usage`
 // (fused_render/agent_usage.py) and the words the chip and its popup say about
 // it, kept pure where they can be.

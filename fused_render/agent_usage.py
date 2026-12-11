@@ -1,4 +1,4 @@
-"""Every switched-on harness's plan limits, for the status bar's Token chip.
+"""Every switched-on harness's plan limits, for the status bar's Tokens chip.
 
 One entry per harness that is switched on (agent_backends.registry) AND has
 limits to show — Claude (claude_usage.py), Copilot and Codex below. A harness

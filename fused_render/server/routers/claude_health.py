@@ -39,7 +39,7 @@ async def api_claude_health():
 @router.get("/api/agent-usage")
 async def api_agent_usage(force: bool = False, harness: str | None = None):
     """Every switched-on harness's plan limits (`agent_usage.usage`), for the
-    status bar's Token chip. A read — no X-Fused guard; `force` only skips the
+    status bar's Tokens chip. A read — no X-Fused guard; `force` only skips the
     five-minute hold (for `harness` alone when named), never a backoff. In a
     threadpool: a cold read is a credential spawn plus HTTPS calls."""
     return await run_in_threadpool(agent_usage.usage, force, harness)
