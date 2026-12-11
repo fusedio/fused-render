@@ -1148,6 +1148,11 @@ export default function WorkspaceHost({
   const newTab = (): boolean => {
     // The search is up over the window (SPEC §57): the keys are its own.
     if (isSearchOpen()) return true;
+    // The left bar's copy of the menu is up (D1616): the same menu, already
+    // open, with the keyboard on it. A second one over it would leave two
+    // menus up and two answers to where the keys go when they close
+    // (Bugbot on #2867).
+    if (railMenu) return true;
     // Pressed inside a tab's frame: that frame gets the keyboard back if the
     // menu closes with nothing picked (`menuReturn`).
     const from = document.activeElement;
