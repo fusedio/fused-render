@@ -76,32 +76,14 @@ def test_display():
 def test_settings_defaults(home):
     s = launcher.settings()
     assert s["hotkey"] == "alt+space" and s["display"] == "⌥Space"
-    assert s["row_modifier"] == "alt" and s["row_modifier_display"] == "⌥"
-    assert s["bound"] is None and s["pinned_bound"] is None
+    assert s["bound"] is None and "row_modifier" not in s
 
 
 def test_settings_corrupt_values_read_as_defaults(home):
     home.mkdir(parents=True, exist_ok=True)
     (home / "prefs.json").write_text(json.dumps(
-        {"launcher_hotkey": "nonsense", "launcher_row_modifier": "space"}))
+        {"launcher_hotkey": "nonsense"}))
     assert launcher.get_hotkey() == hotkey.DEFAULT_SPEC
-    assert launcher.get_row_modifier() == launcher.DEFAULT_ROW_MODIFIER
-
-
-def test_canonical_modifiers():
-    assert launcher.canonical_modifiers("Command") == "cmd"
-    assert launcher.canonical_modifiers("cmd+alt") == "alt+cmd"
-    for bad in ("", "space", "alt+space"):
-        with pytest.raises(hotkey.SpecError):
-            launcher.canonical_modifiers(bad)
-
-
-def test_pinned_specs_and_home_spec():
-    assert launcher.home_spec("alt") == "alt+0" and launcher.home_spec("") is None
-    assert hotkey.parse_spec(launcher.home_spec("alt"))[0] == 0x1D
-    assert launcher.pinned_specs("") == []
-    assert launcher.pinned_specs("alt") == [f"alt+{n}" for n in range(1, 10)]
-    assert all(hotkey.parse_spec(s) for s in launcher.pinned_specs("ctrl+alt"))
 
 
 # ---- search ------------------------------------------------------------------
@@ -162,9 +144,6 @@ def test_registry_desk_first_newest_first_then_workspace(home, tmp_path):
     assert len(paths) == len(set(paths))
     gamma = [r for r in reg if r["name"] == "gamma"]
     assert gamma and not gamma[0]["pinned"] and gamma[0]["title"] == "Gamma"
-    assert launcher.nth_pinned(1)["path"] == b and launcher.nth_pinned(2)["path"] == a
-    assert launcher.nth_pinned(1)["kind"] == "app"
-    assert launcher.nth_pinned(3) is None and launcher.nth_pinned(0) is None
 
 
 def test_folder_row_opens_the_app_entry_page_else_its_app_page():
@@ -222,25 +201,20 @@ def test_prefs_launcher_keys(home, tmp_path):
     launcher.native_hooks.update({"rebind": calls.append, "hotkey_bound": lambda: True})
     client = _client(tmp_path)
     got = client.get("/api/prefs").json()["launcher"]
-    assert got["hotkey"] == "alt+space" and got["bound"] is True and got["pinned_bound"] is None
+    assert got["hotkey"] == "alt+space" and got["bound"] is True
     r = client.put("/api/prefs", json={"launcher_hotkey": "cmd+shift+KeyL"}, headers=FUSED)
     assert r.status_code == 200
     assert r.json()["launcher"]["hotkey"] == "shift+cmd+l" and calls == ["shift+cmd+l"]
     r = client.put("/api/prefs", json={"launcher_hotkey": "KeyL"}, headers=FUSED)
     assert r.status_code == 400 and "modifier" in r.json()["error"]
     assert launcher.get_hotkey() == "shift+cmd+l"
-    # row modifier: stored canonically; the hook is told with None (no rebind)
+    # the retired row modifier is no known preference: nothing stored, no rebind
     r = client.put("/api/prefs", json={"launcher_row_modifier": "cmd+alt"}, headers=FUSED)
-    assert r.status_code == 200
-    assert r.json()["launcher"]["row_modifier"] == "alt+cmd"
-    assert r.json()["launcher"]["row_modifier_display"] == "⌥⌘"
-    assert calls == ["shift+cmd+l", None]
-    r = client.put("/api/prefs", json={"launcher_row_modifier": "space"}, headers=FUSED)
-    assert r.status_code == 400 and launcher.get_row_modifier() == "alt+cmd"
+    assert r.status_code == 400 and calls == ["shift+cmd+l"]
     # unguarded (no X-Fused header) is refused
     assert client.put("/api/prefs", json={"launcher_hotkey": "alt+space"}).status_code == 403
     stored = json.loads((home / "prefs.json").read_text())
-    assert stored["launcher_hotkey"] == "shift+cmd+l" and stored["launcher_row_modifier"] == "alt+cmd"
+    assert stored["launcher_hotkey"] == "shift+cmd+l" and "launcher_row_modifier" not in stored
     assert os.path.isfile(home / "prefs.json")
 
 

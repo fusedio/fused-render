@@ -129,10 +129,6 @@ describe("visibility", () => {
     expect(visibleSettings(ctx()).map((s) => s.id as string)).not.toContain("contrib");
   });
 
-  test("the launcher rows speak of apps", () => {
-    expect(visibleSettings(ctx()).find((s) => s.id === "launcher-row")!.label).toBe("Open the Nth app");
-  });
-
   test("Open search is on every platform; the launcher rows are the Mac app's", () => {
     const ids = (mac: boolean, launcher?: { available: boolean }) =>
       visibleSettings(ctx({ mac }, { launcher } as Partial<Prefs>)).map((s) => s.id as string);

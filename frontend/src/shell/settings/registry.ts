@@ -212,16 +212,6 @@ const ENTRIES = [
     available: ({ prefs }) => !!prefs.launcher?.available,
   },
   {
-    id: "launcher-row",
-    group: "general",
-    section: "Keyboard",
-    label: "Open the Nth app",
-    description: "Hold this and press 1–9 to open a recent app from anywhere. 0 opens the home window.",
-    keywords: "shortcut modifier number recent hotkey keyboard digit",
-    macOnly: true,
-    available: ({ prefs }) => !!prefs.launcher?.available,
-  },
-  {
     id: "auto-update",
     needs: "update",
     group: "general",

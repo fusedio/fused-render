@@ -1,4 +1,4 @@
-// General: appearance, windows, the launcher's shortcuts, updates.
+// General: appearance, windows, the launcher's shortcut, updates.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-hold";
 import {
@@ -8,7 +8,6 @@ import {
   putAutoDownloadUpdates,
   putChromiumWindowsEnabled,
   putLauncherHotkey,
-  putLauncherRowModifier,
   putNativeWindowsEnabled,
   putSpotlightAppsEnabled,
   putSearchHotkey,
@@ -32,7 +31,7 @@ import {
   searchKeyRefusal,
   specFromEvent,
 } from "@platform/lib/search-key";
-import { labelId, PrefToggleRow, SettingRow, usePrefWrite, type PrefControlProps, SettingSelect } from "./SettingRow";
+import { labelId, PrefToggleRow, SettingRow, type PrefControlProps, SettingSelect } from "./SettingRow";
 
 // Appearance is the one control here that is NOT server-backed: it is
 // per-browser-profile localStorage by decision (SPEC §30 AP-1 / D134), so a
@@ -244,16 +243,6 @@ export function ChromiumWindowsControl({ prefs, onChange }: PrefControlProps) {
 // the spec — what maps to a Carbon keycode whatever the keyboard layout. The
 // bind happens on the app's main thread a tick after the PUT, so the
 // response's `bound` is the previous state; the row re-reads shortly after.
-const ROW_MODIFIERS: { spec: string; label: string; title: string }[] = [
-  { spec: "alt", label: "⌥", title: "Option" },
-  { spec: "cmd", label: "⌘", title: "Command" },
-  { spec: "ctrl", label: "⌃", title: "Control" },
-  { spec: "alt+cmd", label: "⌥⌘", title: "Option-Command" },
-  { spec: "ctrl+alt", label: "⌃⌥", title: "Control-Option" },
-  // Canonical spelling (hotkey.MODIFIER_ORDER: ctrl, alt, shift, cmd) or it
-  // never reads as selected.
-  { spec: "alt+shift", label: "⌥⇧", title: "Option-Shift" },
-];
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]);
 const REBIND_REREAD_MS = 400;
 
@@ -351,8 +340,8 @@ export function LauncherHotkeyControl({ prefs, onChange }: PrefControlProps) {
 // above. The recorder listens on the WINDOW in the capture phase — ahead of
 // every document-level shortcut, the search's and ⌘T's included — so the chord
 // being pressed is recorded rather than acted on. In the Mac app the
-// launcher's system-wide shortcuts (⌥Space, ⌥1…9) would never reach the page:
-// they are suspended for the recording, as the launcher's recorder does, under
+// launcher's system-wide shortcut (⌥Space) would never reach the page:
+// it is suspended for the recording, as the launcher's recorder does, under
 // a hold of its own (launcher.py `suspend_hold`: it neither releases a
 // search's hold nor is released by one), re-asserted inside its expiry.
 export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
@@ -436,50 +425,6 @@ export function SearchHotkeyControl({ prefs, onChange }: PrefControlProps) {
         >
           {recording ? (hint ?? "Press keys…") : searchChordLabel(spec)}
         </Button>
-      }
-    >
-      {error && <ErrorBanner>{error}</ErrorBanner>}
-    </SettingRow>
-  );
-}
-
-export function LauncherRowControl({ prefs, onChange }: PrefControlProps) {
-  const launcher = prefs.launcher!;
-  const { busy, error, run } = usePrefWrite(onChange);
-  const reread = useRebindReread(onChange);
-  const rowsUnbound = launcher.pinned_bound === false;
-  return (
-    <SettingRow
-      id="launcher-row"
-      status={
-        rowsUnbound ? (
-          <span className="settings-warn">
-            Some of {launcher.row_modifier_display}1–9 could not be bound system-wide — another app may own them.
-          </span>
-        ) : (
-          "Your recently opened apps, newest first, then the sidebar's Projects — or, once you type, the Nth result."
-        )
-      }
-      control={
-        <ToggleGroup
-          aria-labelledby={labelId("launcher-row")}
-          value={[launcher.row_modifier]}
-          onValueChange={(v) => {
-            const spec = v[0] as string | undefined;
-            if (!spec || spec === launcher.row_modifier) return;
-            void run(() => putLauncherRowModifier(spec), reread);
-          }}
-          variant="outline"
-          size="sm"
-          spacing={0}
-          disabled={busy}
-        >
-          {ROW_MODIFIERS.map((m) => (
-            <ToggleGroupItem key={m.spec} value={m.spec} title={m.title} aria-label={m.title} className="min-w-9 px-2">
-              {m.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
       }
     >
       {error && <ErrorBanner>{error}</ErrorBanner>}

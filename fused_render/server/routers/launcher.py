@@ -7,8 +7,8 @@ keystroke (apps, files from the local index, and objects from the
 S3 bucket indexes). ``running`` comes from the window manager through
 `launcher.native_hooks["open_keys"]` — a plain attribute read, safe from
 this thread — and is empty wherever there are no windows. The settings are
-part of `/api/prefs` (shell/prefs.py: `launcher_hotkey`,
-`launcher_row_modifier`), not a route of their own.
+part of `/api/prefs` (shell/prefs.py: `launcher_hotkey`), not a route of
+their own.
 """
 import math
 import os
@@ -47,7 +47,7 @@ def _running() -> set[str]:
 def api_launcher_suspend(body: dict = Body(default={}),
                          x_fused: str | None = Header(default=None)):
     """Preferences is recording a shortcut (``{"on": true}``): the app
-    unbinds the live launcher and row shortcuts until ``{"on": false}``, so
+    unbinds the live launcher shortcut until ``{"on": false}``, so
     the keys being pressed reach the recorder. An in-app search (SPEC §57)
     holds them the same way while it is up, naming itself (``"holder"``) and
     re-asserting: the shortcuts come back only when the last hold goes

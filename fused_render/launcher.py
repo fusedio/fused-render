@@ -23,18 +23,16 @@ explorer at their ``s3://`` address. The bottom rows
 (`home_rows`: the shell home and the Bots page) sit under the list when the
 query is empty and rank with everything else when it is not.
 
-Settings live in ``prefs.json`` (shell/prefs.py), two keys::
+Settings live in ``prefs.json`` (shell/prefs.py), one key::
 
-    {"launcher_hotkey": "alt+space", "launcher_row_modifier": "alt"}
+    {"launcher_hotkey": "alt+space"}
 
-The hotkey opens the launcher (``hotkey.py`` spec syntax). The row
-modifier is the modifier (or ``+``-joined modifiers) that,
-with a digit 1–9, opens the Nth app of the empty-query list (nine global
-shortcuts, resolved at press time — the Nth recently opened app, the desk
-behind them); while the launcher is up, the Nth row shown. The SAME list
-when the query is empty, by design (owner, 2026-10-03). ``<modifier>+0``
-opens the shell home. One knob from the user's point of view. Missing or
-corrupt → the defaults (``hotkey.DEFAULT_SPEC`` / ``DEFAULT_ROW_MODIFIER``).
+The hotkey opens the launcher (``hotkey.py`` spec syntax) — the launcher's
+only system-wide shortcut. While the launcher is up, ⌥1…9 open the Nth row
+shown and ⌥0 the shell home (the page's own keys, launcher-view.ts). Missing
+or corrupt → the default (``hotkey.DEFAULT_SPEC``). A
+``launcher_row_modifier`` left in prefs.json by an older build (global
+``<modifier>+1…9`` app shortcuts, removed 2026-12-11) is ignored.
 
 ``search`` is pure and ranks by match quality then by registry order: a
 name that starts with the query, then a word inside the name that does,
@@ -43,7 +41,7 @@ then the query as a substring, then its letters in order (``"os"`` finds
 
 ``native_hooks`` is what the uvicorn thread may call into AppKit-land:
 `app.py` fills it once the panel exists (``rebind``, ``hotkey_bound``,
-``pinned_bound``, ``open_keys``); each hook hops to the main thread itself.
+``open_keys``); each hook hops to the main thread itself.
 Empty on every other platform and under ``fused-render serve``, where the
 settings still store but nothing binds.
 
@@ -66,8 +64,7 @@ from fused_render._view_url_codec import (app_page_path, canonical_fs_path, embe
 
 logger = logging.getLogger(__name__)
 
-MAX_RESULTS = 9  # one <modifier>-digit each
-DEFAULT_ROW_MODIFIER = "alt"
+MAX_RESULTS = 9  # one ⌥-digit each in the panel
 
 #: Filled by app.py on macOS once the panel exists. See the module docstring.
 native_hooks: dict = {}
@@ -121,69 +118,27 @@ def get_search_hotkey() -> str:
         return DEFAULT_SEARCH_HOTKEY
 
 
-def canonical_modifiers(spec) -> str:
-    """``"cmd+alt"`` → ``"alt+cmd"``; SpecError when empty or not all modifiers."""
-    parts = [p.strip().lower() for p in str(spec or "").split("+") if p.strip()]
-    if not parts:
-        raise hotkey.SpecError("pick at least one modifier")
-    names = set()
-    for m in parts:
-        m = hotkey.MODIFIER_ALIASES.get(m, m)
-        if m not in hotkey.MODIFIERS:
-            raise hotkey.SpecError(f"unknown modifier {m!r}")
-        names.add(m)
-    return "+".join(m for m in hotkey.MODIFIER_ORDER if m in names)
-
-
-def get_row_modifier() -> str:
-    raw = _read_prefs().get("launcher_row_modifier")
-    try:
-        return canonical_modifiers(raw) if isinstance(raw, str) else DEFAULT_ROW_MODIFIER
-    except hotkey.SpecError:
-        return DEFAULT_ROW_MODIFIER
-
-
-def pinned_specs(modifier: str) -> list[str]:
-    """The nine specs ``<modifier>+1`` … ``+9``; empty when off."""
-    return [f"{modifier}+{n}" for n in range(1, 10)] if modifier else []
-
-
-def home_spec(modifier: str) -> str | None:
-    """``<modifier>+0`` opens the shell home."""
-    return f"{modifier}+0" if modifier else None
-
-
-def modifier_display(spec: str) -> str:
-    """``"alt+cmd"`` → ``"⌥⌘"``."""
-    names = set(str(spec or "").split("+"))
-    return "".join(hotkey.MODIFIER_SYMBOLS[m] for m in hotkey.MODIFIER_ORDER if m in names)
-
-
 def settings() -> dict:
-    """What the pages read: both shortcuts with display forms, whether the
+    """What the pages read: the shortcut with its display form, whether the
     panel exists in THIS process (the packaged macOS app installs the
     hooks; a `fused-render serve` on a Mac has no panel, so the Preferences
     section stays hidden there), whether the system accepted the
-    bindings (None = nothing has tried)."""
-    spec, row = get_hotkey(), get_row_modifier()
+    binding (None = nothing has tried)."""
+    spec = get_hotkey()
     bound = native_hooks.get("hotkey_bound")
-    pinned = native_hooks.get("pinned_bound")
     return {
         "available": sys.platform == "darwin" and "rebind" in native_hooks,
         "hotkey": spec,
         "display": hotkey.display(spec),
-        "row_modifier": row,
-        "row_modifier_display": modifier_display(row),
         "bound": bound() if bound is not None else None,
-        "pinned_bound": pinned() if pinned is not None else None,
     }
 
 
 # ---- who holds the live shortcuts suspended (POST /api/launcher/suspend) -----------------
 
 #: How long a named hold lasts without being re-asserted. An in-app search
-#: (SPEC §57) holds the launcher's system-wide shortcuts while it is up (else
-#: ⌥1…9 would open the Nth app natively instead of its Nth row) and re-asserts
+#: (SPEC §57) holds the launcher's system-wide shortcut while it is up (else
+#: ⌥Space would open the native panel over it) and re-asserts
 #: well inside this; a window that dies without saying so (a crash, no
 #: `pagehide`) lets go when it runs out, so ⌥Space is never dead for good.
 SUSPEND_TTL_S = 45.0
@@ -283,10 +238,9 @@ def expire_suspend_holds() -> None:
             _apply_suspend(False)
 
 
-def notify_settings_changed(hotkey_spec: str | None) -> None:
-    """After a settings write: rebind the launcher shortcut (``hotkey_spec``
-    given) or just refresh the row shortcuts and the page (None). A no-op
-    where no panel exists."""
+def notify_settings_changed(hotkey_spec: str) -> None:
+    """After a settings write: rebind the launcher shortcut. A no-op where
+    no panel exists."""
     rebind = native_hooks.get("rebind")
     if rebind is not None:
         rebind(hotkey_spec)
@@ -303,7 +257,7 @@ BOTS_ROW = {"home": True, "path": "", "url": "/bots", "name": "Fused Bot",
 
 
 def home_rows() -> list[dict]:
-    """The bottom rows: the shell home (``kind: "home"``, ``<modifier>+0``)
+    """The bottom rows: the shell home (``kind: "home"``, ⌥0 in the panel)
     and the Bots page (`BOTS_ROW`) after it."""
     name = _flavor.display_name()
     home = {"home": True, "path": "", "url": "/", "name": name, "title": name, "kind": "home",
@@ -679,17 +633,6 @@ def invalidate() -> None:
         _cache = None
 
 
-def nth_pinned(n: int) -> dict | None:
-    """The ROW the global ``<modifier>+n`` opens (1-based): the ``n``-th row
-    of the empty-query list — exactly what the panel shows before any typing,
-    so the digit means the same app (or bot) whether or not the panel is up.
-    A row rather than a path because the caller dispatches on ``kind`` (an
-    app path vs a bot id). Through `registry`, so the per-keystroke cache
-    serves a press too. None past the end."""
-    rows = search("", registry())
-    return rows[n - 1] if 1 <= n <= len(rows) else None
-
-
 # ---- search ----------------------------------------------------------------------------
 
 def _subsequence(q: str, s: str) -> bool:
@@ -741,7 +684,7 @@ def search(query: str, rows: list[dict], limit: int = MAX_RESULTS) -> list[dict]
 def results(query: str, running=frozenset()) -> list[dict]:
     """``search`` over the live registry plus the bottom rows (`home_rows`).
     An empty query: the list, then the bottom rows after it, never counted
-    against the limit — the shell itself on ``<modifier>+0``, the Bots page
+    against the limit — the shell itself (⌥0 in the panel), the Bots page
     beside it. A typed query: the bottom rows take part in the search like
     any row, ranked by `_score` and counted against the limit, so "fus"
     finds the Bots row where it ranks rather than pinning it last; they come
