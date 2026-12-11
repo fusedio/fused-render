@@ -82,7 +82,6 @@ const ROW_KIND: Record<string, string> = { task: "Task", breakout: "Breakout", c
 
 function Overview({ s, o, waiting, onRead }: { s: Expert; o: ExpertOverview; waiting: number; onRead: (sha: string) => void }) {
   const kinds = (Object.entries(o.helped) as [string, number][]).filter(([, n]) => n > 0);
-  const total = kinds.reduce((a, [, n]) => a + n, 0);
   const [topKind, topN] = kinds.reduce<[string, number]>((m, k) => (k[1] > m[1] ? k : m), ["", 0]);
   const stat = o.card?.stat ? { value: o.card.stat.value, label: o.card.stat.label, own: true }
     : topN ? { value: String(topN), label: plural(topN, topKind), own: false } : null;
@@ -119,7 +118,7 @@ function Overview({ s, o, waiting, onRead }: { s: Expert; o: ExpertOverview; wai
         </div>
       ) : null}
       {o.recent.length ? <div className="xp-ov-sec">
-        <p className="xp-lbl">Lately{total > o.recent.length ? <span className="xp-ov-total">{`${total} in all`}</span> : null}</p>
+        <p className="xp-lbl">Lately</p>
         <ul className="xp-rows">
           {o.recent.map((r) => {
             const head = <span className="xp-line"><span className={`xp-ov-kind k-${r.kind}`}>{ROW_KIND[r.kind]}</span><span className="xp-origin">{r.title}</span>{when(r.at)}</span>;

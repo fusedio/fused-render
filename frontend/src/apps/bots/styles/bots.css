@@ -731,7 +731,6 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
 .bots-page .xp-ov-tile.own b { color: var(--accent-text); }
 .bots-page .xp-ov-tile[class*=" k-"] b { color: var(--k); }
 .bots-page .xp-ov-tile span { min-width: 0; font-size: 12px; line-height: 1.3; }
-.bots-page .xp-ov-total { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 11px; }
 .bots-page .xp-ov .xp-rows { gap: 6px; }
 .bots-page .xp-ov .xp-row { border-radius: 12px; background: var(--ov-tile); }
 .bots-page .xp-ov .xp-head { padding: 9px 12px; border-radius: 12px; }

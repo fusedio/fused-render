@@ -104,7 +104,6 @@ test("Overview: its own card and tiles, a task opening in Tasks, a question seed
   expect(t).toContain("Canvases are my happy place.");
   expect(t).toContain("canvases");  // its own stat
   expect(t).toContain("things it knows");  // 4 facts + 1 skill
-  expect(t).toContain("3 in all");  // 3 helped, 2 shown
   expect(r.root.findAll((n) => n.type === "a" && n.props.href === "/tasks?peek=sess-task-1")).toHaveLength(1);
   expect(r.root.findAll((n) => n.type === "a" && String(n.props.href).includes("sess-b"))).toHaveLength(0);  // a breakout is no task
 
