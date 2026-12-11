@@ -55,10 +55,13 @@ finish with a summary in your own chat — I read it from your transcript.
 2. If .venv/bin/python or fused_render/static/shell-dist/index.html is missing,
    or pyproject.toml / frontend/package.json changed: bash .devcontainer/post-create.sh
 3. bash .devcontainer/start-server.sh, then wait (10 minutes at most) for
-   '==> ready:' or '==> NOT ready:' in /tmp/fused-render-dev.log; then
-   curl http://127.0.0.1:PORT/api/health. If neither line comes, or dev.sh has
-   exited (a failed first build prints neither), report the log's last 40 lines.
-   If PORT is taken, report what holds it (ss -ltnp) instead of picking another port.
+   '==> ready:' or '==> NOT ready:' in /tmp/fused-render-dev.log.
+   On '==> ready:' curl http://127.0.0.1:PORT/api/health and go on to 4.
+   On '==> NOT ready:', if neither line comes, or if dev.sh has exited (a
+   failed install or first build prints neither): STOP here. Report the log's
+   last 40 lines and what holds PORT (ss -ltnp). No health check and no step 4:
+   another server on PORT would answer both, and the results would be its, not
+   this branch's. Do not pick another port.
 4. Playwright (NODE_PATH=$(npm root -g)) against http://127.0.0.1:PORT/:
    page title, console errors, failed requests, screenshot /tmp/fr-home.png.
    Then: <TASK-SPECIFIC CHECKS: the pages/flows this change touches>.

@@ -14569,8 +14569,10 @@ off side.
   pinned window that floats keeps its place on screen when the switch
   flips. The switch applies at once in every window and no tab reloads: the
   row's DOM order (tabs, panel, rail) never changes, the panel is put first
-  by CSS `order` (TM-5). Under 700px the left bar stays, because it carries
-  the tasks. Off, everything is as it was.
+  by CSS `order` (TM-5). A Preferences page open in another window follows
+  that write too, so its switch never says one side while the window stands
+  on the other. Under 700px the left bar stays, because it carries the tasks.
+  Off, everything is as it was.
 
 ## 57. In-App Search — The Launcher, Inside The Window (D1556)
 

@@ -273,3 +273,58 @@ test("another document's PUT, told on the prefs channel, is adopted and beats a 
   await answer(0, { tasks_left_enabled: false }); // the first read, departed before the channel's word
   expect(m.tasksLeftNow()).toBe(true);
 });
+
+test("a window return that joins a re-read still out does not renew it: a publish made in between beats it", async () => {
+  const m = await load();
+  await answer(0, { tasks_left_enabled: false });
+  rereadPrefsNow(); // the window comes back: one GET leaves
+  const out = pending.length - 1;
+  m.publishTasksLeft(true); // the switch is flipped here while it is out
+  rereadPrefsNow(); // the window comes back again: the same GET is handed over again
+  expect(pending.length - 1).toBe(out); // joined, not asked twice
+  await answer(out, { tasks_left_enabled: false }); // the answer from before the flip
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});
+
+test("a slow first read answered after a re-read's newer answer is dropped", async () => {
+  store.set(KEY, "1");
+  const m = await load(); // the first read leaves
+  rereadPrefsNow(); // a second one leaves while it is out
+  expect(pending.length).toBe(2);
+  // The re-read saw a later write; it says what the memo says, so nothing changes on screen.
+  await answer(1, { revision: 12, tasks_left_enabled: true });
+  expect(m.tasksLeftNow()).toBe(true);
+  await answer(0, { revision: 10, tasks_left_enabled: false }); // from before that write
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});
+
+test("the later write wins whichever read arrives first, and an answer with no revision lands", async () => {
+  const m = await load();
+  rereadPrefsNow();
+  await answer(0, { revision: 10, tasks_left_enabled: false }); // the older answer, first
+  await answer(1, { revision: 12, tasks_left_enabled: true }); // the newer one, after it
+  expect(m.tasksLeftNow()).toBe(true);
+  rereadPrefsNow();
+  await answer(2, { tasks_left_enabled: false }); // an old server: nothing to compare, so it lands
+  expect(m.tasksLeftNow()).toBe(false);
+  expect(store.get(KEY)).toBe("0");
+});
+
+test("the channel's word, when it is older than a read already taken, is dropped", async () => {
+  if (typeof BroadcastChannel !== "function") return;
+  const m = await load();
+  await answer(0, { revision: 12, tasks_left_enabled: true }); // a read that saw the later write
+  const sub = count(m);
+  const ch = new BroadcastChannel("fused-render:prefs");
+  ch.postMessage({ prefs: { revision: 11, tasks_left_enabled: false } }); // a slower PUT's answer, told late
+  ch.postMessage({ prefs: { revision: 12, reader: { enabled: true }, tasks_left_enabled: true } }); // a marker: the first was heard
+  ch.close();
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(sub.calls).toBe(0);
+});

@@ -193,7 +193,9 @@ export function LivePreviewsControl({ prefs, onChange }: PrefControlProps) {
 // document through the memo's storage event: this page is an iframe). An
 // answer that comes back after a newer prefs write was heard — another
 // window's — is not published over it (CodeRabbit, #2856): the layout would
-// swing back to the older side in every window.
+// swing back to the older side in every window. The page drops that answer
+// too (Preferences follows the prefs channel), so the switch keeps saying what
+// the layout does.
 export function TasksLeftControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow

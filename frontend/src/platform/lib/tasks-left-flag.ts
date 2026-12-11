@@ -85,30 +85,64 @@ function adopt(next: boolean): void {
 // Before first paint: the memo's "on" is on <html> as soon as this module loads.
 applyClass(value);
 
+/** The newest prefs `revision` taken here, from a read or from the channel.
+ *  It grows with every prefs write (shell/prefs.py `_REVISION`), so of two
+ *  answers the larger is the newer one, whichever arrived first. */
+let newest = -Infinity;
+
+/** Older than an answer already taken? One with no revision (an old server)
+ *  never is. */
+function outdated(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < newest;
+}
+
 /** A prefs answer: the memo and the value follow it. */
 function take(p: Prefs): void {
+  if (typeof p.revision === "number" && p.revision > newest) newest = p.revision;
   const next = p.tasks_left_enabled === true;
   memoWrite(next);
   adopt(next);
 }
 
+/** Reads already taken in. prefs-reread hands the SAME in-flight GET to every
+ *  window return made while it is out; taking it in again would give that old
+ *  request the generation and memo of the later moment, and its answer would
+ *  then pass both guards and land over a publish made in between
+ *  (CodeRabbit, #2856). */
+const registered = new WeakSet<Promise<Prefs>>();
+/** How many reads have landed here, and the memo as the last one left it. A
+ *  read that lands while another is still out changes the memo too, and that
+ *  change is this document's own, not another document's. */
+let landings = 0;
+let landedMemo: boolean | null = null;
+
 /** ONE READ'S ANSWER, UNLESS SOMETHING NEWER WAS HEARD MEANWHILE. A publish
- *  or another document's word bumps `generation`. And a memo that changed
- *  since the read left was written by another document whose `storage` event
- *  has not reached this one yet (a write shows at once, its event is queued):
- *  where it says the other side, that write is the newer answer, and landing
- *  the read over it would put the old side back in the memo for every
- *  document (CodeRabbit, #2856). Where it says the same, the two agree. A
+ *  or another document's word bumps `generation`. An answer older than one
+ *  already taken (`outdated`) is a slow read overtaken by a later one: the
+ *  first read landing after a re-read that saw a newer write, which would
+ *  swing the layout back (same PR). And a memo that is not what this read
+ *  should find — as it stood when the read left, or as a read of this
+ *  document's own that landed meanwhile left it — was written by another
+ *  document whose `storage` event has not reached this one yet (a write shows
+ *  at once, its event is queued): where it says the other side, that write is
+ *  the newer answer, and landing the read over it would put the old side back
+ *  in the memo for every document. Where it says the same, the two agree. A
  *  failed read is not an answer: what stands, stands. */
 function read(fresh: Promise<Prefs>): void {
+  if (registered.has(fresh)) return;
+  registered.add(fresh);
   const departed = generation;
+  const landed = landings;
   const memoWas = memoRead();
   fresh
     .then((p) => {
-      if (generation !== departed) return;
+      if (generation !== departed || outdated(p)) return;
+      const expected = landings === landed ? memoWas : landedMemo;
       const memoNow = memoRead();
-      if (memoNow !== memoWas && memoNow !== (p.tasks_left_enabled === true)) return;
+      if (memoNow !== expected && memoNow !== (p.tasks_left_enabled === true)) return;
       take(p);
+      landings += 1;
+      landedMemo = memoRead();
     })
     .catch(() => {
       /* a failed read is not an answer: the memo's value stands */
@@ -121,8 +155,10 @@ if (typeof window !== "undefined") {
   try {
     // A window coming back re-reads — one GET for every flag module.
     onPrefsReread(read);
-    // Another document's PUT: newer than any read still in flight here.
+    // Another document's PUT: newer than any read still in flight here —
+    // unless a read has already brought a later write than this one.
     onPrefsWrittenElsewhere((p) => {
+      if (outdated(p)) return;
       generation += 1;
       take(p);
     });
