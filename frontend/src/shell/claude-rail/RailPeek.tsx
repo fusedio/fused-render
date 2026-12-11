@@ -157,7 +157,7 @@ import { PlaceTags } from "./PlaceTags";
 // THE ONE TASK HEAD (design.md "One task head, everywhere").
 import { TaskHead } from "@shell/TaskHead";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { railTaskMenu } from "./rail-task-menu";
+import { railTaskMenu, readFromMenu } from "./rail-task-menu";
 import { CANVAS_FOCUS_PARAM } from "@apps/canvases/api";
 import {
   PEEK_MAX_HEIGHT,
@@ -1478,6 +1478,11 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
         onHeld(false);
         onDismiss("door");
       },
+      // The ring's right-click's own rows (owner, 2026-12-11), minus Open
+      // chat — the chat is this window: the head's star in words, and the
+      // read mark both ways.
+      star: { on: starOf(head.t), onToggle: () => void toggleStar(head.t) },
+      read: { unread: head.t.unread > 0, onToggle: () => readFromMenu(head.t.key, !(head.t.unread > 0)) },
     });
     return (
     <AgentProvider backend={menu.backend}>

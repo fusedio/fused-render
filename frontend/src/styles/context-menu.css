@@ -211,3 +211,26 @@ a.context-menu-item {
   transform-origin: right top;
 }
 
+
+/* THE MENU'S HEAD (ContextMenu `header`; owner, 2026-12-11: a rail task's
+   right-click shows "first line … the same things we show in tooltip, then
+   the options"): the ring hover row's own markup and classes (tasks.css
+   `.hint-row*`: status, title, folder pill, count, time), in a row's inset,
+   never a row itself — no hover, no pointer. The title wraps at the menu's
+   measure (ContextMenu `maxWidth`) rather than clipping, as the hover row's
+   does. */
+.context-menu-head {
+  padding: 5px 10px 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg);
+  white-space: normal;
+  overflow-wrap: break-word;
+  cursor: default;
+}
+/* The status ring rides the title's first line (the facts' baseline would
+   lift an empty ring off it). */
+.context-menu-head .hint-row > .schedule-ring {
+  align-self: flex-start;
+  margin-top: 1px;
+}

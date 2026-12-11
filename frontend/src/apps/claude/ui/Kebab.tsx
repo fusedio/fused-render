@@ -21,7 +21,8 @@
 // `refreshArchiveOpt` then re-reads the listing and corrects a WORD rather than
 // the menu's height (T:13130-13140, 2026-08-24).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessagesSquare } from "lucide-react";
+import { CheckCheck, MessagesSquare, PanelRight, Star } from "lucide-react";
+import { MenuIcons } from "@platform/ui/MenuIcons";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -336,6 +337,21 @@ export interface KebabProps {
    * always was.
    */
   extraItems?: KebabExtraItem[];
+  /**
+   * THE RAIL'S OWN ROWS, in the first group (owner, 2026-12-11: the task's
+   * right-click had "no option to add to fav or mark unread … first line
+   * show the same things we show in tooltip, then the options"). Most-used
+   * first, then the hand-offs, then filing — the one order of both faces
+   * (rail-task-menu `railTaskMenu` hands them to the ring's right-click and
+   * the rail window's ⋮ alike). Each absent: no row.
+   *   * `openChat`: the chat into the right panel — only where it is not on
+   *     screen already (a right-clicked ring, never the ⋮ of its own head);
+   *   * `favourite`: the head's star, as words;
+   *   * `unread`: read or unread, whichever the task is not.
+   */
+  openChat?: (() => void) | undefined;
+  favourite?: { on: boolean; onToggle: () => void } | undefined;
+  unread?: { on: boolean; onToggle: () => void } | undefined;
 }
 
 /** One host row (`KebabProps.extraItems`): a label, its mark, the press. */
@@ -398,6 +414,9 @@ export function useTaskMenu(
     breakout,
     asking = false,
     extraItems,
+    openChat,
+    favourite,
+    unread,
   }: KebabProps,
   startOpen: boolean,
 ) {
@@ -802,7 +821,33 @@ export function useTaskMenu(
   // door, then the hand-offs, then filing — a separator between groups, an
   // icon on every row.
   const rows: TaskMenuRow[] = [];
-  if (breakout || extraItems?.length) {
+  if (openChat) {
+    rows.push({
+      id: "open-chat",
+      label: TASK_ACTION_LABELS.openChat,
+      icon: <PanelRight size={16} strokeWidth={1.6} aria-hidden="true" />,
+      onClick: () => openChat(),
+    });
+  }
+  const own: TaskMenuRow[] = [];
+  if (favourite) {
+    own.push({
+      id: "favourite",
+      label: favourite.on ? TASK_ACTION_LABELS.unfavourite : TASK_ACTION_LABELS.favourite,
+      icon: <Star size={16} strokeWidth={1.6} fill={favourite.on ? "currentColor" : "none"} aria-hidden="true" />,
+      onClick: () => favourite.onToggle(),
+    });
+  }
+  if (unread) {
+    own.push({
+      id: "read",
+      label: unread.on ? TASK_ACTION_LABELS.markRead : TASK_ACTION_LABELS.markUnread,
+      // The Tasks row's own "seen" double tick; the unread ring's mark back.
+      icon: unread.on ? <CheckCheck size={16} strokeWidth={1.6} aria-hidden="true" /> : MenuIcons.unread,
+      onClick: () => unread.onToggle(),
+    });
+  }
+  if (breakout || extraItems?.length || rows.length || own.length) {
     if (breakout) {
       rows.push({
         id: "breakout",
@@ -822,6 +867,7 @@ export function useTaskMenu(
         onClick: () => item.onClick(),
       }),
     );
+    rows.push(...own);
     if (showHandoffs || showFiling) rows.push("separator");
   }
   // NOT FOR AN AGENT SWITCHED OFF IN PREFERENCES (D17): the command hands the
@@ -1030,9 +1076,24 @@ export function TaskContextMenu({
   y,
   anchorEl,
   hintStop,
+  header,
+  place,
   onDone,
   ...props
-}: KebabProps & { x: number; y: number; anchorEl?: Element | null; hintStop?: boolean; onDone: () => void }) {
+}: KebabProps & {
+  x: number;
+  y: number;
+  anchorEl?: Element | null;
+  hintStop?: boolean;
+  /** The task's own row over the menu's (ContextMenu `header`). */
+  header?: React.ReactNode;
+  /** WHERE IT STANDS (owner, 2026-12-11: "menu not aligned properly"):
+   *  `x` its right edge, `y` its head's first line, `maxWidth` the room left of
+   *  `x` — beside the thing right-clicked, never at the raw pointer. Absent:
+   *  at the pointer, as any right-click menu. */
+  place?: { maxWidth: number };
+  onDone: () => void;
+}) {
   const menu = useTaskMenu(props, true);
   const menuOpenChange = menu.onOpenChange;
   const close = useCallback(() => menuOpenChange(false), [menuOpenChange]);
@@ -1047,7 +1108,18 @@ export function TaskContextMenu({
   }, [menu.idle, onDone]);
   return (
     <>
-      {menu.open && !empty ? <ContextMenu x={x} y={y} anchorEl={anchorEl} hintStop={hintStop} items={menu.rows} onClose={close} /> : null}
+      {menu.open && !empty ? (
+        <ContextMenu
+          x={x}
+          y={y}
+          anchorEl={anchorEl}
+          hintStop={hintStop}
+          items={menu.rows}
+          onClose={close}
+          {...(header ? { header } : {})}
+          {...(place ? { anchor: "right" as const, alignHeader: !!header, maxWidth: place.maxWidth } : {})}
+        />
+      ) : null}
       {menu.dialogs}
     </>
   );

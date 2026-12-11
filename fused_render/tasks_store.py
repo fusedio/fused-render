@@ -1156,6 +1156,37 @@ def mark_read_many(key: str, ids_to_mark, now: float | None = None) -> dict:
     return _update(READ_FILE, mutate)
 
 
+def mark_unread(key: str, message_id: str, now: float | None = None) -> dict:
+    """Take ONE message's read mark back; return the task's stored record.
+
+    The rail's "Mark as unread" (owner, 2026-12-11: the right-click menu had
+    "no option to … mark unread"): the newest message reads unread again, and
+    nothing else moves. The watermark is the only thing to undo with care —
+    a floor at or past the message drops below it, and every message the
+    floor covered above it is kept read as an explicit id, so taking one mark
+    back never un-reads its neighbours."""
+    key = str(key)
+    n = message_number(message_id)
+    if n <= 0:
+        return {}
+    stamp = time.time() if now is None else float(now)
+
+    def mutate(state: dict):
+        floor, ids = _read_record(state, key)
+        if floor >= n:
+            ids |= {format_message_id(i) for i in range(n + 1, floor + 1)}
+            floor = n - 1
+        ids.discard(format_message_id(n))
+        ids = {i for i in ids if message_number(i) > floor}
+        rec = {"last_read_at": stamp,
+               "read_ids": sorted(ids, key=message_number),
+               "read_floor": floor}
+        state[key] = rec
+        return rec, True
+
+    return _update(READ_FILE, mutate)
+
+
 def _clean_seen(raw) -> dict[str, float]:
     """The shape `seen_done` promises: non-empty string keys, finite non-bool
     numbers. Anything else in the stored map is dropped rather than raised —

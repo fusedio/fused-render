@@ -13,6 +13,8 @@
 // (SidebarFrame) with app-owned pieces (canvases, AI models, bots), which only
 // the shell is allowed to import together (scripts/check-boundaries.mjs).
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import ContextMenu from "@platform/ui/ContextMenu";
+import { markAllBotsRead, markAllTasksRead, railDoorRows } from "@shell/rail-menu-lib";
 import { Store } from "lucide-react";
 import { SidebarFrame } from "@platform/ui/sidebar/SidebarFrame";
 import type { SidebarRailItem } from "@platform/ui/sidebar/SidebarFrame";
@@ -463,6 +465,14 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // `_tabs`).
   const here = currentPageUrl();
   const [railRowMenu, setRailRowMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
+  /** THE TASKS AND BOTS DOORS' RIGHT-CLICK (owner, 2026-12-11; rail-menu-lib
+   *  `railDoorRows`): at the pointer, as the Recent icons' menus are. */
+  const [doorMenu, setDoorMenu] = useState<{ x: number; y: number; door: "tasks" | "bots" } | null>(null);
+  const doorMenuAt = (door: "tasks" | "bots") => (e: ReactMouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDoorMenu({ x: e.clientX, y: e.clientY, door });
+  };
 
   // The rail's foot: the setup meter and Settings.
   const setupDoor: SidebarRailItem | null = setupMeter
@@ -533,6 +543,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       icon: TASKS_ICON,
       href: "/tasks",
       onClick: pageTab("/tasks"),
+      onContextMenu: doorMenuAt("tasks"),
       active: tasksHere,
       badge: railDot(tasksRailDot(pulse, tasksHere)),
     },
@@ -544,6 +555,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       icon: BOTS_ICON,
       href: "/bots",
       onClick: pageTab("/bots"),
+      onContextMenu: doorMenuAt("bots"),
       active: isBotsPath(herePath),
       badge: railDot(botsRailDot(botsPulse)),
     },
@@ -643,6 +655,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           home={config.home}
           bots={botsAvailable(config)}
           onClose={() => setRailRowMenu(null)}
+        />
+      )}
+      {doorMenu && (
+        <ContextMenu
+          key={doorMenu.door + "@" + doorMenu.x + "," + doorMenu.y}
+          x={doorMenu.x}
+          y={doorMenu.y}
+          items={railDoorRows(
+            doorMenu.door === "tasks"
+              ? { onOpen: pageTab("/tasks"), onRead: markAllTasksRead }
+              : { onOpen: pageTab("/bots"), onRead: markAllBotsRead },
+          )}
+          onClose={() => setDoorMenu(null)}
         />
       )}
       <SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} />

@@ -447,6 +447,14 @@
     0 14px 36px var(--shadow-sm),
     0 2px 6px var(--shadow-ink-soft);
   font-size: 13px;
+  /* PART OF THE RAIL (owner, 2026-12-11: "make it look like part of the
+     rail"): the box runs on to the rail's edge (ClaudeRail `moreBox`), so
+     its own right edge goes — the rail's line is the edge there, broken by
+     the count item's tab in this same ground (RailPanelTab), as the panel
+     meets its ring's — and its shadow stops at the rail. */
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  clip-path: inset(-48px 0 -48px -48px);
 }
 .claude-rail-more-row {
   appearance: none;
@@ -490,6 +498,11 @@
 }
 /* The Tasks list's title (tasks.css `.tasks-title`): regular, 600 unread. */
 .claude-rail-more-title {
+  /* The row's slack, PER ROW (owner, 2026-12-11: "because of another folder
+     name being big" every title was cut at half width): a pill after it
+     (the Experimental "Folder after title in task rows") is pushed to the
+     cell's end, against the count, and keeps its own name's width. */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -507,34 +520,6 @@
    (`.schedule-ring`), first in the row. */
 .claude-rail-more-ring {
   display: flex;
-}
-/* FOLDER AFTER THE TITLE (`.is-place-end`, the Experimental "Folder after
-   title in task rows"): the pill is a column of its own between the title
-   and the count, flush against the count. A window too narrow for the row
-   folds the folder, then the time, then the count (`data-fit`, measured —
-   row-fit `moreListLevel`): each takes its column with it, so nothing is
-   ever drawn cut and no empty gap is left at the row's end. */
-.claude-rail-more-list.is-place-end {
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-}
-.claude-rail-more-list.is-place-end[data-fit="1"] {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-}
-.claude-rail-more-list.is-place-end[data-fit="2"] {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-.claude-rail-more-list.is-place-end[data-fit="3"] {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.claude-rail-more-place {
-  display: flex;
-  justify-self: end;
-}
-.claude-rail-more-list[data-fit] .claude-rail-more-place,
-.claude-rail-more-list[data-fit="2"] .tasks-row-time,
-.claude-rail-more-list[data-fit="3"] .tasks-row-time,
-.claude-rail-more-list[data-fit="3"] .tasks-row-msgs {
-  display: none;
 }
 /* THE FAVOURITES (ClaudeRail `favs`; owner, 2026-11-03): the rail's last
    section, under the git seats and a tight hairline of its own. The ring

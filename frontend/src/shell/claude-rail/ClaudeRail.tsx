@@ -376,8 +376,8 @@ import {
 } from "./tasks-peek-store";
 import { panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import { RailPanelTab } from "./RailPanelTab";
-import RailMoreList, { type MoreListItem, type RingFacts } from "./RailMoreList";
-import { railTaskMenu } from "./rail-task-menu";
+import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
+import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
  *  notification modal to the right a little bit so it doesn't cover the mini
@@ -2975,11 +2975,18 @@ export function ClaudeRail({
       const height = natural;
       const aboveFav = !!favBox && box.top + box.height <= favBox.top - PEEK_GAP;
       const bottom = Math.min(b.top + b.height, aboveFav && favBox ? favBox.top - PEEK_GAP : Infinity) - PEEK_INSET;
-      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top));
+      // …its tab's top (RailPanelTab: 2px over the item) on the list's.
+      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top - 2));
       return { ...box, top: Math.round(top), height: Math.round(height) };
     };
+    // FLUSH AGAINST THE RAIL (owner, 2026-12-11: "make it look like part of
+    // the rail" — it floated a gap left of it, with no connector): the box
+    // keeps its left edge and runs on to the rail's, and the count item wears
+    // the tab that joins it (RailPanelTab, the panel's own; claude-rail.css
+    // `.claude-rail-more-list`).
+    const attach = (box: Box): Box => ({ ...box, width: Math.round(r.left - box.left) });
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
-    if (placed) return fit(placed);
+    if (placed) return attach(fit(placed));
     // …NARROWER THAN A CHAT'S FLOOR (`PEEK_MIN_WIDTH`, which keeps a chat
     // from clipping): a list has no chat to clip, so it takes the room there
     // is (CodeRabbit on #2737), down to a row's worth.
@@ -2987,7 +2994,7 @@ export function ClaudeRail({
     const height = Math.min(size.height, b.height - 2 * PEEK_INSET);
     if (width < 160 || height < 72) return null;
     const top = Math.max(b.top + PEEK_INSET, Math.min(b.top + b.height - PEEK_INSET - height, at.top));
-    return fit({ left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) });
+    return attach(fit({ left: Math.round(r.left - PEEK_GAP - width), top: Math.round(top), width: Math.round(width), height: Math.round(height) }));
   }, [intent, anchorOf, favBox]);
   const pressMore = (e: ReactMouseEvent<HTMLButtonElement>, key: string) => {
     hideHint();
@@ -3107,9 +3114,30 @@ export function ClaudeRail({
   // raises no window: it only lets go of a hover still waiting to open the
   // ring's card (`forget`) and, over the count item's list, holds that list
   // up while its menu stands (`intent.hold`).
+  //
+  // WHERE IT STANDS (owner, 2026-12-11: "menu not aligned properly"): never
+  // at the raw pointer. Beside what was right-clicked, on the window's side
+  // of it — left of the rail's column for a ring or the count item, left of
+  // the list for one of its rows — its head (the task's own row) level with
+  // the ring, as window A's first row is (`menuPlace`); the clamp keeps it on
+  // screen. `x` is its right edge, `y` its head's first line.
   type RailMenu =
-    | { kind: "task"; seat: RailRow; x: number; y: number; at: Element | null; seq: number; inList: boolean }
+    | { kind: "task"; seat: RailRow; x: number; y: number; room: number; at: Element | null; seq: number; inList: boolean }
     | { kind: "more"; key: string; x: number; y: number; at: Element | null; seq: number };
+  /** The menu's right edge and head line for `at` — a ring, the count item
+   *  (left of the rail), or a row of the count item's list (left of the
+   *  list) — and the room it has to grow into: window A's width at most
+   *  (`railCardSize`), the box it stands in front of, never past the room
+   *  beside it. A longer head wraps, as the hover row's does. */
+  const menuPlace = (at: Element, inList: boolean): { x: number; y: number; room: number } => {
+    const r = at.getBoundingClientRect();
+    const edge = inList
+      ? (at.closest(".claude-rail-more-list")?.getBoundingClientRect().left ?? r.left)
+      : (railRef.current?.getBoundingClientRect().left ?? r.left);
+    const x = Math.round(edge - PEEK_GAP);
+    const widest = railCardSize(storedPeekSize()).width;
+    return { x, y: Math.round(r.top + r.height / 2), room: Math.max(220, Math.min(widest, x - PEEK_GAP)) };
+  };
   const menuSeq = useRef(0);
   const [railMenu, setRailMenuState] = useState<RailMenu | null>(null);
   const railMenuRef = useRef<RailMenu | null>(null);
@@ -3126,7 +3154,7 @@ export function ClaudeRail({
     },
     [intent],
   );
-  const openTaskMenuAt = (seat: RailRow, x: number, y: number, at: Element | null, inList: boolean) => {
+  const openTaskMenuAt = (seat: RailRow, at: Element, inList: boolean) => {
     hideHint();
     const t = seat.pulse;
     // What the rail already holds, so Archive and Delete are in the first
@@ -3139,7 +3167,7 @@ export function ClaudeRail({
       running: column === "in_progress" || column === "queued",
       taskId: t.task_id,
     });
-    setRailMenu({ kind: "task", seat, x, y, at, seq: ++menuSeq.current, inList });
+    setRailMenu({ kind: "task", seat, ...menuPlace(at, inList), at, seq: ++menuSeq.current, inList });
   };
   const openTaskMenu = (
     seat: RailRow,
@@ -3149,14 +3177,18 @@ export function ClaudeRail({
     e.preventDefault();
     e.stopPropagation();
     win.forget(seat.pulse.key);
-    openTaskMenuAt(seat, e.clientX, e.clientY, e.currentTarget, false);
+    openTaskMenuAt(seat, e.currentTarget, false);
   };
   const openMoreMenu = (key: string, e: ReactMouseEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     hideHint();
     intent.forget(key);
-    setRailMenu({ kind: "more", key, x: e.clientX, y: e.clientY, at: e.currentTarget, seq: ++menuSeq.current });
+    // Left of the rail, its first row level with the item (the menu's own
+    // 5px of padding above it, `.context-menu`).
+    const { x } = menuPlace(e.currentTarget, false);
+    const r = e.currentTarget.getBoundingClientRect();
+    setRailMenu({ kind: "more", key, x, y: Math.round(r.top - 5), at: e.currentTarget, seq: ++menuSeq.current });
   };
   /** Menu `seq` is done: it goes, unless another took its place. */
   const closeRailMenu = useCallback(
@@ -3192,6 +3224,7 @@ export function ClaudeRail({
           key={seq}
           x={railMenu.x}
           y={railMenu.y}
+          anchor="right"
           anchorEl={railMenu.at}
           hintStop
           items={items}
@@ -3204,13 +3237,74 @@ export function ClaudeRail({
     const key = railMenu.seat.pulse.key;
     const seat = baseSeats.find((st) => st.pulse.key === key) ?? favs.find((st) => st.pulse.key === key) ?? railMenu.seat;
     const seq = railMenu.seq;
-    const menu = railTaskMenu(seat.pulse, seat.row, {
+    const t = seat.pulse;
+    // The ring's own read rule (`dotCleared`): its read mark stands until
+    // the pulse agrees.
+    const read = (x: TaskPulseTask) => dotCleared(marks.get(x.key), x);
+    const unread = t.unread > 0 && !read(t);
+    const facts = moreItem(seat, panel.shows, read);
+    const menu = railTaskMenu(t, seat.row, {
       onFiled: () => refreshListing(),
       onOpenInTasks: (href) => void navigateUrl(href),
+      // OPEN CHAT — the ring's own double-click's door, the chat into the
+      // right panel — unless the panel shows it already.
+      onOpenChat:
+        panel.open && panelShowsTask(panel.shows, t)
+          ? undefined
+          : () => {
+              clearUnread(t);
+              setLastChat(lastChatId(t));
+              openInPanel(t, seat.row);
+            },
+      star: { on: !!t.starred, onToggle: () => void starFromMenu(t.key, !t.starred, refreshListing) },
+      read: {
+        unread,
+        onToggle: () => {
+          if (unread) {
+            clearUnread(t);
+            return;
+          }
+          // Its read mark goes with the ask: the dot comes back with the
+          // pulse that says so.
+          setMarks((m) => {
+            if (!m.has(t.key)) return m;
+            const next = new Map(m);
+            next.delete(t.key);
+            return next;
+          });
+          readFromMenu(t.key, true);
+        },
+      },
     });
+    // THE HEAD: the task's own row, as its ring's hover row says it
+    // (hints.ts `renderRowHint`, the same classes) — and its ring.
+    const header = (
+      <div className="hint-row">
+        <StatusIcon {...facts.ring} quiet />
+        {facts.place && !placeEnd ? <span className="place-tag hint-row-place">{facts.place}</span> : null}
+        <span className="hint-row-title">{facts.title}</span>
+        {facts.place && placeEnd ? <span className="place-tag hint-row-place is-end">{facts.place}</span> : null}
+        {facts.count ? (
+          <span className="hint-row-count">
+            {facts.count}
+            <CountIcon />
+          </span>
+        ) : null}
+        {facts.when ? <span className="hint-row-time">{facts.when}</span> : null}
+      </div>
+    );
     return (
       <AgentProvider key={seq} backend={menu.backend}>
-        <TaskContextMenu x={railMenu.x} y={railMenu.y} anchorEl={railMenu.at} hintStop onDone={closeShownMenu} {...menu.props} />
+        <TaskContextMenu
+          x={railMenu.x}
+          y={railMenu.y}
+          place={{ maxWidth: railMenu.room }}
+          header={header}
+          anchorEl={railMenu.at}
+          hintStop
+          onDone={closeShownMenu}
+          {...menu.props}
+        />
       </AgentProvider>
     );
   })();
@@ -3235,9 +3329,9 @@ export function ClaudeRail({
       }}
       onClose={dismissToRing}
       placeEnd={placeEnd}
-      onRowMenu={(key, x, y, at) => {
+      onRowMenu={(key, at) => {
         const seat = shownMore.seats.find((st) => st.pulse.key === key);
-        if (seat?.pulse.session_id) openTaskMenuAt(seat, x, y, at, true);
+        if (seat?.pulse.session_id) openTaskMenuAt(seat, at, true);
       }}
     />
   ) : null;
@@ -4052,6 +4146,14 @@ export function ClaudeRail({
       {/* THE PANEL'S TAB (RailPanelTab): first among the rail's children, so
           the ring paints over it. */}
       <RailPanelTab rail={railEl} ringKey={panelTabKey} />
+      {/* …and the count item's, while its list stands against the rail
+          (`moreBox`): in the list's own ground. */}
+      <RailPanelTab
+        rail={railEl}
+        ringKey={shownMore ? peekKey : null}
+        selector={shownMore ? `[data-rail-more="${shownMore.section}"]` : undefined}
+        fill="var(--bg)"
+      />
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
           expand sidebar icon, instead first icon will be +"). */}
       <div className="claude-rail-nav">

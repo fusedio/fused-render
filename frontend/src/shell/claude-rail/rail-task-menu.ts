@@ -10,11 +10,14 @@
 // ring or on its row in the count item's list (ClaudeRail `openTaskMenu`)
 // both read `railTaskMenu`. The breakout row stays the window's: it needs the
 // chat on screen to pick from, which a ring is not.
-import type { Task } from "@platform/lib/api";
+import { markTaskUnread, markWholeTaskRead, setTaskFavourite, type Task } from "@platform/lib/api";
+import { notify } from "@platform/lib/notifications";
+import { pokeTasks } from "@shell/tasksPulse";
 import type { KebabProps } from "@apps/claude/ui/Kebab";
 import { openInTasksItem } from "@platform/ui/openInTasks";
 import { taskColumn } from "@shell/tasks-lib";
 import type { RailRow } from "./claude-rail-lib";
+import { errorWords } from "./rail-peek-lib";
 
 /** The task's ⋮ props, as every rail surface hands them. */
 export function railTaskMenu(
@@ -26,6 +29,15 @@ export function railTaskMenu(
     onFiled: () => void;
     /** "Open in Tasks" pressed (off a workspace only): the host goes there. */
     onOpenInTasks: (href: string) => void;
+    /** "Open chat": the chat into the right panel. Only where the chat is
+     *  not on screen already (a ring's right-click, not its window's ⋮). */
+    onOpenChat?: (() => void) | undefined;
+    /** The head's star, as words (owner, 2026-12-11: "no option to add to
+     *  fav"): whether it is on now, and its press. */
+    star?: { on: boolean; onToggle: () => void } | undefined;
+    /** "Mark as read" / "Mark as unread", whichever the task is not: whether
+     *  it reads unread now, and its press. */
+    read?: { unread: boolean; onToggle: () => void } | undefined;
   },
 ): { backend: string; props: KebabProps } {
   // OPEN IN TASKS (off the Tasks page): the host's hop to the Tasks page with
@@ -47,6 +59,30 @@ export function railTaskMenu(
       onErased: on.onFiled,
       onArchived: on.onFiled,
       ...(inTasks ? { extraItems: [inTasks] } : {}),
+      ...(on.onOpenChat ? { openChat: on.onOpenChat } : {}),
+      ...(on.star ? { favourite: on.star } : {}),
+      ...(on.read ? { unread: { on: on.read.unread, onToggle: on.read.onToggle } } : {}),
     },
   };
+}
+
+/** THE MENU'S STAR, off any window (a ring's right-click): the server keeps
+ *  the stars, the rail reads them back off the pulse it pokes. A refusal
+ *  says so, as the head's star does. */
+export async function starFromMenu(key: string, on: boolean, after?: () => void): Promise<void> {
+  try {
+    await setTaskFavourite(key, on);
+  } catch (e) {
+    notify({ title: errorWords(e, "The star could not be saved"), tone: "error" });
+    return;
+  }
+  after?.();
+  pokeTasks();
+}
+
+/** THE MENU'S READ MARK, both ways (owner, 2026-12-11: "no option to …
+ *  mark unread"): the whole task read, or its newest message unread again
+ *  (`/api/tasks/read` `unread`); the pulse poked to say so. */
+export function readFromMenu(key: string, unread: boolean): void {
+  void (unread ? markTaskUnread(key) : markWholeTaskRead(key)).catch(() => {}).finally(() => pokeTasks());
 }

@@ -29,13 +29,19 @@
 // `ringFacts`), so a hidden task reads as its ring would.
 //
 // FOLDER AFTER THE TITLE (`placeEnd`, the Experimental "Folder after title in
-// task rows"; owner, 2026-12-10): `ring · title … folder · count · time`, and
-// where the window is too narrow for the row the folder goes first, then the
-// time, then the count — measured (row-fit `moreListLevel`), never cut.
+// task rows"; owner, 2026-12-10): `ring · title … folder · count · time`.
+//
+// THE PILL IS THE ROW'S OWN, NEVER A COLUMN (owner, 2026-12-11: titles cut at
+// half the width with empty space before the folder "because of another
+// folder name being big, make sure you handle cases like this"): it rides in
+// the title's cell, sized by its own name (`.place-tag`'s cap), and the title
+// takes whatever that row leaves. Only the count and the time line up down
+// the list. And NO WIDTH LADDER here (owner, 2026-12-11: the narrow-width
+// drop "should be applied on tasks page actually, if applied anywhere else
+// wrong"): the list is window A's width, and a long title just ellipsises.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { StatusIcon } from "@shell/ScheduleTaskViews";
-import { moreListLevel } from "@shell/row-fit";
 import type { Box } from "./rail-peek-lib";
 
 /** One hidden task, in the hover row's words. */
@@ -67,7 +73,7 @@ export type RingFacts = Pick<
 
 /** The message glyph the count wears (hints.ts `ROW_COUNT_ICON`, the Tasks
  *  list's bubble). */
-function CountIcon() {
+export function CountIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -107,9 +113,9 @@ export default function RailMoreList({
   onClose: () => void;
   /** The folder pill after the title, beside the count (see the header). */
   placeEnd?: boolean;
-  /** A row's right-click: its task's menu at the pointer (ClaudeRail
-   *  `openTaskMenu`, the ⋮'s own rows). */
-  onRowMenu?: (key: string, x: number, y: number, at: Element) => void;
+  /** A row's right-click: its task's menu beside the row (ClaudeRail
+   *  `openTaskMenuAt`, the ⋮'s own rows). */
+  onRowMenu?: (key: string, at: Element) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -159,19 +165,8 @@ export default function RailMoreList({
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
   // beside the row; a title that fits says nothing more.
-  // …ONCE THE ROW HAS ITS FIT (`placeEnd`): the folder, the time and the
-  // count a narrow window gives up, in that order (row-fit
-  // `moreListLevel`). Read with nothing folded — the attribute lifted and
-  // put back in this one layout pass, before the paint — so the answer
-  // depends on the words and the width alone and never flaps.
   useLayoutEffect(() => {
     if (!box) return;
-    const list = ref.current;
-    if (list) {
-      list.removeAttribute("data-fit");
-      const level = placeEnd ? moreListLevel(list) : 0;
-      if (level > 0) list.setAttribute("data-fit", String(level));
-    }
     for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])) {
       const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
       if (t && t.scrollWidth > t.clientWidth + 1) {
@@ -208,7 +203,7 @@ export default function RailMoreList({
       id={id}
       role="menu"
       aria-label={label}
-      className={"claude-rail-more-list" + (placeEnd ? " is-place-end" : "") + (box ? " is-on" : "")}
+      className={"claude-rail-more-list" + (box ? " is-on" : "")}
       style={box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: 0, top: 0, visibility: "hidden" }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -230,7 +225,7 @@ export default function RailMoreList({
                 onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onRowMenu(it.key, e.clientX, e.clientY, e.currentTarget);
+                  onRowMenu(it.key, e.currentTarget);
                 },
               }
             : {})}
@@ -239,21 +234,17 @@ export default function RailMoreList({
               time line up down the list (claude-rail.css, a subgrid). The pill
               and the title are ONE cell — the title right after its own pill,
               never after the widest pill in the list (owner, 2026-12-07: "it
-              should be tag and name, why is there unnecessary padding") —
-              unless the pill goes after the title (`placeEnd`): then it is a
-              column of its own, flush against the count. */}
+              should be tag and name, why is there unnecessary padding") — or
+              the title then its pill (`placeEnd`), the pill pushed against the
+              count by the title's slack: either way the row's own width. */}
           <span className="claude-rail-more-ring">
             <StatusIcon {...it.ring} quiet />
           </span>
           <span className="claude-rail-more-name">
             {it.place && !placeEnd ? <span className="place-tag">{it.place}</span> : null}
             <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+            {it.place && placeEnd ? <span className="place-tag">{it.place}</span> : null}
           </span>
-          {placeEnd ? (
-            <span className="claude-rail-more-place">
-              {it.place ? <span className="place-tag">{it.place}</span> : null}
-            </span>
-          ) : null}
           <span className="tasks-row-msgs">
             {it.count ? (
               <>

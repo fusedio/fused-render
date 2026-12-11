@@ -5105,6 +5105,17 @@ export function markWholeTaskRead(
   });
 }
 
+// …AND BACK: the task's newest message reads unread again (owner, 2026-12-11:
+// the rail's right-click "Mark as unread"). Same endpoint, the third object.
+export function markTaskUnread(
+  key: string,
+): Promise<{ ok: boolean; unread: number }> {
+  return postJson<{ ok: boolean; unread: number }>("/api/tasks/read", {
+    key,
+    unread: true,
+  });
+}
+
 // WHAT THIS CHAT RUNS WITH, written on every pill pick.
 //
 // The composer's model/effort used to be remembered by the URL and nothing

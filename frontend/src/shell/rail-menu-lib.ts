@@ -6,9 +6,11 @@
 // icon opens it. A folder that is gone keeps the explorer rows, disabled.
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { archiveCurrentAppTasks, archiveTask } from "@platform/lib/api";
+import { archiveCurrentAppTasks, archiveTask, markWholeTaskRead } from "@platform/lib/api";
+import { botHasUnread, botsRowsNow, publishBots, type BotPulseRow } from "@platform/lib/botsPulse";
+import { markBotSeen } from "@apps/bots/lib/api";
 import { entryMenu, type EntryMenuRows } from "@apps/explorer/lib/bar-menus";
-import { pokeTasks } from "@shell/tasksPulse";
+import { markTasksSeen, pokeTasks, readTasksRows } from "@shell/tasksPulse";
 import { BULK_CONCURRENCY, runPool } from "@shell/task-selection";
 
 export interface RailRowActions {
@@ -46,6 +48,47 @@ export function archiveAllTasks(what: { folder: string } | { keys: readonly stri
       ? archiveCurrentAppTasks(what.folder)
       : runPool([...what.keys], BULK_CONCURRENCY, (key) => archiveTask(key, { teardown: false }));
   void run.catch(() => {}).finally(() => pokeTasks());
+}
+
+/** THE TASKS AND BOTS DOORS' RIGHT-CLICK (owner, 2026-12-11): "Open" — the
+ *  door's own press — and "Mark all as read" over everything that door's
+ *  dot counts. Nothing else; the rail's other doors keep no menu. */
+export function railDoorRows(on: { onOpen: () => void; onRead: () => void }): MenuEntry[] {
+  return [
+    { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
+    "separator",
+    { label: "Mark all as read", icon: MenuIcons.unread, onClick: on.onRead },
+  ];
+}
+
+/** EVERY UNREAD TASK READ (the Tasks door's "Mark all as read"): each task
+ *  the pulse holds unread, whole (`markWholeTaskRead`, the ring's own read),
+ *  a few at a time at the Tasks page's bulk pace — then the door's "finished,
+ *  not read" dot let go as a visit to the page lets it go (`markTasksSeen`). */
+export function markAllTasksRead(): void {
+  const keys = readTasksRows()
+    .filter((t) => t.unread > 0 && t.status !== "archived")
+    .map((t) => t.key);
+  void runPool(keys, BULK_CONCURRENCY, (key) => markWholeTaskRead(key))
+    .catch(() => {})
+    .finally(() => {
+      markTasksSeen();
+      pokeTasks();
+    });
+}
+
+/** EVERY BOT THREAD READ (the Bots door's "Mark all as read"): there is no
+ *  bulk read, so each unread bot's own mark (`markBotSeen`, the thread's
+ *  open) at its newest message — the dots cleared here at once, as the Bots
+ *  page's own mark clears them. Experts carry no read mark. */
+export function markAllBotsRead(): void {
+  const rows = botsRowsNow();
+  const newest = (b: BotPulseRow) => (typeof b.news_seq === "number" ? b.news_seq : b.seq || 0);
+  const unread = rows.filter((b) => !b.expert && botHasUnread(b));
+  if (unread.length === 0) return;
+  for (const b of unread) void markBotSeen(b.id, newest(b)).catch(() => {});
+  const seen = new Set(unread.map((b) => b.id));
+  publishBots(rows.map((b) => (seen.has(b.id) ? { ...b, seen_seq: newest(b) } : b)));
 }
 
 export function railRowMenu(

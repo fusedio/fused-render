@@ -55,3 +55,33 @@ test("Archive on a task waiting on a card asks first, and the menu's host is hel
   expect(r.root.findAllByProps({ title: "Archive task" }).length).toBe(0);
   expect(get().idle).toBe(true);
 });
+
+test("the rail's rows lead the menu, most used first; filing stays last (owner, 2026-12-11)", () => {
+  primeTaskMenu(SID, { archived: false, running: false, taskId: "T1" });
+  let menu!: ReturnType<typeof useTaskMenu>;
+  const noop = () => {};
+  function Probe() {
+    menu = useTaskMenu(
+      {
+        file: "/tmp/x",
+        sessionId: SID,
+        running: false,
+        openChat: noop,
+        favourite: { on: true, onToggle: noop },
+        unread: { on: false, onToggle: noop },
+      },
+      true,
+    );
+    return menu.dialogs as never;
+  }
+  let r!: ReactTestRenderer;
+  act(() => {
+    r = create(createElement(Probe));
+  });
+  renderers.push(r);
+  const ids = menu.rows.map((x) => (x === "separator" ? "|" : x.id));
+  expect(ids.slice(0, 4)).toEqual(["open-chat", "favourite", "read", "|"]);
+  expect(ids.slice(-2)).toEqual(["archive", "delete"]);
+  expect(row(menu.rows, "favourite")?.label).toBe("Remove from favourites");
+  expect(row(menu.rows, "read")?.label).toBe("Mark as unread");
+});
