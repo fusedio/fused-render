@@ -254,6 +254,7 @@ import {
   CANVAS_COMMENT_PARAM,
   CANVAS_FOCUS_PARAM,
   commentThreadFromSearch,
+  nodeAfterBareHop,
   type CanvasFocus,
 } from "./api";
 import { findHostAiModel, hostAiModels } from "./host-ai";
@@ -483,6 +484,24 @@ function takeCommentFromUrl(): string | null {
   url.searchParams.delete(CANVAS_COMMENT_PARAM);
   window.history.replaceState(window.history.state, "", url);
   return threadId;
+}
+
+// The page's node onto its URL, so a reload lands on it.
+function mirrorNodeToUrl(node: NodeSel | null): void {
+  const url = new URL(window.location.href);
+  if (node) {
+    url.searchParams.set("node", node.udfName);
+    url.searchParams.set("node_file", node.file);
+  } else {
+    url.searchParams.delete("node");
+    url.searchParams.delete("node_file");
+  }
+  // `node_tab` is from the days the pane had a Code tab: an old link's is
+  // dropped.
+  url.searchParams.delete("node_tab");
+  if (url.href !== window.location.href) {
+    window.history.replaceState(window.history.state, "", url);
+  }
 }
 
 // The last `fused whoami` handle per env (localStorage): see the whoami
@@ -2128,8 +2147,12 @@ export default function CanvasWorkspace({
       if (!next) {
         // A hop naming no node (a canvas task's door) leaves the workbench's
         // selection ALONE (owner, 2026-11-06: "opening and closing a task
-        // shouldn't select or deselect a node; only the tag selects").
-        if (cur) setNode(null);
+        // shouldn't select or deselect a node; only the tag selects"). A
+        // comment link keeps the page's node and its chat, and puts it back
+        // on the URL the link replaced.
+        const kept = nodeAfterBareHop(cur, comment);
+        if (kept) mirrorNodeToUrl(kept);
+        else if (cur) setNode(null);
         spendFocus();
         return;
       }
@@ -2543,22 +2566,7 @@ export default function CanvasWorkspace({
       : null;
 
   // Mirror the node onto this page's URL so a reload lands on it.
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (node) {
-      url.searchParams.set("node", node.udfName);
-      url.searchParams.set("node_file", node.file);
-    } else {
-      url.searchParams.delete("node");
-      url.searchParams.delete("node_file");
-    }
-    // `node_tab` is from the days the pane had a Code tab: an old link's is
-    // dropped.
-    url.searchParams.delete("node_tab");
-    if (url.href !== window.location.href) {
-      window.history.replaceState(window.history.state, "", url);
-    }
-  }, [node]);
+  useEffect(() => mirrorNodeToUrl(node), [node]);
 
   // After every push, tell the workbench's save chip it is published. This
   // names the UDFs it changed; the frame never reloads or re-fetches on it (the

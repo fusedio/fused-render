@@ -587,6 +587,13 @@ export function commentThreadFromSearch(search: string): string | null {
   return id ? id : null;
 }
 
+/** The node a canvas page shows after a hop onto it that names no node: a
+ *  comment link (`comment` set) names a thread, not a node, so the page's
+ *  node stays; any other such hop (a canvas task's door) leaves it. */
+export function nodeAfterBareHop<T>(current: T | null, comment: string | null): T | null {
+  return comment !== null ? current : null;
+}
+
 export function canvasPagePath(
   env: WorkbenchEnv,
   name: string,

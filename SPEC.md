@@ -14009,7 +14009,9 @@ off side.
   (`data-app-route`, no new tab, no file preview, which a bare `/x` href
   otherwise gets): a click is an in-app hop, so on the canvas's own page it
   is the page reading its new `comment=` ask; Cmd/Ctrl/middle-click opens
-  the href in a tab.
+  the href in a tab. The link names no node, but unlike another hop naming
+  none (a canvas task's door) it keeps the page's node and its chat, and
+  puts `node=` back on the URL (`nodeAfterBareHop`).
   A tag pressed in a rail card (window A or B, hover or click) keeps that
   card up across the tab it opens or switches to (D1592): the place change,
   the host's new path and the new tab's frame taking the keyboard do not

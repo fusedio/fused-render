@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { canvasPagePath, commentThreadFromSearch } from "./api";
+import { canvasPagePath, commentThreadFromSearch, nodeAfterBareHop } from "./api";
 
 describe("canvas comment links", () => {
   test("a canvas page path can ask to open a comment thread", () => {
@@ -19,5 +19,12 @@ describe("canvas comment links", () => {
     expect(commentThreadFromSearch("?comment=%20")).toBeNull();
     expect(commentThreadFromSearch("?comment=")).toBeNull();
     expect(commentThreadFromSearch("?node=x")).toBeNull();
+  });
+
+  test("a comment link keeps the page's node; another bare hop drops it", () => {
+    const node = { udfName: "roads", file: "roads.py" };
+    expect(nodeAfterBareHop(node, "thr_1")).toBe(node);
+    expect(nodeAfterBareHop(null, "thr_1")).toBeNull();
+    expect(nodeAfterBareHop(node, null)).toBeNull();
   });
 });
