@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 
 import pytest
 
@@ -30,8 +31,12 @@ class _FakePopen:
 
 @pytest.fixture()
 def spawned(monkeypatch):
+    """Fakes `runner`'s own `subprocess`, not the module every thread shares:
+    patching `subprocess.Popen` globally also catches a spawn from any other
+    thread alive in the worker (it once caught two `gh api` calls)."""
     _FakePopen.calls = []
-    monkeypatch.setattr(runner.subprocess, "Popen", _FakePopen)
+    monkeypatch.setattr(runner, "subprocess", types.SimpleNamespace(
+        Popen=_FakePopen, STDOUT=subprocess.STDOUT, DEVNULL=subprocess.DEVNULL))
     return _FakePopen.calls
 
 
