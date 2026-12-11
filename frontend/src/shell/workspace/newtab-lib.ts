@@ -321,19 +321,21 @@ export interface NewTabFlatMenu {
  *  `newTabMenu` has them, and ONE recent list in place of the Apps, Canvases
  *  and Recent files submenus — their rows together, last used first (a row
  *  with no clock last, each kind's own order kept among equals), a page
- *  listed once (an app before the file that is its page). */
+ *  listed once (the app's row, not the file that is its page, at the newer
+ *  of their two uses). */
 export function newTabFlatMenu(input: NewTabInput): NewTabFlatMenu {
   const { adds, kinds } = newTabMenu(input);
   const rows = newTabRows(input);
-  const seen = new Set<string>();
-  const recent = [...rows.projects, ...rows.canvases, ...rows.recent]
-    .filter((r) => {
-      const page = r.href.split(/[?#]/)[0];
-      if (seen.has(page)) return false;
-      seen.add(page);
-      return true;
-    })
-    .sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
+  // A page listed twice (an app, and its page among the recent files) keeps
+  // its first row — the app's — at the NEWEST of the two clocks.
+  const byPage = new Map<string, NewTabRow>();
+  for (const r of [...rows.projects, ...rows.canvases, ...rows.recent]) {
+    const page = r.href.split(/[?#]/)[0];
+    const kept = byPage.get(page);
+    if (!kept) byPage.set(page, { ...r });
+    else if ((r.at ?? -1) > (kept.at ?? -1)) kept.at = r.at;
+  }
+  const recent = [...byPage.values()].sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
   const favourites = kinds.find((k) => k.id === "favourites")!;
   return { adds, favourites, recent };
 }

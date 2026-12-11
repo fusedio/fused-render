@@ -7,6 +7,17 @@ import { test } from './shell-helpers.ts';
 
 const PREFS_FRAME = 'iframe[title="Preferences"]';
 
+// Preferences is the settings modal over the window (#2872): its overlay takes
+// every press on the left bar, so a scenario that presses the bar closes the
+// modal first and opens it again from the Settings door.
+const CLOSE_PREFS = '.modal-overlay.deploy-overlay .modal-close';
+async function reopenFlags(browser: any) {
+  await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
+  await browser.locator('.sidebar-prefs-menu [role="menuitem"]:has-text("Preferences")').click();
+  const page = browser.frameLocator(PREFS_FRAME);
+  await page.getByRole('navigation', 'Preference groups').getByRole('button', /^Experimental flags/).click();
+}
+
 describe('Preferences', () => {
   // The Appearance choice lives in the browser's localStorage (theme.ts), so
   // the reload keeps it while the next test's fresh context starts on Dark.
@@ -107,6 +118,8 @@ describe('Preferences', () => {
     // rail and opens no panel; its double-click opens the panel, which keeps
     // the window's right edge.
     const card = browser.locator('.modal-popover .modal-dialog');
+    await browser.locator(CLOSE_PREFS).click();
+    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
     await door.click();
     await card.waitFor();
     await expect(panel).toHaveCount(0);
@@ -118,6 +131,8 @@ describe('Preferences', () => {
     await expect(card).toHaveCount(0);
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
 
+    await reopenFlags(browser);
+    await toggle.waitFor();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect(browser).not.toHaveClass(html, /\btasks-left\b/);
@@ -145,6 +160,8 @@ describe('Preferences', () => {
     await plus.waitFor();
     await newTask.waitFor();
     const order = [await y(plus), await y(bots), await y(tasks), await y(newTask)];
+    await browser.locator(CLOSE_PREFS).click();
+    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
     await plus.click();
     const community = browser.locator('.ws-newmenu [role="menuitem"]:has-text("Community")');

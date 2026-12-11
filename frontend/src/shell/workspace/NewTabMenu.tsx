@@ -546,9 +546,11 @@ export default function NewTabMenu({
               onClick={() => {
                 if (hovers && openNow.current && !heldNow.current) setHeld(true);
               }}
-              data-hint={open ? "" : "New tab"}
+              // …and with its menu previewing on a hover (D1621) the menu
+              // is the caption: no row hint to stand over it.
+              data-hint={open || hovers ? "" : "New tab"}
               data-hint-side={railOpensTo()}
-              {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
+              {...(open || hovers ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
               {marketWaits && <span className="sidebar-rail-dot is-update" title={marketTip} />}
