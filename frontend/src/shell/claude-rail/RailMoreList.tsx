@@ -113,9 +113,9 @@ export default function RailMoreList({
   onClose: () => void;
   /** The folder pill after the title, beside the count (see the header). */
   placeEnd?: boolean;
-  /** A row's right-click: its task's menu beside the row (ClaudeRail
+  /** A row's right-click: its task's menu at the pointer (ClaudeRail
    *  `openTaskMenuAt`, the ⋮'s own rows). */
-  onRowMenu?: (key: string, at: Element) => void;
+  onRowMenu?: (key: string, x: number, y: number, at: Element) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -225,7 +225,7 @@ export default function RailMoreList({
                 onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onRowMenu(it.key, e.currentTarget);
+                  onRowMenu(it.key, e.clientX, e.clientY, e.currentTarget);
                 },
               }
             : {})}

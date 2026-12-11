@@ -1087,10 +1087,11 @@ export function TaskContextMenu({
   hintStop?: boolean;
   /** The task's own row over the menu's (ContextMenu `header`). */
   header?: React.ReactNode;
-  /** WHERE IT STANDS (owner, 2026-12-11: "menu not aligned properly"):
-   *  `x` its right edge, `y` its head's first line, `maxWidth` the room left of
-   *  `x` — beside the thing right-clicked, never at the raw pointer. Absent:
-   *  at the pointer, as any right-click menu. */
+  /** AT THE POINTER BY ITS TOP-RIGHT CORNER (owner, 2026-12-11: "follow the
+   *  top bar menu: it opens wherever the pointer is", the rail at the
+   *  window's right edge): it grows left and down from (`x`, `y`), flips up
+   *  near the bottom, no wider than `maxWidth`. Absent: its top-left at the
+   *  pointer, as any right-click menu. */
   place?: { maxWidth: number };
   onDone: () => void;
 }) {
@@ -1117,7 +1118,7 @@ export function TaskContextMenu({
           items={menu.rows}
           onClose={close}
           {...(header ? { header } : {})}
-          {...(place ? { anchor: "right" as const, alignHeader: !!header, maxWidth: place.maxWidth } : {})}
+          {...(place ? { anchor: "right" as const, flipUp: true, maxWidth: place.maxWidth } : {})}
         />
       ) : null}
       {menu.dialogs}

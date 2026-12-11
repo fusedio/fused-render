@@ -99,11 +99,11 @@ interface ContextMenuProps {
    *  options"): what the menu is about, never a row — no hover, no press,
    *  no keyboard stop — set off from the rows by a divider. */
   header?: ReactNode;
-  /** With `header`: `y` is where the head's first line's middle stands, not
-   *  the menu's top — the head level with the thing it names (a rail ring),
-   *  as a rail window's first row is level with its ring. The clamp still
-   *  keeps the whole menu on screen. */
-  alignHeader?: boolean;
+  /** NEAR THE BOTTOM, FLIP UP (owner, 2026-12-11: a rail menu "opens
+   *  wherever the pointer is … flip up near bottom"): a menu that would
+   *  run off the bottom stands ABOVE `y`, its bottom corner at the pointer,
+   *  rather than slid up over it. Absent: slid up, as ever. */
+  flipUp?: boolean;
   /** The widest the menu may grow (a head that would run wider wraps):
    *  the room beside what it opened from. */
   maxWidth?: number;
@@ -204,11 +204,10 @@ export default function ContextMenu({
   anchorEl,
   hintStop = false,
   header,
-  alignHeader = false,
+  flipUp = false,
   maxWidth,
 }: ContextMenuProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const headRef = useRef<HTMLDivElement | null>(null);
   // null until the clamp below has run: the menu is rendered hidden for that
   // first (pre-paint) pass, because its final position isn't known until its own
   // size is measurable, and painting at the raw cursor coords first is what made
@@ -231,17 +230,13 @@ export default function ContextMenu({
     // clamp let a right-anchored menu over its anchor and off the bottom.
     const r = { width: el.offsetWidth, height: el.offsetHeight };
     let left = anchor === "right" ? Math.max(4, x - r.width) : x;
-    // The head's FIRST LINE level with `y`: a title that wraps grows the
-    // head downwards, never up past what it names.
-    const head = alignHeader ? headRef.current : null;
-    const hs = head ? getComputedStyle(head) : null;
-    const firstLine = hs ? (parseFloat(hs.paddingTop) || 0) + (parseFloat(hs.lineHeight) || 18) / 2 : 0;
-    let top = head ? Math.round(y - (head.offsetTop + firstLine)) : y;
+    let top = y;
     if (left + r.width > window.innerWidth) left = Math.max(4, window.innerWidth - r.width - 4);
+    if (flipUp && top + r.height > window.innerHeight - 4) top = y - r.height;
     if (top + r.height > window.innerHeight) top = Math.max(4, window.innerHeight - r.height - 4);
     if (top < 4) top = 4;
     setPos({ left, top });
-  }, [x, y, items, anchor, alignHeader]);
+  }, [x, y, items, anchor, flipUp]);
 
   // Dismiss on outside pointerdown / Escape / scroll / resize / blur. Scroll is
   // captured (the .listing-scroll scroller doesn't bubble scroll to window).
@@ -406,8 +401,7 @@ export default function ContextMenu({
   // Grow from whichever corner is anchored at the cursor: a menu clamped
   // upwards/leftwards was pushed away from the click, and scaling it from its
   // top-left then reads as the menu sliding off the pointer.
-  // A head-aligned menu grows from its head, level with what it names.
-  const origin = `${left < x ? "right" : "left"} ${alignHeader || top >= y ? "top" : "bottom"}`;
+  const origin = `${left < x ? "right" : "left"} ${top < y ? "bottom" : "top"}`;
 
   // Reserve the icon column only when some item in the group actually has one.
   const topHasIcon = groupHasIcon(items);
@@ -424,7 +418,7 @@ export default function ContextMenu({
     >
       {header ? (
         <>
-          <div ref={headRef} className="context-menu-head" role="presentation">
+          <div className="context-menu-head" role="presentation">
             {header}
           </div>
           <div className="context-menu-sep" />

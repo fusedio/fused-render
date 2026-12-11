@@ -1480,9 +1480,12 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       },
       // The ring's right-click's own rows (owner, 2026-12-11), minus Open
       // chat — the chat is this window: the head's star in words, and the
-      // read mark both ways.
+      // read mark.
       star: { on: starOf(head.t), onToggle: () => void toggleStar(head.t) },
-      read: { unread: head.t.unread > 0, onToggle: () => readFromMenu(head.t.key, !(head.t.unread > 0)) },
+      // Only "Mark as read": this window holds the chat open, and the open
+      // chat reads its news again — an unread mark here would undo itself
+      // (CodeRabbit on #2850).
+      ...(head.t.unread > 0 ? { read: { unread: true, onToggle: () => readFromMenu(head.t.key, false) } } : {}),
     });
     return (
     <AgentProvider backend={menu.backend}>

@@ -4745,6 +4745,7 @@ function TaskNode({
                 openElsewhere(e, href);
                 return;
               }
+              if (e.detail >= 2 && openRowPlace()) return;
               activate();
             }}
             // Middle-click never reaches onClick (it is `auxclick`), and on the
@@ -4783,6 +4784,7 @@ function TaskNode({
                 openElsewhere(e, href);
                 return;
               }
+              if (e.detail >= 2 && openRowPlace()) return;
               activate();
             }}
             onAuxClick={(e) => {

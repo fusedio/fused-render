@@ -662,6 +662,9 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           key={doorMenu.door + "@" + doorMenu.x + "," + doorMenu.y}
           x={doorMenu.x}
           y={doorMenu.y}
+          // At the pointer, growing away from the rail (right and down — the
+          // right rail's menus grow left), up near the bottom.
+          flipUp
           items={railDoorRows(
             doorMenu.door === "tasks"
               ? { onOpen: pageTab("/tasks"), onRead: markAllTasksRead }
