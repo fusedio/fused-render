@@ -71,6 +71,7 @@ import UpdateNotifier from "@platform/ui/UpdateNotifier";
 import { FavouritePeekSlots } from "@shell/claude-rail/FavouritePeek";
 import { ListCardHost } from "@shell/claude-rail/ListCardHost";
 import { TasksPeek } from "@shell/claude-rail/TasksPeek";
+import { BotsPeek } from "@shell/claude-rail/BotsPeek";
 import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
 import { BotCardHostSlots } from "@shell/claude-rail/BotCardHost";
 import { ShareAppHost } from "@platform/ui/ShareAppModal";
@@ -1423,6 +1424,9 @@ export default function App({ config }: { config: Config }) {
           TasksPeek): mounted once here for the same reason — its view,
           filters and scroll survive a hop (owner, 2026-11-07). */}
       {!NO_SHELL_CHROME && <TasksPeek />}
+      {/* …and the Bots card off the rail's Bots door (BotsPeek; D1620: back
+          with the rail's Bots door on the left bar). */}
+      {!NO_SHELL_CHROME && <BotsPeek />}
       {/* The +'s New task card (shell/claude-rail PlusCardHost): window A's
           too, drawn here so a hop keeps it — words, open chat and all
           (owner, 2026-11-09). */}

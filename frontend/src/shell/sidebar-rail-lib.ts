@@ -17,13 +17,14 @@ import type { TasksPulse } from "@shell/tasks-lib";
 // THE BAR'S PAGE ICONS, top to bottom. On its own: Tasks, Bots, AI Models,
 // Community. CARRYING THE TASK RAIL ("Tasks on the left"; D1619; Akshil,
 // 2026-12-11: the bar reads +, Bots, Tasks, New task, "no separator in top
-// part of the rail"): Bots, then Tasks — the + stands over them and the New
-// task door under them — and AI Models and Community leave the bar: Models
-// heads the Settings menu, Community is a row of the + menu.
+// part of the rail"): none of its own — AI Models and Community leave the
+// bar (Models heads the Settings menu, Community is a row of the + menu),
+// and Bots and Tasks are the rail's own doors under the +, each with its
+// window A card (D1620; claude-rail ClaudeRail `navDoor`).
 export type RailPage = "tasks" | "bots" | "ai-models" | "marketplace";
 
 export function railPages(railRides: boolean): readonly RailPage[] {
-  return railRides ? ["bots", "tasks"] : ["tasks", "bots", "ai-models", "marketplace"];
+  return railRides ? [] : ["tasks", "bots", "ai-models", "marketplace"];
 }
 
 /** At most this many Recent icons, whatever the height. */

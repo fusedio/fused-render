@@ -126,4 +126,40 @@ describe('Preferences', () => {
     await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
   });
+
+  // Plain locators (D1619): with the switch on the left bar reads +, Bots,
+  // Tasks, New task; AI Models heads the Settings menu as "Models" and
+  // Community is a row of the + menu.
+  test('with Tasks on the left on, the bar reads +, Bots, Tasks, New task and Models and Community are in the menus', async ({ app, browser, prefs }) => {
+    void prefs; // puts the switch back in its finally
+    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
+    const bots = browser.locator('nav#sidebar a[aria-label^="Bots"]');
+    const tasks = browser.locator('nav#sidebar a[aria-label^="Tasks"]');
+    const newTask = browser.locator('nav#sidebar button[data-rail-door="plus"]');
+    const y = async (l: typeof plus) => (await l.boundingBox())!.y;
+
+    await app.open('/preferences?tab=features');
+    await toggle.waitFor();
+    await toggle.click();
+    await plus.waitFor();
+    await newTask.waitFor();
+    const order = [await y(plus), await y(bots), await y(tasks), await y(newTask)];
+
+    await plus.click();
+    const community = browser.locator('.ws-newmenu [role="menuitem"]:has-text("Community")');
+    await community.waitFor();
+    await community.click();
+    await browser.locator('iframe[title="Community"]').waitFor();
+
+    await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
+    const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
+    await firstRow.waitFor();
+
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[3] - order[0]).toBe(96); // three door steps, no hairline between
+    await expect(firstRow).toHaveText('Models');
+    await expect(browser.locator('nav#sidebar a[aria-label="AI Models"]')).toHaveCount(0);
+    await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
+  });
 });
