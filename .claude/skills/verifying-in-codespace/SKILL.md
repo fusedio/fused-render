@@ -54,8 +54,10 @@ finish with a summary in your own chat — I read it from your transcript.
    Else: git fetch origin BRANCH && git checkout BRANCH && git pull --ff-only.
 2. If .venv/bin/python or fused_render/static/shell-dist/index.html is missing,
    or pyproject.toml / frontend/package.json changed: bash .devcontainer/post-create.sh
-3. bash .devcontainer/start-server.sh, then wait for '==> ready:' or '==> NOT ready:'
-   in /tmp/fused-render-dev.log; curl http://127.0.0.1:PORT/api/health.
+3. bash .devcontainer/start-server.sh, then wait (10 minutes at most) for
+   '==> ready:' or '==> NOT ready:' in /tmp/fused-render-dev.log; then
+   curl http://127.0.0.1:PORT/api/health. If neither line comes, or dev.sh has
+   exited (a failed first build prints neither), report the log's last 40 lines.
    If PORT is taken, report what holds it (ss -ltnp) instead of picking another port.
 4. Playwright (NODE_PATH=$(npm root -g)) against http://127.0.0.1:PORT/:
    page title, console errors, failed requests, screenshot /tmp/fr-home.png.
@@ -84,11 +86,13 @@ changes waits for the user's own yes there.
 One short message:
 - what changed (branch, commit, PR link if any) and test results from step 1;
 - smoke-test result from step 4;
-- the link: `https://<CODESPACE_NAME>-8777.app.github.dev/` (signed in to GitHub).
+- the link. For a full check, a forward **on their laptop**:
+  `gh codespace ports forward 8777:8777`, then http://127.0.0.1:8777/.
+  Terminal, chat and an app's Python calls (UDFs) need a loopback Host
+  (`ws_origin_ok`) and work only there.
+  For a look at pages and layout alone:
+  `https://<CODESPACE_NAME>-8777.app.github.dev/` (signed in to GitHub).
   404 there = port not forwarded: Ports panel → Add Port.
-  Terminal and chat need a loopback Host (`ws_origin_ok`), so for those:
-  `gh codespace ports forward 8777:8777` **on their laptop**, then
-  http://127.0.0.1:8777/.
 - ask them to verify, and say you'll shut it down when they're done.
 
 ## 6. Shut down when the user says so
@@ -110,4 +114,4 @@ One short message:
 | Chromium won't launch | `install-deps` needs `sudo env PATH="$PATH"` (nvm's node); fixed in post-create.sh. |
 | app.github.dev URL 404 | port not forwarded; only 8777/8778 are in `forwardPorts`. |
 | app.github.dev URL 302 to sign-in from the cloud session | the port is private; that is correct — test through the codespace session, don't make it public (no auth in the app). |
-| pytest failures `React shell not built` | pytest ran while dev.sh's vite watch rebuilt `shell-dist/`. Never run them together. |
+| pytest failures `React shell not built` | pytest ran while dev.sh was starting: it removes `shell-dist/index.html` until the watcher's first build lands. Wait for `==> ready:`. |

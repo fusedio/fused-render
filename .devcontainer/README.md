@@ -51,9 +51,10 @@ either way:
 cd frontend && npm test
 ```
 
-Don't run pytest while `dev.sh` is up: its vite watcher empties
-`fused_render/static/shell-dist/` on every rebuild, and the server tests fail
-with `React shell not built`.
+Don't run pytest while `dev.sh` is starting: it removes
+`fused_render/static/shell-dist/index.html` until the watcher's first build
+lands, and the server tests fail with `React shell not built` meanwhile. Once
+the log says `==> ready:`, a rebuild leaves the old bundle in place.
 
 ## Cost
 

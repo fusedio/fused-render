@@ -7,7 +7,8 @@
 import { installDomShim } from "@platform/lib/testDomShim";
 installDomShim();
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { dropSharedPrefsRead } from "@platform/lib/api";
+import { dropSharedPrefsRead, resetPrefsChannelForTests } from "@platform/lib/api";
+import { rereadPrefsNow } from "@platform/lib/prefs-reread";
 
 type Mod = typeof import("@platform/lib/tasks-left-flag");
 type Deferred = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -38,6 +39,8 @@ beforeEach(() => {
     removeEventListener() {},
   };
   g.document = {
+    visibilityState: "visible",
+    addEventListener() {}, // prefs-reread listens for the window coming back
     documentElement: {
       classList: {
         toggle: (c: string, on: boolean) => void (on ? classes.add(c) : classes.delete(c)),
@@ -56,6 +59,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetPrefsChannelForTests(); // each case's module subscribed at import
   g.window = saved.window;
   g.document = saved.document;
   g.localStorage = saved.localStorage;
@@ -210,4 +214,62 @@ test("localStorage that throws is tolerated", async () => {
   m.publishTasksLeft(true);
   expect(m.tasksLeftNow()).toBe(true);
   expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});
+
+test("a read does not land over a memo another document wrote while it was in flight", async () => {
+  // The other document's write shows in storage at once; its event is still queued.
+  const m = await load();
+  store.set(KEY, "1");
+  await answer(0, { tasks_left_enabled: false }); // departed before that write
+  expect(store.get(KEY)).toBe("1");
+  expect(m.tasksLeftNow()).toBe(false); // nothing adopted from the stale read…
+  fireStorage(KEY, "1"); // …and the event, when it comes, is the answer
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+});
+
+test("a window coming back re-reads: a switch flipped where no memo reaches is adopted", async () => {
+  const m = await load();
+  await answer(0, { tasks_left_enabled: false });
+  const sub = count(m);
+  const before = pending.length;
+  rereadPrefsNow();
+  expect(pending.length).toBe(before + 1); // one fresh GET
+  await answer(pending.length - 1, { tasks_left_enabled: true });
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+  expect(sub.calls).toBe(1);
+});
+
+test("a failed re-read changes nothing, and a publish made meanwhile beats it", async () => {
+  const m = await load();
+  await answer(0, { tasks_left_enabled: true });
+  rereadPrefsNow();
+  pending[pending.length - 1].reject(new Error("asleep"));
+  await settle();
+  expect(m.tasksLeftNow()).toBe(true);
+
+  rereadPrefsNow();
+  m.publishTasksLeft(false); // the reader flipped the switch while the re-read was out
+  await answer(pending.length - 1, { tasks_left_enabled: true });
+  expect(m.tasksLeftNow()).toBe(false);
+  expect(store.get(KEY)).toBe("0");
+});
+
+test("another document's PUT, told on the prefs channel, is adopted and beats a read in flight", async () => {
+  if (typeof BroadcastChannel !== "function") return; // no channel here: the storage event and the re-read cover it
+  const m = await load();
+  const sub = count(m);
+  const ch = new BroadcastChannel("fused-render:prefs");
+  ch.postMessage({ prefs: { tasks_left_enabled: true } });
+  ch.close();
+  for (let i = 0; i < 20 && !m.tasksLeftNow(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(m.tasksLeftNow()).toBe(true);
+  expect(store.get(KEY)).toBe("1");
+  expect(classes.has(m.TASKS_LEFT_CLASS)).toBe(true);
+  expect(sub.calls).toBe(1);
+
+  await answer(0, { tasks_left_enabled: false }); // the first read, departed before the channel's word
+  expect(m.tasksLeftNow()).toBe(true);
 });

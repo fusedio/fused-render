@@ -6,6 +6,7 @@
 // so without the publish it would keep showing the old answer until the next
 // navigation. Each flag module's header says why its reader caches.
 import {
+  prefsSuperseded,
   putAppSharingEnabled,
   putCanvasesEnabled,
   putGitAutoSyncEnabled,
@@ -189,14 +190,19 @@ export function LivePreviewsControl({ prefs, onChange }: PrefControlProps) {
 // The task rail and the chat panel on the left of the window. OFF by default;
 // `=== true` because a server that predates the field has no such pref. The
 // publish moves the window's layout at once (it also reaches the parent
-// document through the memo's storage event: this page is an iframe).
+// document through the memo's storage event: this page is an iframe). An
+// answer that comes back after a newer prefs write was heard — another
+// window's — is not published over it (CodeRabbit, #2856): the layout would
+// swing back to the older side in every window.
 export function TasksLeftControl({ prefs, onChange }: PrefControlProps) {
   return (
     <PrefToggleRow
       id="tasks-left"
       checked={prefs.tasks_left_enabled === true}
       put={putTasksLeftEnabled}
-      after={(next) => publishTasksLeft(next.tasks_left_enabled === true)}
+      after={(next) => {
+        if (!prefsSuperseded(next)) publishTasksLeft(next.tasks_left_enabled === true);
+      }}
       onChange={onChange}
     />
   );

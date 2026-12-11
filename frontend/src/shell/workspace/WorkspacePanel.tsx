@@ -167,6 +167,14 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     }
   });
   useLayoutEffect(() => () => dragStop.current?.(), []);
+  // …AND A DRAG WHOSE PANEL CHANGED SIDES under the hand (the "Tasks on the
+  // left" switch, flipped in another window): what the gesture read at its
+  // press is the other side's geometry, so it is over (CodeRabbit, #2856).
+  useLayoutEffect(() => {
+    if (!dragStop.current) return;
+    dragStop.current();
+    setDragging(false);
+  }, [tasksLeft]);
 
   // THE HEAD'S DRAG-OUT (header): the shown chat, read at the press.
   const live = useRef(p);
