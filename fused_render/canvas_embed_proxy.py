@@ -1,9 +1,9 @@
-"""A loopback proxy that frames a custom deployment's workbench with a bearer.
+"""A loopback proxy that frames a deployment's workbench with a bearer.
 
 The canvas workspace embeds the hosted workbench in an iframe
 (``<base>/workbench/<handle>/<name>?fused_embed_auth=1``). The hosted
 environments serve that page without a login cookie and let the frame ask
-its parent for a bearer over postMessage. A custom deployment (D1411) may
+its parent for a bearer over postMessage. A named deployment (D1411) may
 sit behind a gateway that requires a browser login for the SPA itself: a
 cross-site iframe never carries that cookie, so the frame is redirected to
 the identity provider, which refuses to render in a frame, and the embed
@@ -12,10 +12,9 @@ never loads.
 Such a gateway can instead admit requests carrying ``Authorization: Bearer``
 with a token its own tenant issued. Browsers never send that header on an
 iframe navigation or an asset load, so this module does: when the
-``canvases_embed_proxy`` preference is on, the custom environment's embed
-loads from a SECOND loopback listener, ``http://127.0.0.1:<port>``, which
-forwards every request to the deployment's workbench origin with the custom
-env's own ``fused login`` token (``canvases.access_token``, D1412) attached.
+deployment's ``embed_proxy`` is on, its embed loads from a SECOND loopback
+listener, ``http://127.0.0.1:<port>``, which forwards every request to the
+deployment's workbench origin with that env's own ``fused login`` token (``canvases.access_token``, D1412) attached.
 The workspace frames that origin and posts its messages to it; the
 workbench inside runs in embed mode exactly as it does against the hosted
 environments, and its relative ``/server``, ``/_next`` and ``/api`` paths
@@ -443,4 +442,18 @@ class Controller:
         return False
 
 
+
+# One proxy per named deployment, created on first use (`controller` is the
+# module's original singleton, kept as the `custom` one). Each holds only ITS env's token
+# source, so no deployment's token can reach another's origin.
 controller = Controller()
+controllers: dict[str, Controller] = {"custom": controller}
+_controllers_lock = threading.Lock()
+
+
+def controller_for(env: str) -> Controller:
+    with _controllers_lock:
+        ctl = controllers.get(env)
+        if ctl is None:
+            ctl = controllers[env] = Controller()
+        return ctl

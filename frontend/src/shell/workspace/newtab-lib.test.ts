@@ -138,13 +138,13 @@ describe("newTabSections", () => {
 
   test("a project whose folder is gone is not offered; a canvas row is", () => {
     const s = newTabSections(
-      input({ desk: [desk("gone", { exists: false }), desk("c", { exists: false, canvas: { envLabel: "Fused hosted" } })] }),
+      input({ desk: [desk("gone", { exists: false }), desk("c", { exists: false, canvas: { envLabel: "Fused prod" } })] }),
     );
     expect(s.map((x) => [x.id, x.rows.length])).toEqual([
       ["projects", 0],
       ["canvases", 1],
     ]);
-    expect(s[1].rows[0]).toMatchObject({ name: "c", location: "Fused hosted", icon: { kind: "canvas" } });
+    expect(s[1].rows[0]).toMatchObject({ name: "c", location: "Fused prod", icon: { kind: "canvas" } });
   });
 
   test("canvases off: no Canvases section, and its rows do not fall into Projects", () => {
@@ -159,7 +159,7 @@ describe("newTabSections", () => {
         favourites: [
           { id: "1", name: "Desktop", url: "/explorer/view/Users/me/Desktop", icon: "🖥️", fsPath: HOME + "/Desktop", envLabel: null, missing: false },
           { id: "2", name: "gone", url: "/explorer/view/Users/me/gone", fsPath: HOME + "/gone", envLabel: null, missing: true },
-          { id: "3", name: "Map", url: "/canvases/prod/map", fsPath: null, envLabel: "Fused hosted", missing: false },
+          { id: "3", name: "Map", url: "/canvases/prod/map", fsPath: null, envLabel: "Fused prod", missing: false },
           { id: "4", name: "notes", url: "/explorer/view/Users/me/a/notes.md?x=1", fsPath: HOME + "/a/notes.md", envLabel: null, missing: false },
         ],
       }),
@@ -167,7 +167,7 @@ describe("newTabSections", () => {
     expect(fav.id).toBe("favourites");
     expect(fav.rows.map((r) => [r.name, r.location, r.at])).toEqual([
       ["Desktop", "~", null],
-      ["Map", "Fused hosted", null],
+      ["Map", "Fused prod", null],
       ["notes", "~/a", null],
     ]);
     expect(fav.rows.map((r) => r.icon)).toEqual([{ emoji: "🖥️" }, { kind: "canvas", src: null, canvas: "map" }, { kind: "file", src: null }]);
@@ -282,7 +282,7 @@ describe("projects and canvases are recents", () => {
           desk("never", { at: null }),
           desk("new", { at: 30 }),
           desk("c-old", { at: 5, canvas: { envLabel: "Unstable" } }),
-          desk("c-new", { at: 50, canvas: { envLabel: "Fused hosted" } }),
+          desk("c-new", { at: 50, canvas: { envLabel: "Fused prod" } }),
         ],
       }),
     );
@@ -355,7 +355,7 @@ describe("a submenu's search", () => {
       desk: [
         desk("Weather Map", { at: 3 }),
         desk("notes", { at: 2, path: "/Volumes/Work/notes" }),
-        desk("Sales", { at: 1, canvas: { envLabel: "Fused hosted" } }),
+        desk("Sales", { at: 1, canvas: { envLabel: "Fused prod" } }),
       ],
     }),
   );
@@ -375,7 +375,7 @@ describe("a submenu's search", () => {
   test("…or of the place after it: a folder, a canvas's environment", () => {
     expect(filterNewTabRows(apps.rows, "volumes/work").map((r) => r.name)).toEqual(["notes"]);
     expect(filterNewTabRows(apps.rows, "~/fused").map((r) => r.name)).toEqual(["Weather Map"]);
-    expect(filterNewTabRows(canvases.rows, "hosted").map((r) => r.name)).toEqual(["Sales"]);
+    expect(filterNewTabRows(canvases.rows, "prod").map((r) => r.name)).toEqual(["Sales"]);
   });
 
   test("nothing matching: an empty list (the menu draws No matches)", () => {

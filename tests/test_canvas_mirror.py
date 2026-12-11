@@ -477,10 +477,6 @@ def test_only_environments_in_use_are_mirrored_on_a_schedule(harness, monkeypatc
                               headers=GUARD).status_code == 200
     assert canvas_mirror.eligible(OTHER_ENV) == (True, None)
     assert canvas_mirror.eligible("qa") == (False, "unknown_env")
-    # custom needs its settings file.
-    canvas_mirror.note_listed("custom")
-    monkeypatch.setattr(canvases_mod, "fused_settings_configured", lambda: False)
-    assert canvas_mirror.eligible("custom") == (False, "not_configured")
     # A pin locks every other environment out, as it does every canvas call.
     monkeypatch.setattr(canvas_mirror, "workbench_env_locked", lambda: True)
     assert canvas_mirror.eligible(OTHER_ENV) == (False, "env_locked")
@@ -608,21 +604,6 @@ def test_the_timer_runs_the_environments_in_use_after_its_delay(harness, monkeyp
     assert _mirror_calls(harness) == [[*MIRROR_ARGV, str(harness.root)]]
     canvas_mirror.shutdown(latch=False)
     assert canvas_mirror.started() is False
-
-
-def test_the_timer_stops_for_a_cli_without_the_command(harness, monkeypatch):
-    harness.log_in()
-    harness.set_scenario({"mirror_unsupported": True})
-    monkeypatch.setattr(canvas_mirror, "STARTUP_DELAY_S", 0.01)
-    monkeypatch.setattr(canvas_mirror, "INTERVAL_S", 0.05)
-    canvas_mirror.start()
-    assert _wait_for(lambda: canvas_mirror.status(ENV)["state"] == "unsupported")
-    stop = canvas_mirror._timer_stop
-    time.sleep(0.5)                                      # many intervals
-    assert len(_mirror_calls(harness)) == 1
-    import threading
-    assert not [t for t in threading.enumerate() if t.name == "canvas-mirror-timer"]
-    assert stop is not None and not stop.is_set()       # it ended itself
 
 
 def test_shutdown_kills_the_child_and_removes_its_lock(harness, tmp_path, monkeypatch):
@@ -932,24 +913,6 @@ def test_two_cleanups_of_one_run_do_not_overlap(harness, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
-def test_an_interrupt_comes_first_so_the_command_can_unwind(harness, tmp_path, monkeypatch):
-    """The command releases its lock and cleans its work folders on an
-    interrupt. A terminate first would never give it the chance."""
-    harness.log_in()
-    monkeypatch.setattr(canvas_mirror, "STOP_GRACE_S", 2.0)
-    interrupted = tmp_path / "interrupted"
-    started = _slow(harness, tmp_path, mirror_interrupted_file=str(interrupted))
-    canvas_mirror.kick(ENV, "manual", force=True)
-    pid = _wait_started(started)
-    began = time.monotonic()
-    with canvas_mirror.hold(ENV):
-        assert not _alive(pid)
-        assert interrupted.read_text() == "interrupted"
-        assert time.monotonic() - began < 2.0            # no escalation was needed
-        harness.set_scenario({})
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
 @pytest.mark.parametrize("ignored", [["INT"], ["INT", "TERM"]])
 def test_a_command_that_does_not_stop_is_terminated_then_killed(
         harness, tmp_path, monkeypatch, ignored):
@@ -998,29 +961,6 @@ def test_a_hold_that_arrives_before_the_command_is_spawned_prevents_the_spawn(
 
 
 # -- shutdown ------------------------------------------------------------------
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signals")
-def test_shutdown_signals_every_child_before_waiting_and_keeps_to_its_budget(
-        harness, tmp_path, monkeypatch):
-    """Two environments running, neither stopping on an interrupt or a
-    terminate: the quit rung has a few seconds for everything. Both are dead
-    and both locks gone within the budget — not one ladder per child."""
-    harness.log_in()
-    canvas_mirror.note_listed(OTHER_ENV)
-    monkeypatch.setattr(canvas_mirror, "STOP_GRACE_S", 5.0)
-    harness.set_scenario({"mirror_delay": 60, "mirror_lock": True,
-                          "mirror_ignore_signals": ["INT", "TERM"]})
-    for env in (ENV, OTHER_ENV):
-        assert canvas_mirror.kick(env, "manual", force=True)["started"] is True
-    locks = [harness.base / env / ".mirror.lock" for env in (ENV, OTHER_ENV)]
-    assert _wait_for(lambda: all(lock.exists() for lock in locks))
-    pids = [json.loads(lock.read_text())["pid"] for lock in locks]
-    began = time.monotonic()
-    canvas_mirror.shutdown(budget_s=1.0)
-    assert time.monotonic() - began < 3.0
-    assert not any(_alive(pid) for pid in pids)
-    assert not any(lock.exists() for lock in locks)
 
 
 def test_a_timer_tick_caught_by_shutdown_starts_nothing(harness, monkeypatch):

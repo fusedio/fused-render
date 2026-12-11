@@ -427,7 +427,10 @@
   overscroll-behavior: contain;
   background: var(--bg);
   color: var(--fg);
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--bg) 70%, transparent),
@@ -1032,7 +1035,10 @@ html.rail-card-resizing .modal-popover.is-free-pin .modal-dialog {
      it, so the border stands on a thin band of our own tone whatever panel
      is beneath — the same trick a menu on a menu uses. The drop shadow does
      the rest. */
-  border: 1px solid color-mix(in srgb, var(--fg) 24%, var(--bg));
+  /* The task head's line (owner, 2026-12-09: "the popup window border
+     color … match with explorer bottom border"); the halo and the shadow
+     below keep it off the page. */
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   box-shadow:
@@ -1975,4 +1981,26 @@ a.claude-rail-peek-scope:focus-visible {
 .claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
   background: none;
   box-shadow: none;
+}
+
+/* GHOST RINGS (ClaudeRail): the list's seats while the first listing is on its
+   way. A seat is the ring's own 28px box, the ring the 16px glyph inside it,
+   so the real rings land where the ghosts stood. */
+.claude-rail-ghost {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.claude-rail-ghost-ring {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.claude-rail-ghost-face {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
 }

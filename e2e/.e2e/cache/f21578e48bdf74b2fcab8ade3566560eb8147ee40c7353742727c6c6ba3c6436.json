@@ -1,0 +1,103 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:32:02.966Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"Installed\"",
+        "target": {
+          "role": "link",
+          "name": "Installed"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/community.e2e.ts::Community%20page::Installed%20shows%20its%20empty%20state%20on%20a%20fresh%20server",
+      "targetId": "chromium",
+      "instructionDigest": "05bed7d8d230d2b6381636df17387d1835eb243f578fa3be56eb4a2099f51296",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"Installed\" link in the Community iframe. The URL is now /marketplace/installed. The page shows an \"Installed\" heading and the empty state \"Nothing installed yet\" with a \"Browse apps\" button.",
+    "startPath": "/marketplace?_tabs=%2Fhome,.",
+    "endPath": "/marketplace/installed?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Installed"
+      },
+      {
+        "text": "Nothing installed yet"
+      },
+      {
+        "text": "Apps you get from the Community show up here, with each new release once Fused has reviewed it."
+      },
+      {
+        "role": "button",
+        "name": "Browse apps"
+      },
+      {
+        "role": "link",
+        "name": "Super Bot — idle"
+      },
+      {
+        "role": "list",
+        "name": "Pinned bots"
+      },
+      {
+        "role": "listitem",
+        "name": "Super Bot — idle"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "All"
+      },
+      {
+        "role": "heading",
+        "name": "All apps"
+      },
+      {
+        "text": "0 apps"
+      },
+      {
+        "text": "Nothing here yet"
+      },
+      {
+        "text": "No apps in this category yet."
+      },
+      {
+        "role": "button",
+        "name": "Browse all apps"
+      },
+      {
+        "role": "toolbar",
+        "name": "Categories"
+      },
+      {
+        "role": "button",
+        "name": "All 0",
+        "states": [
+          "pressed"
+        ]
+      }
+    ],
+    "endWaitMs": 13486,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

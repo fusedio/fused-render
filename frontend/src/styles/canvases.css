@@ -415,7 +415,8 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
 .canvases-env.is-locked .canvases-env-select {
   cursor: default;
 }
-.canvases-env:has(.canvases-env-select:focus-visible) {
+.canvases-env:has(.canvases-env-select:focus-visible),
+.canvases-env:has(.canvases-env-trigger:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -485,6 +486,69 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   font-size: 11px;
   line-height: 16px;
   white-space: nowrap;
+}
+
+/* An environment's chip (EnvChip.tsx): 1–2 letters. Fused's own keep the
+   outlined look; a named deployment wears its own hue
+   (inline style), so two deployments' same-named canvases never look alike. */
+.env-chip {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* The catalog's environment menu: chip, name, host on the right. */
+.canvases-env-trigger {
+  gap: 6px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.canvases-env-trigger:disabled {
+  cursor: default;
+}
+.canvases-env-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.canvases-env-item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvases-env-item-host {
+  flex: none;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* A deployment's problem or the outdated-CLI notice in place of a listing. */
+.canvases-env-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 /* Card grid ---------------------------------------------------------------- */
@@ -1014,8 +1078,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   padding: 32px 0;
 }
 
-/* Custom environment with no settings.toml: the prompt that stands where the
-   sign-in button would, and the editor modal it opens. */
 /* Signed out: the page's one job is the sign-in, so it gets an empty state
    of its own (a dashed panel, centred) instead of a bare button under the
    title. */
@@ -1061,11 +1123,6 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 12px;
-}
-
-.canvases-signin-actions .canvases-sub {
-  margin: 0;
-  flex-basis: 100%;
 }
 
 .canvases-settings-prompt {
@@ -1436,4 +1493,48 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   from {
     opacity: 0;
   }
+}
+
+/* Add deployment dialog (DeploymentDialog.tsx): its quiet text actions and
+   segmented control. Plain CSS, not utilities, because the modal's generic
+   `.deploy-body button` skin is unlayered and would win over Tailwind. */
+.deploy-body button.dd-link {
+  align-self: auto;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.deploy-body button.dd-link:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+.deploy-body button.dd-seg {
+  align-self: auto;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0 12px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.deploy-body button.dd-seg:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg);
+}
+.deploy-body button.dd-seg[aria-checked="true"],
+.deploy-body button.dd-seg[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--bg-popover, var(--bg));
+  color: var(--fg);
+  box-shadow: 0 1px 2px var(--shadow-ink);
+}
+.deploy-body button.dd-link:focus-visible,
+.deploy-body button.dd-seg:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }

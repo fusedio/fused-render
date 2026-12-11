@@ -1,0 +1,15 @@
+{
+  "scenes": [
+    {
+      "title": "Archive a task from its chat",
+      "sub": "one build · every step checked on screen",
+      "steps": [
+        { "say": "Open the Tasks page", "cmd": "open", "url": "/tasks?view=list", "ready": ".tasks-row", "notReady": ".tasks-skel", "expect": { "ready": ".tasks-row" }, "pass": "rows on screen" },
+        { "say": "This is the task we will archive", "cmd": "mark", "selector": ".tasks-row", "index": 3, "label": "a finished task" },
+        { "say": "Open it: the chat shows in the right panel", "cmd": "click", "selector": ".tasks-row .tasks-rowlink", "index": 3, "label": "click the title", "expect": { "ready": "textarea[placeholder=\"Reply to Claude…\"]" }, "pass": "chat open" },
+        { "say": "Type a reply but do not send it", "cmd": "type", "selector": "textarea[placeholder=\"Reply to Claude…\"]", "text": "looks good", "label": "unsent words" },
+        { "say": "Nothing was sent: the composer still holds the words", "cmd": "unmark", "hold": 2500 }
+      ]
+    }
+  ]
+}

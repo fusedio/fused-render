@@ -391,12 +391,12 @@ def forwarded_path(path: str) -> str | None:
     clone through the link left at the old one (a session still at work
     there), else None. Paths only, plus one `readlink` per environment root
     the path is under."""
-    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
+    from fused_render.fusedcli import workbench_env_choices
 
     if not isinstance(path, str) or not os.path.isabs(path):
         return None
     cand = os.path.normpath(path)
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         for root in _spellings(canvases.canvases_root(env)):
             prefix = root.rstrip(os.sep) + os.sep
             if not cand.startswith(prefix):
@@ -942,7 +942,7 @@ def owed_scope_names(env: str) -> list[str]:
 
 def ensure_all() -> None:
     """Every environment, once: the server's startup pass. Never raises."""
-    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
+    from fused_render.fusedcli import workbench_env_choices
 
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         ensure_layout(env)

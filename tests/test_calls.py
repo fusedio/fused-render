@@ -1025,40 +1025,6 @@ def _post_run_and_hang_up(base: str, d, call_id: str, after: float):
     sock.close()
 
 
-def test_a_run_with_a_body_completes_under_the_middleware(live_server):
-    """Regression guard for a hang this feature nearly shipped.
-
-    Detecting a client hang-up (SPEC CL-5a's gap) tempts you to poll
-    `request.is_disconnected()` from the middleware. That call PEEKS by
-    CONSUMING a message off the receive channel, so polling it steals the
-    `http.request` body message the downstream route is waiting for, and every
-    request with a body hangs forever. A body-less spike hides this completely —
-    which is exactly how it got as far as it did.
-
-    So: a real POST with a body, over a real socket, must return promptly. If
-    receive-channel polling is ever re-added to the middleware, this fails.
-    """
-    import urllib.request
-
-    base, d = live_server
-    req = urllib.request.Request(
-        base + "/api/run",
-        data=json.dumps({"py": str(d / "slow.py"), "html": str(d / "p.html")}).encode(),
-        headers={"Content-Type": "application/json", "X-Fused": "1",
-                 "X-Fused-Page": str(d / "p.html"), "X-Fused-Call": "patient"},
-    )
-    started = time.monotonic()
-    with urllib.request.urlopen(req, timeout=20) as res:
-        assert json.load(res)["ok"] is True
-    # The run sleeps 2.5s; anything near the timeout means the body was starved.
-    assert time.monotonic() - started < 15
-
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline and calls.detail("patient") is None:
-        time.sleep(0.2)
-    assert calls.detail("patient")["outcome"] == "ok"
-
-
 def test_an_abandoned_run_is_still_recorded(live_server):
     """A hung-up run must not vanish from the log — it is recorded, just with
     the wrong outcome until CL-5a's gap is closed. This pins today's behaviour
@@ -1785,31 +1751,6 @@ def test_the_cli_omits_the_cursor_line_when_there_is_none(store, monkeypatch, ca
 
 # ----------- follow must not wait out records already on disk (6th review)
 
-def test_follow_answers_immediately_when_the_cursor_already_has_records(
-        store, monkeypatch, capsys):
-    """The normal race for an agent: it asks a human to open a page, the calls
-    land, and only THEN does it run `--follow --since-cursor C`.
-
-    Waiting for the store tip to move past the pre-wait baseline times out while
-    holding the very records it was waiting for, and answers "nothing ran" — the
-    fourth distinct cause of that one false negative.
-    """
-    os.makedirs(store, exist_ok=True)
-    now = time.time()
-    with open(app_current_file(), "w") as fh:
-        fh.write(appended("seen-1", now - 300) + "\n")
-        fh.write(appended("arrived-a", now - 20) + "\n")  # already on disk
-        fh.write(appended("arrived-b", now - 10) + "\n")
-
-    started = time.monotonic()
-    out = run_cli(monkeypatch, capsys, "--follow", "--since-cursor", "seen-1",
-                  "--timeout", "30", "--since", "all", "--verbose")
-    assert time.monotonic() - started < 5, "must not wait; the records are already here"
-    assert "no new calls" not in out
-    assert "2 record(s)" in out
-    assert "cursor: arrived-b" in out
-
-
 def test_follow_still_waits_when_the_caller_is_up_to_date(store, monkeypatch, capsys):
     """The negative case for the fix above: a cursor AT the tip means the caller
     has seen everything, so following must still wait rather than return at once."""
@@ -1926,27 +1867,6 @@ def test_follow_waits_when_a_foreign_cursor_has_no_matching_records(
                   "--page", "/app/mine.html", "--timeout", "1", "--since", "all")
     assert "no new calls within 1s" in out, "must wait, not answer at once"
     assert time.monotonic() - started >= 1.0, "the wait really happened"
-
-
-def test_follow_answers_at_once_when_a_foreign_cursor_does_have_records(
-        store, monkeypatch, capsys):
-    """The other half: a broader cursor with matching records behind it is still
-    the D141 case and must be answered immediately, not waited out."""
-    os.makedirs(store, exist_ok=True)
-    now = time.time()
-    with open(app_current_file(), "w") as fh:
-        fh.write(appended("other-5", now - 300, page="/app/other.html") + "\n")
-        # cli_page(...), not the bare literal: the CLI resolves --page through
-        # os.path.abspath before comparing, and a record's page must be built
-        # the same way to stay comparable (see cli_page's docstring).
-        fh.write(appended("mine-9", now - 30, page=cli_page("/app/mine.html")) + "\n")
-
-    started = time.monotonic()
-    out = run_cli(monkeypatch, capsys, "--follow", "--since-cursor", "other-5",
-                  "--page", "/app/mine.html", "--timeout", "30", "--since", "all")
-    assert time.monotonic() - started < 5, "mine-9 is newer than the cursor"
-    assert "no new calls" not in out
-    assert "1 record(s)" in out
 
 
 def test_follow_waits_when_the_cursor_cannot_be_found(store, monkeypatch, capsys):

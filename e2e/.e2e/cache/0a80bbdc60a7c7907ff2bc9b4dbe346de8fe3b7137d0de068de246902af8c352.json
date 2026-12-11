@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:19:33.397Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Germ\" into textbox \"Enter value…\"",
+        "target": {
+          "role": "textbox",
+          "name": "Enter value…",
+          "placeholder": "Enter value…"
+        },
+        "value": "Germ"
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Apply filters\"",
+        "target": {
+          "role": "button",
+          "name": "Apply filters"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/file-views.e2e.ts::CSV%20in%20the%20DuckDB%20view::a%20contains%20filter%20narrows%20the%20table%20to%20matching%20rows",
+      "targetId": "chromium",
+      "instructionDigest": "b4cba5af85c4a15e3f21b5564bdb6aa3135eb94d11ea0ec3f24ba859005b0751",
+      "paramsDigest": "86583c767cc25585b16e824de46f523a3b58a1009711dead48c4e1477a3e6038",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Typed \"Germ\" in the filter value box (country contains) and tapped Apply filters. The table now shows only Berlin/Germany and Munich/Germany, with \"rows 1–2 of 2\".",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/65cddc3c-baad-4154-aee7-85a01cca27d6/project/cities.csv?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/65cddc3c-baad-4154-aee7-85a01cca27d6/project/cities.csv?offset=0&filters=%5B%7B%22column%22%3A%22country%22%2C%22op%22%3A%22contains%22%2C%22value%22%3A%22Germ%22%7D%5D&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "textbox",
+        "name": "Enter value…",
+        "placeholder": "Enter value…",
+        "value": "Germ"
+      },
+      {
+        "role": "button",
+        "name": "Clear sort and filters"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "textbox",
+        "name": "Enter value…",
+        "placeholder": "Enter value…"
+      },
+      {
+        "role": "textbox",
+        "text": "Paris",
+        "value": "Paris"
+      },
+      {
+        "role": "textbox",
+        "text": "France",
+        "value": "France"
+      },
+      {
+        "role": "textbox",
+        "text": "Lyon",
+        "value": "Lyon"
+      },
+      {
+        "role": "row",
+        "name": "Paris France ✕"
+      },
+      {
+        "role": "row",
+        "name": "Lyon France ✕"
+      }
+    ],
+    "endWaitMs": 12897,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

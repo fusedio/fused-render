@@ -96,8 +96,9 @@ export function cardStep(mode: CardMode, event: CardEvent): CardMode {
 
 /** WHAT A CLICK ON A RING (OR DOOR) DOES. `own`: the ring is the one whose
  *  card is up (or showing its hover). `windowPinned`: the ring's WINDOW (A or
- *  B) is pinned now, on any card. The click's count is not read: a
- *  double-click is two clicks (open, then close).
+ *  B) is pinned now, on any card. The click's count is not read here: a
+ *  task ring's double-click opens its chat in the expanded sidebar instead
+ *  (owner, 2026-12-10; ClaudeRail, before this is asked).
  *    - "close": the ring or door of a TEMP card closes it (owner,
  *               2026-11-19: every rail icon toggles its click preview);
  *    - "keep":  the ring of a PINNED card — nothing: the pin is the window's,

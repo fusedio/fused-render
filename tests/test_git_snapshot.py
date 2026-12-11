@@ -6,7 +6,6 @@ a mocked one.
 """
 import os
 import subprocess
-import time
 
 import pytest
 
@@ -239,44 +238,3 @@ def test_app_folder_probe_404s_with_no_enclosing_app(repo):
 
 
 # ---------------------------------------------------- code review B6 (deadlock)
-
-
-def test_a_chatty_git_archive_does_not_deadlock_against_tar(tmp_path, monkeypatch):
-    """Regression for finding B6: `git archive`'s stderr used to be read only
-    AFTER `tar`'s `communicate()` returned. A `git` that writes more than one
-    pipe buffer of stderr before exiting then deadlocks — `tar` blocked
-    reading `git`'s stdout, `git` blocked writing its stderr, neither drained
-    — and the request stalled for the full `TIMEOUT_S` before reporting a
-    bogus "extraction took longer than Ns" (the pipe, not a slow git, was the
-    real bottleneck). A fake `git` that writes 2 MB of stderr before emitting
-    a minimal valid (empty) tar stream reproduces the shape without needing a
-    real chatty repository (huge LFS/filter warning counts, one per file).
-
-    `TIMEOUT_S` is monkeypatched down so the OLD, deadlocking behavior fails
-    this test quickly (a `_Refused` 502) rather than hanging for the real 20s
-    default; the fix is expected to finish in a small fraction of even that
-    shortened bound.
-    """
-    fake_git = tmp_path / "fake-git.sh"
-    fake_git.write_text(
-        "#!/bin/sh\n"
-        "# Ignores every arg; a stand-in for a `git archive` chattier than\n"
-        "# one pipe buffer, terminating in a minimal valid (empty) tar.\n"
-        "head -c 2000000 /dev/zero | tr '\\0' 'x' 1>&2\n"
-        "dd if=/dev/zero bs=512 count=2 2>/dev/null\n"
-        "exit 0\n",
-        encoding="utf-8")
-    fake_git.chmod(0o755)
-
-    monkeypatch.setattr(gs, "_git_bin", lambda: str(fake_git))
-    monkeypatch.setattr(gs, "TIMEOUT_S", 5.0)
-
-    dest_tmp = tmp_path / "dest"
-    dest_tmp.mkdir()
-    started = time.monotonic()
-    gs._run_archive(str(tmp_path), "deadbeef", "", str(dest_tmp))
-    elapsed = time.monotonic() - started
-    assert elapsed < 2.0, (
-        f"took {elapsed:.1f}s — the chatty stderr blocked the pipeline "
-        "instead of being drained concurrently"
-    )

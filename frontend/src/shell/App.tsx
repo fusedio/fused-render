@@ -42,7 +42,7 @@ import PreferencesSkeleton from "@shell/settings/PreferencesSkeleton";
 import { useRecentsTracking } from "@apps/explorer/lib/recents";
 // The route parser, not the barrel: api.ts is already in the main bundle (the
 // sidebar's sign-in probe imports it); the barrel would pull the sub-app in.
-import { ENV_NAMES, canvasNameFromPath } from "@apps/canvases/api";
+import { canvasNameFromPath, envInfo } from "@apps/canvases/api";
 import {
   appIconUrl,
   getAppIcon,
@@ -967,7 +967,7 @@ export default function App({ config }: { config: Config }) {
                               : isBots
                                 ? "Bots"
                               : canvasWorkspace
-                                ? `Canvas: ${canvasWorkspace.name} · ${ENV_NAMES[canvasWorkspace.env].label}`
+                                ? `Canvas: ${canvasWorkspace.name} · ${envInfo(canvasWorkspace.env).label}`
                                 : fsPath
                                   ? undefined
                                   : null,

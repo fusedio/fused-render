@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T07:24:21.354Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Status\"",
+        "target": {
+          "role": "button",
+          "name": "Status"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Done Done\" in \"Upcoming\"",
+        "target": {
+          "role": "button",
+          "name": "Done Done",
+          "within": "Upcoming"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks-unread.e2e.ts::Status%20filter::filtering%20to%20Done%20hides%20tasks%20still%20to%20come",
+      "targetId": "chromium",
+      "instructionDigest": "a37c8f42bf5d281dfc73fc6015b450707d584f65e2d4a038be13a98eac559761",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened the Status filter and chose \"Done\". The filter button now reads \"Done\", and the list shows only \"Finished job\" (T001, Done). \"Later job\" (T002, Upcoming) is no longer listed.",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "Done"
+      },
+      {
+        "role": "button",
+        "name": "Done"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "status",
+        "name": "inbox Task finished: Reply with only the word pong. Dismiss"
+      },
+      {
+        "text": "Status"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Later job"
+      },
+      {
+        "role": "box",
+        "name": "Upcoming"
+      },
+      {
+        "text": "inbox"
+      },
+      {
+        "text": "T002"
+      },
+      {
+        "text": "Later job"
+      },
+      {
+        "text": "Task finished: Reply with only the word pong."
+      }
+    ],
+    "endWaitMs": 13239,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

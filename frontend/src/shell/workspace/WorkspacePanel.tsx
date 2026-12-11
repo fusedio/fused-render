@@ -42,6 +42,7 @@ import { ChatView } from "./panel/ChatView";
 import { ModeView } from "./panel/FrameViews";
 import type { AnnPage } from "@apps/claude";
 import { onDragLost } from "@platform/lib/dragEnd";
+import { WS_SEAM_DRAG_CLASS } from "@platform/lib/workspace-bridge";
 import { usePanelDetach } from "./panel-detach";
 import { detachTaskKey } from "./panel-detach-lib";
 import { useTasksPulseRows } from "@shell/tasksPulse";
@@ -207,7 +208,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
     // swallows a captured pointer stream). A class on the row, set here: as
     // `.ws-row:has(.ws-panel.is-dragging)` it restyled the whole row — every
     // chat row, the rail — at each end of every drag.
-    row.classList.add("is-seam-drag");
+    row.classList.add(WS_SEAM_DRAG_CLASS);
     // What a cancelled drag-close puts back.
     const startW = getPanelWidth();
     // THE GEOMETRY IS READ ONCE (2026-12-03), NOT PER MOVE. The panel grows
@@ -264,7 +265,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       frame = 0;
       rowWatch?.disconnect();
       detachLost();
-      row.classList.remove("is-seam-drag");
+      row.classList.remove(WS_SEAM_DRAG_CLASS);
       seam.removeEventListener("pointermove", onMove);
       seam.removeEventListener("pointerup", end);
       seam.removeEventListener("pointercancel", end);
@@ -320,7 +321,7 @@ export const WorkspacePanel = memo(function WorkspacePanel(p: WorkspacePanelProp
       aria-hidden={closed ? true : undefined}
       role="complementary"
     >
-      {/* Over the tabs it does not resize (it stands at its floor). */}
+      {/* Over the tabs it does not resize (it covers the row). */}
       {!overlay && <div
         ref={seamRef}
         className={"preview-side-divider" + (dragging ? " dragging" : "")}

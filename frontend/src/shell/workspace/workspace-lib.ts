@@ -18,7 +18,7 @@ import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { appPathFromPath, viewFsPathFromPath } from "@shell/current-apps-lib";
 import { nodeName, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { modeTitle } from "@platform/lib/mode-name";
-import { canvasNameFromPath, type WorkbenchEnv } from "@apps/canvases/api";
+import { canvasNameFromPath, isEnvSlug, type WorkbenchEnv } from "@apps/canvases/api";
 import type { AnnPage } from "@apps/claude/ann/types";
 import { isAbsoluteDir, isTasksUrl, tasksPageUrl, tasksSeedKey } from "@shell/tasks-tab-lib";
 import { BOTS_PREFIX, BOTS_TITLE_MARK, botHref, isBotId } from "@apps/bots/routes";
@@ -1643,13 +1643,12 @@ export function panelChatOf(view: RightView | null): { sessionId: string | null;
 /**
  * THE PANEL BESIDE THE TABS OR OVER THEM (WS-17): side by side while the row,
  * less the rail, holds the tabs' floor and the panel's; else the panel is a
- * drawer over the tabs' right part, at its floor or the room there is when
- * that is less — never squeezed under its floor beside them.
+ * drawer over the whole row (less the rail), since it has no seam there.
  */
 export function panelLayout(rowW: number, railW: number, leftMin: number, panelMin: number): { overlay: boolean; width: number } {
   const room = Math.max(0, rowW - railW);
   if (room >= leftMin + panelMin) return { overlay: false, width: panelMin };
-  return { overlay: true, width: Math.min(panelMin, room) };
+  return { overlay: true, width: room };
 }
 
 /**
@@ -1709,7 +1708,7 @@ export function asRailPlace(x: unknown): RailPlace | null {
   }
   if (
     p.kind === "canvas" &&
-    (p.env === "unstable" || p.env === "prod" || p.env === "custom") &&
+    isEnvSlug(p.env) &&
     str(p.name) &&
     optStr(p.dir) &&
     optStr(p.file)
@@ -1737,7 +1736,7 @@ export function placeOfUrl(url: string): RailPlace | null {
   const { path } = splitUrl(url);
   const app = appPathFromPath(path);
   if (app !== null) return { kind: "folder", dir: app, word: "App" };
-  const canvas = /^\/canvases\/(unstable|prod|custom)\/([A-Za-z0-9_]+)$/.exec(path);
+  const canvas = /^\/canvases\/([a-z][a-z0-9-]{1,30})\/([A-Za-z0-9_]+)$/.exec(path);
   if (canvas) return { kind: "canvas", env: canvas[1] as WorkbenchEnv, name: canvas[2], dir: null };
   if (!path.startsWith(EXPLORER_VIEW + "/") || isLayoutSentinel(path)) return null;
   const fsPath = fsPathOfViewPath(path);
@@ -2087,8 +2086,12 @@ export function reloadPendingArms(list: readonly PendingArm[]): PendingArm[] {
 // ---- the tab strip (TabStrip) ---------------------------------------------------
 
 /** A tab's content box (px, its padding and border aside) at or under which
- *  its label is hidden once it no longer fits: the tab is its icon alone. */
-export const TAB_LABEL_MIN = 40;
+ *  its label is hidden once it no longer fits: the tab is its icon alone.
+ *  The icon (14px), the gap (6px) and room for less than one letter (owner,
+ *  2026-12-10: "it doesn't show text when it has less than 3 characters'
+ *  space … even if it has space it should show 1 character"; it was 40px,
+ *  which hid two or three letters that fit). */
+export const TAB_LABEL_MIN = 26;
 /** Chrome's own cutoff (`Tab::kMinimumContentsWidthForCloseButtons = 68`,
  *  chrome/browser/ui/views/tabs/tab.h: "when the content's width of the tab
  *  shrinks to below this size we should hide the close button on inactive

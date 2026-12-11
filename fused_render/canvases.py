@@ -178,12 +178,16 @@ from fastapi import (
 from fastapi.responses import JSONResponse, Response
 
 from fused_render import _canvas_saved, canvas_marker, canvas_sketch, canvas_snapshot, canvas_sync_state
+from fused_render import fused_envs
 from fused_render import fixes as _fixes
 from fused_render._platform import is_within
 from fused_render.fusedcli import (
     CUSTOM_WORKBENCH_ENV,
     WORKBENCH_ENV_CHOICES,
     WORKBENCH_ENV_VAR,
+    is_deployment_env,
+    is_known_env,
+    workbench_env_choices,
     child_env,
     cli_error,
     enabled_workbench_envs,
@@ -339,10 +343,8 @@ PUSH_TERMINATE_GRACE_S = 2.0
 # share uploads — so it is read here in four places only: the status payload,
 # the FUSED_RENDER_WORKBENCH_URL override, the FUSED_RENDER_WORKBENCH_ENV pin
 # (`_require_env`), and the env-less credential calls (`_auth_env`). Never
-# frozen into a module constant: the preference moves at runtime. The third
-# env, `custom` (fusedcli.CUSTOM_WORKBENCH_ENV), is no Fused of its own: its
-# runs get FUSED_ENV unset so the CLI keeps `~/.fused/settings.toml`'s
-# endpoint, and its iframe loads that endpoint's web origin.
+# frozen into a module constant: the preference moves at runtime. Every other
+# env is a named on-prem deployment, an `[envs.<key>]` table (fused_envs.py).
 
 # Cap on the per-line push-error transcript kept for the UI and the fix
 # session — enough for any real validation report (one line per problem plus
@@ -360,8 +362,8 @@ _ENV_WEB_URLS = {
 
 
 # fused's own settings files, in its load order (fused `_options.py`
-# OPTIONS_PATH, then OPTIONS_JSON_PATH): where the custom environment's
-# endpoint comes from. Read here, not by importing fused, because the server
+# OPTIONS_PATH, then OPTIONS_JSON_PATH): where the named deployments come
+# from. Read here, not by importing fused, because the server
 # never imports fused (every fused call is a subprocess) and these are read
 # per status call — cheap, and an edit to the file shows on the next one.
 _FUSED_SETTINGS_FILES = ("~/.fused/settings.toml", "~/.fused/settings.json")
@@ -378,9 +380,8 @@ _FUSED_API_WEB_URLS = {
 
 def _fused_settings() -> dict:
     """The settings fused loads from `~/.fused/settings.toml` (else
-    `settings.json`), or {} — what a custom-environment run, with FUSED_ENV
-    unset, actually uses. Like fused, a file that does not parse is skipped
-    for the next one."""
+    `settings.json`), or {}. Like fused, a file that does not parse is
+    skipped for the next one."""
     for raw in _FUSED_SETTINGS_FILES:
         path = os.path.expanduser(raw)
         try:
@@ -389,8 +390,7 @@ def _fused_settings() -> dict:
         except FileNotFoundError:
             continue
         except (OSError, ValueError) as exc:  # TOMLDecodeError is a ValueError
-            logger.warning("could not read %s for the custom canvas environment: %s",
-                           path, exc)
+            logger.warning("could not read %s: %s", path, exc)
             continue
         return data if isinstance(data, dict) else {}
     return {}
@@ -403,41 +403,110 @@ def fused_settings_base_url() -> str:
     return value if isinstance(value, str) and value else _FUSED_DEFAULT_API_URL
 
 
-def _fused_settings_credentials_path() -> str:
-    """Where a custom-environment run keeps its `fused login` credentials:
-    the settings file's `[auth] credentials_path` (a custom deployment has its
-    own Auth0 tenant, D1412), else fused's `AuthOptions` default."""
-    auth = _fused_settings().get("auth")
-    value = auth.get("credentials_path") if isinstance(auth, dict) else None
-    return value if isinstance(value, str) and value else "~/.fused/credentials"
-
-
-def fused_settings_embed_proxy() -> bool | None:
-    """`[render] canvases_embed_proxy_enabled` in the settings file: True or
-    False when the file sets it (it then wins over the Preferences switch,
-    shell/prefs.py), None when it does not. fused ignores a table it does not
-    know, so the deployment's own file can carry it."""
-    render = _fused_settings().get("render")
-    value = render.get("canvases_embed_proxy_enabled") if isinstance(render, dict) else None
-    return value if isinstance(value, bool) else None
-
-
-def fused_settings_present() -> bool:
-    """Whether there is a `~/.fused/settings.toml` (or `settings.json`) for
-    the custom environment to follow."""
-    return any(os.path.isfile(os.path.expanduser(raw)) for raw in _FUSED_SETTINGS_FILES)
+def fused_settings_sig() -> tuple:
+    """`(mtime_ns, size)` of each fused settings file, None for one that is
+    absent: any edit to what a deployment's runs load changes it. For the
+    holders that outlive one read — the CLI cache (`_creds_sig`) and the warm
+    UDF worker, whose SDK read the file once at import (udf/runner.py)."""
+    sig = []
+    for raw in _FUSED_SETTINGS_FILES:
+        try:
+            st = os.stat(os.path.expanduser(raw))
+            sig.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append(None)
+    return tuple(sig)
 
 
 def fused_settings_configured() -> bool:
-    """Whether the settings file actually points the custom environment
-    somewhere: present AND naming a `base_url`. Without one a custom run is
-    just prod under another clone folder. The Canvases page offers custom
-    regardless and opens the settings editor when this is false (the empty
-    file the editor starts from must NOT count as configured, or dismissing
-    it would leave custom silently equal to prod); Preferences holds
-    custom's sign-in until this is true."""
+    """Whether the settings file's top level names a `base_url`: an on-prem
+    setup from before named deployments, which `name_custom_once` moves."""
     value = _fused_settings().get("base_url")
     return isinstance(value, str) and bool(value.strip())
+
+
+def _deployment(env: str) -> fused_envs.Deployment | None:
+    """The named deployment `env` names (usable or not), else None (the
+    built-in envs)."""
+    if not isinstance(env, str) or env in WORKBENCH_ENV_CHOICES:
+        return None
+    return fused_envs.deployment(env, _fused_settings())
+
+
+def _deployments() -> list[fused_envs.Deployment]:
+    return fused_envs.deployments(_fused_settings())
+
+
+# Whether the fused CLI understands named deployments (`fused env`), per CLI
+# command line: None until probed. Probed once, off the request thread.
+_NAMED_ENVS_PROBE: dict[tuple, bool] = {}
+_NAMED_ENVS_PROBING: set[tuple] = set()
+_NAMED_ENVS_LOCK = threading.Lock()
+
+
+def named_envs_supported(wait: bool = False) -> bool | None:
+    """True when the fused CLI has `fused env` (named deployments, FUSED_ENV=
+    <key>); False when it does not; None while the one probe runs. `wait`
+    runs the probe inline when it has not run yet."""
+    cli = fused_cli()
+    if cli is None:
+        return False
+    key = tuple(cli.command)
+    with _NAMED_ENVS_LOCK:
+        if key in _NAMED_ENVS_PROBE:
+            return _NAMED_ENVS_PROBE[key]
+        running = key in _NAMED_ENVS_PROBING
+        if not running:
+            _NAMED_ENVS_PROBING.add(key)
+
+    def probe():
+        ok = False
+        try:
+            child = _cli_env_unset(cli)
+            proc = subprocess.run([*cli.command, "workbench", "--format", "json", "env", "list"],
+                                  capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=30,
+                                  env=child, stdin=subprocess.DEVNULL)
+            if proc.returncode == 0:
+                data = json.loads(proc.stdout or "{}")
+                ok = isinstance(data, dict) and isinstance(data.get("envs"), list)
+        except (OSError, subprocess.SubprocessError, ValueError):
+            ok = False
+        with _NAMED_ENVS_LOCK:
+            _NAMED_ENVS_PROBE[key] = ok
+            _NAMED_ENVS_PROBING.discard(key)
+
+    if running and wait:
+        # The probe another caller started: wait it out (it times out at 30 s).
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline:
+            with _NAMED_ENVS_LOCK:
+                if key not in _NAMED_ENVS_PROBING:
+                    return _NAMED_ENVS_PROBE.get(key)
+            time.sleep(0.1)
+        return None
+    if running:
+        return None
+    if wait:
+        probe()
+        return _NAMED_ENVS_PROBE.get(key)
+    threading.Thread(target=probe, name="fused-env-probe", daemon=True).start()
+    return None
+
+
+def env_unusable(env: str) -> tuple[str, str] | None:
+    """`(code, message)` when `env` is a named deployment that cannot run
+    right now — its table breaks a rule, or the CLI predates named
+    deployments — else None (a built-in env is never refused here)."""
+    dep = _deployment(env)
+    if dep is None:
+        return None
+    if dep.problem is not None:
+        return "env_config_error", f"deployment '{env}' in {fused_settings_path()}: {dep.problem}"
+    if named_envs_supported() is False:
+        return "cli_outdated", ("named Fused deployments need a newer fused CLI; "
+                                'update it with: pip install -U "fused-render[fused]"')
+    return None
 
 
 def fused_settings_path() -> str:
@@ -495,23 +564,6 @@ def _create_fused_settings_empty() -> bool:
     return True
 
 
-def _fused_settings_web_url() -> str:
-    """The workbench origin for `fused_settings_base_url()`, by fused's own
-    `Options.base_web_url` rule."""
-    api = fused_settings_base_url()
-    known = _FUSED_API_WEB_URLS.get(api)
-    if known:
-        return known
-    try:
-        parts = urllib.parse.urlparse(api)
-        parts.port  # noqa: B018 — raises on a non-numeric port, which `new URL()` rejects
-    except ValueError:  # e.g. an unclosed IPv6 bracket, `https://[::1`, or `host:bogus`
-        return _ENV_WEB_URLS["prod"]
-    if parts.scheme not in ("http", "https") or not parts.netloc:
-        return _ENV_WEB_URLS["prod"]
-    return f"{parts.scheme}://{parts.netloc}"
-
-
 # The pinned env's workbench origin override (dev recipe: a local workbench).
 _WORKBENCH_URL_VAR = "FUSED_RENDER_WORKBENCH_URL"
 
@@ -525,13 +577,14 @@ def workbench_base_url(env: str) -> str:
     (localhost:3000) standing in for unstable. Keyed off the mutable DEFAULT
     instead, flipping the preference to prod would dress prod canvases in
     that local frame; without a pin the var is ignored
-    (`log_url_override_without_pin` says so once at startup). The custom
-    env's origin comes from `~/.fused/settings.toml` (`_fused_settings_web_url`)."""
+    (`log_url_override_without_pin` says so once at startup). A named
+    deployment's origin comes from its table."""
     override = os.environ.get(_WORKBENCH_URL_VAR)
     if override and workbench_env_locked() and env == workbench_env():
         return override
-    if env == CUSTOM_WORKBENCH_ENV:
-        return _fused_settings_web_url()
+    dep = _deployment(env)
+    if dep is not None and dep.web_url:
+        return dep.web_url
     return _ENV_WEB_URLS.get(env, "https://www.fused.io")
 
 
@@ -545,51 +598,64 @@ def log_url_override_without_pin() -> None:
                        "the pinned environment", _WORKBENCH_URL_VAR, WORKBENCH_ENV_VAR)
 
 
-def _embed_proxy_wanted() -> bool:
-    """The custom env's embed goes through the loopback proxy
-    (canvas_embed_proxy.py) when the preference is on and custom is usable."""
-    from fused_render.shell.prefs import canvases_embed_proxy_enabled
-
-    return canvases_embed_proxy_enabled() and fused_settings_present()
-
-
-def _custom_token() -> str:
-    """The proxy's token source: the custom env's own login, or an exception
-    whose text the proxy relays as a 502 (it runs off the event loop)."""
-    token, problem, _status = access_token(CUSTOM_WORKBENCH_ENV)
-    if token is None:
-        raise RuntimeError(problem or "could not read the fused access token")
-    return token
-
-
-def _custom_creds_sig() -> tuple | None:
-    """The proxy's credentials stamp: a sign-out, sign-in or account switch
-    on the custom env changes it, and the proxy drops its cached token."""
-    return _creds_sig(CUSTOM_WORKBENCH_ENV)
+def _embed_proxy_wanted(env: str) -> bool:
+    """`env`'s embed goes through a loopback proxy (canvas_embed_proxy.py):
+    a named deployment whose table's `[render] canvases_embed_proxy_enabled`
+    is not false (absent = on) and that is usable."""
+    dep = _deployment(env)
+    return dep is not None and dep.usable and dep.embed_proxy
 
 
 def _apply_embed_proxy() -> None:
-    """Start, retarget or stop the proxy to match the preference and the
-    settings file's current origin. Idempotent; called from status."""
-    from fused_render.canvas_embed_proxy import controller
+    """Start, retarget or stop each proxy to match the named deployments the
+    settings file lists: one proxy per env, each holding only its own env's
+    token. Idempotent; called from status."""
+    from fused_render.canvas_embed_proxy import controller_for, controllers
 
-    if _embed_proxy_wanted():
-        controller.apply(workbench_base_url(CUSTOM_WORKBENCH_ENV), _custom_token,
-                         _custom_creds_sig)
-    else:
-        controller.apply(None, None)
+    wanted = set()
+    for dep in _deployments():
+        if fused_envs.valid_key(dep.key) and _embed_proxy_wanted(dep.key):
+            wanted.add(dep.key)
+            controller_for(dep.key).apply(dep.web_url, _token_source(dep.key),
+                                          _creds_sig_source(dep.key))
+    for key in [k for k in controllers if k not in wanted]:
+        controllers[key].apply(None, None)
+
+
+def _token_source(env: str):
+    """A proxy token source bound to ONE env's login."""
+    def source() -> str:
+        token, problem, _status = access_token(env)
+        if token is None:
+            raise RuntimeError(problem or "could not read the fused access token")
+        return token
+    return source
+
+
+def _creds_sig_source(env: str):
+    return lambda: _creds_sig(env)
 
 
 def embed_base_url(env: str) -> str:
     """The origin the workspace frames for `env` and posts its messages to:
-    `workbench_base_url(env)`, except the custom env while its proxy runs."""
-    if env == CUSTOM_WORKBENCH_ENV:
-        from fused_render.canvas_embed_proxy import controller
+    `workbench_base_url(env)`, except a deployment while its proxy runs."""
+    if _deployment(env) is not None:
+        from fused_render import canvas_embed_proxy
 
-        url = controller.url()
+        ctl = canvas_embed_proxy.controllers.get(env)
+        url = ctl.url() if ctl is not None else None
         if url:
             return url
     return workbench_base_url(env)
+
+
+def _cli_env_unset(cli) -> dict[str, str]:
+    """A CLI child with FUSED_ENV unset: the settings-file commands (`env
+    list/add/remove`) read and write the file, and must run even while a
+    `[envs.*]` table they are about to fix is broken."""
+    child = _cli_env(cli, "prod")
+    child.pop("FUSED_ENV", None)
+    return child
 
 
 def _cli_env(cli, env: str) -> dict[str, str]:
@@ -615,13 +681,13 @@ def _cli_env(cli, env: str) -> dict[str, str]:
     the interception. So the push POSTed back to /api/canvases/sync/push, was
     refused because a push was already running (itself), and recorded that
     refusal as a CLI failure: push_state "error" with push_seq stuck at 0.
-
-    The custom env gets FUSED_ENV REMOVED (`set_fused_env`), so the CLI keeps
-    the endpoint `~/.fused/settings.toml` names.
     """
     child = child_env(cli)
     set_fused_env(child, env)
     child[_canvas_push_internal_env()] = "1"
+    # A background run for a signed-out env must fail, never open a browser
+    # sign-in (fused `FUSED_NO_LOGIN`); the one explicit login pops it.
+    child["FUSED_NO_LOGIN"] = "1"
     return child
 
 
@@ -632,8 +698,7 @@ def _auth_env() -> str:
     whoami` under both), so between them the choice is moot; the DEFAULT env
     is used so that a FUSED_RENDER_WORKBENCH_ENV pin to a dev/PR environment
     (fused's `_dev_auth`: its own tenant and `credentials-dev` store) signs in
-    where that environment reads. A custom default runs with FUSED_ENV unset
-    (`_cli_env`), so it signs in wherever `~/.fused/settings.toml` points."""
+    where that environment reads."""
     return workbench_env()
 
 
@@ -781,10 +846,44 @@ def _mark_live(env: str, name: str, collection_id: str | None = None,
     if not collection_id:
         return False
     return canvas_marker.write_live(_canvas_dir(env, name), name=name,
-                                    collection_id=collection_id, revision=revision)
+                                    collection_id=collection_id, revision=revision,
+                                    base_url=_env_api_url(env) or None)
 
 
-def _require_env(value) -> tuple[str | None, JSONResponse | None]:
+def _env_api_url(env: str) -> str:
+    """The API base_url `env` points at when it can be repointed by editing
+    the settings file (named deployments); "" for hosted envs, whose URL
+    never changes."""
+    dep = _deployment(env)
+    return dep.api_url if dep is not None else ""
+
+
+def _same_api_url(a: str, b: str) -> bool:
+    """Whether two API base_urls name one deployment, by fused's rule (a bare
+    host means `<host>/server/v1`). A clone pulled while `custom` was the
+    settings file's top level recorded that `base_url` as written; the moved
+    `[envs.custom]` table reports it normalized, and the two must match."""
+    return (a == b or (fused_envs.normalize_api_url(a) or a)
+            == (fused_envs.normalize_api_url(b) or b))
+
+
+def _repointed(env: str, name: str) -> str | None:
+    """Why the clone (env, name) must not sync: its marker records the
+    deployment it was pulled from and `env` now points elsewhere. None when
+    it may (no record, or the same deployment)."""
+    current = _env_api_url(env)
+    if not current:
+        return None
+    marker = canvas_marker.read(_canvas_dir(env, name))
+    recorded = (marker.base_url or "").rstrip("/") if marker is not None else ""
+    if not recorded or _same_api_url(recorded, current):
+        return None
+    return (f"canvas {name!r} was pulled from {recorded}, but the '{env}' environment now "
+            f"points at {current}; syncing it would overwrite a different canvas. Point "
+            f"'{env}' back at {recorded}, or move the folder out of the way.")
+
+
+def _require_env(value, usable: bool = True) -> tuple[str | None, JSONResponse | None]:
     """`(env, None)` for a usable canvas environment, else `(None, refusal)`.
 
     The pin is checked FIRST: when FUSED_RENDER_WORKBENCH_ENV pins the process
@@ -801,8 +900,14 @@ def _require_env(value) -> tuple[str | None, JSONResponse | None]:
             return None, JSONResponse(
                 {"error": f"the environment is pinned to {pinned} by {WORKBENCH_ENV_VAR}",
                  "code": "env_locked", "env": pinned}, status_code=423)
-    if value not in WORKBENCH_ENV_CHOICES:
-        return None, _error(f"'env' must be one of: {', '.join(WORKBENCH_ENV_CHOICES)}")
+    if not is_known_env(value):
+        return None, _error(f"'env' must be one of: {', '.join(workbench_env_choices())}")
+    if usable:
+        unusable = env_unusable(value)
+        if unusable is not None:
+            code, message = unusable
+            return None, JSONResponse({"error": message, "code": code, "env": value},
+                                      status_code=409)
     return value, None
 
 
@@ -869,14 +974,15 @@ def _kick_workbench_skills() -> None:
 def credentials_file(env: str | None = None) -> str:
     # The `fused login` store `env`'s runs read (None = the auth env, the
     # default). prod/unstable: fused's default ~/.fused/credentials —
-    # `fused._env()` resets `[auth]` to the hosted tenant. custom: FUSED_ENV is
-    # unset, so fused keeps the settings file's `[auth] credentials_path`.
-    # The env override is ours (tests, relocated stores) and wins for all.
+    # `fused._env()` resets `[auth]` to the hosted tenant. A named deployment:
+    # its table's `[auth] credentials_path`. The env override is ours (tests, relocated stores) and wins for all.
     override = os.environ.get("FUSED_RENDER_FUSED_CREDENTIALS")
     if override:
         return override
-    if (env or _auth_env()) == CUSTOM_WORKBENCH_ENV:
-        return os.path.expanduser(_fused_settings_credentials_path())
+    env = env or _auth_env()
+    dep = _deployment(env)
+    if dep is not None:
+        return dep.credentials_path
     return os.path.expanduser("~/.fused/credentials")
 
 
@@ -889,11 +995,17 @@ def _logged_in(env: str | None = None) -> bool:
 def _creds_sig(env: str | None = None) -> tuple | None:
     """`(mtime_ns, size)` of the credentials store, None when absent. A login,
     logout or on-disk token refresh changes it, which invalidates cached CLI
-    results by construction."""
+    results by construction. A named deployment's adds `fused_settings_sig()`:
+    its runs follow its table in `~/.fused/settings.toml`, so an edit there
+    (the app's editor or any other) is a new target too — the whoami cached
+    for an hour and the embed proxy's token must not outlive the old
+    endpoint."""
     try:
         st = os.stat(credentials_file(env))
     except OSError:
         return None
+    if _deployment(env or _auth_env()) is not None:
+        return (st.st_mtime_ns, st.st_size, fused_settings_sig())
     return (st.st_mtime_ns, st.st_size)
 
 
@@ -1066,6 +1178,8 @@ class _ActiveLogin:
     # and unstable share one, custom's may be its own (D1412). Reuse, status
     # and logout match on it, never on "a login is running".
     store: str
+    # The env whose sign-in this is (the status `login_env`).
+    env: str | None = None
     # The authorize URL the driver printed (`_fused_login.URL_LINE_PREFIX`),
     # once it has: the page offers it as a link, for a machine where the
     # child's own `webbrowser.open` opens nothing (WSL, ssh, a container).
@@ -1136,6 +1250,65 @@ def _watch_login(login: _ActiveLogin) -> None:
             logger.warning("canvas mirror kick after login failed", exc_info=True)
 
 
+def _login_env() -> str | None:
+    login = _reap_login()
+    return login.env if login is not None else None
+
+
+_HOSTED_LABELS = {"prod": "Fused prod", "unstable": "Unstable", "staging": "Staging"}
+_HOSTED_CHIPS = {"prod": ("F", 150), "unstable": ("U", 35), "staging": ("S", 280)}
+
+
+def _env_available(env: str, supported: bool | None) -> bool:
+    dep = _deployment(env)
+    if dep is None:
+        return True
+    return dep.usable and supported is not False
+
+
+def _env_identity(env: str) -> dict:
+    """How the pages name and draw `env`: label, kind, host, chip letters and
+    hue, the config problem, the proxy flag, the API URL, the login store."""
+    creds = credentials_file(env)
+    out = {"api_url": "", "problem": None, "embed_proxy": False,
+           "credentials_path": creds, "signed_in": os.path.isfile(creds)}
+    dep = _deployment(env)
+    if dep is not None:
+        out["auth"] = _deployment_auth(env)
+        out.update(label=dep.label, kind="deployment", host=fused_envs.host_of(dep.web_url),
+                   chip=fused_envs.chip_for(dep.label, dep.key), hue=fused_envs.hue_for(dep.key),
+                   api_url=dep.api_url, problem=dep.problem, embed_proxy=dep.embed_proxy)
+        return out
+    chip, hue = _HOSTED_CHIPS.get(env, (env[:1].upper(), 150))
+    out.update(label=_HOSTED_LABELS.get(env, env), kind="hosted",
+               host=fused_envs.host_of(workbench_base_url(env)), chip=chip, hue=hue)
+    return out
+
+
+def env_summaries() -> list[dict]:
+    """The Fused environments a page (`fused.workbench.envs()`) or an agent
+    (the `workbench_envs` tool) may pick from: the ones turned on in
+    Preferences, in their order. Each is `{key, label, kind, host, available,
+    signed_in, default}`: `key` is what `env` takes everywhere, `kind` is
+    "hosted" or "deployment", `available` is whether a run can use it now,
+    `signed_in` whether its login store exists. No URL, path or token."""
+    supported = named_envs_supported()
+    default = workbench_env()
+    out = []
+    for env in enabled_workbench_envs():
+        ident = _env_identity(env)
+        out.append({
+            "key": env,
+            "label": ident["label"],
+            "kind": "hosted" if ident["kind"] == "hosted" else "deployment",
+            "host": ident["host"],
+            "available": _env_available(env, supported) and env_unusable(env) is None,
+            "signed_in": ident["signed_in"],
+            "default": env == default,
+        })
+    return out
+
+
 def _status_auth_env(env: str) -> str:
     """The env whose login `/api/canvases/status?env=` reports: `env` when it
     is one this process serves, else the auth env. Lenient on purpose — the
@@ -1143,7 +1316,7 @@ def _status_auth_env(env: str) -> str:
     unguarded read should not 400 over that; `auth_env` in the answer says
     which login was described."""
     if env:
-        value, bad = _require_env(env)
+        value, bad = _require_env(env, usable=False)
         if bad is None:
             return value
     return _auth_env()
@@ -1193,7 +1366,11 @@ def api_canvases_status(env: str = ""):
     # Unstable joins `enabled_envs` for a Fused employee's hosted sign-in; the
     # verdict needs a whoami, run in the background when none is cached.
     _kick_staff_check()
+    # The legacy top-level `custom` becomes `[envs.custom]`, once, off the
+    # request thread (`name_custom_once`).
+    _kick_name_custom()
     login = _login_for(credentials_file(auth_env))
+    supported = named_envs_supported()
     from fused_render.server import templates as _server_templates
 
     return {
@@ -1227,16 +1404,14 @@ def api_canvases_status(env: str = ""):
         # environments' switches only then (fusedcli.is_staff).
         "staff": _is_staff(),
         # Clone counts are a local listdir, no CLI — informational on the
-        # Preferences row. `available` is false only for custom whose
-        # settings file names no `base_url` (`fused_settings_configured`):
-        # the Canvases page opens the settings editor instead of the
-        # sign-in, and Preferences holds its sign-in until it is configured.
+        # Preferences row. `available` is false for a deployment whose table
+        # is broken or whose CLI predates named deployments.
         "envs": {
             env: {
                 "base_url": workbench_base_url(env),
                 # Where the workspace's iframe loads from and posts to: the
-                # workbench origin itself, or — custom env, embed proxy on —
-                # the loopback proxy standing in front of it.
+                # workbench origin itself, or — a deployment with its embed
+                # proxy on — the loopback proxy standing in front of it.
                 "embed_url": embed_base_url(env),
                 # Where clones live (`<env>/user`, D1476): the page builds
                 # a clone's path as `canvases_dir + "/" + name`.
@@ -1252,12 +1427,21 @@ def api_canvases_status(env: str = ""):
                 # `conflicts` name -> why is what a user must resolve (the
                 # clone is stranded at `<env>/<name>` until they do).
                 "layout": _layout_pending(env),
-                "available": env != CUSTOM_WORKBENCH_ENV or fused_settings_configured(),
+                "available": _env_available(env, supported),
+                **_env_identity(env),
             }
-            for env in WORKBENCH_ENV_CHOICES
+            for env in workbench_env_choices()
         },
-        # Where the custom environment's settings live — what the Canvases
-        # page's editor shows the reader.
+        # Every `[envs.<key>]` table in file order, usable or not (a broken
+        # one is listed with its `problem` so Preferences can say why).
+        "deployments": [d.key for d in _deployments() if fused_envs.valid_key(d.key)],
+        # The fused CLI understands named deployments: null while the one
+        # probe runs, false for a CLI too old for FUSED_ENV=<key>.
+        "named_envs_supported": supported,
+        # The env whose browser sign-in is waiting, wherever it is: one at a
+        # time, since every tenant calls back on the same few localhost ports.
+        "login_env": _login_env(),
+        # The settings file the deployments live in (Preferences' editor).
         "settings_path": fused_settings_path(),
         # The local SQL engine a node's framed page is offered when it is
         # installed: null when it is not. Nothing here starts the engine.
@@ -1355,8 +1539,8 @@ def api_canvases_saved(env: str = "", name: str = "",
 def api_canvases_settings_open(x_fused: str | None = Header(default=None)):
     """The settings editor's read: the TOML settings file's text, creating
     it EMPTY when there is none so the reader is editing a real file at a
-    real path from the first keystroke. An empty file configures nothing
-    (`fused_settings_configured`), so creating it changes no answer."""
+    real path from the first keystroke. An empty file configures nothing,
+    so creating it changes no answer."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -1369,8 +1553,7 @@ def api_canvases_settings_open(x_fused: str | None = Header(default=None)):
                 text, _ = _read_fused_settings_text()
     except OSError as exc:
         return _error(f"could not open {fused_settings_path()}: {exc}", 500)
-    return {"path": fused_settings_path(), "text": text, "created": created,
-            "configured": fused_settings_configured()}
+    return {"path": fused_settings_path(), "text": text, "created": created}
 
 
 @router.post("/api/canvases/settings/save")
@@ -1386,7 +1569,7 @@ def api_canvases_settings_save(body: dict = Body(...), x_fused: str | None = Hea
     if not isinstance(text, str):
         return _error("'text' must be a string")
     try:
-        data = tomllib.loads(text)
+        tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         return JSONResponse({"error": f"not valid TOML: {exc}", "code": "invalid_toml"},
                             status_code=400)
@@ -1395,35 +1578,489 @@ def api_canvases_settings_save(body: dict = Body(...), x_fused: str | None = Hea
     except OSError as exc:
         return _error(f"could not write {fused_settings_path()}: {exc}", 500)
     # Cached CLI answers (whoami, listings) were computed against the old
-    # endpoint; the next call must run afresh.
+    # endpoint; the next call must run afresh — and a hand edit may have
+    # added, removed or repointed a named deployment. A top-level setup
+    # pasted in becomes `[envs.custom]` like any other (`name_custom_once`).
+    _after_deployments_changed()
+    name_custom_once()
+    return {"ok": True, "path": fused_settings_path()}
+
+
+# -- named deployments: `[envs.<key>]` in the settings file ----------------------
+#
+# fused-py is the one writer of its own file (`fused env add/remove`): these
+# endpoints validate, then run the CLI with FUSED_ENV unset (the file's top
+# level, never a deployment that may be the one being edited).
+
+_DEPLOYMENT_AUTH_FIELDS = (
+    ("authorize_url", "--authorize-url"),
+    ("oauth_token_url", "--token-url"),
+    ("logout_url", "--logout-url"),
+    ("client_id", "--client-id"),
+    ("audience", "--audience"),
+    ("credentials_path", "--credentials-path"),
+)
+
+
+def _code_error(message: str, code: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": message, "code": code}, status_code=status)
+
+
+def _run_env_cli(args: list[str]) -> tuple[dict | None, JSONResponse | None]:
+    """`fused --format json env …` against the file's top level; (json, None)
+    or (None, refusal). A CLI without `fused env` is `cli_outdated`."""
+    if named_envs_supported(wait=True) is False:
+        return None, _code_error("named Fused deployments need a newer fused CLI; update it "
+                                 'with: pip install -U "fused-render[fused]"', "cli_outdated", 409)
+    cli = fused_cli()
+    if cli is None:
+        return None, _no_cli_error()
+    try:
+        proc = subprocess.run([*cli.command, "workbench", "--format", "json", "env", *args],
+                              capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=WHOAMI_TIMEOUT,
+                              env=_cli_env_unset(cli), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, _code_error(f"could not run the fused CLI: {exc}", "cli_failed", 502)
+    try:
+        data = json.loads(proc.stdout or "{}")
+    except ValueError:
+        data = None
+    if proc.returncode != 0 or not isinstance(data, dict) or data.get("ok") is False:
+        message = (data or {}).get("error") if isinstance(data, dict) else None
+        code = (data or {}).get("code") if isinstance(data, dict) else None
+        return None, _code_error(message or cli_error(proc.stderr or proc.stdout, "fused env failed"),
+                                 code or "cli_failed")
+    return data, None
+
+
+# MOVING THE OLD TOP-LEVEL SETUP (owner, 2026-12-07: "migrate and treat it
+# exactly like an added config"): before named deployments, fused-render's one
+# on-prem Fused was the settings file's top level, env id `custom`. It is MOVED
+# into an ordinary `[envs.custom]` table (the CLI's `--from-top-level`, which
+# strips base_url, [auth] and [render] from the top level) — same key, so its
+# clones (`~/Fused/canvas/custom/…`), their Claude sessions, the links and the
+# preferences never move. The table keeps every `[auth]` field verbatim and
+# the same credentials file (no new sign-in). Until it is moved there is no
+# `custom` env at all. It runs at server start (`start_name_custom`, awaited
+# before serving), when Canvases is turned on (status), and when the settings
+# editor saves a top level. A build from before the move reads only the top
+# level, so a rollback past it is warned about (state_epochs `envs-custom`).
+# Clones pulled before it recorded the top level's base_url as written
+# (`_same_api_url`).
+_NAME_CUSTOM_LOCK = threading.Lock()
+_NAME_CUSTOM_STARTED = False
+# How long server start waits for the move (a probe and one CLI call, under a
+# second when warm): well inside the desktop app's 60 s readiness cutoff,
+# which every other startup handler shares.
+_NAME_CUSTOM_START_WAIT = 10.0
+
+
+def _custom_label(api_url: str) -> str:
+    """A label for the named copy: the host's first label that is not
+    `fused`/`www` (`fused.acme.internal` → `Acme`), else the host."""
+    host = fused_envs.host_of(api_url)
+    for part in host.split("."):
+        if part and part not in ("fused", "www") and not part.isdigit():
+            return part[:1].upper() + part[1:]
+    return host or "On-prem"
+
+
+def _top_level_unmovable() -> str | None:
+    """Why the settings file's top level is not moved (cheap local reads),
+    else None. A hosted URL is no on-prem deployment."""
+    if not fused_settings_configured():
+        return "not_configured"
+    api_url = fused_envs.normalize_api_url(fused_settings_base_url()) or ""
+    if not api_url or api_url == _FUSED_DEFAULT_API_URL or api_url in _FUSED_API_WEB_URLS:
+        return "hosted"
+    return None
+
+
+def _top_level_embed_proxy() -> bool:
+    """Whether the moved `custom` keeps its embed proxy: the top level's
+    `[render] canvases_embed_proxy_enabled` when set, else the Preferences
+    switch it had (`canvases_embed_proxy` in prefs.json)."""
+    from fused_render.shell import prefs
+
+    render = _fused_settings().get("render")
+    value = render.get("canvases_embed_proxy_enabled") if isinstance(render, dict) else None
+    if isinstance(value, bool):
+        return value
+    return prefs.read_prefs().get("canvases_embed_proxy") is True
+
+
+def name_custom_once() -> str:
+    """Move the top level into `[envs.custom]` if there is one to move;
+    returns what happened (for the log and the tests): `named`,
+    `skipped:<why>` or `failed:<code>`. A failure is tried again on the next
+    start."""
+    if fused_envs.custom_named(_fused_settings()):
+        return "skipped:already_named"
+    why = _top_level_unmovable()
+    if why is not None:
+        return f"skipped:{why}"
+    api_url = fused_envs.normalize_api_url(fused_settings_base_url()) or ""
+    if named_envs_supported(wait=True) is not True:
+        return "skipped:cli_outdated"
+    proxy = _top_level_embed_proxy()
+    _backup_fused_settings()
+    data, refusal = _run_env_cli(["add", CUSTOM_WORKBENCH_ENV, "--from-top-level",
+                                  "--label", _custom_label(api_url),
+                                  "--embed-proxy" if proxy else "--no-embed-proxy"])
+    if refusal is not None:
+        try:
+            code = json.loads(bytes(refusal.body)).get("code") or "cli_failed"
+        except ValueError:
+            code = "cli_failed"
+        logger.warning("could not move the settings file's top level into [envs.custom]: %s", code)
+        return f"failed:{code}"
+    logger.info("moved the settings file's top level into [envs.custom] (%s)", fused_settings_path())
+    _after_deployments_changed()
+    return "named"
+
+
+def _backup_fused_settings() -> None:
+    """One copy of the file as it was before fused-render first rewrote it
+    (the CLI's TOML writer drops comments and reorders keys): beside it, where
+    a person restoring it by hand looks, and in the migration archive
+    (state_epochs `envs-custom`)."""
+    from fused_render import state_epochs
+
+    path = fused_settings_path()
+    backup = path + ".before-envs-custom"
+    if not os.path.isfile(path) or os.path.exists(backup):
+        return
+    state_epochs.backup("envs-custom", [path])
+    try:
+        shutil.copy2(path, backup)
+    except OSError:
+        logger.warning("could not back up %s", path, exc_info=True)
+
+
+def _kick_name_custom() -> threading.Thread | None:
+    """Start `name_custom_once` in the background, at most once per process,
+    and only when there is something to move (cheap local reads first).
+    Returns the thread it started, else None."""
+    global _NAME_CUSTOM_STARTED
+    from fused_render.shell import prefs
+
+    if _NAME_CUSTOM_STARTED or workbench_env_locked() or not prefs.canvases_enabled():
+        return None
+    if fused_envs.custom_named(_fused_settings()) or _top_level_unmovable() is not None:
+        return None
+    with _NAME_CUSTOM_LOCK:
+        if _NAME_CUSTOM_STARTED:
+            return None
+        _NAME_CUSTOM_STARTED = True
+
+    def run() -> None:
+        try:
+            logger.info("moving the settings file's top level into [envs.custom]: %s",
+                        name_custom_once())
+        except Exception:  # noqa: BLE001 — a background chore never takes the server down
+            logger.warning("moving the settings file's top level failed", exc_info=True)
+
+    thread = threading.Thread(target=run, name="fused-name-custom", daemon=True)
+    thread.start()
+    return thread
+
+
+def start_name_custom(wait: float | None = None) -> None:
+    """The move at server start (an `@on_startup` hook), awaited (at most
+    `wait`, default `_NAME_CUSTOM_START_WAIT`) so `custom` is there from the
+    first request. Costs nothing when there is nothing to move."""
+    try:
+        thread = _kick_name_custom()
+    except Exception:  # noqa: BLE001 — never worth failing startup
+        logger.warning("could not start the move of the settings file's top level",
+                       exc_info=True)
+        return
+    if thread is not None:
+        thread.join(_NAME_CUSTOM_START_WAIT if wait is None else wait)
+        if thread.is_alive():
+            logger.warning("the move of the settings file's top level is still running; "
+                           "serving anyway")
+
+
+def _after_deployments_changed() -> None:
+    """A table was added, edited or removed: cached CLI answers may name the
+    old endpoint, the `fused` wrapper's clone rule lists the envs, and the
+    proxies follow the tables."""
     _cli_cache_clear()
-    base_url = data.get("base_url")
-    return {"ok": True, "path": fused_settings_path(),
-            "configured": fused_settings_configured(),
-            "base_url": base_url if isinstance(base_url, str) else None,
-            "web_url": workbench_base_url(CUSTOM_WORKBENCH_ENV)}
+    # A table edited to point elsewhere: its running syncs stop before the
+    # next push lands on the new deployment (`_repointed` refuses a restart).
+    with _SYNC_LOCK:
+        stale = [(k, m) for k, m in _syncs.items() if _repointed(m.env, m.name) is not None]
+        for k, _ in stale:
+            del _syncs[k]
+    for _, manager in stale:
+        manager.stop()
+    try:
+        from fused_render.fusedcli import export_fused_cli_env
+
+        export_fused_cli_env()
+    except Exception:  # noqa: BLE001 — best effort, like the wrapper itself
+        logger.warning("could not rewrite the fused wrapper", exc_info=True)
+    _apply_embed_proxy()
 
 
-@router.post("/api/canvases/settings/delete")
-def api_canvases_settings_delete(x_fused: str | None = Header(default=None)):
-    """Remove the TOML settings file: the custom environment goes back to
-    unconfigured and the Canvases page offers the editor again. Only the
-    TOML file — a `settings.json` beside it is fused's own fallback and not
-    something this editor wrote. An already-missing file is a no-op."""
+@router.post("/api/canvases/deployments/save")
+def api_canvases_deployments_save(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Add (or, `replace`, edit) a named deployment through `fused env add`.
+    A new one is turned on in Preferences."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
-    path = fused_settings_path()
+    key = body.get("key")
+    problem = fused_envs.key_problem(key)
+    if problem is not None:
+        return _code_error(problem, "invalid_key")
+    url = body.get("url")
+    if fused_envs.normalize_api_url(url) is None:
+        return _code_error("the deployment URL must be an http(s) address, such as "
+                           "https://fused.example.com", "invalid_url")
+    replace = body.get("replace") is True
+    existing = _deployment(key)
+    if existing is not None and not replace:
+        return _code_error(f"a deployment named '{key}' already exists", "exists")
+    if not replace:
+        api = fused_envs.normalize_api_url(url)
+        for dep in _deployments():
+            if dep.api_url == api:
+                return _code_error(f"'{dep.key}' already points at this deployment", "exists")
+    args = ["add", key, "--url", url.strip()]
+    label = body.get("label")
+    if isinstance(label, str) and label.strip():
+        args += ["--label", label.strip()]
+    auth = body.get("auth") if isinstance(body.get("auth"), dict) else {}
+    for field, flag in _DEPLOYMENT_AUTH_FIELDS:
+        value = auth.get(field)
+        if isinstance(value, str) and value.strip():
+            args += [flag, value.strip()]
+    proxy = body.get("embed_proxy")
+    args.append("--no-embed-proxy" if proxy is False else "--embed-proxy")
+    if replace:
+        args.append("--replace")
+    _data, err = _run_env_cli(args)
+    if err is not None:
+        return err
+    if existing is None:
+        _enable_env(key)
+    _after_deployments_changed()
+    return {"ok": True, "key": key}
+
+
+def _enable_env(key: str) -> None:
+    """Turn `key` on in `workbench_envs_enabled` (a deployment someone just
+    added is one they mean to use)."""
+    from fused_render import fusedcli
+    from fused_render.shell import prefs
+
     try:
-        os.remove(path)
-        removed = True
-    except FileNotFoundError:
-        removed = False
-    except OSError as exc:
-        return _error(f"could not delete {path}: {exc}", 500)
-    _cli_cache_clear()
-    return {"ok": True, "path": path, "removed": removed,
-            "configured": fused_settings_configured()}
+        stored = prefs.read_prefs()
+        current = list(fusedcli._enabled_envs_from(stored))
+        if key in current:
+            return
+        user = [e for e in current if e in fusedcli.user_workbench_envs()] + [key]
+        prefs.write_pref("workbench_envs_enabled", user)
+    except Exception:  # noqa: BLE001 — the deployment exists either way
+        logger.warning("could not turn on deployment %s", key, exc_info=True)
+
+
+@router.post("/api/canvases/deployments/remove")
+def api_canvases_deployments_remove(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Remove a named deployment's table (`fused env remove`). Its syncs and
+    proxy stop; its clones and its sign-in file stay on disk."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    key = body.get("key")
+    if fused_envs.key_problem(key) is not None or _deployment(key) is None:
+        return _code_error(f"no deployment named {key!r}", "not_found", 404)
+    clones = len(_cloned_names(key))
+    with _SYNC_LOCK:
+        gone = [(k, m) for k, m in _syncs.items() if m.env == key]
+        for k, _ in gone:
+            del _syncs[k]
+    for _, manager in gone:
+        manager.stop()
+    data, err = _run_env_cli(["remove", key])
+    if err is not None:
+        return err
+    from fused_render.canvas_embed_proxy import controllers
+
+    ctl = controllers.get(key)
+    if ctl is not None:
+        ctl.apply(None, None)
+    _after_deployments_changed()
+    return {"ok": True, "removed": bool((data or {}).get("removed", True)), "clones": clones}
+
+
+def _deployment_auth(key: str) -> dict:
+    """The sign-in fields of `[envs.<key>]` as the file has them (not secret:
+    they appear in every sign-in URL), so Edit can show them."""
+    envs = _fused_settings().get("envs")
+    table = envs.get(key) if isinstance(envs, dict) else None
+    auth = table.get("auth") if isinstance(table, dict) else None
+    if not isinstance(auth, dict):
+        return {}
+    return {f: auth[f] for f, _ in _DEPLOYMENT_AUTH_FIELDS
+            if f != "credentials_path" and isinstance(auth.get(f), str)}
+
+
+def _flavor_scheme() -> str:
+    from fused_render import _flavor
+
+    return _flavor.scheme()
+
+
+# A workbench's **Connect Fused Render** setup (application
+# `GET /server/v1/fused-render/connect`): the link
+# `fused-render://open?deployment=<base64url JSON>`, or that JSON itself.
+_SETUP_MAX = 16 * 1024
+
+
+def setup_from_text(text: str) -> dict | None:
+    """A deployment draft from a setup link or its JSON, else None."""
+    import base64
+
+    raw = (text or "").strip()
+    if not raw or len(raw) > _SETUP_MAX:
+        return None
+    obj = None
+    marker = "deployment="
+    if raw.lower().startswith(f"{_flavor_scheme()}:") and marker in raw:
+        payload = raw.split(marker, 1)[1].split("&", 1)[0]
+        payload = urllib.parse.unquote(payload)
+        try:
+            padded = payload + "=" * (-len(payload) % 4)
+            obj = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            return None
+    elif raw.startswith("{"):
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            return None
+    if not isinstance(obj, dict):
+        return None
+    url = obj.get("base_url") if isinstance(obj.get("base_url"), str) else obj.get("url")
+    if not isinstance(url, str) or fused_envs.normalize_api_url(url) is None:
+        return None
+    auth = obj.get("auth") if isinstance(obj.get("auth"), dict) else {}
+    label = obj.get("label")
+    return {
+        "key": "",
+        "label": label.strip()[:80] if isinstance(label, str) else "",
+        "url": url.strip(),
+        "auth": {f: auth[f].strip() for f, _ in _DEPLOYMENT_AUTH_FIELDS
+                 if f != "credentials_path" and isinstance(auth.get(f), str) and auth[f].strip()},
+        "source": "link",
+    }
+
+
+def _probe_workbench(web_url: str) -> tuple[bool, bool | None]:
+    """(reachable, gated) for a deployment's workbench, asked anonymously and
+    without following redirects: a redirect to a sign-in page (an
+    `/authorize` URL, or another host) means a gate in front of it, which
+    only the local embed proxy gets through. (False, None) when nothing
+    answered."""
+    import http.client
+
+    parts = urllib.parse.urlparse(web_url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False, None
+    conn_cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    try:
+        conn = conn_cls(parts.hostname, parts.port, timeout=5)
+        conn.request("GET", "/workbench", headers={"User-Agent": "fused-render"})
+        res = conn.getresponse()
+        location = res.getheader("Location") or ""
+        status = res.status
+        conn.close()
+    except (OSError, http.client.HTTPException):
+        return False, None
+    if 300 <= status < 400 and location:
+        target = urllib.parse.urlparse(urllib.parse.urljoin(web_url + "/", location))
+        gated = "/authorize" in target.path or (target.hostname or "") != parts.hostname
+        return True, gated
+    return True, status in (401, 403)
+
+
+@router.post("/api/canvases/deployments/check")
+def api_canvases_deployments_check(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """What an address typed into Add deployment points at: its API and web
+    URLs, whether it answers, and whether its workbench sits behind a sign-in
+    gate (then the proxy goes on). Read-only; one anonymous GET."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    api_url = fused_envs.normalize_api_url(body.get("url"))
+    if api_url is None:
+        return _code_error("that is not an http(s) address", "invalid_url")
+    web_url = fused_envs.web_url_for(api_url)
+    reachable, gated = _probe_workbench(web_url)
+    return {"api_url": api_url, "web_url": web_url, "host": fused_envs.host_of(web_url),
+            "reachable": reachable, "gated": gated}
+
+
+def _toml_problem(message: str) -> str:
+    """tomllib's error as a person reads it: `Invalid value (at line 2,
+    column 12)` → `Line 2: invalid value. Text needs quotes, like …`."""
+    m = re.match(r"(.*?)\s*\(at (?:line (\d+), column \d+|end of document)\)$", message)
+    what = (m.group(1) if m else message).strip().rstrip(".")
+    where = f"Line {m.group(2)}" if m and m.group(2) else "At the end"
+    text = f"{where}: {what[:1].lower()}{what[1:]}."
+    if what.lower().startswith("invalid value"):
+        text += ' Text needs quotes, like base_url = "https://fused.acme.com".'
+    elif what.lower().startswith("unterminated string"):
+        text += " A quote is left open."
+    return text
+
+
+@router.post("/api/canvases/deployments/parse")
+def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """A pasted TOML snippet, read into deployment forms: `[envs.<key>]`
+    tables, or one deployment written at the top level (key left empty)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    text = body.get("text")
+    if not isinstance(text, str):
+        return _error("'text' must be a string")
+    setup = setup_from_text(text)
+    if setup is not None:
+        return {"deployments": [setup]}
+    if text.strip().startswith(("{", f"{_flavor_scheme()}:")):
+        return _code_error("that setup link or JSON could not be read; copy it again "
+                           "from the workbench", "invalid_setup")
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        return _code_error(_toml_problem(str(exc)), "invalid_toml")
+    tables = data.get("envs") if isinstance(data.get("envs"), dict) else None
+    if tables is None:
+        tables = {"": data} if data.get("base_url") else {}
+    out = []
+    for key, table in tables.items():
+        if not isinstance(table, dict):
+            continue
+        auth = table.get("auth") if isinstance(table.get("auth"), dict) else {}
+        render = table.get("render") if isinstance(table.get("render"), dict) else {}
+        proxy = render.get("canvases_embed_proxy_enabled")
+        out.append({
+            "key": key,
+            "label": table.get("label") if isinstance(table.get("label"), str) else "",
+            "url": table.get("base_url") if isinstance(table.get("base_url"), str) else "",
+            "auth": {f: auth[f] for f, _ in _DEPLOYMENT_AUTH_FIELDS if isinstance(auth.get(f), str)},
+            # Unset: None, so the dialog detects it (`deployments/check`).
+            "embed_proxy": proxy if isinstance(proxy, bool) else None,
+        })
+    if not out:
+        return _code_error("no deployment found: paste an [envs.<key>] table or a "
+                           "settings file with a base_url", "empty")
+    return {"deployments": out}
 
 
 def _layout_pending(env: str) -> dict:
@@ -1478,10 +2115,8 @@ def cloned_canvases() -> list[tuple[str, str, str]]:
     clone is findable by typing whether or not it is on the desk, the way
     a workspace app is. The clone rule is `_cloned_names`'s (a dir holding
     a canvas.toml); a root that is missing or unreadable is simply empty."""
-    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
-
     out: list[tuple[str, str, str]] = []
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         for name in sorted(_cloned_names(env), key=str.casefold):
             if _NAME_RE.match(name):
                 out.append((env, name, _canvas_dir(env, name)))
@@ -1583,8 +2218,6 @@ def clone_dir_for(path: str) -> tuple[str, str, str] | None:
     sidebar's desk like any app folder (its own Canvases section), so a task
     under a clone puts the clone there and `list_apps` says which canvas a
     row is."""
-    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
-
     path = str(path or "").rstrip("/\\")
     if not path or not os.path.isabs(path):
         return None
@@ -1596,7 +2229,7 @@ def clone_dir_for(path: str) -> tuple[str, str, str] | None:
     # plain root. A symlink from elsewhere INTO a clone is not matched; it
     # is not a documented way to reach one.
     cand = os.path.normpath(path)
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         root = clones_root(env)
         for base in {os.path.normpath(root), os.path.realpath(root)}:
             if not is_within(cand, base, strict=True):
@@ -1617,14 +2250,12 @@ def in_reference_copy(path: str) -> bool:
     hook's edit check, D1478): it reads the marker, and it resolves `path`
     as well as the roots, since an editing tool may be handed either
     spelling. Never raises."""
-    from fused_render.fusedcli import WORKBENCH_ENV_CHOICES
-
     path = str(path or "")
     if not path or not os.path.isabs(path):
         return False
     try:
         cands = {os.path.normpath(path), os.path.realpath(path)}
-        for env in WORKBENCH_ENV_CHOICES:
+        for env in workbench_env_choices():
             root = canvases_root(env)
             for base in {os.path.normpath(root), os.path.realpath(root)}:
                 for cand in cands:
@@ -2107,8 +2738,7 @@ def _optional_env(env: str) -> tuple[str | None, JSONResponse | None]:
 @router.post("/api/canvases/login")
 def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)):
     """Start the browser `fused login` for `env` (default: the auth env).
-    A custom deployment signs in against the settings file's `[auth]`
-    tenant, and only a run with FUSED_ENV unset (`_cli_env`) reads it. One
+    A named deployment signs in against its table's `[auth]` tenant. One
     login at a time, whatever its env."""
     guard = _require_fused(x_fused)
     if guard is not None:
@@ -2128,8 +2758,10 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
             # store: reusing it would leave the caller waiting on a stamp that
             # never changes; killing it would drop a sign-in someone is
             # mid-way through.
-            return _busy("a Fused sign-in for another environment is already waiting "
-                         "in the browser — finish or cancel it first")
+            return JSONResponse(
+                {"error": "a Fused sign-in for another environment is already waiting "
+                          "in the browser — finish or cancel it first",
+                 "code": "login_busy", "env": login.env}, status_code=409)
         if login is None or login.proc.poll() is not None:
             # The browser returns to a fixed localhost port. Asked here, before
             # the child exists and only when one is about to: a port another
@@ -2141,6 +2773,7 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
             if held is not None:
                 return _error(held, 409)
             child = _cli_env(cli, env)
+            child.pop("FUSED_NO_LOGIN", None)
             child["PYTHONUNBUFFERED"] = "1"
             # The CLI's own login gives the browser only 30s before its
             # callback server dies (fused.workbench._auth), which loses real
@@ -2171,7 +2804,7 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
                 return _error(f"could not run the fused CLI ({cli.command[0]}): {e}")
             _cli_cache_clear()
             _forget_staff(store)
-            login = _ActiveLogin(proc=proc, started_at=time.time(), store=store)
+            login = _ActiveLogin(proc=proc, started_at=time.time(), store=store, env=env)
             _active_login = login
             threading.Thread(target=_watch_login, args=(login,), daemon=True).start()
             if proc.stdout is not None:
@@ -2236,7 +2869,7 @@ def access_token(env: str) -> tuple[str | None, str | None, int]:
     """`env`'s `fused login` access token, refreshed through the package's
     own child when the CLI is our interpreter: `(token, None, 200)`, or
     `(None, reason, http_status)`. Shared by /api/canvases/token and the
-    custom env's embed proxy (canvas_embed_proxy.py), so the two never
+    deployments' embed proxies (canvas_embed_proxy.py), so the two never
     disagree on which store an env reads or how a refresh runs."""
     if not _logged_in(env):
         return None, "not signed in to Fused — sign in from the Canvases page", 409
@@ -2879,12 +3512,13 @@ def _listing_account(env: str) -> str | None:
 
 
 def _listing_deployment(env: str) -> list[str]:
-    """What the listing was taken from: the workbench origin, and for the
-    custom env the API `base_url` too — two deployments can share a host and
-    differ only in the API path."""
+    """What the listing was taken from: the workbench origin, and for a
+    named deployment the API `base_url` too — two deployments can share a
+    host and differ only in the API path."""
     urls = [workbench_base_url(env)]
-    if env == CUSTOM_WORKBENCH_ENV:
-        urls.append(fused_settings_base_url())
+    dep = _deployment(env)
+    if dep is not None:
+        urls.append(dep.api_url)
     return urls
 
 
@@ -2894,7 +3528,7 @@ def _listing_cache_write(env: str, entries: list, scope: str = "self") -> None:
     record = {
         "version": _LISTING_CACHE_VERSION,
         "env": env,
-        # The custom env can be retargeted through settings.toml; a listing
+        # A deployment can be retargeted through settings.toml; a listing
         # from the previous deployment must not stand in for the new one.
         "deployment": _listing_deployment(env),
         "account": _listing_account(env),
@@ -2947,7 +3581,7 @@ def _listing_cache_read(env: str, scope: str = "self") -> list | None:
 def _listing_cache_clear(scopes: tuple[str, ...] = LIST_SCOPES) -> None:
     """Drop every env's baseline (of `scopes`): prod and unstable share one
     credentials store, so a sign-out of one is a sign-out of both."""
-    for env in WORKBENCH_ENV_CHOICES:
+    for env in workbench_env_choices():
         for scope in scopes:
             try:
                 os.remove(_listing_cache_path(env, scope))
@@ -9308,6 +9942,9 @@ def api_canvases_sync_start(body: dict = Body(...), x_fused: str | None = Header
     env, bad = _require_env(body.get("env"))
     if bad is not None:
         return bad
+    repointed = _repointed(env, name)
+    if repointed is not None:
+        return JSONResponse({"error": repointed, "code": "env_repointed"}, status_code=409)
     return _sync_start_response(env, name)
 
 

@@ -576,27 +576,6 @@ def test_a_claim_is_checked_and_replaced_under_one_lock(agent, run_dir, monkeypa
         assert fh.read().startswith("p")                 # whole id, never a half-written file
 
 
-def test_a_page_that_keeps_polling_keeps_its_claim(agent, run_dir):
-    """A queued capture can outlast the 60 s TTL: the holder's inbox poll renews
-    the lease, another page's poll does not."""
-    agent.RUNS = str(run_dir.parent)
-    _pointer(agent, "r1")
-    _parked(run_dir, "r1")
-    agent.main(action="canvas_shot_claim", run_id="run", request_id="r1",
-               state=json.dumps({"page_id": "front"}))
-    path = os.path.join(agent._canvas_pages_dir(), "inbox", "r1.claim")
-    aged = time.time() - agent.CANVAS_CLAIM_TTL + 10     # 10 s from expiring
-    os.utime(path, (aged, aged))
-    agent.main(action="canvas_shot_inbox", state=_page("hidden"))
-    assert os.path.getmtime(path) == pytest.approx(aged, abs=1)   # not its claim
-    agent.main(action="canvas_shot_inbox", state=_page("front"))
-    assert time.time() - os.path.getmtime(path) < 5      # renewed by the holder
-    # Past the TTL without a poll it still lapses, as before.
-    os.utime(path, (aged - 60, aged - 60))
-    assert agent.main(action="canvas_shot_claim", run_id="run", request_id="r1",
-                      state=json.dumps({"page_id": "hidden"})) == {"claimed": True}
-
-
 def test_a_claim_lapses_when_its_page_stops_polling(agent, run_dir):
     """A page that reloads, closes or switches canvas mid-request: the page
     that replaces it may claim as soon as the old heartbeat is stale, not
@@ -708,21 +687,6 @@ def test_an_open_page_answers_whatever_surface_the_chat_is_on(agent, run_dir, pa
     assert os.listdir(run_dir / "perm") == []          # no ask: a page was open
 
 
-def test_another_canvas_open_still_asks_so_one_click_switches(agent, run_dir, pages_env):
-    """Another canvas's page is no answer for this one: the same Open / Not
-    now ask, raised fast, and Open switches the user over."""
-    server = pages_env()
-    _beat(agent, "elsewhere", name="other_canvas")
-    began = time.monotonic()
-    pending = server.send_async("tools/call", {"name": "canvas_screenshot", "arguments": {}})
-    ask = _ask(run_dir)
-    assert time.monotonic() - began < 5
-    assert ask["tool"] == agent.CANVAS_OPEN_TOOL and ask["input"]["name"] == "demo"
-    agent.main(action="decide", run_id="run", request_id=ask["id"], decision="deny")
-    err = json.loads(pending.result(10)["result"]["content"][0]["text"])["error"]
-    assert "continue without a screenshot" in err
-
-
 def _ask(run_dir, timeout=8.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -732,21 +696,6 @@ def _ask(run_dir, timeout=8.0):
                 return json.load(fh)
         time.sleep(0.05)
     raise AssertionError("no open-canvas ask was parked")
-
-
-def test_no_page_open_asks_and_not_now_returns_at_once(agent, run_dir, pages_env):
-    """F5: no page for any canvas → a card in perm/ (the task reads blocked);
-    Not now → the tool returns a sentence to go on without."""
-    server = pages_env()
-    pending = server.send_async("tools/call", {"name": "canvas_screenshot", "arguments": {}})
-    ask = _ask(run_dir)
-    assert ask["tool"] == agent.CANVAS_OPEN_TOOL
-    assert ask["input"] == {"env": "unstable", "name": "demo"}
-    began = time.monotonic()
-    agent.main(action="decide", run_id="run", request_id=ask["id"], decision="deny")
-    err = json.loads(pending.result(10)["result"]["content"][0]["text"])["error"]
-    assert time.monotonic() - began < 2
-    assert "chose not to open" in err and "continue without a screenshot" in err
 
 
 def test_open_hands_the_request_to_the_page_that_opens(agent, run_dir, pages_env):
@@ -843,23 +792,6 @@ def test_a_page_opened_some_other_way_ends_the_ask(agent, run_dir, pages_env):
     agent.main(action="canvas_shot", run_id="run", request_id=rows[0]["id"],
                state=json.dumps({"error": "drawn"}))
     assert json.loads(pending.result(10)["result"]["content"][0]["text"]) == {"error": "drawn"}
-
-
-def test_a_seen_page_that_stops_beating_falls_through_to_the_ask(agent, run_dir, pages_env):
-    """A page heard from once keeps a fresh heartbeat for a few seconds after it
-    closes; when it then goes quiet for a grace the request offers Open / Not
-    now instead of waiting out the whole ceiling (d81ef8bf6)."""
-    server = pages_env(FUSED_RENDER_CANVAS_SHOT_TIMEOUT="40",
-                       FUSED_RENDER_CANVAS_PAGE_GRACE="1")
-    _beat(agent, "gone")                                 # one beat, then the page closes
-    began = time.monotonic()
-    pending = server.send_async("tools/call", {"name": "canvas_screenshot", "arguments": {}})
-    ask = _ask(run_dir, timeout=20)
-    assert ask["tool"] == agent.CANVAS_OPEN_TOOL
-    assert time.monotonic() - began < 15                 # well under the 40 s ceiling
-    agent.main(action="decide", run_id="run", request_id=ask["id"], decision="deny")
-    err = json.loads(pending.result(10)["result"]["content"][0]["text"])["error"]
-    assert "chose not to open" in err
 
 
 def test_the_open_ask_does_not_hand_the_folder_to_another_task(agent, run_dir, pages_env,

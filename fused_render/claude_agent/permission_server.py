@@ -106,6 +106,9 @@ TERMINAL_TOOLS = (TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, TERMINAL_SEND_TOOL)
 S3_SEARCH_TOOL = "s3_search"
 S3_READ_TOOL = "s3_read"
 S3_TOOLS = (S3_SEARCH_TOOL, S3_READ_TOOL)
+# The Fused environments a run may name (`fused workbench --env <key>`):
+# listed with the S3 tools, on the same origin and the same Canvases flag.
+ENVS_TOOL = "workbench_envs"
 
 # How long a request may sit unanswered before it denies itself. The chat frame
 # can die (mode switch, reload) while a card is on screen; without a ceiling the
@@ -884,7 +887,7 @@ _BREAKOUT_BUILD_TOOLS = frozenset({
 _BREAKOUT_READ_MCP = frozenset(
     "mcp__%s__%s" % (SERVER_NAME, t)
     for t in (TOOL_NAME, APP_STATE_TOOL, CANVAS_SHOT_TOOL,
-              TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, *S3_TOOLS))
+              TERMINAL_LIST_TOOL, TERMINAL_READ_TOOL, *S3_TOOLS, ENVS_TOOL))
 
 
 def _breakout_policy(tool_name, tool_input, handoff_dir=None):
@@ -2254,6 +2257,43 @@ S3_SCHEMAS = [
 ]
 
 
+# ------------------------------------------------------------ environments
+#
+# `workbench_envs`: the Fused environments this user has turned on, from the
+# server's `GET /api/udf/envs` (`canvases.env_summaries`): the same list a
+# page gets from `fused.workbench.envs()`. Read-only, no URL or token, so it
+# is pre-allowed with the S3 tools and offered on the same signal.
+
+
+def _handle_envs(args: dict) -> dict:
+    try:
+        status, payload = _server_http(_s3_origin(), "GET", "/api/udf/envs",
+                                       timeout=_S3_TIMEOUT)
+    except OSError as exc:
+        return _error_result("could not reach the Fused Render server to list "
+                             "the Fused environments: %s" % exc)
+    if status != 200 or not isinstance(payload, dict):
+        return _s3_error(payload, status, "list the Fused environments")
+    return _text(payload)
+
+
+ENVS_SCHEMA = {
+    "name": ENVS_TOOL,
+    "description": (
+        "List the Fused environments the user has turned on in fused-render, "
+        "so you know which ones exist before running or reading anything in "
+        "Fused. Each entry: `key` (what `fused workbench --env <key>` and a "
+        "page's `env` take), `label`, `kind` (\"hosted\": Fused prod and the "
+        "like; \"deployment\": an on-prem deployment), `host`, `available` "
+        "(a run can use it now), `signed_in` (the user has signed in to it) "
+        "and `default` (the one used when no env is named). Pick an "
+        "environment that is available and signed in; when more than one "
+        "fits and the user has not said which, ask. Never sign in for the "
+        "user. An empty list means Fused Workbench is off. Read-only."),
+    "inputSchema": {"type": "object", "properties": {}},
+}
+
+
 # ------------------------------------------------------------ experts
 #
 # The expert task tools, answered by the server's
@@ -2579,6 +2619,7 @@ def _dispatch(method: str, params: dict) -> dict:
             tools.extend(TERMINAL_SCHEMAS)
         if _s3_origin():
             tools.extend(S3_SCHEMAS)
+            tools.append(ENVS_SCHEMA)
         if _expert_origin():
             tools.extend(EXPERT_SCHEMAS)
         return {"tools": tools}
@@ -2592,7 +2633,7 @@ def _dispatch(method: str, params: dict) -> dict:
         if _terminal_origin():
             known = known + TERMINAL_TOOLS
         if _s3_origin():
-            known = known + S3_TOOLS
+            known = known + S3_TOOLS + (ENVS_TOOL,)
         if _expert_origin():
             known = known + EXPERT_TOOLS
         if name not in known:
@@ -2603,6 +2644,8 @@ def _dispatch(method: str, params: dict) -> dict:
             return _TERMINAL_HANDLERS[name](args)
         if name in _S3_HANDLERS:
             return _S3_HANDLERS[name](args)
+        if name == ENVS_TOOL:
+            return _handle_envs(args)
         if name == CANVAS_SHOT_TOOL:
             return _handle_canvas_shot(args)
         if name in EXPERT_TOOLS:

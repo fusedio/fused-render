@@ -381,13 +381,13 @@
    of tab should be length of tab icon + word" — said on seeing equal 240px
    tabs, which this replaces; 2026-12-02's "just have fit name thing and a max
    width" stands, and what Chrome's tab bar adds is that nothing scrolls): a
-   tab is its icon and its whole label, 320px at most (an ellipsis past it,
-   the label's own cap); when the strip runs out of room the tabs share it
+   tab is its icon and its whole label, 320px at most (the label's own cap,
+   the name cut there); when the strip runs out of room the tabs share it
    EQUALLY, as Chrome's do — a zero basis that grows, stopped at each tab's
    own name (`max-width: max-content`), so the widest give way first and a
    short name keeps showing whole; shrinking each by its share of its own
    width left one long name at 313px beside a row of bare icons. The label
-   ellipsizes. An inactive tab may
+   is cut at the tab's edge, no "…" (`.ws-tab-label`). An inactive tab may
    shrink to 28px, its icon alone (`[data-icon-only]` below); the shown one
    never below 56px, its icon and its ×. Closed by a ×, the rest are held at
    the width each had (an inline `max-width`, TabStrip) until the pointer
@@ -469,8 +469,10 @@
 }
 
 /* DOWN TO ITS ICON (owner, 2026-12-04, Chrome's; TabStrip `markFit`,
-   workspace-lib `tabFit`): a tab shrunk to 62px or less (40px inside its
-   padding and border) whose label no longer fits drops the label. HIDDEN,
+   workspace-lib `tabFit`): a tab shrunk to 48px or less (26px inside its
+   padding and border: its icon, the gap and less than one letter) whose
+   label no longer fits drops the label — with room for one letter it shows
+   (owner, 2026-12-10: "even if it has space it should show 1 character"). HIDDEN,
    NOT REMOVED (`visibility`): the label keeps giving the tab its natural
    width, so the tab grows back when the room returns. An inactive tab is then
    its icon alone, centred — MOVED, NOT RE-FLOWED (`position: relative`; a
@@ -608,14 +610,17 @@
 }
 
 .ws-tab-label {
-  /* Shrinks (an ellipsis: at the cap, or when the bar is full), never grows:
-     the tab is the label. THE CAP: a 320px tab, less its icon, the gap, its
-     padding and its border. */
+  /* Shrinks (cut: at the cap, or when the bar is full), never grows: the tab
+     is the label. THE CAP: a 320px tab, less its icon, the gap, its padding
+     and its border. CUT, NO "…" (owner, 2026-12-10, on a full bar's tabs
+     reading "P…", "s…": "just show characters available, rest all drop it"):
+     the letters that fit, the rest clipped at the tab's edge — an ellipsis
+     spent a narrow tab's room on itself and left one letter beside it. */
   flex: 0 1 auto;
   max-width: 278px;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 
@@ -773,8 +778,8 @@
 }
 
 /* A ROW TOO NARROW FOR THE TABS' 320px AND THE PANEL'S FLOOR (WS-17): the
-   panel is a drawer over the tabs' right part, at its floor (or the room
-   there is), the tabs keeping the whole row under it. Width and the rail's
+   panel covers the whole row up to the rail, the tabs keeping the whole
+   row under it. Width and the rail's
    offset come from WorkspacePanel's measure. */
 .ws-panel.is-overlay {
   position: absolute;
@@ -783,8 +788,6 @@
   z-index: 3;
   min-width: 0;
   max-width: none;
-  border-left: 1px solid var(--border);
-  box-shadow: -8px 0 24px var(--shadow-md);
 }
 
 /* A frame swallows a captured pointer stream: every frame in the row is
@@ -805,11 +808,13 @@
   flex-direction: column;
 }
 
-/* The panel's heads' rule is the header line's colour (base.css
-   `--chrome-rule`, D1584), the strip's and the rails'. */
+/* The panel's heads' rule is the explorer bar's (owner, 2026-12-09: "the
+   borders bottom are too aggressive … make them same everywhere in task head
+   similar to what we have, explorer bottom border"): `--border`, the line
+   under `#breadcrumb` beside it. */
 .ws-panel .task-head,
 .ws-panel .ws-panel-slimhead {
-  border-bottom-color: var(--chrome-rule);
+  border-bottom-color: var(--border);
 }
 
 /* THE PANEL'S TWO-LINE TASK HEAD: ROW 1 IS THE STRIP'S BAND (owner,
@@ -866,6 +871,15 @@
   background-color: var(--ws-strip-bg);
 }
 :root.ws-host .claude-rail .sidebar-rail-dot {
+  border-color: var(--ws-strip-bg);
+}
+/* …AND THE LEFT RAIL TOO (owner, 2026-12-09: "left rail contrast, change bg
+   → make same color as right rail bg"): both rails, the strip and the
+   panel's row 1 are one black frame round the page. */
+:root.ws-host #sidebar.sidebar-collapsed {
+  background-color: var(--ws-strip-bg);
+}
+:root.ws-host #sidebar.sidebar-collapsed .sidebar-rail-dot {
   border-color: var(--ws-strip-bg);
 }
 

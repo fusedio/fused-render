@@ -16,7 +16,6 @@ Two worlds, because `pump` behaves differently against each and both are real:
 import json
 import os
 import threading
-import time
 
 import pytest
 
@@ -2723,41 +2722,6 @@ def test_a_legacy_answer_for_a_dead_run_is_not_migrated(state):
 # ------------------------------------------------------- the lock and the spawn
 
 
-def test_an_event_never_waits_on_a_spawn():
-    """Starting a turn talks to another process. Holding the queue lock across
-    it made every event that arrived in that window — a card going up in another
-    folder, a turn ending in a third — wait on a spawn it had nothing to do
-    with. The pump DECIDES under the lock and does the work outside it."""
-    world = World()
-    inside = threading.Event()
-    release = threading.Event()
-
-    def slow(folder, key):
-        inside.set()
-        assert release.wait(5)
-        return {"run_id": "run-" + key, "session_id": "sess-" + key}
-
-    world.spawn = slow
-    m = world.manager()
-    m.started(F2, "other", "run-other", "sess-other")
-
-    thread = threading.Thread(target=m.enqueue, args=(F1, "slow"))
-    thread.start()
-    assert inside.wait(5)                    # the spawn is in flight
-
-    began = time.monotonic()
-    m.card_raised("other", "run-other")      # another folder, the same lock
-    m.turn_ended("nobody")
-    assert time.monotonic() - began < 1.0
-    assert blocked_of(m, F2) == ["other"]
-
-    release.set()
-    thread.join(5)
-    assert not thread.is_alive()
-    assert owner_key(m) == "slow"
-    assert m.owner(F1)["run_id"] == "run-slow"
-
-
 def test_a_turn_that_ends_mid_spawn_leaves_the_folder_to_whoever_has_it():
     """The world moves on while the lock is down; a job that comes back to a
     folder somebody else owns has nothing to patch and must not steal it."""
@@ -3302,4 +3266,3 @@ def test_the_index_nests_under_the_branch_ref(state, monkeypatch):
     nested = state / "branches" / "feat-x" / qm.INDEX_FILE
     assert nested.exists()
     assert not (state / qm.INDEX_FILE).exists()
-

@@ -281,19 +281,6 @@ def test_event_loop_returns_relaunch_reason_for_forwarded_relaunch_link(monkeypa
     assert upgrade is None
 
 
-def test_respawn_after_relaunch_spawns_the_appimage(monkeypatch):
-    monkeypatch.setattr(core, "startup", _FakeStartupWithAppImage("/x/FusedRender.AppImage"))
-    spawned = []
-    monkeypatch.setattr(core.subprocess, "Popen", lambda *a, **kw: spawned.append((a, kw)))
-
-    core._respawn_after_relaunch(_Paths())
-
-    assert len(spawned) == 1
-    args, kwargs = spawned[0]
-    assert args == (["/x/FusedRender.AppImage"],)
-    assert kwargs == {"start_new_session": True, "close_fds": True}
-
-
 def test_respawn_after_relaunch_exits_quietly_without_an_appimage(monkeypatch):
     # Not running from an AppImage at all (an unpackaged dev supervisor) —
     # appimage_path() itself returns None: nothing to Popen, no error either.

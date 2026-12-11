@@ -360,35 +360,29 @@ def test_a_clone_of_the_other_environment_is_refused_on_every_fall_through(root,
         assert f"FUSED_ENV={other}" in err and "Preferences" not in err
 
 
-def test_a_custom_clone_refuses_a_set_fused_env_and_falls_through_unset(root, monkeypatch):
-    """The custom env is the one an UNSET FUSED_ENV targets (the CLI keeps
-    `~/.fused/settings.toml`'s endpoint): on a fall-through a custom clone
-    refuses any named env, and with FUSED_ENV unset runs the real CLI."""
+def test_a_deployment_clone_needs_its_own_fused_env(root, monkeypatch):
+    """A deployment's clone wants FUSED_ENV=<key> (bound on fall-through when
+    unset) and refuses another env, exactly like a built-in env."""
+    from fused_render import fused_envs
+
+    monkeypatch.setattr(fused_envs, "all_keys", lambda settings=None: ("custom",))
     clone = root.parent / "custom" / "user" / "alpha"
     clone.mkdir(parents=True)
     args = ["workbench", "canvas", "push", str(clone)]
     monkeypatch.setenv("FUSED_ENV", "prod")
     code, _, err = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
-    assert code == 1
-    assert "custom environment" in err and "FUSED_ENV unset" in err
+    assert code == 1 and "FUSED_ENV=custom" in err
     monkeypatch.delenv("FUSED_ENV")
-    server = _Server(200, _watching())
-    code, _, _ = _intercept(args, monkeypatch, server, origin=None)
+    code, _, _ = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
     assert code is None
-    # With a server, the push routes to the custom manager like any env's.
-    code, _, _ = _intercept(args, monkeypatch, server)
-    assert code == 0
-    assert [c[1:] for c in server.calls] == [("alpha", "custom")]
+    assert os.environ.get("FUSED_ENV") == "custom"
 
 
 def test_a_workbench_env_flag_naming_another_env_is_refused_on_fall_through(root, monkeypatch):
     """`workbench --env` beats FUSED_ENV in the CLI, so it does here: a flag
-    naming another env refuses even with FUSED_ENV unset (or matching), for a
-    custom clone and a named one alike."""
-    custom = root.parent / "custom" / "user" / "alpha"
-    custom.mkdir(parents=True)
+    naming another env refuses even with FUSED_ENV unset (or matching)."""
     monkeypatch.delenv("FUSED_ENV", raising=False)
-    for clone, flag in ((custom, "prod"), (root / "user" / "alpha", OTHER_ENV)):
+    for clone, flag in ((root / "user" / "alpha", OTHER_ENV),):
         args = ["workbench", "--env", flag, "canvas", "push", str(clone)]
         code, _, err = _intercept(args, monkeypatch, _Server(200, _watching()), origin=None)
         assert code == 1, clone

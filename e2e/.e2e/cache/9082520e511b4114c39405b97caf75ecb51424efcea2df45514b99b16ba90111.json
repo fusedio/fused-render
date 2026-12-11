@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:17:04.597Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"project\"",
+        "target": {
+          "role": "link",
+          "name": "project"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/explorer.e2e.ts::Explorer%20listing::the%20breadcrumb%20goes%20back%20up%20to%20the%20parent%20folder",
+      "targetId": "chromium",
+      "instructionDigest": "85c3b20d928b0b2cb39b03742345c3280d30ee6d11d9ff1cb53fc719a20cda78",
+      "paramsDigest": "9e7b8eef59aa93a25ce90fbe217e96716e2a4800d0d8633dd1592c241f9f5a45",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped the \"project\" breadcrumb link. The view now shows the project folder (tab and title \"project\"). It lists the subfolders data and notes, with notes selected. The path is .../project?sel=notes.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/5967404c-0f1a-4561-a2b0-531158b87558/project/notes?_tabs=%2Fhome,.",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/5967404c-0f1a-4561-a2b0-531158b87558/project?sel=notes&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "project"
+      },
+      {
+        "name": "project"
+      },
+      {
+        "text": "data"
+      },
+      {
+        "role": "contentinfo",
+        "name": "1 of 2 selected · 1 folder"
+      },
+      {
+        "role": "button",
+        "name": "New task on project"
+      },
+      {
+        "role": "document",
+        "name": "project – Fused Render"
+      },
+      {
+        "role": "tab",
+        "name": "project",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "iframe",
+        "name": "project"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "link",
+        "name": "project"
+      },
+      {
+        "text": "journal.md"
+      },
+      {
+        "role": "cell",
+        "name": "10 B"
+      },
+      {
+        "role": "button",
+        "name": "New task on notes"
+      },
+      {
+        "role": "document",
+        "name": "notes – Fused Render"
+      },
+      {
+        "role": "tab",
+        "name": "notes",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "iframe",
+        "name": "notes"
+      },
+      {
+        "role": "cell",
+        "name": "journal.md"
+      }
+    ],
+    "endWaitMs": 12830,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

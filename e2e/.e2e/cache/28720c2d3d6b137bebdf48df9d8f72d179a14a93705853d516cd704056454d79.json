@@ -1,0 +1,110 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:08:53.902Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "hover",
+        "summary": "hover over tab \"Tasks\"",
+        "target": {
+          "role": "tab",
+          "name": "Tasks"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Close Tasks\"",
+        "target": {
+          "role": "button",
+          "name": "Close Tasks"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Tabs::closing%20the%20selected%20tab%20selects%20its%20right-hand%20neighbour",
+      "targetId": "chromium",
+      "instructionDigest": "4873610560fc03d2b370e7813dfd8df8f31b795b464e5755d9516f3ac4930797",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Hovered the Tasks tab to reveal its \"Close Tasks\" button and tapped it. The Tasks tab is gone; the tablist now shows only Home and Preferences (selected), and the URL is /preferences?_tabs=%2Fhome,.",
+    "startPath": "/tasks?_tabs=%2Fhome,.,%2Fpreferences",
+    "endPath": "/preferences?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "button",
+        "name": "Close Preferences"
+      },
+      {
+        "role": "heading",
+        "name": "Preferences"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search settings",
+        "placeholder": "Search 63 settings"
+      },
+      {
+        "text": "General"
+      },
+      {
+        "text": "Integrations"
+      },
+      {
+        "text": "Coding agents"
+      },
+      {
+        "text": "Chats & tasks"
+      },
+      {
+        "text": "Claude Code"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "text": "Tasks"
+      },
+      {
+        "role": "heading",
+        "name": "Tasks"
+      },
+      {
+        "text": "List"
+      },
+      {
+        "text": "Board"
+      },
+      {
+        "role": "button",
+        "name": "Edit views"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search tasks",
+        "placeholder": "Search tasks…"
+      },
+      {
+        "text": "Status"
+      },
+      {
+        "text": "New task"
+      }
+    ],
+    "endWaitMs": 13047,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

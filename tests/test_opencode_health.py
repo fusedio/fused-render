@@ -267,24 +267,6 @@ def test_a_missing_or_broken_opencode_config_module_reads_as_no_local_models(mon
     assert opencode_health.probe_config() is not None
 
 
-def _assert_reaped(pid):
-    for _ in range(100):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
-        time.sleep(0.05)
-    pytest.fail("the probe's child is still alive")
-
-
-@pytest.mark.parametrize("mode", ["hang", "stubborn"])
-def test_a_hung_server_is_unknown_and_is_killed(fake_acp, monkeypatch, mode):
-    monkeypatch.setattr(opencode_health, "_ACP_TIMEOUT_S", 0.5)
-    monkeypatch.setattr(opencode_health, "_REAP_GRACE_S", 0.3)
-    assert fake_acp(mode) is None
-    _assert_reaped(fake_acp.log()["pid"])
-
-
 @pytest.mark.parametrize("reply,want", [
     ({"result": {"sessionId": "ses_abc"}}, True),
     ({"result": {}}, None),

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T11:13:52.006Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Alpha\" into searchbox \"Search\"",
+        "target": {
+          "role": "searchbox",
+          "name": "Search",
+          "placeholder": "Search"
+        },
+        "value": "Alpha"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/bots.e2e.ts::Bots%20page::searching%20the%20bot%20list%20narrows%20it%20to%20the%20matching%20bot",
+      "targetId": "chromium",
+      "instructionDigest": "e5d8f98ceada7616b3b887089d9b0d92322084dea722f164fb343f77a0ea2fea",
+      "paramsDigest": "bc054655cacbcf818589c59144f71bbd3d2bf8bb97a3a042641853688bdf3a44",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Typed \"Alpha\" into the bot list Search box. The list filtered: Super Bot and Beta Scout rows disappeared and only Alpha Scout remains in the list.",
+    "startPath": "/bots/02b3976d?_tabs=%2Fhome,.",
+    "endPath": "/bots/02b3976d?_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search",
+        "placeholder": "Search",
+        "value": "Alpha"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "searchbox",
+        "name": "Search",
+        "placeholder": "Search"
+      },
+      {
+        "text": "📌"
+      },
+      {
+        "text": "Super Bot"
+      },
+      {
+        "name": "Super Bot: Claude Code's own tools on this Mac",
+        "text": "SUPER"
+      },
+      {
+        "text": "Hi, I'm Super Bot. I run on this Mac through the Claude Code you're signed in to, with its tools (files, PDFs, images, shell, code) plus a browser. First I'll a"
+      }
+    ],
+    "endWaitMs": 12839,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

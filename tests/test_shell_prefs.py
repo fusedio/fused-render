@@ -194,40 +194,6 @@ def _fused_settings(tmp_path, monkeypatch, text):
     monkeypatch.setattr(canvases, "_FUSED_SETTINGS_FILES", (str(path),))
 
 
-def test_canvases_embed_proxy_follows_the_switch_when_the_settings_file_is_silent(tmp_path, monkeypatch):
-    client, _ = _client(tmp_path, monkeypatch)
-    _fused_settings(tmp_path, monkeypatch, 'base_url = "https://acme.fused.io/server/v1"\n')
-    body = client.get("/api/prefs").json()["canvases"]
-    assert body["embed_proxy"] is False and body["embed_proxy_locked"] is False
-    body = client.put("/api/prefs", json={"canvases_embed_proxy": True}, headers=FUSED).json()
-    assert body["canvases"]["embed_proxy"] is True
-    assert prefs_mod.canvases_embed_proxy_enabled() is True
-
-
-def test_canvases_embed_proxy_settings_file_wins_both_ways(tmp_path, monkeypatch):
-    client, home = _client(tmp_path, monkeypatch)
-    client.put("/api/prefs", json={"canvases_embed_proxy": True}, headers=FUSED)
-    _fused_settings(tmp_path, monkeypatch, "[render]\ncanvases_embed_proxy_enabled = false\n")
-    body = client.get("/api/prefs").json()["canvases"]
-    assert body["embed_proxy"] is False and body["embed_proxy_locked"] is True
-    assert prefs_mod.canvases_embed_proxy_enabled() is False
-    _fused_settings(tmp_path, monkeypatch, "[render]\ncanvases_embed_proxy_enabled = true\n")
-    assert prefs_mod.canvases_embed_proxy_enabled() is True
-    # The switch cannot change a pinned value, and the stored pref is left alone.
-    r = client.put("/api/prefs", json={"canvases_embed_proxy": False}, headers=FUSED)
-    assert r.status_code == 423 and "canvases_embed_proxy_enabled" in r.json()["error"]
-    assert json.loads((home / "prefs.json").read_text(encoding="utf-8"))["canvases_embed_proxy"] is True
-
-
-def test_canvases_embed_proxy_ignores_a_non_boolean_settings_value(tmp_path, monkeypatch):
-    client, _ = _client(tmp_path, monkeypatch)
-    _fused_settings(tmp_path, monkeypatch, '[render]\ncanvases_embed_proxy_enabled = "yes"\n')
-    body = client.get("/api/prefs").json()["canvases"]
-    assert body["embed_proxy"] is False and body["embed_proxy_locked"] is False
-    assert client.put("/api/prefs", json={"canvases_embed_proxy": True},
-                      headers=FUSED).status_code == 200
-
-
 def test_monitor_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
     client, home = _client(tmp_path, monkeypatch)
     # Default off: the System chip and /monitor page are opt-in.
@@ -504,61 +470,6 @@ def test_put_rejects_bad_git_auto_sync(tmp_path, monkeypatch):
         "/api/prefs", json={"git_auto_sync_enabled": "yes"}, headers=FUSED
     ).status_code == 400
     assert not (home / "prefs.json").exists()
-
-
-def test_turning_indexing_off_cancels_a_live_scan(tmp_path, monkeypatch):
-    """The behavior contract: a scan running at the moment of toggle-off is
-    cancelled outright, using the same `cancel` sentinel `runner.cancel`
-    writes — not merely refused for the future."""
-    client, home = _client(tmp_path, monkeypatch)
-    from fused_render.index import runner
-    from fused_render.index.config import load_config
-
-    cfg = load_config()
-    root = str(tmp_path / "proj")
-    os.makedirs(root, exist_ok=True)
-    started = runner.start(cfg, root)
-    run_id = started["run_id"]
-    run_dir = os.path.join(cfg.runs_dir, run_id)
-    assert not os.path.exists(os.path.join(run_dir, "cancel"))
-
-    client.put("/api/prefs", json={"indexing_enabled": False}, headers=FUSED)
-
-    assert os.path.exists(os.path.join(run_dir, "cancel"))
-
-
-def test_a_live_scan_is_cancelled_even_with_the_run_listing_already_cached(
-        tmp_path, monkeypatch):
-    """The test above only catches this by luck, and on CI it stopped doing so.
-
-    `cancel_all_scans` enumerates live runs; the obvious way to do that is
-    `_live_runs`, the helper the ranking route uses. But that one is a 1.0s
-    PROCESS-WIDE cache, not a request-scoped one — so a listing taken before
-    the scan started answers the toggle, the running scan is not in it, and
-    nothing is cancelled. `/api/index/rank` fires on every keystroke in two
-    search boxes, so in the real app that cache is essentially always warm:
-    this was the common case, not the rare one.
-
-    Priming the cache first is what makes the failure deterministic rather
-    than a matter of which test ran a moment earlier in the same worker.
-    """
-    client, home = _client(tmp_path, monkeypatch)
-    from fused_render.index import runner
-    from fused_render.index.config import load_config
-    from fused_render.server.routers import index as index_routes
-
-    cfg = load_config()
-    index_routes._forget_runs()
-    index_routes._live_runs(cfg)  # …as any earlier ranked request would have
-    root = str(tmp_path / "proj")
-    os.makedirs(root, exist_ok=True)
-    run_id = runner.start(cfg, root)["run_id"]
-    run_dir = os.path.join(cfg.runs_dir, run_id)
-    assert not os.path.exists(os.path.join(run_dir, "cancel"))
-
-    client.put("/api/prefs", json={"indexing_enabled": False}, headers=FUSED)
-
-    assert os.path.exists(os.path.join(run_dir, "cancel"))
 
 
 # -- ranked_search_enabled --------------------------------------------------

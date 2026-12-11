@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T07:22:48.979Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Show 22 more\"",
+        "target": {
+          "role": "button",
+          "name": "Show 22 more"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks-views.e2e.ts::Detailed%20view::a%20long%20group%20shows%20the%20rest%20of%20its%20tasks%20on%20demand",
+      "targetId": "chromium",
+      "instructionDigest": "beebed234b071995b76c6c23e7d38f79497e0d25707d5d8472a66fea9583e651",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Tapped \"Show 22 more\" in the Upcoming group. All 30 upcoming tasks (Scheduled 01–30) are now listed and the \"Show more\" button is gone.",
+    "startPath": "/tasks?view=detailed&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=detailed&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "checkbox",
+        "name": "Select Scheduled 09"
+      },
+      {
+        "text": "T009"
+      },
+      {
+        "text": "Scheduled 09"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Scheduled 10"
+      },
+      {
+        "text": "T010"
+      },
+      {
+        "text": "Scheduled 10"
+      },
+      {
+        "role": "checkbox",
+        "name": "Select Scheduled 11"
+      },
+      {
+        "text": "T011"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "button",
+        "name": "Show 22 more"
+      }
+    ],
+    "endWaitMs": 13421,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-10T09:10:29.080Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Edit views\"",
+        "target": {
+          "role": "button",
+          "name": "Edit views"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Add view\" in \"List\"",
+        "target": {
+          "role": "button",
+          "name": "Add view",
+          "within": "List"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Calendar\" in \"Cards\"",
+        "target": {
+          "role": "button",
+          "name": "Calendar",
+          "within": "Cards"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Done\" in \"List\"",
+        "target": {
+          "role": "button",
+          "name": "Done",
+          "within": "List"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/tasks-views.e2e.ts::Calendar%20view::adding%20the%20Calendar%20view%20shows%20a%20task%20at%20its%20scheduled%20time",
+      "targetId": "chromium",
+      "instructionDigest": "7efb8062af5672b2153a3327e069e3697cb85005df42b8f40cc5dbaacc8b8d0c",
+      "paramsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Edit views, used Add view > Calendar, then Done. The tasks page's View radiogroup now shows List, Board and a new \"Calendar Beta\" button. I did not select the Calendar view itself.",
+    "startPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endPath": "/tasks?view=list&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "text": "Beta"
+      },
+      {
+        "role": "button",
+        "name": "Calendar Beta"
+      },
+      {
+        "text": "Calendar"
+      }
+    ],
+    "endWaitMs": 13080,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

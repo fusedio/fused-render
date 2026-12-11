@@ -12868,7 +12868,7 @@ is never sent it, and every alternation of their generations resets the view
 ### 53.3 `canvas_widget`: a widget or an HTML node
 
 - **NW-1 The frame.** `<base>/embed/node/<canvas>/<node>?fused_embed_auth=1&fused_embed_v=3`,
-  `<base>` the environment's `embed_url` (the custom environment's loopback
+  `<base>` the environment's `embed_url` (a deployment's loopback
   proxy when that is on) else its `base_url`, from `GET /api/canvases/status`
   — the workspace's own sources. `referrerpolicy="origin"` (the proxy admits
   the load by it) and the clipboard permissions, as the workspace's frame.
@@ -13259,6 +13259,12 @@ milliseconds.
   UDF's run key starts `"team"`, so it never shares a saved copy with the
   account's own canvas of the same name, and its saved results live in the
   home folder's store (it has no canvas folder of its own, SR-3a).
+- **SS-1b Environments.** `fused.workbench.envs()` resolves to the envs
+  turned on in Preferences (`GET /api/udf/envs`, `canvases.env_summaries`):
+  `[{key, label, kind, host, available, signedIn, default}]`, `kind`
+  `"hosted"` or `"deployment"`, empty while Fused Workbench is off. No URL,
+  path or token. Agents get the same list from the `workbench_envs` MCP
+  tool, offered and pre-allowed with the S3 tools.
 - **SS-2 Run.** `handle.run(params?, {format, cache, confirm, signal, tile})`
   returns a run: `run.saved` (a Promise of a Result or null, resolving at
   once: `await run.saved`), `run.result` (a Promise of the fresh Result;
@@ -13579,12 +13585,13 @@ off side.
   pointer. A pinned tab has no close; the last tab has one (D1575). THE STRIP
   IS CHROME'S TAB BAR (D1586, superseding "scroll + arrows" and "never
   shrinks"): it never scrolls — no arrows, no fades, no wheel. A tab is
-  exactly as wide as its icon and whole title, up to 320px (an ellipsis past
-  it); when the tabs no longer fit they share the bar equally, each stopped
+  exactly as wide as its icon and whole title, up to 320px (cut past it); when the tabs no longer fit they share the bar equally, each stopped
   at its own title's width, so the widest give way first: an inactive tab
   down to its icon alone (28px at least), the shown one never under 56px;
   past that the strip clips, and the tab search still reaches every tab. A
-  tab shrunk to 40px of content or less hides its label; a shrunk INACTIVE
+  tab's title is cut at its edge with no "…" — the letters that fit, the
+  rest dropped (owner, 2026-12-10). A tab shrunk until not one letter of its
+  title fits (26px of content or less) hides its label; a shrunk INACTIVE
   tab with under 68px of content shows no close under the pointer (Chrome's
   cutoff) — the shown tab always has its close, and a short title standing
   whole in its own small tab keeps it. Closed by its ×, a tab leaves the
@@ -13746,8 +13753,8 @@ off side.
   at the viewer's width (`ui_layout.workspace.rightWidth`, written once a
   drag completes), floor 380px; the tabs keep 320px and the rail its own.
   It never goes under its floor: a row (less the rail) too narrow for 320 +
-  380 makes it a drawer over the tabs' right part, at 380px or the room
-  there is, the tabs keeping the whole row under it and no seam drawn. Its
+  380 makes it a drawer over the whole row up to the rail (full width,
+  since no seam is drawn there), the tabs keeping the whole row under it. Its
   left edge is the pane seam: a drag resizes; let go more than 60px under the
   floor, the panel closes and the stored width returns to the floor — only
   once it closed: a chat's leave guard saying no keeps the panel and its

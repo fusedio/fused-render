@@ -89,7 +89,18 @@ _DEFAULT_FUSED_DIR = "~/Fused"
 # (`~/Fused/canvas/<env>/user/<name>`): fusedcli.WORKBENCH_ENV_CHOICES,
 # duplicated for the same no-heavy-imports reason. Anything else in that
 # position is not a clone of ours.
-_ENVS = ("unstable", "staging", "prod", "custom")
+_ENVS = ("unstable", "staging", "prod")
+
+
+def _is_env_segment(segment: str) -> bool:
+    """A built-in env, or a named deployment's key from the settings file
+    (fused_envs.py: stdlib-only, imported lazily so a plain `fused` run that
+    is nowhere near a clone never reads the file)."""
+    if segment in _ENVS:
+        return True
+    from fused_render import fused_envs
+
+    return fused_envs.valid_key(segment) and segment in fused_envs.all_keys()
 # The scope folders under an environment (D1476; canvas_marker.SCOPES, and a
 # test pins the copies together). Clones live in `user/` and nowhere else;
 # `team/` and `public/` hold read-only reference copies written by `fused
@@ -97,10 +108,6 @@ _ENVS = ("unstable", "staging", "prod", "custom")
 _CLONES_SCOPE = "user"
 _REFERENCE_SCOPES = ("team", "public")
 _SCOPES = (_CLONES_SCOPE, *_REFERENCE_SCOPES)
-# fusedcli.CUSTOM_WORKBENCH_ENV, duplicated likewise: the env whose runs leave
-# FUSED_ENV unset, so the CLI keeps `~/.fused/settings.toml`'s endpoint.
-_CUSTOM_ENV = "custom"
-
 # The server's own bound origin, published by server/app.py:set_server_origin_env
 # before it serves, so every spawned session inherits it. Absent means "no
 # fused-render server around" — never a guessed port: the baseline 1777 is wrong
@@ -217,7 +224,7 @@ def _locate(path: str) -> dict | None:
     except ValueError:  # another drive on Windows
         return None
     parts = rel.split(os.sep)
-    if parts[0] not in _ENVS:
+    if not _is_env_segment(parts[0]):
         return None
     if len(parts) == 1:
         # The environment folder itself: every clone, scope folder and
@@ -515,30 +522,15 @@ def _fall_through(name: str, env: str, err, cli_env: str | None = None) -> int |
     beats both. For a clone of the other environment that is one Fused's
     files into the other's same-named canvas: not inert, so refuse.
 
-    The custom env is the one targeted by an UNSET FUSED_ENV (the CLI then
-    keeps `~/.fused/settings.toml`'s endpoint), so a custom clone refuses any
-    set FUSED_ENV. A prod/unstable clone under an unset one (a custom default
-    outside the clone, or a bare shell) gets FUSED_ENV bound to its own env
-    before falling through: unset would otherwise send the raw push to
-    `~/.fused/settings.toml`'s endpoint, over a same-named canvas there. The
-    shim imports and runs the CLI in this same process right after
-    (`_fused_cli.py`), and click reads the variable at parse time.
+    A clone under an unset FUSED_ENV (a bare shell) gets FUSED_ENV bound to
+    its own env before falling through. The shim imports and runs the CLI in
+    this same process right after (`_fused_cli.py`), and click reads the
+    variable at parse time.
 
     `cli_env` is the command's own `workbench --env`, which beats FUSED_ENV
     exactly as it does in the CLI (click: an option over its envvar)."""
     target_env = cli_env or os.environ.get("FUSED_ENV")
     source = "--env" if cli_env else "FUSED_ENV"
-    if env == _CUSTOM_ENV:
-        if target_env:
-            err.write(
-                "fused-render: canvas clone %r belongs to the custom environment "
-                "(~/.fused/settings.toml), but this `fused` run targets %s "
-                "(%s).\n"
-                "Pushing it there would overwrite a different canvas. Run the push "
-                "from inside the clone folder, with no --env and FUSED_ENV unset.\n"
-                % (name, target_env, source))
-            return 1
-        return None
     if target_env and target_env != env:
         err.write(
             "fused-render: canvas clone %r belongs to the %s environment, but this "

@@ -50,7 +50,6 @@ import {
   sameRight,
   samePage,
   sameTab,
-  settledWithin,
   settlePendingArm,
   splitArrival,
   gitSideAsMode,
@@ -540,17 +539,6 @@ describe("what a closed tab still owes (WS-46)", () => {
     await owed;
     expect(done).toBe(true);
   });
-  test("the wait ends with the work, or with the clock", async () => {
-    const t0 = Date.now();
-    await settledWithin(Promise.resolve(), 1000);
-    await settledWithin(Promise.reject(new Error("x")), 1000);
-    expect(Date.now() - t0).toBeLessThan(500);
-    // A relay stuck behind a busy clone does not keep the frame for ever.
-    const t1 = Date.now();
-    await settledWithin(new Promise(() => {}), 40);
-    expect(Date.now() - t1).toBeGreaterThanOrEqual(30);
-    expect(Date.now() - t1).toBeLessThan(900);
-  });
 });
 
 describe("host URL codec", () => {
@@ -652,7 +640,7 @@ describe("a tab that has not loaded yet", () => {
     expect(tabLabel("/canvases/prod/sales", "", "Fused")).toBe("sales");
     // A title, once read, still wins.
     expect(tabLabel("/marketplace/app/x", "Poster maker – Fused", "Fused")).toBe("Poster maker");    // A canvas's title loses its "Canvas: " — the glyph says it.
-    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused hosted – Fused", "Fused")).toBe("sales · Fused hosted");
+    expect(tabLabel("/canvases/prod/sales", "Canvas: sales · Fused prod – Fused", "Fused")).toBe("sales · Fused prod");
     expect(tabLabel("/apps/x", "Canvas: notes", "Fused")).toBe("Canvas: notes");
   });
   test("its icon is its kind's", () => {
@@ -822,7 +810,11 @@ describe("placeOfUrl (an unloaded tab's rail place, WS-27)", () => {
   });
   test("a canvas page is its canvas, its clone not known", () => {
     expect(placeOfUrl("/canvases/prod/demo_1?node=x")).toEqual({ kind: "canvas", env: "prod", name: "demo_1", dir: null });
-    expect(placeOfUrl("/canvases/nope/demo")).toBeNull();
+    // A named deployment's key is an env segment like any other.
+    expect(placeOfUrl("/canvases/acme/demo")).toEqual({ kind: "canvas", env: "acme", name: "demo", dir: null });
+    // Not a key's shape (one letter, upper case): no canvas page.
+    expect(placeOfUrl("/canvases/x/demo")).toBeNull();
+    expect(placeOfUrl("/canvases/Nope/demo")).toBeNull();
   });
   test("an explorer folder, or a file in its parent folder", () => {
     expect(placeOfUrl(FOLDER + "?sort=name")).toEqual({ kind: "folder", dir: "/Users/me/dir" });
@@ -980,8 +972,8 @@ describe("panelLayout (WS-17)", () => {
     expect(panelLayout(1200, 48, 320, 380)).toEqual({ overlay: false, width: 380 });
     expect(panelLayout(748, 48, 320, 380).overlay).toBe(false);
   });
-  test("a narrower row makes it a drawer at its floor, or the room there is", () => {
-    expect(panelLayout(747, 48, 320, 380)).toEqual({ overlay: true, width: 380 });
+  test("a narrower row makes it a drawer over the whole row, less the rail", () => {
+    expect(panelLayout(747, 48, 320, 380)).toEqual({ overlay: true, width: 699 });
     expect(panelLayout(300, 48, 320, 380)).toEqual({ overlay: true, width: 252 });
   });
 });
@@ -1172,9 +1164,11 @@ describe("the tab strip: what a tab shows at its width", () => {
     expect(tabFit(30, false)).toEqual({ iconOnly: false, tight: false });
   });
   test("the label goes only when it is cut AND the tab is down to its icon", () => {
-    expect(TAB_LABEL_MIN).toBe(40);
-    expect(tabFit(40, true).iconOnly).toBe(true);
-    expect(tabFit(40.5, true).iconOnly).toBe(false);
+    // Icon + gap + less than a letter: one letter's room keeps the label.
+    expect(TAB_LABEL_MIN).toBe(26);
+    expect(tabFit(26, true).iconOnly).toBe(true);
+    expect(tabFit(27, true).iconOnly).toBe(false);
+    expect(tabFit(40, true).iconOnly).toBe(false);
     // A short name that fits keeps showing, however narrow its tab.
     expect(tabFit(20, false).iconOnly).toBe(false);
     expect(tabFit(200, true)).toEqual({ iconOnly: false, tight: false });

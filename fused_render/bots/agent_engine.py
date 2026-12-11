@@ -723,7 +723,7 @@ def _result_error(ev: dict) -> str:
     A turn the model finished (`terminal_reason: "completed"`) can still be
     flagged `is_error` (auto mode left some tool calls unchecked). Its `result`
     is the model's reply, not the failure, so the `errors` list leads, each
-    entry's trailing `[tag]` dropped."""
+    entry's trailing `[tag]` dropped (D1607)."""
     errors = [str(e) for e in ev.get("errors") or []]
     if ev.get("terminal_reason") == "completed":
         notes = [n for n in (re.sub(r"\s*\[[a-z_]+\]\s*$", "", e).strip() for e in errors) if n]

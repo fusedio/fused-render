@@ -88,6 +88,9 @@ export function historyToTurns(resp: HistoryResponse): Turn[] {
         key: "h:" + i,
         text: t.text || "",
         kind: troubleFromMessage(t.text || "", true, undefined, resp.backend).kind,
+        // A transcript's error row is only ever the CLI's own end of a run
+        // (`ErrorTurn.runEnd`), with or without a stamp of its own.
+        runEnd: true,
         ...(t.quota ? { quota: t.quota } : {}),
         ...(typeof t.at === "number" ? { at: t.at } : {}),
       };

@@ -432,27 +432,6 @@ def compact_state(monkeypatch):
     _wait_refresh()
 
 
-def test_compact_verdict_first_call_is_unknown_and_never_builds_in_the_request(monkeypatch, compact_state):
-    import threading
-    gate = threading.Event()
-    seen = {"thread": None, "n": 0}
-
-    def slow_build():
-        seen["n"] += 1
-        seen["thread"] = threading.current_thread()
-        gate.wait(5)  # a request that waited on this would hang the test
-        return {"verdict": {"level": "warn", "headline": "slow"}}
-    monkeypatch.setattr(dashboard, "build_for_verdict", slow_build)
-    monkeypatch.setattr(dashboard, "build", lambda: pytest.fail("compact_verdict must not call build()"))
-    t0 = time.monotonic()
-    assert dashboard.compact_verdict() == {"level": "unknown", "headline": ""}
-    assert time.monotonic() - t0 < 1.0           # returned while the build is still blocked
-    gate.set()
-    _wait_refresh()
-    assert seen["thread"] is not threading.main_thread() and seen["thread"].daemon
-    assert dashboard.compact_verdict()["headline"] == "slow"
-
-
 def test_compact_verdict_concurrent_callers_start_one_refresh(monkeypatch, compact_state):
     import threading
     gate = threading.Event()

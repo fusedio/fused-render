@@ -158,6 +158,10 @@ def _declaration(folder: str) -> list:
 
 
 def _carry_venv(old: str, new: str) -> None:
+    # Keep each ready template venv across a re-stage (D1606): on macOS a fresh
+    # venv costs a 7-28 s first-load scan of its native libraries, so wiping it
+    # was never "a cheap relink". A changed pyproject/uv.lock drops the sidecar,
+    # and the next use re-syncs in place.
     from fused_render.envinstall import READY_MARKER
     from fused_render.projectenv import SIDECAR_NAME
 
