@@ -1863,10 +1863,9 @@ class WindowManager:
 
     def open_settings_in_last_used(self, url: str) -> None:
         """Show ``url`` (a settings page) in the window last used (an app's
-        run window and popups skipped) instead of a new one: in its settings
-        modal when one is open, else a tab of it when it is a host, else it
-        loads ``url`` (`window_policy.settings_open_script`, decided in the
-        page). A new window only when none is open. Main thread."""
+        run window and popups skipped) instead of a new one, in its settings
+        modal (`window_policy.settings_open_script`, decided in the page). A
+        new window only when none is open. Main thread."""
         win = self._pick([w for w in self._windows
                           if w.ns is not None and w.view != "embed" and not w._popup])
         if win is None or win.webview is None:

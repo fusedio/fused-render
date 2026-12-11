@@ -29,6 +29,7 @@ import {
   requestSettingsModalClose,
   SETTINGS_OPEN_EVENT,
   settingsOpenTarget,
+  takeDeferredSettingsOpen,
   signalSettingsFrameReady,
   settingsFrameKey,
   settingsFrameSrc,
@@ -166,16 +167,19 @@ export default function SettingsModalHost() {
         }, 0),
     };
     // A settings page the native side hands this window (a workbench's setup
-    // link): into the open modal, a new frame on it, so the page reads the
-    // link from its URL as a tab would. No modal up: left unhandled, and the
-    // native script opens it as before.
+    // link): the modal, a new frame on it if one is up, so the page reads the
+    // link from its URL as a tab would.
     const onNativeOpen = (e: Event) => {
-      const href = settingsOpenTarget((e as CustomEvent).detail, !!getSettingsModal(), isSettingsModalClosing());
+      const href = settingsOpenTarget((e as CustomEvent).detail);
       if (!href) return;
       e.preventDefault();
       window._fusedSettingsModal?.open(href);
     };
     window.addEventListener(SETTINGS_OPEN_EVENT, onNativeOpen);
+    // The window loaded on Preferences (App's boot rewrite): Home, with the
+    // modal over it.
+    const deferred = takeDeferredSettingsOpen();
+    if (deferred) window._fusedSettingsModal.open(deferred);
     return () => {
       window.removeEventListener(SETTINGS_OPEN_EVENT, onNativeOpen);
       delete window._fusedSettingsModal;

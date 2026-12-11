@@ -3,7 +3,7 @@
 // each page renders in an iframe titled after its tab.
 //
 // Tab names are matched with a RegExp: a tab's accessible name gains its close
-// button's label ("Preferences Close Preferences") while the tab is hovered.
+// button's label ("Templates Close Templates") while the tab is hovered.
 import { describe, expect } from 'e2e';
 import { test } from './shell-helpers.ts';
 
@@ -25,33 +25,33 @@ describe('Tabs', () => {
 
   test('Search tabs switches to the tab picked from it', async ({ app, agent, browser, screen }) => {
     const tabs = screen.getByRole('tablist', 'Pages');
-    // Home, Preferences, Tasks: Tasks is selected.
-    await app.open('/tasks?_tabs=%2Fhome,%2Fpreferences,.');
+    // Home, Templates, Tasks: Tasks is selected.
+    await app.open('/tasks?_tabs=%2Fhome,%2Ftemplates,.');
     await tabs.getByRole('tab', /^Tasks/).waitFor();
 
-    await agent.act('open Search tabs, type {query} and pick the Preferences tab from the list', {
-      params: { query: 'Pref' },
+    await agent.act('open Search tabs, type {query} and pick the Templates tab from the list', {
+      params: { query: 'Templ' },
     });
 
     await expect(screen.getByRole('dialog', 'Search tabs')).toBeHidden();
-    await expect(tabs.getByRole('tab', /^Preferences/)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab', /^Templates/)).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab', /^Tasks/)).toHaveAttribute('aria-selected', 'false');
     await expect(tabs.getByRole('tab')).toHaveCount(3);
-    await expect(browser.frameLocator('iframe[title="Preferences"]').getByRole('heading', 'Preferences')).toBeVisible();
+    await expect(browser.frameLocator('iframe[title="Templates"]').getByRole('heading', 'Templates')).toBeVisible();
   });
 
   test('closing the selected tab selects its right-hand neighbour', async ({ app, agent, screen, closedTabs }) => {
     const tabs = screen.getByRole('tablist', 'Pages');
     void closedTabs;
-    // Home, Tasks, Preferences: Tasks, the second shown, is selected.
-    await app.open('/tasks?_tabs=%2Fhome,.,%2Fpreferences');
-    await tabs.getByRole('tab', /^Preferences/).waitFor();
+    // Home, Tasks, Templates: Tasks, the second shown, is selected.
+    await app.open('/tasks?_tabs=%2Fhome,.,%2Ftemplates');
+    await tabs.getByRole('tab', /^Templates/).waitFor();
 
     await agent.act('close the Tasks tab with its close button');
 
     await expect(tabs.getByRole('tab', /^Tasks/)).toHaveCount(0);
     await expect(tabs.getByRole('tab')).toHaveCount(2);
-    await expect(tabs.getByRole('tab', /^Preferences/)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab', /^Templates/)).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab', 'Home')).toHaveAttribute('aria-selected', 'false');
   });
 

@@ -479,10 +479,11 @@ SETTINGS_OPEN_EVENT = "fused:settings-open"
 
 
 def settings_open_script(url: str) -> str:
-    """The JavaScript that shows ``url`` (a settings page) in a window: in its
-    settings modal when one is open (a workbench's setup link comes back to
-    the Add page the person left for the browser), else a tab of it when it is
-    a host, else the window loads it. Decided in the page, not by asking for a
+    """The JavaScript that shows ``url`` (a settings page) in a window's
+    settings modal (a workbench's setup link comes back to the Add page the
+    person left for the browser). Unheard (the page still booting), it hands
+    it to the host, else the window loads it; both end in the modal too
+    (Preferences is never a page). Decided in the page, not by asking for a
     value: a Chromium window cannot return one."""
     path = tab_path(url)
     return (

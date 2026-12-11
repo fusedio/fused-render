@@ -53,6 +53,7 @@ import {
   type WsPublishedPlace,
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
+import { isAlwaysModalHref, openSettingsModal } from "@platform/lib/settings-modal";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
@@ -1121,6 +1122,11 @@ export default function WorkspaceHost({
       void navigateUrl(url);
       return;
     }
+    // Preferences is only ever the modal (settings-modal.ts), never a tab.
+    if (isAlwaysModalHref(url)) {
+      openSettingsModal(url);
+      return;
+    }
     // EVERY OPEN IS A NEW TAB OR THE TAB ALREADY THERE (D1585): never the tab
     // on screen taken over, so its leave guard is never asked (nothing there
     // is left). A page's own hops stay in its tab before they get here
@@ -1754,6 +1760,11 @@ export default function WorkspaceHost({
   const takeHop = (raw: string, role: WsRole, win?: Window, hint?: HopHint): boolean => {
     const n = normalizeOpenUrl(raw, location.href);
     if (!n || n.kind !== "same" || isWizard(n.url)) return false;
+    // Preferences is only ever the modal (settings-modal.ts), never a tab.
+    if (isAlwaysModalHref(n.url)) {
+      openSettingsModal(n.url);
+      return true;
+    }
     // `_side=git` is the page's Git mode here (WS-25): opened as that, or the
     // frame would push the `_side` it never draws.
     const url = gitSideAsMode(n.url);
@@ -1832,6 +1843,15 @@ export default function WorkspaceHost({
 
   // A TAB BOOTING ON A CHAT DOOR (WS-25, workspace-lib `splitArrival`).
   const adoptArrival = (win: Window, url: string): string | null => {
+    // A TAB BOOTING ON PREFERENCES (one from before it was only ever the
+    // modal: a restored session, a reopened tab) closes, and the modal opens
+    // on its page. The frame shows Home until it goes.
+    if (isAlwaysModalHref(url)) {
+      const id = st.order.find((x) => frames.get(x)?.contentWindow === win);
+      openSettingsModal(url);
+      if (id) setTimeout(() => live.current.close(id), 0);
+      return HOME_URL;
+    }
     const shown = frames.get(st.active)?.contentWindow === win;
     const { keep, right } = splitArrival(url);
     // A CANVAS PAGE NAMING A SESSION stays a canvas tab (the page is real) and

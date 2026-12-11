@@ -3,8 +3,15 @@
 // a modal like older versions. then when the user press escape it should
 // close"). The Settings menu's Templates, Skills, Claude Code, Integrations and
 // Preferences open over the window instead of as a page or a tab; the Help
-// flyout is unchanged, and a direct URL or any other link to these pages is
-// still the page.
+// flyout is unchanged, and a direct URL or any other link to Skills, Claude
+// Code or Templates is still the page.
+//
+// PREFERENCES IS ONLY EVER THE MODAL (owner, 2026-12-11: "remove the concept
+// of preferences being open as a tab"): every hop to `/preferences`, from any
+// link or door, opens the modal (`installSettingsOpener`, router.ts); a
+// window that loads it (a direct URL, a deep link) shows Home with the modal
+// over it (App, `deferSettingsOpen`); a host never keeps it as a tab
+// (WorkspaceHost).
 //
 // THE PAGE RUNS IN A FRAME (`<path>`, the same address a tab shows), not in
 // the top document: these
@@ -35,6 +42,7 @@ import { onPrefsWrittenElsewhere } from "@platform/lib/api";
 import {
   confirmLeave,
   installNavSink,
+  installSettingsOpener,
   navigateAsk,
   navigateUrl,
   rewriteLegacyUrl,
@@ -62,6 +70,11 @@ export function isSettingsModalHref(href: unknown): href is string {
  *  spellings mapped). */
 export function settingsFrameSrc(href: string): string {
   return rewriteLegacyUrl(href);
+}
+
+/** Is `href` Preferences (any query), the page that is only ever the modal? */
+export function isAlwaysModalHref(href: unknown): href is string {
+  return isSettingsModalHref(href) && splitUrl(rewriteLegacyUrl(href)).path === "/preferences";
 }
 
 /** Which settings page a pathname is, for the modal's head; null for none. */
@@ -153,15 +166,14 @@ export function settingsEscapeAction(e: {
 }
 
 /** The native side's hand-off of a settings page to this window (a
- *  workbench's setup link, `window_policy.settings_open_script`): with the
- *  modal open, it shows the page there and marks the event handled; else the
- *  script opens it as before (a tab, or the window loads it). */
+ *  workbench's setup link, `window_policy.settings_open_script`): the modal
+ *  shows it (a new frame, if one is up) and marks the event handled. Unheard
+ *  (the window still booting), the script opens it another way, which ends in
+ *  the modal too. */
 export const SETTINGS_OPEN_EVENT = "fused:settings-open";
 
-/** The page a `SETTINGS_OPEN_EVENT` carries, when the open modal should take
- *  it: a settings page, and a modal up that is not on its way out. */
-export function settingsOpenTarget(detail: unknown, modalOpen: boolean, closing: boolean): string | null {
-  if (!modalOpen || closing) return null;
+/** The page a `SETTINGS_OPEN_EVENT` carries, when it is a settings page. */
+export function settingsOpenTarget(detail: unknown): string | null {
   const href = (detail as { href?: unknown } | null)?.href;
   return isSettingsModalHref(href) ? href : null;
 }
@@ -540,3 +552,23 @@ export function openSettingsModal(href: string, opts?: { from?: HTMLElement | nu
   up.open(href);
   return true;
 }
+
+// ---- Preferences: only ever the modal ----------------------------------------
+
+/** The Preferences address a window loaded (App's boot rewrite): the modal
+ *  opens on it once the window's host is up. */
+let deferred: string | null = null;
+
+export function deferSettingsOpen(href: string): void {
+  deferred = href;
+}
+
+export function takeDeferredSettingsOpen(): string | null {
+  const href = deferred;
+  deferred = null;
+  return href;
+}
+
+// Every hop to Preferences opens the modal (router `navigateUrl`). Not in the
+// framed page itself: its hops between settings pages stay in the frame.
+if (!IS_SETTINGS_FRAME) installSettingsOpener((href) => isAlwaysModalHref(href) && openSettingsModal(href));
