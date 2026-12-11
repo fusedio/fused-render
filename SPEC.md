@@ -2403,7 +2403,13 @@ offer it — a plain `.toml` never shows the mode at all.
     mime, width, height, nodes, folders, edges, focus}`, or 422 `{error,
     no_browser?}`: no file, a file that does not parse or is not a canvas, a
     `focus` naming nothing (the names are listed), no browser, a browser
-    that failed. `canvas_layout_shot.py` starts one headless Chrome (the
+    that failed. Inside the macOS desktop app (D1613) the app draws it in a
+    hidden view of the engine its windows get — Chromium (an `FRChromiumView`
+    in a window never on screen, driven over `callDevToolsMethod:`) with
+    `chromium_windows_enabled` on and an engine that answers it, else WebKit
+    (a `WKWebView` in no window, `takeSnapshot`) — so no browser process of
+    its own starts and nothing reaches the Dock. Elsewhere (a `fused-render
+    serve`, Linux, Windows) `canvas_layout_shot.py` starts one headless Chrome (the
     browser the Bots look for; 1568 x 980 at scale 1; a profile of its own in
     a temp folder), loads the view, polls `data-cv` over DevTools, takes the
     PNG and ends the browser; two at a time, and 30 s at most INCLUDING the
