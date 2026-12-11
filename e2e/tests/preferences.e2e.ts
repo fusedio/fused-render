@@ -186,61 +186,111 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
   });
 
-  // Plain locators (D1621): the bar's + is a door — the pointer resting on it
-  // previews the menu, a click holds it — and each of the menu's rows has a
-  // list behind it whose head rows open their pages.
-  test('with Tasks on the left on, the + previews its menu on hover, holds it on a click, and its rows open lists', async ({ app, browser, prefs }) => {
-    void prefs; // puts the switch back in its finally
+  // Plain locators (D1621, D1622): the bar's + is a door — the pointer
+  // resting on it previews the menu, a click holds it — and each of the
+  // menu's rows has a list behind it whose head rows open their pages. One
+  // behaviour a test; each turns the bar on for itself (`leftBarOn`).
+  const PLUS = 'nav#sidebar button[data-rail-door="new-tab"]';
+  const MENU = '.ws-newmenu:not(.ws-newmenu-sub)';
+  const head = (browser: any, name: string, item: string) =>
+    browser.locator(`.ws-newmenu-nest[aria-label="${name}"] > [role="menuitem"]:has-text("${item}")`);
+  // The pointer resting on a row opens its list. Moved by its coordinates:
+  // while the menu is up the page behind takes no locator's hover, and with
+  // one list open the menu's other rows take no locator's click.
+  async function rest(browser: any, name: string) {
+    const b = (await browser.locator(`${MENU} > [role="menuitem"]:has-text("${name}")`).boundingBox())!;
+    await browser.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  }
+  async function leftBarOn(app: any, browser: any) {
     const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
-    const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
-    const menu = browser.locator('.ws-newmenu:not(.ws-newmenu-sub)');
-    const row = (name: string) => browser.locator(`.ws-newmenu:not(.ws-newmenu-sub) > [role="menuitem"]:has-text("${name}")`);
-    const head = (name: string, item: string) => browser.locator(`.ws-newmenu-nest[aria-label="${name}"] > [role="menuitem"]:has-text("${item}")`);
-
     await app.open('/preferences?tab=features');
     await toggle.waitFor();
     await toggle.click();
-    await plus.waitFor();
+    await browser.locator(PLUS).waitFor();
     await browser.locator(CLOSE_PREFS).click();
-    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
+    await browser.locator(PREFS_FRAME).waitFor({ state: 'detached' });
+  }
 
-    // A preview: up while the pointer rests on the door, gone once it leaves.
-    await plus.hover();
-    await menu.waitFor();
-    await expect(browser).not.toHaveClass(plus, /\bis-pinned\b/);
-    // (While the menu is up the page behind takes no hover of its own, so
-    // the pointer is moved by its coordinates.)
+  test('with Tasks on the left on, the pointer resting on the + previews its menu', async ({ app, browser, prefs }) => {
+    void prefs; // puts the switch back in its finally
+    await leftBarOn(app, browser);
+
+    await browser.locator(PLUS).hover();
+
+    await expect(browser.locator(MENU)).toBeVisible();
+    await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
+  });
+
+  test('with Tasks on the left on, the + menu\'s preview goes when the pointer leaves', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).hover();
+    await browser.locator(MENU).waitFor();
+
     await browser.mouse.move(900, 600);
-    await expect(menu).toHaveCount(0);
 
-    // Held: a click keeps it while the pointer is elsewhere.
-    await plus.click();
-    await menu.waitFor();
-    await expect(browser).toHaveClass(plus, /\bis-pinned\b/);
+    await expect(browser.locator(MENU)).toHaveCount(0);
+  });
+
+  test('with Tasks on the left on, a click on the + holds its menu while the pointer is elsewhere', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
     await browser.mouse.move(900, 600);
-    await expect(menu).toBeVisible();
 
-    // Each row's list: its head rows, then the list or the line saying it is
-    // empty. The pointer resting on a row opens its list (moved by its
-    // coordinates: with one list open, the menu's other rows take no
-    // locator's click until the pointer is back over them).
-    const rest = async (name: string) => {
-      const b = (await row(name).boundingBox())!;
-      await browser.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-    };
-    await rest('Tasks');
-    await expect(head('Tasks', 'New task')).toBeVisible();
-    await rest('Local apps');
-    await expect(head('Local apps', 'New app')).toBeVisible();
-    await expect(head('Local apps', 'Community')).toBeVisible();
-    await rest('Files');
-    await expect(head('Files', 'Home')).toBeVisible();
+    await expect(browser.locator(MENU)).toBeVisible();
+    await expect(browser).toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
+  });
+
+  test('with Tasks on the left on, the + menu\'s Tasks row opens a list headed by New task', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    await rest(browser, 'Tasks');
+
+    await expect(head(browser, 'Tasks', 'New task')).toBeVisible();
+  });
+
+  test('with Tasks on the left on, the + menu\'s Local apps row opens a list headed by New app and Community', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    await rest(browser, 'Local apps');
+
+    await expect(head(browser, 'Local apps', 'New app')).toBeVisible();
+    await expect(head(browser, 'Local apps', 'Community')).toBeVisible();
+  });
+
+  test('with Tasks on the left on, the + menu\'s Files row opens a list headed by Home and S3', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    await rest(browser, 'Files');
+
+    await expect(head(browser, 'Files', 'Home')).toBeVisible();
+    await expect(head(browser, 'Files', 'S3')).toBeVisible();
     await expect(browser.locator('.ws-newmenu-nest[aria-label="Files"] > [role="separator"]')).toHaveCount(1);
+  });
 
-    // A pick closes the menu and opens the page in a tab: S3, under Home.
-    await head('Files', 'S3').click();
-    await browser.locator('iframe[title="S3"]').waitFor();
-    await expect(menu).toHaveCount(0);
-    await expect(browser).not.toHaveClass(plus, /\bis-pinned\b/);
+  test('with Tasks on the left on, Files › S3 in the + menu opens S3 in a tab and closes the menu', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+    await rest(browser, 'Files');
+
+    await head(browser, 'Files', 'S3').click();
+
+    await expect(browser.locator('iframe[title="S3"]')).toBeVisible();
+    await expect(browser.locator(MENU)).toHaveCount(0);
+    await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
 });
