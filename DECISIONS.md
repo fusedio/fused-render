@@ -5865,13 +5865,13 @@ Amends D1614.
 
 ## D1616: The left bar carries a copy of the strip's + over the New task door, and no hairline under that door (2026-12-11)
 Amends D1614.
-Amended by D1619.
+Amended by D1619, D1621.
 - **Decision.** With "Tasks on the left" on, a second + stands in the left bar directly above the New task door (`NewTabMenu` `rail`, handed to the rail as `navTop`). It opens the same menu as the tab strip's + (Search, New app, the kinds), beside the bar, and has its own open state; the strip's + stays, and Cmd+T still opens the strip's. The hairline under the New task door is gone: the chat rings follow at the doors' own step. With the switch off nothing changes.
 - **Why.** Akshil: "the + we have, bring it as is above the new chat icon, and remove separator below the new task icon. copy that plus here". With the tasks on the left the reader's hand is on that bar; the strip's + is a reach away. One component behind both doors keeps the two menus the same.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.
-Amended by D1620.
+Amended by D1620, D1621.
 - **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
 - **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
 
@@ -5879,3 +5879,8 @@ Amended by D1620.
 Amends D1555, D1619.
 - **Decision.** With "Tasks on the left" on, Bots and Tasks are the rail's own doors under the + (`ClaudeRail` `navDoor`), not the bar's icons (`railPages` gives the bar none). Each has a window A card as the New task door has: a hover previews it, a press holds it, the door's press closes a temp card, and the two cards, the list's card and the New task card put each other down. The Tasks card is `TasksPeek`; the Bots card is `BotsPeek` with `BotPickList` and `bots-peek-store`, restored as they were. A double-click or modified press opens the page in its tab; the doors keep the icons' dots, words and right-click menu. The + has no card. A rail on the right draws neither door.
 - **Why.** Akshil: "we had tasks page and bots page hover, we bring that back, the whole window A behaviour, copy as is … for new chat, for bots and for tasks, except for + button". The cards' rules live in the rail, so the doors moved back into it instead of teaching the bar's icons those rules.
+
+## D1621: With the task rail on the left, the + menu is flat and the bar's + previews on hover (2026-12-11)
+Amends D1616, D1619.
+- **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, the "+" rows, Community, Favourites (the only row with a list behind it), a hairline, then one Recent list (`newTabFlatMenu`: apps, canvases and recent files together, last used first, a page once). Only Recent scrolls; the rows above stay in view. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. A preview hands the keyboard back to what had it. Flag off, the menu keeps its four submenus.
+- **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent … bottom most is recent and is scrollable but only that section, rest all remain in view … favourite is the only nested dropdown". The menu library's own hover opening gives the door the timing its neighbours have without a second popover.

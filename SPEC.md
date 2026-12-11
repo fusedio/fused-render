@@ -14551,13 +14551,16 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1619, D1620; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1619, D1620, D1621; a preference, off by default).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
-  its shortcut), Bots, Tasks, the New chat door, then the chats; then the
+  its shortcut; D1621: a hover previews the menu, a click holds it, and with
+  the preference on the menu is flat — Search, the "+" rows, Community,
+  Favourites with its list, then one Recent list, the only part that
+  scrolls), Bots, Tasks, the New chat door, then the chats; then the
   favourites and the pinned bots above the setup ring and Settings. Bots and
   Tasks there are the rail's own doors (D1620), each with a window A card as
   the New chat door has: a hover previews the page's card (the Tasks page; the

@@ -5,6 +5,7 @@ import {
   filterNewTabRows,
   homeRelative,
   moreRowKey,
+  newTabFlatMenu,
   newTabMenu,
   newTabOrder,
   isDefaultFavouriteName,
@@ -339,6 +340,23 @@ describe("the + menu", () => {
       ["recent", 0],
       ["favourites", 0],
     ]);
+  });
+
+  test("flat (D1621): the + rows, Favourites alone with a list, and one Recent list — apps, canvases and files, last used first, a page once", () => {
+    const app = desk("app", { at: 1_700_000_500 });
+    const flat = newTabFlatMenu(
+      input({
+        desk: [desk("old", { at: 1 }), app, desk("cv", { at: 1_699_999_990, canvas: { envLabel: "Unstable" } })],
+        favourites: [fav("1")],
+        // r1 is the newest file; the app's own page, opened as a file, is listed once (as the app).
+        recents: [rec(1), rec(2), { url: app.href, fsPath: `${HOME}/app/index.html`, openedAt: new Date(1_700_000_600_000).toISOString() }],
+      }),
+    );
+    expect(flat.adds.map((a) => a.label)).toEqual(["New app", "Canvas"]);
+    expect(flat.favourites.id).toBe("favourites");
+    expect(flat.favourites.rows.map((r) => r.name)).toEqual(["f1"]);
+    expect(flat.recent.map((r) => r.name)).toEqual(["app", "r1.md", "r2.md", "cv", "old"]);
+    expect(new Set(flat.recent.map((r) => r.key)).size).toBe(flat.recent.length);
   });
 
   test("no pages and no Settings: only the + rows and the four kinds", () => {

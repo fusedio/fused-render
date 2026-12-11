@@ -203,7 +203,7 @@ import { botsRailDot, tasksRailDot } from "@shell/sidebar-rail-lib";
 import { useTasksPulse } from "@shell/tasksPulse";
 import { pulseTitle } from "@shell/tasks-lib";
 import { isBotsPath } from "@apps/bots/routes";
-import { useBotsAvailable } from "@platform/lib/bots-available";
+import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
   draftDeltaMoved,
@@ -1022,6 +1022,7 @@ export function ClaudeRail({
   // Only where the server offers Bots (`botsAvailable`, the left sidebar's
   // own gate) — no pulse poll on Windows.
   const botsOffered = useBotsAvailable(true);
+  const botsMissing = useBotsMissing(true);
   const botRows = useBotsRows(botsOffered);
   // …IN AN ORDER SET ONCE PER PAGE LOAD (claude-rail-lib `holdOrder`; owner,
   // 2026-11-09): a press on a bot no longer reshuffles the foot. Held at the
@@ -2293,7 +2294,7 @@ export function ClaudeRail({
       else waiting = true;
     }
     if (!waiting) aRestored.current = true;
-  }, [rows, baseSeats, intent, tasksCard, facesReady]);
+  }, [rows, baseSeats, intent, tasksCard, botsCard, botsMissing, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
@@ -2310,10 +2311,14 @@ export function ClaudeRail({
     if (pin.kind === "bots") {
       // …unless this rail draws the Bots door (the left bar's, D1620): the
       // Tasks card's way, below.
-      if (!railOnLeft() || botsCard.up || !botsCard.ready) {
-        if (railOnLeft() && botsCard.up) botsCardStore.setHeld(true);
+      if (!railOnLeft()) return true;
+      if (botsCard.up) {
+        botsCardStore.setHeld(true);
         return true;
       }
+      // Not ready yet: wait for it, as the Tasks card is waited for — unless
+      // the server said it runs no bots, where the card never comes.
+      if (!botsCard.ready) return botsMissing;
       botsCardIntent().press(BOTS_CARD_KEY);
       botsCardStore.setHeld(true);
       return true;

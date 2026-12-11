@@ -70,6 +70,19 @@
 // this row, in both copies of the menu — the same page in a tab of its own,
 // the Installed page while an update waits, the icon's dot at the row's end
 // and, closed, on the bar's + itself.
+//
+// WITH THE TASK RAIL ON THE LEFT BAR (D1621; Akshil, 2026-12-11: "we are
+// missing the + menu window A behaviour to make it consistent … bottom most
+// is recent and is scrollable but only that section … favourite is the only
+// nested dropdown") both copies of the menu are FLAT: Search, the "+" rows,
+// Community, Favourites — the one row that keeps a list behind it — and,
+// under a hairline, one Recent list (newtab-lib `newTabFlatMenu`: apps,
+// canvases and files together, last used first). Only that list scrolls;
+// the rows over it never leave view. And the bar's + is a door like its
+// neighbours (Bots, Tasks, New task): the pointer resting on it PREVIEWS the
+// menu, which goes when the pointer leaves door and menu; a click HOLDS it
+// (the door wears the held look) until the door's next click, a press
+// outside, Esc or a pick. A preview hands the keyboard back to where it was.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Clock, Plus, Search, Star, Store } from "lucide-react";
 import { railOpensTo } from "@platform/lib/rail-side";
@@ -91,7 +104,14 @@ import {
 import type { MenuRootActions } from "@base-ui/react/menu";
 import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
-import { filterNewTabRows, newTabMenu, type NewTabMenuKind, type NewTabRow, type NewTabSectionId } from "./newtab-lib";
+import {
+  filterNewTabRows,
+  newTabFlatMenu,
+  newTabMenu,
+  type NewTabMenuKind,
+  type NewTabRow,
+  type NewTabSectionId,
+} from "./newtab-lib";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
@@ -404,12 +424,22 @@ export default function NewTabMenu({
   };
 
   const input = useNewTabInput(home, opens);
-  const { adds, kinds } = newTabMenu(input);
   // COMMUNITY (header; D1619): the bar's icon, as a row.
   const community = useTasksLeft();
+  // FLAT with the task rail on the left bar (header; D1621).
+  const flat = community ? newTabFlatMenu(input) : null;
+  const { adds, kinds } = flat ? { adds: flat.adds, kinds: [flat.favourites] } : newTabMenu(input);
+  // THE BAR'S + IS A DOOR (header; D1621): `held` — a click opened it, or
+  // took its preview; false while the pointer's rest alone shows it.
+  const [held, setHeld] = useState(true);
+  const heldNow = useRef(held);
+  heldNow.current = held;
+  // What had the keyboard when a preview came up: it gets it back.
+  const previewFrom = useRef<HTMLElement | null>(null);
   const market = useMarketplacePulse(community);
   const marketTip = marketplacePulseTitle(market);
   const marketWaits = community && market.updates > 0;
+  const hovers = rail && community;
 
   // The window lost focus: the menu closes — and hands the keyboard to
   // nobody (`finalFocus`). The focus has gone where the reader put it, a
@@ -454,6 +484,11 @@ export default function NewTabMenu({
   // back to the + over the modal.
   const finalFocus = () => {
     if (picked.current === "own" || blurred.current) return false;
+    // A preview that came and went with nothing picked (D1621).
+    const from = previewFrom.current;
+    if (!heldNow.current && picked.current === null && !pressedOut.current && from) {
+      return from.isConnected && from !== document.body ? from : false;
+    }
     if (closeTarget.current === undefined) {
       closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
     }
@@ -469,11 +504,34 @@ export default function NewTabMenu({
     <DropdownMenu
       open={open}
       onOpenChange={(next, details) => {
-        if (!next && details?.reason === "outside-press") pressedOut.current = true;
+        const reason = details?.reason;
+        if (hovers) {
+          if (next) {
+            const byHover = reason === "trigger-hover";
+            const from = document.activeElement;
+            previewFrom.current = byHover && from instanceof HTMLElement ? from : null;
+            setHeld(!byHover);
+          } else if (reason === "trigger-hover" && heldNow.current) {
+            // Held: the pointer leaving does not take it.
+            details?.cancel();
+            return;
+          } else if (reason === "trigger-press" && !heldNow.current) {
+            // The door's click on its preview holds it.
+            details?.cancel();
+            setHeld(true);
+            return;
+          }
+        }
+        if (!next && reason === "outside-press") pressedOut.current = true;
         onOpenChange(next);
       }}
     >
       <DropdownMenuTrigger
+        // The door previews as its neighbours do (rail-peek-lib's 150 ms in,
+        // 250 ms of grace out).
+        openOnHover={hovers}
+        delay={150}
+        closeDelay={250}
         render={
           rail ? (
             // The bar's door (header): its caption is the rail's own row
@@ -481,8 +539,13 @@ export default function NewTabMenu({
             <button
               type="button"
               data-rail-door="new-tab"
-              className={"sidebar-rail-btn claude-rail-item" + (open ? " is-open" : "")}
+              className={"sidebar-rail-btn claude-rail-item" + (open ? " is-open" + (hovers && held ? " is-pinned" : "") : "")}
               aria-label="New tab"
+              // A click the menu lets pass (just after its preview came up)
+              // still holds it.
+              onClick={() => {
+                if (hovers && openNow.current && !heldNow.current) setHeld(true);
+              }}
               data-hint={open ? "" : "New tab"}
               data-hint-side={railOpensTo()}
               {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
@@ -511,7 +574,7 @@ export default function NewTabMenu({
         // by the 8px the rail's cards keep from it.
         sideOffset={rail ? 18 : 4}
         aria-label="New tab"
-        className={POPUP}
+        className={POPUP + (flat ? " ws-newmenu-flat" : "")}
         finalFocus={finalFocus}
       >
         <DropdownMenuItem className={ITEM} onClick={search}>
@@ -553,7 +616,7 @@ export default function NewTabMenu({
             {marketWaits && <span className="ws-newmenu-dot" aria-hidden="true" />}
           </DropdownMenuItem>
         )}
-        <DropdownMenuSeparator className="ws-newmenu-sep" />
+        {!flat && <DropdownMenuSeparator className="ws-newmenu-sep" />}
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.
           k.rows.length === 0 ? (
@@ -571,6 +634,26 @@ export default function NewTabMenu({
               onPick={pick}
             />
           ),
+        )}
+        {flat && flat.recent.length > 0 && (
+          <>
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+            {/* The one part that scrolls (header; D1621). */}
+            <div className="ws-newmenu-recent" role="group" aria-label="Recent">
+              {flat.recent.map((r) => (
+                <DropdownMenuItem
+                  key={r.key}
+                  className={ITEM}
+                  title={r.location ? `${r.name} — ${r.location}` : r.name}
+                  onClick={() => pick(r)}
+                >
+                  <RowIcon icon={r.icon} />
+                  <span className="ws-newmenu-name">{r.name}</span>
+                  {r.location && <span className="ws-newtab-place">{r.location}</span>}
+                </DropdownMenuItem>
+              ))}
+            </div>
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>

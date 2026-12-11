@@ -304,6 +304,40 @@ export function newTabMenu(input: NewTabInput): NewTabMenuShape {
   };
 }
 
+/** THE + MENU WITH THE TASK RAIL ON THE LEFT BAR (D1621): what stands below
+ *  Search. */
+export interface NewTabFlatMenu {
+  /** The "+" rows, as `newTabMenu` has them. */
+  adds: NewTabMenuAdd[];
+  /** The one kind that keeps a submenu. */
+  favourites: NewTabMenuKind;
+  /** The menu's last, scrolling section. */
+  recent: NewTabRow[];
+}
+
+/** THE + MENU, FLAT (D1621; Akshil, 2026-12-11: "bottom most is recent and
+ *  is scrollable but only that section, rest all remain in view at all time
+ *  … favourite is the only nested dropdown"): the "+" rows and Favourites as
+ *  `newTabMenu` has them, and ONE recent list in place of the Apps, Canvases
+ *  and Recent files submenus — their rows together, last used first (a row
+ *  with no clock last, each kind's own order kept among equals), a page
+ *  listed once (an app before the file that is its page). */
+export function newTabFlatMenu(input: NewTabInput): NewTabFlatMenu {
+  const { adds, kinds } = newTabMenu(input);
+  const rows = newTabRows(input);
+  const seen = new Set<string>();
+  const recent = [...rows.projects, ...rows.canvases, ...rows.recent]
+    .filter((r) => {
+      const page = r.href.split(/[?#]/)[0];
+      if (seen.has(page)) return false;
+      seen.add(page);
+      return true;
+    })
+    .sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
+  const favourites = kinds.find((k) => k.id === "favourites")!;
+  return { adds, favourites, recent };
+}
+
 /** A submenu's search (NewTabMenu): the rows whose name — or place, the dim
  *  text after it (a folder, a canvas's environment) — holds `query`, case
  *  aside, in the list's own order. A blank query (spaces only) keeps every

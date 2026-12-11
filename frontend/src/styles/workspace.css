@@ -313,6 +313,26 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* THE FLAT + MENU (NewTabMenu, D1621): the rows over the hairline never
+   leave view — the popup is a column that does not scroll itself; its last
+   section, Recent, does. */
+.ws-newmenu.ws-newmenu-flat {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 260px;
+  max-width: 380px;
+}
+.ws-newmenu.ws-newmenu-flat > * {
+  flex: 0 0 auto;
+}
+.ws-newmenu.ws-newmenu-flat > .ws-newmenu-recent {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 308px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .ws-newmenu .ws-newmenu-empty {
   display: flex;
   align-items: center;
@@ -1286,6 +1306,12 @@ html.ws-panel-detaching * {
 #sidebar .sidebar-rail-top-seat > [data-rail-door="new-tab"].is-open {
   background: rgba(var(--tint), 0.08);
   color: var(--fg);
+}
+/* …and, held by a click (D1621), the firmer wash and hairline its
+   neighbours wear held. */
+#sidebar .sidebar-rail-top-seat > [data-rail-door="new-tab"].is-open.is-pinned {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
 /* THE FIRST RING ONE DOOR'S STEP UNDER THE NEW TASK DOOR (28px and 4px), now
    that nothing stands between them: the column's own 2px of room for a
