@@ -62,18 +62,25 @@ export function levelOf(pct: number): UsageLevel {
   return "ok";
 }
 
-/** The limit closest to stopping you — the one the chip names. */
-export function tightest(limits: readonly UsageLimit[]): UsageLimit | null {
-  let best: UsageLimit | null = null;
-  for (const l of limits) if (!best || l.percent > best.percent) best = l;
-  return best;
+/** The five-hour session window — the chip's progress line along its top. */
+export function sessionLimit(limits: readonly UsageLimit[]): UsageLimit | null {
+  return limits.find((l) => l.key === "session") ?? null;
 }
 
-/** "Usage 84%" — the tightest window's percent used; plain "Usage" when
- *  there is nothing to say yet. */
-export function usageChipLabel(data: ClaudeUsage | null): string {
-  const t = data?.state === "ok" ? tightest(data.limits) : null;
-  return t ? `Usage ${Math.round(t.percent)}%` : "Usage";
+/** From here a weekly window paints the chip's dot yellow; spent paints it red. */
+export const LONG_WARN_PCT = 90;
+
+/**
+ * THE CHIP'S DOT speaks only for the LONG windows — the week, and each model's
+ * week (Akshil: "a yellow dot or red dot if weekly or fable limit is above 90%
+ * or we hit it"). The session needs no dot: its own line is on the chip.
+ */
+export function longWindowDot(limits: readonly UsageLimit[]): "none" | "warn" | "bad" {
+  let worst = 0;
+  for (const l of limits) if (l.key !== "session") worst = Math.max(worst, Math.round(l.percent));
+  if (worst >= FULL_PCT) return "bad";
+  if (worst >= LONG_WARN_PCT) return "warn";
+  return "none";
 }
 
 /** "Resets 4:00pm" / "Resets Mon 2:00am" — "" when the server named no time,

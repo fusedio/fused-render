@@ -2338,10 +2338,6 @@ a.sys-link {
   --usage-near: color-mix(in srgb, var(--error) 55%, var(--warning));
 }
 
-.usage-chip .sc-dot.is-warn {
-  background: var(--usage-near);
-}
-
 .usage-foot .sys-link {
   color: var(--fg-muted);
 }

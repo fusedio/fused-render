@@ -1,9 +1,11 @@
 // The status bar's Usage chip: how much of the Claude plan is left, so the
 // limit is not a surprise that stops a chat halfway.
 //
-// THE CHIP NAMES THE TIGHTEST WINDOW ("Usage 84%") — the one closest to
-// stopping you, whichever it is — with an amber dot from 80% used and a red one
-// once a window is spent. The popup lists every window the plan has (the
+// THE CHIP IS A WORD AND A LINE, NO FIGURE (Akshil: "don't show percentage
+// instead like we do in download we show a bar on top"): "Usage", with the
+// session window's fill as the status chips' own progress line along its top,
+// and a dot only for the long windows — yellow from 90% of a week (all
+// models, or one model's), red once one is spent. The popup lists every window the plan has (the
 // session, the week, each model's weekly allowance) with its own bar and reset
 // time, in Claude Code's own `/usage` headings, plus the paid extra usage
 // when the plan has it.
@@ -13,8 +15,8 @@
 // nothing before the first answer either (SystemDock's rule: an idle chip
 // painted while loading would vanish again for exactly those setups).
 //
-// QUIET BELOW 80%: the label is muted like an idle twin until a window is
-// close to spent, so the bar only draws the eye when there is a reason to.
+// QUIET UNTIL THE DOT: the label is muted like an idle twin unless a week is
+// close to spent.
 //
 // Hover previews, click pins (`lib/statusChip.ts`), like every other chip.
 // SPLIT INTO A PURE VIEW (`UsageCardView`) AND A STATEFUL WRAPPER, the split
@@ -23,11 +25,11 @@ import { useStatusChip, type StatusChipState } from "@platform/lib/statusChip";
 import StatusChip from "@platform/ui/StatusChip";
 import {
   levelOf,
+  longWindowDot,
   resetText,
+  sessionLimit,
   spendText,
-  tightest,
   updatedText,
-  usageChipLabel,
   usedText,
   useClaudeUsage,
   useNowWhile,
@@ -54,21 +56,22 @@ export function UsageCardView({
   nowMs?: number;
 }) {
   if (!data || data.state === "signed_out") return null;
-  const label = usageChipLabel(data);
-  const top = data?.state === "ok" ? tightest(data.limits) : null;
-  const level = top ? levelOf(top.percent) : "ok";
-  const dot = level === "ok" ? "none" : level;
-  const reset = top ? resetText(top.resets_at, nowMs) : "";
+  const session = data.state === "ok" ? sessionLimit(data.limits) : null;
+  const dot = data.state === "ok" ? longWindowDot(data.limits) : "none";
+  const reset = session ? resetText(session.resets_at, nowMs) : "";
   return (
     <div className="dl-host usage-chip" {...hostProps}>
       <StatusChip
-        label={label}
-        tone={level === "ok" ? "idle" : "on"}
+        label="Usage"
+        tone={dot === "none" ? "idle" : "on"}
+        progress={session ? Math.min(1, Math.max(0, session.percent / 100)) : undefined}
         open={!collapsed}
         pinned={pinned}
         title={collapsed ? "Show your Claude plan limits" : "Hide"}
         ariaLabel={
-          top ? `Claude usage: ${top.label}, ${usedText(top.percent)}${reset ? `, ${reset}` : ""}` : "Claude usage"
+          session
+            ? `Claude usage: ${session.label}, ${usedText(session.percent)}${reset ? `, ${reset}` : ""}`
+            : "Claude usage"
         }
         onClick={onToggle}
         dot={dot}
