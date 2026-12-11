@@ -27,6 +27,7 @@
 // State lives in a ref, because the bridge's `openPage` is synchronous and
 // reads it; a version counter is the re-render.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   confirmLeave,
   installNavSink,
@@ -79,7 +80,7 @@ import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse"
 import { taskChatTarget } from "@shell/tasks-lib";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
-import { railSeatCount, useRailSeat } from "@platform/lib/rail-seat";
+import { railSeatCount, useRailSeat, useRailTopSeat } from "@platform/lib/rail-seat";
 import type { PanelParamsHost } from "./panel-params";
 import { heldQuery, holdQuery, NO_SEATS, stepSeats, type ChatSeats, type SeatHow } from "./panel-chats";
 import type { PanelAsk } from "./WorkspacePanel";
@@ -451,6 +452,8 @@ export default function WorkspaceHost({
   // "Tasks on the left": the side the panel and the rail stand on (render, below).
   const tasksLeft = useTasksLeft();
   const railSeat = useRailSeat();
+  // …and the +'s own box over the bar's icons (D1619; render, below).
+  const railTopSeat = useRailTopSeat();
   const onPagePathRef = useRef(onPagePath);
   onPagePathRef.current = onPagePath;
 
@@ -2792,7 +2795,7 @@ export default function WorkspaceHost({
       {(!tasksLeft || railSeat) && <Rail
         key={tasksLeft ? `left-${railSeatCount()}` : "right"}
         seat={tasksLeft ? railSeat : null}
-        navTop={railPlus}
+        navTop={railTopSeat ? undefined : railPlus}
         place={railPlace}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
@@ -2802,6 +2805,11 @@ export default function WorkspaceHost({
         panel={panel}
         otherPlaces={otherPlaces}
       />}
+      {/* THE BAR'S + STANDS OVER THE BAR'S OWN ICONS (D1619; Akshil,
+          2026-12-11: the bar reads +, Bots, Tasks, New task): drawn in the
+          frame's box above them (platform/lib/rail-seat `setRailTopSeat`),
+          not in the rail's column, which starts under Tasks. */}
+      {railPlus && railTopSeat && createPortal(railPlus, railTopSeat)}
       {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
       {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,
           as the New app composer is — a frame could only cover itself. A

@@ -232,6 +232,16 @@
   color: var(--fg-muted);
   white-space: nowrap;
 }
+/* A row's dot, at its right end (Community's "an update waits"; D1619): the
+   bar's update dot (sidebar.css `.sidebar-rail-dot.is-update`), in the row. */
+.ws-newmenu .ws-newmenu-dot {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 /* A "+" row (New app, Canvas) wears the menu's own colour, as Search above
    it does (owner, 2026-12-03: "why are + new app and + canvas different
    color" — muted, the row under the pointer alone read bright). */
@@ -1248,6 +1258,23 @@ html.ws-panel-detaching * {
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="new-tab"]:is(:hover, .is-open)::after {
   background: none;
   box-shadow: none;
+}
+/* THE +'S BOX OVER THE BAR'S ICONS (SidebarFrame `railTop`; D1619): one door
+   tall before the + is drawn in it, so the icons under it never step down.
+   The + there is a door of the bar like Bots and Tasks under it — their 28px
+   hover wash (sidebar.css `.sidebar-rail-btn:hover`), held while its menu is
+   up. */
+.sidebar-rail-top-seat {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#sidebar .sidebar-rail-top-seat > [data-rail-door="new-tab"].is-open {
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg);
 }
 /* THE FIRST RING ONE DOOR'S STEP UNDER THE NEW TASK DOOR (28px and 4px), now
    that nothing stands between them: the column's own 2px of room for a

@@ -63,9 +63,18 @@
 // door, the same menu behind it. It is a door of that bar — the bar's button,
 // the rail's caption, the keyboard's Tab — and its menu opens beside the bar,
 // where the rail's cards do. ⌘T stays the strip's.
+//
+// COMMUNITY, UNDER THE "+" ROWS (D1619; Akshil, 2026-12-11: "move community
+// button from left sidebar rail to inside the + dropdown right below +
+// canvas"): with the task rail on the left bar the bar's Community icon is
+// this row, in both copies of the menu — the same page in a tab of its own,
+// the Installed page while an update waits, the icon's dot at the row's end
+// and, closed, on the bar's + itself.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Clock, Plus, Search, Star } from "lucide-react";
+import { Clock, Plus, Search, Star, Store } from "lucide-react";
 import { railOpensTo } from "@platform/lib/rail-side";
+import { useTasksLeft } from "@platform/lib/tasks-left-flag";
+import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { armBookmark } from "@platform/lib/bookmarks";
 import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
@@ -396,6 +405,11 @@ export default function NewTabMenu({
 
   const input = useNewTabInput(home, opens);
   const { adds, kinds } = newTabMenu(input);
+  // COMMUNITY (header; D1619): the bar's icon, as a row.
+  const community = useTasksLeft();
+  const market = useMarketplacePulse(community);
+  const marketTip = marketplacePulseTitle(market);
+  const marketWaits = community && market.updates > 0;
 
   // The window lost focus: the menu closes — and hands the keyboard to
   // nobody (`finalFocus`). The focus has gone where the reader put it, a
@@ -474,6 +488,7 @@ export default function NewTabMenu({
               {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
+              {marketWaits && <span className="sidebar-rail-dot is-update" title={marketTip} />}
             </button>
           ) : (
             // A pointer target like the arrows; the keyboard has ⌘T.
@@ -522,6 +537,22 @@ export default function NewTabMenu({
             <span className="ws-newmenu-name">{a.label}</span>
           </DropdownMenuItem>
         ))}
+        {community && (
+          <DropdownMenuItem
+            className={ITEM}
+            title={marketTip || undefined}
+            onClick={() => {
+              picked.current = "page";
+              onOpenPage(marketWaits ? "/marketplace/installed" : "/marketplace");
+            }}
+          >
+            <span className="ws-newtab-ico" aria-hidden="true">
+              <Store {...LUCIDE} />
+            </span>
+            <span className="ws-newmenu-name">Community</span>
+            {marketWaits && <span className="ws-newmenu-dot" aria-hidden="true" />}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator className="ws-newmenu-sep" />
         {kinds.map((k) =>
           // Nothing behind it: the row keeps its place, dimmed.

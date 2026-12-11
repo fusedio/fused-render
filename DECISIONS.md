@@ -5853,7 +5853,7 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 - **Why.** A headless Chrome registers as a regular app for its first ~15-150 ms, which put a second Chrome in the Dock and among the recent apps after every picture (owner report). Same picture (Chromium 0.003% of pixels differ, WebKit 0.6-0.8%) at the same or better speed. Rejected: `chrome-headless-shell` (a ~90 MB download), an `LSUIElement` wrapper around Chrome (breaks its signature).
 
 ## D1614: "Tasks on the left" is the right rail's geometry in a mirror, behind a preference (2026-12-11)
-Amended by D1615, D1616.
+Amended by D1615, D1616, D1619.
 - **Decision.** A Preferences switch (`tasks_left_enabled`, off by default; under Experimental flags) moves the task rail into the left bar's column (`SidebarFrame` `railSeat`; `ClaudeRail` portals its column into it), drops Recent from that bar, and puts the panel left of the tabs with CSS `order`. The row's DOM order is untouched. Placement rules stay written for a rail on the right: each rule that knows the side (`peekPlacement`, `dragResize`, `snapWidth`, `pushedPos`, `defaultPinBox`, `popoverPlacement`, `popoverDrag`, the safe cone) turns its boxes about the viewport's middle, asks the right-hand rule and turns the answer back (`platform/lib/rail-side`). Grip names in the rules stay as on a right rail; `dockGrips` and `dockEdge` translate to and from what is on screen. SPEC §56 WS-62.
 - **Why.** Akshil with Isaac: "see if we can move the task rail to the left side … under flag"; "one column, we remove recent apps and move right rail into left one"; "all interaction and UX and functionality should stay intact". A hand-written left-hand copy of each rule would drift from the right-hand one. A tab frame moved in the DOM reloads (TM-5), so the swap is CSS only.
 
@@ -5864,5 +5864,11 @@ Amends D1614.
 
 ## D1616: The left bar carries a copy of the strip's + over the New task door, and no hairline under that door (2026-12-11)
 Amends D1614.
+Amended by D1619.
 - **Decision.** With "Tasks on the left" on, a second + stands in the left bar directly above the New task door (`NewTabMenu` `rail`, handed to the rail as `navTop`). It opens the same menu as the tab strip's + (Search, New app, the kinds), beside the bar, and has its own open state; the strip's + stays, and Cmd+T still opens the strip's. The hairline under the New task door is gone: the chat rings follow at the doors' own step. With the switch off nothing changes.
 - **Why.** Akshil: "the + we have, bring it as is above the new chat icon, and remove separator below the new task icon. copy that plus here". With the tasks on the left the reader's hand is on that bar; the strip's + is a reach away. One component behind both doors keeps the two menus the same.
+
+## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
+Amends D1614, D1616.
+- **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
+- **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.

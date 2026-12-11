@@ -4,7 +4,10 @@
 // on top, then Tasks, Bots, AI Models, Community, a hairline, RECENT (apps and
 // canvases in one list, last opened first) above the setup ring and
 // Settings, fitted to the window's height with no scroll
-// (shell/sidebar-rail-lib `fitTabsRail`). No favourites (owner, 2026-12-05:
+// (shell/sidebar-rail-lib `fitTabsRail`). CARRYING THE TASK RAIL ("Tasks on
+// the left") the top reads +, Bots, Tasks, New task with no hairline, AI
+// Models heads the Settings menu as "Models" and Community is a row of the +
+// menu (D1619; sidebar-rail-lib `railPages`). No favourites (owner, 2026-12-05:
 // "bookmarks need to be removed from bottom left sidebar rail"; the tab
 // strip's + menu still lists them). Settings opens a menu holding everything
 // else (Config, Templates, Preferences, …).
@@ -23,7 +26,7 @@ import { FusedMark } from "@platform/ui/FusedMark";
 import { navigateUrl } from "@platform/lib/router";
 import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
-import { setRailSeat } from "@platform/lib/rail-seat";
+import { setRailSeat, setRailTopSeat } from "@platform/lib/rail-seat";
 import { openSettingsModal } from "@platform/lib/settings-modal";
 import { isBrowserHandledClick } from "@platform/lib/appEntry";
 import { ONBOARDING_PATH } from "@shell/onboarding/state";
@@ -40,8 +43,10 @@ import { appOpenUrl, appPageUrl, isAppHere, type CurrentApp } from "@shell/curre
 import {
   botsRailDot,
   fitTabsRail,
+  railPages,
   railRecents,
   refitTabsRail,
+  type RailPage,
   tabsRail,
   tasksRailDot,
 } from "@shell/sidebar-rail-lib";
@@ -339,6 +344,9 @@ const AI_MODELS_HOME = tabHref("playground", "");
 export default function GlobalSidebar({ config }: { config: Config }) {
   // Re-render on any nav/url change (active-item highlight).
   useUrlVersion();
+  // THE TASK RAIL RIDES THIS COLUMN ("Tasks on the left", platform/lib
+  // tasks-left-flag; below, where the rail's parts are put together).
+  const railRides = useTasksLeft() && isWorkspaceHost();
 
   // A model resident in memory is the one piece of app state that costs
   // something while you are not looking at it — surfaced as a dot on the
@@ -466,6 +474,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // The page on screen — the host's ACTIVE TAB's own URL (the host's adds
   // `_tabs`).
   const here = currentPageUrl();
+  const herePath = here.split(/[?#]/, 1)[0];
   const [railRowMenu, setRailRowMenu] = useState<{ x: number; y: number; app: CurrentApp } | null>(null);
   /** THE TASKS AND BOTS DOORS' RIGHT-CLICK (owner, 2026-12-11; rail-menu-lib
    *  `railDoorRows`): at the pointer, as the Recent icons' menus are. */
@@ -490,12 +499,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     label: "Preferences",
     icon: PREFERENCES_ICON,
     href: "/preferences",
-    active: prefsActive,
+    // …and, carrying the task rail, on the AI Models page: its row is in
+    // this menu then (D1619; `settingsEntries`, below).
+    active: prefsActive || (railRides && isAiModelsPath(herePath)),
     // The Settings popover, not a straight nav — the rail otherwise has no
     // way to reach Templates/etc.
     onClick: (e) => togglePrefsMenu(e.currentTarget),
-    // An update waiting shows as a dot.
-    badge: updateDot,
+    // An update waiting shows as a dot — else, with the Models row in this
+    // menu, a model resident in memory does (the AI Models icon's dot).
+    badge: updateDot ?? (railRides ? residentDot : undefined),
   };
 
   // ---- THE RAIL (owner, 2026-12-03) ----------------------------------------
@@ -506,7 +518,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // Models, Community, a hairline, RECENT, the setup ring and Settings (no
   // favourites since owner, 2026-12-05). No Search and no "+" doors (the tab strip's + menu has both).
   // Each icon lights while its page is the host's ACTIVE TAB (`here`).
-  const herePath = here.split(/[?#]/, 1)[0];
   const hereCanvas = canvasNameFromPath(herePath);
   const tasksHere = herePath === "/tasks";
   // The Tasks and Bots icons' dots and words (sidebar-rail-lib).
@@ -538,8 +549,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     if (host) host.openPage(href, { newTab: true });
     else navigateUrl(href);
   };
-  const tabsTop: SidebarRailItem[] = [
-    {
+  const pageDoors: Record<RailPage, SidebarRailItem> = {
+    tasks: {
       key: "tasks",
       label: tasksTip ? `Tasks — ${tasksTip}` : "Tasks",
       icon: TASKS_ICON,
@@ -551,7 +562,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     },
     // Always: the Bots page opens everywhere — the experts stand there even
     // where the server runs no bots (Windows; docs/experts.md).
-    {
+    bots: {
       key: "bots",
       label: botsTip ? `Bots — ${botsTip}` : "Bots",
       icon: BOTS_ICON,
@@ -561,7 +572,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       active: isBotsPath(herePath),
       badge: railDot(botsRailDot(botsPulse)),
     },
-    {
+    "ai-models": {
       key: "ai-models",
       label: "AI Models",
       icon: AI_MODELS_ICON,
@@ -570,7 +581,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       active: isAiModelsPath(herePath),
       badge: residentDot,
     },
-    {
+    marketplace: {
       key: "marketplace",
       label: marketplaceTip ? `Community — ${marketplaceTip}` : "Community",
       icon: MARKETPLACE_ICON,
@@ -579,7 +590,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
       active: herePath === "/marketplace" || herePath.startsWith("/marketplace/"),
       badge: marketplaceDot,
     },
-  ];
+  };
+  // WHICH OF THEM, IN WHICH ORDER (sidebar-rail-lib `railPages`; D1619):
+  // carrying the task rail the bar reads +, Bots, Tasks, New task — AI Models
+  // and Community are reached from the Settings menu and the + menu.
+  const tabsTop: SidebarRailItem[] = railPages(railRides).map((k) => pageDoors[k]);
+  // THE MODELS ROW HEADS THE SETTINGS MENU THEN (D1619; Akshil, 2026-12-11:
+  // "we move ai models page from left sidebar to settings dropdown 1st item
+  // … UI change no functionality change"): the icon's own open — the page in
+  // a tab of its own (`pageTab`), not the window's modal the settings pages
+  // open in.
+  const settingsEntries: (PrefsMenuEntry | "separator")[] = railRides
+    ? [{ href: AI_MODELS_HOME, label: "Models", icon: AI_MODELS_ICON, onPick: pageTab(AI_MODELS_HOME) }, ...menuEntries]
+    : menuEntries;
   // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
   // `railRecents`) — each icon the rail's app or canvas door. An app's door
   // is THE APP, its entry page in the explorer (current-apps-lib
@@ -639,7 +662,9 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // the foot is the rail's seat (platform/lib/rail-seat) — its New chat door
   // and chats under the hairline, its favourites and pinned bots just above
   // the setup ring and Settings. No host, no rail: the bar is as it was.
-  const railRides = useTasksLeft() && isWorkspaceHost();
+  // THE +'S BOX OVER THE ICONS (D1619; `railTop`): the host draws its + there
+  // (WorkspaceHost, rail-seat `setRailTopSeat`), and no hairline stands
+  // between the icons and the seat.
   const tabsParts = { top: tabsTop, recents: railRides ? [] : tabsRecents, foot: tabsFoot };
   const railPx = useRef<number | null>(null);
   const tabsFit = fitTabsRail(tabsParts, railPx.current);
@@ -684,11 +709,16 @@ export default function GlobalSidebar({ config }: { config: Config }) {
           onClose={() => setDoorMenu(null)}
         />
       )}
-      <SidebarFrame rail={railItems} railHead={railHead} onRailSpace={onRailSpace} {...(railRides ? { railSeat: setRailSeat } : {})} />
+      <SidebarFrame
+        rail={railItems}
+        railHead={railHead}
+        onRailSpace={onRailSpace}
+        {...(railRides ? { railSeat: setRailSeat, railTop: setRailTopSeat } : {})}
+      />
       {prefsPos && (
         <PreferencesPopover
           pos={prefsPos}
-          entries={menuEntries}
+          entries={settingsEntries}
           onClose={() => setPrefsPos(null)}
           triggerRef={prefsTriggerRef}
         />
