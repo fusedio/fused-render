@@ -343,14 +343,6 @@ const ENTRIES = [
     keywords: "summary title name fixed stable rename ai stable haiku",
   },
   {
-    id: "task-search",
-    group: "tasks",
-    section: "Summaries & notifications",
-    label: "Search conversations",
-    description: "Tasks search also finds words in conversations and shows where they matched.",
-    keywords: "search find conversation transcript messages match highlight tasks",
-  },
-  {
     id: "claude-strict-mcp",
     group: "tasks",
     section: "Running",
@@ -508,6 +500,14 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
+  {
+    id: "task-search",
+    group: "features",
+    section: "Other",
+    label: "Search conversations",
+    description: "Tasks search also finds words in conversations and shows where they matched.",
+    keywords: "search find conversation transcript messages match highlight tasks experimental flag",
+  },
   {
     id: "chromium-windows",
     group: "features",
