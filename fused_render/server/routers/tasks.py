@@ -7987,7 +7987,8 @@ _SEARCH_DISABLED: dict = {"disabled": True, "building": False, "refreshing": Fal
 
 
 @router.get("/api/tasks/search")
-async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000)):
+async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000),
+                           refresh: bool = Query(True)):
     """`{"tokens", "hits": [{key, snippet, count, tokens}], "building", "error",
     "refreshing", "indexed", "total"}` — the tasks whose CONVERSATION (typed
     prose and Claude's text, `tasks_search`) holds any of `q`'s tokens (words,
@@ -8004,7 +8005,9 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
     process's first pass ends and the page re-asks meanwhile; `refreshing`
     (any pass running, a later incremental one too) earns one more ask after
     it. `error` is a failed pass or query; `building` is then false, so nobody
-    polls forever.
+    polls forever. `refresh=0` (the page's re-asks) only READS: no pass and no
+    key-map refresh is started for it, so polling waits out the one the first
+    ask found or started instead of starting the next.
 
     THE GATE (`task_search_enabled`, default off, D1608): off, the answer is
     `disabled` and empty, and the index is never built or opened."""
@@ -8012,12 +8015,13 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
         return _SEARCH_DISABLED | {"tokens": [], "hits": [], "indexed": 0, "total": 0}
 
     def work() -> dict:
-        tasks_search.ensure_fresh()
+        if refresh:
+            tasks_search.ensure_fresh()
         query = q.strip()[:tasks_search.MAX_QUERY]
         tokens = tasks_search.lookup_tokens(query)
         if not tokens:
             return {"tokens": [], "hits": [], **tasks_search.status()}
-        keys = _search_keys()
+        keys = _search_keys(refresh)
         status = _search_status()
         hits, ready, failed = tasks_search.query(query, keys, limit)
         if not ready and not status["error"]:
@@ -8031,7 +8035,8 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
 
 
 @router.get("/api/tasks/{key}/search")
-async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, ge=1, le=2000)):
+async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, ge=1, le=2000),
+                          refresh: bool = Query(True)):
     """`{"messages": [{role, at, snippet, anchor, tokens}], "total", "building",
     "refreshing", "error"}` — the messages of ONE task's conversation that hold every token
     it holds, else any (`tasks_search.task_messages`): most tokens first, then
@@ -8039,13 +8044,15 @@ async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, 
     Tasks page's search accordion fetches it when a result row is expanded;
     `anchor` is the turn its chat lands on (`msg=`). 404 for a key the listing
     does not file on a transcript (D1608). Off (`task_search_enabled`), an
-    empty `disabled` answer, the index untouched."""
+    empty `disabled` answer, the index untouched. `refresh=0`: as
+    `api_tasks_search`'s."""
     if not shell_prefs.task_search_enabled():
         return _SEARCH_DISABLED | {"messages": [], "total": 0}
 
     def work():
-        tasks_search.ensure_fresh()
-        keys = _search_keys()
+        if refresh:
+            tasks_search.ensure_fresh()
+        keys = _search_keys(refresh)
         status = _search_status()
         path = next((p for p, k in keys.items() if k == key), None)
         if path is None:
@@ -8071,7 +8078,7 @@ _SEARCH_KEYS: tuple[float, dict[str, str]] | None = None
 _SEARCH_KEYS_TTL_S = 15.0
 
 
-def _search_keys() -> dict[str, str]:
+def _search_keys(refresh: bool = True) -> dict[str, str]:
     """transcript path -> task key, as `_collect` files them, for the search.
 
     `_collect()` costs ~0.5 s on the owner's machine, and the holds route's
@@ -8088,11 +8095,12 @@ def _search_keys() -> dict[str, str]:
     and a background thread re-collects it. Waiting on it put a 1.2-3 s
     collect (more beside an index pass) inside every fifteenth second's
     search — the Detailed view sat on the last query's results that long.
-    Only the very first search of a process waits."""
+    Only the very first search of a process waits. A re-ask (`refresh`
+    false) never starts the refresh: it is waiting for one to end."""
     global _SEARCH_KEYS
     hit = _SEARCH_KEYS
     if hit is not None:
-        if time.monotonic() - hit[0] >= _SEARCH_KEYS_TTL_S:
+        if refresh and time.monotonic() - hit[0] >= _SEARCH_KEYS_TTL_S:
             _refresh_search_keys_soon()
         return hit[1]
     with _SEARCH_COLLECT_LOCK:

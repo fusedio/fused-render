@@ -92,7 +92,7 @@ export function parseSearch(raw: string): SearchQuery {
     if (!text || seen.has((phrase ? '"' : "") + text)) continue;
     seen.add((phrase ? '"' : "") + text);
     const id = phrase ? undefined : idOf(text);
-    const token: SearchToken = { text, raw: typed.toLowerCase(), phrase, short: text.length < SERVER_TOKEN_MIN };
+    const token: SearchToken = { text, raw: typed.toLowerCase(), phrase, short: [...text].length < SERVER_TOKEN_MIN };
     tokens.push(id ? { ...token, id } : token);
   }
   return { tokens };

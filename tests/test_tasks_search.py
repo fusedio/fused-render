@@ -387,6 +387,41 @@ def test_erase_takes_the_conversation_out_of_the_index(projects_dir, state_dir, 
         con.close()
 
 
+def test_forget_leaves_no_copy_of_the_words_on_disk(projects_dir, state_dir):
+    # Not just the rows: the FTS segments, freed pages and WAL frames that
+    # held the text are scrubbed too (review, PR #2797).
+    word = b"quixoticzephyr"
+    _write(projects_dir, "sess-a", [_user("the quixoticzephyr plan"),
+                                    _user("quixoticzephyr again", i=1)])
+    keep = _write(projects_dir, "sess-b", [_user("other words")])
+    # A connection held open, as a live server holds one: the WAL is not
+    # folded back and removed on the last close.
+    import sqlite3
+    tasks_search.sync()
+    held = sqlite3.connect(tasks_search.path())
+    held.execute("SELECT COUNT(*) FROM files").fetchone()
+    try:
+        _write(projects_dir, "sess-c", [_user("third quixoticzephyr")])
+        tasks_search.sync()
+
+        def on_disk() -> bool:
+            return any(word in (state_dir / n).read_bytes()
+                       for n in os.listdir(state_dir) if n.startswith("tasks-search-"))
+
+        assert on_disk()
+        for sid in ("sess-a", "sess-c"):
+            gone = projects_dir / "-tmp-proj" / f"{sid}.jsonl"
+            gone.unlink()
+            tasks_search.forget(sid, str(gone))
+        assert not on_disk()
+        assert tasks_search.search("other", _keys(keep))
+        if sqlite3.sqlite_version_info >= (3, 44):
+            row = held.execute("SELECT v FROM docs_config WHERE k='secure-delete'").fetchone()
+            assert row and row[0] == 1
+    finally:
+        held.close()
+
+
 def test_forget_drops_a_cache_it_cannot_edit(state_dir):
     junk = state_dir / "tasks-search-ffffffffffffffff.sqlite"
     junk.write_bytes(b"not a database")
@@ -457,6 +492,27 @@ def test_endpoint_reports_its_tokens(projects_dir, tmp_path):
     assert body["hits"][0]["at"] > 0
     # Nothing long enough to look up: no collect, no hits.
     assert client.get("/api/tasks/search", params={"q": "ab c"}).json()["hits"] == []
+    assert str(p) in tasks_store.transcripts()
+
+
+def test_a_re_ask_only_reads(projects_dir, tmp_path, monkeypatch):
+    # `refresh=0` (the page's polls while a pass catches up) starts no pass
+    # and no key-map refresh: each poll starting the next one kept the page
+    # polling a full search every two seconds (review, PR #2797).
+    p = _write(projects_dir, "sess-a", [_user("oscar words")])
+    tasks_search.sync()
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    assert client.get("/api/tasks/search", params={"q": "oscar"}).json()["hits"]
+    started, refreshed = [], []
+    monkeypatch.setattr(tasks_search, "ensure_fresh", lambda: started.append(1))
+    monkeypatch.setattr(tasks_mod, "_refresh_search_keys_soon", lambda: refreshed.append(1))
+    monkeypatch.setattr(tasks_mod, "_SEARCH_KEYS_TTL_S", 0.0)
+    for url in ("/api/tasks/search", "/api/tasks/sess-a/search"):
+        r = client.get(url, params={"q": "oscar", "refresh": "0"})
+        assert r.status_code == 200
+    assert started == [] and refreshed == []
+    client.get("/api/tasks/search", params={"q": "oscar"})
+    assert started == [1] and refreshed == [1]
     assert str(p) in tasks_store.transcripts()
 
 

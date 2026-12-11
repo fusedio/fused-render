@@ -117,7 +117,11 @@ function sameHits(
  * `inFlight`, so the field's spinner is not held up by a background pass
  * (an incremental one over a live history is nearly always running). One
  * re-ask per refresh missed a pass that took longer than it (review, PR
- * #2797): its matches never reached an unchanged query.
+ * #2797): its matches never reached an unchanged query. A RE-ASK ONLY READS
+ * (`refresh=0`): it waits out the pass (or key-map refresh) the first ask
+ * found running and starts none of its own — each poll starting the next pass
+ * kept `refreshing` true, a full search every 2 s for the whole minute. A
+ * quiet re-ask that fails keeps the answer held.
  *
  * NO FLICKER WHILE TYPING: the previous answer stays until the next one lands.
  * Clearing the box (no server token left) drops it at once. An answer
@@ -135,25 +139,35 @@ export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
     const ctrl = new AbortController();
     const started = Date.now();
     let timer: ReturnType<typeof setTimeout>;
-    const ask = async (quiet = false) => {
+    const ask = async (quiet = false, again = false) => {
       if (!quiet) setState((cur) => (cur.inFlight ? cur : { ...cur, inFlight: true }));
       let res;
       try {
-        res = await searchTaskTranscripts(query, ctrl.signal);
+        res = await searchTaskTranscripts(query, ctrl.signal, undefined, !again);
       } catch {
         // An older server (404) or a failed read: the page still has its own
-        // filter, which is what it had before this existed.
-        if (!ctrl.signal.aborted) setState({ query, hits: null, building: false, inFlight: false });
+        // filter, which is what it had before this existed. A failed QUIET
+        // re-ask is neither: the matches already shown stay (review, PR #2797).
+        if (!ctrl.signal.aborted && !quiet) setState({ query, hits: null, building: false, inFlight: false });
         return;
       }
       if (ctrl.signal.aborted) return;
+      // Index → token, through the list the server says it looked up, matched
+      // by TEXT (review, PR #2797): a token it parsed or dropped differently
+      // would shift every index after it onto the wrong word; one it spells as
+      // no token asked here answers nothing. An older server sends no list:
+      // it parsed what `serverQuery` sent, in order.
+      const echoed = res.tokens;
+      const known = new Set(asked);
+      const named = (i: number) => (echoed ? (known.has(echoed[i]!) ? echoed[i] : undefined) : asked[i]);
       const hits = new Map<string, TranscriptHit>();
       for (const h of res.hits) {
         hits.set(h.key, {
           snippet: h.snippet,
           count: h.count ?? 0,
-          // Index → token: the server parsed what `serverQuery` sent, in order.
-          tokens: new Set((h.tokens ?? asked.map((_, i) => i)).map((i) => asked[i]!).filter(Boolean)),
+          tokens: new Set(
+            (h.tokens ?? (echoed ?? asked).map((_, i) => i)).map(named).filter((t): t is string => !!t),
+          ),
           role: h.role ?? "",
           at: h.at ?? 0,
           anchor: h.anchor ?? "",
@@ -167,9 +181,9 @@ export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
       );
       const within = Date.now() - started < BUILDING_POLL_CAP_MS;
       if (building && within) {
-        timer = setTimeout(() => void ask(), BUILDING_POLL_MS);
+        timer = setTimeout(() => void ask(false, true), BUILDING_POLL_MS);
       } else if (res.refreshing && !res.error && within) {
-        timer = setTimeout(() => void ask(true), BUILDING_POLL_MS);
+        timer = setTimeout(() => void ask(true, true), BUILDING_POLL_MS);
       }
     };
     timer = setTimeout(() => void ask(), DEBOUNCE_MS);
@@ -378,7 +392,7 @@ export function matchReason(
     const f = fields.find((x) => !prints.has(x.field) && FIELD_LABEL[x.field] && fieldMatches(x, t));
     if (f) {
       // The hidden Draft chip names itself, beside the draft's own words.
-      const text = f.field === "draftchip" ? (fields.find((x) => x.field === "draft")?.text ?? "") : f.text;
+      const text = f.field === "draftchip" ? (fields.find((x) => x.field === "draft")?.text || f.text) : f.text;
       field = { label: FIELD_LABEL[f.field]!, text };
       break;
     }
@@ -569,6 +583,10 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
   const current = useRef(cacheKey);
   current.current = cacheKey;
   const [paging, setPaging] = useState(false);
+  /** How many messages are held: a catch-up re-ask fetches at least as many,
+   *  or the rows "Show more" loaded past the first page went (review, PR #2797). */
+  const loadedRef = useRef(0);
+  loadedRef.current = got?.messages.length ?? 0;
   useEffect(() => {
     setShown(MATCHES_SHOWN);
     setFailed(false);
@@ -579,22 +597,25 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
       return undefined;
     }
     setGot(null);
+    loadedRef.current = 0;
     if (!sent) return undefined;
     const ctrl = new AbortController();
     const started = Date.now();
     let timer = 0;
-    const ask = () => {
-      searchTaskMessages(taskKey, sent, ctrl.signal)
+    const ask = (again = false) => {
+      const limit = Math.min(Math.max(loadedRef.current, MATCHES_PAGE), MATCHES_MAX);
+      searchTaskMessages(taskKey, sent, ctrl.signal, limit, !again)
         .then((r) => {
           if (ctrl.signal.aborted) return;
           const answer = { messages: r.messages, total: r.total, building: !!r.building, error: !!r.error };
-          setGot(answer);
+          // A page "Show more" landed while this was out is kept.
+          setGot((g) => (g && g.messages.length > answer.messages.length ? { ...answer, messages: g.messages } : answer));
           const catchingUp = (answer.building || !!r.refreshing) && !answer.error;
           if (!catchingUp && !answer.error) {
             if (MATCH_CACHE.size > 200) MATCH_CACHE.clear();
             MATCH_CACHE.set(cacheKey, { messages: r.messages, total: r.total, at: Date.now() });
           } else if (catchingUp && Date.now() - started < BUILDING_POLL_CAP_MS) {
-            timer = window.setTimeout(ask, BUILDING_POLL_MS);
+            timer = window.setTimeout(() => ask(true), BUILDING_POLL_MS);
           }
         })
         .catch(() => {

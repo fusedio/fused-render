@@ -4718,6 +4718,9 @@ def forget_file_sessions(files: list[str], *, backup=None, log=None) -> dict:
                         raise OSError(f"{failed + refused} session file(s) not removed")
                     tasks_router.sessions.forget_triage(sid)
                     tasks_router.tasks_store.forget_session(sid)
+                    # …and the conversation search's copy of its words, as
+                    # `erase_task` does (review, PR #2797).
+                    tasks_router.tasks_search.forget(sid, row.get("path"))
             except Exception:  # noqa: BLE001 — HTTPException 409/500 included
                 logger.warning("canvas: erasing session %s on %s failed", sid, file,
                                exc_info=True)

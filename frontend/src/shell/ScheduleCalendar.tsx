@@ -1024,8 +1024,12 @@ export default function ScheduleCalendar({
       // Not cleared to null on failure: the previous window's threads are stale
       // but taskChips only ever reads the days it was handed, so stale rows for
       // days now off-screen cost nothing, and dropping them would blank chips
-      // that are still correct.
-      () => {},
+      // that are still correct. These days are still ANSWERED (review, PR
+      // #2797): the grid's fallback is all they will get, so the search's
+      // empty line may show over it.
+      () => {
+        if (live) setWindowedFor(`${from}|${to}`);
+      },
     );
     return () => {
       // The guard is the point: arrows pressed faster than the round trip must
@@ -1138,11 +1142,11 @@ export default function ScheduleCalendar({
   // counts them, the grid draws none — say so, in the page's empty voice. A
   // quiet range with no search is the grid's own answer and says nothing.
   const searchOn = useSearchQuery().tokens.length > 0;
-  // Only once THESE days have loaded (review, PR #2797): until then the grid
-  // is the last range's messages, and matching chips may still come.
+  // Only once THESE days have been answered, either way (review, PR #2797):
+  // until then the grid is the last range's messages, and matching chips may
+  // still come.
   const noneHere =
     searchOn &&
-    windowed !== null &&
     windowedFor === `${from}|${to}` &&
     ![...chipsByDay.values()].some((c) => c.length > 0);
 

@@ -2422,6 +2422,9 @@ function performOpen(
 const RESTORE_WINDOW_MS = 3000;
 /** Scroll fires per frame; the store is written once the reader pauses. */
 const WRITE_DEBOUNCE_MS = 150;
+/** The longest a landed Board drop stays locked waiting for its row to be
+ *  re-read (TaskBoard `settleDrop`, search on). */
+const DROP_HOLD_MS = 10_000;
 
 /** Per-TAB, per-sitting (sessionStorage): "where I was a moment ago" is not a
  * preference, and a week-old offset restored into a list of different rows is a
@@ -6294,16 +6297,30 @@ export function TaskBoard({
   const inFlightRef = useRef<Set<string>>(new Set());
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(() => new Set());
   // RELEASED ON EVIDENCE FOR THAT TASK, not on a new array (review, PR
-  // #2797): a search answer hands the board a new array of the SAME rows, and
-  // releasing on it let a Draft still standing be dropped — and run — twice.
-  // The listing keeps an unchanged row's object (`row_hash`,
-  // tasksPulse.reuseUnchangedRows), so the lock waits for the row it was taken
-  // on (`heldRow`) to become a different object, or none: the re-read that
-  // moved or removed the card.
+  // #2797), WHILE THE CONVERSATION SEARCH IS ON: a search answer hands the
+  // board a new array of the SAME rows, and releasing on it let a Draft still
+  // standing be dropped — and run — twice. The listing keeps an unchanged
+  // row's object (`row_hash`, tasksPulse.reuseUnchangedRows), so the lock
+  // waits for the row it was taken on (`heldRow`) to become a different
+  // object, or none: the re-read that moved or removed the card. A drop the
+  // server took without changing the row never gets one, so `DROP_HOLD_MS`
+  // frees it all the same. Search OFF, every new array IS a listing: the
+  // next one frees every settled drop, as before.
   const settledRef = useRef<Set<string>>(new Set());
   const heldRow = useRef<Map<string, Task | undefined>>(new Map());
+  const holdTimers = useRef<Map<string, number>>(new Map());
   const tasksNow = useRef(tasks);
   tasksNow.current = tasks;
+  const searchOn = useTaskSearchEnabled();
+  const searchOnRef = useRef(searchOn);
+  searchOnRef.current = searchOn;
+  const unhold = useCallback((key: string) => {
+    inFlightRef.current.delete(key);
+    settledRef.current.delete(key);
+    heldRow.current.delete(key);
+    window.clearTimeout(holdTimers.current.get(key));
+    holdTimers.current.delete(key);
+  }, []);
   const holdDrop = (key: string): boolean => {
     if (inFlightRef.current.has(key)) return false;
     inFlightRef.current.add(key);
@@ -6312,36 +6329,48 @@ export function TaskBoard({
     return true;
   };
   const freeDrop = (key: string) => {
-    inFlightRef.current.delete(key);
-    settledRef.current.delete(key);
-    heldRow.current.delete(key);
+    unhold(key);
     setInFlight(new Set(inFlightRef.current));
   };
-  /** Free every settled drop whose row the listing has re-read since. */
-  const freeMoved = useCallback(() => {
+  /** Free every settled drop the board has evidence for: its row re-read
+   *  since (search on), or any new listing at all (`listing`, search off). */
+  const freeMoved = useCallback((listing: boolean) => {
     if (!settledRef.current.size) return;
+    const any = listing && !searchOnRef.current;
     const now = new Map(tasksNow.current.map((t) => [t.key, t]));
     let freed = false;
-    for (const key of settledRef.current) {
-      if (now.get(key) === heldRow.current.get(key)) continue;
-      inFlightRef.current.delete(key);
-      settledRef.current.delete(key);
-      heldRow.current.delete(key);
+    for (const key of [...settledRef.current]) {
+      if (!any && now.get(key) === heldRow.current.get(key)) continue;
+      unhold(key);
       freed = true;
     }
     if (freed) setInFlight(new Set(inFlightRef.current));
-  }, []);
+  }, [unhold]);
   /** The drop landed: keep the lock until the listing re-reads this row — at
-   *  once when one already did while the call was out. */
+   *  once when one already did while the call was out (search on). */
   const settleDrop = (key: string) => {
     settledRef.current.add(key);
-    freeMoved();
+    if (!searchOnRef.current) return;
+    holdTimers.current.set(
+      key,
+      window.setTimeout(() => {
+        holdTimers.current.delete(key);
+        if (settledRef.current.has(key)) freeDrop(key);
+      }, DROP_HOLD_MS),
+    );
+    freeMoved(false);
   };
   useEffect(() => {
     // Refs and one stable setter only, so `tasks` can be the sole dependency:
     // this is "the listing changed", and `freeMoved` asks which rows did.
-    freeMoved();
+    freeMoved(true);
   }, [tasks, freeMoved]);
+  useEffect(() => {
+    const timers = holdTimers.current;
+    return () => {
+      for (const t of timers.values()) window.clearTimeout(t);
+    };
+  }, []);
 
   const drop = async (lane: BoardLane, confirmed?: Task) => {
     const task = confirmed ?? dragging;

@@ -191,6 +191,9 @@ def _connect() -> sqlite3.Connection:
                           check_same_thread=False)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA synchronous=NORMAL")
+    # A freed page is zeroed, not left holding the text it had: a rewritten
+    # transcript's old rows and an FTS merge's old segments (`forget`).
+    con.execute("PRAGMA secure_delete=ON")
     con.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
     con.execute(
         "CREATE TABLE IF NOT EXISTS files ("
@@ -615,7 +618,15 @@ def forget(session_id: str, transcript: str | None = None) -> None:
     this delete then takes its rows; one that starts after can no longer read
     it. A file whose rows cannot be deleted (locked past the timeout, another
     derivation's schema, corrupt) is unlinked instead: it is a cache, and the
-    next search rebuilds it. Never raises."""
+    next search rebuilds it. Never raises.
+
+    NO COPY LEFT IN THE FILE EITHER (review, PR #2797): FTS5's
+    `secure-delete` option (sqlite 3.44+; kept in the table's config, so later
+    passes' deletes are scrubbed too) takes the words out of the index's
+    segments rather than adding delete markers beside them, and a TRUNCATE
+    checkpoint drops the WAL frames that still held the old pages. A sqlite
+    without the option cannot scrub its segments: the file is unlinked, as
+    above."""
     name = f"{session_id}.jsonl"
     state = tasks_store.STATE_DIR
     try:
@@ -629,11 +640,15 @@ def forget(session_id: str, transcript: str | None = None) -> None:
             try:
                 con.execute("PRAGMA secure_delete=ON")
                 con.execute("BEGIN IMMEDIATE")
+                con.execute("INSERT INTO docs(docs, rank) VALUES('secure-delete', 1)")
                 for fid, p in con.execute("SELECT id, path FROM files").fetchall():
                     if p == transcript or os.path.basename(p) == name:
                         _drop_file(con, fid)
                         con.execute("DELETE FROM files WHERE id=?", (fid,))
                 con.execute("COMMIT")
+                busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if busy and busy[0]:
+                    raise sqlite3.OperationalError("WAL checkpoint blocked")
             finally:
                 con.close()
         except Exception:  # noqa: BLE001 - the words must still go: drop the cache

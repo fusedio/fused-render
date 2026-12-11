@@ -513,10 +513,20 @@ export const Transcript = memo(function Transcript({
     if (t.clientId || t.key.startsWith("u:")) lastSent = t.key;
     break;
   }
-  const sentSeen = useRef(lastSent);
+  // Every send key this log has shown, and the user-turn count last seen
+  // (null: not yet mounted). A re-read RELABELS a send (`u:N` → its uuid →
+  // ""), and a dropped optimistic bubble brings an older `u:M` back: neither
+  // is a send, and neither may re-arm the follow on a reader who scrolled up
+  // (review, PR #2797) — only a count that changed (the follow's one trigger
+  // before PR #2797) or a key never shown before does.
+  const sentSeen = useRef(new Set(lastSent ? [lastSent] : []));
+  const turnsSeen = useRef<number | null>(null);
   useLayoutEffect(() => {
-    const sent = lastSent !== "" && lastSent !== sentSeen.current;
-    sentSeen.current = lastSent;
+    const sent = lastSent !== "" && !sentSeen.current.has(lastSent);
+    if (lastSent) sentSeen.current.add(lastSent);
+    const counted = turnsSeen.current !== userTurns;
+    turnsSeen.current = userTurns;
+    if (!sent && !counted) return;
     // A chat landed on a search match stays there (until the reader scrolls):
     // a live history re-read changes the user-turn count without anyone
     // sending. A SEND is the reader asking for the tail (review, PR #2797):

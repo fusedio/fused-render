@@ -4709,9 +4709,12 @@ export function searchTaskTranscripts(
   q: string,
   signal?: AbortSignal,
   limit = 2000,
+  /** False for a re-ask while a pass catches up: it reads, and never starts
+   *  another pass or key-map refresh of its own. */
+  refresh = true,
 ): Promise<TaskSearchResult> {
   return getJson<TaskSearchResult>(
-    `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`,
+    `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}${refresh ? "" : "&refresh=0"}`,
     { signal },
   );
 }
@@ -4733,9 +4736,11 @@ export function searchTaskMessages(
   q: string,
   signal?: AbortSignal,
   limit = 200,
+  /** As `searchTaskTranscripts`' `refresh`. */
+  refresh = true,
 ): Promise<TaskSearchMessages> {
   return getJson<TaskSearchMessages>(
-    `/api/tasks/${encodeURIComponent(key)}/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}`,
+    `/api/tasks/${encodeURIComponent(key)}/search?q=${encodeURIComponent(q)}&limit=${encodeURIComponent(limit)}${refresh ? "" : "&refresh=0"}`,
     { signal },
   );
 }
