@@ -41,11 +41,27 @@ _MAC_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 _NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 
-def _cli() -> str | None:
-    found = shutil.which("tailscale")
+def _windows_cli(env=None) -> list[str]:
+    """Where the Windows installer puts the CLI. It adds itself to PATH, but only for processes started
+    after the install, so a server already running would not see it there."""
+    env = os.environ if env is None else env
+    roots = [env.get(k) for k in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)")]
+    out: list[str] = []
+    for root in roots:
+        path = root.rstrip("\\/") + "\\Tailscale\\tailscale.exe" if root else ""
+        if path and path not in out:
+            out.append(path)
+    return out
+
+
+def _cli(env=None, which=shutil.which, exists=os.path.exists) -> str | None:
+    found = which("tailscale")
     if found:
         return found
-    return _MAC_CLI if os.path.exists(_MAC_CLI) else None
+    for path in (_MAC_CLI, *_windows_cli(env)):
+        if exists(path):
+            return path
+    return None
 
 
 _NOBODY: frozenset[str] = frozenset()

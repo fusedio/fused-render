@@ -27,19 +27,18 @@ event loop, and the socket handler never parks a thread.
 THE WRITER LOCK: `<canvases_root(env)>/.sync/<name>.lock`. Two fused-render
 servers (the desktop app and a dev server, two branches) watching the same
 clone each push its own view of the folder over the other's and each answer
-the embed — one writer per clone. On POSIX the lock is an `flock` held on an
+the embed — one writer per clone. The lock is an OS file lock (`_platform.flock`:
+`flock` on POSIX, a byte-range lock past the end of the file on Windows) held on an
 open fd for the claim's lifetime: the kernel releases it when the holder
 dies, so a lock file left by a quit that never ran stop() (or a crash, or a
 reboot with pid reuse) never refuses anyone. The file's JSON `{pid, port,
 since}` only names the owner for the 409 `owned` answer and the UI. A claim
 already held by this process (a manager replaced in-process) is handed over.
-Windows falls back to probing the JSON's pid.
 """
 from __future__ import annotations
 
 import asyncio
 import collections
-import errno
 import json
 import logging
 import os
@@ -48,10 +47,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-try:
-    import fcntl as _fcntl
-except ImportError:  # Windows
-    _fcntl = None
+from fused_render import _platform
 
 logger = logging.getLogger("fused_render.canvases")
 
@@ -113,7 +109,7 @@ class SyncLog:
                     # only the file opened after it, so a wide journal that
                     # is already at the threshold would rotate out wide.
                     self._narrow(self._path)
-                    os.replace(self._path, self._path + ".1")
+                    _platform.replace(self._path, self._path + ".1")
             except OSError:
                 pass  # no journal yet
             os.makedirs(os.path.dirname(self._path), exist_ok=True)
@@ -252,27 +248,13 @@ def pid_alive(pid: int) -> bool:
     two writers on one clone."""
     if not isinstance(pid, int) or pid <= 0:
         return False
-    if sys.platform == "win32":
-        # os.kill(pid, 0) on Windows is CTRL_C_EVENT, not a probe.
-        try:
-            import ctypes
-
-            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-            handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
-            if not handle:
-                return False
-            code = ctypes.c_ulong()
-            kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-            kernel32.CloseHandle(handle)
-            return code.value == 259  # STILL_ACTIVE
-        except Exception:  # noqa: BLE001
-            return True
     try:
-        os.kill(pid, 0)
+        # Never a bare os.kill(pid, 0): on Windows that is CTRL_C_EVENT.
+        _platform.probe_pid(pid)
     except ProcessLookupError:
         return False
-    except OSError:
-        pass  # EPERM: alive, not ours
+    except Exception:  # noqa: BLE001 - EPERM (alive, not ours), or no answer
+        pass
     return True
 
 
@@ -301,7 +283,7 @@ def process_executable(pid: int) -> str | None:
     before it is signalled — never for anything that runs."""
     if not isinstance(pid, int) or pid <= 0:
         return None
-    if sys.platform == "win32":
+    if _platform.IS_WINDOWS:
         try:
             import ctypes
             from ctypes import wintypes
@@ -358,14 +340,18 @@ def process_argv(pid: int) -> list[str] | None:
         return [t.decode("utf-8", "replace") for t in raw.split(b"\0") if t] or None
     import subprocess
 
-    if sys.platform == "win32":
+    extra: dict = {}
+    if _platform.IS_WINDOWS:
         cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
                f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"]
+        # Windows PowerShell 5.1 does not exit while an inherited stdin pipe
+        # stays open: give it none, or the answer is a 10 s timeout.
+        extra["stdin"] = subprocess.DEVNULL
     else:
         cmd = ["/bin/ps", "-o", "args=", "-p", str(pid)]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                             errors="replace", timeout=10, close_fds=False)
+                             errors="replace", timeout=10, close_fds=False, **extra)
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout.split() or None
@@ -403,16 +389,14 @@ def claim_lock(path: str) -> tuple[str, dict]:
     holder's JSON: it died without releasing), or "refused" (record is the
     live owner's JSON; nothing written).
 
-    POSIX: the lock IS an `flock(LOCK_EX)` on an fd held open for as long as
-    the claim lives (module-level `_HELD`, released by `release_lock`). The
+    The lock IS an exclusive `_platform.flock` on an fd held open for as long
+    as the claim lives (module-level `_HELD`, released by `release_lock`). The
     kernel drops it when the process dies however it dies — a packaged-app
     quit that never ran stop(), a crash, a reboot — so a stale file never
     refuses anyone, pid reuse after a reboot cannot fake an owner, and there
     is no check-then-replace race to lose. The JSON inside is only the
-    owner's business card for the UI. Windows has no flock here: the pid
-    probe decides, as before."""
-    if _fcntl is None:
-        return _claim_lock_by_pid(path)
+    owner's business card for the UI; on Windows the lock sits on a byte past
+    the end of the file, so that card stays readable by everyone."""
     me = {"pid": os.getpid(), "port": server_port(), "since": time.time()}
     with _HELD_LOCK:
         held = _HELD.get(path)
@@ -426,11 +410,12 @@ def claim_lock(path: str) -> tuple[str, dict]:
         for _attempt in range(8):
             fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
             try:
-                _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
-            except OSError as exc:
+                locked = _platform.flock(fd, blocking=False)
+            except OSError:
                 os.close(fd)
-                if exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
-                    raise
+                raise
+            if not locked:
+                os.close(fd)
                 # A few short retries: `lock_holder`'s probe holds the lock for
                 # microseconds, and must not read as an owner to a real claim.
                 busy += 1
@@ -471,34 +456,41 @@ def release_lock(path: str, since: float | None) -> bool:
     """Drop the claim if it is still the one made at `since` (a newer claim
     by a replacement manager in this process is left alone). The file is
     unlinked while still locked, then the fd closed — a claimer that opened
-    the old path sees the inode mismatch in claim_lock and retries."""
-    if _fcntl is None:
-        return _release_lock_by_pid(path, since)
+    the old path sees the inode mismatch in claim_lock and retries. Where an
+    open file cannot be unlinked (Windows) the record is emptied instead, so
+    the next claim reads "no previous holder" and not a takeover, and the
+    file is removed once the fd is closed. That late remove cannot take a
+    newer claim's file away: Windows refuses to delete a file anyone has
+    open, and a claimer holds its fd for as long as its claim lives."""
     with _HELD_LOCK:
         held = _HELD.get(path)
         if held is None or (since is not None and held[1] != since):
             return False
         del _HELD[path]
         fd = held[0]
+        emptied = False
         try:
             if os.fstat(fd).st_ino == os.stat(path).st_ino:
-                os.remove(path)
+                try:
+                    os.remove(path)
+                except OSError:
+                    os.ftruncate(fd, 0)
+                    emptied = True
         except OSError:
             pass
         os.close(fd)
+        if emptied and _platform.IS_WINDOWS:
+            try:
+                os.remove(path)
+            except OSError:
+                pass  # open elsewhere (a new claim, a probe): theirs now
         return True
 
 
 def lock_holder(path: str) -> dict | None:
     """The lock file's JSON when ANOTHER process holds the claim right now,
-    else None (free, or ours). POSIX probes the flock itself (a stale file
-    from a dead holder is free whatever pid it names); Windows probes the
-    JSON's pid."""
-    if _fcntl is None:
-        held = read_lock(path)
-        if held is None or held["pid"] == os.getpid() or not pid_alive(held["pid"]):
-            return None
-        return held
+    else None (free, or ours). Probes the lock itself: a stale file from a
+    dead holder is free whatever pid it names."""
     with _HELD_LOCK:
         if path in _HELD:
             return None
@@ -508,10 +500,12 @@ def lock_holder(path: str) -> dict | None:
         return None  # no file, no holder
     try:
         try:
-            _fcntl.flock(fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
+            free = _platform.flock(fd, blocking=False)
         except OSError:
+            free = False
+        if not free:
             return read_lock(path) or {"pid": None, "port": None, "since": None}
-        _fcntl.flock(fd, _fcntl.LOCK_UN)
+        _platform.funlock(fd)
         return None
     finally:
         os.close(fd)
@@ -520,8 +514,6 @@ def lock_holder(path: str) -> dict | None:
 def release_all() -> None:
     """Close every claim this process holds (the quit rung, after the
     managers stopped — a belt for a manager whose stop() never ran)."""
-    if _fcntl is None:
-        return
     with _HELD_LOCK:
         paths = list(_HELD)
     for path in paths:
@@ -554,34 +546,3 @@ def _write_fd(fd: int, record: dict) -> None:
     while written < len(payload):
         written += os.write(fd, payload[written:])
     os.ftruncate(fd, len(payload))
-
-
-def _claim_lock_by_pid(path: str) -> tuple[str, dict]:
-    """Windows: no flock. The JSON's pid, probed — exposed to pid reuse and
-    to a takeover race, which is why POSIX does not use it."""
-    me = {"pid": os.getpid(), "port": server_port(), "since": time.time()}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    held = read_lock(path)
-    if (held is not None and held["pid"] != os.getpid() and pid_alive(held["pid"])
-            and not card_names_this_server(held)):
-        return "refused", held
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(me, f)
-    os.replace(tmp, path)
-    if held is None:
-        return "taken", me
-    return ("ours", me) if held["pid"] == os.getpid() else ("taken_over", held)
-
-
-def _release_lock_by_pid(path: str, since: float | None) -> bool:
-    held = read_lock(path)
-    if held is None or held.get("pid") != os.getpid():
-        return False
-    if since is not None and held.get("since") != since:
-        return False
-    try:
-        os.remove(path)
-    except OSError:
-        return False
-    return True

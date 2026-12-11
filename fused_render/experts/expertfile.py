@@ -34,6 +34,7 @@ import shutil
 import tempfile
 import time
 
+from fused_render import _platform
 from fused_render import appfile_container as container
 from fused_render.experts import history, paths, store
 from fused_render.experts import home as hm
@@ -420,12 +421,12 @@ def _swap_whole(root: str, files: list[tuple[str, bytes]], name: str) -> None:
         # The new folder is built beside the old one and swapped in whole: a failed write leaves the expert as it was.
         _write_skills(fresh, files)
         if os.path.lexists(root):
-            os.rename(root, old)
-        os.rename(fresh, root)
+            _platform.rename(root, old)
+        _platform.rename(fresh, root)
     except (OSError, ExpertFileError) as e:
         shutil.rmtree(fresh, ignore_errors=True)
         if os.path.lexists(old) and not os.path.lexists(root):
-            os.rename(old, root)
+            _platform.rename(old, root)
         raise ExpertFileError(f"could not update {name}: {e}") from None
     if os.path.islink(old):
         os.unlink(old)
@@ -451,10 +452,10 @@ def _swap_skills(root: str, files: list[tuple[str, bytes]], previous: list[str],
         for i, n in enumerate(sorted(set(previous) | set(incoming))):
             cur = os.path.join(root, n)
             if os.path.lexists(cur):
-                os.rename(cur, os.path.join(aside, str(i)))
+                _platform.rename(cur, os.path.join(aside, str(i)))
                 moved.append((n, os.path.join(aside, str(i))))
         for n in incoming:
-            os.rename(os.path.join(fresh, n), os.path.join(root, n))
+            _platform.rename(os.path.join(fresh, n), os.path.join(root, n))
             placed.append(n)
     except (OSError, ExpertFileError) as e:
         for n in placed:
@@ -462,7 +463,7 @@ def _swap_skills(root: str, files: list[tuple[str, bytes]], previous: list[str],
         for n, at in moved:
             try:
                 if not os.path.lexists(os.path.join(root, n)):
-                    os.rename(at, os.path.join(root, n))
+                    _platform.rename(at, os.path.join(root, n))
             except OSError:
                 log.warning("expert update: could not put back the skill %s (it is in %s)", n, at, exc_info=True)
         shutil.rmtree(fresh, ignore_errors=True)

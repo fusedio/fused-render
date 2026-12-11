@@ -9,7 +9,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from "react";
 import { navigate } from "@platform/lib/router";
 import { cameFromSelParam } from "@apps/explorer/listing/selection";
-import { isRemoteLocation } from "@platform/lib/path-url";
+import { isRemoteLocation, namedFsRoot } from "@platform/lib/path-url";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 
 export const PathStatus = createContext<ReactNode>(null);
@@ -63,9 +63,12 @@ export function PathCrumbs({
   const allParts = rest.split("/").filter((s) => s.length > 0);
   // A Windows path's first segment is the drive ("C:"): that drive IS the root
   // crumb and targets "C:/" (bare "C:" is cwd-relative, "/" is no root there).
-  const isDrive = !underHome && /^[A-Za-z]:$/.test(allParts[0] || "");
-  const parts = isDrive ? allParts.slice(1) : allParts;
-  const rootTarget = underHome ? (home as string) : isDrive ? allParts[0] + "/" : "/";
+  // A UNC share ("//server/share") is a named root the same way (path-url.ts
+  // namedFsRoot): without it the crumbs would climb to "/server", no folder.
+  const named = underHome ? null : namedFsRoot(fsPath);
+  const isDrive = named !== null;
+  const parts = named ? named.parts : allParts;
+  const rootTarget = underHome ? (home as string) : named ? named.root : "/";
 
   const pieces: ReactNode[] = [
     <a
@@ -80,7 +83,7 @@ export function PathCrumbs({
         navigate(rootTarget, { isDir: true, sel: cameFromSelParam(rootTarget, fsPath) });
       }}
     >
-      {underHome ? "~" : isDrive ? allParts[0] : "/"}
+      {underHome ? "~" : named ? named.label : "/"}
     </a>,
   ];
   let acc = rootTarget === "/" ? "" : rootTarget;

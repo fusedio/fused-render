@@ -30,6 +30,16 @@ except ModuleNotFoundError as exc:
     if exc.name != "remote_cache":
         raise
     remote_cache = None
+try:
+    # 0444 on POSIX; nothing on Windows, where a read-only file can be neither
+    # removed nor replaced and the next preview has to swap this copy out.
+    from platutil import make_readonly as _make_readonly  # noqa: E402
+except ModuleNotFoundError as exc:
+    if exc.name != "platutil":
+        raise
+
+    def _make_readonly(path):
+        os.chmod(path, 0o444)
 
 
 def _fmt_dt(date_time):
@@ -106,7 +116,7 @@ def _extract_one(zf, info, dest_root, readonly=False):
     try:
         with zf.open(info) as src, os.fdopen(fd, "wb") as dst:
             shutil.copyfileobj(src, dst)
-        os.chmod(tmp, 0o444)
+        _make_readonly(tmp)
         os.replace(tmp, target)
     except BaseException:
         try:

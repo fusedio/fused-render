@@ -32,6 +32,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import opencode_health
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -114,7 +115,8 @@ def _drain(login: _Login) -> None:
     """Keep a bounded tail of the child's output, until EOF (or EIO on a pty
     whose slave side closed)."""
     fd = login.master_fd
-    if fd is None:
+    console_read = getattr(login.proc, "read", None)  # a ConPTY child (Windows)
+    if fd is None and console_read is None:
         stream = login.proc.stdout
         if stream is None:
             return
@@ -126,7 +128,8 @@ def _drain(login: _Login) -> None:
     decoder = codecs.getincrementaldecoder("utf-8")("replace")
     try:
         while True:
-            raw = os.read(fd, _READ_CHUNK)
+            raw = (console_read(_READ_CHUNK) if console_read is not None
+                   else os.read(fd, _READ_CHUNK))
             if not raw:
                 break
             buffer += decoder.decode(raw)
@@ -146,6 +149,9 @@ def _close_master(login: _Login) -> None:
             os.close(fd)
         except OSError:
             pass
+    close_console = getattr(login.proc, "close", None)  # a ConPTY child
+    if close_console is not None:
+        close_console()
 
 
 def _stop(login: _Login, force: bool) -> None:
@@ -228,14 +234,18 @@ def _child_env() -> dict:
 
 
 def _spawn(path: str) -> tuple:
-    """`(proc, master_fd)`: the child under a pty where the platform has one,
-    else on pipes (the command then runs non-interactively and reports what
-    it needs)."""
-    argv = [path, *LOGIN_ARGS]
+    """`(proc, master_fd)`: the child under a pty where the platform has one
+    (POSIX `pty.openpty`; a ConPTY pseudo-console on Windows, where the
+    handle itself is read and there is no fd), else on pipes (the command
+    then runs non-interactively and reports what it needs)."""
+    argv = _platform.cli_argv([path, *LOGIN_ARGS])
     try:
         import pty
         master, slave = pty.openpty()
     except (ImportError, OSError):
+        from fused_render import _win32_pty_child
+        if _platform.IS_WINDOWS and _win32_pty_child.available():
+            return _win32_pty_child.spawn(argv, _child_env()), None
         proc = subprocess.Popen(
             argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, env=_child_env(), **SUBPROCESS_KWARGS)

@@ -15,6 +15,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from fused_render import _platform
+
+
+def terminal_line(argv: list, cwd: str, kind: Optional[str] = None) -> str:
+    """The line that runs `argv` in `cwd` when typed into a terminal: every
+    backend's `terminal_resume` is this. `kind` is the shell's command
+    language (`_platform.SHELL_KINDS`), default the app terminal's own —
+    `cd <cwd> && <cmd>` in a POSIX shell, `Set-Location …; if ($?) { … }` in
+    PowerShell (5.1 has no `&&`), `cd /d … && …` in cmd."""
+    return _platform.shell_command_line(
+        argv, kind=kind or _platform.default_shell_kind(), cwd=cwd)
+
 
 @dataclass(frozen=True)
 class Caps:

@@ -15,10 +15,18 @@ it.
 import importlib.util
 import io
 import os
+import sys
 
 import pytest
 
 AGENT_DIR = os.path.join("fused_render", "claude_agent")
+
+# fork, posix_spawn and sessions are POSIX: Windows spawns with CreateProcess
+# and the host and the CLI get their own process group and no console window
+# (pinned by test_agent_cli_windows.py::test_detach_and_host_spawn_keep_their_posix_shape).
+posix_spawn_only = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="fork-safety of the host spawn is a POSIX concern: Windows has no fork or posix_spawn")
 
 def _load(name):
     path = os.path.join(AGENT_DIR, name + ".py")
@@ -66,11 +74,13 @@ def spawned(tmp_path, monkeypatch):
     return agent, calls[0]
 
 
+@posix_spawn_only
 def test_the_host_spawn_kwargs_are_exactly_the_posix_spawn_safe_set(spawned):
     agent, _ = spawned
     assert agent._HOST_SPAWN == {"close_fds": False}
 
 
+@posix_spawn_only
 def test_start_spawns_the_host_through_posix_spawn_not_fork(spawned):
     _agent, (argv, kw) = spawned
     # Absent, not merely falsy: each of these, when passed at all, is one more
@@ -154,6 +164,7 @@ def test_a_host_that_is_already_a_session_leader_carries_on(monkeypatch):
         host.main()
 
 
+@posix_spawn_only
 def test_the_cli_spawn_inside_the_host_still_detaches():
     """The CLI is spawned by the HOST (its own process, where fork is
     harmless), and `_cancel`'s killpg needs it to lead its own group — so

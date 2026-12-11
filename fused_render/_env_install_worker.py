@@ -104,6 +104,27 @@ try:  # POSIX-only; absent on Windows, where uv runs behind a plain pipe
 except ImportError:
     fcntl = pty = termios = None
 
+
+def _load_platutil():
+    """The platform seam, loaded by path: this file must not import
+    `fused_render` (D152), and `templates/shared/platutil.py` is stdlib only."""
+    import importlib.util
+
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "templates", "shared", "platutil.py")
+    spec = importlib.util.spec_from_file_location("_env_install_worker_platutil", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_platutil = _load_platutil()
+
+#: `progress.json` is polled constantly by the server and by every waiting
+#: page, and Windows refuses to replace a file a poller has open for those few
+#: milliseconds. Ride it out for this long rather than fail a healthy install.
+_RECORD_REPLACE_TIMEOUT_S = 10.0
+
 # Stages and their percentages, kept in step with fused_render/envinstall.py's
 # STAGES/STAGE_PCT. Duplicated rather than imported because this file must stay
 # importable-free of the package (it is spawned as a plain script, and
@@ -261,7 +282,7 @@ def _write(progress_dir, stage, pct, detail="", done=False, error=None,
                    "bytes_total": bytes_total, "needs_build": needs_build,
                    "platform_incompatible": platform_incompatible,
                    "manifest_digest": manifest_digest}, f)
-    os.replace(tmp, path)
+    _platutil.replace(tmp, path, timeout=_RECORD_REPLACE_TIMEOUT_S)
 
 
 def _elapsed(seconds):
@@ -1703,7 +1724,7 @@ def _build(project_dir, venv_dir, uv_cache_dir, python_executable, tracker=None,
     tmp = os.path.join(venv_dir, _SIDECAR_NAME + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"path": _source_identity(project_dir), "digest": digest}, f)
-    os.replace(tmp, os.path.join(venv_dir, _SIDECAR_NAME))
+    _platutil.replace(tmp, os.path.join(venv_dir, _SIDECAR_NAME))
     with open(os.path.join(venv_dir, _READY_MARKER), "w", encoding="utf-8") as f:
         f.write("")
     return venv_python

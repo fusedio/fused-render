@@ -104,6 +104,15 @@ def server_environment(paths: DesktopPaths) -> dict[str, str]:
 
 
 class WindowHost:
+    #: The host module this supervisor runs, and the check that says whether
+    #: one makes sense here at all: the Windows backend
+    #: (`supervisor/_win32/windows.py`) subclasses this with its own two.
+    host_module = _HOST_MODULE
+    wanted = staticmethod(wanted)
+    #: Interpreter flags after `-I` (Windows: `-X utf8`, which `-I` would
+    #: otherwise drop with PYTHONUTF8).
+    python_flags: tuple[str, ...] = ()
+
     def __init__(self, paths: DesktopPaths, port: int, *, job_factory=Job,
                  start_timeout: float = _START_TIMEOUT_S) -> None:
         self._paths = paths
@@ -124,14 +133,14 @@ class WindowHost:
             self.log(f"native windows unavailable, using browser tabs: {message}")
 
     def start(self) -> bool:
-        if not wanted():
+        if not self.wanted():
             return False
         output = self._paths.logs / "window-host.log"
         try:
             output.unlink()  # so a startup failure reads only its own reason
         except OSError:
             pass
-        arguments = ["-I", "-m", _HOST_MODULE,
+        arguments = ["-I", *self.python_flags, "-m", self.host_module,
                      "--port", str(self._port),
                      "--socket", str(self.socket),
                      "--state", str(self._paths.state)]

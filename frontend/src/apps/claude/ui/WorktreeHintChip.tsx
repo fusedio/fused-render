@@ -9,8 +9,14 @@ import { GitBranch } from "lucide-react";
 
 import { isLive } from "../protocol/tasks";
 import type { TaskRecord, WorktreeHint } from "../protocol/types";
+import { canonFsPath, isAbsFsPath, sameFsPath } from "@platform/lib/path-url";
 
-const trim = (p: string): string => (p.length > 1 ? p.replace(/\/+$/, "") : p);
+// Canonical first: the server sends its native path, which on Windows is
+// backslashed ("C:\repo\wt"), and everything below splits on "/".
+const trim = (p: string): string => {
+  const c = canonFsPath(p);
+  return c.length > 1 ? c.replace(/\/+$/, "") : c;
+};
 const base = (p: string): string => trim(p).split("/").filter(Boolean).pop() ?? "";
 
 /** The hint's folder IS the chat's folder. The server sends absolute paths,
@@ -21,7 +27,9 @@ export function isSameFolder(hintPath: string, currentPath?: string): boolean {
   if (!hintPath || !currentPath) return false;
   const h = trim(hintPath);
   const c = trim(currentPath);
-  if (h.startsWith("/")) return h === c;
+  // Absolute on any OS ("/x", "C:/x", "//host/share"); a Windows path is
+  // compared without regard to case or drive-letter spelling.
+  if (isAbsFsPath(h)) return sameFsPath(h, c);
   if (h.split("/").includes("..")) return false;
   const rel = h.replace(/^\.\//, "");
   return rel !== "" && (rel === base(c) || c.endsWith("/" + rel));
@@ -52,7 +60,7 @@ export function shownWorktreeHint(
  *  absolute path, else undefined (the chat's own folder). */
 export function breakoutCwdFor(shown: WorktreeHint | null | undefined): string | undefined {
   if (!shown || shown.via === "exit") return undefined;
-  return shown.path.startsWith("/") ? shown.path : undefined;
+  return isAbsFsPath(shown.path) ? shown.path : undefined;
 }
 
 const HOW: Record<WorktreeHint["via"], string> = {

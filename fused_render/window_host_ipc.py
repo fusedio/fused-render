@@ -1,10 +1,12 @@
 """Wire protocol between the native-window host and whoever asks it for a window.
 
-Linux only in practice (the host is `supervisor/_linux/window_host.py`, a GTK +
-WebKitGTK process), but this module is stdlib-only and platform-neutral so the
-three parties that talk to it — the supervisor, the server (`linux_windows.py`),
-and the host itself — share one definition, and so it runs under pytest on any
-OS with AF_UNIX.
+The host is `supervisor/_linux/window_host.py` (GTK + WebKitGTK) on Linux and
+`supervisor/_win32/window_host.py` (WebView2) on Windows. This module is
+stdlib-only and platform-neutral so the three parties that talk to it — the
+supervisor, the server (`linux_windows.py`), and the host itself — share one
+definition. The transport is a unix socket at the given path on Linux, and on
+Windows (where CPython has no AF_UNIX) a named pipe whose name is derived from
+that same path (`pipe_name`), so every caller keeps passing one path around.
 
 One request per connection: a single JSON line in, a single JSON line out.
 
@@ -27,6 +29,7 @@ the same way. Either way the app is never left with no way to show its UI.
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import select
@@ -34,6 +37,8 @@ import socket
 import threading
 import time
 from pathlib import Path
+
+from fused_render import _platform
 
 #: The supervisor sets this in the SERVER's environment; the server installs its
 #: native hooks only when it is set, so `fused-render serve` and every other
@@ -85,10 +90,21 @@ def socket_path(runtime_dir: Path) -> Path:
     return Path(runtime_dir) / SOCKET_NAME
 
 
+def pipe_name(path) -> str:
+    """The Windows named pipe standing in for the socket at ``path``: one name
+    per path, so the supervisor, the server and the host find each other from
+    the same `ENV_SOCKET` value. The path is under the user's own runtime dir,
+    so two users (or two branch builds) never share a name."""
+    key = os.path.normcase(os.path.abspath(os.fspath(path)))
+    return r"\\.\pipe\FusedRender.WindowHost." + hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+
+
 def request(path, payload: dict, timeout: float = 2.0) -> dict:
     """Send one command and return the decoded reply. Raises `HostUnavailable`
     for anything that is not a well-formed answer (no socket, refused,
     timeout, bad JSON) — the caller never has to know which."""
+    if _platform.IS_WINDOWS:
+        return _pipe_request(path, payload, timeout)
     data = json.dumps(payload).encode("utf-8") + b"\n"
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
@@ -139,6 +155,8 @@ def serve(path, handler, stop: threading.Event, log=None, on_listening=None) -> 
     dispatched to ``handler``. A connection that arrives while it runs simply
     queues in the listen backlog; nothing is dropped, and no command jumps
     ahead of that read."""
+    if _platform.IS_WINDOWS:
+        return _pipe_serve(path, handler, stop, log, on_listening)
     path = os.fspath(path)
     try:
         os.unlink(path)  # a crashed predecessor's leftover; bind would EADDRINUSE
@@ -229,3 +247,87 @@ def _answer(line: bytes, handler, log) -> dict:
             log(f"window host command {command.get('cmd')!r} failed: {error}")
         return {"ok": False, "reason": f"{type(error).__name__}: {error}"}
     return reply if isinstance(reply, dict) else {"ok": bool(reply)}
+
+
+# ---------------------------------------------------------------------------
+# Windows: the same one-request-per-connection protocol over a named pipe.
+# multiprocessing.connection frames each message itself, so the JSON travels
+# without its trailing newline. The pipe's default DACL lets only this user
+# (and SYSTEM/administrators) open it for writing.
+# ---------------------------------------------------------------------------
+
+def _pipe_request(path, payload: dict, timeout: float) -> dict:
+    from multiprocessing.connection import Client  # noqa: PLC0415 - Windows only
+
+    try:
+        # A missing pipe raises FileNotFoundError at once: `WindowHost` reads
+        # that `__cause__` as "the host is gone", as it does ENOENT on Linux.
+        conn = Client(pipe_name(path), family="AF_PIPE")
+    except OSError as error:
+        raise HostUnavailable(str(error)) from error
+    try:
+        conn.send_bytes(json.dumps(payload).encode("utf-8"))
+        if not conn.poll(timeout):
+            raise HostUnavailable("timed out waiting for the window host")
+        reply = json.loads(conn.recv_bytes(MAX_LINE) or b"null")
+    except HostUnavailable:
+        raise
+    except (OSError, EOFError, ValueError) as error:
+        raise HostUnavailable(str(error)) from error
+    finally:
+        conn.close()
+    if not isinstance(reply, dict):
+        raise HostUnavailable("window host sent a malformed reply")
+    return reply
+
+
+def _pipe_serve(path, handler, stop: threading.Event, log, on_listening) -> threading.Thread:
+    """`serve` on Windows. The listener exists (and clients can connect)
+    before ``on_listening`` runs, so the same ordering guarantee holds. A
+    parked `accept()` cannot be woken by ``stop``; the thread is a daemon and
+    the host process exits right after setting it."""
+    from multiprocessing.connection import Listener  # noqa: PLC0415 - Windows only
+
+    listener = Listener(pipe_name(path), family="AF_PIPE")
+    if on_listening is not None:
+        on_listening()
+
+    def loop() -> None:
+        warned = False
+        try:
+            while not stop.is_set():
+                try:
+                    conn = listener.accept()
+                except OSError as error:
+                    if stop.is_set():
+                        break
+                    if not warned and log is not None:
+                        warned = True
+                        log(f"window host accept() failed, retrying: {error}")
+                    time.sleep(_TRANSIENT_ACCEPT_BACKOFF_S)
+                    continue
+                threading.Thread(target=_serve_pipe_client, args=(conn, handler, log),
+                                 daemon=True, name="fused-render-window-host-client").start()
+        finally:
+            listener.close()
+
+    thread = threading.Thread(target=loop, daemon=True, name="fused-render-window-host-ipc")
+    thread.start()
+    return thread
+
+
+def _serve_pipe_client(conn, handler, log) -> None:
+    try:
+        if not conn.poll(_CLIENT_DEADLINE_S):
+            return
+        try:
+            line = conn.recv_bytes(MAX_LINE)
+        except OSError:  # over MAX_LINE: multiprocessing says "bad message length"
+            reply = {"ok": False, "reason": "request too large"}
+        else:
+            reply = _answer(line, handler, log)
+        conn.send_bytes(json.dumps(reply).encode("utf-8"))
+    except (OSError, EOFError):
+        return  # the client went away; nothing to answer
+    finally:
+        conn.close()

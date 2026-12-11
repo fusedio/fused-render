@@ -17,6 +17,7 @@ import { Switch } from "@platform/shadcn/ui/switch";
 import { api, type BrowserOpBody, type BrowserRow, type ChromeProfile } from "../lib/api";
 import { openLive } from "../lib/cdp";
 import { act } from "../state/store";
+import { useCapabilityMissing } from "@platform/lib/bots-available";
 import { askConfirm } from "./ask";
 import { Row, Rows } from "./SettingsRow";
 import { CARD_CLASS, DIALOG_CLASS, DIALOG_SIZE, FOOTER_CLASS, HEADER_CLASS } from "./shell";
@@ -26,6 +27,8 @@ const botsN = (n: number) => `${n} bot${n === 1 ? "" : "s"}`;
 export function BrowsersDialog({ onClose }: { onClose: () => void }) {
   const [rows, setRows] = useState<BrowserRow[] | null>(null);
   const [profiles, setProfiles] = useState<ChromeProfile[]>([]);
+  const [profileNote, setProfileNote] = useState("");
+  const noEncrypt = useCapabilityMissing("bot_profile_encryption");
   const busy = useRef(false);  // a confirm is up: outside presses are its
   const live = useRef(true);
 
@@ -33,7 +36,7 @@ export function BrowsersDialog({ onClose }: { onClose: () => void }) {
     const [b, p] = await Promise.all([act(() => api.browsers()), act(() => api.profiles(), true)]);
     if (!live.current) return;
     if (b) setRows(b.browsers);
-    if (p) setProfiles(p.profiles);
+    if (p) { setProfiles(p.profiles); setProfileNote(p.note || ""); }
   };
   useEffect(() => {
     live.current = true;
@@ -64,7 +67,7 @@ export function BrowsersDialog({ onClose }: { onClose: () => void }) {
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 pb-5" id="browserlist">
           {rows === null ? <p className="m-0 text-sm text-muted-foreground">Loading…</p>
             : !rows.length ? <p className="m-0 text-sm text-muted-foreground">No browsers yet. Every bot gets one when it is made.</p>
-            : rows.map((r) => <BrowserCard key={r.id} r={r} profiles={profiles} run={run} confirm={confirm} />)}
+            : rows.map((r) => <BrowserCard key={r.id} r={r} profiles={profiles} profileNote={profileNote} noEncrypt={noEncrypt} run={run} confirm={confirm} />)}
         </div>
         <DialogFooter className={FOOTER_CLASS}>
           <Button variant="outline" onClick={onClose}>Close</Button>
@@ -77,11 +80,15 @@ export function BrowsersDialog({ onClose }: { onClose: () => void }) {
 interface CardProps {
   r: BrowserRow;
   profiles: ChromeProfile[];
+  /** What the server says about a profile copy here (Windows: it starts signed out); "" when nothing. */
+  profileNote: string;
+  /** The server has no profile seal on this OS: the switch is not drawn. */
+  noEncrypt: boolean;
   run: (id: string, body: BrowserOpBody) => Promise<void>;
   confirm: (title: string, text: string, ok: string, danger: boolean) => Promise<boolean>;
 }
 
-function BrowserCard({ r, profiles, run, confirm }: CardProps) {
+function BrowserCard({ r, profiles, profileNote, noEncrypt, run, confirm }: CardProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(r.name);
   const [pending, setPending] = useState(false);
@@ -147,10 +154,12 @@ function BrowserCard({ r, profiles, run, confirm }: CardProps) {
         <Row title="Sign in to a site" text="Pauses one of its bots and hands you its page in the live view so you can sign in. Hand back when done.">
           <Button variant="outline" size="sm" disabled={pending || !n} onClick={() => { void go({ op: "signin" }); }}>Sign in…</Button>
         </Row>
-        <Row title="Encrypt at rest" text="While it is closed the profile is one AES-256 file; the key lives in your macOS Keychain." htmlFor={`brenc-${r.id}`}>
-          <Switch id={`brenc-${r.id}`} checked={r.encrypt} disabled={pending} onCheckedChange={(c) => { void go({ op: "encrypt", on: !!c }); }} />
-        </Row>
-        <Row title="Start from a Chrome profile" text={`Copies that profile's logins into this browser, replacing what it has.${r.chrome_profile ? ` Now from ${r.chrome_profile}.` : ""}`} htmlFor={`brprof-${r.id}`}>
+        {noEncrypt ? null : (
+          <Row title="Encrypt at rest" text="While it is closed the profile is one AES-256 file; the key lives in your macOS Keychain." htmlFor={`brenc-${r.id}`}>
+            <Switch id={`brenc-${r.id}`} checked={r.encrypt} disabled={pending} onCheckedChange={(c) => { void go({ op: "encrypt", on: !!c }); }} />
+          </Row>
+        )}
+        <Row title="Start from a Chrome profile" text={`${profileNote ? `Copies that profile's history and extensions into this browser, replacing what it has. ${profileNote}` : "Copies that profile's logins into this browser, replacing what it has."}${r.chrome_profile ? ` Now from ${r.chrome_profile}.` : ""}`} htmlFor={`brprof-${r.id}`}>
           <NativeSelect className="w-full" id={`brprof-${r.id}`} value="" disabled={pending || !profiles.length}
             onChange={(e) => { void pickProfile(e.target.value); }}>
             <NativeSelectOption value="">{profiles.length ? "Pick a profile…" : "No Chrome profiles found"}</NativeSelectOption>

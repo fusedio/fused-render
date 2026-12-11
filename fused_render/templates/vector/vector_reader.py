@@ -27,6 +27,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 import truststore
 
+try:
+    # A bounded retry on Windows, where a reader or antivirus holding the
+    # target makes os.replace fail; plain os.replace elsewhere. An exported
+    # app ships without templates/shared/ and keeps os.replace.
+    from platutil import replace as _replace  # noqa: E402
+except ModuleNotFoundError as exc:
+    if exc.name != "platutil":
+        raise
+    _replace = os.replace
+
 os.environ.update(GDAL_SKIP="OGR_VRT", GDAL_VRT_ENABLE_RAWRASTERBAND="NO")
 truststore.inject_into_ssl()
 
@@ -661,7 +671,7 @@ def _fetched(url):
             try:
                 with os.fdopen(fd, "wb") as f, urllib.request.urlopen(src, timeout=120) as r:
                     shutil.copyfileobj(r, f)
-                os.replace(part, local(src))
+                _replace(part, local(src))
             finally:
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(part)
@@ -682,7 +692,7 @@ def _csv_parquet(file, stamp):
                 with pq.ParquetWriter(out, rows.schema) as w:
                     for batch in rows:
                         w.write_batch(batch)
-            os.replace(part, path)
+            _replace(part, path)
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(part)

@@ -36,6 +36,7 @@ import os
 import shutil
 import time
 
+from fused_render import _platform
 from fused_render import __version__, tasks_store
 from fused_render.shell.storage import home_dir
 
@@ -173,7 +174,7 @@ def _carry_venv(old: str, new: str) -> None:
     venv = os.path.join(old, ".venv")
     if (os.path.isfile(os.path.join(new, "pyproject.toml"))
             and os.path.isfile(os.path.join(venv, READY_MARKER))):
-        os.rename(venv, os.path.join(new, ".venv"))
+        _platform.rename(venv, os.path.join(new, ".venv"))
         if _declaration(old) != _declaration(new):
             os.remove(os.path.join(new, ".venv", SIDECAR_NAME))
 
@@ -221,7 +222,7 @@ def _stage(core_dir: str, expected: str) -> None:
         target = os.path.join(core_dir, name, ".venv")
         if os.path.isdir(venv) and not os.path.lexists(target):
             with contextlib.suppress(OSError):
-                os.rename(venv, target)
+                _platform.rename(venv, target)
     if not _prune(core_dir, staging, root=True):
         return
     with open(_marker_path(core_dir), "w", encoding="utf-8") as f:
@@ -260,7 +261,8 @@ _RENAME_BACKOFF = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 def _rename_dir(src: str, dst: str) -> bool:
     for delay in (*_RENAME_BACKOFF, None):
         try:
-            os.replace(src, dst)
+            # timeout=0: the backoff above owns the waiting, not the seam's.
+            _platform.replace(src, dst, timeout=0)
             return True
         except PermissionError:
             if delay is None or os.path.lexists(dst):

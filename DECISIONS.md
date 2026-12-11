@@ -4751,6 +4751,7 @@ Extends D1343.
 - **Why.** The paired device is the user's own, not a stranger's text. The Mac-screen operations (take-over, profiles, encryption, access) must not reach the phone.
 
 ## D1359: Windows support removed (2026-10-14)
+Superseded by D1700.
 - **Decision.** macOS and Linux only: the Windows installer, supervisor backend, capture and clipboard backends, every `win32`/`nt` branch, the extra and the CI jobs are gone. `cli.main()` explicitly refuses on `win32`. File associations and the manifest signer moved to shared modules. Existing installs stop receiving updates.
 - **Why.** Owner-approved. Keeping dead branches lets them rot and keeps the Windows CI question alive. The wheel is platform-agnostic, so without the guard the first failure would be a random POSIX import.
 
@@ -6172,3 +6173,8 @@ Amends D1673.
 Amends D1614, D1632.
 - **Decision.** The task rail always stands in the left bar and its list under the + is always the inbox, for every user. The two Experimental flags' switches leave Preferences; the server's `tasks_left_enabled()` and `tasks_inbox_enabled()` answer `true`, the payload keeps both keys for older readers, a stored key is ignored, and a PUT of either key is no known preference. Experimental flags is drawn only when one of its other rows is available.
 - **Why.** Akshil, 2026-12-14: "let's remove these two flags they will be on by default for normal users".
+
+## D1700: Windows comes back behind a seam, with guardrails first (2026-11-28)
+Supersedes D1359.
+- **Decision.** Windows 10/11 x64 is a third backend behind the platform seam (`templates/shared/platutil.py`, `fused_render/paths.py`), never inline `win32` branches. Native windows are a WebView2 host (`supervisor/_win32/window_host.py`, pythonnet + WinForms, the Linux `Host` logic over a named pipe), falling back to browser tabs when the WebView2 Runtime or SDK is missing. It ships an unsigned Inno Setup installer updated through the ed25519 manifest, and never starts a CLI through `cmd.exe` (`cli_argv`). Linux ratchets (`test_platform_seams.py`, `test_text_encoding.py`) fail a new POSIX-only call, inline OS check, bare `os.replace` or unpinned text open. `capabilities.py` declares what is off on Windows. `test-python-windows` blocks PRs, with `tests/windows_known_failures.txt` as the strict list of what does not pass yet.
+- **Why.** D1359 dropped Windows for rot: unexercised branches and a CI lane red on POSIX test assumptions. Each failure mode gets a mechanism before features port. Long form, measurements and open issues: `docs/WINDOWS_NATIVE_DESIGN.md` (decision record).

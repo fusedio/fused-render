@@ -87,19 +87,76 @@ def test_probe_pid_alive_and_gone():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
-def test_kill_tree_spares_the_callers_own_group():
-    """A pid that leads no group of its own (the caller's own pid, here) is
-    signalled alone, never through `killpg`, which would take the whole group."""
-    import signal
+def test_kill_tree_spares_the_callers_own_group(monkeypatch):
+    """The caller's own pid is signalled alone, never through `killpg`: whether
+    or not this process leads its group (it does under `-n 0` from a shell, it
+    does not in an xdist worker), a group signal there would take the caller's
+    siblings down with it."""
     seen = []
-    orig = os.killpg
-    os.killpg = lambda *a: seen.append(a)
-    try:
-        assert _platform.kill_tree(os.getpid(), 0) is True
-    finally:
-        os.killpg = orig
-    leader = os.getpgid(os.getpid()) == os.getpid()
-    assert bool(seen) == leader
+    monkeypatch.setattr(os, "killpg", lambda *a: seen.append(a))
+    assert _platform.kill_tree(os.getpid(), 0) is True
+    assert seen == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pids")
+def test_no_kill_is_sent_for_a_pid_that_names_a_group_or_nothing(monkeypatch):
+    """`kill(2)` reads 0 as "my own group", -1 as "everyone" and -N as group N.
+    A pid file that is empty, zeroed or torn must not become any of those, and
+    `kill_group` must never be pointed at the group the caller itself is in."""
+    sent = []
+    monkeypatch.setattr(os, "kill", lambda *a: sent.append(("kill",) + a))
+    monkeypatch.setattr(os, "killpg", lambda *a: sent.append(("killpg",) + a))
+    own = os.getpgid(0)
+    for pid in (0, 1, -1, -own, None, "4242", True):
+        assert _platform.kill_tree(pid) is False, pid
+        assert _platform.kill_group(pid) is False, pid
+    assert _platform.kill_group(own) is False
+    assert sent == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pids")
+def test_kill_tree_sends_nothing_once_the_pid_is_gone(monkeypatch):
+    """A reaped child's pid is free for anyone: after the lookup says "no such
+    process", no signal goes out by that number."""
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait(30)
+    sent = []
+    monkeypatch.setattr(os, "kill", lambda *a: sent.append(a))
+    monkeypatch.setattr(os, "killpg", lambda *a: sent.append(a))
+    assert _platform.kill_tree(proc.pid) is False
+    assert sent == []
+
+
+_OWN_GROUP_PROBE = """
+import os, subprocess, sys
+from fused_render import _platform
+# A child that has NOT detached: it is in this process's own group.
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+try:
+    assert os.getpgid(child.pid) == os.getpgid(0) == os.getpid()
+    print("group", _platform.kill_group(os.getpgid(child.pid)), flush=True)
+    print("tree", _platform.kill_tree(os.getpid(), 0), flush=True)
+    print("child", "alive" if child.poll() is None else "dead", flush=True)
+finally:
+    child.kill()
+    child.wait(30)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_a_child_that_has_not_detached_cannot_take_its_parents_group_down():
+    """What a worker that detaches ITSELF looks like until its `setsid` lands:
+    still in its parent's group. A group kill aimed at that group is the parent
+    killing itself and everything beside it, so the seam refuses it. Run in a
+    process that leads a group of its own, so a regression kills that process
+    (seen here as a -9 exit) and never the test run."""
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = {**os.environ, "PYTHONPATH": repo + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    done = subprocess.run([sys.executable, "-c", _OWN_GROUP_PROBE], env=env,
+                          capture_output=True, text=True, encoding="utf-8", timeout=120,
+                          **_platform.detach_kwargs())
+    assert done.returncode == 0, (done.returncode, done.stdout, done.stderr)
+    assert done.stdout.split() == ["group", "False", "tree", "True", "child", "alive"]
 
 
 def _as_windows(monkeypatch):

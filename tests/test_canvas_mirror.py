@@ -20,6 +20,8 @@ import sys
 import time
 
 import pytest
+
+import _proc
 from fastapi.testclient import TestClient
 
 import fused_render.canvases as canvases_mod
@@ -68,9 +70,8 @@ def _result(counts=None, scopes=None, canvases=None):
 
 
 def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    # Not `os.kill(pid, 0)`: on Windows that is a console Ctrl-C, not a probe.
+    if not _proc.alive(pid):
         return False
     # A killed child of ours is a zombie until reaped; the runner reaps it.
     try:

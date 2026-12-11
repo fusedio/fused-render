@@ -45,6 +45,9 @@ def test_wsl_argv_carries_login_flag(monkeypatch):
     # The WSL terminal is a login shell; ours must read the same profile files.
     monkeypatch.setenv("SHELL", "/bin/bash")
     monkeypatch.setattr(sys, "platform", "linux")
+    # A Linux-under-WSL case: pin the seam flag too, or a Windows host takes
+    # the Windows branch and answers with cmd.exe.
+    monkeypatch.setattr(terminal_profiles._platform, "IS_WINDOWS", False)
     monkeypatch.setattr(terminal_profiles._wsl, "is_wsl", lambda **kw: True)
     monkeypatch.setattr(terminal_profiles, "executable", lambda p: True)
     profile = terminal_profiles.resolve_profile()

@@ -63,7 +63,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # need the shell dirs. appenv is stdlib-only, so the daemon's venv (numpy/zarr
 # only, no fused_render) can import it just fine.
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "shared"))
-from platutil import venv_python
+from platutil import detach_kwargs, venv_python
 
 STATE = os.path.expanduser("~/.cache/fused-render-zarraoi/daemon.json")
 DAEMON_VENV = os.path.expanduser("~/.cache/fused-render-zarraoi/venv")
@@ -156,7 +156,7 @@ def main(action: str = "ensure"):
     with open(log, "ab") as lf:
         subprocess.Popen([_daemon_python(), _me(), "--serve"],
                          stdout=lf, stderr=lf, env=env,
-                         start_new_session=True, cwd=os.path.dirname(_me()))
+                         cwd=os.path.dirname(_me()), **detach_kwargs())
     for _ in range(600):               # venv build on first run can take a while
         time.sleep(0.1)
         try:

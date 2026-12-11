@@ -56,6 +56,7 @@ import tempfile
 import threading
 import time
 
+from fused_render import _platform
 from fused_render.contrib.jobs import PlainError
 
 logger = logging.getLogger(__name__)
@@ -1183,13 +1184,9 @@ class FakeGitHub:
                 finally:
                     self._local.depth -= 1
                 return
-            lockf = open(os.path.join(self.root, ".lock"), "a+")
+            lockf = open(os.path.join(self.root, ".lock"), "a+", encoding="utf-8")
             try:
-                try:
-                    import fcntl
-                    fcntl.flock(lockf, fcntl.LOCK_EX)
-                except ImportError:  # pragma: no cover - non-posix
-                    pass
+                _platform.flock(lockf)
                 try:
                     with open(self._path(), encoding="utf-8") as fh:
                         state = json.load(fh)
@@ -1214,7 +1211,7 @@ class FakeGitHub:
                         tmp = self._path() + ".tmp"
                         with open(tmp, "w", encoding="utf-8") as fh:
                             json.dump(state, fh, indent=1, sort_keys=True)
-                        os.replace(tmp, self._path())
+                        _platform.replace(tmp, self._path())
             finally:
                 lockf.close()
 

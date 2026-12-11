@@ -15,6 +15,7 @@ import re
 import sys
 import time
 
+from fused_render import _platform
 from fused_render.bots import paths as bpaths
 from fused_render.bots import store
 
@@ -63,7 +64,7 @@ def main(argv):
     name = time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
     with open(os.path.join(drop, name + ".tmp"), "w", encoding="utf-8") as f:
         f.write(task + "\n")
-    os.replace(os.path.join(drop, name + ".tmp"), os.path.join(drop, name + ".txt"))
+    _platform.replace(os.path.join(drop, name + ".tmp"), os.path.join(drop, name + ".txt"))
     print(f"queued for {match[0].get('name')} ({match[0]['id']}); it starts within ~20 s")
     return 0
 

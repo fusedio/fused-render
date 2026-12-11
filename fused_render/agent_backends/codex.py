@@ -33,9 +33,7 @@ one this list has not caught up with.
 """
 from __future__ import annotations
 
-import shlex
-
-from fused_render.agent_backends.base import Backend, Caps, Model
+from fused_render.agent_backends.base import Backend, Caps, Model, terminal_line
 
 MODELS = (
     Model("gpt-6.3-astra", "GPT-6.3 Astra"),
@@ -58,10 +56,8 @@ MODES = ("prompt", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:
-    cmd = "codex"
-    if session_id:
-        cmd += " resume " + shlex.quote(session_id)
-    return f"cd {shlex.quote(cwd)} && {cmd}"
+    argv = ["codex"] + (["resume", session_id] if session_id else [])
+    return terminal_line(argv, cwd)
 
 
 def _health() -> dict:

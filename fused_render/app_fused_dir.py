@@ -56,6 +56,8 @@ import logging
 import os
 from datetime import datetime, timezone
 
+from fused_render import _platform
+
 logger = logging.getLogger(__name__)
 
 #: The folder's name at the app root. Hidden, so every walk in this codebase
@@ -275,4 +277,4 @@ def _after_move(app_dir: str, recorded: str, *, retired: bool = False) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
         f.write("\n")
-    os.replace(tmp, meta_path(app_dir))
+    _platform.replace(tmp, meta_path(app_dir))

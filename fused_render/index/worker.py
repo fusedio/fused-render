@@ -16,6 +16,7 @@ import os
 import platform
 import sys
 
+from fused_render import _platform
 from fused_render.index.scan import run_scan
 
 # How far below the server this process (and every pool child and stat thread
@@ -114,12 +115,9 @@ def main(argv=None) -> int:
     # pyproj/rasterio runs PROJ's atfork handler and dies with SIGSEGV before
     # this line is ever reached (see envinstall.py, same discipline). setsid
     # in the child after exec is the safe equivalent — the scan must outlive
-    # the request and ignore the server's terminal signals.
-    if hasattr(os, "setsid"):
-        try:
-            os.setsid()
-        except OSError:
-            pass  # already a session leader (spawned from a shell)
+    # the request and ignore the server's terminal signals. (Windows was
+    # detached at spawn; already a session leader is fine too.)
+    _platform.detach_self()
     _renice_self(_spec_low_impact(argv[0]))
     _set_background_io_policy()
     run_scan(argv[0])

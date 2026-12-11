@@ -42,6 +42,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import codex_health
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -266,7 +267,7 @@ def start() -> dict:
             raise LoginError("a Codex sign-in is already waiting for its code")
         try:
             proc = subprocess.Popen(
-                cmd,
+                _platform.cli_argv(cmd),
                 # The device flow reads nothing; an open pipe nobody writes
                 # would only be one more thing to close.
                 stdin=subprocess.DEVNULL,

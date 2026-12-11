@@ -15,6 +15,7 @@ silently replacing it.
 import gzip
 import importlib.util
 import os
+import sys
 import tarfile
 import zipfile
 
@@ -67,9 +68,16 @@ ARCHIVES = [(zip_reader, _zip), (tar_reader, _tar)]
 skip_root = pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="read-only bits are ignored when running as root")
+# `platutil.make_readonly` is deliberately a no-op on Windows: a read-only file
+# there can be neither replaced nor removed, and the next preview has to swap
+# the copy out. So a preview copy carries no read-only mark on Windows.
+posix_readonly = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="preview copies are not marked read-only on Windows (make_readonly is a no-op there)")
 
 
 @skip_root
+@posix_readonly
 @pytest.mark.parametrize("reader,make", ARCHIVES, ids=["zip", "tar"])
 def test_preview_copy_is_read_only(tmp_path, reader, make):
     res = reader.main(make(tmp_path), "preview", "notes.txt")
@@ -93,6 +101,7 @@ def test_preview_overwrites_stale_read_only_copy(tmp_path, reader, make):
     assert not os.access(second, os.W_OK)
 
 
+@posix_readonly
 @pytest.mark.parametrize("reader,make", ARCHIVES, ids=["zip", "tar"])
 def test_a_failed_swap_leaves_the_stale_preview_read_only(
         tmp_path, reader, make, monkeypatch):
@@ -152,6 +161,7 @@ def test_zip_extract_all_output_stays_writable(tmp_path):
 
 
 @skip_root
+@posix_readonly
 def test_tar_single_compressed_preview_is_read_only(tmp_path):
     p = tmp_path / "notes.json.gz"
     with gzip.open(p, "wt") as f:

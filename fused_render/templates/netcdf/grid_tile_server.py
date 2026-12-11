@@ -62,7 +62,7 @@ def _me():
 
 # platutil is stdlib-only, so the daemon's venv can import it without fused_render.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_me())), "shared"))
-from platutil import venv_python  # noqa: E402
+from platutil import detach_kwargs, venv_python  # noqa: E402
 
 
 def _daemon_python():
@@ -128,7 +128,7 @@ def main(action: str = "ensure"):
     with open(log, "ab") as lf:
         subprocess.Popen([_daemon_python(), _me(), "--serve"],
                          stdout=lf, stderr=lf,
-                         start_new_session=True, cwd=os.path.dirname(_me()))
+                         cwd=os.path.dirname(_me()), **detach_kwargs())
     for _ in range(200):
         time.sleep(0.05)
         try:

@@ -47,6 +47,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 
+from fused_render import _platform
 from fused_render._platform import is_within
 
 # Route names the hosting layer reserves (serve control paths + the shell/asset
@@ -886,7 +887,7 @@ def export_page(
         # name, then rename the fully-built stage dir into place in one step.
         if os.path.isdir(out_dir):
             os.rmdir(out_dir)  # empty (checked above)
-        os.replace(stage, out_dir)
+        _platform.replace(stage, out_dir)
     finally:
         shutil.rmtree(stage, ignore_errors=True)  # no-op after a successful os.replace
 

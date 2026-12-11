@@ -36,7 +36,7 @@ import threading
 import time
 import urllib.request
 
-from fused_render import _wsl
+from fused_render import _platform, _wsl
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def plan(env=None, machine=None, which=shutil.which, wsl=None, euid=None) -> dic
     env = os.environ if env is None else env
     machine = platform.machine() if machine is None else machine
     wsl = _wsl.is_wsl() if wsl is None else wsl
-    euid = os.geteuid() if euid is None else euid
+    euid = _platform.euid() if euid is None else euid
     reason = ""
     if not wsl:
         reason = "only inside WSL"
@@ -82,7 +82,7 @@ def _root_argv(argv, env=None, euid=None, which=shutil.which) -> list:
     """`argv` as a command that runs as root in this distro: as is when the server already is root, else
     through `wsl.exe -u root -e` (no password, no shell)."""
     env = os.environ if env is None else env
-    if (os.geteuid() if euid is None else euid) == 0:
+    if (_platform.euid() if euid is None else euid) == 0:
         return list(argv)
     return [_wsl.windows_exe("wsl.exe", which) or "wsl.exe", "-d", env.get("WSL_DISTRO_NAME", ""),
             "-u", "root", "-e", *argv]
@@ -138,7 +138,7 @@ def _download(url: str, dest: str) -> None:
 def _run_step(argv, tail: list) -> int:
     """One root command to its end, its output kept in `tail`. Returns the exit code (-1: timed out)."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                            cwd="/", start_new_session=True)
+                            cwd="/", **_platform.detach_kwargs())
     timed_out = threading.Event()
 
     def expire() -> None:  # a timer, not a check between lines: apt can sit silent on a lock

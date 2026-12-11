@@ -47,6 +47,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import copilot_health
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -238,7 +239,7 @@ def allow_plaintext() -> None:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(settings, f, indent=2)
             f.write("\n")
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError as exc:
         raise LoginError(f"could not write {path}: {exc}") from exc
 
@@ -347,7 +348,7 @@ def start(plaintext: bool = False) -> dict:
                 "a Copilot sign-in is already waiting in your browser")
         try:
             proc = subprocess.Popen(
-                cmd,
+                _platform.cli_argv(cmd),
                 # A PIPE, NOT DEVNULL: the device-flow fallback may wait on
                 # stdin, and closing it buys nothing on the browser path.
                 stdin=subprocess.PIPE,

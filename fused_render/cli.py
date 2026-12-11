@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-from fused_render import _flavor
+from fused_render import _flavor, _platform
 from fused_render._branch import branch_port, branch_ref
 from fused_render.logs import log_dir, setup_logging, uvicorn_fast_kwargs, uvicorn_log_config
 from fused_render.shell.seed import ensure_fused_dir, fused_dir
@@ -202,7 +202,11 @@ def _run_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
     from fused_render.server import create_app
+    from fused_render.windows_process import install_no_window_policy
 
+    # Packaged Windows app only (a no-op everywhere else): children of the
+    # console-less server must not each flash a console window.
+    install_no_window_policy()
     log_file = setup_logging()
     # Fatal-signal / uncaught-exception traces into the log home (crashlog.py,
     # SPEC §50): a segfault in a native extension otherwise leaves nothing.
@@ -786,6 +790,13 @@ def main() -> None:
         argv = ["serve", *argv]
 
     args = parser.parse_args(argv)
+    if _platform.IS_WINDOWS:
+        # UTF-8 for this process and its children, and no console windows
+        # from a console-less server. May restart the interpreter (and then
+        # never returns): see _windows_process.
+        from fused_render import _windows_process
+
+        _windows_process.prepare(long_running=args.command in ("serve", "open"))
     if args.command == "calls":
         _run_calls(args)
         return

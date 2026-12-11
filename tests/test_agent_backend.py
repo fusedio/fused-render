@@ -1041,7 +1041,14 @@ def test_copilot_spawn_env_strips_claude_and_adds_the_gh_token(agent, home, monk
     assert env["COPILOT_HOME"] == "/somewhere/copilot-home"   # left alone
     assert "FUSED_CLAUDE_CMD_LOG" not in env     # no terminal mirror (D9)
     # `gh` is resolved against the AUGMENTED PATH, not this process's.
-    assert seen and "/opt/homebrew/bin" in seen[0].split(os.pathsep)
+    # (The dirs it gains are per OS: Homebrew's and friends on POSIX, the
+    # registry PATH and the CLIs' install folders on Windows.)
+    assert seen
+    augmented = [p.replace("\\", "/") for p in seen[0].split(os.pathsep)]
+    if sys.platform == "win32":
+        assert any(p.endswith("/scoop/shims") for p in augmented), augmented
+    else:
+        assert "/opt/homebrew/bin" in augmented
     # A token the user exported wins, and `gh` is not even asked.
     monkeypatch.setenv("COPILOT_GITHUB_TOKEN", "mine")
     monkeypatch.setattr(agent, "_gh_bin", _no_gh)

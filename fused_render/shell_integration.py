@@ -67,6 +67,7 @@ import tempfile
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render.terminal_profiles import TerminalProfile
 
 # -- the shims ----------------------------------------------------------------
@@ -372,7 +373,7 @@ def _shim_root() -> str:
         _remove(staging)
         return _fallback_shim_root(uid)
     try:
-        os.rename(staging, root)
+        _platform.rename(staging, root)
     except OSError:
         # Another process won the race (root now exists and is complete).
         _remove(staging)
@@ -389,6 +390,8 @@ def integrate(profile: TerminalProfile) -> TerminalProfile:
     itself for a shell this does not know."""
     # Both separators: os.path.basename keeps a Windows path whole on POSIX.
     name = profile.shell.replace("\\", "/").rsplit("/", 1)[-1]
+    if name.lower() == "bash.exe":
+        name = "bash"  # Git Bash on Windows
     if "FUSED_SHIM_DIR" in profile.env or "--init-file" in profile.argv:
         return profile  # already integrated; twice would lose the user's ZDOTDIR
     if name == "zsh":

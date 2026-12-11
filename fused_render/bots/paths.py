@@ -47,6 +47,7 @@ import stat as stat_mod
 import threading
 import time
 
+from fused_render import _platform
 from fused_render.shell import storage as _storage
 
 log = logging.getLogger(__name__)
@@ -632,7 +633,7 @@ def _write_marker(folder: str, bid: str) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(bid + "\n")
-        os.replace(tmp, marker)
+        _platform.replace(tmp, marker)
     finally:
         if os.path.exists(tmp):
             try:

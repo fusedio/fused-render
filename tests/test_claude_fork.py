@@ -10,6 +10,7 @@ import importlib.util
 import json
 import shlex
 import os
+import sys
 import re
 
 import pytest
@@ -265,20 +266,29 @@ def test_argv_breakout_guards_write_with_a_pretooluse_hook(agent, tmp_path):
     argv = _argv(agent, tmp_path, breakout=True, session_id="chat1")
     settings = json.loads(argv[argv.index("--settings") + 1])
     entry, allow_once = settings["hooks"]["PreToolUse"]
-    assert "--allow-once-hook=" in allow_once["hooks"][0]["command"]
+    # One string for either form: the shell form's `command` (POSIX), or the
+    # exec form's `command` + `args` (Windows: `_platform.hook_entry`).
+    def line(h):
+        return " ".join([h["command"], *h.get("args", [])])
+
+    assert "--allow-once-hook=" in line(allow_once["hooks"][0])
     assert entry["matcher"] == "Write|Edit|MultiEdit|NotebookEdit|mcp__.*"
     (hook,) = entry["hooks"]
-    assert hook["type"] == "command" and "onFailure" not in hook
+    assert hook["type"] == "command"
     assert hook["timeout"] == 10
-    assert "permission_server-" in hook["command"] and ".py" in hook["command"]
+    assert "permission_server-" in line(hook) and ".py" in line(hook)
     # Any non-zero exit of the guard blocks: the CLI blocks only on exit 2.
-    if os.name == "nt":
-        assert hook["command"].endswith(" || exit 2")
+    if sys.platform == "win32":
+        # No shell to wrap with: the exec form, and the CLI itself blocks
+        # when the hook cannot start, fails or times out.
+        assert isinstance(hook["args"], list) and hook["onFailure"] == "block"
+        assert "||" not in line(hook)
     else:
+        assert "onFailure" not in hook
         sh = shlex.split(hook["command"])
         assert sh[:2] == ["sh", "-c"] and sh[2].endswith(" || exit 2")
     handoff = os.path.join(agent._workdir("/tmp/f"), ".claude", "handoffs")
-    assert "--breakout-hook=" + handoff in hook["command"]
+    assert "--breakout-hook=" + handoff in line(hook)
     plain = _argv(agent, tmp_path / "p")
     assert "permissions" not in json.loads(plain[plain.index("--settings") + 1])
 

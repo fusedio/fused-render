@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 
+from fused_render import _platform, login_path
 from fused_render import gemini_health, jobs
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -110,7 +111,7 @@ def _run(action: str, cmd, display: str) -> None:
              else "Checking for updates")
     try:
         proc = subprocess.Popen(
-            cmd,
+            _platform.cli_argv(cmd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
@@ -169,6 +170,7 @@ def _run(action: str, cmd, display: str) -> None:
     # bin is on the augmented PATH) and re-adopts a shell-only one.
     health = None
     try:
+        login_path.refresh()
         health = gemini_health.summary_refreshed()
     except Exception:  # noqa: BLE001 - a probe that failed is not a failed install
         logger.warning("Gemini CLI %s finished but the re-probe failed", action)

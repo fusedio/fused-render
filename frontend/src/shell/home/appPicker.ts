@@ -14,7 +14,7 @@ export function appFolderLine(app: AppInfo, home?: string): string {
   const h = home ? canonFsPath(home).replace(/\/+$/, "") : "";
   if (h && dir === h) return "~";
   if (h && dir.startsWith(h + "/")) return "~" + dir.slice(h.length);
-  const m = /^\/(?:Users|home)\/[^/]+(\/.*)?$/.exec(dir);
+  const m = /^(?:\/(?:Users|home)|[A-Za-z]:\/Users)\/[^/]+(\/.*)?$/.exec(dir);
   return m ? "~" + (m[1] ?? "") : dir;
 }
 

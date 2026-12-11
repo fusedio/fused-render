@@ -43,6 +43,8 @@ import shutil
 import threading
 import time
 
+from fused_render import _platform
+
 MAX_AGE_S = 7 * 24 * 3600.0
 TMP_MAX_AGE_S = 3600.0
 
@@ -151,7 +153,7 @@ def _move(src: str, dst: str) -> None:
     copy beside `dst` renamed into place. `src` is left where it was when
     this raises."""
     try:
-        os.replace(src, dst)
+        _platform.replace(src, dst)
         return
     except OSError:
         if not os.path.exists(src):
@@ -159,7 +161,7 @@ def _move(src: str, dst: str) -> None:
     part = f"{dst}.{secrets.token_hex(4)}.part"
     try:
         shutil.copyfile(src, part)
-        os.replace(part, dst)
+        _platform.replace(part, dst)
     except OSError:
         try:
             os.remove(part)
@@ -180,7 +182,7 @@ def _write_json(path: str, meta: dict) -> None:
     tmp = f"{path}.{secrets.token_hex(4)}.part"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(meta, fh)
-    os.replace(tmp, path)
+    _platform.replace(tmp, path)
 
 
 def _read_json(path: str) -> dict | None:
@@ -252,7 +254,7 @@ def keep(body_path: str, meta: dict, key: str | None, clone_dir: str | None = No
                     folder = None
             if folder is None:
                 os.makedirs(_results_dir(), exist_ok=True)
-                os.replace(body_path, os.path.join(_results_dir(), key + ".body"))
+                _platform.replace(body_path, os.path.join(_results_dir(), key + ".body"))
                 _write_json(os.path.join(_results_dir(), key + ".json"), meta)
                 _WHERE.pop(key, None)
         token = key

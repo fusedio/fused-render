@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 
+from fused_render import _platform
 from fused_render.bots import paths as _bpaths
 
 BOT_FILE = "bot.json"
@@ -37,7 +38,7 @@ def write_json_atomic(path: str, obj) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             try:
@@ -141,7 +142,7 @@ def read_meta(bid: str) -> dict:
         # first (never optional): when that fails too, the bot does not load and the original stays untouched.
         aside = f"{spath}.corrupt-{int(time.time() * 1000)}"
         try:
-            os.replace(spath, aside)
+            _platform.replace(spath, aside)
         except OSError:
             logging.getLogger(__name__).warning("bots: %s unreadable (%s) and cannot be moved aside", spath, e,
                                                 exc_info=True)
@@ -330,7 +331,7 @@ def _write_public(path: str, public: dict) -> str | None:
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             try:
@@ -498,7 +499,7 @@ def usage_dismiss_failure(bid: str, ts: float) -> bool:
             tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.writelines(out)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
             _usage_cache = (0.0, None)
             _usage_gen += 1
     return hit
@@ -551,7 +552,7 @@ def usage_summary(now: float | None = None) -> dict:
             tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 f.writelines(json.dumps(ev) + "\n" for ev in rows)
-            os.replace(tmp, path)
+            _platform.replace(tmp, path)
     live = set(list_ids())
     names = {}
     for bid in live:

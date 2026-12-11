@@ -47,7 +47,7 @@ import threading
 import time
 import urllib.request
 
-from fused_render import _platform
+from fused_render import _platform, capabilities
 # Under WSL the browser the person has open is on the Windows side, which the bots cannot drive (they launch
 # their own, here), so a missing browser needs its own sentence (find_chrome).
 from fused_render._wsl import is_wsl
@@ -55,7 +55,7 @@ from fused_render.bots import paths as bpaths
 
 log = logging.getLogger(__name__)
 
-IS_WINDOWS = sys.platform == "win32"
+IS_WINDOWS = _platform.IS_WINDOWS
 
 
 def _windows_chrome_candidates(env, which, join=os.path.join):
@@ -211,7 +211,7 @@ def write_json_atomic(path, obj):
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(obj, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
             try:
@@ -305,7 +305,41 @@ def _sips_width(path):
         return 0
 
 
+def _use_sips():
+    """macOS converts screenshots with its built-in `sips` (nothing to install, the behaviour the app has
+    always had there); Linux and Windows have no such tool and use Pillow (`_imaging`)."""
+    return sys.platform == "darwin"
+
+
+def _fit_width(path, width):
+    """Scale the image at `path` down in place so neither side exceeds `width` (sips `-Z`). False on failure."""
+    if _use_sips():
+        return _sips(path, path, "-Z", str(width))
+    from fused_render.bots import _imaging
+    return _imaging.fit(path, path, width)
+
+
+def _to_jpeg(src, dst, quality, fit=None, max_width=None):
+    """`src` as a JPEG at `dst`: `fit` bounds the longer side (sips `-Z`), `max_width` only the width.
+    False on failure."""
+    if _use_sips():
+        args = ["-s", "format", "jpeg", "-s", "formatOptions", str(int(quality))]
+        if fit:
+            args += ["-Z", str(int(fit))]
+        elif max_width:
+            w = _sips_width(src)
+            if w and w > int(max_width):
+                args += ["--resampleWidth", str(int(max_width))]
+        return _sips(src, dst, *args)
+    from fused_render.bots import _imaging
+    return _imaging.to_jpeg(src, dst, quality, fit=fit, max_width=max_width)
+
+
 def _clean_user_agent(chrome):
+    if _platform.IS_WINDOWS:
+        # `chrome.exe --version` prints nothing on Windows and opens a window instead.
+        from fused_render.bots import _windows
+        return _windows.user_agent(chrome)
     ver = "0.0.0.0"
     try:
         out = subprocess.run([chrome, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, close_fds=False).stdout
@@ -1159,6 +1193,8 @@ class BrowserProcess:
     def seal(self):
         """Encrypt profile/ into profile.enc and remove the plaintext. Chrome must
         be stopped. Caches are skipped (Chrome rebuilds them)."""
+        if not capabilities.supported("bot_profile_encryption"):
+            return False  # no key store here yet (capabilities.py): the profile stays as plain files
         with self.lock:
             if self.alive():
                 raise RuntimeError("cannot seal while Chrome is running")
@@ -1181,7 +1217,7 @@ class BrowserProcess:
                     pass
                 raise RuntimeError("encrypting the profile failed: "
                                    f"{err.decode(errors='replace').strip() or tar_err.decode(errors='replace').strip()}")
-            os.replace(tmp, self.sealed_path)
+            _platform.replace(tmp, self.sealed_path)
             shutil.rmtree(self.profile, ignore_errors=True)
             return True
 
@@ -1211,7 +1247,7 @@ class BrowserProcess:
                 shutil.rmtree(tmpdir, ignore_errors=True)
                 raise RuntimeError("decrypting the profile failed (wrong or missing Keychain key?): "
                                    f"{dec_err.decode(errors='replace').strip() or tar_err.decode(errors='replace').strip()}")
-            os.replace(os.path.join(tmpdir, "profile"), self.profile)
+            _platform.replace(os.path.join(tmpdir, "profile"), self.profile)
             shutil.rmtree(tmpdir, ignore_errors=True)
             os.remove(self.sealed_path)
             return True
@@ -1346,7 +1382,7 @@ class BrowserProcess:
                 "about:blank",
             ]
             proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, start_new_session=True, close_fds=False)
+                                    stderr=subprocess.DEVNULL, close_fds=False, **_platform.detach_kwargs())
             self._proc = proc
             sess = {"port": 0, "pid": proc.pid, "started": time.time(), "origin": origin, "headed": headed}
 
@@ -1356,9 +1392,7 @@ class BrowserProcess:
                 # its own Chrome here — the whole group, Chrome's helpers are in it — within one poll.
                 if not _LAUNCHES_REFUSED.is_set():
                     return False
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except Exception:  # noqa: BLE001
+                if not _platform.kill_tree(proc.pid):
                     try:
                         proc.kill()
                     except Exception:  # noqa: BLE001
@@ -1473,18 +1507,18 @@ class BrowserProcess:
                 exited = False
                 for step, grace in ((("close", 3.0),) if closing else ()) + (("term", 3.0), ("kill", 2.0)):
                     if step == "term":
-                        try:
-                            os.kill(sess["pid"], signal.SIGTERM)
-                        except Exception:
-                            pass
-                    elif step == "kill":
-                        try:
-                            os.killpg(sess["pid"], signal.SIGKILL)
-                        except Exception:
+                        if _platform.IS_WINDOWS:
+                            # No SIGTERM there: ending only the browser process leaves its helper processes
+                            # (renderers, crashpad) running, so the whole tree goes at once.
+                            _platform.kill_tree(sess["pid"])
+                        else:
                             try:
-                                os.kill(sess["pid"], signal.SIGKILL)
+                                os.kill(sess["pid"], signal.SIGTERM)
                             except Exception:
                                 pass
+                    elif step == "kill":
+                        # The whole group (Chrome's helpers are in it); on Windows `taskkill /T /F`.
+                        _platform.kill_tree(sess["pid"])
                     end = time.time() + grace
                     while time.time() < end:
                         if gone():
@@ -2448,14 +2482,13 @@ class Browser:
             f.write(base64.b64decode(r["data"]))
         # Fit to the viewport width only: the CSS viewport is shorter than the window (Chrome's UI takes
         # the rest, 1280x713 today), so forcing 1280x800 stretched the image and the model's clicks landed low.
-        _sips(tmp, tmp, "-Z", str(VIEWPORT[0]))
-        os.replace(tmp, self.shot_path)
+        _fit_width(tmp, VIEWPORT[0])
+        _platform.replace(tmp, self.shot_path)
         # Small JPEG of the same frame for the transcript (bot.py files it per step).
         self.thumb_bytes = None
         tj = self.shot_path + ".thumb.jpg"
         try:
-            if _sips(self.shot_path, tj, "-s", "format", "jpeg", "-s", "formatOptions", "50",
-                     "-Z", str(int(VIEWPORT[0] * 0.4))):
+            if _to_jpeg(self.shot_path, tj, 50, fit=int(VIEWPORT[0] * 0.4)):
                 with open(tj, "rb") as f:
                     self.thumb_bytes = f.read()
         except Exception:
@@ -2751,12 +2784,8 @@ class Browser:
             self._run(lambda ws: None, shoot=True)
             tmp = self.shot_path + f".{os.getpid()}-{threading.get_ident()}.jpg"
             try:
-                args = ["-s", "format", "jpeg", "-s", "formatOptions", str(int(quality))]
-                w = _sips_width(self.shot_path)
-                if w and w > int(max_width):
-                    args += ["--resampleWidth", str(int(max_width))]
-                if not _sips(self.shot_path, tmp, *args):
-                    raise RuntimeError("could not convert the screenshot to JPEG (sips failed)")
+                if not _to_jpeg(self.shot_path, tmp, quality, max_width=max_width):
+                    raise RuntimeError("could not convert the screenshot to JPEG")
                 with open(tmp, "rb") as f:
                     return f.read()
             finally:

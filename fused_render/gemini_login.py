@@ -40,6 +40,7 @@ import threading
 import time
 from typing import Optional
 
+from fused_render import _platform
 from fused_render import gemini_health
 from fused_render.claude_health import SUBPROCESS_KWARGS
 
@@ -259,7 +260,7 @@ def start() -> dict:
                 "a Gemini sign-in is already waiting in your browser")
         try:
             proc = subprocess.Popen(
-                [path, "--acp"],
+                _platform.cli_argv([path, "--acp"]),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,

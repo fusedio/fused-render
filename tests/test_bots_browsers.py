@@ -101,7 +101,9 @@ def test_delete_keeps_a_browser_another_bot_names(client, ws):
     assert not browsers.exists(a)
 
 
-def test_browser_ops(client, ws):
+def test_browser_ops(client, ws, monkeypatch):
+    from fused_render import capabilities
+    monkeypatch.setitem(capabilities.FEATURES, "bot_profile_encryption", frozenset(capabilities.PLATFORMS))
     a = make(client, name="Alpha")
     b = make(client, name="Beta", browser_id=a)
     st, out = j(client.post(f"/api/bots/browsers/{a}", {"op": "rename", "name": "  Work  "}))
@@ -111,6 +113,12 @@ def test_browser_ops(client, ws):
     assert j(client.post(f"/api/bots/browsers/{a}", {"op": "rename", "name": ""}))[0] == 400
     assert j(client.post(f"/api/bots/browsers/{a}", {"op": "encrypt", "on": True}))[0] == 200
     assert row(client, a)["encrypt"] is True and row(client, b)["encrypt"] is True and browsers.read_meta(a)["encrypt"]
+    assert j(client.post(f"/api/bots/browsers/{a}", {"op": "encrypt", "on": False}))[0] == 200
+    # Where there is no key store (capabilities.py) turning it on is refused; off always works.
+    monkeypatch.setitem(capabilities.FEATURES, "bot_profile_encryption", frozenset())
+    st, out = j(client.post(f"/api/bots/browsers/{a}", {"op": "encrypt", "on": True}))
+    assert st == 400 and "Keychain" in out["error"]
+    assert browsers.read_meta(a)["encrypt"] is False
     assert j(client.post(f"/api/bots/browsers/{a}", {"op": "encrypt", "on": False}))[0] == 200
     assert j(client.post(f"/api/bots/browsers/{a}", {"op": "bogus"}))[0] == 400
     assert j(client.post("/api/bots/browsers/nope", {"op": "rename", "name": "x"}))[0] == 400

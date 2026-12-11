@@ -1,13 +1,14 @@
-"""Linux native windows, server side.
+"""Linux and Windows native windows, server side.
 
 The Linux supervisor runs a WebKitGTK window host (`supervisor/_linux/
+window_host.py`; on Windows a WebView2 one, `supervisor/_win32/
 window_host.py`) and tells this server where to reach it through
 `window_host_ipc.ENV_SOCKET`, plus whether a host could run here at all
 through `ENV_LAUNCHABLE` (set regardless of whether one is actually running —
 the preference that starts it may be off). With `ENV_SOCKET` set, `install`
 fills `window_policy.native_hooks` the way `app.py` does for macOS, so the
 `native_windows_enabled` preference reaches the host. Without it — `fused-render
-serve`, macOS, a Linux session with no display — nothing is installed
+serve`, macOS, a session with no host — nothing is installed
 and the hooks stay absent, exactly as before.
 """
 from __future__ import annotations
@@ -28,7 +29,9 @@ def install(port: int, environ=None, platform: str | None = None) -> bool:
     platform = sys.platform if platform is None else platform
     environ = os.environ if environ is None else environ
     sock = environ.get(ipc.ENV_SOCKET)
-    if not platform.startswith("linux") or not sock:
+    # Windows runs the same kind of host (WebView2, supervisor/_win32/
+    # window_host.py) behind the same IPC, so it takes the same hooks.
+    if not (platform.startswith("linux") or platform == "win32") or not sock:
         return False
     launchable = environ.get(ipc.ENV_LAUNCHABLE) == "1"
 

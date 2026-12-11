@@ -29,9 +29,7 @@ snapshot, which `discovered_models` serves in place of the shortlist below.
 """
 from __future__ import annotations
 
-import shlex
-
-from fused_render.agent_backends.base import Backend, Caps, Model
+from fused_render.agent_backends.base import Backend, Caps, Model, terminal_line
 
 AUTO = Model("auto", "Auto (Gemini picks)", reasoning=False)
 MODELS = (
@@ -53,10 +51,8 @@ MODES = ("prompt", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:
-    cmd = "gemini"
-    if session_id:
-        cmd += " --resume " + shlex.quote(session_id)
-    return f"cd {shlex.quote(cwd)} && {cmd}"
+    argv = ["gemini"] + (["--resume", session_id] if session_id else [])
+    return terminal_line(argv, cwd)
 
 
 def _health() -> dict:

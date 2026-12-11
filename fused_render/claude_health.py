@@ -39,7 +39,7 @@ import threading
 import time
 from typing import Any, Optional
 
-from fused_render import _wsl
+from fused_render import _platform, _wsl
 from fused_render.shell import storage
 
 # The same two defaults every subprocess in claude_config/ is spawned with, and
@@ -108,8 +108,12 @@ POSIX_CANDIDATES = (
 
 # Windows installs: the native installer, npm and bun. Expanded by the same
 # expanduser(expandvars()) the resolvers already apply.
+# Real `.exe` installs first (native installer, `winget install
+# Anthropic.ClaudeCode`); npm's `claude.cmd` launcher is resolved to the
+# program underneath by `_platform.cli_argv` wherever it is spawned.
 WINDOWS_CANDIDATES = (
     "~/.local/bin/claude.exe",
+    r"%LOCALAPPDATA%\Microsoft\WinGet\Links\claude.exe",
     r"%APPDATA%\npm\claude.cmd",
     "~/.bun/bin/claude.exe",
 )
@@ -137,6 +141,23 @@ def candidates() -> tuple:
 # line requires.
 MIN_VERSION = "2.0.0"
 
+# The floor on WINDOWS, where it is higher for one reason: hooks. There is no
+# hook command string that Git Bash, Windows PowerShell 5.1, pwsh and cmd all
+# run with the exit code intact (measured on windows-latest, 10 shapes), so
+# Windows hooks use the exec form, `command` + `args` with no shell (Claude
+# Code 2.1.139), and the breakout guard needs `onFailure: "block"` (2.1.295)
+# to fail closed. An older CLI ignores both fields, runs a bare interpreter
+# path as a shell line and lets the tool call through, so it is reported as
+# outdated here instead of being allowed to fail open silently.
+MIN_VERSION_WINDOWS = "2.1.295"
+
+
+def min_version(is_windows: Optional[bool] = None) -> str:
+    """The lowest `claude` this app works with on this platform."""
+    if is_windows is None:
+        is_windows = _platform.IS_WINDOWS
+    return MIN_VERSION_WINDOWS if is_windows else MIN_VERSION
+
 # `claude --version` prints a bare dotted version, sometimes with a trailing
 # product name ("2.1.220 (Claude Code)"). Take the first dotted run and ignore
 # the rest, so a change in the surrounding text can't break the parse.
@@ -160,7 +181,8 @@ _DOCTOR_TIMEOUT_S = 20
 def _run_probe(path: str, *args: str, timeout: float):
     """Run a bounded probe, returning the completed process (or raising)."""
     return subprocess.run(
-        [path, *args], capture_output=True, timeout=timeout,
+        _platform.cli_argv([path, *args]), capture_output=True,
+        timeout=timeout,
         env={**os.environ, "PATH": augmented_path()}, **SUBPROCESS_KWARGS,
     )
 
@@ -203,27 +225,7 @@ def _windows_registry_path() -> list:
     a stale PATH with neither `%APPDATA%\\npm` nor `node`. The registry holds
     the live value. `winreg` is imported here, never at module top. Anything
     unreadable yields nothing: an unreadable key must not break resolution."""
-    if sys.platform != "win32":
-        return []
-    try:
-        import winreg
-        keys = (
-            (winreg.HKEY_CURRENT_USER, "Environment"),
-            (winreg.HKEY_LOCAL_MACHINE,
-             r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
-        )
-        out = []
-        for root, sub in keys:
-            try:
-                with winreg.OpenKey(root, sub) as key:
-                    value, _kind = winreg.QueryValueEx(key, "Path")
-            except OSError:
-                continue
-            out.extend(p for p in os.path.expandvars(value).split(os.pathsep)
-                       if p)
-        return out
-    except (OSError, ImportError):
-        return []
+    return _platform.registry_path(platform=sys.platform, sep=os.pathsep)
 
 
 def augmented_path() -> str:
@@ -1074,7 +1076,7 @@ def _measure(allow_shell: bool = True) -> dict:
     # is `executable` — while an override is taken entirely on faith, which is
     # exactly why it is the one that can be wrong.
     usable = bool(path) and (source != "override" or executable(path))
-    outdated = is_outdated(version)
+    outdated = is_outdated(version, min_version())
     # A resolved, runnable-looking file that will not report its own version.
     # This state was measured before and said NOTHING — the module correctly
     # refused to guess a cause, and so a user whose install was half-replaced or
@@ -1128,7 +1130,7 @@ def _measure(allow_shell: bool = True) -> dict:
         "path": path,
         "source": source,
         "version": version,
-        "min_version": MIN_VERSION,
+        "min_version": min_version(),
         # Only ever True on a version we actually read AND that is below the
         # floor — see is_outdated.
         "outdated": outdated,

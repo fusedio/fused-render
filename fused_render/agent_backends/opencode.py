@@ -28,9 +28,7 @@ serves that list in place of the shortlist below.
 """
 from __future__ import annotations
 
-import shlex
-
-from fused_render.agent_backends.base import Backend, Caps, Model
+from fused_render.agent_backends.base import Backend, Caps, Model, terminal_line
 
 MODELS = (
     Model("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", reasoning=False),
@@ -48,10 +46,8 @@ MODES = ("prompt", "acceptEdits", "auto")
 
 
 def _terminal_resume(cwd: str, session_id: str) -> str:
-    cmd = "opencode"
-    if session_id:
-        cmd += " --session " + shlex.quote(session_id)
-    return f"cd {shlex.quote(cwd)} && {cmd}"
+    argv = ["opencode"] + (["--session", session_id] if session_id else [])
+    return terminal_line(argv, cwd)
 
 
 def _health() -> dict:

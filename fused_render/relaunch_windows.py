@@ -23,6 +23,8 @@ import os
 import time
 from urllib.parse import urlsplit
 
+from fused_render import _platform
+
 logger = logging.getLogger("fused_render")
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -78,7 +80,7 @@ def write_snapshot(path: str, targets: list[str], *, pid: int | None = None,
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         logger.warning("could not record the open windows for the successor",
                        exc_info=True)
@@ -209,7 +211,7 @@ def write_session(path: str, targets: list[str] | None, *, now: float | None = N
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         logger.warning("could not record the session's windows", exc_info=True)
         _remove(tmp)
@@ -341,7 +343,7 @@ def mark_restoring(path: str, failed: int = 1) -> None:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"failed": max(1, int(failed)), "pid": os.getpid()}, f)
-        os.replace(tmp, path)
+        _platform.replace(tmp, path)
     except OSError:
         logger.debug("could not mark the session restore", exc_info=True)
         _remove(tmp)

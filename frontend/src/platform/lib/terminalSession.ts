@@ -128,20 +128,56 @@ export interface BuildTerminalCommandArgs {
    * lands at the prompt typed but not yet run — for a model-suggested
    * command a person should read before it executes. */
   execute?: boolean;
+  /** The command language of the shell the string is typed into. Defaults to
+   * the server's own terminal shell (`setTerminalShellKind`), which is
+   * `posix` everywhere but Windows. */
+  shell?: ShellKind;
+}
+
+/** The command languages the status-bar terminal can be running: a POSIX
+ * shell (bash, zsh, Git Bash), PowerShell 7 (`pwsh`), Windows PowerShell 5.1
+ * (`powershell`) or `cmd`. Mirrors `platutil.SHELL_KINDS` on the server. */
+export type ShellKind = "posix" | "pwsh" | "powershell" | "cmd";
+
+let defaultShellKind: ShellKind = "posix";
+
+/** Record which shell the server's terminal opens (`/api/config`'s
+ * `terminal_shell`). Anything unknown or absent, including an older server
+ * that does not send it, leaves POSIX. */
+export function setTerminalShellKind(kind: string | null | undefined): void {
+  defaultShellKind =
+    kind === "pwsh" || kind === "powershell" || kind === "cmd" ? kind : "posix";
+}
+
+/** `cd <cwd>` then `command`, spelled for `shell`. Windows PowerShell 5.1 has
+ * no `&&`, so both PowerShells get `Set-Location …; if ($?) { … }`, which
+ * also skips the command when the folder is gone. */
+function cdThen(cwd: string | undefined, command: string | undefined, shell: ShellKind): string {
+  if (!cwd) return command || "";
+  if (shell === "pwsh" || shell === "powershell") {
+    const go = `Set-Location -LiteralPath '${cwd.replace(/'/g, "''")}'`;
+    return command ? `${go}; if ($?) { ${command} }` : go;
+  }
+  if (shell === "cmd") {
+    const go = `cd /d "${cwd}"`;
+    return command ? `${go} && ${command}` : go;
+  }
+  const quotedCwd = `'${cwd.replace(/'/g, "'\\''")}'`;
+  return command ? `cd ${quotedCwd} && ${command}` : `cd ${quotedCwd}`;
 }
 
 /** Build the string to type into a freshly-opened (or already-open) terminal
- * for a "cd here" / "run this" request — POSIX-shell only, matching the pty
- * this session always runs (see pty_session.py). Single-quotes `cwd` the POSIX way (`'` -> `'\''`, ie. close the
+ * for a "cd here" / "run this" request, in the language of the shell it is
+ * typed into (`shell`; see `cdThen` for the Windows shells). For a POSIX
+ * shell it single-quotes `cwd` the POSIX way (`'` -> `'\''`, ie. close the
  * quote, an escaped literal quote, reopen the quote) so a path with spaces,
  * `$`, or embedded quotes still lands as one argument to `cd`. With both
  * `cwd` and `command`: `cd '<cwd>' && <command>`. With only `cwd`: `cd
  * '<cwd>'`. With only `command`: `<command>`. With neither: `""` (no-op —
  * nothing to send). The trailing `\r` that runs the line is appended unless
  * `execute` is explicitly `false`. */
-export function buildTerminalCommand({ cwd, command, execute }: BuildTerminalCommandArgs): string {
-  const quotedCwd = cwd ? `'${cwd.replace(/'/g, "'\\''")}'` : undefined;
-  const line = quotedCwd && command ? `cd ${quotedCwd} && ${command}` : quotedCwd ? `cd ${quotedCwd}` : command || "";
+export function buildTerminalCommand({ cwd, command, execute, shell }: BuildTerminalCommandArgs): string {
+  const line = cdThen(cwd, command, shell ?? defaultShellKind);
   if (!line) return "";
   if (execute === false) {
     // A multi-line block typed with execute:false must not let its embedded
