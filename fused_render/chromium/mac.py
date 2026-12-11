@@ -23,7 +23,9 @@ What differs, by design:
   is not WebKit's, so the shell's state (sidebar, bookmarks cache) is per
   engine; the server-side state is shared as always;
 * `evaluateJavaScript:` cannot return a value (CEF has no synchronous eval
-  outside DevTools) — every caller in this app passes no completion;
+  outside DevTools) — every caller in this app passes no completion; what
+  needs a value calls `callDevToolsMethod:paramsJSON:completionHandler:`
+  (the canvas layout picture, `canvas_layout_shot_mac`);
 * `window.print()` and the print panel are Chromium's own (it prints the
   calling frame itself), and "Inspect Element" opens Chromium's DevTools.
 

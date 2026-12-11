@@ -48,6 +48,14 @@ x = 900
 y = 75
 """
 
+@pytest.fixture(autouse=True)
+def headless_chrome_path(monkeypatch):
+    """Every test draws with the headless Chrome unless it says otherwise:
+    whether the in-app renderer is usable depends on the process the tests
+    run in (a shell inside the desktop app carries its instance env)."""
+    monkeypatch.setattr(shot_mod, "_in_app", lambda: None)
+
+
 @pytest.fixture
 def canvas(tmp_path):
     folder = tmp_path / "demo"
@@ -303,6 +311,402 @@ def test_a_browser_failure_is_the_sentence_it_raised(canvas, monkeypatch):
     monkeypatch.setattr(shot_mod, "_render", boom)
     assert shot_mod.shot(str(canvas / "canvas.toml"), "http://h", "/t.html") == {
         "error": "the browser did not come up"}
+
+
+# ------------------------------------------------- inside the macOS desktop app
+
+class _InApp:
+    """Stands in for `canvas_layout_shot_mac`: records what it was asked."""
+    Failed = shot_mod._Failed
+
+    def __init__(self, png=PNG, error=None):
+        self.png, self.error, self.calls = png, error, []
+
+    def render(self, url, size, deadline):
+        self.calls.append((url, size))
+        if self.error:
+            raise shot_mod._Failed(self.error)
+        return self.png
+
+
+def test_inside_the_app_no_chrome_is_looked_for_or_started(canvas, monkeypatch):
+    # A headless Chrome shows in the macOS Dock and stays among its recent
+    # apps: inside the app the app's own WebKit draws the picture.
+    fake = _InApp()
+    monkeypatch.setattr(shot_mod, "_in_app", lambda: fake)
+    monkeypatch.setattr(shot_mod, "_find_chrome", lambda: pytest.fail("no Chrome inside the app"))
+    monkeypatch.setattr(shot_mod, "_render", lambda *a: pytest.fail("no Chrome inside the app"))
+    out = shot_mod.shot(str(canvas / "canvas.toml"), "http://127.0.0.1:9", "/t/template.html",
+                        focus="Inputs")
+    assert out["png"] == PNG and (out["nodes"], out["folders"], out["edges"]) == (2, 1, 1)
+    url, size = fake.calls[0]
+    assert url == shot_mod.view_url("http://127.0.0.1:9", "/t/template.html",
+                                    str(canvas / "canvas.toml"), "Inputs")
+    assert size == shot_mod.SIZE
+
+
+def test_inside_the_app_a_failure_is_its_sentence_not_no_browser(canvas, monkeypatch):
+    monkeypatch.setattr(shot_mod, "_in_app", lambda: _InApp(error="drawing the layout took too long"))
+    monkeypatch.setattr(shot_mod, "_find_chrome", lambda: None)   # no Chrome installed: no matter
+    assert shot_mod.shot(str(canvas / "canvas.toml"), "http://h", "/t.html") == {
+        "error": "drawing the layout took too long"}
+
+
+def test_the_in_app_renderer_is_only_for_the_running_mac_app(monkeypatch):
+    from fused_render import canvas_layout_shot_mac as mac
+
+    monkeypatch.setattr(mac.sys, "platform", "linux")
+    assert mac.usable() is False
+    monkeypatch.setattr(mac.sys, "platform", "darwin")
+    monkeypatch.delenv("FUSED_RENDER_DESKTOP_INSTANCE_ID", raising=False)
+    monkeypatch.delenv("FUSED_RENDER_DESKTOP_INSTANCE_TOKEN", raising=False)
+    assert mac.usable() is False        # a `fused-render serve`: no AppKit loop to draw on
+
+
+class _Driver:
+    """An engine view stand-in: answers the readiness ask from a script."""
+
+    def __init__(self, answers, png=PNG, error=None):
+        self.answers, self.png, self.error = list(answers), png, error
+        self.opened = self.closed = None
+
+    def open(self, url, size):
+        self.opened = (url, size)
+
+    def ask(self, js, done):
+        done(self.answers.pop(0) if self.answers else None)
+
+    def picture(self, size, done):
+        done(None if self.error else self.png, self.error)
+
+    def close(self):
+        self.closed = True
+
+    @staticmethod
+    def to_png(raw, size):
+        return raw
+
+
+@pytest.fixture
+def machine(monkeypatch):
+    """The main-thread machine run inline (a poll's `callLater` calls at
+    once; the deadline timer is never due here), on the engine and driver a
+    test gives it."""
+    from fused_render import canvas_layout_shot_mac as mac
+
+    monkeypatch.setattr(mac, "_call_later",
+                        lambda delay, fn: None if fn.__name__ == "expire" else fn())
+
+    def run(driver, engine="webkit", deadline_s=5.0, abandoned=False):
+        monkeypatch.setattr(mac, "_engine", lambda: engine)
+        monkeypatch.setattr(mac, "_Chromium" if engine == "chromium" else "_WebKit", lambda: driver)
+        s = mac._Shot("http://h/x", (10, 10), shot_mod.time.monotonic() + deadline_s)
+        s.abandoned = abandoned
+        s.start()
+        return s
+    return run
+
+
+def test_the_app_takes_the_picture_once_the_page_says_it_is_drawn(machine):
+    driver = _Driver([None, "", "ready"])
+    s = machine(driver)
+    assert s.done.is_set() and s.raw == PNG and s.error is None
+    assert driver.opened == ("http://h/x", (10, 10)) and driver.answers == [] and driver.closed
+
+
+def test_the_app_draws_on_the_engine_its_windows_get(machine):
+    # `chromium_windows_enabled` on (and an engine that answers DevTools):
+    # the app's Chromium draws it; off, WebKit.
+    s = machine(_Driver(["ready"]), engine="chromium")
+    assert s.engine == "chromium" and s.raw == PNG
+    s = machine(_Driver(["ready"]), engine="webkit")
+    assert s.engine == "webkit" and s.raw == PNG
+
+
+def test_the_app_reports_a_page_that_fails_or_never_finishes(machine):
+    assert machine(_Driver(["failed"])).error == "the canvas view could not read this canvas"
+    assert machine(_Driver([None] * 1000), deadline_s=0.0).error == "drawing the layout took too long"
+    s = machine(_Driver(["ready"], error="the picture could not be taken (x)"))
+    assert s.error == "the picture could not be taken (x)" and s.raw is None
+
+
+def test_a_picture_the_caller_stopped_waiting_for_is_never_drawn(machine):
+    driver = _Driver(["ready"])
+    s = machine(driver, abandoned=True)
+    assert s.error == "drawing the layout took too long" and driver.opened is None
+
+
+def test_the_engine_is_webkit_without_a_chromium_that_answers_devtools(monkeypatch):
+    from fused_render import canvas_layout_shot_mac as mac
+    from fused_render.shell import prefs
+
+    monkeypatch.setattr(prefs, "chromium_windows_enabled", lambda: False)
+    assert mac._engine() == "webkit"          # the flag off
+    monkeypatch.setattr(prefs, "chromium_windows_enabled", lambda: True)
+    from fused_render import chromium
+    monkeypatch.setattr(chromium, "status", lambda: {"state": chromium.MISSING})
+    assert mac._engine() == "webkit"          # no engine on disk
+
+
+def test_a_reply_that_never_comes_is_torn_down_at_the_deadline(monkeypatch):
+    # A renderer gone or a snapshot never answered: the deadline still ends
+    # the picture and closes the hidden view.
+    from fused_render import canvas_layout_shot_mac as mac
+
+    later = []
+    monkeypatch.setattr(mac, "_call_later", lambda delay, fn: later.append((delay, fn)))
+
+    class Silent(_Driver):
+        def picture(self, size, done):
+            pass                                  # never answers
+    driver = Silent(["ready"])
+    monkeypatch.setattr(mac, "_engine", lambda: "webkit")
+    monkeypatch.setattr(mac, "_WebKit", lambda: driver)
+    s = mac._Shot("http://h/x", (10, 10), shot_mod.time.monotonic() + 5)
+    s.start()
+    assert not s.done.is_set()
+    (delay, expire), = later                      # the deadline timer, armed at start
+    assert 4 < delay <= 5
+    expire()
+    assert s.error == "drawing the layout took too long" and driver.closed
+
+
+class _CefView:
+    """An `FRChromiumView` stand-in: answers DevTools methods from a table,
+    "no browser" until `browser` is set."""
+
+    def __init__(self, replies):
+        self.replies, self.calls, self.browser, self.closed = replies, [], False, False
+
+    def callDevToolsMethod_paramsJSON_completionHandler_(self, method, params, done):
+        import json
+        self.calls.append((method, json.loads(params)))
+        if not self.browser:
+            done(None, "no browser")
+            return
+        reply = self.replies[method]
+        reply = reply.pop(0) if isinstance(reply, list) else reply
+        done(json.dumps(reply), None)
+
+    def closeBrowser(self):
+        self.closed = True
+
+
+def _cef(view, size=(1568, 980)):
+    from fused_render import canvas_layout_shot_mac as mac
+
+    class Frame:
+        class size:      # noqa: N801 — NSRect.size's shape
+            width, height = size
+
+    class Content:
+        def frame(self):
+            return Frame
+
+    class Window:
+        def contentView(self):
+            return Content()
+
+        def orderOut_(self, _):
+            pass
+
+        def close(self):
+            pass
+    driver = mac._Chromium()
+    driver.view, driver.window, driver.url = view, Window(), "http://h/view"
+    return driver
+
+
+def test_chromium_sizes_the_page_at_scale_1_then_navigates_then_asks():
+    view = _CefView({
+        "Emulation.setDeviceMetricsOverride": {},
+        "Page.navigate": {"frameId": "1"},
+        "Runtime.evaluate": [{"result": {"type": "object", "value": None}},
+                             {"result": {"type": "string", "value": "ready"}}],
+    })
+    driver, seen = _cef(view), []
+    driver.ask("q", seen.append)                  # no browser yet
+    assert seen == [None] and not driver.ready
+    view.browser = True
+    driver.ask("q", seen.append)                  # override + navigate, then "not yet"
+    driver.ask("q", seen.append)
+    driver.ask("q", seen.append)
+    assert seen == [None, None, None, "ready"]
+    methods = [m for m, _ in view.calls[1:]]
+    assert methods == ["Emulation.setDeviceMetricsOverride", "Page.navigate",
+                       "Runtime.evaluate", "Runtime.evaluate"]
+    assert view.calls[1][1] == {"width": 1568, "height": 980, "deviceScaleFactor": 1, "mobile": False}
+    assert view.calls[2][1] == {"url": "http://h/view"}
+    assert view.calls[3][1] == {"expression": "q", "returnByValue": True}
+
+
+def test_chromium_waits_two_frames_then_hands_back_the_screenshot():
+    data = base64.b64encode(PNG).decode()
+    view = _CefView({"Runtime.evaluate": {"result": {"value": 1}},
+                     "Page.captureScreenshot": {"data": data}})
+    view.browser = True
+    driver, got = _cef(view), []
+    driver.picture((1568, 980), lambda raw, err: got.append((raw, err)))
+    assert [m for m, _ in view.calls] == ["Runtime.evaluate", "Page.captureScreenshot"]
+    assert view.calls[0][1]["awaitPromise"] is True
+    raw, err = got[0]
+    assert err is None and driver.to_png(raw, (1568, 980)) == PNG   # decoded off the main thread
+    assert driver.to_png("not json", (1, 1)) == b""
+
+
+def test_chromium_replies_after_close_never_reach_the_closed_view():
+    # A deadline teardown can land between a reply and the call it chains
+    # (two frames → screenshot, override → navigate): nothing reaches the
+    # view once it is gone.
+    pending = []
+
+    class Deferred(_CefView):
+        def callDevToolsMethod_paramsJSON_completionHandler_(self, method, params, done):
+            pending.append((method, done))
+    view = Deferred({})
+    driver, got = _cef(view), []
+    driver.picture((10, 10), lambda raw, err: got.append(err))
+    driver.close()                                   # the deadline teardown
+    method, done = pending.pop()
+    assert method == "Runtime.evaluate"
+    done("{}", None)                                 # the two frames answer late
+    assert got == ["the picture could not be taken (closed)"] and pending == []
+    driver.ask("q", lambda v: got.append(v))         # a late poll: "not yet", no call
+    assert got[-1] is None and pending == []
+
+
+def test_chromium_a_failed_frame_wait_is_a_failed_picture():
+    view = _CefView({})
+    view.browser = True
+    calls = []
+
+    def call(method, params, done):
+        calls.append(method)
+        done(None, '{"code":-32000,"message":"Execution context was destroyed."}')
+    view.callDevToolsMethod_paramsJSON_completionHandler_ = call
+    driver, got = _cef(view), []
+    driver.picture((10, 10), lambda raw, err: got.append((raw, err)))
+    assert calls == ["Runtime.evaluate"]              # no screenshot taken
+    assert got[0][0] is None and "Execution context was destroyed" in got[0][1]
+
+
+def test_chromium_a_closed_browser_or_a_failed_load_ends_the_picture_at_once():
+    # Not "not yet" until the deadline: a browser that closed, or a page
+    # whose load failed (`errorText`, not a protocol error), is the answer.
+    from fused_render import canvas_layout_shot_mac as mac
+
+    view = _CefView({"Emulation.setDeviceMetricsOverride": {},
+                     "Page.navigate": {"frameId": "1", "errorText": "net::ERR_CONNECTION_REFUSED"}})
+    view.browser = True
+    driver, seen = _cef(view), []
+    driver.ask("q", seen.append)
+    assert isinstance(seen[0], mac._Stop) and "ERR_CONNECTION_REFUSED" in seen[0]
+    assert not driver.ready
+
+    class Closing(_CefView):
+        def callDevToolsMethod_paramsJSON_completionHandler_(self, method, params, done):
+            done(None, "browser closed")
+    driver = _cef(Closing({}))
+    driver.ready = True
+    driver.ask("q", seen.append)
+    assert isinstance(seen[1], mac._Stop) and "browser closed" in seen[1]
+    driver = _cef(_CefView({}))                    # before the browser exists
+    driver.ask("q", seen.append)
+    assert seen[2] is None
+
+
+def test_the_machine_ends_on_a_stop_answer(machine):
+    from fused_render import canvas_layout_shot_mac as mac
+
+    s = machine(_Driver([mac._Stop("the browser stopped answering (browser closed)")]))
+    assert s.error == "the browser stopped answering (browser closed)" and s.raw is None
+
+
+def test_nothing_is_opened_or_kept_past_the_deadline(machine, monkeypatch):
+    # A start that runs after the deadline opens no view; a picture that
+    # lands after it is the timeout, not a success.
+    driver = _Driver(["ready"])
+    s = machine(driver, deadline_s=-0.1)
+    assert s.error == "drawing the layout took too long" and driver.opened is None
+    from fused_render import canvas_layout_shot_mac as mac
+
+    late = mac._Shot("http://h/x", (10, 10), shot_mod.time.monotonic() - 0.1)
+    late.driver = _Driver([])
+    late.pictured(PNG, None)
+    assert late.error == "drawing the layout took too long" and late.raw is None
+
+
+def test_the_caller_waits_no_longer_than_its_budget(monkeypatch):
+    # The wait is bounded by the deadline itself, no grace on top (checked on
+    # the timeout handed to `wait`, not on the clock: CI machines stall).
+    from fused_render import canvas_layout_shot_mac as mac
+
+    waits, later = [], []
+
+    class Done:
+        def wait(self, timeout):
+            waits.append(timeout)
+            return False                                  # the main thread never answered
+
+        def is_set(self):
+            return False
+    real_shot = mac._Shot
+
+    def shot(*a):
+        s = real_shot(*a)
+        s.done = Done()
+        return s
+    monkeypatch.setattr(mac, "_Shot", shot)
+    monkeypatch.setattr(mac, "_call_after", later.append)  # held: nothing runs
+    deadline = shot_mod.time.monotonic() + 5.0
+    with pytest.raises(shot_mod._Failed, match="took too long"):
+        mac.render("http://h/x", (10, 10), deadline)
+    assert len(waits) == 1 and 4.0 < waits[0] <= 5.0
+    start, expire = later                                 # the teardown is scheduled, not waited on
+    assert expire.__name__ == "expire" and expire.__self__.abandoned
+
+
+def test_chromium_close_ends_the_browser_and_the_window():
+    view = _CefView({})
+    driver = _cef(view)
+    driver.close()
+    assert view.closed and driver.view is None and driver.window is None
+
+
+def test_the_picture_is_encoded_on_the_calling_thread(monkeypatch):
+    # Decoding / encoding a picture takes tens of ms: never on the main
+    # thread (here: never before the machine has finished).
+    from fused_render import canvas_layout_shot_mac as mac
+
+    seen = []
+
+    class Driver(_Driver):
+        @staticmethod
+        def to_png(raw, size):
+            seen.append((raw, size, shot_done()))
+            return PNG
+    driver = Driver(["ready"], png="RAW")
+    shots = []
+    real_shot = mac._Shot
+    monkeypatch.setattr(mac, "_Shot", lambda *a: shots.append(real_shot(*a)) or shots[-1])
+    shot_done = lambda: shots[-1].done.is_set()   # noqa: E731
+    monkeypatch.setattr(mac, "_call_after", lambda fn: fn())
+    monkeypatch.setattr(mac, "_call_later", lambda delay, fn: None)
+    monkeypatch.setattr(mac, "_engine", lambda: "webkit")
+    monkeypatch.setattr(mac, "_WebKit", lambda: driver)
+    assert mac.render("http://h/x", (10, 10), shot_mod.time.monotonic() + 5) == PNG
+    assert seen == [("RAW", (10, 10), True)]
+
+
+def test_the_caller_never_outwaits_its_deadline(monkeypatch):
+    from fused_render import canvas_layout_shot_mac as mac
+
+    started = []
+    monkeypatch.setattr(mac, "_call_after", started.append)   # the main thread never runs it
+    t0 = shot_mod.time.monotonic()
+    with pytest.raises(shot_mod._Failed, match="took too long"):
+        mac.render("http://h/x", (10, 10), t0 - 1.0)
+    assert shot_mod.time.monotonic() - t0 < 2.0 and started[0].__self__.abandoned
 
 
 # ------------------------------------------------------------------- the route

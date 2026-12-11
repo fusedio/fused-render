@@ -106,12 +106,26 @@ export function prosePathMatches(text: string): ProsePathMatch[] {
   return out;
 }
 
+/** A markdown link to one of the app's own PAGES that a reply may name on
+ *  purpose, returned as is, else `null`. Today that is a canvas page,
+ *  `/canvases/<env>/<name>` with its query (the agent links a comment thread
+ *  as `?comment=<thread id>`, agent.py `_canvas_comment_link_note`). Such a
+ *  link opens in the app rather than in the file preview, which a bare `/x`
+ *  href would otherwise be taken for. A trailing slash on the page path is
+ *  dropped. */
+export function appRouteFromHref(href: string): string | null {
+  const m = /^(\/canvases\/[A-Za-z0-9_-]+\/[A-Za-z0-9_]+)\/?([?#].*)?$/.exec((href || "").trim());
+  // A trailing slash is dropped: the canvas router names the page without one.
+  return m ? m[1] + (m[2] ?? "") : null;
+}
+
 /** A markdown link whose href names a LOCAL file rather than a web address:
  *  `file:///x` (and `file://localhost/x`), an absolute POSIX or drive path, or
  *  `~/x`. Returns the filesystem path, percent-decoded (marked encodes the
  *  href it hands the renderer: a space is `%20` by then), or `null` for a web
- *  URL, a relative link, a fragment and the one site route a reply may name
- *  on purpose (`/render?path=…`). The caller still resolves `~`. */
+ *  URL, a relative link, a fragment and the site routes a reply may name on
+ *  purpose (`/render?path=…`, a canvas page — `appRouteFromHref`). The caller
+ *  still resolves `~`. */
 export function localPathFromHref(href: string): string | null {
   const h = (href || "").trim();
   if (!h) return null;
@@ -122,7 +136,7 @@ export function localPathFromHref(href: string): string | null {
     // `file:///C:/x` is the drive path `C:/x`.
     if (/^\/[A-Za-z]:[\\/]/.test(raw)) raw = raw.slice(1);
   } else if (h.startsWith("~/") || isAbsolutePath(h)) {
-    if (/^\/(?:render|api)(?:[/?#]|$)/.test(h)) return null;
+    if (/^\/(?:render|api)(?:[/?#]|$)/.test(h) || appRouteFromHref(h)) return null;
     raw = h;
   } else {
     return null;

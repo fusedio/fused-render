@@ -102,6 +102,10 @@ export const GROUPS: readonly SettingsGroup[] = [
 /** The Integrations section drawn as a grid of cards, not as rows. */
 export const CONNECTORS_SECTION = "Connectors";
 
+/** The Integrations section drawn as environment cards and pages
+ *  (settings/workbench.tsx), not as rows; its entries are what search finds. */
+export const WORKBENCH_SECTION = "Fused Workbench";
+
 export interface SettingEntry {
   id: string;
   group: GroupId;
@@ -566,6 +570,10 @@ const ENTRIES = [
     description: "Adds Canvases to the sidebar — your Fused Workbench canvases, opened locally with the live workbench embedded — and the environments below to sign in to.",
     keywords: "fused workbench canvas canvases udf enable turn on integration sidebar",
   },
+  // DRAWN AS CARDS (owner, 2026-12-11): settings/workbench.tsx draws this
+  // section — a card per environment and a page per environment — so the
+  // rows below are what search finds and what `?s=` links name (an
+  // environment's opens its page). The hierarchy they describe still holds.
   // HIERARCHY (owner, 2026-12-07): under the switch, two headings — Fused
   // (its own cloud: prod, then the internal Unstable and Staging, which exist
   // for the page and for search only for a fused.io sign-in, fusedcli.is_staff)
@@ -625,7 +633,7 @@ const ENTRIES = [
     group: "integrations",
     section: "Fused Workbench",
     label: "On-prem",
-    description: "Your company's own Fused, any number of them. Each has a key that names its canvas folder (~/Fused/canvas/<key>) and its own sign-in. They are kept in ~/.fused/settings.toml; Edit file opens it.",
+    description: "Your company's own Fused, any number of them. Each has a key that names its canvas folder (~/Fused/canvas/<key>) and its own sign-in. They are kept in ~/.fused/settings.toml; Edit settings.toml opens it.",
     keywords: "fused workbench deployment deployments on-prem onprem self-hosted custom company add edit remove settings.toml envs key sign in login",
     heading: true,
     parent: { id: "canvases", on: (prefs) => prefs.canvases?.enabled === true },

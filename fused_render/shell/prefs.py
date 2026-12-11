@@ -1960,11 +1960,19 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     {"error": f"the environment is pinned by {fusedcli.WORKBENCH_ENV_VAR}; "
                               "unset it to use the preference"},
                     status_code=423)
+            was_default = fusedcli.default_env_from(prefs)
             prefs["workbench_envs_enabled"] = [
                 e for e in user_envs if e in value]
             if staff:
                 prefs[fusedcli.STAFF_ENVS_PREF_KEY] = [
                     e for e in fusedcli.STAFF_WORKBENCH_ENVS if e in value]
+            # Turning the default off hands it to the next one still on and
+            # STORES that pick, so turning the old one back on later does not
+            # quietly take the default back (owner, 2026-12-11).
+            enabled_now = fusedcli._enabled_envs_from(prefs)
+            if was_default not in enabled_now:
+                prefs["workbench_env"] = fusedcli.next_env_after(
+                    was_default, enabled_now)
             changed = True
         launcher_rebind: str | None = None
         launcher_changed = False
