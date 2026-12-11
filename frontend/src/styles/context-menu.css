@@ -255,3 +255,21 @@ a.context-menu-item {
   height: 20px;
   margin: -2px 0;
 }
+
+/* THE ROWS (ContextMenu `.context-menu-list`): the chassis' own column. A
+   menu taller than the window (`is-tall`) keeps its head and scrolls these;
+   its submenu then stands fixed beside its row (ContextMenu header). */
+.context-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+}
+.context-menu.is-tall {
+  max-height: calc(100vh - 8px);
+}
+.context-menu.is-tall > .context-menu-list {
+  flex: 0 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

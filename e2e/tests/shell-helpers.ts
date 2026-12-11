@@ -21,7 +21,7 @@ import { test as base } from './fixtures.ts';
 type TerminalRow = { id: string; kind?: string };
 
 /** The switches the Preferences tests flip, as GET /api/prefs reports them. */
-export type PrefSwitches = { reader: boolean; monitor: boolean; tasksLeft: boolean };
+export type PrefSwitches = { reader: boolean; monitor: boolean; tasksLeft: boolean; placeEnd: boolean };
 
 export type PrefsApi = {
   /** The current values of the switches the tests flip. */
@@ -50,8 +50,14 @@ async function readSwitches(baseUrl: string): Promise<PrefSwitches> {
     reader: { enabled: boolean };
     monitor: { enabled: boolean };
     tasks_left_enabled?: boolean;
+    task_row_place_end?: { enabled: boolean };
   };
-  return { reader: body.reader.enabled, monitor: body.monitor.enabled, tasksLeft: body.tasks_left_enabled === true };
+  return {
+    reader: body.reader.enabled,
+    monitor: body.monitor.enabled,
+    tasksLeft: body.tasks_left_enabled === true,
+    placeEnd: body.task_row_place_end?.enabled === true,
+  };
 }
 
 async function closedCount(baseUrl: string): Promise<number> {
@@ -96,6 +102,7 @@ export const test = base.extend<{ terminals: void; prefs: PrefsApi; closedTabs: 
           reader_enabled: original.reader,
           monitor_enabled: original.monitor,
           tasks_left_enabled: original.tasksLeft,
+          task_row_place_end_enabled: original.placeEnd,
         }),
       });
       expect(res.status).toBe(200);

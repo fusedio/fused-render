@@ -55,6 +55,7 @@ import { CHAT_ACTIVITY_KEY, TASKS_CHANGED_EVENT } from "@platform/lib/tasksChang
 import { PENDING_KEY_PREFIX } from "@platform/lib/queue";
 import { canRunInTerminal, useCanRunInTerminal, openTerminal } from "@platform/lib/terminalDockStore";
 import { copyPendingText } from "@platform/lib/clipboard";
+import { notify } from "@platform/lib/notifications";
 import { fetchTerminalCommand as fetchAgentTerminalCommand } from "../protocol/agent";
 import { forgetSessionSeed } from "./useRecentTasks";
 import { useAgent } from "./agent-context";
@@ -456,12 +457,17 @@ export function useTaskMenu(
     [agent.backend, agent.label, sessionId],
   );
 
-  useEffect(
-    () => () => {
+  // Whether this menu is still in the tree: a press whose answer lands after
+  // it has gone (a rail right-click's host is replaced by the next task's
+  // menu) reports somewhere that is (`onDownload`).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       for (const id of timers.current) window.clearTimeout(id);
-    },
-    [],
-  );
+    };
+  }, []);
   const later = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
       // Spliced on the way out, so the list is what is still PENDING rather
@@ -685,7 +691,11 @@ export function useTaskMenu(
 
   /** THE CONVERSATION AS A FILE (D1390): the same route and the same Markdown
    *  the Tasks page's kebab downloads. The menu closes on the press like
-   *  Archive (R2-8); a failure reopens it with the reason on the item. */
+   *  Archive (R2-8); a failure reopens it with the reason on the item.
+   *  …UNLESS THE MENU HAS GONE: a rail right-click's menu is replaced when
+   *  another task's opens (ClaudeRail `openTaskMenuAt`), or the reader left
+   *  the chat; the failure is then a notice instead of nothing (CodeRabbit
+   *  on #2850). */
   const onDownload = useCallback(async () => {
     if (!sessionId || busy.current) return;
     busy.current = true;
@@ -695,13 +705,13 @@ export function useTaskMenu(
       await downloadTaskTranscript(sessionId, "md");
       busy.current = false;
     } catch (err) {
-      if (liveSession.current !== sessionId) {
+      const why = err instanceof Error ? err.message : String(err);
+      if (!mounted.current || liveSession.current !== sessionId) {
         busy.current = false;
+        notify({ title: "Couldn't download the transcript", detail: why, tone: "error" });
         return;
       }
-      setDownloadLabel(
-        `Couldn't download — ${err instanceof Error ? err.message : String(err)}`,
-      );
+      setDownloadLabel(`Couldn't download — ${why}`);
       setOpen(true);
       later(() => {
         busy.current = false;
