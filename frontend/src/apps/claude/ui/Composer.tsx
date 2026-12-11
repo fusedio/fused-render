@@ -2925,6 +2925,14 @@ export function ComposerCard({
     const box = boxRef.current;
     if (!box) return;
     const check = () => {
+      // AN EMPTY BOX IS ONE LINE, WHATEVER ITS PLACEHOLDER DOES (Akshil,
+      // 2026-12-11: "when it is empty it is not one line … I click and switch
+      // and it expands in small screen"). Chromium counts a wrapped
+      // placeholder in `scrollHeight`, and a narrow card leaves the folded box
+      // ~110px beside the clip, mic and label — so "Reply to Claude…" wrapped
+      // and read as a draft past the line, opening the card on a click or on
+      // switching back to the chat. Only words in the box open it.
+      if (!box.value) return;
       // A box with no width yet (mid-mount) wraps everything: not a reading.
       if (box.clientWidth > 0 && box.scrollHeight > box.clientHeight + 1) setOpened(true);
     };

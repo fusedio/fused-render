@@ -2381,6 +2381,7 @@ function mountMeasured(over: Partial<Parameters<typeof ComposerCard>[0]> = {}) {
   const node = {
     focus: () => {},
     style: {} as Record<string, string>,
+    value: "",
     clientWidth: 200,
     clientHeight: 32,
     scrollHeight: 32,
@@ -2440,6 +2441,7 @@ function mountMeasured(over: Partial<Parameters<typeof ComposerCard>[0]> = {}) {
       ),
     type: (value: string, scrollHeight: number) => {
       node.scrollHeight = scrollHeight;
+      node.value = value;
       act(() => renderer.root.findByType("textarea").props.onChange({ currentTarget: { value } }));
     },
     resize: (scrollHeight: number) => {
@@ -2503,6 +2505,28 @@ test("a rail card with the reader in it opens when a narrower card rewraps the l
     expect(h.idle()).toBe(false);
   } finally {
     h.restore();
+  }
+});
+
+test("a rail card's EMPTY box stays one line though its placeholder wraps — a click, a switch away and back (Akshil, 2026-12-11)", () => {
+  const c = mountMeasured();
+  try {
+    // A narrow card: the placeholder wraps, so the empty box's scrollHeight
+    // is two lines.
+    c.node.scrollHeight = 60;
+    c.focusIn();
+    expect(c.idle()).toBe(true);
+    c.resize(60);
+    expect(c.idle()).toBe(true);
+    // Switched away and back with the caret still counted in.
+    c.rerender({ smallCardShown: false });
+    c.rerender({ smallCardShown: true });
+    expect(c.idle()).toBe(true);
+    // Words past the line still open it.
+    c.type("a long draft", 60);
+    expect(c.idle()).toBe(false);
+  } finally {
+    c.restore();
   }
 });
 
