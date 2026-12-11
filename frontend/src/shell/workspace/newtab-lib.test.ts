@@ -5,7 +5,7 @@ import {
   filterNewTabRows,
   homeRelative,
   moreRowKey,
-  newTabFlatMenu,
+  newTabNestMenu,
   newTabMenu,
   newTabOrder,
   isDefaultFavouriteName,
@@ -342,22 +342,17 @@ describe("the + menu", () => {
     ]);
   });
 
-  test("flat (D1621): the + rows, Favourites alone with a list, and one Recent list — apps, canvases and files, last used first, a page once", () => {
-    // Last stamped long ago, but its page was opened as a file a moment ago.
-    const app = desk("app", { at: 5 });
-    const flat = newTabFlatMenu(
-      input({
-        desk: [desk("old", { at: 1 }), app, desk("cv", { at: 1_699_999_990, canvas: { envLabel: "Unstable" } })],
-        favourites: [fav("1")],
-        // The app's own page, opened as a file, is listed once — as the app, at that newer use.
-        recents: [rec(1), rec(2), { url: app.href, fsPath: `${HOME}/app/index.html`, openedAt: new Date(1_700_000_600_000).toISOString() }],
-      }),
-    );
-    expect(flat.adds.map((a) => a.label)).toEqual(["New app", "Canvas"]);
-    expect(flat.favourites.id).toBe("favourites");
-    expect(flat.favourites.rows.map((r) => r.name)).toEqual(["f1"]);
-    expect(flat.recent.map((r) => r.name)).toEqual(["app", "r1.md", "r2.md", "cv", "old"]);
-    expect(new Set(flat.recent.map((r) => r.key)).size).toBe(flat.recent.length);
+  test("nested (D1621): recent canvases, recent apps and the favourites — canvases null where the feature is off", () => {
+    const i = input({
+      desk: [desk("old", { at: 1 }), desk("new", { at: 9 }), desk("cv", { at: 3, canvas: { envLabel: "Unstable" } })],
+      favourites: [fav("1"), fav("2", { missing: true })],
+      recents: [rec(1)],
+    });
+    const nest = newTabNestMenu(i);
+    expect(nest.apps.map((r) => r.name)).toEqual(["new", "old"]);
+    expect(nest.canvases?.map((r) => r.name)).toEqual(["cv"]);
+    expect(nest.favourites.map((r) => r.name)).toEqual(["f1"]);
+    expect(newTabNestMenu({ ...i, canvasesOn: false }).canvases).toBeNull();
   });
 
   test("no pages and no Settings: only the + rows and the four kinds", () => {

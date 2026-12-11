@@ -71,20 +71,29 @@
 // the Installed page while an update waits, the icon's dot at the row's end
 // and, closed, on the bar's + itself.
 //
-// WITH THE TASK RAIL ON THE LEFT BAR (D1621; Akshil, 2026-12-11: "we are
-// missing the + menu window A behaviour to make it consistent … bottom most
-// is recent and is scrollable but only that section … favourite is the only
-// nested dropdown") both copies of the menu are FLAT: Search, the "+" rows,
-// Community, Favourites — the one row that keeps a list behind it — and,
-// under a hairline, one Recent list (newtab-lib `newTabFlatMenu`: apps,
-// canvases and files together, last used first). Only that list scrolls;
-// the rows over it never leave view. And the bar's + is a door like its
-// neighbours (Bots, Tasks, New task): the pointer resting on it PREVIEWS the
-// menu, which goes when the pointer leaves door and menu; a click HOLDS it
-// (the door wears the held look) until the door's next click, a press
-// outside, Esc or a pick. A preview hands the keyboard back to where it was.
+// WITH THE TASK RAIL ON THE LEFT BAR (D1621; Akshil, 2026-12-11: "first item
+// is search untouched; second item tasks, nested dropdown, first item + new
+// task, then a separator and after that the list of tasks, reuse the +9
+// dropdown menu here; third item if canvas … + canvas then a separator and
+// recent canvases; fourth item local apps … + new app … recent apps; fifth
+// item file, first item Home, and below favourites list; above the separator
+// in a nested dropdown is not scrollable, visible every time, the rest is")
+// both copies of the menu read Search, Tasks, Canvases (with the feature),
+// Local apps, Files — each of the four a row with a list behind it
+// (`NestMenu`): its head row ("+ New task", "+ Canvas", "+ New app", "Home")
+// stays in view, and under a hairline the list scrolls — the rail's own
+// tasks, rowed as its count item's list rows them (rail-menu-tasks,
+// RailMoreList `MoreRowCells`; a pick opens the chat as a pick there does),
+// the recent canvases, the recent apps, the favourites (one saved on an
+// app's page wears the app's name and glyph). Community follows them. No
+// list has a search field: Search is the menu's first row. And the bar's +
+// is a door like its neighbours (Bots, Tasks, New task): the pointer resting
+// on it PREVIEWS the menu, which goes when the pointer leaves door and menu;
+// a click HOLDS it (the door wears the held look) until the door's next
+// click, a press outside, Esc or a pick. A preview hands the keyboard back
+// to where it was.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Clock, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Home, Plus, Search, Star, Store } from "lucide-react";
 import { railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -106,12 +115,17 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
 import {
   filterNewTabRows,
-  newTabFlatMenu,
+  NEW_TAB_CANVASES_PAGE,
   newTabMenu,
+  newTabNestMenu,
   type NewTabMenuKind,
   type NewTabRow,
   type NewTabSectionId,
 } from "./newtab-lib";
+import { TASKS_ICON } from "@shell/nav-icons";
+import { MoreRowCells } from "@shell/claude-rail/RailMoreList";
+import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
+import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
 
 const LUCIDE = { size: 14, strokeWidth: 2, "aria-hidden": true, className: "ws-tab-icon" } as const;
@@ -367,6 +381,67 @@ function KindMenu({
   );
 }
 
+/** ONE ROW WITH A LIST BEHIND IT, the nested menu's (header; D1621): `head`
+ *  — the list's first row — stays in view; under a hairline `children`, the
+ *  list's rows, scroll. No rows: the head alone. */
+function NestMenu({
+  label,
+  glyph,
+  head,
+  children,
+  rows,
+  listClass = "",
+  className,
+  onLive,
+  finalFocus,
+}: {
+  label: string;
+  glyph: ReactNode;
+  head: ReactNode;
+  children: ReactNode;
+  /** How many rows `children` holds. */
+  rows: number;
+  listClass?: string;
+  className: string;
+  onLive: (open: boolean) => void;
+  finalFocus: () => boolean | HTMLElement;
+}) {
+  const actions = useRef<MenuRootActions | null>(null);
+  return (
+    <DropdownMenuSub actionsRef={actions} onOpenChange={(next) => onLive(next)}>
+      <DropdownMenuSubTrigger className={ITEM}>
+        <span className="ws-newtab-ico" aria-hidden="true">
+          {glyph}
+        </span>
+        <span className="ws-newmenu-name">{label}</span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent
+        finalFocus={finalFocus}
+        sideOffset={6}
+        aria-label={label}
+        className={className + " ws-newmenu-nest"}
+        onKeyDown={(e) => {
+          // Esc closes this list only (`KindMenu`'s rule, above).
+          if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.preventBaseUIHandler();
+            actions.current?.close();
+          }
+        }}
+      >
+        {head}
+        {rows > 0 && (
+          <>
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+            <div className={"ws-newmenu-list" + (listClass ? " " + listClass : "")}>{children}</div>
+          </>
+        )}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
 export default function NewTabMenu({
   home,
   open,
@@ -426,9 +501,13 @@ export default function NewTabMenu({
   const input = useNewTabInput(home, opens);
   // COMMUNITY (header; D1619): the bar's icon, as a row.
   const community = useTasksLeft();
-  // FLAT with the task rail on the left bar (header; D1621).
-  const flat = community ? newTabFlatMenu(input) : null;
-  const { adds, kinds } = flat ? { adds: flat.adds, kinds: [flat.favourites] } : newTabMenu(input);
+  // NESTED with the task rail on the left bar (header; D1621).
+  const nest = community ? newTabNestMenu(input) : null;
+  const { adds, kinds } = newTabMenu(input);
+  // The rail's tasks, read as the menu opens (rail-menu-tasks).
+  const rail_ = nest && open ? railMenuTasks() : null;
+  const taskRows = rail_ ? rail_.items() : [];
+  const taskPlaceEnd = rail_ ? rail_.placeEnd() : false;
   // THE BAR'S + IS A DOOR (header; D1621): `held` — a click opened it, or
   // took its preview; false while the pointer's rest alone shows it.
   const [held, setHeld] = useState(true);
@@ -459,6 +538,33 @@ export default function NewTabMenu({
     window.addEventListener("blur", close);
     return () => window.removeEventListener("blur", close);
   }, [open, onOpenChange]);
+
+  // A PREVIEW GOES WHEN THE POINTER LEAVES A NESTED LIST TOO (D1621): the
+  // menu's own hover rule watches the door and the menu's first popup, so a
+  // pointer that went into a list and left from THERE kept the preview up.
+  // Once it has been in a list, a move onto anything that is not the menu or
+  // its door closes the preview after the same 250 ms of grace.
+  useEffect(() => {
+    if (!open || !hovers || held) return;
+    let timer = 0;
+    let wasInList = false;
+    const over = (e: MouseEvent) => {
+      const at = e.target instanceof Element ? e.target : null;
+      if (at?.closest('.ws-newmenu, [data-rail-door="new-tab"]')) {
+        window.clearTimeout(timer);
+        timer = 0;
+        wasInList = wasInList || !!at.closest(".ws-newmenu-sub");
+        return;
+      }
+      if (!wasInList || timer) return;
+      timer = window.setTimeout(() => onOpenChange(false), 250);
+    };
+    document.addEventListener("mouseover", over);
+    return () => {
+      document.removeEventListener("mouseover", over);
+      window.clearTimeout(timer);
+    };
+  }, [open, hovers, held, onOpenChange]);
 
   const pick = (r: NewTabRow) => {
     picked.current = "page";
@@ -499,6 +605,20 @@ export default function NewTabMenu({
   // back to its own row; closing WITH the menu it must give the menu's
   // answer, or its default — its row, gone, then the + — lands last.
   const subFinalFocus = () => (openNow.current ? true : finalFocus());
+
+  const plusIco = (
+    <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
+      +
+    </span>
+  );
+  /** One page row of a nested list: its glyph, its name, its place. */
+  const rowOf = (r: NewTabRow) => (
+    <DropdownMenuItem key={r.key} className={ITEM} title={r.location ? `${r.name} — ${r.location}` : r.name} onClick={() => pick(r)}>
+      <RowIcon icon={r.icon} />
+      <span className="ws-newmenu-name">{r.name}</span>
+      {r.location && <span className="ws-newtab-place">{r.location}</span>}
+    </DropdownMenuItem>
+  );
 
   return (
     <DropdownMenu
@@ -576,7 +696,7 @@ export default function NewTabMenu({
         // by the 8px the rail's cards keep from it.
         sideOffset={rail ? 18 : 4}
         aria-label="New tab"
-        className={POPUP + (flat ? " ws-newmenu-flat" : "")}
+        className={POPUP}
         finalFocus={finalFocus}
       >
         <DropdownMenuItem className={ITEM} onClick={search}>
@@ -586,75 +706,168 @@ export default function NewTabMenu({
           <span className="ws-newmenu-name">Search</span>
           {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
         </DropdownMenuItem>
-        {adds.map((a) => (
-          <DropdownMenuItem
-            key={a.key}
-            className={ITEM + " ws-newmenu-add"}
-            onClick={() => {
-              picked.current = a.href === null ? "own" : "page";
-              if (a.href === null) onNewApp();
-              else onOpenPage(a.href);
-            }}
-          >
-            <span className="ws-newtab-ico ws-newtab-plus" aria-hidden="true">
-              +
-            </span>
-            <span className="ws-newmenu-name">{a.label}</span>
-          </DropdownMenuItem>
-        ))}
-        {community && (
-          <DropdownMenuItem
-            className={ITEM}
-            title={marketTip || undefined}
-            onClick={() => {
-              picked.current = "page";
-              onOpenPage(marketWaits ? "/marketplace/installed" : "/marketplace");
-            }}
-          >
-            <span className="ws-newtab-ico" aria-hidden="true">
-              <Store {...LUCIDE} />
-            </span>
-            <span className="ws-newmenu-name">Community</span>
-            {marketWaits && <span className="ws-newmenu-dot" aria-hidden="true" />}
-          </DropdownMenuItem>
-        )}
-        {!flat && <DropdownMenuSeparator className="ws-newmenu-sep" />}
-        {kinds.map((k) =>
-          // Nothing behind it: the row keeps its place, dimmed.
-          k.rows.length === 0 ? (
-            <DropdownMenuItem key={k.id} disabled className={ITEM}>
-              {kindLabel(k)}
-            </DropdownMenuItem>
-          ) : (
-            <KindMenu
-              key={k.id}
-              kind={k}
-              menuOpen={open}
-              className={subClass(k.id)}
-              onLive={onLive(k.id)}
-              finalFocus={subFinalFocus}
-              onPick={pick}
-            />
-          ),
-        )}
-        {flat && flat.recent.length > 0 && (
+        {nest ? (
           <>
-            <DropdownMenuSeparator className="ws-newmenu-sep" />
-            {/* The one part that scrolls (header; D1621). */}
-            <div className="ws-newmenu-recent" role="group" aria-label="Recent">
-              {flat.recent.map((r) => (
+            <NestMenu
+              label="Tasks"
+              glyph={TASKS_ICON}
+              className={subClass("tasks")}
+              onLive={onLive("tasks")}
+              finalFocus={subFinalFocus}
+              rows={taskRows.length}
+              listClass="ws-newmenu-tasks"
+              head={
                 <DropdownMenuItem
-                  key={r.key}
-                  className={ITEM}
-                  title={r.location ? `${r.name} — ${r.location}` : r.name}
-                  onClick={() => pick(r)}
+                  className={ITEM + " ws-newmenu-add"}
+                  onClick={() => {
+                    // The rail's New task card (or, with no rail to open it, the Tasks page).
+                    if (openPlusDoor()) picked.current = "own";
+                    else {
+                      picked.current = "page";
+                      onOpenPage("/tasks");
+                    }
+                  }}
                 >
-                  <RowIcon icon={r.icon} />
-                  <span className="ws-newmenu-name">{r.name}</span>
-                  {r.location && <span className="ws-newtab-place">{r.location}</span>}
+                  {plusIco}
+                  <span className="ws-newmenu-name">New task</span>
+                </DropdownMenuItem>
+              }
+            >
+              {taskRows.map((it) => (
+                <DropdownMenuItem
+                  key={it.key}
+                  className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
+                  label={it.title}
+                  onClick={() => {
+                    picked.current = "own";
+                    rail_?.pick(it.key);
+                  }}
+                >
+                  <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
                 </DropdownMenuItem>
               ))}
-            </div>
+            </NestMenu>
+            {nest.canvases && (
+              <NestMenu
+                label="Canvases"
+                glyph={KIND_GLYPH.canvases}
+                className={subClass("canvases")}
+                onLive={onLive("canvases")}
+                finalFocus={subFinalFocus}
+                rows={nest.canvases.length}
+                head={
+                  <DropdownMenuItem
+                    className={ITEM + " ws-newmenu-add"}
+                    onClick={() => {
+                      picked.current = "page";
+                      onOpenPage(NEW_TAB_CANVASES_PAGE);
+                    }}
+                  >
+                    {plusIco}
+                    <span className="ws-newmenu-name">Canvas</span>
+                  </DropdownMenuItem>
+                }
+              >
+                {nest.canvases.map(rowOf)}
+              </NestMenu>
+            )}
+            <NestMenu
+              label="Local apps"
+              glyph={KIND_GLYPH.projects}
+              className={subClass("projects")}
+              onLive={onLive("projects")}
+              finalFocus={subFinalFocus}
+              rows={nest.apps.length}
+              head={
+                <DropdownMenuItem
+                  className={ITEM + " ws-newmenu-add"}
+                  onClick={() => {
+                    picked.current = "own";
+                    onNewApp();
+                  }}
+                >
+                  {plusIco}
+                  <span className="ws-newmenu-name">New app</span>
+                </DropdownMenuItem>
+              }
+            >
+              {nest.apps.map(rowOf)}
+            </NestMenu>
+            <NestMenu
+              label="Files"
+              glyph={<FolderOpen {...LUCIDE} />}
+              className={subClass("files")}
+              onLive={onLive("files")}
+              finalFocus={subFinalFocus}
+              rows={nest.favourites.length}
+              head={
+                <DropdownMenuItem
+                  className={ITEM}
+                  onClick={() => {
+                    picked.current = "page";
+                    onOpenPage("/home");
+                  }}
+                >
+                  <span className="ws-newtab-ico" aria-hidden="true">
+                    <Home {...LUCIDE} />
+                  </span>
+                  <span className="ws-newmenu-name">Home</span>
+                </DropdownMenuItem>
+              }
+            >
+              {nest.favourites.map(rowOf)}
+            </NestMenu>
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+            <DropdownMenuItem
+              className={ITEM}
+              title={marketTip || undefined}
+              onClick={() => {
+                picked.current = "page";
+                onOpenPage(marketWaits ? "/marketplace/installed" : "/marketplace");
+              }}
+            >
+              <span className="ws-newtab-ico" aria-hidden="true">
+                <Store {...LUCIDE} />
+              </span>
+              <span className="ws-newmenu-name">Community</span>
+              {marketWaits && <span className="ws-newmenu-dot" aria-hidden="true" />}
+            </DropdownMenuItem>
+          </>
+        ) : (
+          <>
+            {adds.map((a) => (
+              <DropdownMenuItem
+                key={a.key}
+                className={ITEM + " ws-newmenu-add"}
+                onClick={() => {
+                  picked.current = a.href === null ? "own" : "page";
+                  if (a.href === null) onNewApp();
+                  else onOpenPage(a.href);
+                }}
+              >
+                {plusIco}
+                <span className="ws-newmenu-name">{a.label}</span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+            {kinds.map((k) =>
+              // Nothing behind it: the row keeps its place, dimmed.
+              k.rows.length === 0 ? (
+                <DropdownMenuItem key={k.id} disabled className={ITEM}>
+                  {kindLabel(k)}
+                </DropdownMenuItem>
+              ) : (
+                <KindMenu
+                  key={k.id}
+                  kind={k}
+                  menuOpen={open}
+                  className={subClass(k.id)}
+                  onLive={onLive(k.id)}
+                  finalFocus={subFinalFocus}
+                  onPick={pick}
+                />
+              ),
+            )}
           </>
         )}
       </DropdownMenuContent>

@@ -84,6 +84,41 @@ export function CountIcon() {
   );
 }
 
+/** ONE ROW'S CELLS — the status ring, the name (pill and title), the count,
+ *  the time — for the list below and for the + menu's Tasks list (NewTabMenu;
+ *  D1621), which draws the same rows. Every row draws all its cells, empty
+ *  or not: the count and the time line up down the list (claude-rail.css, a
+ *  subgrid). The pill and the title are ONE cell — the title right after its
+ *  own pill, never after the widest pill in the list (owner, 2026-12-07: "it
+ *  should be tag and name, why is there unnecessary padding") — or the title
+ *  then its pill (`placeEnd`), the pill pushed against the count by the
+ *  title's slack: either way the row's own width. */
+export function MoreRowCells({ it, placeEnd = false }: { it: MoreListItem; placeEnd?: boolean }) {
+  return (
+    <>
+      <span className="claude-rail-more-ring">
+        <StatusIcon {...it.ring} quiet />
+      </span>
+      <span className="claude-rail-more-name">
+        {it.place && !placeEnd ? <span className="place-tag">{it.place}</span> : null}
+        <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
+        {it.place && placeEnd ? <span className="place-tag">{it.place}</span> : null}
+      </span>
+      <span className="tasks-row-msgs">
+        {it.count ? (
+          <>
+            {it.count}
+            <span className="tasks-row-msgs-icon" aria-hidden="true">
+              <CountIcon />
+            </span>
+          </>
+        ) : null}
+      </span>
+      <span className="tasks-row-time">{it.when}</span>
+    </>
+  );
+}
+
 const sameBox = (a: Box | null, b: Box | null) =>
   a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 
@@ -234,32 +269,7 @@ export default function RailMoreList({
               }
             : {})}
         >
-          {/* Every row draws all its cells, empty or not: the count and the
-              time line up down the list (claude-rail.css, a subgrid). The pill
-              and the title are ONE cell — the title right after its own pill,
-              never after the widest pill in the list (owner, 2026-12-07: "it
-              should be tag and name, why is there unnecessary padding") — or
-              the title then its pill (`placeEnd`), the pill pushed against the
-              count by the title's slack: either way the row's own width. */}
-          <span className="claude-rail-more-ring">
-            <StatusIcon {...it.ring} quiet />
-          </span>
-          <span className="claude-rail-more-name">
-            {it.place && !placeEnd ? <span className="place-tag">{it.place}</span> : null}
-            <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
-            {it.place && placeEnd ? <span className="place-tag">{it.place}</span> : null}
-          </span>
-          <span className="tasks-row-msgs">
-            {it.count ? (
-              <>
-                {it.count}
-                <span className="tasks-row-msgs-icon" aria-hidden="true">
-                  <CountIcon />
-                </span>
-              </>
-            ) : null}
-          </span>
-          <span className="tasks-row-time">{it.when}</span>
+          <MoreRowCells it={it} placeEnd={placeEnd} />
         </button>
       ))}
     </div>,

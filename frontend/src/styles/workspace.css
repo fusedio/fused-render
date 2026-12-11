@@ -313,25 +313,52 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-/* THE FLAT + MENU (NewTabMenu, D1621): the rows over the hairline never
-   leave view — the popup is a column that does not scroll itself; its last
-   section, Recent, does. */
-.ws-newmenu.ws-newmenu-flat {
+/* A NESTED LIST (NewTabMenu `NestMenu`, D1621): its head row never leaves
+   view — the popup is a column that does not scroll itself; the rows under
+   the hairline (.ws-newmenu-list) do. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-nest {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  min-width: 260px;
-  max-width: 380px;
 }
-.ws-newmenu.ws-newmenu-flat > * {
+.ws-newmenu.ws-newmenu-nest > * {
   flex: 0 0 auto;
 }
-.ws-newmenu.ws-newmenu-flat > .ws-newmenu-recent {
+.ws-newmenu.ws-newmenu-nest > .ws-newmenu-list {
   flex: 0 1 auto;
-  min-height: 0;
-  max-height: 308px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+}
+/* THE TASKS LIST is the rail's count item's list (claude-rail.css
+   `.claude-rail-more-list`): its rows and its four columns — the status
+   ring, the name, the count, the time — in the menu's box. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-nest:has(> .ws-newmenu-tasks) {
+  min-width: 380px;
+  max-width: 480px;
+}
+.ws-newmenu .ws-newmenu-tasks {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-content: start;
+  margin: 0 -5px -5px;
+}
+.ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 36px;
+  padding: 9px 14px;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--fg);
+  cursor: pointer;
+  outline: none;
+}
+.ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row[data-highlighted],
+.ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row.is-current {
+  background: var(--row-bg-hover);
+  color: var(--fg);
 }
 .ws-newmenu .ws-newmenu-empty {
   display: flex;

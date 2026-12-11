@@ -304,40 +304,27 @@ export function newTabMenu(input: NewTabInput): NewTabMenuShape {
   };
 }
 
-/** THE + MENU WITH THE TASK RAIL ON THE LEFT BAR (D1621): what stands below
- *  Search. */
-export interface NewTabFlatMenu {
-  /** The "+" rows, as `newTabMenu` has them. */
-  adds: NewTabMenuAdd[];
-  /** The one kind that keeps a submenu. */
-  favourites: NewTabMenuKind;
-  /** The menu's last, scrolling section. */
-  recent: NewTabRow[];
+/** THE + MENU WITH THE TASK RAIL ON THE LEFT BAR (D1621): the lists behind
+ *  its rows, each in its own order. */
+export interface NewTabNestMenu {
+  /** Recent canvases, last used first; null where the feature is off (no
+   *  Canvases row at all). */
+  canvases: NewTabRow[] | null;
+  /** Recent apps, last used first. */
+  apps: NewTabRow[];
+  /** The favourites, in the sidebar's order — one saved on an app's page
+   *  wears the app's name and glyph (`newTabRows`). */
+  favourites: NewTabRow[];
 }
 
-/** THE + MENU, FLAT (D1621; Akshil, 2026-12-11: "bottom most is recent and
- *  is scrollable but only that section, rest all remain in view at all time
- *  … favourite is the only nested dropdown"): the "+" rows and Favourites as
- *  `newTabMenu` has them, and ONE recent list in place of the Apps, Canvases
- *  and Recent files submenus — their rows together, last used first (a row
- *  with no clock last, each kind's own order kept among equals), a page
- *  listed once (the app's row, not the file that is its page, at the newer
- *  of their two uses). */
-export function newTabFlatMenu(input: NewTabInput): NewTabFlatMenu {
-  const { adds, kinds } = newTabMenu(input);
+/** THE + MENU, NESTED (D1621; Akshil, 2026-12-11: "second item tasks …
+ *  third item if canvas, nested dropdown, + canvas then a separator and
+ *  recent canvases … fourth item local apps … fifth item file, first item
+ *  Home, and below favourites list"): the rows the Canvases, Local apps and
+ *  Files lists hold. The Tasks list is the rail's own (rail-menu-tasks). */
+export function newTabNestMenu(input: NewTabInput): NewTabNestMenu {
   const rows = newTabRows(input);
-  // A page listed twice (an app, and its page among the recent files) keeps
-  // its first row — the app's — at the NEWEST of the two clocks.
-  const byPage = new Map<string, NewTabRow>();
-  for (const r of [...rows.projects, ...rows.canvases, ...rows.recent]) {
-    const page = r.href.split(/[?#]/)[0];
-    const kept = byPage.get(page);
-    if (!kept) byPage.set(page, { ...r });
-    else if ((r.at ?? -1) > (kept.at ?? -1)) kept.at = r.at;
-  }
-  const recent = [...byPage.values()].sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
-  const favourites = kinds.find((k) => k.id === "favourites")!;
-  return { adds, favourites, recent };
+  return { canvases: input.canvasesOn ? rows.canvases : null, apps: rows.projects, favourites: rows.favourites };
 }
 
 /** A submenu's search (NewTabMenu): the rows whose name — or place, the dim

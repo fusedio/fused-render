@@ -14558,9 +14558,10 @@ off side.
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
   its shortcut; D1621: a hover previews the menu, a click holds it, and with
-  the preference on the menu is flat — Search, the "+" rows, Community,
-  Favourites with its list, then one Recent list, the only part that
-  scrolls), Bots, Tasks, the New chat door, then the chats; then the
+  the preference on the menu reads Search, Tasks, Canvases, Local apps,
+  Files, Community — each of the four a list whose head row ("+ New task",
+  "+ Canvas", "+ New app", "Home") stays in view over the scrolling recent
+  tasks, canvases, apps and favourites), Bots, Tasks, the New chat door, then the chats; then the
   favourites and the pinned bots above the setup ring and Settings. Bots and
   Tasks there are the rail's own doors (D1620), each with a window A card as
   the New chat door has: a hover previews the page's card (the Tasks page; the

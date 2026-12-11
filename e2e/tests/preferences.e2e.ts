@@ -164,6 +164,10 @@ describe('Preferences', () => {
     await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
     await plus.click();
+    // The menu's rows (D1621): each of the four has a list behind it.
+    for (const name of ['Search', 'Tasks', 'Local apps', 'Files']) {
+      await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toBeVisible();
+    }
     const community = browser.locator('.ws-newmenu [role="menuitem"]:has-text("Community")');
     await community.waitFor();
     await community.click();
