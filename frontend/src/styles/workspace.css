@@ -1233,20 +1233,28 @@ html.ws-panel-detaching * {
 }
 /* … it is a door of the bar like the ones above it, with their hover wash and
    their held one while the panel shows the Claude home (sidebar.css
-   `.sidebar-rail-btn:hover`, `.active`), and a group's hairline under it. */
+   `.sidebar-rail-btn:hover`, `.active`). So is the copy of the strip's + over
+   it (NewTabMenu `rail`; D1616). NO HAIRLINE UNDER THEM (D1616; Akshil,
+   2026-12-11: "remove separator below the new task icon"): the rings follow
+   at the doors' own step. */
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"] {
   margin-bottom: 0;
 }
-#sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"]:is(:hover, .is-open) {
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="plus"], [data-rail-door="new-tab"]):is(:hover, .is-open) {
   background: rgba(var(--tint), 0.08);
 }
-#sidebar .sidebar-rail-seat .claude-rail-nav::after {
-  content: "";
-  width: 28px;
-  height: 1px;
-  flex: 0 0 auto;
-  margin: 4px 0;
-  background: var(--rail-sep);
+/* …the bar's 28px wash, not the rings' wider one (claude-rail.css
+   `.claude-rail-nav .sidebar-rail-btn::after`). */
+#sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="new-tab"]:is(:hover, .is-open)::after {
+  background: none;
+  box-shadow: none;
+}
+/* THE FIRST RING ONE DOOR'S STEP UNDER THE NEW TASK DOOR (28px and 4px), now
+   that nothing stands between them: the column's own 2px of room for a
+   ring's wash (claude-rail.css `.has-nav .sidebar-rail-items`) counts in the
+   gap. */
+#sidebar .sidebar-rail-seat > .claude-rail.has-nav > .sidebar-rail-items {
+  margin-top: 2px;
 }
 /* THE BAR'S RIGHT EDGE IS A LINE THE RAIL'S BOX RUNS OVER (above: "ITS BOX
    RUNS TO THE BAR'S OUTER EDGE"): a border is outside the bar's clip, so the
