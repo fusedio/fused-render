@@ -194,6 +194,7 @@ import { createPortal } from "react-dom";
 import { SquarePen } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import ContextMenu from "@platform/ui/ContextMenu";
+import { useUrlVersion } from "@platform/lib/hooks";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
@@ -3007,6 +3008,10 @@ export function ClaudeRail({
   // double-click — the page in its tab, as the bar's icon opened it — are
   // these doors' too. On a rail at the window's right no door is drawn.
   const navDoors = plusPops;
+  // The doors' "this is the page on screen" (`navDoor` `isHere`) is read
+  // from the address at render: re-render when it moves, as the bar's icons
+  // these doors replace did (a tab switch left the last door lit).
+  useUrlVersion();
   const navPulse = useTasksPulse();
   const navBotsPulse = useBotsPulse(navDoors && botsOffered);
   const tasksDoorRef = useRef<HTMLAnchorElement | null>(null);

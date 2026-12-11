@@ -470,6 +470,7 @@ export default function NewTabMenu({
   onSearch,
   returnFocus,
   rail = false,
+  holdSeq = 0,
 }: {
   home: string;
   open: boolean;
@@ -487,6 +488,9 @@ export default function NewTabMenu({
   returnFocus?: (toShownTab: boolean) => HTMLElement | null | false;
   /** The left bar's copy (header): the bar's door, its menu beside it. */
   rail?: boolean;
+  /** Counts up when the host wants the standing menu HELD (⌘T pressed while
+   *  the bar's copy only previews): a preview becomes a held menu. */
+  holdSeq?: number;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -532,6 +536,13 @@ export default function NewTabMenu({
   const [held, setHeld] = useState(true);
   const heldNow = useRef(held);
   heldNow.current = held;
+  // The host's ask (⌘T over a preview): hold what stands.
+  const holdSeen = useRef(holdSeq);
+  useEffect(() => {
+    if (holdSeen.current === holdSeq) return;
+    holdSeen.current = holdSeq;
+    if (open) setHeld(true);
+  }, [holdSeq, open]);
   // What had the keyboard when a preview came up: it gets it back.
   const previewFrom = useRef<HTMLElement | null>(null);
   const market = useMarketplacePulse(community);
@@ -758,6 +769,8 @@ export default function NewTabMenu({
                   key={it.key}
                   className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
                   {...(it.current ? { "aria-current": "true" as const } : {})}
+                  // A cut title's whole words, as the menu's other rows say theirs.
+                  title={it.place ? `${it.title} — ${it.place}` : it.title}
                   label={it.title}
                   onClick={() => {
                     picked.current = "own";

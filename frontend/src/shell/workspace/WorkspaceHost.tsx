@@ -1160,8 +1160,13 @@ export default function WorkspaceHost({
     // The left bar's copy of the menu is up (D1616): the same menu, already
     // open, with the keyboard on it. A second one over it would leave two
     // menus up and two answers to where the keys go when they close
-    // (Bugbot on #2867).
-    if (railMenu) return true;
+    // (Bugbot on #2867). A PREVIEW of it (the pointer resting on the bar's
+    // +, D1621) is held by the key instead of ignored: the reader asked for
+    // the menu, and it must not go when the pointer moves on.
+    if (railMenu) {
+      setRailHold((n) => n + 1);
+      return true;
+    }
     // Pressed inside a tab's frame: that frame gets the keyboard back if the
     // menu closes with nothing picked (`menuReturn`).
     const from = document.activeElement;
@@ -2189,6 +2194,7 @@ export default function WorkspaceHost({
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
   const [railMenu, setRailMenu] = useState(false);
+  const [railHold, setRailHold] = useState(0);
   // The frame ⌘T was pressed in, until a pick (or the +'s own click) says
   // the keyboard has somewhere else to be.
   const menuReturn = useRef<HTMLIFrameElement | null>(null);
@@ -2700,6 +2706,7 @@ export default function WorkspaceHost({
         open={open}
         onOpenChange={onOpenChange}
         rail={rail}
+        holdSeq={rail ? railHold : 0}
         onOpenPage={(href) => {
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
@@ -2732,7 +2739,7 @@ export default function WorkspaceHost({
   const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st]);
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, frames, st, tasksLeft],
+    [home, railMenu, railHold, frames, st, tasksLeft],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
