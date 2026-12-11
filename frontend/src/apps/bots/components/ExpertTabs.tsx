@@ -109,15 +109,12 @@ export function MemoryTab({ s, memory, path, chat }: { s: Expert; memory: string
   const grouped = strong.length > 0 && once.length > 0 && facts.length >= 6;
   return (
     <div className="xp-tab">
-      <div className="xp-sum">
-        <span>{plural(facts.length, "thing")}{strong.length ? ` · ${strong.length} confirmed more than once` : ""}</span>
-        {fileBtn}
-      </div>
       {grouped ? <>
         <Section label={`Sure of · ${strong.length}`}><ul className="xp-cards">{strong.map(card)}</ul></Section>
         <Section label={`Seen once · ${once.length}`}><ul className="xp-cards">{once.map(card)}</ul></Section>
       </> : <ul className="xp-cards">{sorted.map(card)}</ul>}
       {facts.length < 6 ? <Tip>It adds a line when a conversation proves something, and raises its count each time it holds up again. Tell it in chat to fix or forget a line.</Tip> : null}
+      <div className="xp-actions">{fileBtn}</div>
     </div>
   );
 }

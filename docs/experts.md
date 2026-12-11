@@ -680,9 +680,10 @@ false`; a failed config read counts as bots being there) drive it:
   header, and its settings dialog says "This one is from <App>." (§19).
 - **The pane** (`ExpertPane.tsx`, in the preview column): tabs Overview (first and default), Memory (with its
   line count), Skills (with its count) and Learning (a dot while entries wait); the last three in `ExpertTabs.tsx`.
-  **Memory**: "n things · m confirmed more than once" and a memory.md button (opens it in the explorer); each
+  **Memory**: each
   `- [count · date] fact` line a card, strongest first, with a five-step strength bar, "Confirmed n×" or "Seen
-  once" and its day; grouped Sure of / Seen once from six lines with both; hovering a card shows Ask and Forget,
+  once" and its day; grouped Sure of / Seen once from six lines with both, then a memory.md button (opens it in the
+  explorer); hovering a card shows Ask and Forget,
   each a request put in its chat's composer (the pane never edits memory itself). A file with no such lines shows
   as written. **Skills**: a card per skill (its title, the description's first sentence, and minutes to read);
   one opens to the words that open it (the description's "Use when…" list), an outline of its `##` sections,
