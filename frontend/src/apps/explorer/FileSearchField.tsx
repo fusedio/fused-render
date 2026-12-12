@@ -37,6 +37,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { navigate } from "@platform/lib/router";
 import { dirname } from "@apps/explorer/lib/fs-actions";
+import { carryTyping } from "@apps/explorer/listing/typing-carry";
 import { useListingSearch } from "@apps/explorer/listing/useListingSearch";
 import { useTypedPathAddress } from "@apps/explorer/listing/useTypedPathAddress";
 import { useCompletion } from "@apps/explorer/listing/useCompletion";
@@ -138,6 +139,9 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
     // file's own path as a "committed" search query.
     if (isPristineQuery(q, parentPath, home, fsPath)) return;
     firedRef.current = true;
+    // What is typed while the page changes is kept for the folder's own field
+    // (listing/typing-carry.ts; D1618): the same hand-off a new tab's bar makes.
+    carryTyping(searchInputRef.current, query);
     navigate(parentPath, { isDir: true, q: query });
   });
 

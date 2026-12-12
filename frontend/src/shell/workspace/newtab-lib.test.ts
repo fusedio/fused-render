@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  NEW_TAB_PAGE_CAPS,
+  NEW_TAB_PAGE_TITLES,
   NEW_TAB_SECTION_MAX,
   addRowKey,
   filterNewTabRows,
@@ -7,7 +9,7 @@ import {
   moreRowKey,
   newTabNestMenu,
   newTabMenu,
-  newTabOrder,
+  newTabPageOrder,
   isDefaultFavouriteName,
   newTabSections,
   parentLocation,
@@ -112,6 +114,51 @@ describe("newTabSections", () => {
     expect(full[2].rows).toHaveLength(3);
     const three = newTabSections(input({ desk: ["a", "b", "c"].map((n) => desk(n)) }));
     expect(three.map((x) => x.more)).toEqual([null, null]);
+  });
+
+  test("the launcher's own counts: six app cards, three canvases, five rows a column (D1618)", () => {
+    const eight = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    const recents = eight.map((n) => ({ url: "/explorer/view/Users/me/" + n, fsPath: HOME + "/" + n, openedAt: "2026-11-30T00:00:00Z" }));
+    const s = newTabSections(
+      input({
+        desk: [...eight.map((n) => desk(n)), ...eight.map((n) => desk("c" + n, { canvas: { envLabel: "Unstable" } }))],
+        favourites: eight.map((n) => fav(n)),
+        recents,
+      }),
+      new Set(),
+      NEW_TAB_PAGE_CAPS,
+    );
+    expect(s.map((x) => [x.id, x.rows.length])).toEqual([
+      ["projects", 6],
+      ["canvases", 3],
+      ["favourites", 5],
+      ["recent", 5],
+    ]);
+    // "See more" is measured against the count drawn, not the sidebar's three.
+    expect(s.map((x) => x.more !== null)).toEqual([true, true, true, false]);
+    const six = newTabSections(input({ desk: eight.slice(0, 6).map((n) => desk(n)) }), new Set(), NEW_TAB_PAGE_CAPS);
+    expect(six[0].rows).toHaveLength(6);
+    expect(six[0].more).toBeNull();
+    // A kind the page names no count for keeps the sidebar's.
+    expect(newTabSections(input({ desk: eight.map((n) => desk(n)) }), new Set(), { recent: 5 })[0].rows).toHaveLength(3);
+  });
+
+  test("the launcher's canvases are Recent canvases: the three last used, newest first (D1618)", () => {
+    expect(NEW_TAB_PAGE_TITLES).toEqual({ canvases: "Recent canvases" });
+    const cv = (name: string, at: number | null) => desk(name, { at, canvas: { envLabel: "Fused prod" } });
+    const s = newTabSections(
+      input({ desk: [cv("old", 10), cv("newest", 40), cv("never", null), cv("mid", 30), cv("older", 20)] }),
+      new Set(),
+      NEW_TAB_PAGE_CAPS,
+    );
+    const canvases = s.find((x) => x.id === "canvases")!;
+    expect(canvases.rows.map((r) => [r.name, r.location, r.at])).toEqual([
+      ["newest", "Fused prod", 40],
+      ["mid", "Fused prod", 30],
+      ["older", "Fused prod", 20],
+    ]);
+    // The other two wait behind "See more", as every kind's do.
+    expect(canvases.more).not.toBeNull();
   });
 
   test("See more pressed: the whole kind in place, in the same order, and See more is gone", () => {
@@ -247,14 +294,18 @@ describe("the keyboard order", () => {
       recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "2026-11-30T00:00:00Z" }],
     }),
   );
-  const order = newTabOrder(sections);
-  const first = addRowKey("projects");
+  // The launcher's Start cards lead the list (NewTab; D1618): a kind's "+" is
+  // one of them, so it is walked there and not again at its kind's head.
+  const first = "start:task";
+  const order = newTabPageOrder([first, addRowKey("projects"), addRowKey("canvases"), "start:files"], sections);
 
-  test("each section's + row, its rows, then its See more, in reading order", () => {
+  test("the Start cards, then each kind's rows and its See more, in reading order", () => {
     expect(order).toEqual([
       first,
-      "projects:" + HOME + "/Fused/app/a",
+      addRowKey("projects"),
       addRowKey("canvases"),
+      "start:files",
+      "projects:" + HOME + "/Fused/app/a",
       "canvases:" + HOME + "/Fused/app/c1",
       "canvases:" + HOME + "/Fused/app/c2",
       "canvases:" + HOME + "/Fused/app/c3",

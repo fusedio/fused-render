@@ -55,7 +55,7 @@ describe('Tabs', () => {
     await expect(tabs.getByRole('tab', 'Home')).toHaveAttribute('aria-selected', 'false');
   });
 
-  test('New app in the New tab menu opens the New app dialog', async ({ app, agent, browser, screen }) => {
+  test('New app on the new tab page opens the New app dialog', async ({ app, browser, screen }) => {
     const dialog = screen.getByRole('dialog', 'New app');
     // The dialog's idea chips are a Math.random shuffle (starterPrompts.tsx),
     // and the recording checks the chips on its end screen: seed the shuffle
@@ -75,7 +75,10 @@ describe('Tabs', () => {
     // was still loading needed extra taps to keep the menu open.
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
 
-    await agent.act('open the New tab menu and choose New app');
+    // Plain locators: the strip's + opens the new tab page (D1618), whose
+    // Start row holds the New app card.
+    await browser.locator('.ws-strip-new').click();
+    await browser.frameLocator('iframe[title="New tab"]').locator('.ws-newtab-cards.is-start > :has-text("New app")').click();
 
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('textbox', 'What do you want to build?')).toBeVisible();

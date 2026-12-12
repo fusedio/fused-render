@@ -119,7 +119,14 @@ export function searchAffordance(
    * instead" floating above it has nothing left to add.
    */
   hasCompletions: boolean,
+  /**
+   * The box stands over no folder (SearchField's `bare`, a new tab's bar;
+   * D1618): the offer says "Search for", not "Search this folder for" — there
+   * is no folder on the page to call this one.
+   */
+  bare = false,
 ): SearchAffordance {
+  const searchFor = bare ? "Search for" : "Search this folder for";
   if (pristine) return NOTHING;
   const trimmed = query.trim();
   if (!searching || trimmed === "") return NOTHING;
@@ -129,7 +136,7 @@ export function searchAffordance(
     const leaf = basename(trimmed);
     return {
       notice: pathNotFoundMessage(query),
-      action: { label: `Search this folder for "${leaf}"`, query: leaf, commitInPlace: false },
+      action: { label: `${searchFor} "${leaf}"`, query: leaf, commitInPlace: false },
     };
   }
   if (!awaitingCommit) return NOTHING;
@@ -144,6 +151,6 @@ export function searchAffordance(
   const folder = folderToOpen(trimmed);
   const label = folder
     ? `Press Enter to open ${folder} and search`
-    : `Search this folder for "${trimmed}"`;
+    : `${searchFor} "${trimmed}"`;
   return { notice: null, action: { label, query: trimmed, commitInPlace: true } };
 }

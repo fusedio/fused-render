@@ -171,8 +171,9 @@ type RowId =
   | { kind: "ai" }
   | { kind: "lead"; key: string };
 
-/** ROWS AHEAD OF THE RESULTS, a caller's own (the New tab page's "Switch to
- *  tab", shell/workspace/NewTab): drawn above the note and the list while a
+/** ROWS AHEAD OF THE RESULTS, a caller's own (they were the New tab page's
+ *  "Switch to tab"; that page wears the explorer's path bar now, D1618, and
+ *  no caller passes any today): drawn above the note and the list while a
  *  query is typed, and the FIRST rows of the one keyboard list — pre-selected
  *  like the Open row, ↑/↓ walk them then the results, Enter on one is
  *  `onPick`. The caller draws them (`render`): a listbox with id `listId`
@@ -473,7 +474,8 @@ export function FilesSearch({
 }: {
   home: string;
   initialQuery: string;
-  /** THE BOX IN A CARD'S HEAD (a new tab's page, shell/workspace NewTab):
+  /** THE BOX IN A CARD'S HEAD (it was a new tab's page; no caller passes it
+   *  today, D1618):
    *  given, this box draws only itself where it is mounted and its
    *  results — notes, banners, the list — in `resultsHost` (null: not drawn
    *  yet, no results drawn). It then keeps to itself: no page-wide "typing

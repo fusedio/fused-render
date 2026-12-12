@@ -20,6 +20,7 @@
 // still resolves the path, never the action row" gets its own test below,
 // not just an inference from the source.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { resetTypingCarry } from "@apps/explorer/listing/typing-carry";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { createElement } from "react";
 import { Clock, Deferred } from "@apps/explorer/listing/hook-harness";
@@ -116,6 +117,8 @@ const clock = new Clock();
 const mounted: ReactTestRenderer[] = [];
 
 beforeEach(() => {
+  // …nor one another file's test left (bun shares the module between files).
+  resetTypingCarry();
   configReply = new Deferred<{ home: string }>();
   listDirEntries = {};
   statOkPaths = new Set();
@@ -140,6 +143,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A hand-off made in one test must not leave its typing carry (3 s) for
+  // the next field mounted (typing-carry.ts).
+  resetTypingCarry();
   while (mounted.length) {
     const renderer = mounted.pop()!;
     act(() => renderer.unmount());

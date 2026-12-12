@@ -14067,11 +14067,17 @@ off side.
   the time simply stays; a task with no time keeps the star's box (standing
   in a panel, under the pointer in a window). One-row heads keep the count ↔
   star and time ↔ Open slots.
-- **WS-44 New tab (D1516).** A + stands right after the last tab (icon
+- **WS-44 New tab (D1516, D1618).** A + stands right after the last tab (icon
   only, "New tab (⌘T)"); once the tabs fill the bar it stands at the bar's
-  right end, never clipped (D1586). A click, or ⌘T with the
-  keyboard anywhere in the window (the host or any of its frames), opens a
-  MENU under the + (owner, 2026-12-01; D1550), not a tab. Top to bottom:
+  right end, never clipped (D1586). AS OF D1618 (Akshil, 2026-12-12: "this
+  is replacement for new tab, on new tab button click we open this and show
+  this whole"): a click, or ⌘T with the keyboard anywhere in the window
+  (the host or any of its frames), opens the `/new-tab` page described
+  below in a tab of its own, one more each time, with the caret in the
+  page's path bar. The strip's + has no menu any more. THE MENU that
+  follows is the left bar's alone (WS-62, "Tasks on the left"); with that
+  preference off nothing opens it. It was the strip's (owner, 2026-12-01;
+  D1550). Top to bottom:
   Search, on every platform: it opens the
   window's in-app search (§57, D1556), and the row's right end wears its
   shortcut as Settings › Keyboard has it (⌘K; Ctrl+K off a Mac). The
@@ -14106,46 +14112,59 @@ off side.
   takes a press on the page, so the page never hears it); with nothing
   picked otherwise (Esc, the +'s second click), to the frame ⌘T was pressed
   in, else the +. A submenu closed by itself (←) hands
-  the keys back to its row. The `/new-tab` page below is no
-  longer opened by the + or ⌘T; it still answers its address (an old strip,
-  Back into one). Its page is
-  `/new-tab` ("New tab", the search icon): the Home card's file search, its
-  box focused, Home's top padding above it. With the box empty, one centred
-  column under it: SECTIONS BY KIND, each laid out as the sidebar lists a
-  kind — heading, its "+" row where it has one, at most three rows, then
-  "See more →" while the kind holds more than are drawn. "See more" opens
-  no page: it lists the whole kind in place, under the three, in the same
-  order (as the sidebar's open section lists it), for as long as the page
-  stands; the row itself goes, and the keyboard lands on the first row it
-  revealed. Projects (always drawn): "+ New app" opens the sidebar's New app
-  composer in its modal, drawn by the host over the whole window exactly as
-  the sidebar's own is, not inside the tab's frame (Shift is the same
-  click). Canvases
-  (drawn wherever the Canvases section is on): "+ Canvas" opens the
-  Canvases page, as the sidebar's "+ Canvas" does. Both list the sidebar's
-  desk as RECENTS: last used first — the later of its last open and its
-  newest task activity — with that time; a row opened from here is stamped
-  opened, as the sidebar's row does. Favourites (drawn only with rows): the
-  bookmarks in the sidebar's order, no time; a missing one left out. Recent
-  files (drawn only with rows: Home's recents, newest first, with when each
-  was opened) has no "See more". No quick links row (owner, 2026-11-30).
-  A row is its kind's icon (an app's own icon, else the sidebar row's
-  generic star; a favourite's emoji), the
-  name and, at the right end, its place as a pill (the folder it sits in,
-  spelled with `~`; a canvas's environment — the sidebar's canvas tag) and
-  then the time, on one line, truncated. The keyboard's row wears a grey
-  wash and hairline, not the accent. While a query is typed, Shift+click on
-  a result, or Shift+Enter on the result the keys are on, opens it in a new
-  tab (the typed-address "Open" row and a Switch to tab row are not asked).
-  No line of key hints (owner, 2026-11-30). A click or
-  Enter opens here; Shift (WS-5) opens a new tab and keeps this one; ↑↓
-  walk the "+" rows, the rows and the "See more" rows as one list from the
-  box, one tab stop, ↑ from the first and Esc back to the box. While a query is typed, the
-  open tabs whose label holds every word of it are listed above the results
-  with "Switch to tab": picking one shows that tab and closes the new tab,
-  one history step; the sections are hidden until the box
-  is cleared. A result or a row loads in the new tab itself, whose own Back
-  returns to the search. It closes like any tab. Outside a
+  the keys back to its row. The + and ⌘T open the page at
+  `/new-tab` ("New tab", the search icon), redrawn (Akshil, 2026-12-11;
+  D1618): THE EXPLORER'S PATH BAR on top, EMPTY, and a LAUNCHER under it.
+  The bar is the strip a folder and a file wear, holding the same merged
+  path-and-search field, with no crumbs and no star: it rests on its hint
+  ("Search files, or paste a path and press Enter"; a shorter one on a
+  narrow tab) with the caret in it, and ⌘L / Ctrl+L returns to it with
+  what is typed selected. An ADDRESS (`~/…`, `/…`) typed or pasted is
+  completed as over a folder (Tab finishes a name, a picked row opens) and
+  opens on Enter in this tab, a folder or a file; the Enter asks at once,
+  so a paste followed straight by Enter is not lost to the field's own
+  delayed check. A path that is not there stays in the box with the
+  field's notice and its offer to search for the last name ("Search for",
+  never "this folder": the page is at none). ANYTHING ELSE is a search:
+  from its second character the tab goes to the home folder with the
+  query attached, whose listing answers it; the bar is the same strip in
+  the same place there and the field keeps the keyboard, so the typing
+  goes on, and Back returns to the new tab with an empty box. Escape, or
+  the box's ✕, empties the box and leaves the caret in it (over a folder
+  the same key hands the bar back to its crumbs). The page lists no
+  results of its own and no open tabs: "Switch to tab" went with the old
+  search box, and Shift on a result with it.
+  Under the bar, one centred column (720px at most) that scrolls while
+  the bar stays: START, a row of cards — New task (the side panel's Claude
+  home), New app (the sidebar's composer in its modal, drawn by the host
+  over the whole window exactly as the sidebar's own is, not inside the
+  tab's frame), Canvases (the Canvases page; only where the Canvases
+  section is on) and Files (the home folder). Then APPS and, where the
+  section is on, RECENT CANVASES, as cards of the same shape — the icon,
+  the name and one dim line: the folder it sits in, spelled with `~`; for
+  a canvas its environment (the sidebar's canvas tag) and when it was last
+  used — six apps and three canvases, last used first (the later of its
+  last open and its newest task activity), each kind drawn only with
+  something in it. Then FAVOURITES and RECENT FILES side by side as rows
+  (one column on a narrow tab), five each, each drawn only with rows: the
+  bookmarks in the sidebar's order, no time, a missing one left out;
+  Home's recents, newest first, with when each was opened. A row is its
+  kind's icon (an app's own icon, else the sidebar row's generic star; a
+  favourite's emoji), the name, its place as a pill and then the time, on
+  one line, truncated. A kind holding more than are drawn ends in "See
+  more →": it opens no page, it lists the whole kind in place, in the same
+  order, for as long as the page stands; the row itself goes, and the
+  keyboard lands on the first item it revealed. Recent files has none. An
+  app or canvas opened from here is stamped opened and a favourite is
+  armed, as the sidebar's rows do. No quick links row and no line of key
+  hints (owner, 2026-11-30). A click or Enter opens here; Shift (WS-5)
+  opens a new tab and keeps this one (on New task, New app and "See more"
+  Shift is the same click); ↓ from the empty box steps onto the first
+  card, the arrows (→ as ↓, ← as ↑) walk every card, row and "See more" as
+  one list in reading order, one tab stop, and Esc steps back to the box.
+  The keyboard's item wears a grey wash and hairline, not the accent. A
+  pick loads in the new tab itself, whose own Back returns to the page.
+  It closes like any tab. Outside a
   workspace tab `/new-tab` is Home. Off, there is no + and ⌘T is untouched.
 - **WS-45 Shift on the canvas doors.** In a host, Shift+click (or
   Shift+Enter) on the sidebar's "+ Canvas" row, expanded or collapsed, opens

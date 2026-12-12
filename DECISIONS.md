@@ -5386,6 +5386,7 @@ Superseded by D1589 (its flag).
 
 ## D1516: Workspace new tab: + and ⌘T open a `/new-tab` page laid out like the left sidebar (2026-11-29)
 Superseded by D1550 (its door; the `/new-tab` route stays for old history, nothing opens it).
+Amended by D1618.
 - **Decision.** The strip's + and ⌘T append a tab on the ordinary route `/new-tab` (bypassing `planOpen`'s one-tab-per-page rule): Home's FilesSearch box, then Projects, Canvases, Favourites, Recent files sections each laid out like the sidebar (heading, "+" row, three rows, in-place "See more"). Reads only existing stores, no new tracking. "Switch to tab" closes the new tab in one history step. The New app modal is drawn by the host. ⌘T is heard by each frame and handed to the host.
 - **Why.** Owner: "follow what Notion does", later "we steal the UI though" and "like the left sidebar we have same thing". A real page keeps D1514 true: picks are in-frame hops, Back returns to the search, the marker survives reload. A modal in the frame covered only the frame. Left out: recent folders (recents store records files only, D115); Notion's "new page" (no blank page exists, and new app/file would be a guess).
 
@@ -5705,6 +5706,7 @@ Superseded by D1576 ("while the panel is closed" and its Recent/favourite click 
 Superseded by D1586 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks).
 Superseded by D1588 ("stored false = off" for these flags).
 Superseded by D1589 ("with the flag off ... as on main").
+Amended by D1618.
 - **Decision.** In a host the sidebar is always a rail: Fused mark (Home), page icons, one Recent list of apps and canvases by last open (`railRecents`), every favourite as an icon, Settings. Home is hidden pinned tab 0; every drawn tab can close, landing on Home. + menu: Search, "+ New app", "+ Canvas", then Apps, Canvases, Recent files, Favourites lists, each headed by a search field. While the panel is closed, the right rail's Tasks door becomes "Show the panel". Four feature flags default on unless stored false.
 - **Why.** Owner: "it will always be left rail ... fused icon ... is now our pinned home"; "recency is determined by last open, not switching, not closing tabs"; "it is stable enough".
 
@@ -5875,6 +5877,11 @@ Amended by D1617, D1619, D1621.
 Amends D1615, D1616.
 - **Decision.** With "Tasks on the left" on: a row of the count item's list opens that task's card in window A's place, held, as a ring's press does; the card's Open takes the chat to the panel. The task has no ring, so the count item is its door: the card's anchor, lit while that card stands, where Escape returns the keyboard, and its press brings the list back. The left bar's copy of the strip's + is a guest on the rail (`RAIL_GUEST_SELECTOR`): a press on it is a press outside the rail's windows, so a temp card closes and no window is raised. The held New task door wears one highlight, the bar's 28px box. With the rail on the right a row still opens the panel.
 - **Why.** Found testing D1615 and D1616 in the browser. The row was the one click on a left rail that opened the panel directly, against Akshil's "every hover and click will first open popup window". The +'s menu opened on top of a held card, because any press on the rail counted as inside the rail's view. Akshil on the held door's two boxes: "small css bug".
+
+## D1618: The + and ⌘T open the new tab page, a launcher under the explorer's own path bar (2026-12-12)
+Amends D1516, D1575.
+- **Decision.** The strip's + and ⌘T append a tab on `/new-tab`, one more each time; the strip's menu of kinds is gone. The left bar's + ("Tasks on the left") keeps its menu. The page is redrawn: on top the explorer's bar (`SearchField`, new `bare` prop: empty, no crumbs, no star, the caret in it). An address typed or pasted opens in the tab on Enter, asked for at once; other text is a search and hands the tab to the home folder with the query (`NewTabBar`). Under it: Start cards (New task, New app, Canvases, Files), Recent files then Favourites as full-width rows, then Apps and Recent canvases as cards. SPEC §56 WS-44.
+- **Why.** Akshil, 2026-12-11: "design a + new tab page"; "can we have a empty path bar copied from file explorer view so i can copy address and paste and enter and it works, that can also double down as search". 2026-12-12, on its picture: "This is replacement for new tab, on new tab button click we open this and show this whole". One field keeps the explorer's grammar.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.

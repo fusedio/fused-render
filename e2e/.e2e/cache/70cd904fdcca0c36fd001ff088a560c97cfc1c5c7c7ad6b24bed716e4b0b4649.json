@@ -1,0 +1,129 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-12T17:12:21.606Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap button \"Search tabs\"",
+        "target": {
+          "role": "button",
+          "name": "Search tabs"
+        }
+      },
+      {
+        "name": "type",
+        "summary": "type \"Templ\" into combobox \"Search tabs\" in \"Home\"",
+        "target": {
+          "role": "combobox",
+          "name": "Search tabs",
+          "placeholder": "Search tabs",
+          "within": "Home"
+        },
+        "value": "Templ"
+      },
+      {
+        "name": "tap",
+        "summary": "tap option \"Templates Close Templates\" in \"Templates\"",
+        "target": {
+          "role": "option",
+          "name": "Templates Close Templates",
+          "within": "Templates"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Tabs::Search%20tabs%20switches%20to%20the%20tab%20picked%20from%20it",
+      "targetId": "chromium",
+      "instructionDigest": "a642ffb18baeedc4315165a90bbf145ac3982c5f19bb7156c95a879bb703ec8e",
+      "paramsDigest": "320ed33067af6a54ffa9bc119300bb6556b557de3dc87cb2b32614297bee6feb",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Search tabs, typed \"Templ\" (list filtered to only the Templates option), and picked it. The Templates tab is now selected, the path is /templates, and the iframe shows the Templates page (File bindings / Library).",
+    "startPath": "/tasks?_tabs=%2Fhome,%2Ftemplates,.",
+    "endPath": "/templates?_tabs=%2Fhome,.,%2Ftasks",
+    "endAnchors": [
+      {
+        "role": "heading",
+        "name": "Templates"
+      },
+      {
+        "text": "Manage which templates render each file type, browse the template pool, and import or export user templates."
+      },
+      {
+        "role": "button",
+        "name": "File bindings"
+      },
+      {
+        "role": "button",
+        "name": "Library"
+      },
+      {
+        "role": "textbox",
+        "name": "Search by key or template…",
+        "placeholder": "Search by key or template…"
+      },
+      {
+        "role": "button",
+        "name": "All"
+      },
+      {
+        "role": "button",
+        "name": "Modified"
+      },
+      {
+        "role": "option",
+        "name": "All sources",
+        "states": [
+          "selected"
+        ]
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "heading",
+        "name": "Tasks"
+      },
+      {
+        "text": "List"
+      },
+      {
+        "text": "Board"
+      },
+      {
+        "role": "button",
+        "name": "Edit views"
+      },
+      {
+        "role": "searchbox",
+        "name": "Search tasks",
+        "placeholder": "Search tasks…"
+      },
+      {
+        "text": "Status"
+      },
+      {
+        "text": "New task"
+      },
+      {
+        "text": "No tasks yet. Everything Claude runs for you shows up here."
+      }
+    ],
+    "endWaitMs": 14886,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

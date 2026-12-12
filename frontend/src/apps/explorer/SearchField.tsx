@@ -38,6 +38,7 @@ import { basename, formatSize } from "@platform/lib/format";
 import { isMac } from "@platform/lib/platform";
 import { PathCrumbs } from "@apps/explorer/listing/path-crumbs";
 import { requestSearchFocus, subscribeSearchFocusRequest } from "@apps/explorer/listing/search-focus";
+import { carriedText, carryingTyping } from "@apps/explorer/listing/typing-carry";
 import { searchBoxRestingForContextMenu } from "@apps/explorer/listing/search-box-context-menu";
 import { searchBoxBlurAction } from "@apps/explorer/listing/search-provisional";
 import { openTopbarMenu } from "@apps/explorer/topbar-menu";
@@ -49,6 +50,8 @@ import { searchAffordance, type SearchActionRow } from "@apps/explorer/listing/s
 import { resolveFolderToOpen } from "@apps/explorer/listing/enter-prompt";
 import { isPristineQuery } from "@apps/explorer/listing/query-pristine";
 import { contractHome } from "@apps/explorer/listing/home-path";
+import { listingAddress } from "@apps/explorer/listing/listing-address";
+import { statLocation as statPath } from "@apps/explorer/listing/source";
 import { useControlReservationRef, useWidthThresholdRef } from "@apps/explorer/listing/search-hint-width";
 import { searchInWsFrame } from "@apps/explorer/listing/search-frame";
 import { searchSlot, subscribeSearchSlot } from "@apps/explorer/search-slot";
@@ -202,6 +205,15 @@ export interface SearchFieldProps {
   hasPin: boolean;
   widePin: boolean;
   /**
+   * A NEW TAB'S BAR (D1618; shell/workspace/NewTabBar.tsx): the same box over
+   * a page that is at no path yet. It rests EMPTY — no crumbs, the hint in
+   * their place — and a plain focus seeds nothing, so an address is pasted
+   * into an empty field and Enter opens it. Nothing typed is ever "the path
+   * the box filled itself with": only the empty box is pristine. `fsPath` is
+   * then only what a relative path and a search are read against (home).
+   */
+  bare?: boolean;
+  /**
    * Row-level chrome that sits AFTER the box, inside the same `.listing-search`
    * strip that stands the crumbs down and takes the whole width once
    * `searching`/`pinnedOpen` say so (Listing.tsx's pane-reopen button and the
@@ -235,6 +247,7 @@ export function SearchField({
   searchCountDetail,
   hasPin,
   widePin,
+  bare = false,
   children,
 }: SearchFieldProps) {
   const crumbsPath = crumbsFsPath ?? fsPath;
@@ -258,8 +271,9 @@ export function SearchField({
   // rather than a CSS breakpoint because the threshold is about THIS box's
   // width, not the window's.
   const [boxWide, setBoxWide] = useState(false);
-  const HINT_LONG = "Search, or type a path or pattern to search elsewhere";
-  const HINT_SHORT = "Search, or type a path or pattern";
+  // A bare box (a new tab's) is at no folder: there is no "elsewhere".
+  const HINT_LONG = bare ? "Search files, or paste a path and press Enter" : "Search, or type a path or pattern to search elsewhere";
+  const HINT_SHORT = bare ? "Search, or paste a path" : "Search, or type a path or pattern";
   const HINT_WIDE_PX = 340; // roughly what HINT_LONG needs at 13px not to clip
   const searchBoxRef = useWidthThresholdRef(HINT_WIDE_PX, setBoxWide);
   // TABS MODE (a workspace tab frame): the leading glyph is the box's one
@@ -386,6 +400,18 @@ export function SearchField({
   // `.searching` stands the crumbs down and takes the whole strip too.
   const [pinnedOpen, setPinnedOpen] = useState(false);
 
+  // A HAND-OFF IN FLIGHT (typing-carry.ts): the box that handed its query to
+  // this page had the keyboard, and its reader may still be typing. So this
+  // field takes the keyboard the moment it stands — pinned open, which
+  // focuses it (the effect on `pinnedOpen`, below) — and its `onFocus` then
+  // puts what was typed on the way after the text it arrived with. Not for
+  // the box that started the hand-off, and not for a field that is not the
+  // bar's (`active`).
+  useEffect(() => {
+    if (active && carryingTyping(searchInputRef.current)) setPinnedOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the field stands
+  }, [active]);
+
   // Enter on an explicitly highlighted completion row NAVIGATES into it — a
   // completed folder path is a destination, not just more text (unlike Tab's
   // `acceptCompletion` below).
@@ -396,6 +422,20 @@ export function SearchField({
     setFieldActive(false);
     searchInputRef.current?.blur();
   };
+  // THE BARE BOX'S OWN ENTER (the input's `onKeyDown`, below) asks the disk
+  // itself and acts on the answer later: what it needs to know then — the
+  // text in the box now, whether the box still stands, and the text a
+  // question is already out for.
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const bareAsking = useRef<string | null>(null);
   // The teardown Escape and the clear button both need — an uncommitted
   // query is discarded and the box stands down from its pinned-open state.
   //
@@ -414,6 +454,16 @@ export function SearchField({
   // seeds the query when it finds one already empty, which this leaves it.
   const clearSearchQuery = () => {
     setQuery("");
+    // A NEW TAB'S BOX (the `bare` prop) has no resting crumbs to stand down
+    // to, and it is its page's one field: it stays open with the caret in
+    // it, as a browser's address field does after Escape, ready for the next
+    // thing typed. (The clear button's press never took the caret out — its
+    // mousedown is prevented — and a press on it from elsewhere brings the
+    // caret in.)
+    if (bare) {
+      searchInputRef.current?.focus();
+      return;
+    }
     setPinnedOpen(false);
     setFieldActive(false);
     searchInputRef.current?.blur();
@@ -438,7 +488,9 @@ export function SearchField({
   // FileSearchField.tsx's own pristine guard already applies to its
   // navigation effect, applied here to keep this in step with `escapes`
   // (see the `q` prop's own doc comment).
-  const pristine = isPristineQuery(q, fsPath, home, crumbsPath);
+  // A bare box never fills itself (the `bare` prop): only empty is pristine,
+  // so `~` typed there is a path to complete, not the box's own seed.
+  const pristine = bare ? q.trim() === "" : isPristineQuery(q, fsPath, home, crumbsPath);
 
   // The ONE
   // pressable search offer the dropdown gets, plus the non-interactive
@@ -478,6 +530,7 @@ export function SearchField({
     awaitingCommit,
     pristine,
     hasCompletions,
+    bare,
   );
   const hasAction = affordance.action !== null;
   // Pressing the action row: a `commitInPlace` row NAVIGATES to the folder
@@ -592,7 +645,8 @@ export function SearchField({
       className={
         "listing-search" +
         (searching ? " searching" : "") +
-        (pinnedOpen ? " expanded" : "")
+        (pinnedOpen ? " expanded" : "") +
+        (bare ? " is-bare" : "")
       }
     >
       <div
@@ -637,7 +691,7 @@ export function SearchField({
           <button
             type="button"
             className={"listing-search-mode listing-search-mode-btn" + (chipIsSearch ? " search" : "")}
-            aria-label="Search this folder"
+            aria-label={bare ? "Search" : "Search this folder"}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               if (pinnedOpen || query !== "") searchInputRef.current?.focus();
@@ -675,14 +729,14 @@ export function SearchField({
             resting crumbs are the HOST's own path — a folder's own, or a
             file's own ending in its own name — never the search scope
             (`fsPath`) when the two differ. */}
-        {query === "" && !pinnedOpen && (
+        {query === "" && !pinnedOpen && !bare && (
           <PathCrumbs fsPath={crumbsPath} home={home} />
         )}
         <input
           ref={searchInputRef}
           type="search"
           className="listing-search-input"
-          placeholder={pinnedOpen ? (boxWide ? HINT_LONG : HINT_SHORT) : ""}
+          placeholder={pinnedOpen || bare ? (boxWide ? HINT_LONG : HINT_SHORT) : ""}
           value={query}
           onMouseDown={() => {
             selectOnMouseUpRef.current =
@@ -694,6 +748,11 @@ export function SearchField({
             e.preventDefault();
           }}
           onFocus={() => {
+            // TYPING CARRIED ACROSS A HAND-OFF (typing-carry.ts): this field
+            // has the keyboard now, so it holds the text handed over and what
+            // was typed since — the reader's own, never one to seed over. A
+            // field drawn again while the carry stands gets the same.
+            const carried = carriedText(searchInputRef.current);
             // `requestSearchFocus` already decided what this field should
             // show — the Search button's deliberate "" included — and this
             // very focus event is that call's own doing (the ref above).
@@ -701,8 +760,13 @@ export function SearchField({
             // button actually open the box empty: without this branch every
             // focus, requested or not, fell into the plain-focus rule below
             // and rewrote an empty query back to the current path.
-            if (focusFromRequestRef.current) {
+            if (carried !== null) {
+              setQuery(carried);
+            } else if (focusFromRequestRef.current) {
               focusFromRequestRef.current = false;
+            } else if (bare) {
+              // A new tab's box has no path to open holding (the `bare`
+              // prop): it stays as it is — empty, or what was typed.
             } else if (query === "") {
               // A plain focus nobody seeded — tabbing in, or a direct click
               // on the input itself rather than through a crumb or the
@@ -845,6 +909,38 @@ export function SearchField({
               e.preventDefault();
               navigate(typedAddress.path, { isDir: typedAddress.is_dir });
               return;
+            }
+            // A NEW TAB'S BOX (the `bare` prop): an address is pasted and
+            // Enter pressed at once — ahead of the check just above, which
+            // waits out a debounce before it asks. So this Enter asks for
+            // itself and opens what is there; a path that is not there
+            // stays in the box, where the check's own notice then says so.
+            if (bare && isPathQuery && (typedAddress.status === "idle" || typedAddress.status === "checking")) {
+              const address = listingAddress(query, fsPath, home);
+              if (address !== null) {
+                e.preventDefault();
+                // ONE QUESTION PER TEXT: a second Enter while the first is
+                // out asks nothing more (two answers would be two hops).
+                if (bareAsking.current === query) return;
+                const asked = query;
+                bareAsking.current = asked;
+                const settle = () => {
+                  if (bareAsking.current === asked) bareAsking.current = null;
+                };
+                statPath(address).then(
+                  (st) => {
+                    settle();
+                    // ANSWERED ONLY TO THE TEXT IT WAS ASKED ABOUT, in a box
+                    // still standing: an answer that comes back after the
+                    // reader typed on, emptied the box or left the page
+                    // opens nothing.
+                    if (!mountedRef.current || queryRef.current !== asked) return;
+                    navigate(st.path, { isDir: st.is_dir });
+                  },
+                  settle,
+                );
+                return;
+              }
             }
             // ITEM 10 (running-screen review, 2026-09-10): a bare Enter on a
             // gated, non-path query — nothing explicitly arrowed to, so
@@ -1065,7 +1161,7 @@ export function SearchField({
             // the collapsed (icon-only) form this is the ONLY place it
             // still appears at all, so it is load-bearing there, not just
             // a duplicate of visible text.
-            aria-label={`Search this folder (${isMac ? "⌘L" : "Ctrl L"})`}
+            aria-label={`${bare ? "Search" : "Search this folder"} (${isMac ? "⌘L" : "Ctrl L"})`}
             onClick={() => requestSearchFocus("")}
           >
             {boxWide ? (

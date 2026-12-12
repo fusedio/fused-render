@@ -344,7 +344,14 @@ export function filterNewTabRows(rows: readonly NewTabRow[], query: string): New
  *  A section named in `expanded` (its "See more" was pressed) holds every
  *  row it has, in the same order: Apps and Canvases last used first,
  *  Favourites in the sidebar's. Recent files has no "See more". */
-export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabSectionId> = new Set()): NewTabSection[] {
+export function newTabSections(
+  input: NewTabInput,
+  expanded: ReadonlySet<NewTabSectionId> = new Set(),
+  /** Rows drawn per kind before its "See more", where the page wants another
+   *  number than `NEW_TAB_SECTION_MAX` (the launcher's cards and its two
+   *  columns of rows, `NEW_TAB_PAGE_CAPS`). */
+  caps: Partial<Record<NewTabSectionId, number>> = {},
+): NewTabSection[] {
   const { projects, canvases, favourites, recent } = newTabRows(input);
   // What each kind is: its "+" row, and whether the rows past the cap can be
   // asked for (`more`).
@@ -364,7 +371,7 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
   return kinds
     .filter((k) => k.shown)
     .map((k) => {
-      const rows = k.more && expanded.has(k.id) ? k.rows : k.rows.slice(0, NEW_TAB_SECTION_MAX);
+      const rows = k.more && expanded.has(k.id) ? k.rows : k.rows.slice(0, caps[k.id] ?? NEW_TAB_SECTION_MAX);
       return {
         id: k.id,
         title: k.title,
@@ -375,12 +382,29 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
     });
 }
 
-/** THE ONE LIST the arrows walk, in reading order: each section's "+" row
- *  (where it has one), its rows, then its "See more" (where it has one). */
-export function newTabOrder(sections: readonly NewTabSection[]): string[] {
-  const out: string[] = [];
+/** THE LAUNCHER'S ROW COUNTS (NewTab; D1618): the kinds drawn as cards fill
+ *  two rows of three; the kinds drawn as rows stand five to a column. */
+export const NEW_TAB_PAGE_CAPS: Partial<Record<NewTabSectionId, number>> = {
+  projects: 6,
+  canvases: 3,
+  favourites: 5,
+  recent: 5,
+};
+
+/** THE LAUNCHER'S OWN HEADINGS (NewTab; D1618), where it names a kind other
+ *  than the menu does: its canvases are the three last open (Akshil,
+ *  2026-12-11: "have recent canvas session as well"). */
+export const NEW_TAB_PAGE_TITLES: Partial<Record<NewTabSectionId, string>> = {
+  canvases: "Recent canvases",
+};
+
+/** THE ONE LIST the arrows walk (NewTab; D1618), in reading order: the Start
+ *  cards, then each kind's items and its "See more" (where it has one). A
+ *  kind's "+" is not walked as a row of its own: on the launcher it is a
+ *  Start card, named in `start`. */
+export function newTabPageOrder(start: readonly string[], sections: readonly NewTabSection[]): string[] {
+  const out = [...start];
   for (const s of sections) {
-    if (s.add) out.push(s.add.key);
     for (const r of s.rows) out.push(r.key);
     if (s.more) out.push(s.more.key);
   }

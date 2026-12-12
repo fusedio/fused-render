@@ -56,6 +56,8 @@ import {
 import type { WsRole } from "@platform/lib/router";
 import { isAlwaysModalHref, openSettingsModal } from "@platform/lib/settings-modal";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
+import { chordLabel, MOD_LABEL } from "@platform/lib/platform";
+import { Plus } from "lucide-react";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
@@ -121,6 +123,7 @@ import {
   encodeRight,
   homeFollowsTab,
   HOME_URL,
+  NEW_TAB_URL,
   isHomeUrl,
   isNewTabUrl,
   isSpaUrl,
@@ -1153,28 +1156,20 @@ export default function WorkspaceHost({
     activate(t.id, "push");
   };
 
-  // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
-  // 2026-12-01 — it was the `/new-tab` page in a tab of its own), the
-  // keyboard taken out of whichever frame held it so the arrows walk the menu.
+  // A NEW TAB (WS-44, the strip's + and ⌘T) IS THE NEW TAB PAGE, IN A TAB OF
+  // ITS OWN (D1618; Akshil, 2026-12-12, on the page's picture: "this is
+  // replacement for new tab, on new tab button click we open this and show
+  // this whole"): one more tab each time, as a browser's, never the tab
+  // already on `/new-tab` (`planOpen`'s one-tab-per-page rule is not asked).
+  // The page's own path bar takes the keyboard (NewTabBar). The left bar's +
+  // keeps its menu (D1616): up, it gives way to the page.
   const newTab = (): boolean => {
     // The search is up over the window (SPEC §57): the keys are its own.
     if (isSearchOpen()) return true;
-    // The left bar's copy of the menu is up (D1616): the same menu, already
-    // open, with the keyboard on it. A second one over it would leave two
-    // menus up and two answers to where the keys go when they close
-    // (Bugbot on #2867). A PREVIEW of it (the pointer resting on the bar's
-    // +, D1621) is held by the key instead of ignored: the reader asked for
-    // the menu, and it must not go when the pointer moves on.
-    if (railMenu) {
-      setRailHold((n) => n + 1);
-      return true;
-    }
-    // Pressed inside a tab's frame: that frame gets the keyboard back if the
-    // menu closes with nothing picked (`menuReturn`).
-    const from = document.activeElement;
-    menuReturn.current = from instanceof HTMLIFrameElement ? from : null;
-    window.focus();
-    setNewMenu(true);
+    if (railMenu) setRailMenu(false);
+    menuReturn.current = null;
+    const t = addTab(NEW_TAB_URL);
+    activate(t.id, "push");
     return true;
   };
 
@@ -2196,7 +2191,6 @@ export default function WorkspaceHost({
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
   const [railMenu, setRailMenu] = useState(false);
-  const [railHold, setRailHold] = useState(0);
   // That copy goes with its bar — the switch flipped off, or the bar gone
   // from under it (its box over the bar's icons, D1619; the rail's column
   // where there is no such box) — and a menu that unmounts open never says
@@ -2755,7 +2749,8 @@ export default function WorkspaceHost({
         open={open}
         onOpenChange={onOpenChange}
         rail={rail}
-        holdSeq={rail ? railHold : 0}
+        // ⌘T no longer holds a previewing menu: it opens the new tab page (D1618).
+        holdSeq={0}
         onOpenPage={(href) => {
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
@@ -2793,10 +2788,27 @@ export default function WorkspaceHost({
         }}
       />
   );
-  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
+  // The strip's + is a plain door to the new tab page (D1618); the menu of
+  // kinds is the left bar's alone (`railPlus`).
+  const plus = useMemo(
+    () => (
+      // A pointer target like the arrows; the keyboard has ⌘T.
+      <button
+        type="button"
+        className="ws-strip-new"
+        tabIndex={-1}
+        aria-label="New tab"
+        title={`New tab (${chordLabel([MOD_LABEL, "T"])})`}
+        onClick={() => live.current.newTab()}
+      >
+        <Plus size={14} strokeWidth={2} aria-hidden="true" />
+      </button>
+    ),
+    [],
+  );
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag],
+    [home, railMenu, frames, st, tasksLeft, newTaskTag],
   );
   // THE STRIP'S END (D1624, D1625; Akshil, 2026-12-12: "ask ai in the
   // remaining 80px with the default harness icon. instead of the expand

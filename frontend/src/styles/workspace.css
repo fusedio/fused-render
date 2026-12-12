@@ -1087,9 +1087,11 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
   -webkit-user-select: text;
 }
 
-/* A NEW TAB'S PAGE (shell/workspace/NewTab, WS-44): one column, the search
-   box at the top; under it, with the box empty, the sections by kind —
-   while a query is typed, the open tabs and the search's results. The page scrolls, not the results. */
+/* A NEW TAB'S PAGE (shell/workspace/NewTab, WS-44; D1618): the explorer's
+   path bar on top, empty (NewTabBar — `#breadcrumb`, explorer.css, as it
+   stands over a folder), and under it one column, the launcher: Start's
+   cards, the card kinds, then the row kinds side by side. The column
+   scrolls, the bar stays. */
 .ws-newtab {
   flex: 1 1 auto;
   min-height: 0;
@@ -1103,21 +1105,16 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
      the column and lost the bottom padding. */
   align-self: flex-start;
   width: 100%;
-  max-width: 640px;
+  /* Three cards to a row, and two columns of rows that still hold a name
+     and its place (D1618; it was 640px for one column of rows). */
+  max-width: 720px;
   box-sizing: border-box;
   /* Home's top padding (.home-inner; owner, 2026-11-30: 12vh was "too much
      space on top"). */
   padding: 40px 16px 32px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-.ws-newtab-results .fh-panel {
-  margin-top: 0;
-}
-.ws-newtab-results .fh-results {
-  max-height: none;
-  overflow: visible;
+  gap: 20px;
 }
 .ws-newtab-section {
   display: flex;
@@ -1153,25 +1150,6 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 .ws-newtab-row:hover {
   background: rgba(var(--tint), 0.06);
 }
-/* The keyboard's row (FilesSearch's lead rows): the hover wash plus the
-   results' accent edge (.fh-result.is-active), one selection look. */
-.ws-newtab-row.is-active {
-  background: rgba(var(--tint), 0.06);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-/* The open tabs ride in the results' frame (FilesSearch portals them there):
-   a gap under them, as between the page's own sections. */
-.ws-newtab-tabs {
-  margin-bottom: 16px;
-}
-.ws-newtab-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
 /* The keyboard's place: a grey wash and hairline, not the accent (owner,
    2026-11-30) — the accent on this page is the search's own. */
 .ws-newtab-row:focus-visible {
@@ -1192,22 +1170,6 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 .ws-newtab-item .ws-newtab-name {
   flex: 0 1 auto;
   font-weight: 500;
-}
-.ws-newtab-sub,
-.ws-newtab-hint {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-.ws-newtab-sub {
-  flex: 0 1 auto;
-}
-.ws-newtab-hint {
-  flex: 0 0 auto;
-  margin-left: auto;
 }
 
 /* THE EMPTY BOX'S PAGE (WS-44): the sections by kind. One row height and
@@ -1232,18 +1194,6 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
    section is one rhythm. */
 .ws-newtab-item {
   min-height: 34px;
-}
-/* A section's "+" row (the sidebar's .current-app-new): the door reads as
-   quietly as the heading above it, and wakes on hover and the keys. */
-.ws-newtab-add {
-  color: var(--fg-muted);
-}
-.ws-newtab-add:hover,
-.ws-newtab-add:focus-visible {
-  color: var(--fg);
-}
-.ws-newtab-add .ws-newtab-ico {
-  color: inherit;
 }
 /* THE USER'S DIRECTORY (NewTabMenu, Files; D1624): a tilde where a row's
    icon stands, in the icon's ink and box. */
@@ -1299,6 +1249,110 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 .ws-newtab-item .ws-newtab-name:has(+ .ws-newtab-place) {
   flex-shrink: 0;
   max-width: 70%;
+}
+/* THE LAUNCHER'S CARDS (D1618; NewTab `cardBody`): Start's doors and the
+   card kinds (Apps, Canvases) are one shape — the glyph on a plate, the name,
+   a dim line under it — in a grid that fills the column: three to a row at
+   the column's full width, fewer as the tab narrows. Start's row takes as
+   many columns as it has cards, so its two to four doors always fill it. */
+.ws-newtab-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+.ws-newtab-cards.is-start {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.ws-newtab-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 54px;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+.ws-newtab-card:hover {
+  background: rgba(var(--tint), 0.04);
+  border-color: rgba(var(--tint), 0.2);
+}
+/* The plate: every glyph in one 30px box, whatever it is — a line icon, an
+   app's own icon file, a canvas's initials. */
+.ws-newtab-card-ico {
+  flex: 0 0 auto;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: rgba(var(--tint), 0.06);
+  color: var(--fg-muted);
+}
+.ws-newtab-card:hover .ws-newtab-card-ico,
+.ws-newtab-card:focus-visible .ws-newtab-card-ico {
+  color: var(--fg);
+}
+/* A row's glyph slot inside the plate (RowIcon): a step up from a row's 14px. */
+.ws-newtab-card-ico .ws-newtab-ico {
+  width: 18px;
+  height: 18px;
+  color: inherit;
+}
+.ws-newtab-card-ico .ws-newtab-ico :is(img, svg) {
+  width: 18px;
+  height: 18px;
+}
+.ws-newtab-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.ws-newtab-card-name,
+.ws-newtab-card-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-newtab-card-name {
+  font-weight: 500;
+}
+.ws-newtab-card-sub {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+/* "See more" under a grid of cards starts at the heading's own edge (under
+   rows it is set under the names). */
+.ws-newtab-cards + .ws-newtab-more {
+  margin-top: 3px;
+  padding-left: 8px;
+}
+/* THE ROW KINDS SIDE BY SIDE (Favourites, Recent files): two columns while
+   each still holds a name and its place, else one. */
+/* One under the other, full width (D1618: the picture — Recent files, then
+   Favourites): a row has room for its path and its time. */
+.ws-newtab-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.ws-newtab-lists > .ws-newtab-section {
+  min-width: 0;
 }
 /* The time keeps one column at the row's right end. */
 .ws-newtab-time {

@@ -1743,6 +1743,11 @@ table.listing-table tr.skel-row:hover {
 .crumb-search-slot .listing-search-box .listing-search-clear {
   right: 38px;
 }
+/* …but a bare box (a new tab's bar, SearchField `bare`; D1618) carries no
+   star: there the control keeps the box's own edge. */
+.crumb-search-slot .listing-search.is-bare .listing-search-clear {
+  right: 8px;
+}
 
 /* Revised: a
    real button on the app's own `bar-ctl` family (explorer.css, above) — the

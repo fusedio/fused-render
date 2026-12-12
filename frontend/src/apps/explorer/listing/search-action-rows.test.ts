@@ -188,4 +188,29 @@ describe("searchAffordance", () => {
       });
     });
   });
+
+  // A NEW TAB'S BAR (SearchField `bare`; D1618) stands over no folder, so
+  // its offers name none: "Search for", where a folder's box says "Search
+  // this folder for". Everything else about the offer is the folder's.
+  describe("a bare box (no folder on the page)", () => {
+    test("a missing path offers to search for its last name, with no folder named", () => {
+      expect(searchAffordance("~/nope/x.txt", true, MISSING, true, false, false, false, true)).toEqual({
+        notice: searchAffordance("~/nope/x.txt", true, MISSING, true, false, false, false).notice,
+        action: { label: 'Search for "x.txt"', query: "x.txt", commitInPlace: false },
+      });
+    });
+
+    test("a query awaiting its commit is offered the same way", () => {
+      expect(searchAffordance("readme", false, IDLE, true, true, false, false, true)).toEqual({
+        notice: null,
+        action: { label: 'Search for "readme"', query: "readme", commitInPlace: true },
+      });
+    });
+
+    test("an escaping query still names the folder Enter opens", () => {
+      expect(searchAffordance("~/*/*.zip", false, IDLE, true, true, false, false, true).action?.label).toBe(
+        "Press Enter to open ~ and search",
+      );
+    });
+  });
 });
