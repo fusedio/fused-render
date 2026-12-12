@@ -283,6 +283,13 @@
 .ws-newmenu .ws-newmenu-item svg {
   color: var(--fg-muted);
 }
+/* A NAME THAT ENDS IN A PLACE TAG ("New task in [Fused]"): the words and
+   the rows' own pill (`.place-tag`, claude-rail.css) on one centre line. */
+.ws-newmenu .ws-newmenu-item .ws-newmenu-tagged {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .ws-newmenu .ws-newmenu-item .ws-newmenu-name {
   /* The row's own colour, not the shadcn item's focus colour for its
      descendants. */

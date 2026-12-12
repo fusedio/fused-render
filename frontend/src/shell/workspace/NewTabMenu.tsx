@@ -930,7 +930,12 @@ export default function NewTabMenu({
                     }}
                   >
                     {plusIco}
-                    <span className="ws-newmenu-name">New task in {newTaskIn}</span>
+                    {/* The folder is its tag, the pill the task rows under
+                        it wear (`.place-tag`; Akshil, 2026-12-12: "the tag
+                        fused same css in New task in fused"). */}
+                    <span className="ws-newmenu-name ws-newmenu-tagged">
+                      New task in <span className="place-tag">{newTaskIn}</span>
+                    </span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className={ITEM}

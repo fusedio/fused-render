@@ -55,7 +55,7 @@ import {
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
 import { isAlwaysModalHref, openSettingsModal } from "@platform/lib/settings-modal";
-import { focusAnyChatComposer, isEditableTarget } from "@platform/lib/chat-focus";
+import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
@@ -2599,11 +2599,12 @@ export default function WorkspaceHost({
     // A panel that was closed mounts its chat a moment later, and the asker
     // (the tab bar's Ask AI, which stays; D1626) still holds the keyboard:
     // asked again for a second and a half, until a composer takes it — and
-    // not once the reader has put the caret somewhere else.
+    // not once the reader has put the keyboard anywhere else: a field, a
+    // tab's page (its frame), another button (Bugbot on #2885).
     const asker = document.activeElement;
     const hand = (left: number) => {
       const at = document.activeElement;
-      if (at && at !== asker && at !== document.body && isEditableTarget(at)) return;
+      if (at && at !== asker && at !== document.body) return;
       if (focusAnyChatComposer() || left <= 0) return;
       window.setTimeout(() => hand(left - 1), 100);
     };
