@@ -52,11 +52,9 @@ function memoWrite(v: boolean): void {
 const answer = (p: Prefs) => p.holiday_decorations?.enabled !== false;
 
 let value = memoRead() === true;
+/** Newest answer wins: a publish or another document's word bumps it, and a
+ *  read that departed earlier drops its result. */
 let generation = 0;
-/** Reads in start order: an answer lands only if no later read already did,
- *  so a slow first GET cannot undo a newer focus re-read. */
-let readSeq = 0;
-let lastTaken = 0;
 const listeners = new Set<() => void>();
 
 function adopt(next: boolean): void {
@@ -65,7 +63,17 @@ function adopt(next: boolean): void {
   for (const fn of [...listeners]) fn();
 }
 
+/** The newest prefs `revision` taken here (shell/prefs.py `_REVISION`): of
+ *  two answers the larger is the newer, whichever arrived first. */
+let newest = -Infinity;
+
+/** Older than an answer already taken? One with no revision never is. */
+function outdated(p: Prefs): boolean {
+  return typeof p.revision === "number" && p.revision < newest;
+}
+
 function take(p: Prefs): void {
+  if (typeof p.revision === "number" && p.revision > newest) newest = p.revision;
   const next = answer(p);
   memoWrite(next);
   adopt(next);
@@ -74,17 +82,28 @@ function take(p: Prefs): void {
 /** Reads already taken in: prefs-reread hands the same in-flight GET to every
  *  window return made while it is out. */
 const registered = new WeakSet<Promise<Prefs>>();
+/** Reads landed here, and the memo as the last one left it (tasks-left-flag's
+ *  rule, #2856): a memo that is not what this read should find was written by
+ *  another document whose `storage` event is still queued — where it says the
+ *  other side, that write is newer and the read must not land over it. */
+let landings = 0;
+let landedMemo: boolean | null = null;
 
 function read(fresh: Promise<Prefs>): void {
   if (registered.has(fresh)) return;
   registered.add(fresh);
   const departed = generation;
-  const mine = ++readSeq;
+  const landed = landings;
+  const memoWas = memoRead();
   fresh
     .then((p) => {
-      if (generation !== departed || mine < lastTaken) return;
-      lastTaken = mine;
+      if (generation !== departed || outdated(p)) return;
+      const expected = landings === landed ? memoWas : landedMemo;
+      const memoNow = memoRead();
+      if (memoNow !== expected && memoNow !== answer(p)) return;
       take(p);
+      landings += 1;
+      landedMemo = memoRead();
     })
     .catch(() => {
       /* a failed read is not an answer: what stands, stands */
@@ -95,18 +114,19 @@ if (typeof window !== "undefined") {
   read(getPrefsShared()); // single-flight across flag modules (api.ts)
   try {
     onPrefsReread(read);
+    // Another document's PUT: newer than any read in flight here — unless a
+    // read has already brought a later write.
     onPrefsWrittenElsewhere((p) => {
+      if (outdated(p)) return;
       generation += 1;
       take(p);
     });
+    // Another same-origin document changed the memo: adopt, never write back
+    // (a rewrite of a queued, older value would echo it to every window).
     window.addEventListener("storage", (e: StorageEvent) => {
       if (e.key !== HOLIDAY_MEMO_KEY) return;
       generation += 1;
-      // Rewrite it too: a read of ours that landed before this queued event
-      // may have put an older answer in the memo.
-      const next = e.newValue === "1";
-      memoWrite(next);
-      adopt(next);
+      adopt(e.newValue === "1");
     });
   } catch {
     /* no window events: the first read and the memo are all there is */
@@ -124,17 +144,9 @@ function enabledNow(): boolean {
   return value;
 }
 
-/** The write mark to hand back to `publishHolidayDecorations`: take it when
- *  the PUT starts. */
-export function holidayWriteMark(): number {
-  return generation;
-}
-
-/** Hand over a known-fresh answer — call after a successful PUT. `since`
- *  (holidayWriteMark at the PUT's start): a newer write heard meanwhile wins,
- *  and this older answer is dropped. */
-export function publishHolidayDecorations(on: boolean, since?: number): void {
-  if (since !== undefined && since !== generation) return;
+/** Hand over a known-fresh answer — call after a successful PUT that is not
+ *  superseded (api.ts `prefsSuperseded`). */
+export function publishHolidayDecorations(on: boolean): void {
   // Bump FIRST so a read already in flight drops its (stale) answer.
   generation += 1;
   memoWrite(on);
