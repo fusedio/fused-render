@@ -1572,3 +1572,43 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* The starter composer (apps/canvases/CanvasStarter.tsx): the app composer,
+   centred over a canvas New canvas just made. The layer lets the pointer
+   through; only the card takes it. */
+.canvas-starter {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.canvas-starter-card {
+  width: min(640px, 100%);
+  margin-bottom: 0;
+  pointer-events: auto;
+}
+.canvas-starter .home-composer {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+.canvas-starter .home-composer-samples {
+  justify-content: flex-start;
+}
+/* Quiet text at the chip row's end: the way out is the canvas itself. */
+.canvas-starter-skip {
+  flex: none;
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.canvas-starter-skip:hover:not(:disabled) {
+  color: var(--fg);
+}

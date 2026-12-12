@@ -57,6 +57,7 @@ import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
 import {
   CanvasOwnedError,
   DEPLOYMENTS_PREFS_URL,
+  canvasPagePath,
   canvasWorkspacePath,
   catalogPath,
   cancelLogin,
@@ -796,10 +797,13 @@ export default function Canvases() {
   // busy state back. True when this page is still here after the hop (also
   // when its leave guard refused it). `stay`: the open stays in this tab
   // (the card's open transition, router `navigateUrl`).
-  const goToCanvas = async (name: string, stay = false): Promise<boolean> => {
+  // `start`: a canvas New canvas just made — its page offers the starter
+  // composer once (CANVAS_START_PARAM).
+  const goToCanvas = async (name: string, stay = false, start = false): Promise<boolean> => {
     if (!env) return false;
     const from = window.location.pathname;
-    await navigateUrl(canvasWorkspacePath(env, name), stay ? { stay: true } : undefined);
+    const path = start ? canvasPagePath(env, name, { start: true }) : canvasWorkspacePath(env, name);
+    await navigateUrl(path, stay ? { stay: true } : undefined);
     return window.location.pathname === from;
   };
 
@@ -1053,7 +1057,7 @@ export default function Canvases() {
     await createCanvas(env, name);
     await cloneCanvas(env, name);
     await startSyncForOpen(env, name);
-    if (!(await goToCanvas(name))) return;
+    if (!(await goToCanvas(name, false, true))) return;
     setCreating(false);
     void refresh();
   };

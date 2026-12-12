@@ -253,6 +253,7 @@ import {
   canvasNameFromPath,
   CANVAS_COMMENT_PARAM,
   CANVAS_FOCUS_PARAM,
+  CANVAS_START_PARAM,
   commentThreadFromSearch,
   nodeAfterBareHop,
   type CanvasFocus,
@@ -263,6 +264,8 @@ import { notify } from "@platform/lib/notifications";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
+import { CanvasStarter } from "./CanvasStarter";
+import { isBackendEnabled } from "@platform/lib/agent-backends";
 import { SyncFramePoster, SyncLegDots, SyncStrip } from "./SyncStrip";
 import {
   healWanted,
@@ -486,6 +489,16 @@ function takeCommentFromUrl(): string | null {
   return threadId;
 }
 
+/** THE STARTER ASK ON THE URL (`start=1`, set by New canvas): taken off the
+ *  address as it is read, so a reload or Back never shows the composer again. */
+function takeStartFromUrl(): boolean {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(CANVAS_START_PARAM)) return false;
+  url.searchParams.delete(CANVAS_START_PARAM);
+  window.history.replaceState(window.history.state, "", url);
+  return true;
+}
+
 // The page's node onto its URL, so a reload lands on it.
 function mirrorNodeToUrl(node: NodeSel | null): void {
   const url = new URL(window.location.href);
@@ -673,6 +686,8 @@ export default function CanvasWorkspace({
   // The URL's comment ask (`takeCommentFromUrl`), the same way: spent on
   // the frame's hello, or at once by a hop while the frame is up.
   const [bootComment] = useState<string | null>(() => takeCommentFromUrl());
+  // The starter composer (CanvasStarter), up until it sends or is put away.
+  const [starter, setStarter] = useState<boolean>(() => takeStartFromUrl());
   const pendingCommentRef = useRef<string | null>(bootComment);
   // WHAT THE WORKBENCH HOLDS SELECTED, as its echoes last said (the
   // `fused-embed-selection` listener): the pane's node is NOT the same
@@ -3119,6 +3134,19 @@ export default function CanvasWorkspace({
             // has drawn it (canvas-ghost.ts). Keyed on the canvas and on the
             // frame's load count: each load starts its own.
             <CanvasGhost key={`${env}/${name}/${ghostLoad}`} src={ghostAt} file={ghostOf} up={frameUp} />
+          )}
+          {starter && IS_WS_FRAME && frameUp && dir && !error && isBackendEnabled("claude") && (
+            // Its chat opens in the window's panel, which only a workspace
+            // tab has; elsewhere the canvas opens as it always did.
+            <CanvasStarter
+              env={env}
+              name={name}
+              onDismiss={() => setStarter(false)}
+              onStarted={(runId) => {
+                setStarter(false);
+                showFixInPanel(runId);
+              }}
+            />
           )}
           {shotPhase && (
             // Over the frame, taking the pointer: see canvas-shot-scrim.ts.

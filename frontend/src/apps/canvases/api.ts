@@ -581,6 +581,10 @@ export const CANVAS_FOCUS_PARAM = "focus";
  *  to open it (`fused-embed-open-comment`). */
 export const CANVAS_COMMENT_PARAM = "comment";
 
+/** A canvas page opened right after New canvas created it (`start=1`):
+ *  spent once by CanvasWorkspace, which shows the starter composer. */
+export const CANVAS_START_PARAM = "start";
+
 /** The comment thread a canvas page URL asks to open, or null. */
 export function commentThreadFromSearch(search: string): string | null {
   const id = new URLSearchParams(search).get(CANVAS_COMMENT_PARAM)?.trim();
@@ -597,7 +601,7 @@ export function nodeAfterBareHop<T>(current: T | null, comment: string | null): 
 export function canvasPagePath(
   env: WorkbenchEnv,
   name: string,
-  opts?: { file?: string; sessionId?: string; focus?: CanvasFocus; comment?: string },
+  opts?: { file?: string; sessionId?: string; focus?: CanvasFocus; comment?: string; start?: boolean },
 ): string {
   const q = new URLSearchParams();
   const file = opts?.file || "";
@@ -609,6 +613,7 @@ export function canvasPagePath(
   if (opts?.sessionId) q.set("session_id", opts.sessionId);
   if (opts?.focus) q.set(CANVAS_FOCUS_PARAM, opts.focus);
   if (opts?.comment) q.set(CANVAS_COMMENT_PARAM, opts.comment);
+  if (opts?.start) q.set(CANVAS_START_PARAM, "1");
   const search = q.toString();
   return `/canvases/${env}/${name}` + (search ? "?" + search : "");
 }
@@ -1064,6 +1069,14 @@ export const syncEventsUrl = (env: WorkbenchEnv, name: string, frame?: string) =
  *  push's errors; attach the chat iframe with the returned run_id. */
 export const fixWithClaude = (env: WorkbenchEnv, name: string) =>
   postJson<{ ok: boolean; run_id: string }>("/api/canvases/fix", { name, env });
+
+/** Start Claude on a new canvas's clone with the starter composer's prompt
+ *  (CanvasStarter); the run's chat opens in the window's panel. */
+export const startCanvasWithClaude = (
+  env: WorkbenchEnv,
+  name: string,
+  picks: { prompt: string; model: string; effort: string },
+) => postJson<{ ok: boolean; run_id: string }>("/api/canvases/start", { name, env, ...picks });
 
 /** The token for `env`'s workbench — the CANVAS's env, so a deployment's canvas
  *  gets its own deployment's login, never the hosted one. */

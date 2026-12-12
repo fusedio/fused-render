@@ -11077,6 +11077,67 @@ def api_canvases_fix(body: dict = Body(...), x_fused: str | None = Header(defaul
     return {"ok": True, "run_id": run_id}
 
 
+@router.post("/api/canvases/start")
+def api_canvases_start(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Start Claude on a NEW canvas's clone with the user's own prompt — the
+    starter composer the canvas page shows once, right after New canvas
+    created it. The fix spawn's twin (api_canvases_fix): the same detached
+    session on the clone dir, permission mode "auto" for the same reason, a
+    recorder thread so the session lands without a poller. The caller opens
+    its chat in the window's panel with the returned run_id. `model` and
+    `effort` are the composer's picks ("" = the CLI's defaults)."""
+    from fused_render import claude_spawn
+
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    name = body.get("name")
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    env, bad = _require_env(body.get("env"))
+    if bad is not None:
+        return bad
+    prompt = body.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return _error("'prompt' must be a non-empty string")
+    model = body.get("model") or ""
+    effort = body.get("effort") or ""
+    if not isinstance(model, str) or not isinstance(effort, str):
+        return _error("'model' and 'effort' must be strings")
+    manager = _sync_manager(env, name, create=False)
+    if manager is None:
+        return JSONResponse(
+            {"error": f"canvas {_sync_key(env, name)!r} is not being synced (no watcher is running)",
+             "code": "no_watcher"}, status_code=409)
+    try:
+        # CLAUDE, NAMED, like the fix: the clone's CLAUDE.md and skills are
+        # Claude's, so a canvas start never follows the Preferences default.
+        res = claude_spawn.spawn_helper(manager.dir, prompt.strip(), "auto",
+                                        model=model, effort=effort,
+                                        backend="claude", isolate_mcp=True)
+    except Exception as exc:  # noqa: BLE001 — spawn failure is the answer
+        return _error(f"failed to start Claude session: {exc}", 500)
+    if res.get("reason") == "backend_disabled":
+        return JSONResponse(res, status_code=400)
+    if res.get("error") or not res.get("run_id"):
+        out = {"error": str(res.get("error") or "failed to start Claude session")}
+        if res.get("fix"):
+            out["fix"] = res["fix"]
+        return JSONResponse(out, status_code=500)
+    run_id = str(res["run_id"])
+
+    def _run_recorder() -> None:
+        try:
+            claude_spawn.record_session_when_ready(claude_spawn.load_agent(), run_id)
+        except Exception:  # noqa: BLE001 — bookkeeping only, never re-raise
+            pass
+
+    threading.Thread(
+        target=_run_recorder, daemon=True, name="fused-canvas-start-record",
+    ).start()
+    return {"ok": True, "run_id": run_id}
+
+
 # -- sync observability: state, log, events ------------------------------------
 
 # The events socket's heartbeat, and how often it re-sends the state while a

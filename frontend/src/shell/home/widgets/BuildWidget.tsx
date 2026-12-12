@@ -1,7 +1,8 @@
 // The Apps page's "What do you want to build?" composer as a Home widget.
 // HeroComposer owns the whole create path (name → scaffold → navigate to the
 // new app's chat), so the widget only mounts it; onCreated has nothing to do.
-import { HeroComposer, PICK_GLYPHS } from "@apps/builder/HomeHero";
+import { HeroComposer } from "@apps/builder/HomeHero";
+import { PICK_GLYPHS } from "@apps/claude/ui/ComposerPick";
 
 export function BuildWidget({ edit }: { edit: boolean }) {
   if (edit) {
