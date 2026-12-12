@@ -72,6 +72,40 @@ const START_TASK = "start:task";
 const START_FILES = "start:files";
 const GLYPH = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 
+// DESIGN ITERATIONS (standby; Akshil, 2026-12-12: "let's do 3 iterations on
+// new tab, take one inspiration from t3 code"; "take inspiration from home
+// page as well"). The page's content is the same in each — the bar, Start,
+// Recent files, Favourites — and only its drawing changes, by a class on the
+// page (workspace.css, `.is-design-*`). "current" is the shipped page and the
+// default; the switch at the page's foot is here only until one is chosen.
+//   home     Home's own look: a headline, Home's search box, Start as chips,
+//            the two lists as bordered panels side by side.
+//   inbox    T3 Code's: one question, a large box, buttons, and ONE list
+//            under filter chips, each row two lines.
+//   palette  A command palette: one narrow panel, every item a row.
+type Design = "current" | "home" | "inbox" | "palette";
+const DESIGNS: readonly { id: Design; label: string }[] = [
+  { id: "current", label: "Current" },
+  { id: "home", label: "Home" },
+  { id: "inbox", label: "Inbox" },
+  { id: "palette", label: "Palette" },
+];
+const DESIGN_KEY = "fused.newtab.design";
+function readDesign(): Design {
+  try {
+    const v = localStorage.getItem(DESIGN_KEY);
+    return DESIGNS.find((d) => d.id === v)?.id ?? "current";
+  } catch {
+    return "current";
+  }
+}
+type ListFilter = "all" | "recent" | "favourites";
+const FILTERS: readonly { id: ListFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "recent", label: "Recent" },
+  { id: "favourites", label: "Favourites" },
+];
+
 /** One Start card: a page to open (`href`) or something the host does. */
 interface StartCard {
   key: string;
@@ -94,6 +128,17 @@ export default function NewTab({ config }: { config: Config }) {
   // the whole window as the sidebar's own is (`openNewApp`); only where no
   // host takes it does this document draw it itself.
   const [composing, setComposing] = useState(false);
+  const [design, setDesignState] = useState<Design>(readDesign);
+  const setDesign = (d: Design) => {
+    setDesignState(d);
+    try {
+      localStorage.setItem(DESIGN_KEY, d);
+    } catch {
+      // No storage: the choice lasts as long as the page.
+    }
+  };
+  // The inbox's filter chips: which of the two lists is drawn.
+  const [filter, setFilter] = useState<ListFilter>("all");
   const newApp = () => {
     // Closed with no app made, the keyboard comes back to the row it left.
     if (!host?.openNewApp?.(() => els.get(addRowKey("projects"))?.focus())) setComposing(true);
@@ -143,9 +188,11 @@ export default function NewTab({ config }: { config: Config }) {
     .filter((s) => !START_ONLY.has(s.id))
     .sort((a, b) => Number(b.id === "recent") - Number(a.id === "recent"));
 
+  const shownSections = design === "inbox" && filter !== "all" ? rowSections.filter((s) => s.id === filter) : rowSections;
+
   const order = newTabPageOrder(
     start.map((c) => c.key),
-    rowSections,
+    shownSections,
   );
 
   // ONE TAB STOP, ROVING (TabStrip's posture): the item the arrows last
@@ -286,8 +333,14 @@ export default function NewTab({ config }: { config: Config }) {
 
   return (
     <>
-      <div className="ws-newtab">
+      <div className={"ws-newtab is-design-" + design}>
         <div className="ws-newtab-col">
+          {design === "home" && (
+            <h1 className="ws-newtab-hero">
+              What do you want to <strong>open</strong>?
+            </h1>
+          )}
+          {design === "inbox" && <h1 className="ws-newtab-hero">What are we working on?</h1>}
           {/* THE BAR IS THE COLUMN'S OWN FIRST LINE (Akshil, 2026-12-12, on
               the picture: "search bar is just too big here" — it spanned the
               window, as a folder's does): as wide as the cards under it. */}
@@ -305,9 +358,24 @@ export default function NewTab({ config }: { config: Config }) {
             <h2 className="ws-newtab-heading">Start</h2>
             <div className="ws-newtab-cards is-start">{start.map(startCard)}</div>
           </section>
-          {rowSections.length > 0 && (
+          {design === "inbox" && rowSections.length > 1 && (
+            <div className="ws-newtab-filter" role="group" aria-label="Show">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={"ws-newtab-chip" + (filter === f.id ? " is-on" : "")}
+                  aria-pressed={filter === f.id}
+                  onClick={() => setFilter(f.id)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {shownSections.length > 0 && (
             <div className="ws-newtab-lists">
-              {rowSections.map((s) => (
+              {shownSections.map((s) => (
                 <section key={s.id} className="ws-newtab-section" aria-label={title(s)}>
                   <h2 className="ws-newtab-heading">{title(s)}</h2>
                   {s.rows.map(row)}
@@ -316,6 +384,19 @@ export default function NewTab({ config }: { config: Config }) {
               ))}
             </div>
           )}
+        </div>
+        <div className="ws-newtab-designs" role="group" aria-label="Page design">
+          {DESIGNS.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              className={"ws-newtab-design" + (design === d.id ? " is-on" : "")}
+              aria-pressed={design === d.id}
+              onClick={() => setDesign(d.id)}
+            >
+              {d.label}
+            </button>
+          ))}
         </div>
         {composing && <NewAppModal onClose={() => setComposing(false)} />}
       </div>

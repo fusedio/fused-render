@@ -1582,3 +1582,303 @@ html.ws-panel-detaching * {
 :root.tasks-left .modal-overlay.modal-popover.closing .modal-dialog {
   transform: translateX(-6px);
 }
+
+/* ============================================================================
+   NEW TAB — DESIGN ITERATIONS (standby; NewTab.tsx `Design`). The same DOM,
+   redrawn by a class on the page. Everything here goes but the one chosen.
+   ========================================================================== */
+/* The switch at the page's foot (only while the iterations stand). */
+.ws-newtab-designs {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-alt);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.ws-newtab-design,
+.ws-newtab-chip {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.ws-newtab-design {
+  padding: 3px 10px;
+}
+.ws-newtab-design:hover,
+.ws-newtab-chip:hover {
+  color: var(--fg);
+}
+.ws-newtab-design.is-on,
+.ws-newtab-chip.is-on {
+  background: rgba(var(--tint), 0.1);
+  border-color: rgba(var(--tint), 0.16);
+  color: var(--fg);
+}
+.ws-newtab-design:focus-visible,
+.ws-newtab-chip:focus-visible {
+  outline: 1px solid rgba(var(--tint), 0.3);
+  outline-offset: 1px;
+}
+.ws-newtab-hero {
+  margin: 0 0 4px;
+  color: var(--fg-muted);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: center;
+}
+.ws-newtab-hero strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+/* ---- 1. HOME: Home's own look ------------------------------------------- */
+.is-design-home .ws-newtab-col {
+  max-width: 960px;
+  padding-top: 48px;
+}
+.is-design-home #breadcrumb.ws-newtab-bar {
+  border-bottom: none;
+}
+.is-design-home #breadcrumb.ws-newtab-bar .listing-search-input {
+  height: 44px;
+  border-radius: 12px;
+  background: var(--bg-alt);
+  font-size: 14px;
+}
+.is-design-home .ws-newtab-section[aria-label="Start"] .ws-newtab-heading {
+  display: none;
+}
+/* Start as Home's chips. */
+.is-design-home .ws-newtab-cards.is-start {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.is-design-home .ws-newtab-cards.is-start .ws-newtab-card {
+  min-height: 0;
+  gap: 7px;
+  padding: 6px 13px 6px 10px;
+  border-radius: 999px;
+}
+.is-design-home .ws-newtab-cards.is-start .ws-newtab-card-ico {
+  width: 16px;
+  height: 16px;
+  background: none;
+}
+.is-design-home .ws-newtab-cards.is-start .ws-newtab-card-ico :is(svg, img) {
+  width: 14px;
+  height: 14px;
+}
+.is-design-home .ws-newtab-card-sub {
+  display: none;
+}
+/* The two lists as Home's panels, side by side. */
+.is-design-home .ws-newtab-lists {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+.is-design-home .ws-newtab-lists > .ws-newtab-section {
+  padding: 12px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.is-design-home .ws-newtab-lists .ws-newtab-heading {
+  margin-bottom: 8px;
+  color: var(--fg);
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .is-design-home .ws-newtab-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- 2. INBOX: T3 Code's — one question, one list ------------------------ */
+.is-design-inbox .ws-newtab-col {
+  max-width: 680px;
+  padding-top: 64px;
+  gap: 16px;
+}
+/* Room under the last row for the design switch (goes with it). */
+.ws-newtab-col {
+  padding-bottom: 64px;
+}
+.is-design-inbox #breadcrumb.ws-newtab-bar {
+  border-bottom: none;
+  margin-bottom: 0;
+}
+.is-design-inbox #breadcrumb.ws-newtab-bar .listing-search-input {
+  height: 48px;
+  border-radius: 12px;
+  background: var(--bg-alt);
+  font-size: 14px;
+}
+.is-design-inbox .ws-newtab-section[aria-label="Start"] .ws-newtab-heading {
+  display: none;
+}
+/* Start as buttons: the first is the page's main action. */
+.is-design-inbox .ws-newtab-cards.is-start {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.is-design-inbox .ws-newtab-cards.is-start .ws-newtab-card {
+  min-height: 32px;
+  gap: 7px;
+  padding: 5px 14px 5px 10px;
+  border-radius: 8px;
+}
+.is-design-inbox .ws-newtab-cards.is-start .ws-newtab-card:first-child {
+  background: rgba(var(--tint), 0.12);
+  border-color: rgba(var(--tint), 0.22);
+}
+.is-design-inbox .ws-newtab-cards.is-start .ws-newtab-card-ico {
+  width: 16px;
+  height: 16px;
+  background: none;
+}
+.is-design-inbox .ws-newtab-cards.is-start .ws-newtab-card-ico :is(svg, img) {
+  width: 14px;
+  height: 14px;
+}
+.is-design-inbox .ws-newtab-card-sub {
+  display: none;
+}
+.ws-newtab-filter {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 0 4px;
+}
+.ws-newtab-chip {
+  padding: 3px 11px;
+  border-color: var(--border);
+}
+/* One list: the groups keep a small label, the rows are two lines each with
+   a hairline between them. */
+.is-design-inbox .ws-newtab-lists {
+  gap: 14px;
+}
+.is-design-inbox .ws-newtab-lists .ws-newtab-heading {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.is-design-inbox .ws-newtab-lists .ws-newtab-row:not(.ws-newtab-more) {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-areas: "ico name time" "ico place place";
+  column-gap: 10px;
+  row-gap: 1px;
+  align-items: center;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.is-design-inbox .ws-newtab-lists .ws-newtab-row:not(.ws-newtab-more) > :first-child {
+  grid-area: ico;
+  align-self: start;
+  margin-top: 3px;
+}
+.is-design-inbox .ws-newtab-lists .ws-newtab-name {
+  grid-area: name;
+  max-width: none;
+}
+.is-design-inbox .ws-newtab-lists .ws-newtab-place {
+  grid-area: place;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+.is-design-inbox .ws-newtab-lists .ws-newtab-time {
+  grid-area: time;
+}
+
+/* ---- 3. PALETTE: one narrow panel, every item a row ---------------------- */
+.is-design-palette .ws-newtab-col {
+  max-width: 600px;
+  margin-top: 56px;
+  padding: 8px 16px 12px;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-alt);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+}
+.is-design-palette #breadcrumb.ws-newtab-bar {
+  margin: 0 -16px;
+  padding: 4px 12px 8px;
+  background: var(--bg-alt);
+  border-radius: 14px 14px 0 0;
+}
+.is-design-palette #breadcrumb.ws-newtab-bar .listing-search-input,
+.is-design-palette #breadcrumb.ws-newtab-bar .listing-search-input:focus {
+  height: 36px;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  font-size: 14px;
+}
+.is-design-palette .ws-newtab-section,
+.is-design-palette .ws-newtab-lists {
+  margin: 0 -8px;
+}
+.is-design-palette .ws-newtab-lists {
+  gap: 12px;
+}
+.is-design-palette .ws-newtab-lists > .ws-newtab-section {
+  margin: 0;
+}
+/* Start's doors as rows: the glyph, the name, what it does at the right. */
+.is-design-palette .ws-newtab-cards.is-start {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.is-design-palette .ws-newtab-cards.is-start .ws-newtab-card {
+  min-height: 34px;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+}
+.is-design-palette .ws-newtab-cards.is-start .ws-newtab-card:hover {
+  background: rgba(var(--tint), 0.06);
+}
+.is-design-palette .ws-newtab-cards.is-start .ws-newtab-card-ico {
+  width: 14px;
+  height: 14px;
+  background: none;
+}
+.is-design-palette .ws-newtab-cards.is-start .ws-newtab-card-ico :is(svg, img) {
+  width: 14px;
+  height: 14px;
+}
+.is-design-palette .ws-newtab-cards.is-start .ws-newtab-card-text {
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.is-design-palette .ws-newtab-lists .ws-newtab-place {
+  margin-left: auto;
+  text-align: right;
+}
+.is-design-palette .ws-newtab-lists .ws-newtab-time {
+  margin-left: 0;
+}
