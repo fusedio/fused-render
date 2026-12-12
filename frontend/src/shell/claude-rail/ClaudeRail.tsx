@@ -3221,15 +3221,20 @@ export function ClaudeRail({
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
     intent.dismiss();
-    if (seat) pickSeat(seat);
+    if (seat) pickSeat(seat, railOnLeft());
   };
-  const pickSeat = (seat: RailRow) => {
+  /** `cardFirst`: the count item's rows beside a rail on the left — tasks
+   *  this rail SEATS, so there is a card to open. The + menu's rows
+   *  (`menuTasks`) are every recent task, seated or not: theirs stays the
+   *  panel on either side (CodeRabbit on #2873: a card-first pick of a task
+   *  with no seat opened nothing). */
+  const pickSeat = (seat: RailRow, cardFirst = false) => {
     const t = seat.pulse;
     const row = seat.row;
     hideHint();
     clearUnread(t);
     setLastChat(lastChatId(t));
-    if (!railOnLeft() && !(row && isDraftTask(row)) && openInPanel(t, row)) return;
+    if (!cardFirst && !(row && isDraftTask(row)) && openInPanel(t, row)) return;
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
   };
