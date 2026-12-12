@@ -190,7 +190,7 @@ export function RailRowMenu({
     }),
   };
   const rows: EntryMenuRows = app.canvas
-    ? { ...canvasMenuRows(dir, home), ...folder }
+    ? { ...canvasMenuRows(dir, home, canvasRowHref(app)), ...folder }
     : {
         ...appMenuRows({ dir, name: app.name, entry: app.entry, sharing }),
         duplicate: [{ label: "Duplicate", icon: MenuIcons.duplicate, onClick: () => void duplicateApp(dir) }],

@@ -16,6 +16,7 @@ import { basename } from "@platform/lib/format";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { join } from "@apps/explorer/lib/fs-actions";
+import { underCanvasRoot } from "@apps/explorer/lib/bar-menus";
 import { downloadFolderZip } from "@apps/explorer/lib/download-folder-zip";
 
 /** The canvas entry file every clone carries. */
@@ -26,15 +27,24 @@ export const CANVAS_ENTRY = "canvas.toml";
 export const CANVAS_MARK = "\u0000canvas";
 
 // A clone's workspace route, spelled by hand as apps/canvases' own
-// canvasWorkspacePath (an app may not import another): the clone sits at
-// `<fusedDir>/canvas/<env>/user/<name>`, with the CLI's name alphabet. Null
-// for a reference copy or an old-layout canvas.
-export function canvasWorkspaceHref(dir: string): string | null {
-  const m = /\/canvas\/([a-z][a-z0-9-]{1,30})\/user\/([A-Za-z0-9_]+)\/*$/.exec(dir);
+// canvasWorkspacePath (an app may not import another): a clone sits at
+// `<fusedDir>/canvas/<env>/user/<name>`, with the CLI's env and name
+// alphabets (canvasNameFromPath's). Null for a reference copy (team/public),
+// an old-layout canvas, any folder outside the Fused folder, or while
+// `fusedDir` is not known yet: those open the canvas.toml embed.
+export function canvasWorkspaceHref(dir: string, fusedDir: string | undefined): string | null {
+  const rel = underCanvasRoot(dir, fusedDir);
+  const m = rel === null ? null : /^([a-z][a-z0-9-]{1,30})\/user\/([A-Za-z0-9_]+)$/.exec(rel);
   return m ? `/canvases/${m[1]}/${encodeURIComponent(m[2])}` : null;
 }
 
-export function canvasMenuRows(dir: string, home: string | undefined): { open: MenuEntry[]; share: MenuEntry[] } {
+/** `workspaceHref`: the clone's canvas workspace (canvasWorkspaceHref, or the
+ *  rail's own env-checked door), else null for the canvas.toml embed. */
+export function canvasMenuRows(
+  dir: string,
+  home: string | undefined,
+  workspaceHref: string | null,
+): { open: MenuEntry[]; share: MenuEntry[] } {
   const name = basename(dir);
   return {
     open: [
@@ -43,7 +53,7 @@ export function canvasMenuRows(dir: string, home: string | undefined): { open: M
         icon: MenuIcons.open,
         title: "Open " + name + " in a new tab",
         onClick: () => {
-          const url = canvasWorkspaceHref(dir) ?? embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas");
+          const url = workspaceHref ?? embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas");
           if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
         },
       },

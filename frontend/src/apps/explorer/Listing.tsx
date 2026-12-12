@@ -91,7 +91,7 @@ import { gitRowClass } from "@apps/explorer/listing/git-mark";
 import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
+import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows, canvasWorkspaceHref } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
@@ -750,7 +750,7 @@ export default function Listing({
   const appSharing = useAppShareOffered();
 
   // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
-  const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
+  const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home, canvasWorkspaceHref(dir, fusedDir));
   // A canvas folder: by its shape, or — one level under canvas/, where an
   // environment folder sits too — by the canvas.toml this listing shows.
   const folderCanvas =

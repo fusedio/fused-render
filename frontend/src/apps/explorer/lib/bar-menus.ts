@@ -210,7 +210,7 @@ export function canvasTopSlot(path: string, fusedDir: string | undefined): boole
   return rel !== null && /^[^/]+$/.test(rel);
 }
 
-function underCanvasRoot(path: string, fusedDir: string | undefined): string | null {
+export function underCanvasRoot(path: string, fusedDir: string | undefined): string | null {
   if (!fusedDir) return null;
   const root = fusedDir.replace(/\/+$/, "") + "/canvas/";
   const p = path.replace(/\/+$/, "");
