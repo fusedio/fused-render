@@ -98,10 +98,17 @@
 // a click HOLDS it (the door wears the held look) until the door's next
 // click, a press outside, Esc or a pick. A preview hands the keyboard back
 // to where it was.
+//
+// D1624 (Akshil, 2026-12-12), over the above: the Tasks list is headed by
+// "+ New task in <folder>" — the shown tab's folder, else Fused; the panel's
+// new chat on it (`onNewTask`, `newTaskIn`) — and "Open all tasks", the Tasks
+// page in a tab, now that the bar has no Tasks or New task door. The Files
+// list is headed by the user's directory ("~", the account's name, its path)
+// and "S3 Buckets" (s3://): an icon, a name and a path, as a favourite's row.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
-import { Clock, Cloud, FolderOpen, Home, Plus, Search, Star, Store } from "lucide-react";
+import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
 import { railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
@@ -160,6 +167,28 @@ const ITEM = "ws-newmenu-item";
 /** The S3 home (S3Home: every index of the account), the explorer's bare
  *  `s3://` location — where Home's S3 tile's "See all" goes. */
 const S3_PAGE = spaLinkProps(REMOTE_HOME, { isDir: true }).href;
+
+/** A bucket, in the menu icons' own stroke: S3's row (lucide's buckets are
+ *  paint buckets). */
+function BucketIcon() {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="ws-tab-icon"
+    >
+      <ellipse cx="12" cy="6" rx="8" ry="3" />
+      <path d="M4 6l2 12.5c.2 1.4 2.8 2.5 6 2.5s5.8-1.1 6-2.5L20 6" />
+    </svg>
+  );
+}
 
 function kindLabel(k: NewTabMenuKind) {
   return (
@@ -489,6 +518,7 @@ export default function NewTabMenu({
   onOpenChange,
   onOpenPage,
   onNewTask,
+  newTaskIn = "Fused",
   onNewApp,
   onSearch,
   returnFocus,
@@ -500,9 +530,11 @@ export default function NewTabMenu({
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
   onOpenPage: (href: string) => void;
-  /** "New task" of the Tasks list: the host draws the Tasks page's form
-   *  over the window (D1623). */
+  /** "New task in …" of the Tasks list: the host opens the panel on that
+   *  folder's new chat (D1624). */
   onNewTask: () => void;
+  /** The folder that row names: the shown tab's, else "Fused" (D1624). */
+  newTaskIn?: string;
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
   /** The window's in-app search (SPEC §57). */
@@ -548,6 +580,11 @@ export default function NewTabMenu({
   };
 
   const input = useNewTabInput(home, opens);
+  // THE USER'S DIRECTORY (D1624): the Files list's first row — its name the
+  // account's, its path the folder's, its page the explorer's on it.
+  const userDir = home.replace(/\/+$/, "") || "/";
+  const userName = userDir.slice(userDir.lastIndexOf("/") + 1) || userDir;
+  const userDirPage = spaLinkProps(userDir, { isDir: true }).href;
   // COMMUNITY (header; D1619): the bar's icon, as a row.
   const community = useTasksLeft();
   // NESTED with the task rail on the left bar (header; D1621).
@@ -880,19 +917,36 @@ export default function NewTabMenu({
               empty="No tasks yet"
               listClass="ws-newmenu-tasks"
               head={
-                <DropdownMenuItem
-                  className={ITEM + " ws-newmenu-add"}
-                  onClick={() => {
-                    // The Tasks page's own form, over the window, on the
-                    // Fused workspace (D1623) — not the rail's card, which
-                    // is locked on the place the reader is in.
-                    picked.current = "own";
-                    onNewTask();
-                  }}
-                >
-                  {plusIco}
-                  <span className="ws-newmenu-name">New task</span>
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuItem
+                    className={ITEM + " ws-newmenu-add"}
+                    title={`New task in ${newTaskIn}`}
+                    onClick={() => {
+                      // The panel's new chat on the folder the row names —
+                      // the shown tab's, else Fused — opened if it is closed
+                      // (D1624; the bar has no New task door any more).
+                      picked.current = "own";
+                      onNewTask();
+                    }}
+                  >
+                    {plusIco}
+                    <span className="ws-newmenu-name">New task in {newTaskIn}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className={ITEM}
+                    onClick={() => {
+                      // The Tasks page in its tab: what the bar's Tasks door
+                      // opened (D1624).
+                      picked.current = "page";
+                      onOpenPage("/tasks");
+                    }}
+                  >
+                    <span className="ws-newtab-ico" aria-hidden="true">
+                      {TASKS_ICON}
+                    </span>
+                    <span className="ws-newmenu-name">Open all tasks</span>
+                  </DropdownMenuItem>
+                </>
               }
             >
               {taskRows.map((it) => (
@@ -987,29 +1041,35 @@ export default function NewTabMenu({
               empty="No favourites yet"
               head={
                 <>
+                  {/* THE USER'S DIRECTORY AND S3 (D1624), each a favourite's
+                      row: icon, name, path. */}
                   <DropdownMenuItem
                     className={ITEM}
+                    title={`${userName} — ${userDir}`}
                     onClick={() => {
                       picked.current = "page";
-                      onOpenPage("/home");
+                      onOpenPage(userDirPage);
                     }}
                   >
-                    <span className="ws-newtab-ico" aria-hidden="true">
-                      <Home {...LUCIDE} />
+                    <span className="ws-newtab-ico ws-newtab-tilde" aria-hidden="true">
+                      ~
                     </span>
-                    <span className="ws-newmenu-name">Home</span>
+                    <span className="ws-newmenu-name">{userName}</span>
+                    <span className="ws-newtab-place">{userDir}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className={ITEM}
+                    title="S3 Buckets — s3://"
                     onClick={() => {
                       picked.current = "page";
                       onOpenPage(S3_PAGE);
                     }}
                   >
                     <span className="ws-newtab-ico" aria-hidden="true">
-                      <Cloud {...LUCIDE} />
+                      <BucketIcon />
                     </span>
-                    <span className="ws-newmenu-name">S3</span>
+                    <span className="ws-newmenu-name">S3 Buckets</span>
+                    <span className="ws-newtab-place">s3://</span>
                   </DropdownMenuItem>
                 </>
               }

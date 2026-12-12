@@ -14551,7 +14551,22 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624; a preference, off by default).
+  AS OF D1624, over what follows: the bar's column reads the +, the chats,
+  the favourites and the pinned bots, then the Bots door at its foot, over
+  the setup ring and Settings. There is no Tasks door and no New task door
+  (a draft's ring still opens its card). The + menu's Tasks list is headed
+  by "+ New task in <folder>" — the shown tab's canvas or folder, "Fused"
+  for the default workspace and for pages with no place — which opens the
+  panel, closed or open, on that folder's new chat, and by "Open all tasks"
+  (the Tasks page in a tab). Its Files list is headed by the user's
+  directory ("~", the account's name, the folder's path; the explorer on it)
+  and "S3 Buckets" (s3://), each an icon, a name and a path, as the
+  favourites under them. The tab bar ends in a box never narrower than 80px,
+  so its + stops 80px from the panel's seam or the window's edge; once the
+  tabs reach it the chevron (tab search) moves from the bar's start to
+  between the last tab and the +. While the panel is closed that box's far
+  end holds a button that opens the panel on the same new chat.
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which

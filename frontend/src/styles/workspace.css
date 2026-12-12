@@ -129,6 +129,55 @@
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
 }
+/* THE BAR'S END (TabStrip `endGap`; D1624, with the task rail on the left
+   bar): a box that takes the bar's leftover and is never narrower than 80px,
+   so the + stops 80px from the panel's seam or the window's edge and the
+   tabs shrink from there. Its far end seats the "open the side panel"
+   button (`.ws-strip-expand`), the chevron's and the +'s own 24px button. */
+.ws-strip-end {
+  flex: 1 0 80px;
+  min-width: 80px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+.ws-strip-expand {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: calc(var(--chrome-head-pad) + 2px + (var(--ws-strip-gap) + 1px) / 2) 8px 0 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ws-strip-expand:hover {
+  color: var(--fg);
+  background: rgba(var(--tint), 0.1);
+}
+/* THE TABS REACHED THAT GAP (`.is-full`): the chevron moves from the bar's
+   start to between the last tab and the +. Drawn order only — the chevron is
+   no tab stop (TabSearch), and the same button either side, so nothing
+   changes width. It takes the +'s seat over the strip's flare gutter; the +
+   stands its own margin after it. */
+.ws-strip-bar.is-full > .ws-strip-search {
+  order: 1;
+  margin-left: calc(2px - var(--ws-tab-r));
+  margin-right: 0;
+}
+.ws-strip-bar.is-full > .ws-strip-new {
+  order: 2;
+  margin-left: 2px;
+}
+.ws-strip-bar.is-full > .ws-strip-end {
+  order: 3;
+}
 
 /* THE + MENU (NewTabMenu, WS-44): the app's own menu surface
    (.context-menu) on the shadcn menu's keyboard and submenus — Search, the
@@ -1167,6 +1216,14 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
 .ws-newtab-add .ws-newtab-ico {
   color: inherit;
 }
+/* THE USER'S DIRECTORY (NewTabMenu, Files; D1624): a tilde where a row's
+   icon stands, in the icon's ink and box. */
+.ws-newtab-tilde {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
 .ws-newtab-plus {
   font-size: 15px;
   line-height: 1;
@@ -1319,6 +1376,12 @@ html.ws-panel-detaching * {
   background: rgba(var(--tint), 0.14);
   box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
+/* THE BOTS DOOR AT THE BAR'S FOOT (ClaudeRail `.claude-rail-nav-foot`;
+   D1624): under the rail's last ring, a door's step over the setup ring and
+   Settings below it. */
+#sidebar .sidebar-rail-seat .claude-rail-nav-foot {
+  margin: 4px 0;
+}
 /* …the bar's 28px wash, not the rings' wider one (claude-rail.css
    `.claude-rail-nav .sidebar-rail-btn::after`). */
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="new-tab"]:is(:hover, .is-open)::after {
@@ -1368,7 +1431,9 @@ html.ws-panel-detaching * {
    ring's wash (claude-rail.css `.has-nav .sidebar-rail-items`) counts in the
    gap. */
 #sidebar .sidebar-rail-seat > .claude-rail.has-nav > .sidebar-rail-items {
-  margin-top: 2px;
+  /* …under the bar's + now (D1624: no door of the rail's own stands over the
+     rings), whose box ends a seat's gap above this column. */
+  margin-top: -2px;
 }
 /* THE BAR'S RIGHT EDGE IS A LINE THE RAIL'S BOX RUNS OVER (above: "ITS BOX
    RUNS TO THE BAR'S OUTER EDGE"): a border is outside the bar's clip, so the

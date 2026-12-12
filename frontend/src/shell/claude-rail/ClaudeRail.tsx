@@ -14,7 +14,8 @@
 //     "Hide the panel", the workspace's right panel's toggle (rail-panel.ts).
 //     No Tasks or Bots door stands here on a rail at the window's right:
 //     those pages are icons on the LEFT rail. Riding the left bar the rail
-//     draws both doors itself, each with its window A card (`navDoor`; D1620).
+//     draws the Bots door itself, with its window A card (`navDoor`; D1620),
+//     at its FOOT; it draws no Tasks door and no New task door there (D1624).
 //   - NEW TASK, at the head of the list (owner, 2026-10-28: "the + icon
 //     should be at the top of the list and it should show a new task modal
 //     when we click it, instead of opening the sidebar"). It opens the Tasks
@@ -2202,6 +2203,8 @@ export function ClaudeRail({
   // THE + NEW TASK CARD, OPENED PINNED — the pinned window A coming back on
   // a rail whose mark says `plus` (the restore below).
   const openPlusPinned = () => {
+    // No New task door (the left bar; D1624): no card of its to bring back.
+    if (!plusRef.current) return;
     const c = cardRef.current;
     if (c && !c.pop) return;
     if (c?.pop) {
@@ -2814,6 +2817,9 @@ export function ClaudeRail({
   // is the New task card already.
   const plusDoorRef = useRef<() => boolean>(() => false);
   plusDoorRef.current = () => {
+    // No New task door on this rail (the left bar; D1624): the asker opens
+    // its own form.
+    if (!plusRef.current) return false;
     if (waiting) return false;
     if (card && !card.pop) return true;
     // The New task card already up: the button that says "New task" keeps
@@ -4587,8 +4593,6 @@ export function ClaudeRail({
           (`navDoor`; D1620). */}
       <div className="claude-rail-nav">
         {navTop}
-        {navDoors && navDoor("bots")}
-        {navDoors && navDoor("tasks")}
         {navDoorMenu && (
           <ContextMenu
             key={navDoorMenu.door + "@" + navDoorMenu.x + "," + navDoorMenu.y}
@@ -4604,71 +4608,77 @@ export function ClaudeRail({
             onClose={() => setNavDoorMenu(null)}
           />
         )}
-        <button
-          ref={plusRef}
-          type="button"
-          data-rail-door="plus"
-          // NO WINDOW A ON THE + (owner, 2026-12-07: "the plus will not have
-          // window a, it will directly expand sidebar in the claude chat
-          // empty state"): no hover card, no popover — its press opens the
-          // panel on the active tab's Claude home (`openHome`), lit while
-          // the panel shows that home.
-          // …BUT BESIDE A RAIL ON THE LEFT IT IS WINDOW A'S DOOR (`plusPops`;
-          // D1615; Akshil, 2026-12-11: "even the new chat … will be open in window,
-          // a popup first"): the panel stands across the window there, so
-          // the + opens the New task card beside itself as every ring opens
-          // its card — a hover previews it, a press holds it (plus-pop-lib) —
-          // and its DOUBLE-CLICK is the panel's Claude home, as a ring's is
-          // its chat there. Lit while its card stands, else while the panel
-          // shows that home (rail-panel.ts `doorLook`).
-          className={
-            "sidebar-rail-btn claude-rail-item" +
-            (plusPops
-              ? doorLook({ driven: false, shown: panelDoor("home"), card: doorOpen(plusUp, plusUp && !!card?.pinned) })
-              : driveDoor("home")
-                ? " is-open"
-                : "")
-          }
-          // Its card is its caption where a hover shows one (a ring's rule).
-          {...doorHint(plusLabel, plusPops && (plusUp || aHovers()))}
-          aria-label={plusLabel}
-          aria-busy={waiting !== null || undefined}
-          disabled={waiting !== null}
-          {...(plusPops
-            ? {
-                onPointerEnter: enterPlusDoor,
-                onPointerLeave: () => plusIntent.leavePlus(),
-              }
-            : {})}
-          onClick={(e) => {
-            hideHint();
-            // POPUP FIRST (above): the card, by the door's own click rule
-            // (`pressPopDoor`). An Enter or Space is a click with no count.
-            if (plusPops && e.detail < 2) {
-              pressPopDoor(PLUS_DOOR);
-              return;
+        {/* NO NEW TASK DOOR ON THE LEFT BAR (D1624; Akshil, 2026-12-12: "we
+            remove the new chat/task pen square icon"): a new task there is
+            the + menu's "New task in …" and the tab bar's own button, both
+            the panel's new chat. A draft's ring still opens its card. */}
+        {!plusPops && (
+          <button
+            ref={plusRef}
+            type="button"
+            data-rail-door="plus"
+            // NO WINDOW A ON THE + (owner, 2026-12-07: "the plus will not have
+            // window a, it will directly expand sidebar in the claude chat
+            // empty state"): no hover card, no popover — its press opens the
+            // panel on the active tab's Claude home (`openHome`), lit while
+            // the panel shows that home.
+            // …BUT BESIDE A RAIL ON THE LEFT IT IS WINDOW A'S DOOR (`plusPops`;
+            // D1615; Akshil, 2026-12-11: "even the new chat … will be open in window,
+            // a popup first"): the panel stands across the window there, so
+            // the + opens the New task card beside itself as every ring opens
+            // its card — a hover previews it, a press holds it (plus-pop-lib) —
+            // and its DOUBLE-CLICK is the panel's Claude home, as a ring's is
+            // its chat there. Lit while its card stands, else while the panel
+            // shows that home (rail-panel.ts `doorLook`).
+            className={
+              "sidebar-rail-btn claude-rail-item" +
+              (plusPops
+                ? doorLook({ driven: false, shown: panelDoor("home"), card: doorOpen(plusUp, plusUp && !!card?.pinned) })
+                : driveDoor("home")
+                  ? " is-open"
+                  : "")
             }
-            // The panel's home: the plain press, or the second click of a
-            // double-click beside a rail on the left — whose first click's
-            // card may still be on its way (`cancelPress`).
-            if (plusPops) {
-              plusIntent.cancelPress();
-              // The hold that card was to open with goes too (`pendingHeld`):
-              // left standing, the door's next press would open it pinned.
-              pendingHeld.current = null;
-            } else plusIntent.cancelPreview();
-            // A held (pinned) New task or draft card stays up, as on any
-            // other door's press; a hover or temp one goes, unless it is
-            // mid-Create (`shutPop`; Bugbot on #2757).
-            if (!popIsPin()) shutPop();
-            panel.openHome();
-          }}
-        >
-          <>
-            <SquarePen size={16} aria-hidden="true" />
-            {pinMark(popHeld && card?.door === PLUS_DOOR)}
-          </>
-        </button>
+            // Its card is its caption where a hover shows one (a ring's rule).
+            {...doorHint(plusLabel, plusPops && (plusUp || aHovers()))}
+            aria-label={plusLabel}
+            aria-busy={waiting !== null || undefined}
+            disabled={waiting !== null}
+            {...(plusPops
+              ? {
+                  onPointerEnter: enterPlusDoor,
+                  onPointerLeave: () => plusIntent.leavePlus(),
+                }
+              : {})}
+            onClick={(e) => {
+              hideHint();
+              // POPUP FIRST (above): the card, by the door's own click rule
+              // (`pressPopDoor`). An Enter or Space is a click with no count.
+              if (plusPops && e.detail < 2) {
+                pressPopDoor(PLUS_DOOR);
+                return;
+              }
+              // The panel's home: the plain press, or the second click of a
+              // double-click beside a rail on the left — whose first click's
+              // card may still be on its way (`cancelPress`).
+              if (plusPops) {
+                plusIntent.cancelPress();
+                // The hold that card was to open with goes too (`pendingHeld`):
+                // left standing, the door's next press would open it pinned.
+                pendingHeld.current = null;
+              } else plusIntent.cancelPreview();
+              // A held (pinned) New task or draft card stays up, as on any
+              // other door's press; a hover or temp one goes, unless it is
+              // mid-Create (`shutPop`; Bugbot on #2757).
+              if (!popIsPin()) shutPop();
+              panel.openHome();
+            }}
+          >
+            <>
+              <SquarePen size={16} aria-hidden="true" />
+              {pinMark(popHeld && card?.door === PLUS_DOOR)}
+            </>
+          </button>
+        )}
       </div>
       <div className="sidebar-rail-items">
         {/* THE LIST IS ON ITS WAY (owner, 2026-12-10: "for tasks page we have
@@ -4920,6 +4930,12 @@ export function ClaudeRail({
           </>
         )}
       </div>
+      {/* THE BOTS DOOR AT THE BAR'S FOOT (D1624; Akshil, 2026-12-12: "the bot
+          icon we have below +, that goes all the way down above settings"):
+          the same door with the same window A card (`navDoor`; D1620), under
+          the rings, the favourites and the pinned bots. The Tasks door is
+          gone from the bar: the + menu's Tasks list has "Open all tasks". */}
+      {navDoors && <div className="claude-rail-nav claude-rail-nav-foot">{navDoor("bots")}</div>}
       {/* The list's chat card (built above, `listCards`): drawn here unless
           the shell's host draws it (rail-list-host-store). */}
       {!listHosted && listCards.map((c) => c.node)}

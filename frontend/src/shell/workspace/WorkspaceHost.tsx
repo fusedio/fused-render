@@ -63,6 +63,7 @@ import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config, CurrentAppEntry } from "@platform/lib/api";
+import { PanelRight } from "lucide-react";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
@@ -2101,16 +2102,6 @@ export default function WorkspaceHost({
     if (id) tellLater(told, true);
     return id;
   };
-  // THE + MENU'S "New task" (D1623; Akshil, 2026-12-12: "this should open the
-  // same new task modal we have in task page, and dir should be Fused"): the
-  // host asks its own desk for the page's form, blank, on the Fused
-  // workspace. No tab asked, so no tab is answered: the dialog's close hands
-  // the keyboard to the tab on screen (`answerTasksDialog`, "left").
-  const newTaskDialog = () => {
-    const open = { kind: "new", at: null, folder: config.fused_dir || config.home };
-    const { id, told } = R.desk.ask(window, document, { kind: "form", open, planning: false, scope: null }, true);
-    if (id) tellLater(told, true);
-  };
   const tellTab = (win: Window, id: string, answer: TasksDialogAnswer) => {
     try {
       const Ctor = (win as Window & typeof globalThis).CustomEvent;
@@ -2613,6 +2604,21 @@ export default function WorkspaceHost({
   // clone) and lost the URL's panel at load (Bugbot on #2765). The first
   // known home is where the panel stands, not a change.
   const homeOf = railNewTask.target || config.fused_dir;
+  // THE FOLDER THAT HOME IS, BY NAME (D1624; Akshil, 2026-12-12: "based on
+  // active tab it should be called + new task in <folder tag> … in other
+  // views it will be Fused by default and for specific folders … it will be
+  // that tab, like fused-render or application"): the canvas, else the
+  // folder (a file's own folder) — "Fused" for the default workspace and for
+  // every page with no place of its own.
+  const newTaskTag = useMemo(() => {
+    const trim = (p: string) => p.replace(/\/+$/, "");
+    const last = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+    if (railPlace.kind === "canvas" && railPlace.name) return railPlace.name;
+    const target = trim(railNewTask.target || "");
+    if (!target || target === trim(config.fused_dir || "")) return "Fused";
+    const dir = railPlace.kind === "file" && trim(railPlace.file) === target ? target.slice(0, Math.max(target.lastIndexOf("/"), 0)) : target;
+    return last(dir) || dir || "Fused";
+  }, [railPlace, railNewTask.target, config.fused_dir]);
   const homeKnown = !!railNewTask.target || railPlace.kind !== "canvas";
   const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
   useEffect(() => {
@@ -2728,9 +2734,13 @@ export default function WorkspaceHost({
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
         }}
+        newTaskIn={newTaskTag}
         onNewTask={() => {
+          // The panel's new chat on the shown tab's folder, opened if it is
+          // closed (D1624; `openHomeRef`): what the bar's New task door's
+          // double-click did, now that the bar has no such door.
           menuReturn.current = null;
-          newTaskDialog();
+          openHomeRef.current();
         }}
         onNewApp={() => {
           menuReturn.current = null;
@@ -2757,10 +2767,32 @@ export default function WorkspaceHost({
         }}
       />
   );
-  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st]);
+  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, railHold, frames, st, tasksLeft],
+    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag],
+  );
+  // THE STRIP'S END (D1624; Akshil, 2026-12-12: "in the tabbar on the very
+  // far right we have a expand sidebar icon that open the new chat page as
+  // well. only shown when sidebar is collapsed"): with the task rail on the
+  // left bar nothing stands at the window's right edge while the panel is
+  // closed, and the bar has no New task door — this is the panel's way back,
+  // on the shown tab's new chat (`openHomeRef`, the + menu's "New task in …").
+  const stripTail = useMemo(
+    () =>
+      tasksLeft && !panelOpen ? (
+        <button
+          type="button"
+          className="ws-strip-expand"
+          data-ws-expand=""
+          aria-label="Open the side panel"
+          title={`New task in ${newTaskTag}`}
+          onClick={() => openHomeRef.current()}
+        >
+          <PanelRight size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      ) : null,
+    [tasksLeft, panelOpen, newTaskTag],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
@@ -2804,6 +2836,8 @@ export default function WorkspaceHost({
           onPin={doors.onPin}
           onReorder={doors.onReorder}
           plus={plus}
+          endGap={tasksLeft}
+          tail={stripTail}
         />
         <div className="ws-pagebar" ref={setPageBar} />
         <div className="ws-frames" ref={framesBox}>

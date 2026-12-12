@@ -291,29 +291,21 @@ describe("ClaudeRail beside the workspace's panel", () => {
     }
   });
 
-  // …AND BESIDE A RAIL ON THE LEFT IT IS A CARD'S DOOR (D1615): a hover and a
-  // press are the New task card's, the double-click the panel's home.
-  test("the New task door beside a rail on the left: a hover door, its click the card's, its double-click the panel's home", async () => {
+  // …AND BESIDE A RAIL ON THE LEFT THERE IS NONE (D1624, superseding D1615's
+  // card door): the bar has no New task door — a new task is the + menu's
+  // "New task in …" and the tab bar's button — and the Bots door stands at
+  // the rail's foot, after the rings' column; no Tasks door is drawn.
+  test("beside a rail on the left: no New task door, no Tasks door, the Bots door after the rings' column", async () => {
     setRailOnLeft(true);
     try {
       for (const open of [false, true]) {
-        let homes = 0;
-        const r = await mountRail({ panel: { open, openHome: () => (homes += 1) } });
-        const btn = byLabel(r, "New task on demo");
-        expect(btn.length).toBe(1);
-        expect(typeof btn[0]!.props.onPointerEnter).toBe("function");
-        expect(typeof btn[0]!.props.onPointerLeave).toBe("function");
-        // A click, and an Enter (a click with no count): the card, not the panel.
-        for (const detail of [1, 0]) {
-          await act(async () => {
-            btn[0]!.props.onClick({ detail });
-          });
-        }
-        expect(homes).toBe(0);
-        await act(async () => {
-          btn[0]!.props.onClick({ detail: 2 });
-        });
-        expect(homes).toBe(1);
+        const r = await mountRail({ chats: [chat("a")], panel: { open } });
+        expect(byLabel(r, "New task on demo").length).toBe(0);
+        const doors = r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-door"] === "string").map((n) => n.props["data-rail-door"]);
+        expect(doors).toEqual(["bots"]);
+        const column = aside(r).children.filter((c): c is ReactTestInstance => typeof c !== "string");
+        const at = (cls: string) => column.findIndex((c) => String(c.props.className ?? "").split(" ").includes(cls));
+        expect(at("claude-rail-nav-foot")).toBeGreaterThan(at("sidebar-rail-items"));
       }
     } finally {
       setRailOnLeft(false);
