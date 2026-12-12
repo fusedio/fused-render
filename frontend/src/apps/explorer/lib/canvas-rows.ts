@@ -1,13 +1,17 @@
-// A CANVAS CLONE's own rows (bar-menus' canvasCloneOf): "Open as Canvas" — the
-// clone's canvas.toml in the chrome-free embed, in its canvas view — and
+// A CANVAS CLONE's own rows (bar-menus' canvasCloneOf): "Open as Canvas" — a
+// clone's canvas workspace (/canvases/<env>/<name>, the live workbench frame)
+// as a new tab of the workspace host, a window only outside one; a folder that
+// is no live clone has no workspace page, so its canvas.toml in the
+// chrome-free embed, in its canvas view (canvasOpenUrl) — and
 // "Download canvas", the folder as a .zip in ~/Downloads (download-folder-zip;
 // the .fused export wants an app entry page a canvas does not have). One
 // definition for the folder's menus (Listing) and its canvas.toml's (Preview,
 // and the file's row), as an app's index.html wears the app menu.
 import { useEffect, useState } from "react";
-import { getConfig } from "@platform/lib/api";
+import { getConfig, getJson } from "@platform/lib/api";
 import { canonFsPath } from "@platform/lib/path-url";
 import { embedUrlForFsPath } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { basename } from "@platform/lib/format";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
@@ -21,6 +25,35 @@ export const CANVAS_ENTRY = "canvas.toml";
  *  canvas.toml) — never a real entry path. */
 export const CANVAS_MARK = "\u0000canvas";
 
+// The page "Open as Canvas" opens: a user canvas's workspace
+// (/canvases/<env>/<name>, spelled by hand as apps/canvases' own
+// canvasWorkspacePath: an app may not import another) when the server says
+// the folder is a canvas under a known environment's `user/`
+// (/api/canvases/clone-of; a reference copy there is adopted by that page),
+// else — a team/public copy, a removed environment's clone, an old-layout
+// canvas, a failed probe — its canvas.toml in the chrome-free embed's view.
+export async function canvasOpenUrl(dir: string): Promise<string> {
+  try {
+    const { canvas } = await getJson<{ canvas: { env: string; name: string } | null }>(
+      "/api/canvases/clone-of?path=" + encodeURIComponent(dir),
+    );
+    if (canvas) return `/canvases/${canvas.env}/${encodeURIComponent(canvas.name)}`;
+  } catch {
+    /* the embed below */
+  }
+  return embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas");
+}
+
+// A new tab of the workspace host; outside one a window, or — when the
+// window is refused after the probe's await — this page.
+async function openCanvas(dir: string): Promise<void> {
+  const url = await canvasOpenUrl(dir);
+  if (openInNewTab(url)) return;
+  const w = window.open(url, "_blank");
+  if (w) w.opener = null;
+  else location.assign(url);
+}
+
 export function canvasMenuRows(dir: string, home: string | undefined): { open: MenuEntry[]; share: MenuEntry[] } {
   const name = basename(dir);
   return {
@@ -28,8 +61,8 @@ export function canvasMenuRows(dir: string, home: string | undefined): { open: M
       {
         label: "Open as Canvas",
         icon: MenuIcons.open,
-        title: "Open " + name + " in a new tab, without the sidebar and toolbar",
-        onClick: () => void window.open(embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas"), "_blank", "noopener"),
+        title: "Open " + name + " in a new tab",
+        onClick: () => void openCanvas(dir),
       },
     ],
     share: home
