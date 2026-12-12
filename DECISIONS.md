@@ -5871,7 +5871,7 @@ Amended by D1619, D1621.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.
-Amended by D1620, D1621.
+Amended by D1620, D1621, D1623.
 - **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
 - **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
 
@@ -5888,5 +5888,11 @@ Amended by D1622.
 
 ## D1622: The bar's + is one window among the rail's: a preview leaves the keyboard alone, a held menu is not modal (2026-12-11)
 Amends D1621.
+Amended by D1623.
 - **Decision.** With "Tasks on the left" on: the + menu's hover preview never takes the keyboard (focus the menu library puts in the popup goes straight back to the field that had it, inside its tab's frame; `keyboardHolder`); a click on a preview always holds it (decided as the press starts; focus leaving never closes the bar's copy); the bar's copy is not modal, so a press on another door closes it and opens that door; a held menu quiets the rail's hover previews and an open rail window stops the + previewing (`plus-menu-store`); Cmd/Ctrl+T over a preview holds it. The menu's Tasks list leaves archived tasks out; a task with no ring on this rail opens in the panel or on its page; "New task" keeps a New task card already up. A pin restore that comes late leaves the reader's own temp card. The Bots/Tasks doors' "current page" follows the address.
 - **Why.** A QA pass after D1621 (two browser testers, Chromium and WebKit, and a code review) found each: words typed in a composer were lost while the pointer rested on the +, and WebKit closed the menu the click had just held.
+
+## D1623: The Settings menu's models row reads "AI models"; the + menu's "New task" opens the Tasks page's form on the Fused workspace (2026-12-12)
+Amends D1619, D1622.
+- **Decision.** With "Tasks on the left" on: the row that heads the Settings menu reads "AI models", not "Models". "New task", the head row of the + menu's Tasks list, opens the Tasks page's own New task form over the whole window (the host asks its own Tasks dialog desk, `WorkspaceHost` `newTaskDialog`, WS-49), blank, with the Fused workspace as its folder (`config.fused_dir`). It no longer opens the rail's New task card, which is locked on the place the reader is in. Closing the form hands the keyboard to the tab on screen. The bar's New task door is unchanged: its card, on this place.
+- **Why.** Akshil, 2026-12-12: "this need to be AI models"; "this should open the same new task modal we have in task page, and dir should be Fused". The menu is the general door, reached from any page, so its task starts in the general folder; the door on the bar stays the one for a task about the page in view.

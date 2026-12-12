@@ -133,7 +133,6 @@ import {
 import { TASKS_ICON } from "@shell/nav-icons";
 import { MoreRowCells } from "@shell/claude-rail/RailMoreList";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
-import { openPlusDoor } from "@shell/claude-rail/plus-card-store";
 import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
 
@@ -489,6 +488,7 @@ export default function NewTabMenu({
   open,
   onOpenChange,
   onOpenPage,
+  onNewTask,
   onNewApp,
   onSearch,
   returnFocus,
@@ -500,6 +500,9 @@ export default function NewTabMenu({
   onOpenChange: (open: boolean) => void;
   /** Open `href` in a new tab (the host's open rules). */
   onOpenPage: (href: string) => void;
+  /** "New task" of the Tasks list: the host draws the Tasks page's form
+   *  over the window (D1623). */
+  onNewTask: () => void;
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
   /** The window's in-app search (SPEC §57). */
@@ -870,12 +873,11 @@ export default function NewTabMenu({
                 <DropdownMenuItem
                   className={ITEM + " ws-newmenu-add"}
                   onClick={() => {
-                    // The rail's New task card (or, with no rail to open it, the Tasks page).
-                    if (openPlusDoor()) picked.current = "own";
-                    else {
-                      picked.current = "page";
-                      onOpenPage("/tasks");
-                    }
+                    // The Tasks page's own form, over the window, on the
+                    // Fused workspace (D1623) — not the rail's card, which
+                    // is locked on the place the reader is in.
+                    picked.current = "own";
+                    onNewTask();
                   }}
                 >
                   {plusIco}

@@ -11,6 +11,11 @@ const PREFS_FRAME = 'iframe[title="Preferences"]';
 // every press on the left bar, so a scenario that presses the bar closes the
 // modal first and opens it again from the Settings door.
 const CLOSE_PREFS = '.modal-overlay.deploy-overlay .modal-close';
+// The modal's own frame. A `/preferences` link can stand in a tab's frame for
+// a moment before the modal takes it, and two frames of one title make a
+// bare `PREFS_FRAME` locator ambiguous: the left-bar scenarios, which open
+// the page once each, name the modal's.
+const PREFS_MODAL_FRAME = `.modal-overlay.deploy-overlay ${PREFS_FRAME}`;
 async function reopenFlags(browser: any) {
   await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
   await browser.locator('.sidebar-prefs-menu [role="menuitem"]:has-text("Preferences")').click();
@@ -89,7 +94,7 @@ describe('Preferences', () => {
   test('turning Tasks on the left on moves the task rail into the left nav', async ({ app, browser, prefs }) => {
     void prefs; // puts the switch back in its finally
     const html = browser.locator('html');
-    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
     const rowRail = browser.locator('div.shell-main-row.ws-row > aside.claude-rail[aria-label="Claude"]');
     const navRail = browser.locator('nav#sidebar div.sidebar-rail-seat aside.claude-rail[aria-label="Claude"]');
     const door = browser.locator('button[data-rail-door="plus"]');
@@ -143,11 +148,11 @@ describe('Preferences', () => {
   });
 
   // Plain locators (D1619): with the switch on the left bar reads +, Bots,
-  // Tasks, New task; AI Models heads the Settings menu as "Models" and
+  // Tasks, New task; AI Models heads the Settings menu as "AI models" (D1623) and
   // Community is a row of the + menu.
   test('with Tasks on the left on, the bar reads +, Bots, Tasks, New task and Models and Community are in the menus', async ({ app, browser, prefs }) => {
     void prefs; // puts the switch back in its finally
-    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
     const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
     const bots = browser.locator('nav#sidebar a[aria-label^="Bots"]');
     const tasks = browser.locator('nav#sidebar a[aria-label^="Tasks"]');
@@ -181,7 +186,7 @@ describe('Preferences', () => {
 
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(order[3] - order[0]).toBe(96); // three door steps, no hairline between
-    await expect(firstRow).toHaveText('Models');
+    await expect(firstRow).toHaveText('AI models');
     await expect(browser.locator('nav#sidebar a[aria-label="AI Models"]')).toHaveCount(0);
     await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
   });
@@ -202,7 +207,7 @@ describe('Preferences', () => {
     await browser.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   }
   async function leftBarOn(app: any, browser: any) {
-    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
+    const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
     await app.open('/preferences?tab=features');
     await toggle.waitFor();
     await toggle.click();
@@ -253,6 +258,22 @@ describe('Preferences', () => {
     await rest(browser, 'Tasks');
 
     await expect(head(browser, 'Tasks', 'New task')).toBeVisible();
+  });
+
+  // D1623: the menu's "New task" is the Tasks page's own form, drawn by the
+  // host over the whole window — not the rail's card beside the bar.
+  test('with Tasks on the left on, New task in the + menu opens the Tasks form over the window', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+    await rest(browser, 'Tasks');
+
+    await head(browser, 'Tasks', 'New task').click();
+
+    await expect(browser.locator('.modal-overlay .new-task-field')).toBeVisible();
+    await expect(browser.locator('.modal-popover')).toHaveCount(0);
+    await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
   test('with Tasks on the left on, the + menu\'s Local apps row opens a list headed by New app and Community', async ({ app, browser, prefs }) => {

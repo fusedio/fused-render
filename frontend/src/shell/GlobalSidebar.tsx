@@ -6,7 +6,7 @@
 // Settings, fitted to the window's height with no scroll
 // (shell/sidebar-rail-lib `fitTabsRail`). CARRYING THE TASK RAIL ("Tasks on
 // the left") the top reads +, Bots, Tasks, New task with no hairline, AI
-// Models heads the Settings menu as "Models" and Community is a row of the +
+// Models heads the Settings menu as "AI models" (D1623) and Community is a row of the +
 // menu (D1619; sidebar-rail-lib `railPages`) — Bots and Tasks there are the
 // rail's own doors, with their window A cards (D1620), not icons of this bar. No favourites (owner, 2026-12-05:
 // "bookmarks need to be removed from bottom left sidebar rail"; the tab
@@ -602,7 +602,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // a tab of its own (`pageTab`), not the window's modal the settings pages
   // open in.
   const settingsEntries: (PrefsMenuEntry | "separator")[] = railRides
-    ? [{ href: AI_MODELS_HOME, label: "Models", icon: AI_MODELS_ICON, onPick: pageTab(AI_MODELS_HOME) }, ...menuEntries]
+    ? [{ href: AI_MODELS_HOME, label: "AI models", icon: AI_MODELS_ICON, onPick: pageTab(AI_MODELS_HOME) }, ...menuEntries]
     : menuEntries;
   // RECENT: apps and canvases in one list, last opened first (sidebar-rail-lib
   // `railRecents`) — each icon the rail's app or canvas door. An app's door

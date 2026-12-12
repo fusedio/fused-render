@@ -2101,6 +2101,16 @@ export default function WorkspaceHost({
     if (id) tellLater(told, true);
     return id;
   };
+  // THE + MENU'S "New task" (D1623; Akshil, 2026-12-12: "this should open the
+  // same new task modal we have in task page, and dir should be Fused"): the
+  // host asks its own desk for the page's form, blank, on the Fused
+  // workspace. No tab asked, so no tab is answered: the dialog's close hands
+  // the keyboard to the tab on screen (`answerTasksDialog`, "left").
+  const newTaskDialog = () => {
+    const open = { kind: "new", at: null, folder: config.fused_dir || config.home };
+    const { id, told } = R.desk.ask(window, document, { kind: "form", open, planning: false, scope: null }, true);
+    if (id) tellLater(told, true);
+  };
   const tellTab = (win: Window, id: string, answer: TasksDialogAnswer) => {
     try {
       const Ctor = (win as Window & typeof globalThis).CustomEvent;
@@ -2710,6 +2720,10 @@ export default function WorkspaceHost({
         onOpenPage={(href) => {
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
+        }}
+        onNewTask={() => {
+          menuReturn.current = null;
+          newTaskDialog();
         }}
         onNewApp={() => {
           menuReturn.current = null;
