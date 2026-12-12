@@ -97,7 +97,7 @@ describe('Preferences', () => {
     const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
     const rowRail = browser.locator('div.shell-main-row.ws-row > aside.claude-rail[aria-label="Claude"]');
     const navRail = browser.locator('nav#sidebar div.sidebar-rail-seat aside.claude-rail[aria-label="Claude"]');
-    const expand = browser.locator('.ws-strip-expand');
+    const expand = browser.locator('.ws-strip-ask');
     const panel = browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)');
     const wsLeft = browser.locator('div.ws-left');
     const x = async (l: typeof wsLeft) => (await l.boundingBox())!.x;
@@ -328,15 +328,15 @@ describe('Preferences', () => {
   });
 
   // The tab bar's end (D1624): the + keeps 80px clear of the bar's right
-  // edge, and the panel's button stands in that room while the panel is closed.
-  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in the side panel button', async ({ app, browser, prefs }) => {
+  // edge, and "Ask AI" stands in that room while the panel is closed (D1625).
+  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in Ask AI', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     const box = async (sel: string) => (await browser.locator(sel).boundingBox())!;
 
     const plus = await box('.ws-strip-new');
     const bar = await box('.ws-strip-bar');
-    const expand = await box('.ws-strip-expand');
+    const expand = await box('.ws-strip-ask');
 
     expect(bar.x + bar.width - (plus.x + plus.width)).toBeGreaterThanOrEqual(80);
     expect(bar.x + bar.width - (expand.x + expand.width)).toBeLessThan(16);

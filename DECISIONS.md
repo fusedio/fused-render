@@ -5743,6 +5743,7 @@ Amended by D1596 (an exception to its exact-address rule).
 ## D1586: Tabs mode: Chrome-style strip with Home first; no pinned or Home bookmarks; window star (2026-12-04)
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
+Amended by D1625 (the cap is 235px).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -5907,5 +5908,11 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
+Amended by D1625 (the tab bar's button).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
+
+## D1625: A tab is 235px wide at most; the tab bar's end says "Ask AI" (2026-12-12)
+Amends D1586, D1624.
+- **Decision.** A tab fits its icon and name up to 235px (320px before), for every reader. With "Tasks on the left" on and the panel closed, the 80px after the + holds "Ask AI" under the default agent's mark, in place of D1624's side-panel icon; it opens the panel on the shown tab's new chat, as that icon did, and is gone while the panel is open.
+- **Why.** Akshil, 2026-12-12: "max tab width 235px"; "ask ai in the remaining 80px with the default harness icon. instead of the expand sidebar icon. in tabbar". The mark is the agent a new chat opens on, so the button says what it starts.

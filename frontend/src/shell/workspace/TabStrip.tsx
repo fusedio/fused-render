@@ -14,7 +14,7 @@
 // "scroll + arrows"): it never scrolls. A TAB IS AS WIDE AS ITS ICON AND ITS
 // NAME, no wider (owner, the same day, on seeing equal 240px tabs: "max width
 // of tab should be length of tab icon + word" — 2026-12-02's "fit its name"
-// and its 320px cap stand); when the tabs no longer fit they all shrink
+// stands; its cap is 235px, D1625); when the tabs no longer fit they all shrink
 // together (workspace.css, pure flex), an inactive one down to its icon
 // alone, the shown one never below its icon and its ×. Past that the strip
 // clips; the chevron's tab search still reaches every tab. THE × shows only

@@ -63,7 +63,8 @@ import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config, CurrentAppEntry } from "@platform/lib/api";
-import { PanelRight } from "lucide-react";
+import { AgentMark } from "@platform/ui/AgentMark";
+import { useAgentBackends } from "@platform/lib/agent-backends";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
@@ -2618,6 +2619,8 @@ export default function WorkspaceHost({
   // that tab, like fused-render or application"): the canvas, else the
   // folder (a file's own folder) — "Fused" for the default workspace and for
   // every page with no place of its own.
+  // The agent a new chat opens on: its mark is the tab bar's "Ask AI".
+  const askAgent = useAgentBackends().default;
   const newTaskTag = useMemo(() => {
     const trim = (p: string) => p.replace(/\/+$/, "");
     const last = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -2783,27 +2786,28 @@ export default function WorkspaceHost({
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
     [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag],
   );
-  // THE STRIP'S END (D1624; Akshil, 2026-12-12: "in the tabbar on the very
-  // far right we have a expand sidebar icon that open the new chat page as
-  // well. only shown when sidebar is collapsed"): with the task rail on the
-  // left bar nothing stands at the window's right edge while the panel is
-  // closed, and the bar has no New task door — this is the panel's way back,
-  // on the shown tab's new chat (`openHomeRef`, the + menu's "New task in …").
+  // THE STRIP'S END (D1624, D1625; Akshil, 2026-12-12: "ask ai in the
+  // remaining 80px with the default harness icon. instead of the expand
+  // sidebar icon. in tabbar"): with the task rail on the left bar nothing
+  // stands at the window's right edge while the panel is closed, and the bar
+  // has no New task door — "Ask AI", under the default agent's mark, is the
+  // panel's way back, on the shown tab's new chat (`openHomeRef`, the +
+  // menu's "New task in …"). Gone while the panel is open.
   const stripTail = useMemo(
     () =>
       tasksLeft && !panelOpen ? (
         <button
           type="button"
-          className="ws-strip-expand"
-          data-ws-expand=""
-          aria-label="Open the side panel"
+          className="ws-strip-ask"
+          data-ws-ask=""
           title={`New task in ${newTaskTag}`}
           onClick={() => openHomeRef.current()}
         >
-          <PanelRight size={15} strokeWidth={1.8} aria-hidden="true" />
+          <AgentMark backend={askAgent} />
+          <span>Ask AI</span>
         </button>
       ) : null,
-    [tasksLeft, panelOpen, newTaskTag],
+    [tasksLeft, panelOpen, newTaskTag, askAgent],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
