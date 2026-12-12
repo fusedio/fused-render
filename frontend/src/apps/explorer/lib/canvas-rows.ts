@@ -1,5 +1,8 @@
-// A CANVAS CLONE's own rows (bar-menus' canvasCloneOf): "Open as Canvas" — the
-// clone's canvas.toml in the chrome-free embed, in its canvas view — and
+// A CANVAS CLONE's own rows (bar-menus' canvasCloneOf): "Open as Canvas" — a
+// clone's canvas workspace (/canvases/<env>/<name>, the live workbench frame)
+// as a new tab of the workspace host, a window only outside one; a reference
+// copy (team/public) or an old-layout canvas has no workspace page, so its
+// canvas.toml in the chrome-free embed, in its canvas view — and
 // "Download canvas", the folder as a .zip in ~/Downloads (download-folder-zip;
 // the .fused export wants an app entry page a canvas does not have). One
 // definition for the folder's menus (Listing) and its canvas.toml's (Preview,
@@ -8,6 +11,7 @@ import { useEffect, useState } from "react";
 import { getConfig } from "@platform/lib/api";
 import { canonFsPath } from "@platform/lib/path-url";
 import { embedUrlForFsPath } from "@platform/lib/router";
+import { openInNewTab } from "@platform/lib/workspace-bridge";
 import { basename } from "@platform/lib/format";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
@@ -21,6 +25,15 @@ export const CANVAS_ENTRY = "canvas.toml";
  *  canvas.toml) — never a real entry path. */
 export const CANVAS_MARK = "\u0000canvas";
 
+// A clone's workspace route, spelled by hand as apps/canvases' own
+// canvasWorkspacePath (an app may not import another): the clone sits at
+// `<fusedDir>/canvas/<env>/user/<name>`, with the CLI's name alphabet. Null
+// for a reference copy or an old-layout canvas.
+export function canvasWorkspaceHref(dir: string): string | null {
+  const m = /\/canvas\/([a-z][a-z0-9-]{1,30})\/user\/([A-Za-z0-9_]+)\/*$/.exec(dir);
+  return m ? `/canvases/${m[1]}/${encodeURIComponent(m[2])}` : null;
+}
+
 export function canvasMenuRows(dir: string, home: string | undefined): { open: MenuEntry[]; share: MenuEntry[] } {
   const name = basename(dir);
   return {
@@ -28,8 +41,11 @@ export function canvasMenuRows(dir: string, home: string | undefined): { open: M
       {
         label: "Open as Canvas",
         icon: MenuIcons.open,
-        title: "Open " + name + " in a new tab, without the sidebar and toolbar",
-        onClick: () => void window.open(embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas"), "_blank", "noopener"),
+        title: "Open " + name + " in a new tab",
+        onClick: () => {
+          const url = canvasWorkspaceHref(dir) ?? embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas");
+          if (!openInNewTab(url)) window.open(url, "_blank", "noopener");
+        },
       },
     ],
     share: home
