@@ -166,9 +166,14 @@
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
-.ws-strip-ask:hover {
+.ws-strip-ask:hover:not(:disabled) {
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
+}
+/* Greyed while the panel already shows the new chat it opens (D1627). */
+.ws-strip-ask:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 /* THE CHEVRON SHOWS ONLY ONCE THE TABS REACH THAT GAP (`.is-full`; D1626,
    Akshil, 2026-12-12: "chevron should be on right end, show up when we hit

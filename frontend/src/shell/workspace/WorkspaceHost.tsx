@@ -2808,6 +2808,12 @@ export default function WorkspaceHost({
   // ask ai button should never go away when click on it, it opens new chat
   // page for the active tab"): with the panel open it is the new chat's
   // door from any chat the panel shows.
+  // GREYED WHILE THE PANEL ALREADY SHOWS THAT NEW CHAT (D1627; Akshil,
+  // 2026-12-12: "if sidebar is visible and in new chat mode, we grey it out.
+  // if it is not in new chat mode or collapsed we show it as is"): the click
+  // would open what stands. Another folder's new chat (a chat's Back) is not
+  // this one, so the button stays live there.
+  const askStands = !!view && view.kind === "chat" && showsOf(view).kind === "home" && view.file === homeOf;
   const stripTail = useMemo(
     () =>
       tasksLeft ? (
@@ -2816,13 +2822,14 @@ export default function WorkspaceHost({
           className="ws-strip-ask"
           data-ws-ask=""
           title={`New task in ${newTaskTag}`}
+          disabled={askStands}
           onClick={() => openHomeRef.current()}
         >
           <AgentMark backend={askAgent} />
           <span>Ask AI</span>
         </button>
       ) : null,
-    [tasksLeft, newTaskTag, askAgent],
+    [tasksLeft, newTaskTag, askAgent, askStands],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
