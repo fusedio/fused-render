@@ -64,7 +64,8 @@ export function applyCarriedKeys(text: string, keys: readonly CarriedKey[]): str
 
 /** How long a carry waits for a field before it gives up. The gap it covers
  *  is a folder's stat and a first paint; past this the hop landed on no
- *  field, and the keys go back to the page. */
+ *  field: the keys held so far are dropped (there is no field to give them
+ *  to), and the keys typed from then on reach the page as always. */
 export const CARRY_MS = 3000;
 
 /** Edits that are not keys kept: each ends the carry (header). */

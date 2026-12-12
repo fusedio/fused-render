@@ -19,7 +19,7 @@
 //     is the same strip in the same place there, and its field takes the
 //     keyboard as it stands, with whatever was typed on the way
 //     (listing/typing-carry.ts), so the typing goes on without a letter lost.
-import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { isMod } from "@platform/lib/platform";
 import { navigate } from "@platform/lib/router";
 import { SearchField } from "@apps/explorer/SearchField";
@@ -62,10 +62,17 @@ export function NewTabBar({ home, inputRef, onLeaveDown }: NewTabBarProps) {
   // ONCE PER TEXT TYPED: the hop normally takes this page away. Where it did
   // not (a hop refused), emptying the box re-arms it, so the next search is
   // not swallowed.
+  //
+  // NEVER MID-COMPOSITION: an IME's text in the making (Japanese, Chinese, a
+  // dead key) is in the box already, and a pause in it would take the tab
+  // away with half a word — the rest of the composition lost with the box.
+  // The hop waits for the composition's end. State, not a ref: its end must
+  // run this effect again.
+  const [composing, setComposing] = useState(false);
   const fired = useRef(false);
   useLayoutEffect(() => {
     if (query === "" && q === "") fired.current = false;
-    if (fired.current) return;
+    if (fired.current || composing) return;
     if (query !== q || q.trim() === "") return;
     if (!searching || !gateOpen || isPathQuery) return;
     fired.current = true;
@@ -109,7 +116,13 @@ export function NewTabBar({ home, inputRef, onLeaveDown }: NewTabBarProps) {
   };
 
   return (
-    <div id="breadcrumb" className="ws-newtab-bar" onKeyDown={onKeyDown}>
+    <div
+      id="breadcrumb"
+      className="ws-newtab-bar"
+      onKeyDown={onKeyDown}
+      onCompositionStart={() => setComposing(true)}
+      onCompositionEnd={() => setComposing(false)}
+    >
       <div className="crumb-search-slot">
         <SearchField
           bare

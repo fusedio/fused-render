@@ -78,3 +78,12 @@ export function isPathShapedQuery(
     listingAddress(query, fsPath, home) !== null
   );
 }
+
+/** A LITERAL ADDRESS: it escapes the base and holds no star of its own.
+ *  Spaces are allowed (`/tmp/my folder`) — `isPathShapedQuery` reads those
+ *  as a search pattern, since whitespace expands to `*` for a search. What a
+ *  new tab's Enter asks the disk about at once (SearchField, `bare`). */
+export function isLiteralAddress(query: string): boolean {
+  const q = query.replace(/^\s+/, "");
+  return escapesBase(q) && !q.includes("*");
+}

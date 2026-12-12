@@ -51,6 +51,7 @@ import { resolveFolderToOpen } from "@apps/explorer/listing/enter-prompt";
 import { isPristineQuery } from "@apps/explorer/listing/query-pristine";
 import { contractHome } from "@apps/explorer/listing/home-path";
 import { listingAddress } from "@apps/explorer/listing/listing-address";
+import { isLiteralAddress } from "@apps/explorer/listing/path-shaped-query";
 import { statLocation as statPath } from "@apps/explorer/listing/source";
 import { useControlReservationRef, useWidthThresholdRef } from "@apps/explorer/listing/search-hint-width";
 import { searchInWsFrame } from "@apps/explorer/listing/search-frame";
@@ -915,7 +916,10 @@ export function SearchField({
             // waits out a debounce before it asks. So this Enter asks for
             // itself and opens what is there; a path that is not there
             // stays in the box, where the check's own notice then says so.
-            if (bare && isPathQuery && (typedAddress.status === "idle" || typedAddress.status === "checking")) {
+            // A LITERAL ADDRESS, not only a path-shaped query: a name with a
+            // space in it (`/tmp/my folder`) reads as a search pattern to
+            // `isPathQuery`, and its Enter went to the home folder's search.
+            if (bare && isLiteralAddress(query) && (typedAddress.status === "idle" || typedAddress.status === "checking")) {
               const address = listingAddress(query, fsPath, home);
               if (address !== null) {
                 e.preventDefault();

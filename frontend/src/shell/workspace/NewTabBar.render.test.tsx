@@ -219,6 +219,22 @@ describe("a Back to the new tab page while a hand-off is in flight", () => {
   });
 });
 
+describe("an IME's text in the making", () => {
+  test("does not take the tab away; the composition's end does", async () => {
+    const renderer = mount();
+    const [bar] = findAll(renderer, (n) => n.props?.id === "breadcrumb");
+    await flush(() => (bar.props!.onCompositionStart as () => void)());
+    await type(renderer, "ro");
+    await type(renderer, "road");
+    expect(pushed).toEqual([]);
+    await flush(() => {
+      const [now] = findAll(renderer, (n) => n.props?.id === "breadcrumb");
+      (now.props!.onCompositionEnd as () => void)();
+    });
+    expect(pushed).toEqual(["/explorer/view/home/me?q=road"]);
+  });
+});
+
 describe("Escape in a new tab's bar", () => {
   test("empties the box and stays on the page", async () => {
     const renderer = mount();
@@ -267,6 +283,17 @@ describe("Enter on a pasted address", () => {
     expect(e.prevented).toBe(true);
     expect(statAsked).toEqual(["/tmp/data"]);
     expect(pushed).toEqual(["/explorer/view/tmp/data"]);
+  });
+
+  test("a name with a space in it opens too, though it reads as a search pattern", async () => {
+    onDisk = { "/tmp/my folder": true };
+    const renderer = mount();
+    await type(renderer, "/tmp/my folder");
+    const e = key(renderer, "Enter");
+    await flush();
+    expect(e.prevented).toBe(true);
+    expect(statAsked).toEqual(["/tmp/my folder"]);
+    expect(pushed).toEqual(["/explorer/view/tmp/my%20folder"]);
   });
 
   test("a file under ~ opens as a file", async () => {

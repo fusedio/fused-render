@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
+import { isLiteralAddress, isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
 
 const HOME = "/Users/a";
 const OPEN = "/Users/a/Fused/local/random";
@@ -79,5 +79,18 @@ describe("isPathShapedQuery", () => {
   // `q=~%20` answers `base` at the box's own root, never `home`.
   test('"~ " is NOT path-shaped — it is a current-folder glob, never a home escape', () => {
     expect(isPathShapedQuery("~ ", OPEN, HOME)).toBe(false);
+  });
+});
+
+describe("isLiteralAddress (a new tab's Enter)", () => {
+  test("a path with a space in a name is an address, though not path-shaped", () => {
+    expect(isLiteralAddress("/tmp/my folder")).toBe(true);
+    expect(isLiteralAddress("~/My Drive/plan.md")).toBe(true);
+    expect(isPathShapedQuery("/tmp/my folder", OPEN, HOME)).toBe(false);
+  });
+  test("a word, or a pattern with a star, is not", () => {
+    expect(isLiteralAddress("reports")).toBe(false);
+    expect(isLiteralAddress("my folder")).toBe(false);
+    expect(isLiteralAddress("/tmp/*.csv")).toBe(false);
   });
 });
