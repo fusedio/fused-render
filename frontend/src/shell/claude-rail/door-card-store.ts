@@ -37,6 +37,20 @@ export interface DoorCardState {
   ready: boolean;
 }
 
+/** WHAT A PRESS ON THE DOOR DOES (owner, 2026-11-07; back with the doors on
+ *  the left bar, D1620):
+ *    - a MODIFIED press (⌘, Ctrl, Shift, Alt, a middle button) is the link's
+ *      own — a new tab or window on the page;
+ *    - with no card to show (none mounted, no room) it opens the page;
+ *    - else it PINS the card, or — pinned already — CLOSES it (a toggle). */
+export type DoorAct = "native" | "navigate" | "pin" | "close";
+
+export function doorAction(o: { modified: boolean; ready: boolean; pinned: boolean }): DoorAct {
+  if (o.modified) return "native";
+  if (!o.ready) return "navigate";
+  return o.pinned ? "close" : "pin";
+}
+
 export interface DoorCardStore {
   /** The intent machine's one key: there is one card per door. */
   readonly key: string;

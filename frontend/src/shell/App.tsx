@@ -71,6 +71,7 @@ import UpdateNotifier from "@platform/ui/UpdateNotifier";
 import { FavouritePeekSlots } from "@shell/claude-rail/FavouritePeek";
 import { ListCardHost } from "@shell/claude-rail/ListCardHost";
 import { TasksPeek } from "@shell/claude-rail/TasksPeek";
+import { BotsPeek } from "@shell/claude-rail/BotsPeek";
 import { PlusCardHost } from "@shell/claude-rail/PlusCardHost";
 import { BotCardHostSlots } from "@shell/claude-rail/BotCardHost";
 import { ShareAppHost } from "@platform/ui/ShareAppModal";
@@ -103,7 +104,7 @@ import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
 import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
 import SettingsModalHost from "@shell/SettingsModalHost";
-import { IS_SETTINGS_FRAME } from "@platform/lib/settings-modal";
+import { IS_SETTINGS_FRAME, deferSettingsOpen } from "@platform/lib/settings-modal";
 import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
@@ -768,6 +769,14 @@ export default function App({ config }: { config: Config }) {
   if (location.pathname === "/new-tab" && !wsHost && WS_ROLE !== "tab") {
     history.replaceState(null, "", "/home");
   }
+  // PREFERENCES IS ONLY EVER THE MODAL (settings-modal.ts): a window that
+  // loads it (a direct URL, a deep link) shows Home with the modal over it.
+  // Only where the modal is drawn (SettingsModalHost, below); a host's tab on
+  // it is the host's to close (WorkspaceHost `adoptArrival`).
+  if (location.pathname === "/preferences" && !wsHost && !NO_SHELL_CHROME) {
+    deferSettingsOpen(location.pathname + location.search + location.hash);
+    history.replaceState(null, "", "/home");
+  }
   // The server runs no bots on Windows, but the Bots page still opens there for
   // the experts (task sessions, not bots: docs/experts.md; the page
   // leaves its `/api/bots*` parts out, apps/bots `useBotsMissing`), so a
@@ -1415,6 +1424,9 @@ export default function App({ config }: { config: Config }) {
           TasksPeek): mounted once here for the same reason — its view,
           filters and scroll survive a hop (owner, 2026-11-07). */}
       {!NO_SHELL_CHROME && <TasksPeek />}
+      {/* …and the Bots card off the rail's Bots door (BotsPeek; D1620: back
+          with the rail's Bots door on the left bar). */}
+      {!NO_SHELL_CHROME && <BotsPeek />}
       {/* The +'s New task card (shell/claude-rail PlusCardHost): window A's
           too, drawn here so a hop keeps it — words, open chat and all
           (owner, 2026-11-09). */}

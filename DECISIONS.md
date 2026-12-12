@@ -5601,6 +5601,7 @@ Reverses "Tasks and Bots are never tabs" for Tasks.
 
 ## D1555: Bots is a left tab; the rail's Bots door and the panel's Bots view are gone (2026-12-01)
 Superseded by D1575 (the + menu's page rows).
+Amended by D1620.
 - **Decision.** In tabs mode `/bots…` is one left tab for all its subpages (`sameTab`); the panel's Bots view and the rail's Bots door are removed. A bare `/bots` only switches to the tab, keeping the reader's place. The page treats a hidden tab as hidden (`isPageHidden`) for mark-read, notifications and polling. The host handles `show_bot`'s `fused:bots-open` by opening the Bots tab. Where Bots are off, a `/bots` tab shows the unrecognized-address page.
 - **Why.** Owner: "Bots page entirely will be on the left side ... remove the bots icon ... the right panel will only open Claude chats". `document.hidden` stays false in a hidden tab, so bots were marked read unseen. An unheard `show_bot` rewrote the host's address, losing `_tabs`. Redirecting Home looped with the host's put-back net. Rejected: navigating on bare `/bots`; dropping the title count in a tab; the host closing such tabs.
 
@@ -5853,7 +5854,7 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 - **Why.** A headless Chrome registers as a regular app for its first ~15-150 ms, which put a second Chrome in the Dock and among the recent apps after every picture (owner report). Same picture (Chromium 0.003% of pixels differ, WebKit 0.6-0.8%) at the same or better speed. Rejected: `chrome-headless-shell` (a ~90 MB download), an `LSUIElement` wrapper around Chrome (breaks its signature).
 
 ## D1614: "Tasks on the left" is the right rail's geometry in a mirror, behind a preference (2026-12-11)
-Amended by D1615, D1616.
+Amended by D1615, D1616, D1619.
 - **Decision.** A Preferences switch (`tasks_left_enabled`, off by default; under Experimental flags) moves the task rail into the left bar's column (`SidebarFrame` `railSeat`; `ClaudeRail` portals its column into it), drops Recent from that bar, and puts the panel left of the tabs with CSS `order`. The row's DOM order is untouched. Placement rules stay written for a rail on the right: each rule that knows the side (`peekPlacement`, `dragResize`, `snapWidth`, `pushedPos`, `defaultPinBox`, `popoverPlacement`, `popoverDrag`, the safe cone) turns its boxes about the viewport's middle, asks the right-hand rule and turns the answer back (`platform/lib/rail-side`). Grip names in the rules stay as on a right rail; `dockGrips` and `dockEdge` translate to and from what is on screen. SPEC §56 WS-62.
 - **Why.** Akshil with Isaac: "see if we can move the task rail to the left side … under flag"; "one column, we remove recent apps and move right rail into left one"; "all interaction and UX and functionality should stay intact". A hand-written left-hand copy of each rule would drift from the right-hand one. A tab frame moved in the DOM reloads (TM-5), so the swap is CSS only.
 
@@ -5865,7 +5866,7 @@ Amended by D1617.
 
 ## D1616: The left bar carries a copy of the strip's + over the New task door, and no hairline under that door (2026-12-11)
 Amends D1614.
-Amended by D1617.
+Amended by D1617, D1619, D1621.
 - **Decision.** With "Tasks on the left" on, a second + stands in the left bar directly above the New task door (`NewTabMenu` `rail`, handed to the rail as `navTop`). It opens the same menu as the tab strip's + (Search, New app, the kinds), beside the bar, and has its own open state; the strip's + stays, and Cmd+T still opens the strip's. The hairline under the New task door is gone: the chat rings follow at the doors' own step. With the switch off nothing changes.
 - **Why.** Akshil: "the + we have, bring it as is above the new chat icon, and remove separator below the new task icon. copy that plus here". With the tasks on the left the reader's hand is on that bar; the strip's + is a reach away. One component behind both doors keeps the two menus the same.
 
@@ -5873,3 +5874,19 @@ Amended by D1617.
 Amends D1615, D1616.
 - **Decision.** With "Tasks on the left" on: a row of the count item's list opens that task's card in window A's place, held, as a ring's press does; the card's Open takes the chat to the panel. The task has no ring, so the count item is its door: the card's anchor, lit while that card stands, where Escape returns the keyboard, and its press brings the list back. The left bar's copy of the strip's + is a guest on the rail (`RAIL_GUEST_SELECTOR`): a press on it is a press outside the rail's windows, so a temp card closes and no window is raised. The held New task door wears one highlight, the bar's 28px box. With the rail on the right a row still opens the panel.
 - **Why.** Found testing D1615 and D1616 in the browser. The row was the one click on a left rail that opened the panel directly, against Akshil's "every hover and click will first open popup window". The +'s menu opened on top of a held card, because any press on the rail counted as inside the rail's view. Akshil on the held door's two boxes: "small css bug".
+
+## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
+Amends D1614, D1616.
+Amended by D1620, D1621.
+- **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
+- **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
+
+## D1620: On the left bar the rail draws Bots and Tasks doors again, each with its window A card (2026-12-11)
+Amends D1555, D1619.
+- **Decision.** With "Tasks on the left" on, Bots and Tasks are the rail's own doors under the + (`ClaudeRail` `navDoor`), not the bar's icons (`railPages` gives the bar none). Each has a window A card as the New task door has: a hover previews it, a press holds it, the door's press closes a temp card, and the two cards, the list's card and the New task card put each other down. The Tasks card is `TasksPeek`; the Bots card is `BotsPeek` with `BotPickList` and `bots-peek-store`, restored as they were. A double-click or modified press opens the page in its tab; the doors keep the icons' dots, words and right-click menu. The + has no card. A rail on the right draws neither door.
+- **Why.** Akshil: "we had tasks page and bots page hover, we bring that back, the whole window A behaviour, copy as is … for new chat, for bots and for tasks, except for + button". The cards' rules live in the rail, so the doors moved back into it instead of teaching the bar's icons those rules.
+
+## D1621: With the task rail on the left, the + menu is four nested lists and the bar's + previews on hover (2026-12-11)
+Amends D1616, D1619.
+- **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, Tasks, Canvases (with the feature), Local apps, Files. Each is a row with a list behind it (`NestMenu`): its head ("+ New task"; "+ Canvas"; "+ New app", Community; "Home", S3) stays in view, and under a hairline the list scrolls: the recent tasks, rowed as the rail's count item's list rows them (`rail-menu-tasks`, `MoreRowCells`; a pick opens the chat as there), recent canvases, recent apps (`newTabNestMenu`), the favourites, or an empty line. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. Flag off, the menu is unchanged.
+- **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent", then "second item tasks, nested dropdown, first item + new task, then a separator and the list of tasks, reuse the +9 dropdown menu … above the separator is not scrollable". The tasks list is the rail's own rows, not a lookalike.

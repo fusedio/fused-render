@@ -5,6 +5,7 @@ import {
   filterNewTabRows,
   homeRelative,
   moreRowKey,
+  newTabNestMenu,
   newTabMenu,
   newTabOrder,
   isDefaultFavouriteName,
@@ -339,6 +340,19 @@ describe("the + menu", () => {
       ["recent", 0],
       ["favourites", 0],
     ]);
+  });
+
+  test("nested (D1621): recent canvases, recent apps and the favourites — canvases null where the feature is off", () => {
+    const i = input({
+      desk: [desk("old", { at: 1 }), desk("new", { at: 9 }), desk("cv", { at: 3, canvas: { envLabel: "Unstable" } })],
+      favourites: [fav("1"), fav("2", { missing: true })],
+      recents: [rec(1)],
+    });
+    const nest = newTabNestMenu(i);
+    expect(nest.apps.map((r) => r.name)).toEqual(["new", "old"]);
+    expect(nest.canvases?.map((r) => r.name)).toEqual(["cv"]);
+    expect(nest.favourites.map((r) => r.name)).toEqual(["f1"]);
+    expect(newTabNestMenu({ ...i, canvasesOn: false }).canvases).toBeNull();
   });
 
   test("no pages and no Settings: only the + rows and the four kinds", () => {

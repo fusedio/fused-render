@@ -14,6 +14,19 @@ import type { TasksPulse } from "@shell/tasks-lib";
 // rail"), no "+" doors, no Search, no scroll box: on a short window Recent
 // gives up icons (down to none), whole icons only (`fitTabsRail`).
 
+// THE BAR'S PAGE ICONS, top to bottom. On its own: Tasks, Bots, AI Models,
+// Community. CARRYING THE TASK RAIL ("Tasks on the left"; D1619; Akshil,
+// 2026-12-11: the bar reads +, Bots, Tasks, New task, "no separator in top
+// part of the rail"): none of its own — AI Models and Community leave the
+// bar (Models heads the Settings menu, Community is a row of the + menu),
+// and Bots and Tasks are the rail's own doors under the +, each with its
+// window A card (D1620; claude-rail ClaudeRail `navDoor`).
+export type RailPage = "tasks" | "bots" | "ai-models" | "marketplace";
+
+export function railPages(railRides: boolean): readonly RailPage[] {
+  return railRides ? [] : ["tasks", "bots", "ai-models", "marketplace"];
+}
+
 /** At most this many Recent icons, whatever the height. */
 export const RAIL_RECENTS_MAX = 7;
 

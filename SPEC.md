@@ -14551,15 +14551,31 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621; a preference, off by default).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
-  leaves the window's right edge and rides the left bar's column: the bar's
-  own icons, a hairline, a copy of the strip's + (WS-44: the same menu,
-  opening beside the bar; the strip keeps its own, and its shortcut), the New
-  chat door, then the chats with no hairline between; then the
-  favourites and the pinned bots above the setup ring and Settings. Recent
-  leaves the left bar. The panel keeps the window's right edge, its seam on
+  leaves the window's right edge and rides the left bar's column, which
+  reads, under the Fused mark and with no hairline: a copy of the strip's +
+  (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
+  its shortcut; D1621: a hover previews the menu, a click holds it, and with
+  the preference on the menu reads Search, Tasks, Canvases, Local apps,
+  Files — each a list whose head ("+ New task"; "+ Canvas"; "+ New app" and
+  Community; "Home" and S3) stays in view over the scrolling recent
+  tasks, canvases, apps and favourites, or a line saying there are none), Bots, Tasks, the New chat door, then the chats; then the
+  favourites and the pinned bots above the setup ring and Settings. Bots and
+  Tasks there are the rail's own doors (D1620), each with a window A card as
+  the New chat door has: a hover previews the page's card (the Tasks page; the
+  bots' list, a bot's chat on a row's press), a press holds it, the door's
+  press closes a temp card, one window A card at a time. A double-click, a
+  modified press, the card's Open and the right-click's Open are the page in
+  its tab; the door keeps the icon's dot, words and "Mark all as read". The +
+  has no card. Recent,
+  AI Models and Community leave the left bar: "Models" is the Settings
+  menu's first row (the page in a tab of its own, as the icon opened it; a
+  resident model's dot shows on Settings when no update's does) and
+  "Community" is a row of the + menu, in both copies — under "+ New app" in
+  the Local apps list (D1621) — (the Installed page while an update waits,
+  its dot on the row and on the bar's +). The panel keeps the window's right edge, its seam on
   its left, as it is with the rail on the right; no rail stands after it
   (`--claude-rail-w` is 0). POPUP FIRST: a rail on the left drives no panel
   (WS-41's closed rule, whatever the panel does). A ring's hover or press

@@ -9,6 +9,7 @@ import {
   RAIL_SEP_PX,
   botsRailDot,
   fitTabsRail,
+  railPages,
   railRecents,
   railStackPx,
   recentAt,
@@ -190,5 +191,17 @@ describe("refitTabsRail — a resize re-renders only when the fit changes", () =
   test("compared with what is SHOWN: a desk that changed since the last measure is never 'no change'", () => {
     const shown = fitTabsRail(parts(2), 10_000);
     expect(refitTabsRail(shown, parts(5), 10_000)).toBe(5);
+  });
+});
+
+// ---- the page icons (D1619) ---------------------------------------------------
+
+describe("railPages", () => {
+  test("on its own the bar reads Tasks, Bots, AI Models, Community", () => {
+    expect([...railPages(false)]).toEqual(["tasks", "bots", "ai-models", "marketplace"]);
+  });
+
+  test("carrying the task rail it draws none: Bots and Tasks are the rail's doors, the other two are in the menus", () => {
+    expect([...railPages(true)]).toEqual([]);
   });
 });

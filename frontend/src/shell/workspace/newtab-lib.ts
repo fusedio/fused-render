@@ -304,6 +304,29 @@ export function newTabMenu(input: NewTabInput): NewTabMenuShape {
   };
 }
 
+/** THE + MENU WITH THE TASK RAIL ON THE LEFT BAR (D1621): the lists behind
+ *  its rows, each in its own order. */
+export interface NewTabNestMenu {
+  /** Recent canvases, last used first; null where the feature is off (no
+   *  Canvases row at all). */
+  canvases: NewTabRow[] | null;
+  /** Recent apps, last used first. */
+  apps: NewTabRow[];
+  /** The favourites, in the sidebar's order — one saved on an app's page
+   *  wears the app's name and glyph (`newTabRows`). */
+  favourites: NewTabRow[];
+}
+
+/** THE + MENU, NESTED (D1621; Akshil, 2026-12-11: "second item tasks …
+ *  third item if canvas, nested dropdown, + canvas then a separator and
+ *  recent canvases … fourth item local apps … fifth item file, first item
+ *  Home, and below favourites list"): the rows the Canvases, Local apps and
+ *  Files lists hold. The Tasks list is the rail's own (rail-menu-tasks). */
+export function newTabNestMenu(input: NewTabInput): NewTabNestMenu {
+  const rows = newTabRows(input);
+  return { canvases: input.canvasesOn ? rows.canvases : null, apps: rows.projects, favourites: rows.favourites };
+}
+
 /** A submenu's search (NewTabMenu): the rows whose name — or place, the dim
  *  text after it (a folder, a canvas's environment) — holds `query`, case
  *  aside, in the list's own order. A blank query (spaces only) keeps every

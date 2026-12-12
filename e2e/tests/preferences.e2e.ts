@@ -1,11 +1,22 @@
-// The Preferences page (/preferences), opened as a tab: the page renders in
-// the iframe titled "Preferences". Switch names carry their info button's
+// The Preferences page (/preferences), only ever the settings modal: the page
+// renders in the modal's iframe titled "Preferences". Switch names carry their info button's
 // label ("Reader About Reader") and group buttons their setting count
 // ("Chats & tasks 9"), so both are matched by their start.
 import { describe, expect } from 'e2e';
 import { test } from './shell-helpers.ts';
 
 const PREFS_FRAME = 'iframe[title="Preferences"]';
+
+// Preferences is the settings modal over the window (#2872): its overlay takes
+// every press on the left bar, so a scenario that presses the bar closes the
+// modal first and opens it again from the Settings door.
+const CLOSE_PREFS = '.modal-overlay.deploy-overlay .modal-close';
+async function reopenFlags(browser: any) {
+  await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
+  await browser.locator('.sidebar-prefs-menu [role="menuitem"]:has-text("Preferences")').click();
+  const page = browser.frameLocator(PREFS_FRAME);
+  await page.getByRole('navigation', 'Preference groups').getByRole('button', /^Experimental flags/).click();
+}
 
 describe('Preferences', () => {
   // The Appearance choice lives in the browser's localStorage (theme.ts), so
@@ -107,6 +118,8 @@ describe('Preferences', () => {
     // rail and opens no panel; its double-click opens the panel, which keeps
     // the window's right edge.
     const card = browser.locator('.modal-popover .modal-dialog');
+    await browser.locator(CLOSE_PREFS).click();
+    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
     await door.click();
     await card.waitFor();
     await expect(panel).toHaveCount(0);
@@ -118,6 +131,8 @@ describe('Preferences', () => {
     await expect(card).toHaveCount(0);
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
 
+    await reopenFlags(browser);
+    await toggle.waitFor();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect(browser).not.toHaveClass(html, /\btasks-left\b/);
@@ -127,53 +142,72 @@ describe('Preferences', () => {
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
   });
 
-  // The left bar's own + (D1616): the strip's New tab menu, above New task.
-  // Plain locators here too.
-  test('with Tasks on the left, the + in the left bar opens the New tab menu', async ({ app, browser, prefs }) => {
+  // Plain locators (D1619): with the switch on the left bar reads +, Bots,
+  // Tasks, New task; AI Models heads the Settings menu as "Models" and
+  // Community is a row of the + menu.
+  test('with Tasks on the left on, the bar reads +, Bots, Tasks, New task and Models and Community are in the menus', async ({ app, browser, prefs }) => {
     void prefs; // puts the switch back in its finally
     const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
-    const barPlus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
-    const door = browser.locator('nav#sidebar button[data-rail-door="plus"]');
-    const menu = browser.locator('[role="menu"][aria-label="New tab"]');
-    const box = async (l: typeof menu) => (await l.boundingBox())!;
+    const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
+    const bots = browser.locator('nav#sidebar a[aria-label^="Bots"]');
+    const tasks = browser.locator('nav#sidebar a[aria-label^="Tasks"]');
+    const newTask = browser.locator('nav#sidebar button[data-rail-door="plus"]');
+    const y = async (l: typeof plus) => (await l.boundingBox())!.y;
 
     await app.open('/preferences?tab=features');
     await toggle.waitFor();
     await toggle.click();
-    await door.waitFor();
+    await plus.waitFor();
+    await newTask.waitFor();
+    const order = [await y(plus), await y(bots), await y(tasks), await y(newTask)];
+    await browser.locator(CLOSE_PREFS).click();
+    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
-    await barPlus.click();
-    await menu.waitFor();
+    await plus.click();
+    // The menu's rows (D1621): each of the four has a list behind it.
+    for (const name of ['Search', 'Tasks', 'Local apps', 'Files']) {
+      await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toBeVisible();
+    }
+    // Community is the Local apps list's second head row.
+    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Local apps")').click();
+    const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
+    await community.waitFor();
+    await community.click();
+    await browser.locator('iframe[title="Community"]').waitFor();
 
-    await expect(menu.getByRole('menuitem', /^Search/)).toBeVisible();
-    await expect.poll(async () => (await box(barPlus)).y < (await box(door)).y).toBe(true);
-    // Beside the bar, as the rail's cards stand: never over its doors.
-    await expect.poll(async () => { const b = await box(barPlus); return (await box(menu)).x > b.x + b.width; }).toBe(true);
-    await expect(browser.locator('.modal-popover .modal-dialog')).toHaveCount(0);
-    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toHaveCount(0);
+    await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
+    const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
+    await firstRow.waitFor();
+
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[3] - order[0]).toBe(96); // three door steps, no hairline between
+    await expect(firstRow).toHaveText('Models');
+    await expect(browser.locator('nav#sidebar a[aria-label="AI Models"]')).toHaveCount(0);
+    await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
   });
 
-  // That + is a guest on the rail, not a door of its windows (D1617): its
-  // press is a press on the page, so a card held open closes under it.
-  test('with Tasks on the left, the + in the left bar closes a held New task card', async ({ app, browser, prefs }) => {
+  // The bar's + is no door of the rail's windows (D1617): its press is a
+  // press on the page, so a New task card opened by a click closes under it.
+  test('with Tasks on the left, the + in the left bar closes an open New task card', async ({ app, browser, prefs }) => {
     void prefs; // puts the switch back in its finally
     const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Tasks on the left/);
-    const barPlus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
+    const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
     const door = browser.locator('nav#sidebar button[data-rail-door="plus"]');
-    const menu = browser.locator('[role="menu"][aria-label="New tab"]');
     const card = browser.locator('.modal-popover .modal-dialog');
 
     await app.open('/preferences?tab=features');
     await toggle.waitFor();
     await toggle.click();
+    await door.waitFor();
+    await browser.locator(CLOSE_PREFS).click();
+    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
     await door.click();
     await card.waitFor();
 
-    await barPlus.click();
-    await menu.waitFor();
+    await plus.click();
+    await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Search")').waitFor();
 
     await expect(card).toHaveCount(0);
-    await expect(menu).toBeVisible();
     await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toHaveCount(0);
   });
 });

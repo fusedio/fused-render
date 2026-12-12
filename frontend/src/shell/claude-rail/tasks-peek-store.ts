@@ -1,8 +1,8 @@
 // THE TASKS CARD OFF THE RAIL (owner, 2026-11-07: hovering its door previews
 // a card; a click pins it; a click on the door while pinned closes it). The
 // card itself is the shell's (TasksPeek, mounted once beside FavouritePeek, so
-// a page hop never remounts it); its door is a section's count item on the
-// rail (ClaudeRail `moreOf`). This store is where the two meet — one of
+// a page hop never remounts it); its door is the rail's Tasks door where the
+// rail rides the left bar (ClaudeRail `navDoor`; D1620). This store is where the two meet — one of
 // door-card-store's:
 //   - ONE INTENT MACHINE for the shell (`tasksCardIntent`, rail-peek-lib's
 //     PeekIntent — window A's timings: 150ms open, 250ms grace, a press pins,

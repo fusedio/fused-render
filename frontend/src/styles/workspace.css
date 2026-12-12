@@ -232,6 +232,16 @@
   color: var(--fg-muted);
   white-space: nowrap;
 }
+/* A row's dot, at its right end (Community's "an update waits"; D1619): the
+   bar's update dot (sidebar.css `.sidebar-rail-dot.is-update`), in the row. */
+.ws-newmenu .ws-newmenu-dot {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 /* A "+" row (New app, Canvas) wears the menu's own colour, as Search above
    it does (owner, 2026-12-03: "why are + new app and + canvas different
    color" — muted, the row under the pointer alone read bright). */
@@ -302,6 +312,53 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* A NESTED LIST (NewTabMenu `NestMenu`, D1621): its head row never leaves
+   view — the popup is a column that does not scroll itself; the rows under
+   the hairline (.ws-newmenu-list) do. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-nest {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ws-newmenu.ws-newmenu-nest > * {
+  flex: 0 0 auto;
+}
+.ws-newmenu.ws-newmenu-nest > .ws-newmenu-list {
+  flex: 0 1 auto;
+}
+/* THE TASKS LIST is the rail's count item's list (claude-rail.css
+   `.claude-rail-more-list`): its rows and its four columns — the status
+   ring, the name, the count, the time — in the menu's box. */
+.ws-newmenu.ws-newmenu-sub.ws-newmenu-nest:has(> .ws-newmenu-tasks) {
+  min-width: 380px;
+  max-width: 480px;
+}
+.ws-newmenu .ws-newmenu-tasks {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-content: start;
+  margin: 0 -5px -5px;
+}
+.ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 36px;
+  padding: 9px 14px;
+  border-radius: 0;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--fg);
+  cursor: pointer;
+  outline: none;
+}
+.ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row[data-highlighted],
+.ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row.is-current {
+  background: var(--row-bg-hover);
+  color: var(--fg);
 }
 .ws-newmenu .ws-newmenu-empty {
   display: flex;
@@ -1240,8 +1297,19 @@ html.ws-panel-detaching * {
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"] {
   margin-bottom: 0;
 }
-#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="plus"], [data-rail-door="new-tab"]):is(:hover, .is-open) {
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="plus"], [data-rail-door="new-tab"], [data-rail-door="tasks"], [data-rail-door="bots"]):is(:hover, .is-open) {
   background: rgba(var(--tint), 0.08);
+}
+/* THE BOTS AND TASKS DOORS (D1620) wear the same 28px tile: the wash while
+   their card previews, a step firmer with the hairline once a press holds
+   it — never the rings' wider box. */
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="tasks"], [data-rail-door="bots"]):is(:hover, .is-open)::after {
+  background: none;
+  box-shadow: none;
+}
+#sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="tasks"], [data-rail-door="bots"]).is-open.is-pinned {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
 /* …the bar's 28px wash, not the rings' wider one (claude-rail.css
    `.claude-rail-nav .sidebar-rail-btn::after`). */
@@ -1263,6 +1331,29 @@ html.ws-panel-detaching * {
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"].is-open.is-pinned::after {
   background: none;
   box-shadow: none;
+}
+/* THE +'S BOX OVER THE BAR'S ICONS (SidebarFrame `railTop`; D1619): one door
+   tall before the + is drawn in it, so the icons under it never step down.
+   The + there is a door of the bar like Bots and Tasks under it — their 28px
+   hover wash (sidebar.css `.sidebar-rail-btn:hover`), held while its menu is
+   up. */
+.sidebar-rail-top-seat {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#sidebar .sidebar-rail-top-seat > [data-rail-door="new-tab"].is-open {
+  background: rgba(var(--tint), 0.08);
+  color: var(--fg);
+}
+/* …and, held by a click (D1621), the firmer wash and hairline its
+   neighbours wear held. */
+#sidebar .sidebar-rail-top-seat > [data-rail-door="new-tab"].is-open.is-pinned {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
 /* THE FIRST RING ONE DOOR'S STEP UNDER THE NEW TASK DOOR (28px and 4px), now
    that nothing stands between them: the column's own 2px of room for a

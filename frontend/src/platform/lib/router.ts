@@ -672,6 +672,14 @@ export function installNavSink(sink: NavSink | null): void {
   navSink = sink;
 }
 
+/** Takes a hop to a page that is only ever a modal (Preferences,
+ *  settings-modal.ts): true when it opened the modal instead. */
+let settingsOpener: ((href: string) => boolean) | null = null;
+
+export function installSettingsOpener(open: ((href: string) => boolean) | null): void {
+  settingsOpener = open;
+}
+
 /** The event a host dispatches on a frame's window to navigate it. */
 export const NAVIGATE_URL_EVENT = "fused:navigate-url";
 
@@ -868,6 +876,7 @@ export function navigateUrl(url: string, opts?: { isDir?: boolean; replace?: boo
   // /explorer prefix rename; an in-app push skips the module-init rewrite, so
   // map here or the dispatcher won't recognize the path.
   const href = rewriteLegacyUrl(url);
+  if (settingsOpener?.(href)) return Promise.resolve(true);
   if (navSink && navSink(href, { fn: "navigateUrl", url, opts })) return Promise.resolve(true);
   return guarded(() => {
     if (opts?.replace) history.replaceState(state ?? history.state, "", href);
