@@ -87,6 +87,9 @@ import { dragPlace, dragShift, pressMove, tabFit, type DragBox, type TabKind } f
 
 /** THE END GAP (header; workspace.css `.ws-strip-end` holds the same floor). */
 const END_GAP = 80;
+/** How far past `END_GAP` the end box must be before the chevron moves back:
+ *  more than the 4px its move frees, so the two states never trade places. */
+const END_SLACK = 6;
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -284,9 +287,11 @@ function TabStrip({
   tail?: ReactNode;
 }) {
   // THE END GAP IS REACHED (`endGap`): the end box is down to its floor, so
-  // the tabs have begun to shrink. The chevron is as wide on either side of
-  // the tabs, so moving it changes no width and this never flips back by
-  // its own doing.
+  // the tabs have begun to shrink. The chevron's move frees 4px of margins
+  // (workspace.css `.is-full`), which widens the end box again while the
+  // tabs are within 4px of their natural width: so `full` lets go only once
+  // the box is `END_SLACK` past its floor, more than the move can give
+  // (Bugbot on #2883: the chevron flipped each frame in that 4px).
   const endEl = useRef<HTMLDivElement | null>(null);
   const [full, setFull] = useState(false);
   useLayoutEffect(() => {
@@ -295,7 +300,10 @@ function TabStrip({
       setFull(false);
       return;
     }
-    const read = () => setFull(el.getBoundingClientRect().width <= END_GAP + 0.5);
+    const read = () => {
+      const w = el.getBoundingClientRect().width;
+      setFull((was) => (w <= END_GAP + 0.5 ? true : w > END_GAP + END_SLACK ? false : was));
+    };
     read();
     // Read on the next frame: a state change inside the observer's own
     // callback can move the box again in the same frame (WebKit reports a

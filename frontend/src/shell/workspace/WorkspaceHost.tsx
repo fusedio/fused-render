@@ -2589,7 +2589,15 @@ export default function WorkspaceHost({
   // place's target, else the default Fused folder.
   openHomeRef.current = () => {
     const file = railNewTask.target || config.fused_dir;
-    if (file) void openRightView({ kind: "chat", file, query: "" });
+    if (!file) return;
+    // THE KEYBOARD GOES TO ITS COMPOSER: a chat focuses itself only as its
+    // view comes on screen (ChatView), so a home that already stands, or one
+    // that takes a standing chat's place, is handed it here — a frame on,
+    // after the menu that asked has closed (CodeRabbit on #2883). Not when
+    // a leave guard kept the old chat.
+    void openRightView({ kind: "chat", file, query: "" }).then((ok) => {
+      if (ok) requestAnimationFrame(() => focusAnyChatComposer());
+    });
   };
   // THE OPEN PANEL'S EMPTY HOME FOLLOWS THE ACTIVE TAB'S (owner, 2026-12-07:
   // "like canvas a and canvas b, if i switch, if right side is in new chat
@@ -2613,8 +2621,11 @@ export default function WorkspaceHost({
   const newTaskTag = useMemo(() => {
     const trim = (p: string) => p.replace(/\/+$/, "");
     const last = (p: string) => p.slice(p.lastIndexOf("/") + 1);
-    if (railPlace.kind === "canvas" && railPlace.name) return railPlace.name;
     const target = trim(railNewTask.target || "");
+    // A canvas by its name only once its folder is known (its clone exists):
+    // until then the row opens the default folder, and says so (Bugbot on
+    // #2883).
+    if (railPlace.kind === "canvas" && railPlace.name && target) return railPlace.name;
     if (!target || target === trim(config.fused_dir || "")) return "Fused";
     const dir = railPlace.kind === "file" && trim(railPlace.file) === target ? target.slice(0, Math.max(target.lastIndexOf("/"), 0)) : target;
     return last(dir) || dir || "Fused";

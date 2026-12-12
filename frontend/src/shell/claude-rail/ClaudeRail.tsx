@@ -2347,6 +2347,13 @@ export function ClaudeRail({
     if (pin.kind === "plus") {
       const c = cardRef.current;
       if (c?.pop && c.held) return true;
+      // No New task door on this rail (the left bar; D1624): no card comes
+      // back, so its mark goes — left standing it counted as a window open
+      // and muted every hover preview (CodeRabbit on #2883).
+      if (!plusRef.current) {
+        dropAPin(PLUS_PIN);
+        return true;
+      }
       openPlusPinnedRef.current();
       return true;
     }
@@ -2370,6 +2377,9 @@ export function ClaudeRail({
       return true;
     }
     if (pin.kind !== "tasks") return false;
+    // The left bar draws no Tasks door (D1624): a card pinned on it earlier
+    // has no door to come back on, and goes by the orphan rule below.
+    if (railOnLeft()) return true;
     if (tasksCard.up) {
       tasksCardStore.setHeld(true);
       return true;
@@ -2398,7 +2408,7 @@ export function ClaudeRail({
   // pin whose door left.
   const pinDoorGone = (door: string): boolean => {
     const pin = readAPin(door);
-    return pin !== null && (pin.kind === "git" || pin.kind === "mode" || (pin.kind === "bots" && !railOnLeft()));
+    return pin !== null && (pin.kind === "git" || pin.kind === "mode" || (pin.kind === "bots" && !railOnLeft()) || (pin.kind === "tasks" && railOnLeft()));
   };
   // …EXCEPT A CHAT DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
   // "drag the sidebar header to get into a pinned floating window";

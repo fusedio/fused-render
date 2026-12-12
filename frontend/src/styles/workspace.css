@@ -134,6 +134,11 @@
    so the + stops 80px from the panel's seam or the window's edge and the
    tabs shrink from there. Its far end seats the "open the side panel"
    button (`.ws-strip-expand`), the chevron's and the +'s own 24px button. */
+/* The +'s own right margin would stand on top of the 80px: the box alone is
+   the gap. */
+.ws-strip-bar.has-end > .ws-strip-new {
+  margin-right: 0;
+}
 .ws-strip-end {
   flex: 1 0 80px;
   min-width: 80px;
@@ -163,9 +168,9 @@
 }
 /* THE TABS REACHED THAT GAP (`.is-full`): the chevron moves from the bar's
    start to between the last tab and the +. Drawn order only — the chevron is
-   no tab stop (TabSearch), and the same button either side, so nothing
-   changes width. It takes the +'s seat over the strip's flare gutter; the +
-   stands its own margin after it. */
+   no tab stop (TabSearch). It takes the +'s seat over the strip's flare
+   gutter and the + stands 2px after it: 4px of margins less than at the
+   start, which TabStrip's `END_SLACK` allows for. */
 .ws-strip-bar.is-full > .ws-strip-search {
   order: 1;
   margin-left: calc(2px - var(--ws-tab-r));
