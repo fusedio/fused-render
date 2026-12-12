@@ -14114,7 +14114,9 @@ off side.
   in, else the +. A submenu closed by itself (←) hands
   the keys back to its row. The + and ⌘T open the page at
   `/new-tab` ("New tab", the search icon), redrawn (Akshil, 2026-12-11;
-  D1618): THE EXPLORER'S PATH BAR on top, EMPTY, and a LAUNCHER under it.
+  D1618): ONE CENTRED COLUMN — THE EXPLORER'S PATH BAR as its first line,
+  EMPTY and as wide as the cards (2026-12-12: "search bar is just too big
+  here" of one spanning the window), and a LAUNCHER under it.
   The bar is the strip a folder and a file wear, holding the same merged
   path-and-search field, with no crumbs and no star: it rests on its hint
   ("Search files, or paste a path and press Enter"; a shorter one on a
@@ -14139,16 +14141,13 @@ off side.
   home), New app (the sidebar's composer in its modal, drawn by the host
   over the whole window exactly as the sidebar's own is, not inside the
   tab's frame), Canvases (the Canvases page; only where the Canvases
-  section is on) and Files (the home folder). Then APPS and, where the
-  section is on, RECENT CANVASES, as cards of the same shape — the icon,
-  the name and one dim line: the folder it sits in, spelled with `~`; for
-  a canvas its environment (the sidebar's canvas tag) and when it was last
-  used — six apps and three canvases, last used first (the later of its
-  last open and its newest task activity), each kind drawn only with
-  something in it. Then FAVOURITES and RECENT FILES side by side as rows
-  (one column on a narrow tab), five each, each drawn only with rows: the
-  bookmarks in the sidebar's order, no time, a missing one left out;
-  Home's recents, newest first, with when each was opened. A row is its
+  section is on) and Files (the home folder). Then RECENT FILES and, under
+  it, FAVOURITES, each a list of full-width rows, five each, each drawn
+  only with rows: Home's recents, newest first, with when each was opened;
+  the bookmarks in the sidebar's order, no time, a missing one left out.
+  NO APPS AND NO RECENT CANVASES SECTION (Akshil, 2026-12-12, on the
+  picture: "it only has favourites and recents with list view"): each is
+  reached through its Start card. A row is its
   kind's icon (an app's own icon, else the sidebar row's generic star; a
   favourite's emoji), the name, its place as a pill and then the time, on
   one line, truncated. A kind holding more than are drawn ends in "See

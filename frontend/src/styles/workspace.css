@@ -1105,16 +1105,29 @@ html.ws-host .claude-rail-peek :is(.claude-rail-peek-head, .task-head) :is(input
      the column and lost the bottom padding. */
   align-self: flex-start;
   width: 100%;
-  /* Three cards to a row, and two columns of rows that still hold a name
-     and its place (D1618; it was 640px for one column of rows). */
+  /* The four Start cards in one row, and a row of a list that holds a name,
+     its place and its time (D1618). */
   max-width: 720px;
   box-sizing: border-box;
   /* Home's top padding (.home-inner; owner, 2026-11-30: 12vh was "too much
      space on top"). */
-  padding: 40px 16px 32px;
+  padding: 32px 16px 32px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+/* THE BAR IN THE COLUMN (D1618; Akshil, 2026-12-12: "search bar is just too
+   big here"): the explorer's own strip (`#breadcrumb`) without its window-wide
+   toolbar — as wide as the cards, a hairline under it. It stays at the top
+   while a long list scrolls under it. */
+#breadcrumb.ws-newtab-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: auto;
+  margin: 0 -8px 4px;
+  padding: 8px 8px 8px;
+  background: var(--bg);
 }
 .ws-newtab-section {
   display: flex;

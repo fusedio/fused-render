@@ -66,8 +66,8 @@ function plainClick(e: MouseEvent): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
-/** The kinds drawn as cards (header); the others are rows. */
-const CARD_KINDS: ReadonlySet<NewTabSectionId> = new Set<NewTabSectionId>(["projects", "canvases"]);
+/** The kinds the page lists nothing of: each has its Start card instead. */
+const START_ONLY: ReadonlySet<NewTabSectionId> = new Set<NewTabSectionId>(["projects", "canvases"]);
 const START_TASK = "start:task";
 const START_FILES = "start:files";
 const GLYPH = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -135,16 +135,17 @@ export default function NewTab({ config }: { config: Config }) {
       : []),
     { key: START_FILES, name: "Files", sub: "Browse folders", icon: <Folder {...GLYPH} />, href: filesHref, run: () => undefined },
   ];
-  const cardSections = sections.filter((s) => CARD_KINDS.has(s.id) && s.rows.length > 0);
-  // Recent files, then Favourites (D1618: the picture's order), straight under
-  // Start; the card kinds follow.
+  // ONLY TWO LISTS UNDER START (D1618; Akshil, 2026-12-12, on the picture:
+  // "it only has favourites and recents with list view"): Recent files, then
+  // Favourites. Apps and canvases are reached through their Start cards; the
+  // page draws no card section for either.
   const rowSections = sections
-    .filter((s) => !CARD_KINDS.has(s.id))
+    .filter((s) => !START_ONLY.has(s.id))
     .sort((a, b) => Number(b.id === "recent") - Number(a.id === "recent"));
 
   const order = newTabPageOrder(
     start.map((c) => c.key),
-    [...rowSections, ...cardSections],
+    rowSections,
   );
 
   // ONE TAB STOP, ROVING (TabStrip's posture): the item the arrows last
@@ -250,12 +251,6 @@ export default function NewTab({ config }: { config: Config }) {
       </span>
     </>
   );
-  /** A card's dim line: where it lives — and, for a canvas, when it was last
-   *  open (header: RECENT CANVASES). */
-  const cardSub = (r: NewTabRow) =>
-    "kind" in r.icon && r.icon.kind === "canvas" && r.at !== null
-      ? [r.location, timeAgo(r.at)].filter(Boolean).join(" · ")
-      : r.location;
   const startCard = (c: StartCard) =>
     c.href === null ? (
       // Something the host does, over this page: Shift is the same click.
@@ -273,18 +268,6 @@ export default function NewTab({ config }: { config: Config }) {
         {cardBody(c.icon, c.name, c.sub)}
       </a>
     );
-  const card = (r: NewTabRow) => (
-    <a
-      key={r.key}
-      href={r.href}
-      className="ws-newtab-card ws-newtab-item"
-      title={r.location ? `${r.name} — ${r.location}` : r.name}
-      {...itemProps(r.key, (newTab) => go(r.href, newTab, r.bookmark))}
-      onClick={(e) => onLinkClick(e, r.href, r.bookmark)}
-    >
-      {cardBody(<RowIcon icon={r.icon} />, r.name, cardSub(r))}
-    </a>
-  );
   const more = (s: NewTabSection) =>
     s.more && (
       // The rest of the kind, in place: Shift is the same click.
@@ -303,18 +286,21 @@ export default function NewTab({ config }: { config: Config }) {
 
   return (
     <>
-      <NewTabBar
-        home={home}
-        inputRef={barInput}
-        onLeaveDown={() => {
-          const first = stepNewTab(order, null, 1);
-          if (first === null) return false;
-          focusKey(first);
-          return true;
-        }}
-      />
       <div className="ws-newtab">
         <div className="ws-newtab-col">
+          {/* THE BAR IS THE COLUMN'S OWN FIRST LINE (Akshil, 2026-12-12, on
+              the picture: "search bar is just too big here" — it spanned the
+              window, as a folder's does): as wide as the cards under it. */}
+          <NewTabBar
+            home={home}
+            inputRef={barInput}
+            onLeaveDown={() => {
+              const first = stepNewTab(order, null, 1);
+              if (first === null) return false;
+              focusKey(first);
+              return true;
+            }}
+          />
           <section className="ws-newtab-section" aria-label="Start">
             <h2 className="ws-newtab-heading">Start</h2>
             <div className="ws-newtab-cards is-start">{start.map(startCard)}</div>
@@ -330,13 +316,6 @@ export default function NewTab({ config }: { config: Config }) {
               ))}
             </div>
           )}
-          {cardSections.map((s) => (
-            <section key={s.id} className="ws-newtab-section" aria-label={title(s)}>
-              <h2 className="ws-newtab-heading">{title(s)}</h2>
-              <div className="ws-newtab-cards">{s.rows.map(card)}</div>
-              {more(s)}
-            </section>
-          ))}
         </div>
         {composing && <NewAppModal onClose={() => setComposing(false)} />}
       </div>
