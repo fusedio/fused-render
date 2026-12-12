@@ -5908,11 +5908,17 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
 ## D1625: A tab is 235px wide at most; the tab bar's end says "Ask AI" (2026-12-12)
 Amends D1586, D1624.
+Amended by D1626 (Ask AI stays).
 - **Decision.** A tab fits its icon and name up to 235px (320px before), for every reader. With "Tasks on the left" on and the panel closed, the 80px after the + holds "Ask AI" under the default agent's mark, in place of D1624's side-panel icon; it opens the panel on the shown tab's new chat, as that icon did, and is gone while the panel is open.
 - **Why.** Akshil, 2026-12-12: "max tab width 235px"; "ask ai in the remaining 80px with the default harness icon. instead of the expand sidebar icon. in tabbar". The mark is the agent a new chat opens on, so the button says what it starts.
+
+## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
+Amends D1624, D1625.
+- **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
+- **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.

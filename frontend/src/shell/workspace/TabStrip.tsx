@@ -57,10 +57,11 @@
 // that gap limit is hit we show the chevron … we move it between tab and +
 // button"): the bar ends in a box never narrower than 80px, so the + stops
 // that far from the panel's seam or the window's edge and the tabs shrink
-// sooner. Once they do (`full`), the chevron leaves the bar's start and
-// stands between the last tab and the + — where the tabs it lists ran out.
-// The box's far end seats the host's `tail`: the "open the side panel"
-// button, shown while the panel is closed.
+// sooner. THE CHEVRON SHOWS ONLY THEN (`full`; D1626, Akshil, 2026-12-12:
+// "chevron should be on right end, show up when we hit the 80px gap between
+// the next tab and + icon in between"): not at the bar's start, but between
+// the last tab and the + — where the tabs it lists ran out — and not at all
+// while every tab fits. The box's far end seats the host's `tail`: "Ask AI".
 import {
   cloneElement,
   memo,
@@ -87,8 +88,10 @@ import { dragPlace, dragShift, pressMove, tabFit, type DragBox, type TabKind } f
 
 /** THE END GAP (header; workspace.css `.ws-strip-end` holds the same floor). */
 const END_GAP = 80;
-/** How far past `END_GAP` the end box must be before the chevron moves back:
- *  more than the 4px its move frees, so the two states never trade places. */
+/** How far past `END_GAP` the end box must be before the chevron goes
+ *  again. The chevron takes room as it comes and gives it back as it goes,
+ *  so the two states cannot trade places; the slack only keeps a width that
+ *  sits on the line from flipping on a sub-pixel. */
 const END_SLACK = 6;
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
@@ -279,19 +282,18 @@ function TabStrip({
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
   /** THE BAR'S END (header, "THE END GAP"; D1624): keep `END_GAP` px clear
-   *  between the + and the bar's right edge, and move the chevron beside the
-   *  + once the tabs reach it. */
+   *  between the + and the bar's right edge, and show the chevron — beside
+   *  the + — only once the tabs reach it (D1626). */
   endGap?: boolean;
-  /** What stands at the bar's far right, inside that gap (the host's "open
-   *  the side panel" button). Drawn only with `endGap`. */
+  /** What stands at the bar's far right, inside that gap (the host's "Ask
+   *  AI"). Drawn only with `endGap`. */
   tail?: ReactNode;
 }) {
   // THE END GAP IS REACHED (`endGap`): the end box is down to its floor, so
-  // the tabs have begun to shrink. The chevron's move frees 4px of margins
-  // (workspace.css `.is-full`), which widens the end box again while the
-  // tabs are within 4px of their natural width: so `full` lets go only once
-  // the box is `END_SLACK` past its floor, more than the move can give
-  // (Bugbot on #2883: the chevron flipped each frame in that 4px).
+  // the tabs have begun to shrink, and the chevron comes up beside the +
+  // (workspace.css `.is-full`). `full` lets go only once the box is
+  // `END_SLACK` past its floor (Bugbot on #2883: an earlier build's move
+  // freed 4px and the chevron flipped each frame inside them).
   const endEl = useRef<HTMLDivElement | null>(null);
   const [full, setFull] = useState(false);
   useLayoutEffect(() => {

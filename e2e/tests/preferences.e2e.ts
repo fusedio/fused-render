@@ -119,15 +119,14 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar button[data-rail-door="new-tab"]')).toBeVisible();
     await expect.poll(async () => (await navRail.boundingBox())!.x).toBe(0);
 
-    // The bar has no New task door (D1624): the tab bar's own button, shown
-    // while the panel is closed, opens the panel, which keeps the window's
-    // right edge.
+    // The bar has no New task door (D1624): the tab bar's Ask AI opens the
+    // panel, which keeps the window's right edge; the button stays (D1626).
     await browser.locator(CLOSE_PREFS).click();
     await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
     await expect(panel).toHaveCount(0);
     await expand.click();
     await panel.waitFor();
-    await expect(expand).toHaveCount(0);
+    await expect(expand).toBeVisible();
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
 
     await reopenFlags(browser);
@@ -325,6 +324,17 @@ describe('Preferences', () => {
     await expect(browser.locator('iframe[title="S3"]')).toBeVisible();
     await expect(browser.locator(MENU)).toHaveCount(0);
     await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
+  });
+
+  // D1626: the chevron (tab search) is not drawn while every tab fits; it
+  // comes up beside the + once the tabs reach the 80px gap.
+  test('with Tasks on the left on, the tab bar shows no chevron while its tabs fit', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+
+    await browser.locator('.ws-strip-new').waitFor();
+
+    await expect(browser.locator('.ws-strip-search')).not.toBeVisible();
   });
 
   // The tab bar's end (D1624): the + keeps 80px clear of the bar's right

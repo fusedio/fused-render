@@ -14551,7 +14551,7 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626; a preference, off by default).
   AS OF D1624, over what follows: the bar's column reads the +, the chats,
   the favourites and the pinned bots, then the Bots door at its foot, over
   the setup ring and Settings. There is no Tasks door and no New task door
@@ -14563,11 +14563,12 @@ off side.
   directory ("~", the account's name, the folder's path; the explorer on it)
   and "S3 Buckets" (s3://), each an icon, a name and a path, as the
   favourites under them. The tab bar ends in a box never narrower than 80px,
-  so its + stops 80px from the panel's seam or the window's edge; once the
-  tabs reach it the chevron (tab search) moves from the bar's start to
-  between the last tab and the +. While the panel is closed that box holds
-  "Ask AI" under the default agent's mark (D1625), which opens the panel on
-  the same new chat.
+  so its + stops 80px from the panel's seam or the window's edge. The
+  chevron (tab search) is not drawn while every tab fits; once the tabs
+  reach that box it stands between the last tab and the + (D1626), and it
+  stays while its list is open. The box holds "Ask AI" under the default
+  agent's mark (D1625), panel open or closed (D1626), which opens the panel
+  on the shown tab's new chat.
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which

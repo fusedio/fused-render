@@ -132,8 +132,8 @@
 /* THE BAR'S END (TabStrip `endGap`; D1624, with the task rail on the left
    bar): a box that takes the bar's leftover and is never narrower than 80px,
    so the + stops 80px from the panel's seam or the window's edge and the
-   tabs shrink from there. While the panel is closed it holds "Ask AI"
-   (`.ws-strip-ask`; D1625): the default agent's mark and the two words, a
+   tabs shrink from there. It holds "Ask AI" (`.ws-strip-ask`; D1625, and
+   D1626: panel open or closed): the default agent's mark and the two words, a
    24px-high button that fits inside the 80px. */
 /* The +'s own right margin would stand on top of the 80px: the box alone is
    the gap. */
@@ -170,22 +170,34 @@
   color: var(--fg);
   background: rgba(var(--tint), 0.1);
 }
-/* THE TABS REACHED THAT GAP (`.is-full`): the chevron moves from the bar's
-   start to between the last tab and the +. Drawn order only — the chevron is
-   no tab stop (TabSearch). It takes the +'s seat over the strip's flare
-   gutter and the + stands 2px after it: 4px of margins less than at the
-   start, which TabStrip's `END_SLACK` allows for. */
-.ws-strip-bar.is-full > .ws-strip-search {
+/* THE CHEVRON SHOWS ONLY ONCE THE TABS REACH THAT GAP (`.is-full`; D1626,
+   Akshil, 2026-12-12: "chevron should be on right end, show up when we hit
+   the 80px gap … in between"): with the end box (`.has-end`) it is not
+   drawn at the bar's start at all; when the tabs run out of room it comes
+   up between the last tab and the +, where the tabs it lists ran out. It
+   takes the +'s seat over the strip's flare gutter and the + stands 2px
+   after it. Coming up it takes 26px from the tabs, and going it gives them
+   back, so the two states cannot trade places (TabStrip `END_SLACK`).
+   …AND STAYS WHILE ITS LIST IS OPEN (`.is-open`): closing tabs from the list
+   makes room again, and the list must not lose the button it hangs from. */
+.ws-strip-bar.has-end:not(.is-full) > .ws-strip-search:not(.is-open) {
+  display: none;
+}
+.ws-strip-bar.has-end > .ws-strip-search {
   order: 1;
   margin-left: calc(2px - var(--ws-tab-r));
   margin-right: 0;
 }
-.ws-strip-bar.is-full > .ws-strip-new {
+.ws-strip-bar.is-full > .ws-strip-new,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) > .ws-strip-new {
   order: 2;
   margin-left: 2px;
 }
-.ws-strip-bar.is-full > .ws-strip-end {
+.ws-strip-bar.has-end > .ws-strip-end {
   order: 3;
+}
+.ws-strip-bar.has-end > .ws-strip-new {
+  order: 2;
 }
 
 /* THE + MENU (NewTabMenu, WS-44): the app's own menu surface

@@ -55,7 +55,7 @@ import {
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
 import { isAlwaysModalHref, openSettingsModal } from "@platform/lib/settings-modal";
-import { focusAnyChatComposer } from "@platform/lib/chat-focus";
+import { focusAnyChatComposer, isEditableTarget } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
 import { changeSharedPins, onSharedPins, pinSpellingsOf, sharedPins, type PinsHow } from "./shared-pins";
@@ -2596,8 +2596,19 @@ export default function WorkspaceHost({
     // that takes a standing chat's place, is handed it here — a frame on,
     // after the menu that asked has closed (CodeRabbit on #2883). Not when
     // a leave guard kept the old chat.
+    // A panel that was closed mounts its chat a moment later, and the asker
+    // (the tab bar's Ask AI, which stays; D1626) still holds the keyboard:
+    // asked again for a second and a half, until a composer takes it — and
+    // not once the reader has put the caret somewhere else.
+    const asker = document.activeElement;
+    const hand = (left: number) => {
+      const at = document.activeElement;
+      if (at && at !== asker && at !== document.body && isEditableTarget(at)) return;
+      if (focusAnyChatComposer() || left <= 0) return;
+      window.setTimeout(() => hand(left - 1), 100);
+    };
     void openRightView({ kind: "chat", file, query: "" }).then((ok) => {
-      if (ok) requestAnimationFrame(() => focusAnyChatComposer());
+      if (ok) requestAnimationFrame(() => hand(15));
     });
   };
   // THE OPEN PANEL'S EMPTY HOME FOLLOWS THE ACTIVE TAB'S (owner, 2026-12-07:
@@ -2792,10 +2803,13 @@ export default function WorkspaceHost({
   // stands at the window's right edge while the panel is closed, and the bar
   // has no New task door — "Ask AI", under the default agent's mark, is the
   // panel's way back, on the shown tab's new chat (`openHomeRef`, the +
-  // menu's "New task in …"). Gone while the panel is open.
+  // menu's "New task in …"). IT NEVER GOES (D1626; Akshil, 2026-12-12: "the
+  // ask ai button should never go away when click on it, it opens new chat
+  // page for the active tab"): with the panel open it is the new chat's
+  // door from any chat the panel shows.
   const stripTail = useMemo(
     () =>
-      tasksLeft && !panelOpen ? (
+      tasksLeft ? (
         <button
           type="button"
           className="ws-strip-ask"
@@ -2807,7 +2821,7 @@ export default function WorkspaceHost({
           <span>Ask AI</span>
         </button>
       ) : null,
-    [tasksLeft, panelOpen, newTaskTag, askAgent],
+    [tasksLeft, newTaskTag, askAgent],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
