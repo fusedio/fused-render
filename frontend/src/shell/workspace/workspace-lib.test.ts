@@ -39,6 +39,7 @@ import {
   closeAsk,
   navReplay,
   parseRight,
+  blankChat,
   homeFollowsTab,
   placeOfUrl,
   openMovesTab,
@@ -1603,6 +1604,19 @@ describe("one tab per settings page and section (owner, 2026-12-04)", () => {
     expect(planOpen(urls, "/ai-models/playground")).toEqual({ kind: "activate", index: 1, navigate: true });
     expect(planOpen(urls, "/ai-models/local")).toEqual({ kind: "activate", index: 1, navigate: false });
     expect(planOpen(urls, "/marketplace/app/x")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+});
+
+describe("blankChat (D1627: Ask AI is greyed only on the new chat)", () => {
+  test("no task named: blank", () => {
+    expect(blankChat("")).toBe(true);
+    expect(blankChat("backend=codex")).toBe(true);
+  });
+  test("a session, a queued entry or a run is a task's chat", () => {
+    expect(blankChat("session_id=s1")).toBe(false);
+    expect(blankChat("queued=q1")).toBe(false);
+    expect(blankChat("run=r1")).toBe(false);
+    expect(blankChat("?run=r1")).toBe(false);
   });
 });
 

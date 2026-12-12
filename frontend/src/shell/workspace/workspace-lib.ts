@@ -1593,9 +1593,15 @@ export function sameRight(
 export function homeFollowsTab(right: string | null, home: string): string | null {
   const v = parseRight(right);
   if (v?.kind !== "chat" || !home || v.file === home) return null;
-  const q = new URLSearchParams(v.query);
-  if (q.get("session_id") || q.get("queued") || q.get("run")) return null;
+  if (!blankChat(v.query)) return null;
   return encodeRight({ ...v, file: home });
+}
+
+/** A chat view's query names no task: no session, no queued entry and no run
+ *  (a first send shows its run before a session id exists). */
+export function blankChat(query: string): boolean {
+  const q = new URLSearchParams(query.replace(/^\?/, ""));
+  return !(q.get("session_id") || q.get("queued") || q.get("run"));
 }
 
 /** A chat's own param write that turns a run into its session (`run=R` gone,
