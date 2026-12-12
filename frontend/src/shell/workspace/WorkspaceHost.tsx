@@ -2205,6 +2205,13 @@ export default function WorkspaceHost({
   // …and its copy on the left bar ("Tasks on the left"; D1616).
   const [railMenu, setRailMenu] = useState(false);
   const [railHold, setRailHold] = useState(0);
+  // That copy goes with its bar — the switch flipped off, or the bar gone
+  // from under it (its box over the bar's icons, D1619; the rail's column
+  // where there is no such box) — and a menu that unmounts open never says
+  // it closed: ⌘T would then wait on a menu nobody sees (`newTab`).
+  useEffect(() => {
+    if (railMenu && !(tasksLeft && (railTopSeat || railSeat))) setRailMenu(false);
+  }, [railMenu, tasksLeft, railTopSeat, railSeat]);
   // The frame ⌘T was pressed in, until a pick (or the +'s own click) says
   // the keyboard has somewhere else to be.
   const menuReturn = useRef<HTMLIFrameElement | null>(null);

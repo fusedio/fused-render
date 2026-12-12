@@ -910,9 +910,10 @@ export function ClaudeRail({
 }) {
   const rows = useTasksPulseRows();
   // THE PANEL THIS RAIL'S CLICKS DRIVE (rail-panel.ts `railDrives`): none
-  // while the panel is closed (WS-41) — there `panel` is read for what it
-  // SHOWS only (the open look), and every click, hover and pin below keeps
-  // its card, as a favourite's.
+  // while the panel is closed (WS-41), and none at all beside a rail on the
+  // left (popup first; D1615) — there `panel` is read for what it SHOWS only
+  // (the open look), and every click, hover and pin below keeps its card, as
+  // a favourite's.
   const drive = railDrives(panel);
   // The driven panel's view, read at a click (handlers built before a re-render).
   const driveRef = useRef(drive);
@@ -1264,14 +1265,28 @@ export function ClaudeRail({
   // card anchors on the FIRST ring of the list — RailPeek clamps that to the
   // list's scrolled box, so the card's top is the box's top — while the safe
   // cone still starts at the ring the pointer is on (`coneOf`).
-  const anchorOf = useCallback((key: string) => {
+  // …AND A TASK BEHIND THE COUNT ITEM HAS NO RING. Beside a rail on the left
+  // a row of the count item's list opens that task's CARD (`pickMore`; popup
+  // first, D1615, D1617), so the card needs a door of its own: the count item it
+  // was reached by — its anchor (a ring of the list, so window A's place
+  // below) and where Escape hands the keyboard back (`dismissToRing`).
+  const moreSeatsRef = useRef<ReadonlyMap<string, { seats: readonly RailRow[] }>>(new Map());
+  const doorOf = useCallback((key: string): HTMLElement | null => {
     const ring = ringEls.current.get(key) ?? null;
+    if (ring || !railOnLeft()) return ring;
+    for (const [more, x] of moreSeatsRef.current) {
+      if (x.seats.some((s) => s.pulse.key === key)) return ringEls.current.get(more) ?? null;
+    }
+    return null;
+  }, []);
+  const anchorOf = useCallback((key: string) => {
+    const ring = doorOf(key);
     if (!ring) return null;
     // A ring OF THE LIST.
     const list = listRef.current;
     if (!list?.contains(ring)) return ring;
     return list.querySelector<HTMLElement>("a[data-task-key]") ?? ring;
-  }, []);
+  }, [doorOf]);
   const coneOf = useCallback((key: string) => ringEls.current.get(key) ?? null, []);
   // The chat's chunk, ahead of the first hover (ChatMount `preloadChat`).
   const anySeat = seats.length > 0;
@@ -1606,8 +1621,8 @@ export function ClaudeRail({
   const dismissToRing = useCallback(() => {
     const key = intent.current;
     intent.dismiss(true);
-    if (key) ringEls.current.get(key)?.focus({ preventScroll: true });
-  }, [intent]);
+    if (key) doorOf(key)?.focus({ preventScroll: true });
+  }, [intent, doorOf]);
   // Focus into the card once it is drawn: the class lands a frame after the
   // show, and a focus on a `visibility: hidden` box does nothing, so try for
   // a few frames rather than guess the one.
@@ -3125,6 +3140,7 @@ export function ClaudeRail({
     for (const x of railItems) if (x.kind === "more") out.set(moreKey(x.section), x);
     return out;
   }, [railItems]);
+  moreSeatsRef.current = moreSeats;
   const shownMore = peekKey !== null ? (moreSeats.get(peekKey) ?? null) : null;
   // ESCAPE LETS IT GO wherever the keyboard is — a hover's list too, whose
   // focus stayed on the page (CodeRabbit on #2737); an Escape a field or a
@@ -3245,19 +3261,26 @@ export function ClaudeRail({
     }
     return panel.openChat(t, row, () => showPlaceTab(t));
   };
-  /** A row pressed: its chat in the right panel. */
+  /** A row pressed: its chat in the right panel — beside a rail on the left
+   *  its card first, as a ring's press opens it there (popup first; D1615,
+   *  D1617: the row opened the panel, the one click on that rail that did). */
   const pickMore = (key: string) => {
     const seat = baseSeats.find((s) => s.pulse.key === key);
     intent.dismiss();
-    if (seat) pickSeat(seat);
+    if (seat) pickSeat(seat, railOnLeft());
   };
-  const pickSeat = (seat: RailRow) => {
+  /** `cardFirst`: the count item's rows beside a rail on the left — tasks
+   *  this rail SEATS, so there is a card to open. The + menu's rows
+   *  (`menuTasks`) are every recent task, seated or not: theirs stays the
+   *  panel on either side (CodeRabbit on #2873: a card-first pick of a task
+   *  with no seat opened nothing). */
+  const pickSeat = (seat: RailRow, cardFirst = false) => {
     const t = seat.pulse;
     const row = seat.row;
     hideHint();
     clearUnread(t);
     setLastChat(lastChatId(t));
-    if (!(row && isDraftTask(row)) && openInPanel(t, row)) return;
+    if (!cardFirst && !(row && isDraftTask(row)) && openInPanel(t, row)) return;
     const href = seatHref(seat);
     if (href) pressRing(t, href, 1);
   };
@@ -3313,6 +3336,19 @@ export function ClaudeRail({
   const moreOf = (section: RailSection, hidden: number) => {
     const key = moreKey(section);
     const open = peekKey === key;
+    // Lit for the card of a task behind it too (beside a rail on the left
+    // that card is this item's, `doorOf`): its press brings the list back.
+    // Read from the hidden seats THIS render drew, not from the rings in the
+    // page — a task that just slid behind the count still has its old ring
+    // there until the commit (CodeRabbit on #2873). A hidden DRAFT's card is
+    // the New task popover, not window A (`pressRing`): lit for that too,
+    // with that card's own pin (Bugbot on #2873).
+    const behind = (k: string | null | undefined) =>
+      !!k && railOnLeft() && !!moreSeats.get(key)?.seats.some((s) => s.pulse.key === k);
+    const holdsPeek = !open && behind(peekKey);
+    const holdsPop = !open && !holdsPeek && !!card?.pop && behind(card.door);
+    const holds = holdsPeek || holdsPop;
+    const heldLook = holdsPop ? !!card?.pinned : (open || holds) && pinned;
     const words = `${hidden} more tasks`;
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
@@ -3325,7 +3361,7 @@ export function ClaudeRail({
           }}
           type="button"
           data-rail-more={section}
-          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + doorOpen(open, open && pinned)}
+          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + doorOpen(open || holds, heldLook)}
           // A ring's caption rule: its window is its caption; where window A
           // shows no hover (beside the open panel, another window pinned) it
           // says its name in the rings' row.
@@ -4615,8 +4651,12 @@ export function ClaudeRail({
             // The panel's home: the plain press, or the second click of a
             // double-click beside a rail on the left — whose first click's
             // card may still be on its way (`cancelPress`).
-            if (plusPops) plusIntent.cancelPress();
-            else plusIntent.cancelPreview();
+            if (plusPops) {
+              plusIntent.cancelPress();
+              // The hold that card was to open with goes too (`pendingHeld`):
+              // left standing, the door's next press would open it pinned.
+              pendingHeld.current = null;
+            } else plusIntent.cancelPreview();
             // A held (pinned) New task or draft card stays up, as on any
             // other door's press; a hover or temp one goes, unless it is
             // mid-Create (`shutPop`; Bugbot on #2757).

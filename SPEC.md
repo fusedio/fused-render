@@ -14551,7 +14551,7 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1619, D1620, D1621; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621; a preference, off by default).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which
@@ -14585,7 +14585,12 @@ off side.
   closed; a double-click, or the card's Open, takes the chat into the panel.
   The New chat door is a card's door there: a hover previews the New task
   card, a press holds it, and a double-click opens the panel on the Claude
-  home. The panel's chat ring wears no tab. Every
+  home; held, it wears the bar's one 28px highlight. A row of the count
+  item's list ("N more tasks") opens that task's card too, where window A
+  stands: the count item is the card's door (lit while it stands, Escape
+  returns to it, its press brings the list back). The bar's + is no door of
+  the rail's windows: a press on it closes a temp card, as a press on the
+  page does, and its menu opens alone. The panel's chat ring wears no tab. Every
   rule of the rail's windows is the same rule in a mirror: a card stands to
   the rail's right, the same gap away; its grips are its right edge, its
   right corners, its top and its bottom, and a drag away from the rail

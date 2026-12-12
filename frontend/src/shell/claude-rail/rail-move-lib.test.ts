@@ -174,6 +174,9 @@ describe("which window a press on the rail brings to the front (2026-11-17)", ()
     expect(railPressWindow(at(".claude-rail"))).toBeNull();
     expect(railPressWindow(null)).toBeNull();
   });
+  test("a guest's door in the nav — the left bar's copy of the strip's + — names none either (D1616)", () => {
+    expect(railPressWindow(at(".claude-rail-nav", '[data-rail-door="new-tab"]'))).toBeNull();
+  });
 });
 
 

@@ -158,9 +158,19 @@ export const BRIDGE_SELECTOR = ".claude-rail-peek-bridge";
  *  favourite's, a bot's, Tasks / Bots / Git) and the + New task popover. */
 export const RAIL_VIEW_SELECTORS: readonly string[] = [".claude-rail", ".claude-rail-peek", ".modal-popover", BRIDGE_SELECTOR];
 
-/** Is this element in the rail's view (`RAIL_VIEW_SELECTORS`)? */
+/** A GUEST ON THE RAIL (D1616, D1617; WorkspaceHost `railPlus`): the left
+ *  bar's copy of the strip's + stands in the rail's nav, but it opens the tab
+ *  menu — none of the rail's windows. A press on it is a press on the page:
+ *  it closes a temp card as any outside press does (its menu opened over
+ *  that card otherwise) and brings no window to the front (rail-move-lib
+ *  `railPressWindow`). */
+export const RAIL_GUEST_SELECTOR = '[data-rail-door="new-tab"]';
+
+/** Is this element in the rail's view (`RAIL_VIEW_SELECTORS`)? A guest's door
+ *  (`RAIL_GUEST_SELECTOR`) is not, though it stands on the rail. */
 export function inRailView(el: PressTarget | null): boolean {
   if (!el) return false;
+  if (el.closest(RAIL_GUEST_SELECTOR)) return false;
   for (const s of RAIL_VIEW_SELECTORS) if (el.closest(s)) return true;
   return false;
 }

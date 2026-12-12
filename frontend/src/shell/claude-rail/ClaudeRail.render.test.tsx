@@ -11,6 +11,7 @@ import type { RailPlace } from "./claude-rail-lib";
 
 const { ClaudeRail } = await import("./ClaudeRail");
 const { RailPeek } = await import("./RailPeek");
+const { default: RailMoreList } = await import("./RailMoreList");
 const { publishTasks, rememberListing, forgetListing, resetListingFeedForTests } = await import("@shell/tasksPulse");
 const { favPeekState, resetFavPeekStoreForTests } = await import("./fav-peek-store");
 const { publishBots, resetBotsPulseForTests } = await import("@platform/lib/botsPulse");
@@ -411,6 +412,46 @@ describe("ClaudeRail's card beside the closed panel", () => {
         await press(r, "a", 2);
         expect(chats).toBe(1);
         expect(r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null)).toHaveLength(0);
+      } finally {
+        setRailOnLeft(false);
+        columnLeft = 1352;
+      }
+    }
+  });
+
+  // …AND SO IS A ROW OF THE "MORE TASKS" LIST: it opened the panel on both
+  // rails, the one click beside a left rail that skipped the card.
+  test("a row of the more list: the panel's on the right rail, the task's card on the left one (D1615)", async () => {
+    const many = [1, 2, 3, 4, 5].map((i) => chat(`h${i}`, { happened_at: 9_000 - i, last_active: 9_000 - i }));
+    for (const left of [false, true]) {
+      setRailOnLeft(left);
+      columnLeft = left ? 0 : 1352;
+      try {
+        let chats = 0;
+        const r = await mountRail({ chats: many, panel: { open: false, openChat: () => ((chats += 1), true) } });
+        const more = r.root.find((n) => typeof n.type === "string" && typeof n.props["data-rail-more"] === "string");
+        await act(async () => {
+          more.props.onClick({ preventDefault() {}, stopPropagation() {}, detail: 1, currentTarget: fakeEl() });
+          await new Promise((res) => setTimeout(res, 0));
+        });
+        const list = r.root.findByType(RailMoreList);
+        const hidden = list.props.items[list.props.items.length - 1].key as string;
+        await act(async () => {
+          list.props.onPick(hidden);
+          await new Promise((res) => setTimeout(res, 0));
+        });
+        // The list goes either way.
+        expect(r.root.findAllByType(RailMoreList)).toHaveLength(0);
+        const cards = r.root.findAllByType(RailPeek).filter((p) => p.props.shown !== null);
+        if (left) {
+          expect(chats).toBe(0);
+          expect(cards).toHaveLength(1);
+          expect(cards[0]!.props.pinned).toBe(true);
+          expect(cards[0]!.props.shown.pulse.key).toBe(hidden);
+        } else {
+          expect(chats).toBe(1);
+          expect(cards).toHaveLength(0);
+        }
       } finally {
         setRailOnLeft(false);
         columnLeft = 1352;

@@ -22,6 +22,7 @@
 // (rail-move-lib.test.ts).
 import { PEEK_MAX_HEIGHT, PEEK_MAX_WIDTH, PEEK_WIDTH, type Box, type PeekWish, type ResizeEdge } from "./rail-peek-lib";
 import { flipBox, flipGrip, railOnLeft } from "@platform/lib/rail-side";
+import { RAIL_GUEST_SELECTOR } from "./rail-pin-lib";
 
 /** The rail's two windows: A (the top of the rail) and B (its foot). */
 export type RailWindow = "a" | "b";
@@ -525,8 +526,12 @@ export function raised(o: { win: RailWindow; front: RailWindow | null; anyFloati
  *  own ring away, the way a launcher raises the window it already opened. */
 export const WINDOW_B_DOORS = ".claude-rail-favs, .claude-rail-bots";
 export const WINDOW_A_DOORS = ".claude-rail-chats, .claude-rail-nav";
+/** …but not a GUEST'S door (rail-pin-lib `RAIL_GUEST_SELECTOR`; D1616): the
+ *  left bar's copy of the strip's + stands in the nav and opens neither
+ *  window. */
 export function railPressWindow(el: MoveTarget | null): RailWindow | null {
   if (!el) return null;
+  if (el.closest(RAIL_GUEST_SELECTOR)) return null;
   if (el.closest(WINDOW_B_DOORS)) return "b";
   if (el.closest(WINDOW_A_DOORS)) return "a";
   return null;

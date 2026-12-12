@@ -5860,14 +5860,20 @@ Amended by D1615, D1616, D1619.
 
 ## D1615: Beside a rail on the left the panel keeps the right edge, and a press opens its card first (2026-12-11)
 Amends D1614.
+Amended by D1617.
 - **Decision.** With "Tasks on the left" on, only the rail changes sides. The panel stays on the window's right edge with no rule of its own (D1614's CSS `order` is gone). A rail on the left drives no panel (`rail-panel.ts` `railDrives`): open or closed, a ring's hover or press opens its card beside the rail, and a double-click or the card's Open takes the chat to the panel. The + is a popover door there: a hover previews the New task card, a press holds it, a double-click opens the panel's Claude home. No attach tab is drawn. With the rail on the right nothing changes. SPEC §56 WS-62.
 - **Why.** Akshil, after using D1614: "move the chat only to the right side again, so rail changes remain to the left"; "every hover and click will first open popup window, and double click will open in expanded sidebar on the right side. even the new chat". With the panel across the window, a press on the left that changed the far right read as nothing happening.
 
 ## D1616: The left bar carries a copy of the strip's + over the New task door, and no hairline under that door (2026-12-11)
 Amends D1614.
-Amended by D1619, D1621.
+Amended by D1617, D1619, D1621.
 - **Decision.** With "Tasks on the left" on, a second + stands in the left bar directly above the New task door (`NewTabMenu` `rail`, handed to the rail as `navTop`). It opens the same menu as the tab strip's + (Search, New app, the kinds), beside the bar, and has its own open state; the strip's + stays, and Cmd+T still opens the strip's. The hairline under the New task door is gone: the chat rings follow at the doors' own step. With the switch off nothing changes.
 - **Why.** Akshil: "the + we have, bring it as is above the new chat icon, and remove separator below the new task icon. copy that plus here". With the tasks on the left the reader's hand is on that bar; the strip's + is a reach away. One component behind both doors keeps the two menus the same.
+
+## D1617: Beside a rail on the left a "more tasks" row opens its card, and the bar's + is no door of the rail's windows (2026-12-11)
+Amends D1615, D1616.
+- **Decision.** With "Tasks on the left" on: a row of the count item's list opens that task's card in window A's place, held, as a ring's press does; the card's Open takes the chat to the panel. The task has no ring, so the count item is its door: the card's anchor, lit while that card stands, where Escape returns the keyboard, and its press brings the list back. The left bar's copy of the strip's + is a guest on the rail (`RAIL_GUEST_SELECTOR`): a press on it is a press outside the rail's windows, so a temp card closes and no window is raised. The held New task door wears one highlight, the bar's 28px box. With the rail on the right a row still opens the panel.
+- **Why.** Found testing D1615 and D1616 in the browser. The row was the one click on a left rail that opened the panel directly, against Akshil's "every hover and click will first open popup window". The +'s menu opened on top of a held card, because any press on the rail counted as inside the rail's view. Akshil on the held door's two boxes: "small css bug".
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.

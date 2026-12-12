@@ -24,6 +24,7 @@ import {
   ringClick,
   ringSelector,
   botRingSelector,
+  RAIL_GUEST_SELECTOR,
   RAIL_VIEW_SELECTORS,
   type CardMode,
 } from "./rail-pin-lib";
@@ -167,6 +168,17 @@ describe("pressVerdict: what an outside press is (design.md 'Outside')", () => {
     expect(inRailView(at(".claude-rail"))).toBe(true);
     expect(inRailView(at())).toBe(false);
     expect(inRailView(null)).toBe(false);
+  });
+  test("A GUEST'S DOOR ON THE RAIL IS THE PAGE: the left bar's copy of the strip's + closes a temp card (D1616)", () => {
+    // It stands in the rail's nav, so the DOM says "the rail"…
+    const guest = at(".claude-rail", ".claude-rail-nav", RAIL_GUEST_SELECTOR);
+    expect(RAIL_GUEST_SELECTOR).toBe(doorSelector("new-tab"));
+    // …and the verdict says outside: its menu would open over the card.
+    expect(inRailView(guest)).toBe(false);
+    expect(pressVerdict(guest, o)).toBe("outside");
+    expect(outsideCloses("temp", pressVerdict(guest, o))).toBe(true);
+    // The rail's own doors beside it are still the view.
+    expect(pressVerdict(at(".claude-rail", ".claude-rail-nav", doorSelector("plus")), o)).toBe("view");
   });
   test("a frame in a full modal (a chat's file preview) is the modal's, not the page's frame", () => {
     expect(inFullModal(at(FULL_MODAL_SELECTOR))).toBe(true);

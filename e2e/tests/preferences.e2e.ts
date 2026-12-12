@@ -314,4 +314,20 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
     await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
+
+  // The bar's + is no door of the rail's windows (D1617): its press is a
+  // press on the page, so a New task card opened by a click closes under it.
+  test('with Tasks on the left on, a click on the + closes an open New task card', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    const card = browser.locator('.modal-popover .modal-dialog');
+    await browser.locator('nav#sidebar button[data-rail-door="plus"]').click();
+    await card.waitFor();
+
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    await expect(card).toHaveCount(0);
+    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toHaveCount(0);
+  });
 });

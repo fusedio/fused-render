@@ -1325,6 +1325,21 @@ html.ws-panel-detaching * {
   background: none;
   box-shadow: none;
 }
+/* THE NEW TASK DOOR'S HELD CARD, ON THAT SAME 28px BOX (Akshil, 2026-12-11,
+   on a held card's door: "small css bug"; D1617): a press holds its card here
+   (D1615), and the nav doors' held look is the rings' wide box with its
+   hairline (claude-rail.css `.is-open.is-pinned::after`), which stood AROUND
+   this door's own wash: two highlights, one as wide as the bar. The step
+   firmer and the hairline are drawn on the door itself, and the wide box is
+   not drawn. */
+#sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"].is-open.is-pinned {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+}
+#sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="plus"].is-open.is-pinned::after {
+  background: none;
+  box-shadow: none;
+}
 /* THE +'S BOX OVER THE BAR'S ICONS (SidebarFrame `railTop`; D1619): one door
    tall before the + is drawn in it, so the icons under it never step down.
    The + there is a door of the bar like Bots and Tasks under it — their 28px
