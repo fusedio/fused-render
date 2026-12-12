@@ -707,7 +707,18 @@ export default function NewTabMenu({
     // keyboard never left what had it (D1622, below) — nothing to hand over.
     // (Had the menu kept it all the same, it goes back now.)
     const from = previewFrom.current;
+    // THE HOST IS ASKED FIRST, on every path that would hand the keyboard
+    // back to that field: the search's key closing the menu is the host's
+    // to know (`returnFocus` answers false, once, and the search keeps the
+    // keyboard). Not asking left its note standing for the next close.
+    const hostSays = () => {
+      if (closeTarget.current === undefined) {
+        closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
+      }
+      return closeTarget.current;
+    };
     if (!heldNow.current && picked.current === null && !pressedOut.current && from) {
+      if (hostSays() === false) return false;
       if (from.isConnected && document.activeElement?.closest(".ws-newmenu")) from.focus({ preventScroll: true });
       return false;
     }
@@ -721,14 +732,13 @@ export default function NewTabMenu({
     // again. The tab's frame alone would leave the caret nowhere, and the
     // next letters would go to the page's own keys.
     if (hovers && picked.current === null && from?.isConnected) {
+      if (hostSays() === false) return false;
       from.focus({ preventScroll: true });
       return false;
     }
-    if (closeTarget.current === undefined) {
-      closeTarget.current = returnFocus?.(picked.current === "page" || pressedOut.current) ?? null;
-    }
-    if (closeTarget.current === false) return false;
-    return closeTarget.current ?? true;
+    const target = hostSays();
+    if (target === false) return false;
+    return target ?? true;
   };
   // A submenu closing by itself (←, the pointer moving on) hands the keys
   // back to its own row; closing WITH the menu it must give the menu's
