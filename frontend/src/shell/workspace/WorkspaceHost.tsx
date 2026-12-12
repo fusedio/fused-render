@@ -1160,8 +1160,13 @@ export default function WorkspaceHost({
     // The left bar's copy of the menu is up (D1616): the same menu, already
     // open, with the keyboard on it. A second one over it would leave two
     // menus up and two answers to where the keys go when they close
-    // (Bugbot on #2867).
-    if (railMenu) return true;
+    // (Bugbot on #2867). A PREVIEW of it (the pointer resting on the bar's
+    // +, D1621) is held by the key instead of ignored: the reader asked for
+    // the menu, and it must not go when the pointer moves on.
+    if (railMenu) {
+      setRailHold((n) => n + 1);
+      return true;
+    }
     // Pressed inside a tab's frame: that frame gets the keyboard back if the
     // menu closes with nothing picked (`menuReturn`).
     const from = document.activeElement;
@@ -2096,6 +2101,16 @@ export default function WorkspaceHost({
     if (id) tellLater(told, true);
     return id;
   };
+  // THE + MENU'S "New task" (D1623; Akshil, 2026-12-12: "this should open the
+  // same new task modal we have in task page, and dir should be Fused"): the
+  // host asks its own desk for the page's form, blank, on the Fused
+  // workspace. No tab asked, so no tab is answered: the dialog's close hands
+  // the keyboard to the tab on screen (`answerTasksDialog`, "left").
+  const newTaskDialog = () => {
+    const open = { kind: "new", at: null, folder: config.fused_dir || config.home };
+    const { id, told } = R.desk.ask(window, document, { kind: "form", open, planning: false, scope: null }, true);
+    if (id) tellLater(told, true);
+  };
   const tellTab = (win: Window, id: string, answer: TasksDialogAnswer) => {
     try {
       const Ctor = (win as Window & typeof globalThis).CustomEvent;
@@ -2189,6 +2204,7 @@ export default function WorkspaceHost({
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
   const [railMenu, setRailMenu] = useState(false);
+  const [railHold, setRailHold] = useState(0);
   // That copy goes with its bar — the switch flipped off, or the bar gone
   // from under it (its box over the bar's icons, D1619; the rail's column
   // where there is no such box) — and a menu that unmounts open never says
@@ -2707,9 +2723,14 @@ export default function WorkspaceHost({
         open={open}
         onOpenChange={onOpenChange}
         rail={rail}
+        holdSeq={rail ? railHold : 0}
         onOpenPage={(href) => {
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
+        }}
+        onNewTask={() => {
+          menuReturn.current = null;
+          newTaskDialog();
         }}
         onNewApp={() => {
           menuReturn.current = null;
@@ -2739,7 +2760,7 @@ export default function WorkspaceHost({
   const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st]);
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, frames, st, tasksLeft],
+    [home, railMenu, railHold, frames, st, tasksLeft],
   );
 
   // Closed, it draws nothing (WorkspacePanel).

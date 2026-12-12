@@ -194,6 +194,7 @@ import { createPortal } from "react-dom";
 import { SquarePen } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
 import ContextMenu from "@platform/ui/ContextMenu";
+import { useUrlVersion } from "@platform/lib/hooks";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
@@ -412,6 +413,7 @@ import { doorAction } from "./door-card-store";
 import { doorLook, panelShowsTask, railDrives, type RailPanel, type RailPanelShows } from "./rail-panel";
 import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
+import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -2284,6 +2286,9 @@ export function ClaudeRail({
   // nothing about which chats this view has).
   const aRestored = useRef(false);
   const aRestoredWords = useRef(new Set<string>());
+  // A door's card was not ready on the first pass and is being waited for:
+  // by the time it is, the reader may have opened a card of their own.
+  const aRestoreWaited = useRef(false);
   // THE PANEL OPENS, THE CLICK PREVIEWS GO (WS-41): beside the open panel
   // window A shows no new card, so a hover's preview or a click preview (a
   // temp card) that stands as the panel opens closes. A PINNED card stays
@@ -2313,10 +2318,28 @@ export function ClaudeRail({
       else waiting = true;
     }
     if (!waiting) aRestored.current = true;
+    else aRestoreWaited.current = true;
   }, [rows, baseSeats, intent, tasksCard, botsCard, botsMissing, facesReady]);
   /** FREE PINS: one pinned door's card (or the + card) back on its door —
    *  held, at its own pin's box. True once done (or nothing to do), false
    *  while its card is not ready. */
+  /** A LATE restore (the door's card came ready after the first pass) with a
+   *  TEMP card of the reader's own standing in window A — the other door's,
+   *  the +'s, a ring's: opening the pinned card now would close theirs (one
+   *  temp card at a time), seconds after they opened it. Theirs stays; the
+   *  pinned door is one press away, and its mark is kept. A card they
+   *  PRESSED for, that is (`pinned`, rail-pin-lib's "temp"): a hover's
+   *  preview is nobody's to keep, and the pinned card comes over it. */
+  function lateOverTheirs(): boolean {
+    if (!aRestoreWaited.current) return false;
+    const c = cardRef.current;
+    return (
+      (tasksCard.up && tasksCard.pinned && !tasksCard.held) ||
+      (botsCard.up && botsCard.pinned && !botsCard.held) ||
+      (!!c?.pop && !c.held) ||
+      (pinNow.current.peekKey !== null && pinNow.current.pinned)
+    );
+  }
   function restorePinnedDoor(pin: Exclude<APin, { kind: "task" }>): boolean {
     if (pin.kind === "plus") {
       const c = cardRef.current;
@@ -2338,6 +2361,7 @@ export function ClaudeRail({
       // Not ready yet: wait for it, as the Tasks card is waited for — unless
       // the server said it runs no bots, where the card never comes.
       if (!botsCard.ready) return botsMissing;
+      if (lateOverTheirs()) return true;
       botsCardIntent().press(BOTS_CARD_KEY);
       botsCardStore.setHeld(true);
       return true;
@@ -2348,6 +2372,7 @@ export function ClaudeRail({
       return true;
     }
     if (!tasksCard.ready) return false;
+    if (lateOverTheirs()) return true;
     tasksCardIntent().press(TASKS_CARD_KEY);
     tasksCardStore.setHeld(true);
     return true;
@@ -2631,7 +2656,7 @@ export function ClaudeRail({
   // dims the one window its click would replace: its section's non-pin, if
   // one is open — never a pin (tasks.css). A hover's own preview is not a
   // window "open": with nothing pinned or clicked, hovers preview as before.
-  const railQuiet =
+  const ownWindowOpen =
     aWords.length > 0 ||
       favPinKeys.length > 0 ||
       botPinIds.length > 0 ||
@@ -2641,6 +2666,17 @@ export function ClaudeRail({
       (botsCard.up && botsCard.pinned) ||
       openFavKey !== null ||
       (botPinned && botKey !== null);
+  // …and the bar's + menu, HELD, is a window open too (plus-menu-store;
+  // D1622): its door is one of this bar's doors. The + in turn stops
+  // previewing while a window of the rail's is open.
+  const plusMenuHeld = usePlusMenuHeld();
+  const onLeftBar = railOnLeft();
+  const railQuiet = ownWindowOpen || (onLeftBar && plusMenuHeld);
+  useEffect(() => {
+    if (!onLeftBar) return;
+    setRailWindowOpen(ownWindowOpen);
+    return () => setRailWindowOpen(false);
+  }, [onLeftBar, ownWindowOpen]);
   // BESIDE THE OPEN PANEL (WS-41) window A has no hover cards: a ring or a
   // door says its title only (Akshil, 2026-11-29), its click drives the panel.
   const aHovers = () =>
@@ -2780,6 +2816,12 @@ export function ClaudeRail({
   plusDoorRef.current = () => {
     if (waiting) return false;
     if (card && !card.pop) return true;
+    // The New task card already up: the button that says "New task" keeps
+    // it (and raises a pinned one) — only the door's own press toggles.
+    if (card?.pop && (card.door || PLUS_DOOR) === PLUS_DOOR) {
+      if (card.held) noteFrontWindow("a", PLUS_PIN);
+      return true;
+    }
     pressPopDoor(PLUS_DOOR);
     return true;
   };
@@ -3016,6 +3058,10 @@ export function ClaudeRail({
   // double-click — the page in its tab, as the bar's icon opened it — are
   // these doors' too. On a rail at the window's right no door is drawn.
   const navDoors = plusPops;
+  // The doors' "this is the page on screen" (`navDoor` `isHere`) is read
+  // from the address at render: re-render when it moves, as the bar's icons
+  // these doors replace did (a tab switch left the last door lit).
+  useUrlVersion();
   const navPulse = useTasksPulse();
   const navBotsPulse = useBotsPulse(navDoors && botsOffered);
   const tasksDoorRef = useRef<HTMLAnchorElement | null>(null);
@@ -3242,19 +3288,39 @@ export function ClaudeRail({
   // EVERY task the pulse knows, newest first, not only the open tabs' that
   // this rail seats — rowed as the count item's list rows them, a pick as a
   // pick there. On the left bar only: the menu there is the one that lists
-  // them.
+  // them. ARCHIVED TASKS ARE NOT LISTED, as the rail seats none (they would
+  // also take live tasks' places in the fifty).
   const menuSeats = (): RailRow[] =>
-    [...rows]
+    rows
+      .filter((t) => taskColumn(t) !== "archived")
       .sort((a, b) => (b.happened_at || b.last_active || 0) - (a.happened_at || a.last_active || 0))
       .slice(0, MENU_TASKS_MAX)
       .map((t) => ({ pulse: t, row: full.get(t.key) ?? null }));
   const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {}, placeEnd: false });
   menuTasks.current = {
     items: () => menuSeats().map((st) => moreItem(st, panel.shows, (t) => dotCleared(marks.get(t.key), t))),
+    // The row is looked up among EVERY task, not the fifty of this moment:
+    // the list the press was made in is the menu's snapshot, and a row that
+    // has since left the fifty is still the one pressed.
     pick: (key) => {
-      const seat = menuSeats().find((st) => st.pulse.key === key);
+      const t = rows.find((r) => r.key === key);
       intent.dismiss();
-      if (seat) pickSeat(seat);
+      if (!t) return;
+      const seat: RailRow = { pulse: t, row: full.get(t.key) ?? null };
+      if (baseSeats.some((st) => st.pulse.key === key)) {
+        pickSeat(seat);
+        return;
+      }
+      // NO RING ON THIS RAIL (another page's task): its chat in the panel,
+      // or — a task with no chat yet, which the panel cannot show — its own
+      // page. Never `pressRing`: a card pinned on a ring this rail does not
+      // draw shows nothing and quiets the rings' hover.
+      hideHint();
+      clearUnread(t);
+      setLastChat(lastChatId(t));
+      if (openInPanel(t, seat.row)) return;
+      const href = seatHref(seat);
+      if (href) void openChat(href);
     },
     placeEnd,
   };

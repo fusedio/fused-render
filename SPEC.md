@@ -14557,11 +14557,13 @@ off side.
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
-  its shortcut; D1621: a hover previews the menu, a click holds it, and with
+  its shortcut; D1621: a hover previews the menu, a click holds it (D1622:
+  the preview leaves the keyboard where it was, the held menu is not modal,
+  and it and the rail's windows quiet each other's previews), and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
   Files — each a list whose head ("+ New task"; "+ Canvas"; "+ New app" and
   Community; "Home" and S3) stays in view over the scrolling recent
-  tasks, canvases, apps and favourites, or a line saying there are none), Bots, Tasks, the New chat door, then the chats; then the
+  tasks, canvases, apps and favourites, or a line saying there are none; "+ New task" there opens the Tasks page's form over the window, on the Fused workspace (D1623)), Bots, Tasks, the New chat door, then the chats; then the
   favourites and the pinned bots above the setup ring and Settings. Bots and
   Tasks there are the rail's own doors (D1620), each with a window A card as
   the New chat door has: a hover previews the page's card (the Tasks page; the
@@ -14570,7 +14572,7 @@ off side.
   modified press, the card's Open and the right-click's Open are the page in
   its tab; the door keeps the icon's dot, words and "Mark all as read". The +
   has no card. Recent,
-  AI Models and Community leave the left bar: "Models" is the Settings
+  AI Models and Community leave the left bar: "AI models" (D1623) is the Settings
   menu's first row (the page in a tab of its own, as the icon opened it; a
   resident model's dot shows on Settings when no update's does) and
   "Community" is a row of the + menu, in both copies — under "+ New app" in
