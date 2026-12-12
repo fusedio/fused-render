@@ -24,7 +24,7 @@ import { isMod } from "@platform/lib/platform";
 import { navigate } from "@platform/lib/router";
 import { SearchField } from "@apps/explorer/SearchField";
 import { requestSearchFocus } from "@apps/explorer/listing/search-focus";
-import { carryTyping } from "@apps/explorer/listing/typing-carry";
+import { carryTyping, endTypingCarry } from "@apps/explorer/listing/typing-carry";
 import { showingSearchHits } from "@apps/explorer/listing/search-body-mode";
 import { useCompletion } from "@apps/explorer/listing/useCompletion";
 import { useListingSearch } from "@apps/explorer/listing/useListingSearch";
@@ -77,7 +77,10 @@ export function NewTabBar({ home, inputRef, onLeaveDown }: NewTabBarProps) {
 
   // The caret starts in the bar, as a browser's new tab puts it in the address
   // field — through the field's own focus request, which opens it empty.
+  // A hand-off still in flight is over (a Back to this page inside its few
+  // seconds): this box is a new one, never the field that text was for.
   useEffect(() => {
+    endTypingCarry();
     requestSearchFocus("");
   }, []);
 
@@ -87,7 +90,8 @@ export function NewTabBar({ home, inputRef, onLeaveDown }: NewTabBarProps) {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (!isMod(e) || e.key.toLowerCase() !== "l") return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      // Another field keeps its own key; the bar's own box selects its text.
+      if (t && t !== inputRef.current && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       e.preventDefault();
       inputRef.current?.focus();
       inputRef.current?.select();

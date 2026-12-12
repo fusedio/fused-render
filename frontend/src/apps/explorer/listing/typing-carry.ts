@@ -21,7 +21,8 @@
 // "reorts": the letters typed into the first field went with it (UI check,
 // 2026-12-12). Every field that stands while the carry does is given the
 // base and ALL the keys since, so the second holds what the first did.
-// It ends on a press of the pointer (the reader moved on), on Escape, on any
+// It ends when the box that started one is drawn anew (a Back to the new tab
+// page: `endTypingCarry`), on a press of the pointer (the reader moved on), on Escape, on any
 // other editing key, a paste, a cut, a drop or an IME's start (the text is no
 // longer base-plus-keys), or after a few seconds.
 //
@@ -149,6 +150,13 @@ export function carryingTyping(field: unknown): boolean {
 export function carriedText(field: unknown): string | null {
   if (!carryingTyping(field)) return null;
   return applyCarriedKeys(carry!.base, carry!.keys);
+}
+
+/** The page a hand-off left is on screen again (a Back to the new tab page
+ *  inside the carry's few seconds): its box is a new, empty one, not the
+ *  field the carry was for. */
+export function endTypingCarry(): void {
+  endCarry();
 }
 
 /** Tests: no carry left standing between cases. */

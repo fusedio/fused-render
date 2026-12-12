@@ -12,6 +12,7 @@ import { Clock, Deferred } from "@apps/explorer/listing/hook-harness";
 import { resetFolderChrome } from "@apps/explorer/listing/folder-chrome";
 import { resetSearchSlot } from "@apps/explorer/search-slot";
 import { resetHome } from "@apps/explorer/listing/home-path";
+import { carryingTyping, resetTypingCarry } from "@apps/explorer/listing/typing-carry";
 
 const HOME = "/home/me";
 const realFetch = globalThis.fetch;
@@ -83,6 +84,7 @@ afterEach(() => {
   resetFolderChrome();
   resetSearchSlot();
   resetHome();
+  resetTypingCarry();
 });
 
 type Node = { type?: string; props?: Record<string, unknown>; children?: unknown[] };
@@ -201,6 +203,19 @@ describe("what leaves a new tab's bar", () => {
     await flush();
     expect(searchInput(renderer).props!.value).toBe("");
     expect(pushed).toEqual([]);
+  });
+});
+
+describe("a Back to the new tab page while a hand-off is in flight", () => {
+  test("the bar drawn anew ends it: its empty box is not the field that text was for", async () => {
+    const first = mount();
+    await type(first, "ro");
+    expect(pushed.length).toBe(1);
+    expect(carryingTyping({})).toBe(true);
+    const again = mount();
+    await flush();
+    expect(carryingTyping({})).toBe(false);
+    expect(searchInput(again).props!.value).toBe("");
   });
 });
 
