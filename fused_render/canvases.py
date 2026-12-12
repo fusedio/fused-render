@@ -2518,6 +2518,30 @@ def api_canvases_node(path: str = ""):
     return out
 
 
+@router.get("/api/canvases/clone-of")
+def api_canvases_clone_of(path: str = ""):
+    """`{canvas: {env, name}}` when `path` IS a canvas folder under a known
+    environment's `user/` (`current_apps.clone_folder_of`), else `{canvas:
+    null}`: the explorer's "Open as Canvas" asks this before it opens the
+    canvas page (/canvases/<env>/<name>), falling back to the folder's
+    canvas.toml view. A reference copy left at `user/<name>` is included on
+    purpose: that page adopts it as a clone, as opening the canvas from the
+    Canvases list does, and the user asked for the canvas, not its file.
+    Null for team/public copies, a removed environment's clone, and while
+    the `canvases_enabled` preference is off (no canvas page then). A cheap
+    local read: no X-Fused guard, nothing written, no CLI run."""
+    from fused_render._view_url_codec import canonical_fs_path
+    from fused_render.current_apps import clone_folder_of
+    from fused_render.shell import prefs
+
+    if not isinstance(path, str) or not os.path.isabs(os.path.expanduser(path)):
+        return _error("'path' must be an absolute path")
+    if not prefs.canvases_enabled():
+        return {"canvas": None}
+    found = clone_folder_of(canonical_fs_path(os.path.expanduser(path)))
+    return {"canvas": {"env": found[0], "name": found[1]} if found else None}
+
+
 @router.post("/api/canvases/layout-shot")
 def api_canvases_layout_shot(body: dict = Body(default={}),
                              x_fused: str | None = Header(default=None)):

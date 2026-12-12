@@ -522,9 +522,11 @@ def app_icon(folder: str) -> dict | None:
     return {"icon": canonical_fs_path(found["icon"]), "mtime": found["mtime"]}
 
 
-def _canvas_of(path: str) -> dict | None:
-    """`{env, name}` when the desk row IS a canvas clone (the clone dir
-    itself, not a file in it), else None (see canvases.clone_dir_for)."""
+def clone_folder_of(path: str) -> tuple[str, str, str] | None:
+    """`(env, name, clone_dir)` when `path` IS a clone-shaped folder — one
+    level under a known environment's `user/` — the folder itself, not a
+    file in it, else None (see canvases.clone_dir_for). Says nothing about
+    its marker: a reference copy left at `user/<name>` has this shape too."""
     from fused_render.canvases import clone_dir_for, clones_root
 
     clone = clone_dir_for(path)
@@ -540,6 +542,16 @@ def _canvas_of(path: str) -> dict | None:
         canonical_fs_path(os.path.join(real_root, name)).rstrip("/"),
     ):
         return None
+    return env, name, clone_dir
+
+
+def _canvas_of(path: str) -> dict | None:
+    """`{env, name}` when the desk row IS a canvas clone (the clone dir
+    itself, not a file in it), else None (`clone_folder_of`)."""
+    found = clone_folder_of(path)
+    if found is None:
+        return None
+    env, name, clone_dir = found
     # A reference copy `fused canvas mirror` left at `user/<name>` (D1476)
     # has the shape of a clone and is not one: it has no canvas page to open
     # until the user clones it. Only the marker says so. A folder that is

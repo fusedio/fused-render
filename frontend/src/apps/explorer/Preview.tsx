@@ -43,7 +43,7 @@ import {
   revealRow,
   type EntryMenuRows,
 } from "@apps/explorer/lib/bar-menus";
-import { CANVAS_ENTRY, canvasMenuRows, canvasWorkspaceHref, useFusedDir } from "@apps/explorer/lib/canvas-rows";
+import { CANVAS_ENTRY, canvasMenuRows, useFusedDir } from "@apps/explorer/lib/canvas-rows";
 import { useHome } from "@platform/lib/home-path";
 import { getShareFileStatus, openShareFile } from "@platform/lib/share-file";
 import { openShareBot } from "@platform/lib/share-bot";
@@ -1553,7 +1553,7 @@ function TemplatePreview({
     if (remoteUrl) return remoteFileMenu(remoteUrl);
     if (canvasDir) {
       const { reveal, bot } = fileOps.appDirRows();
-      return entryMenu("canvasFile", { ...canvasMenuRows(canvasDir, home, canvasWorkspaceHref(canvasDir, fusedDir)), reveal, bot });
+      return entryMenu("canvasFile", { ...canvasMenuRows(canvasDir, home), reveal, bot });
     }
     if (appRows.isEntry) {
       return entryMenu("appFile", {

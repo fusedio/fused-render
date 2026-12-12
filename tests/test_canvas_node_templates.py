@@ -583,3 +583,44 @@ def test_a_conditions_cache_hit_for_a_node_file_stats_its_canvas_toml_only(clone
     hit = _syscalls_of(monkeypatch, lambda: fs_read.api_fs_conditions(node))
     assert len(hit) == 2, hit
     assert hit[1] == str(clone / "canvas.toml"), hit
+
+
+# ----------------------------------------------- GET /api/canvases/clone-of
+
+def _clone_of(client, path):
+    res = client.get("/api/canvases/clone-of", params={"path": str(path)})
+    assert res.status_code == 200
+    return res.json()["canvas"]
+
+
+def test_clone_of_names_a_live_clone_folder(client, clone):
+    assert _clone_of(client, clone) == {"env": ENV, "name": "demo"}
+    assert _clone_of(client, str(clone) + "/") == {"env": ENV, "name": "demo"}
+
+
+def test_clone_of_names_a_reference_copy_under_user(client, base):
+    """Its canvas page adopts it, as the Canvases list's open does."""
+    mirror = _canvas(base / ENV / "user" / "mirrored")
+    (mirror / canvas_marker.MARKER_NAME).write_text(
+        json.dumps({"version": 1, "name": "mirrored", "sync": "mirror", "scope": "user",
+                    "id": "11111111-2222-3333-4444-555555555555"}),
+        encoding="utf-8")
+    assert canvas_marker.is_reference(str(mirror))
+    assert _clone_of(client, mirror) == {"env": ENV, "name": "mirrored"}
+
+
+def test_clone_of_is_null_for_no_user_canvas_folder(client, base, clone, tmp_path):
+    team = _canvas(base / ENV / "team" / "demo")
+    unknown_env = _canvas(base / "retired" / "user" / "demo")
+    outside = _canvas(tmp_path / "elsewhere" / "canvas" / ENV / "user" / "demo")
+    for p in (team, unknown_env, outside, clone / "canvas.toml"):
+        assert _clone_of(client, p) is None, p
+
+
+def test_clone_of_with_the_preference_off(client, clone):
+    _set_pref(False)
+    assert _clone_of(client, clone) is None
+
+
+def test_clone_of_refuses_a_relative_path(client):
+    assert client.get("/api/canvases/clone-of", params={"path": "a/b"}).status_code == 400
