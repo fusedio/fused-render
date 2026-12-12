@@ -97,7 +97,7 @@ describe('Preferences', () => {
     const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
     const rowRail = browser.locator('div.shell-main-row.ws-row > aside.claude-rail[aria-label="Claude"]');
     const navRail = browser.locator('nav#sidebar div.sidebar-rail-seat aside.claude-rail[aria-label="Claude"]');
-    const door = browser.locator('button[data-rail-door="plus"]');
+    const expand = browser.locator('.ws-strip-ask');
     const panel = browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)');
     const wsLeft = browser.locator('div.ws-left');
     const x = async (l: typeof wsLeft) => (await l.boundingBox())!.x;
@@ -116,24 +116,18 @@ describe('Preferences', () => {
     await expect(navRail).toBeVisible();
     await expect(browser.locator('aside.claude-rail')).toHaveCount(1);
     await expect(rowRail).toHaveCount(0);
-    await expect(browser.locator('nav#sidebar button[data-rail-door="plus"]')).toBeVisible();
+    await expect(browser.locator('nav#sidebar button[data-rail-door="new-tab"]')).toBeVisible();
     await expect.poll(async () => (await navRail.boundingBox())!.x).toBe(0);
 
-    // Popup first (D1615): the door's press holds the New task card beside the
-    // rail and opens no panel; its double-click opens the panel, which keeps
-    // the window's right edge.
-    const card = browser.locator('.modal-popover .modal-dialog');
+    // The bar has no New task door (D1624): the tab bar's own button, shown
+    // while the panel is closed, opens the panel, which keeps the window's
+    // right edge.
     await browser.locator(CLOSE_PREFS).click();
     await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
-    await door.click();
-    await card.waitFor();
     await expect(panel).toHaveCount(0);
-    await door.click();
-    await expect(card).toHaveCount(0);
-
-    await door.dblclick();
+    await expand.click();
     await panel.waitFor();
-    await expect(card).toHaveCount(0);
+    await expect(expand).toHaveCount(0);
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
 
     await reopenFlags(browser);
@@ -147,24 +141,24 @@ describe('Preferences', () => {
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
   });
 
-  // Plain locators (D1619): with the switch on the left bar reads +, Bots,
-  // Tasks, New task; AI Models heads the Settings menu as "AI models" (D1623) and
-  // Community is a row of the + menu.
-  test('with Tasks on the left on, the bar reads +, Bots, Tasks, New task and Models and Community are in the menus', async ({ app, browser, prefs }) => {
+  // Plain locators (D1619, D1624): with the switch on the left bar's top is
+  // the + alone — no Tasks door, no New task door — and Bots stands at its
+  // foot, over Settings; AI Models heads the Settings menu as "AI models"
+  // (D1623) and Community is a row of the + menu.
+  test('with Tasks on the left on, the bar reads + at its top and Bots over Settings, and Models and Community are in the menus', async ({ app, browser, prefs }) => {
     void prefs; // puts the switch back in its finally
     const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
     const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
-    const bots = browser.locator('nav#sidebar a[aria-label^="Bots"]');
-    const tasks = browser.locator('nav#sidebar a[aria-label^="Tasks"]');
-    const newTask = browser.locator('nav#sidebar button[data-rail-door="plus"]');
+    const bots = browser.locator('nav#sidebar a[data-rail-door="bots"]');
+    const settings = browser.locator('nav#sidebar [aria-label="Preferences"]');
     const y = async (l: typeof plus) => (await l.boundingBox())!.y;
 
     await app.open('/preferences?tab=features');
     await toggle.waitFor();
     await toggle.click();
     await plus.waitFor();
-    await newTask.waitFor();
-    const order = [await y(plus), await y(bots), await y(tasks), await y(newTask)];
+    await bots.waitFor();
+    const order = [await y(plus), await y(bots), await y(settings)];
     await browser.locator(CLOSE_PREFS).click();
     await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
@@ -180,12 +174,14 @@ describe('Preferences', () => {
     await community.click();
     await browser.locator('iframe[title="Community"]').waitFor();
 
-    await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
+    await settings.click();
     const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
     await firstRow.waitFor();
 
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(order[3] - order[0]).toBe(96); // three door steps, no hairline between
+    expect(order[2] - order[1]).toBeLessThan(80); // Bots is the foot's door, just over Settings
+    await expect(browser.locator('nav#sidebar [data-rail-door="tasks"]')).toHaveCount(0);
+    await expect(browser.locator('nav#sidebar [data-rail-door="plus"]')).toHaveCount(0);
     await expect(firstRow).toHaveText('AI models');
     await expect(browser.locator('nav#sidebar a[aria-label="AI Models"]')).toHaveCount(0);
     await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
@@ -249,7 +245,7 @@ describe('Preferences', () => {
     await expect(browser).toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
 
-  test('with Tasks on the left on, the + menu\'s Tasks row opens a list headed by New task', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the + menu\'s Tasks row opens a list headed by New task in Fused and Open all tasks', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
@@ -257,22 +253,36 @@ describe('Preferences', () => {
 
     await rest(browser, 'Tasks');
 
-    await expect(head(browser, 'Tasks', 'New task')).toBeVisible();
+    await expect(head(browser, 'Tasks', 'New task in Fused')).toBeVisible();
+    await expect(head(browser, 'Tasks', 'Open all tasks')).toBeVisible();
   });
 
-  // D1623: the menu's "New task" is the Tasks page's own form, drawn by the
-  // host over the whole window — not the rail's card beside the bar.
-  test('with Tasks on the left on, New task in the + menu opens the Tasks form over the window', async ({ app, browser, prefs }) => {
+  // D1624: the menu's "New task in …" is the panel's new chat on the folder
+  // it names, the panel opened if it is closed — no form, no card.
+  test('with Tasks on the left on, New task in Fused in the + menu opens the side panel', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
     await browser.locator(MENU).waitFor();
     await rest(browser, 'Tasks');
 
-    await head(browser, 'Tasks', 'New task').click();
+    await head(browser, 'Tasks', 'New task in Fused').click();
 
-    await expect(browser.locator('.modal-overlay .new-task-field')).toBeVisible();
-    await expect(browser.locator('.modal-popover')).toHaveCount(0);
+    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toBeVisible();
+    await expect(browser.locator('.modal-overlay .new-task-field')).toHaveCount(0);
+    await expect(browser.locator(MENU)).toHaveCount(0);
+  });
+
+  test('with Tasks on the left on, Open all tasks in the + menu opens the Tasks page in a tab', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+    await rest(browser, 'Tasks');
+
+    await head(browser, 'Tasks', 'Open all tasks').click();
+
+    await expect(browser.locator('iframe[title="Tasks"]')).toBeVisible();
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
@@ -288,7 +298,7 @@ describe('Preferences', () => {
     await expect(head(browser, 'Local apps', 'Community')).toBeVisible();
   });
 
-  test('with Tasks on the left on, the + menu\'s Files row opens a list headed by Home and S3', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the + menu\'s Files row opens a list headed by the user directory and S3 Buckets', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
@@ -296,38 +306,39 @@ describe('Preferences', () => {
 
     await rest(browser, 'Files');
 
-    await expect(head(browser, 'Files', 'Home')).toBeVisible();
-    await expect(head(browser, 'Files', 'S3')).toBeVisible();
+    // Each an icon, a name and a path (D1624): ~ and the account's folder, then S3.
+    await expect(browser.locator('.ws-newmenu-nest[aria-label="Files"] > [role="menuitem"] .ws-newtab-tilde')).toHaveText('~');
+    await expect(head(browser, 'Files', 'S3 Buckets')).toBeVisible();
+    await expect(head(browser, 'Files', 's3://')).toBeVisible();
     await expect(browser.locator('.ws-newmenu-nest[aria-label="Files"] > [role="separator"]')).toHaveCount(1);
   });
 
-  test('with Tasks on the left on, Files › S3 in the + menu opens S3 in a tab and closes the menu', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, Files › S3 Buckets in the + menu opens S3 in a tab and closes the menu', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
     await browser.locator(MENU).waitFor();
     await rest(browser, 'Files');
 
-    await head(browser, 'Files', 'S3').click();
+    await head(browser, 'Files', 'S3 Buckets').click();
 
     await expect(browser.locator('iframe[title="S3"]')).toBeVisible();
     await expect(browser.locator(MENU)).toHaveCount(0);
     await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
 
-  // The bar's + is no door of the rail's windows (D1617): its press is a
-  // press on the page, so a New task card opened by a click closes under it.
-  test('with Tasks on the left on, a click on the + closes an open New task card', async ({ app, browser, prefs }) => {
+  // The tab bar's end (D1624): the + keeps 80px clear of the bar's right
+  // edge, and "Ask AI" stands in that room while the panel is closed (D1625).
+  test('with Tasks on the left on, the tab bar keeps 80px after the + and ends in Ask AI', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
-    const card = browser.locator('.modal-popover .modal-dialog');
-    await browser.locator('nav#sidebar button[data-rail-door="plus"]').click();
-    await card.waitFor();
+    const box = async (sel: string) => (await browser.locator(sel).boundingBox())!;
 
-    await browser.locator(PLUS).click();
-    await browser.locator(MENU).waitFor();
+    const plus = await box('.ws-strip-new');
+    const bar = await box('.ws-strip-bar');
+    const expand = await box('.ws-strip-ask');
 
-    await expect(card).toHaveCount(0);
-    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toHaveCount(0);
+    expect(bar.x + bar.width - (plus.x + plus.width)).toBeGreaterThanOrEqual(80);
+    expect(bar.x + bar.width - (expand.x + expand.width)).toBeLessThan(16);
   });
 });

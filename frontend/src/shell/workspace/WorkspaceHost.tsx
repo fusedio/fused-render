@@ -63,6 +63,8 @@ import { displayName } from "@platform/lib/flavor";
 import { notifyArmedChanged, useFavicon } from "@platform/lib/hooks";
 import type { WsOpenTab } from "@platform/lib/workspace-bridge";
 import type { Config, CurrentAppEntry } from "@platform/lib/api";
+import { AgentMark } from "@platform/ui/AgentMark";
+import { useAgentBackends } from "@platform/lib/agent-backends";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
@@ -2101,16 +2103,6 @@ export default function WorkspaceHost({
     if (id) tellLater(told, true);
     return id;
   };
-  // THE + MENU'S "New task" (D1623; Akshil, 2026-12-12: "this should open the
-  // same new task modal we have in task page, and dir should be Fused"): the
-  // host asks its own desk for the page's form, blank, on the Fused
-  // workspace. No tab asked, so no tab is answered: the dialog's close hands
-  // the keyboard to the tab on screen (`answerTasksDialog`, "left").
-  const newTaskDialog = () => {
-    const open = { kind: "new", at: null, folder: config.fused_dir || config.home };
-    const { id, told } = R.desk.ask(window, document, { kind: "form", open, planning: false, scope: null }, true);
-    if (id) tellLater(told, true);
-  };
   const tellTab = (win: Window, id: string, answer: TasksDialogAnswer) => {
     try {
       const Ctor = (win as Window & typeof globalThis).CustomEvent;
@@ -2598,7 +2590,15 @@ export default function WorkspaceHost({
   // place's target, else the default Fused folder.
   openHomeRef.current = () => {
     const file = railNewTask.target || config.fused_dir;
-    if (file) void openRightView({ kind: "chat", file, query: "" });
+    if (!file) return;
+    // THE KEYBOARD GOES TO ITS COMPOSER: a chat focuses itself only as its
+    // view comes on screen (ChatView), so a home that already stands, or one
+    // that takes a standing chat's place, is handed it here — a frame on,
+    // after the menu that asked has closed (CodeRabbit on #2883). Not when
+    // a leave guard kept the old chat.
+    void openRightView({ kind: "chat", file, query: "" }).then((ok) => {
+      if (ok) requestAnimationFrame(() => focusAnyChatComposer());
+    });
   };
   // THE OPEN PANEL'S EMPTY HOME FOLLOWS THE ACTIVE TAB'S (owner, 2026-12-07:
   // "like canvas a and canvas b, if i switch, if right side is in new chat
@@ -2613,6 +2613,26 @@ export default function WorkspaceHost({
   // clone) and lost the URL's panel at load (Bugbot on #2765). The first
   // known home is where the panel stands, not a change.
   const homeOf = railNewTask.target || config.fused_dir;
+  // THE FOLDER THAT HOME IS, BY NAME (D1624; Akshil, 2026-12-12: "based on
+  // active tab it should be called + new task in <folder tag> … in other
+  // views it will be Fused by default and for specific folders … it will be
+  // that tab, like fused-render or application"): the canvas, else the
+  // folder (a file's own folder) — "Fused" for the default workspace and for
+  // every page with no place of its own.
+  // The agent a new chat opens on: its mark is the tab bar's "Ask AI".
+  const askAgent = useAgentBackends().default;
+  const newTaskTag = useMemo(() => {
+    const trim = (p: string) => p.replace(/\/+$/, "");
+    const last = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+    const target = trim(railNewTask.target || "");
+    // A canvas by its name only once its folder is known (its clone exists):
+    // until then the row opens the default folder, and says so (Bugbot on
+    // #2883).
+    if (railPlace.kind === "canvas" && railPlace.name && target) return railPlace.name;
+    if (!target || target === trim(config.fused_dir || "")) return "Fused";
+    const dir = railPlace.kind === "file" && trim(railPlace.file) === target ? target.slice(0, Math.max(target.lastIndexOf("/"), 0)) : target;
+    return last(dir) || dir || "Fused";
+  }, [railPlace, railNewTask.target, config.fused_dir]);
   const homeKnown = !!railNewTask.target || railPlace.kind !== "canvas";
   const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
   useEffect(() => {
@@ -2728,9 +2748,13 @@ export default function WorkspaceHost({
           menuReturn.current = null;
           now.current.open(href, { newTab: true });
         }}
+        newTaskIn={newTaskTag}
         onNewTask={() => {
+          // The panel's new chat on the shown tab's folder, opened if it is
+          // closed (D1624; `openHomeRef`): what the bar's New task door's
+          // double-click did, now that the bar has no such door.
           menuReturn.current = null;
-          newTaskDialog();
+          openHomeRef.current();
         }}
         onNewApp={() => {
           menuReturn.current = null;
@@ -2757,10 +2781,33 @@ export default function WorkspaceHost({
         }}
       />
   );
-  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st]);
+  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, railHold, frames, st, tasksLeft],
+    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag],
+  );
+  // THE STRIP'S END (D1624, D1625; Akshil, 2026-12-12: "ask ai in the
+  // remaining 80px with the default harness icon. instead of the expand
+  // sidebar icon. in tabbar"): with the task rail on the left bar nothing
+  // stands at the window's right edge while the panel is closed, and the bar
+  // has no New task door — "Ask AI", under the default agent's mark, is the
+  // panel's way back, on the shown tab's new chat (`openHomeRef`, the +
+  // menu's "New task in …"). Gone while the panel is open.
+  const stripTail = useMemo(
+    () =>
+      tasksLeft && !panelOpen ? (
+        <button
+          type="button"
+          className="ws-strip-ask"
+          data-ws-ask=""
+          title={`New task in ${newTaskTag}`}
+          onClick={() => openHomeRef.current()}
+        >
+          <AgentMark backend={askAgent} />
+          <span>Ask AI</span>
+        </button>
+      ) : null,
+    [tasksLeft, panelOpen, newTaskTag, askAgent],
   );
 
   // Closed, it draws nothing (WorkspacePanel).
@@ -2804,6 +2851,8 @@ export default function WorkspaceHost({
           onPin={doors.onPin}
           onReorder={doors.onReorder}
           plus={plus}
+          endGap={tasksLeft}
+          tail={stripTail}
         />
         <div className="ws-pagebar" ref={setPageBar} />
         <div className="ws-frames" ref={framesBox}>

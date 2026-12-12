@@ -5743,6 +5743,7 @@ Amended by D1596 (an exception to its exact-address rule).
 ## D1586: Tabs mode: Chrome-style strip with Home first; no pinned or Home bookmarks; window star (2026-12-04)
 Supersedes D1575 ("Home is not drawn", the strip's scroll and arrows, pinned bookmarks), D1559 ("never shrinks"), D1569 (its star rule).
 Superseded by D1591 (rail "…" menu).
+Amended by D1625 (the cap is 235px).
 - **Decision.** The strip never scrolls: tabs fit their name up to 320px and share the bar equally when full, inactive ones down to icon, × hidden under Chrome's minimum width. A chevron opens tab search. Home is an icon-only first tab, never closed or moved. Bookmarks lose `pinned`, Home cannot be bookmarked, new ones go on top. The rail's last favourite seat becomes "…" only on overflow. The star shows with pointer or focus anywhere in the window.
 - **Why.** Owner: "check Chrome ... follow it as is ... no scroll"; tab width "icon + word"; "add home tab back"; "we are removing concept of pin ... you can't bookmark home"; "added on top"; star on "hover over the whole window".
 
@@ -5860,7 +5861,7 @@ Amended by D1615, D1616, D1619.
 
 ## D1615: Beside a rail on the left the panel keeps the right edge, and a press opens its card first (2026-12-11)
 Amends D1614.
-Amended by D1617.
+Amended by D1617, D1624.
 - **Decision.** With "Tasks on the left" on, only the rail changes sides. The panel stays on the window's right edge with no rule of its own (D1614's CSS `order` is gone). A rail on the left drives no panel (`rail-panel.ts` `railDrives`): open or closed, a ring's hover or press opens its card beside the rail, and a double-click or the card's Open takes the chat to the panel. The + is a popover door there: a hover previews the New task card, a press holds it, a double-click opens the panel's Claude home. No attach tab is drawn. With the rail on the right nothing changes. SPEC §56 WS-62.
 - **Why.** Akshil, after using D1614: "move the chat only to the right side again, so rail changes remain to the left"; "every hover and click will first open popup window, and double click will open in expanded sidebar on the right side. even the new chat". With the panel across the window, a press on the left that changed the far right read as nothing happening.
 
@@ -5877,18 +5878,19 @@ Amends D1615, D1616.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.
-Amended by D1620, D1621, D1623.
+Amended by D1620, D1621, D1623, D1624.
 - **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
 - **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
 
 ## D1620: On the left bar the rail draws Bots and Tasks doors again, each with its window A card (2026-12-11)
 Amends D1555, D1619.
+Amended by D1624.
 - **Decision.** With "Tasks on the left" on, Bots and Tasks are the rail's own doors under the + (`ClaudeRail` `navDoor`), not the bar's icons (`railPages` gives the bar none). Each has a window A card as the New task door has: a hover previews it, a press holds it, the door's press closes a temp card, and the two cards, the list's card and the New task card put each other down. The Tasks card is `TasksPeek`; the Bots card is `BotsPeek` with `BotPickList` and `bots-peek-store`, restored as they were. A double-click or modified press opens the page in its tab; the doors keep the icons' dots, words and right-click menu. The + has no card. A rail on the right draws neither door.
 - **Why.** Akshil: "we had tasks page and bots page hover, we bring that back, the whole window A behaviour, copy as is … for new chat, for bots and for tasks, except for + button". The cards' rules live in the rail, so the doors moved back into it instead of teaching the bar's icons those rules.
 
 ## D1621: With the task rail on the left, the + menu is four nested lists and the bar's + previews on hover (2026-12-11)
 Amends D1616, D1619.
-Amended by D1622.
+Amended by D1622, D1624.
 - **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, Tasks, Canvases (with the feature), Local apps, Files. Each is a row with a list behind it (`NestMenu`): its head ("+ New task"; "+ Canvas"; "+ New app", Community; "Home", S3) stays in view, and under a hairline the list scrolls: the recent tasks, rowed as the rail's count item's list rows them (`rail-menu-tasks`, `MoreRowCells`; a pick opens the chat as there), recent canvases, recent apps (`newTabNestMenu`), the favourites, or an empty line. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. Flag off, the menu is unchanged.
 - **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent", then "second item tasks, nested dropdown, first item + new task, then a separator and the list of tasks, reuse the +9 dropdown menu … above the separator is not scrollable". The tasks list is the rail's own rows, not a lookalike.
 
@@ -5900,5 +5902,17 @@ Amended by D1623.
 
 ## D1623: The Settings menu's models row reads "AI models"; the + menu's "New task" opens the Tasks page's form on the Fused workspace (2026-12-12)
 Amends D1619, D1622.
+Amended by D1624.
 - **Decision.** With "Tasks on the left" on: the row that heads the Settings menu reads "AI models", not "Models". "New task", the head row of the + menu's Tasks list, opens the Tasks page's own New task form over the whole window (the host asks its own Tasks dialog desk, `WorkspaceHost` `newTaskDialog`, WS-49), blank, with the Fused workspace as its folder (`config.fused_dir`). It no longer opens the rail's New task card, which is locked on the place the reader is in. Closing the form hands the keyboard to the tab on screen. The bar's New task door is unchanged: its card, on this place.
 - **Why.** Akshil, 2026-12-12: "this need to be AI models"; "this should open the same new task modal we have in task page, and dir should be Fused". The menu is the general door, reached from any page, so its task starts in the general folder; the door on the bar stays the one for a task about the page in view.
+
+## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
+Amends D1615, D1619, D1620, D1621, D1623.
+Amended by D1625 (the tab bar's button).
+- **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
+- **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
+
+## D1625: A tab is 235px wide at most; the tab bar's end says "Ask AI" (2026-12-12)
+Amends D1586, D1624.
+- **Decision.** A tab fits its icon and name up to 235px (320px before), for every reader. With "Tasks on the left" on and the panel closed, the 80px after the + holds "Ask AI" under the default agent's mark, in place of D1624's side-panel icon; it opens the panel on the shown tab's new chat, as that icon did, and is gone while the panel is open.
+- **Why.** Akshil, 2026-12-12: "max tab width 235px"; "ask ai in the remaining 80px with the default harness icon. instead of the expand sidebar icon. in tabbar". The mark is the agent a new chat opens on, so the button says what it starts.
