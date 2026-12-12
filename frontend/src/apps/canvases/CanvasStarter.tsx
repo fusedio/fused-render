@@ -1,12 +1,15 @@
-// The starter composer: shown ONCE, as a modal, when a canvas New canvas just
-// made opens (`start=1`, CANVAS_START_PARAM), so the first thing on it can be
-// a prompt. The name was given in the dialog and heads this one; the prompt
-// is optional — ✕, Esc or the backdrop put it away and the canvas is as the
-// workbench made it (a new canvas is not empty: it holds a starter UDF).
+// The starter composer: shown ONCE over a canvas New canvas just made
+// (`start=1`, CANVAS_START_PARAM), so the first thing on it can be a prompt.
+// The name was given in the dialog; the prompt is optional — "Start empty"
+// (or Esc) puts it away and the canvas stays as the workbench made it.
 //
-// The New app modal's shape (shell/CurrentAppsSection NewAppModal) and the
-// app composer's look and pickers (the `.home-composer` skin, ComposerPick,
-// the same model/effort lists), but
+// It floats over the CANVAS AREA only (`rect`, the workbench's
+// `fused-embed-canvas-rect`), never over the workbench's code pane; until the
+// frame says where that is (still loading, or an older workbench), over the
+// whole frame.
+//
+// The app composer's look and pickers (apps/builder/HomeHero: the
+// `.home-composer` skin, ComposerPick, the same model/effort lists), but
 // Claude only, like the fix: the clone's CLAUDE.md and skills are Claude's.
 // Send POSTs /api/canvases/start, which spawns the session on the clone; the
 // caller opens its chat in the window's panel.
@@ -15,7 +18,6 @@ import { getClaudeDefaults, readClaudeDefaults } from "@platform/lib/claude-defa
 import { useAutoGrow } from "@platform/lib/autoGrow";
 import { fixOf, type FixId } from "@platform/lib/fixes";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
-import { Modal } from "@platform/ui/modal/Modal";
 import { TextArea } from "@platform/ui/field/fields";
 import { ComposerPick, effortChoices, modelChoices } from "@apps/claude/ui/ComposerPick";
 import { resolveComposerDefaults, type ComposerPicks } from "@apps/claude/ui/composer-defaults-resolve";
@@ -27,14 +29,24 @@ const STARTERS: { label: string; prompt: string }[] = [
   { label: "Pull an API into a table", prompt: "Call a public JSON API and turn the response into a table." },
 ];
 
+export interface CanvasRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export function CanvasStarter({
   env,
   name,
+  rect,
   onStarted,
   onDismiss,
 }: {
   env: WorkbenchEnv;
   name: string;
+  /** The canvas area in the frame's box; null = the whole frame. */
+  rect: CanvasRect | null;
   /** The session is running on the clone (`dir`): open its chat. */
   onStarted: (runId: string, dir: string) => void;
   onDismiss: () => void;
@@ -60,6 +72,7 @@ export function CanvasStarter({
       setModel(r.model);
       setEffort(r.effort);
     });
+    requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       alive = false;
     };
@@ -94,18 +107,11 @@ export function CanvasStarter({
 
   const efforts = effortChoices("claude", model);
   return (
-    <Modal
-      title={name}
-      onClose={onDismiss}
-      busy={busy}
-      width={640}
-      initialFocus={inputRef}
-      dialogClassName="canvas-starter-dialog"
-      // The composer brings its own skin; the chassis' form vocabulary
-      // would re-style its buttons (NewAppModal does the same).
-      plainBody
+    <div
+      className="canvas-starter"
+      style={rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : undefined}
     >
-      <div className="home-composer-wrap">
+      <div className="canvas-starter-card home-composer-wrap" role="dialog" aria-label={`Start ${name}`}>
         <div className={"home-composer" + (busy ? " is-busy" : "")}>
           <TextArea
             ref={inputRef}
@@ -120,6 +126,9 @@ export function CanvasStarter({
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void send();
+              } else if (e.key === "Escape" && !busy) {
+                e.preventDefault();
+                onDismiss();
               }
             }}
           />
@@ -187,9 +196,12 @@ export function CanvasStarter({
               </button>
             ))}
           </div>
+          <button type="button" className="canvas-starter-skip" disabled={busy} onClick={onDismiss}>
+            Start empty
+          </button>
         </div>
         {error && <ErrorBanner fix={errorFix}>{error}</ErrorBanner>}
       </div>
-    </Modal>
+    </div>
   );
 }

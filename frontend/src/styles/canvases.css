@@ -1573,11 +1573,44 @@ button.canvases-mirror.is-error:hover:not(:disabled) {
   outline-offset: 1px;
 }
 
-/* The starter composer (apps/canvases/CanvasStarter.tsx): the New app
-   modal's shape — the canvas name as its heading, the app composer below. */
-.canvas-starter-dialog .home-composer-wrap {
-  margin-bottom: 0;
+/* The starter composer (apps/canvases/CanvasStarter.tsx): the app composer,
+   floating over the canvas area only — the layer is placed on the
+   workbench's canvas rect (inline style; the whole frame until it is known)
+   and lets the pointer through; only the card takes it. */
+.canvas-starter {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  pointer-events: none;
 }
-.canvas-starter-dialog .home-composer-samples {
+.canvas-starter-card {
+  width: min(640px, 100%);
+  margin-bottom: 0;
+  pointer-events: auto;
+}
+.canvas-starter .home-composer {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+.canvas-starter .home-composer-samples {
   justify-content: flex-start;
+}
+/* Quiet text at the chip row's end. */
+.canvas-starter-skip {
+  flex: none;
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.canvas-starter-skip:hover:not(:disabled) {
+  color: var(--fg);
 }

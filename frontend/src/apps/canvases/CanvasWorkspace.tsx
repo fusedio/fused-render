@@ -39,6 +39,10 @@
 //            `comment=<thread id>` (api `CANVAS_COMMENT_PARAM`), spent once:
 //            the workbench opens its comments drawer on that thread (an
 //            older workbench ignores it).
+//   iframe → { type: "fused-embed-canvas-rect", left, top, width, height }
+//            where the canvas area (no code pane, no sidebars) sits in the
+//            frame, on load and every resize: the starter composer floats
+//            inside it (CanvasStarter).
 //   iframe → { type: "fused-embed-open-code", udfName, backendId? }  LEGACY:
 //            a workbench on the body channel (`caps: ["body"]`) toggles its
 //            OWN code pane from the node toolbar's code button and never
@@ -264,7 +268,7 @@ import { notify } from "@platform/lib/notifications";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
-import { CanvasStarter } from "./CanvasStarter";
+import { CanvasStarter, type CanvasRect } from "./CanvasStarter";
 import { isBackendEnabled } from "@platform/lib/agent-backends";
 import { SyncFramePoster, SyncLegDots, SyncStrip } from "./SyncStrip";
 import {
@@ -688,6 +692,9 @@ export default function CanvasWorkspace({
   const [bootComment] = useState<string | null>(() => takeCommentFromUrl());
   // The starter composer (CanvasStarter), up until it sends or is put away.
   const [starter, setStarter] = useState<boolean>(() => takeStartFromUrl());
+  // Where the workbench's canvas area sits in the frame (`fused-embed-canvas-rect`),
+  // for the starter: null until the frame says (or an older workbench).
+  const [canvasRect, setCanvasRect] = useState<CanvasRect | null>(null);
   const pendingCommentRef = useRef<string | null>(bootComment);
   // WHAT THE WORKBENCH HOLDS SELECTED, as its echoes last said (the
   // `fused-embed-selection` listener): the pane's node is NOT the same
@@ -2493,6 +2500,14 @@ export default function CanvasWorkspace({
           setNode(null);
         }
       }
+      if (type === "fused-embed-canvas-rect") {
+        if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
+        const d = event.data ?? {};
+        const nums = [d.left, d.top, d.width, d.height];
+        if (!nums.every((n) => typeof n === "number" && Number.isFinite(n)) || d.width <= 0 || d.height <= 0) return;
+        setCanvasRect({ left: d.left, top: d.top, width: d.width, height: d.height });
+        return;
+      }
       if (type === "fused-embed-open-code") {
         // A legacy workbench's node toolbar code button (header): this page
         // has no pane to show, so the node is selected in the workbench —
@@ -3143,6 +3158,7 @@ export default function CanvasWorkspace({
             <CanvasStarter
               env={env}
               name={name}
+              rect={frameSrc ? canvasRect : null}
               onDismiss={() => setStarter(false)}
               onStarted={(runId, cloneDir) => {
                 setStarter(false);
