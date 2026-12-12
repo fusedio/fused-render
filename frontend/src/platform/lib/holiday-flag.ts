@@ -53,6 +53,10 @@ const answer = (p: Prefs) => p.holiday_decorations?.enabled !== false;
 
 let value = memoRead() === true;
 let generation = 0;
+/** Reads in start order: an answer lands only if no later read already did,
+ *  so a slow first GET cannot undo a newer focus re-read. */
+let readSeq = 0;
+let lastTaken = 0;
 const listeners = new Set<() => void>();
 
 function adopt(next: boolean): void {
@@ -75,9 +79,12 @@ function read(fresh: Promise<Prefs>): void {
   if (registered.has(fresh)) return;
   registered.add(fresh);
   const departed = generation;
+  const mine = ++readSeq;
   fresh
     .then((p) => {
-      if (generation === departed) take(p);
+      if (generation !== departed || mine < lastTaken) return;
+      lastTaken = mine;
+      take(p);
     })
     .catch(() => {
       /* a failed read is not an answer: what stands, stands */
@@ -95,7 +102,11 @@ if (typeof window !== "undefined") {
     window.addEventListener("storage", (e: StorageEvent) => {
       if (e.key !== HOLIDAY_MEMO_KEY) return;
       generation += 1;
-      adopt(e.newValue === "1");
+      // Rewrite it too: a read of ours that landed before this queued event
+      // may have put an older answer in the memo.
+      const next = e.newValue === "1";
+      memoWrite(next);
+      adopt(next);
     });
   } catch {
     /* no window events: the first read and the memo are all there is */
@@ -113,16 +124,63 @@ function enabledNow(): boolean {
   return value;
 }
 
-/** Hand over a known-fresh answer — call after a successful PUT. */
-export function publishHolidayDecorations(on: boolean): void {
+/** The write mark to hand back to `publishHolidayDecorations`: take it when
+ *  the PUT starts. */
+export function holidayWriteMark(): number {
+  return generation;
+}
+
+/** Hand over a known-fresh answer — call after a successful PUT. `since`
+ *  (holidayWriteMark at the PUT's start): a newer write heard meanwhile wins,
+ *  and this older answer is dropped. */
+export function publishHolidayDecorations(on: boolean, since?: number): void {
+  if (since !== undefined && since !== generation) return;
   // Bump FIRST so a read already in flight drops its (stale) answer.
   generation += 1;
   memoWrite(on);
   adopt(on);
 }
 
+// The season as a store of its own: a window left open across midnight on
+// Dec 1 or Jan 8 turns over with every reader at once. One timer to the next
+// local midnight, armed only while something reads.
+let season = isHolidaySeason();
+const seasonListeners = new Set<() => void>();
+let midnight: ReturnType<typeof setTimeout> | null = null;
+
+function armMidnight(): void {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  midnight = setTimeout(() => {
+    const was = season;
+    season = isHolidaySeason();
+    if (season !== was) for (const fn of [...seasonListeners]) fn();
+    armMidnight();
+  }, next.getTime() - now.getTime() + 1000);
+}
+
+function subscribeSeason(fn: () => void): () => void {
+  seasonListeners.add(fn);
+  if (midnight === null) {
+    season = isHolidaySeason();
+    armMidnight();
+  }
+  return () => {
+    seasonListeners.delete(fn);
+    if (seasonListeners.size === 0 && midnight !== null) {
+      clearTimeout(midnight);
+      midnight = null;
+    }
+  };
+}
+
+function seasonNow(): boolean {
+  return season;
+}
+
 /** Whether to dress up now: the switch on AND the season. */
 export function useHolidayDecorations(): boolean {
   const on = useSyncExternalStore(subscribe, enabledNow, () => false);
-  return on && isHolidaySeason();
+  const inSeason = useSyncExternalStore(subscribeSeason, seasonNow, () => false);
+  return on && inSeason;
 }

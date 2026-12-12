@@ -19,7 +19,7 @@ import {
   type ChromiumWindowsState,
 } from "@platform/lib/api";
 import { THEME_PRESETS, useThemePref, useThemePreset } from "@platform/lib/theme";
-import { publishHolidayDecorations } from "@platform/lib/holiday-flag";
+import { holidayWriteMark, publishHolidayDecorations } from "@platform/lib/holiday-flag";
 import { updateLabel, updateRelevant, useUpdateStatus } from "@platform/lib/update-status";
 import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
 import { Button } from "@platform/shadcn/ui/button";
@@ -92,12 +92,17 @@ export function ThemeControl() {
 // The Santa hat and header snow (D1628). Default ON, so `!== false`;
 // published so the rail and the band already on screen dress or undress at once.
 export function HolidayDecorationsControl({ prefs, onChange }: PrefControlProps) {
+  // The write mark at the PUT's start: a newer write heard meanwhile wins.
+  const since = useRef(0);
   return (
     <PrefToggleRow
       id="holiday-decorations"
       checked={prefs.holiday_decorations?.enabled !== false}
-      put={putHolidayDecorationsEnabled}
-      after={(next) => publishHolidayDecorations(next.holiday_decorations?.enabled !== false)}
+      put={(v) => {
+        since.current = holidayWriteMark();
+        return putHolidayDecorationsEnabled(v);
+      }}
+      after={(next) => publishHolidayDecorations(next.holiday_decorations?.enabled !== false, since.current)}
       onChange={onChange}
     />
   );

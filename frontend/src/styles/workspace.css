@@ -1035,7 +1035,7 @@
    one strip over the whole header band, above its rule, edge to edge. Never a
    click target. z-index 0, last in #app: over the band's ground, under
    anything stacked higher (the active tab, menus, tooltips). Blended so a
-   flake over a label only pushes it towards the label's own colour: white
+   flake over a label only pushes it towards the label's own colour: the light foreground
    screened on the dark band; on the light band (7% black) white would not
    show, so the flakes are the foreground, multiplied. */
 .holiday-snow {
@@ -1048,7 +1048,7 @@
   pointer-events: none;
   z-index: 0;
   mix-blend-mode: screen;
-  --snow: #fff;
+  --snow: var(--fg);
 }
 :root[data-theme="light"] .holiday-snow {
   mix-blend-mode: multiply;
