@@ -28,5 +28,11 @@
     width: 100%;
     opacity: 0.5;
   }
+
+  /* Holiday snow on the header band (D1628): no snow at all — a flake parked
+     mid-band is a stray dot, not stillness. */
+  .holiday-snow {
+    display: none;
+  }
 }
 

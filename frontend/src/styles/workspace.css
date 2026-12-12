@@ -1031,6 +1031,54 @@
   border-color: var(--ws-strip-bg);
 }
 
+/* HOLIDAY SNOW ON THE BAND (D1628; platform/ui/HolidaySnow, Dec 1 – Jan 7):
+   one strip over the whole header band, above its rule, edge to edge. Never a
+   click target. z-index 0, last in #app: over the band's ground, under
+   anything stacked higher (the active tab, menus, tooltips). Blended so a
+   flake over a label only pushes it towards the label's own colour: white
+   screened on the dark band; on the light band (7% black) white would not
+   show, so the flakes are the foreground, multiplied. */
+.holiday-snow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--chrome-head-h) - 1px);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  mix-blend-mode: screen;
+  --snow: #fff;
+}
+:root[data-theme="light"] .holiday-snow {
+  mix-blend-mode: multiply;
+  --snow: color-mix(in srgb, var(--fg) 55%, transparent);
+}
+.holiday-snow-flake {
+  position: absolute;
+  top: -8px;
+  border-radius: 50%;
+  background: var(--snow);
+  opacity: 0;
+  animation-name: holiday-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes holiday-snow-fall {
+  0% {
+    transform: translateY(0) translateX(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: var(--flake-o, 0.5);
+  }
+  100% {
+    transform: translateY(calc(var(--chrome-head-h) + 8px)) translateX(5px);
+    opacity: 0;
+  }
+}
+
 /* The views' heads: the task head's own height and paddings, so a switch
    between views does not jump. */
 .ws-panel-slimhead {

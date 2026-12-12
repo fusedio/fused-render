@@ -27,6 +27,7 @@ import { FusedMark } from "@platform/ui/FusedMark";
 import { navigateUrl } from "@platform/lib/router";
 import { currentPageUrl, isWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
+import { useHolidayDecorations } from "@platform/lib/holiday-flag";
 import { setRailSeat, setRailTopSeat } from "@platform/lib/rail-seat";
 import { openSettingsModal } from "@platform/lib/settings-modal";
 import { isBrowserHandledClick } from "@platform/lib/appEntry";
@@ -348,6 +349,8 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // THE TASK RAIL RIDES THIS COLUMN ("Tasks on the left", platform/lib
   // tasks-left-flag; below, where the rail's parts are put together).
   const railRides = useTasksLeft() && isWorkspaceHost();
+  // The Santa hat on the mark, Dec 1 – Jan 7 while the switch is on (D1628).
+  const holiday = useHolidayDecorations();
 
   // A model resident in memory is the one piece of app state that costs
   // something while you are not looking at it — surfaced as a dot on the
@@ -531,7 +534,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     label: "Home",
     icon: (
       <span className="sidebar-rail-logo" aria-hidden="true">
-        <FusedMark size={20} />
+        <FusedMark size={20} hat={holiday} />
       </span>
     ),
     href: frontDoor,

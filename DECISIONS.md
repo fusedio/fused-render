@@ -5928,3 +5928,7 @@ Amended by D1627 (Ask AI greyed on the new chat).
 Amends D1626.
 - **Decision.** With "Tasks on the left" on, the tab bar's "Ask AI" is disabled and drawn at 40% while the side panel is open on the shown tab's new chat. It is live with the panel closed, on any chat, on a page mode, and on another folder's new chat.
 - **Why.** Akshil, 2026-12-12: "ask ai button, if sidebar is visible and in new chat mode, we grey it out. if it is not in new chat mode or collapsed we show it as is". A click there would open what already stands. Another folder's new chat is kept live because the click does change the panel.
+
+## D1628: Holiday decorations: a Santa hat on the rail's Fused mark and snow on the header band, Dec 1 – Jan 7 (2026-12-12)
+- **Decision.** A "Holiday decorations" switch under General › Appearance, on by default. While it is on and the local date is Dec 1 to Jan 7, the left rail's Fused mark wears Fused Workbench's Santa hat (onboarding's mark stays plain) and light snow falls across the tabs host's header band, never taking a click, and none under reduced motion. Off applies at once and holds across a reload.
+- **Why.** Akshil, 2026-12-12: match the workbench's holiday decorations (same hat art, same season rule), with a switch for anyone who does not want them.

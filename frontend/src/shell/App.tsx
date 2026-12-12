@@ -119,6 +119,7 @@ import Tabs from "@apps/explorer/Tabs";
 import FilesHome from "@apps/explorer/FilesHome";
 import Home from "@shell/Home";
 import WorkspaceHost from "@shell/workspace/WorkspaceHost";
+import { HolidaySnow } from "@platform/ui/HolidaySnow";
 import NewTab from "@shell/workspace/NewTab";
 import { isWorkspaceHost, takeNewTabClick } from "@platform/lib/workspace-bridge";
 import {
@@ -1383,6 +1384,10 @@ export default function App({ config }: { config: Config }) {
           />
         )}
       </div>
+      {/* Snow over the header band, Dec 1 – Jan 7 (D1628). After the band's
+          columns in the tree, so it paints over their ground; a host only —
+          elsewhere there is no band. */}
+      {wsHost && !NO_SHELL_CHROME && <HolidaySnow />}
       <NotificationHost jobPopup={popupJob} onJobPopupGone={() => setPopupJob(null)} />
       {/* No status bar in an app's native window, so no RepoUpdatesDock: its
           repo's auto-sync failures (and pull popup) are drawn here instead. */}

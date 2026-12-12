@@ -7,6 +7,7 @@ import {
   postLauncherSuspend,
   putAutoDownloadUpdates,
   putChromiumWindowsEnabled,
+  putHolidayDecorationsEnabled,
   putLauncherHotkey,
   putNativeWindowsEnabled,
   putSpotlightAppsEnabled,
@@ -18,6 +19,7 @@ import {
   type ChromiumWindowsState,
 } from "@platform/lib/api";
 import { THEME_PRESETS, useThemePref, useThemePreset } from "@platform/lib/theme";
+import { publishHolidayDecorations } from "@platform/lib/holiday-flag";
 import { updateLabel, updateRelevant, useUpdateStatus } from "@platform/lib/update-status";
 import { ToggleGroup, ToggleGroupItem } from "@platform/shadcn/ui/toggle-group";
 import { Button } from "@platform/shadcn/ui/button";
@@ -83,6 +85,20 @@ export function ThemeControl() {
           onChange={(v) => setPreset(v as typeof preset)}
         />
       }
+    />
+  );
+}
+
+// The Santa hat and header snow (D1628). Default ON, so `!== false`;
+// published so the rail and the band already on screen dress or undress at once.
+export function HolidayDecorationsControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="holiday-decorations"
+      checked={prefs.holiday_decorations?.enabled !== false}
+      put={putHolidayDecorationsEnabled}
+      after={(next) => publishHolidayDecorations(next.holiday_decorations?.enabled !== false)}
+      onChange={onChange}
     />
   );
 }
