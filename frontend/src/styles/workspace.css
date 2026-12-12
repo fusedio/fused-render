@@ -1600,7 +1600,7 @@ html.ws-panel-detaching * {
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg-alt);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 4px 16px var(--shadow-sm);
 }
 .ws-newtab-design,
 .ws-newtab-chip {
@@ -1817,7 +1817,7 @@ html.ws-panel-detaching * {
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--bg-alt);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 12px 40px var(--shadow-md);
 }
 .is-design-palette #breadcrumb.ws-newtab-bar {
   margin: 0 -16px;

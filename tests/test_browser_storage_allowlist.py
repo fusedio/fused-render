@@ -51,6 +51,7 @@ ALLOWED = {
     "shell/TaskWorkspace.tsx": "display",           # group collapse state (per viewer)
     "shell/TerminalDrawer.tsx": "cache",            # pty ids re-checked against GET /api/terminal
     "shell/workspace/WorkspaceHost.tsx": "cache",   # the desk's last rows (CurrentAppsSection's memo), read to name a canvas's row for the open stamp; GET /api/current-apps is the truth
+    "shell/workspace/NewTab.tsx": "display",        # TEMPORARY: which New tab design iteration to draw (per viewer); leaves with the switch once one design is picked
     "shell/notifications-seen-store.ts": "import",
     "shell/task-peek-store.ts": "display",          # peek width + per-tab autocollapse marker
     "shell/task-search-pref.ts": "signal",          # the Search conversations switch nudging other frames; GET /api/prefs is the truth
