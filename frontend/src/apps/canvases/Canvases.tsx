@@ -57,12 +57,13 @@ import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
 import {
   CanvasOwnedError,
   DEPLOYMENTS_PREFS_URL,
+  canvasPagePath,
   canvasWorkspacePath,
   catalogPath,
   cancelLogin,
   cloneCanvas,
   copyCanvas,
-  createCanvas,
+  newCanvas,
   deleteCanvas,
   importCanvas,
   getCanvasesStatus,
@@ -796,10 +797,13 @@ export default function Canvases() {
   // busy state back. True when this page is still here after the hop (also
   // when its leave guard refused it). `stay`: the open stays in this tab
   // (the card's open transition, router `navigateUrl`).
-  const goToCanvas = async (name: string, stay = false): Promise<boolean> => {
+  // `start`: a canvas New canvas just made — its page offers the starter
+  // composer once (CANVAS_START_PARAM).
+  const goToCanvas = async (name: string, stay = false, start = false): Promise<boolean> => {
     if (!env) return false;
     const from = window.location.pathname;
-    await navigateUrl(canvasWorkspacePath(env, name), stay ? { stay: true } : undefined);
+    const path = start ? canvasPagePath(env, name, { start: true }) : canvasWorkspacePath(env, name);
+    await navigateUrl(path, stay ? { stay: true } : undefined);
     return window.location.pathname === from;
   };
 
@@ -1045,15 +1049,16 @@ export default function Canvases() {
   );
 
   // The dialog's Create: the name has passed its rules against the live
-  // listing. A throw lands under the dialog's field, not in the page banner,
-  // and leaves the dialog open for a retry.
+  // listing. The server makes the canvas in the background (newCanvas), so
+  // the canvas page opens at once — its starter composer takes a prompt
+  // while the create runs, and its own sync/start → clone waits for it and
+  // shows a failure. A throw (a refused request) lands under the dialog's
+  // field, not in the page banner, and leaves the dialog open for a retry.
   const onCreate = async (name: string) => {
     if (!env) throw new Error("No environment selected");
     setError(null);
-    await createCanvas(env, name);
-    await cloneCanvas(env, name);
-    await startSyncForOpen(env, name);
-    if (!(await goToCanvas(name))) return;
+    await newCanvas(env, name);
+    if (!(await goToCanvas(name, false, true))) return;
     setCreating(false);
     void refresh();
   };

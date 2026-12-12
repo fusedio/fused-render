@@ -39,6 +39,10 @@
 //            `comment=<thread id>` (api `CANVAS_COMMENT_PARAM`), spent once:
 //            the workbench opens its comments drawer on that thread (an
 //            older workbench ignores it).
+//   iframe → { type: "fused-embed-canvas-rect", left, top, width, height }
+//            where the canvas area (no code pane, no sidebars) sits in the
+//            frame, on load and every resize: the starter composer floats
+//            inside it (CanvasStarter).
 //   iframe → { type: "fused-embed-open-code", udfName, backendId? }  LEGACY:
 //            a workbench on the body channel (`caps: ["body"]`) toggles its
 //            OWN code pane from the node toolbar's code button and never
@@ -253,6 +257,7 @@ import {
   canvasNameFromPath,
   CANVAS_COMMENT_PARAM,
   CANVAS_FOCUS_PARAM,
+  CANVAS_START_PARAM,
   commentThreadFromSearch,
   nodeAfterBareHop,
   type CanvasFocus,
@@ -263,6 +268,8 @@ import { notify } from "@platform/lib/notifications";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
+import { CanvasStarter, type CanvasRect } from "./CanvasStarter";
+import { isBackendEnabled } from "@platform/lib/agent-backends";
 import { SyncFramePoster, SyncLegDots, SyncStrip } from "./SyncStrip";
 import {
   healWanted,
@@ -486,6 +493,16 @@ function takeCommentFromUrl(): string | null {
   return threadId;
 }
 
+/** THE STARTER ASK ON THE URL (`start=1`, set by New canvas): taken off the
+ *  address as it is read, so a reload or Back never shows the composer again. */
+function takeStartFromUrl(): boolean {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(CANVAS_START_PARAM)) return false;
+  url.searchParams.delete(CANVAS_START_PARAM);
+  window.history.replaceState(window.history.state, "", url);
+  return true;
+}
+
 // The page's node onto its URL, so a reload lands on it.
 function mirrorNodeToUrl(node: NodeSel | null): void {
   const url = new URL(window.location.href);
@@ -673,6 +690,11 @@ export default function CanvasWorkspace({
   // The URL's comment ask (`takeCommentFromUrl`), the same way: spent on
   // the frame's hello, or at once by a hop while the frame is up.
   const [bootComment] = useState<string | null>(() => takeCommentFromUrl());
+  // The starter composer (CanvasStarter), up until it sends or is put away.
+  const [starter, setStarter] = useState<boolean>(() => takeStartFromUrl());
+  // Where the workbench's canvas area sits in the frame (`fused-embed-canvas-rect`),
+  // for the starter: null until the frame says (or an older workbench).
+  const [canvasRect, setCanvasRect] = useState<CanvasRect | null>(null);
   const pendingCommentRef = useRef<string | null>(bootComment);
   // WHAT THE WORKBENCH HOLDS SELECTED, as its echoes last said (the
   // `fused-embed-selection` listener): the pane's node is NOT the same
@@ -1102,13 +1124,24 @@ export default function CanvasWorkspace({
   const ensureSync = useCallback(async (): Promise<void> => {
     try {
       const key = `${env}/${name}`;
+      let cloneFailed = false;
       const started = await startSync(env, name).catch(async (e: unknown) => {
         const code = ((e as { body?: { code?: unknown } }).body ?? {}).code;
         if (code !== "not_cloned" || cloneTriedRef.current === key) throw e;
         cloneTriedRef.current = key;
-        await cloneCanvas(env, name);
+        try {
+          await cloneCanvas(env, name);
+        } catch (err) {
+          // The page's one clone failed — or the background create it waited
+          // on (newCanvas): a page error, not the retrying sync banner, whose
+          // retries could only ever answer `not_cloned` again.
+          cloneFailed = true;
+          setError(`Couldn't open ${name}: ${(err as Error).message}`);
+          return null;
+        }
         return startSync(env, name);
       });
+      if (cloneFailed || !started) return;
       setOwned(null);
       setTakeoverError(null);
       setForceQuitPid(null);
@@ -2478,6 +2511,14 @@ export default function CanvasWorkspace({
           setNode(null);
         }
       }
+      if (type === "fused-embed-canvas-rect") {
+        if (!frameRef.current || event.source !== frameRef.current.contentWindow) return;
+        const d = event.data ?? {};
+        const nums = [d.left, d.top, d.width, d.height];
+        if (!nums.every((n) => typeof n === "number" && Number.isFinite(n)) || d.width <= 0 || d.height <= 0) return;
+        setCanvasRect({ left: d.left, top: d.top, width: d.width, height: d.height });
+        return;
+      }
       if (type === "fused-embed-open-code") {
         // A legacy workbench's node toolbar code button (header): this page
         // has no pane to show, so the node is selected in the workbench —
@@ -3119,6 +3160,23 @@ export default function CanvasWorkspace({
             // has drawn it (canvas-ghost.ts). Keyed on the canvas and on the
             // frame's load count: each load starts its own.
             <CanvasGhost key={`${env}/${name}/${ghostLoad}`} src={ghostAt} file={ghostOf} up={frameUp} />
+          )}
+          {starter && IS_WS_FRAME && !error && isBackendEnabled("claude") && (
+            // On mount, not on the frame's hello: the workbench takes ~20 s
+            // to come up on a new canvas, and the start needs only the
+            // watcher New canvas already started. Its chat opens in the
+            // window's panel, which only a workspace tab has.
+            <CanvasStarter
+              env={env}
+              name={name}
+              rect={frameSrc ? canvasRect : null}
+              ready={!!dir}
+              onDismiss={() => setStarter(false)}
+              onStarted={(runId, cloneDir) => {
+                setStarter(false);
+                openInWorkspace(chatUrl(cloneDir, "") + "&run=" + encodeURIComponent(runId));
+              }}
+            />
           )}
           {shotPhase && (
             // Over the frame, taking the pointer: see canvas-shot-scrim.ts.
