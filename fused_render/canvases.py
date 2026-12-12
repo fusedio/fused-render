@@ -4032,6 +4032,142 @@ def api_canvases_create(body: dict = Body(...), x_fused: str | None = Header(def
     return {"ok": True, "name": name}
 
 
+@router.post("/api/canvases/new")
+def api_canvases_new(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """New canvas in ONE request and TWO CLI calls: create it, write its
+    starter files straight into the clone folder, push that folder.
+
+    The create → clone sequence it replaces took four (create; pull to a
+    scratch folder, add the starter UDF, push; pull again into the clone) —
+    ~10 s, every one a CLI process and a round trip, and both pulls
+    re-fetching files this process had just written. A canvas `create`
+    makes holds only its name and version, so nothing needs fetching: the
+    folder written here IS what the server holds after the push, and the
+    watcher that sync/start makes next takes its sync point from disk and
+    learns the collection id (and writes the live marker) on its first poll,
+    as it does after a pull.
+
+    Falls back to the old path (seed through a scratch pull, then clone)
+    when the clone folder is not empty — a reference copy or leftovers this
+    must not write over — or when the push fails.
+
+    IN THE BACKGROUND: the answer comes at once (`pending: true`) and the
+    dialog opens the canvas page straight away, which may be another tab's
+    document — so the in-flight create lives HERE, not in the page. The work
+    holds the clone gate from before this returns until it is done: the
+    page's sync/start answers `not_cloned` while it runs (`_NEW_PENDING`; a
+    watcher must never adopt the half-made folder before its push), its
+    clone call then waits on the gate and finds the finished clone, and a
+    failed create leaves its error for that clone call (`_NEW_FAILED`)."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    name = body.get("name")
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    env, bad = _require_env(body.get("env"))
+    if bad is not None:
+        return bad
+    if not _logged_in(env):
+        return _signed_out()
+    gate = _clone_gate(env, name)
+    if not gate.acquire(blocking=False):
+        return _busy("this canvas is already being created or cloned; try again in a moment")
+    key = (env, name)
+    with _SYNC_LOCK:
+        _NEW_PENDING.add(key)
+        _NEW_FAILED.pop(key, None)
+
+    def _work() -> None:
+        failure: str | None = None
+        try:
+            _, err = _run_cli(["workbench", "canvas", "create", name], LIST_TIMEOUT, env)
+            if err is not None:
+                failure = _error_text(err)
+                return
+            _cli_cache_clear(own_only=True)
+            _kick_workbench_skills()
+            from fused_render import canvas_mirror
+
+            with canvas_mirror.hold(env):
+                res = _new_clone_in_hold(env, name)
+            if isinstance(res, JSONResponse):
+                failure = _error_text(res)
+        except Exception as e:  # noqa: BLE001 — reported to the waiting clone
+            logger.exception("canvas %s: create failed", _sync_key(env, name))
+            failure = f"could not create canvas {name!r}: {e}"
+        finally:
+            with _SYNC_LOCK:
+                _NEW_PENDING.discard(key)
+                if failure is not None:
+                    _NEW_FAILED[key] = (time.monotonic(), failure)
+            gate.release()
+
+    threading.Thread(target=_work, daemon=True, name=f"fused-canvas-new-{name}").start()
+    return {"ok": True, "name": name, "pending": True}
+
+
+# (env, name) of creates in flight (api_canvases_new), and the error of one
+# that failed, kept for the page's clone call to report — for
+# _NEW_FAILED_TTL only: a page that never asked must not have a later open of
+# the same name fail on it. Under _SYNC_LOCK.
+_NEW_PENDING: set[tuple[str, str]] = set()
+_NEW_FAILED: dict[tuple[str, str], tuple[float, str]] = {}
+_NEW_FAILED_TTL = 300.0
+
+
+def _error_text(resp: JSONResponse) -> str:
+    """The `error` of one of this module's JSON error answers."""
+    try:
+        return str(json.loads(bytes(resp.body).decode("utf-8")).get("error") or "failed")
+    except Exception:  # noqa: BLE001
+        return "failed"
+
+
+def _new_clone_in_hold(env: str, name: str):
+    report = _ensure_layout(env, force=True)
+    refusal = _layout_refusal(env, name, report, creating=True)
+    if refusal is not None:
+        return refusal
+    key = _sync_key(env, name)
+    target = _canvas_dir(env, name)
+    if os.path.isdir(target) and os.listdir(target):
+        logger.info("canvas %s: clone folder not empty — seeding through a pull", key)
+        return _new_clone_slow(env, name)
+    try:
+        os.makedirs(target, exist_ok=True)
+        canvas_snapshot._write_atomic(os.path.join(target, "canvas.toml"),
+                                      f'name = "{name}"\nversion = "2.0.0"\n')
+        canvas_snapshot._write_atomic(os.path.join(target, f"{_DEFAULT_UDF_NAME}.py"),
+                                      _DEFAULT_UDF_CODE)
+        canvas_snapshot.reconcile_rows(target)
+    except Exception as e:  # noqa: BLE001 — fall back, see the docstring
+        logger.warning("canvas %s: starter files not written — %s", key, e)
+        shutil.rmtree(target, ignore_errors=True)
+        return _new_clone_slow(env, name)
+    _, err = _run_cli(
+        ["workbench", "canvas", "push", target, "--canvas", name], SEED_TIMEOUT, env
+    )
+    if err is not None:
+        # The server holds the empty canvas, not these files: drop them and
+        # take what it has, as a plain clone would.
+        logger.warning("canvas %s: starter push failed — %s", key,
+                       err.body.decode("utf-8", "replace"))
+        shutil.rmtree(target, ignore_errors=True)
+        return _clone_held(env, name, target)
+    _seed_clone_claude_files(target, name)
+    return {"ok": True, "dir": target}
+
+
+def _new_clone_slow(env: str, name: str):
+    """The four-call path: seed through a scratch pull, then clone."""
+    try:
+        _seed_default_udf(env, name)
+    except Exception as e:  # noqa: BLE001 — best effort, see _seed_default_udf
+        logger.warning("canvas %s: starter UDF not seeded — %s", _sync_key(env, name), e)
+    return _clone_in_hold(env, name)
+
+
 # The starter UDF a new canvas opens with — the workbench's own
 # `constants/default_udf.py`, under the same `udf` name it gives it.
 _DEFAULT_UDF_NAME = "udf"
@@ -4371,6 +4507,12 @@ def api_canvases_clone(body: dict = Body(...), x_fused: str | None = Header(defa
     if not gate.acquire(timeout=PULL_TIMEOUT):
         return _busy("this canvas is already being cloned; try again in a moment")
     try:
+        # A create this clone waited on (api_canvases_new) that failed: its
+        # error, once, rather than a pull of a canvas that may not exist.
+        with _SYNC_LOCK:
+            failed = _NEW_FAILED.pop((env, name), None)
+        if failed is not None and time.monotonic() - failed[0] < _NEW_FAILED_TTL:
+            return _error(failed[1], 502)
         return _clone(env, name)
     finally:
         gate.release()
@@ -9792,6 +9934,13 @@ def _sync_start_layout(env: str, name: str):
 def _sync_start_response(env: str, name: str):
     """The body of sync/start, shared with sync/takeover: claim the writer
     lock and start this process's watcher on the clone, or say who owns it."""
+    # A create still making this clone (api_canvases_new): not a clone yet,
+    # whatever the folder holds — the page's clone call waits for it.
+    with _SYNC_LOCK:
+        creating = (env, name) in _NEW_PENDING
+    if creating:
+        return JSONResponse({"error": f"canvas {name!r} is still being created",
+                             "code": "not_cloned"}, status_code=409)
     refusal = _layout_refusal(env, name, _sync_start_layout(env, name))
     if refusal is not None:
         return refusal

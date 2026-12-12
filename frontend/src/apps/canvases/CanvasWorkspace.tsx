@@ -3159,6 +3159,7 @@ export default function CanvasWorkspace({
               env={env}
               name={name}
               rect={frameSrc ? canvasRect : null}
+              ready={!!dir}
               onDismiss={() => setStarter(false)}
               onStarted={(runId, cloneDir) => {
                 setStarter(false);

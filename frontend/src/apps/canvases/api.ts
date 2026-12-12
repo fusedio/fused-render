@@ -779,13 +779,17 @@ export const setCanvasFavourite = (env: WorkbenchEnv, id: string, on: boolean) =
     on,
   });
 
-export const createCanvas = (env: WorkbenchEnv, name: string) =>
-  postJson<{ ok: boolean; name: string }>("/api/canvases/create", { name, env });
+/** New canvas, made IN THE BACKGROUND (POST /api/canvases/new): answers at
+ *  once with `pending: true` while the server creates it, writes its
+ *  starter UDF into the clone folder and pushes it. Open the canvas page
+ *  right away: its sync/start answers `not_cloned` until the create is done,
+ *  and the clone it then asks for waits for it — and reports its error. */
+export const newCanvas = (env: WorkbenchEnv, name: string) =>
+  postJson<{ ok: boolean; name: string; pending: boolean }>("/api/canvases/new", { name, env });
 
 /** Create canvas `name` from a canvas zip (POST /api/canvases/import,
  *  multipart): unpacked, renamed to `name` and pushed, which validates it.
- *  409 when the name is taken. The caller clones and opens it, as after
- *  createCanvas. */
+ *  409 when the name is taken. The caller clones and opens it. */
 export async function importCanvas(env: WorkbenchEnv, name: string, file: File) {
   const form = new FormData();
   form.append("file", file, file.name || "canvas.zip");
@@ -804,7 +808,7 @@ export async function importCanvas(env: WorkbenchEnv, name: string, file: File) 
 /** Copy a team or public canvas (collection `id`) into the account as
  *  canvas `name` (POST /api/canvases/copy): exported fresh by id, then
  *  pushed like an upload. 409 when the name is taken. The caller clones and
- *  opens it, as after createCanvas. */
+ *  opens it, as after importCanvas. */
 export const copyCanvas = (env: WorkbenchEnv, id: string, name: string) =>
   postJson<{ ok: boolean; name: string }>("/api/canvases/copy", { env, id, name });
 

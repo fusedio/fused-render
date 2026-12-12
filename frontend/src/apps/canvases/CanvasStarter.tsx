@@ -13,6 +13,11 @@
 // Claude only, like the fix: the clone's CLAUDE.md and skills are Claude's.
 // Send POSTs /api/canvases/start, which spawns the session on the clone; the
 // caller opens its chat in the window's panel.
+//
+// It shows while the server is still MAKING the canvas (newCanvas runs in
+// the background): `ready` is false until the page's sync has the clone.
+// A send before then is held ("Starts when the canvas is ready") and goes
+// out the moment it is — the prompt never waits on the user twice.
 import { useEffect, useRef, useState } from "react";
 import { getClaudeDefaults, readClaudeDefaults } from "@platform/lib/claude-defaults";
 import { useAutoGrow } from "@platform/lib/autoGrow";
@@ -40,11 +45,14 @@ export function CanvasStarter({
   env,
   name,
   rect,
+  ready,
   onStarted,
   onDismiss,
 }: {
   env: WorkbenchEnv;
   name: string;
+  /** The clone exists and its sync runs: /api/canvases/start can spawn. */
+  ready: boolean;
   /** The canvas area in the frame's box; null = the whole frame. */
   rect: CanvasRect | null;
   /** The session is running on the clone (`dir`): open its chat. */
@@ -89,12 +97,21 @@ export function CanvasStarter({
     setEffort(next);
   };
 
+  // A send made before `ready`, waiting for it (see the header).
+  const [held, setHeld] = useState(false);
   const canSend = prompt.trim().length > 0 && !busy;
   const send = async () => {
     if (!canSend) return;
     setBusy(true);
     setError(null);
     setErrorFix(null);
+    if (!ready) {
+      setHeld(true);
+      return;
+    }
+    await start();
+  };
+  const start = async () => {
     try {
       const res = await startCanvasWithClaude(env, name, { prompt: prompt.trim(), model, effort });
       onStarted(res.run_id, res.dir);
@@ -105,7 +122,22 @@ export function CanvasStarter({
     }
   };
 
+  // The held send goes out once the clone is there (still `busy`).
+  useEffect(() => {
+    if (!ready || !held) return;
+    setHeld(false);
+    void start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, held]);
+
   const efforts = effortChoices("claude", model);
+  const hint = held
+    ? "Starts when the canvas is ready…"
+    : busy
+      ? "Starting Claude…"
+      : !ready
+        ? "Creating canvas…"
+        : "";
   return (
     <div
       className="canvas-starter"
@@ -126,7 +158,7 @@ export function CanvasStarter({
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void send();
-              } else if (e.key === "Escape" && !busy) {
+              } else if (e.key === "Escape" && (!busy || held)) {
                 e.preventDefault();
                 onDismiss();
               }
@@ -152,7 +184,7 @@ export function CanvasStarter({
                   onPick={pickEffort}
                 />
               ) : null}
-              <span className="home-composer-hint">{busy && "Starting Claude…"}</span>
+              <span className="home-composer-hint">{hint}</span>
             </div>
             <button
               type="button"
@@ -196,7 +228,12 @@ export function CanvasStarter({
               </button>
             ))}
           </div>
-          <button type="button" className="canvas-starter-skip" disabled={busy} onClick={onDismiss}>
+          <button
+            type="button"
+            className="canvas-starter-skip"
+            disabled={busy && !held}
+            onClick={onDismiss}
+          >
             Start empty
           </button>
         </div>

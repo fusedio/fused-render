@@ -63,7 +63,7 @@ import {
   cancelLogin,
   cloneCanvas,
   copyCanvas,
-  createCanvas,
+  newCanvas,
   deleteCanvas,
   importCanvas,
   getCanvasesStatus,
@@ -1049,14 +1049,15 @@ export default function Canvases() {
   );
 
   // The dialog's Create: the name has passed its rules against the live
-  // listing. A throw lands under the dialog's field, not in the page banner,
-  // and leaves the dialog open for a retry.
+  // listing. The server makes the canvas in the background (newCanvas), so
+  // the canvas page opens at once — its starter composer takes a prompt
+  // while the create runs, and its own sync/start → clone waits for it and
+  // shows a failure. A throw (a refused request) lands under the dialog's
+  // field, not in the page banner, and leaves the dialog open for a retry.
   const onCreate = async (name: string) => {
     if (!env) throw new Error("No environment selected");
     setError(null);
-    await createCanvas(env, name);
-    await cloneCanvas(env, name);
-    await startSyncForOpen(env, name);
+    await newCanvas(env, name);
     if (!(await goToCanvas(name, false, true))) return;
     setCreating(false);
     void refresh();
