@@ -127,6 +127,8 @@ describe('Preferences', () => {
     await expand.click();
     await panel.waitFor();
     await expect(expand).toBeVisible();
+    // …greyed while the panel shows the new chat it opens (D1627).
+    await expect(expand).toBeDisabled();
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
 
     await reopenFlags(browser);
