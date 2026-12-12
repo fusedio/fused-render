@@ -3135,16 +3135,18 @@ export default function CanvasWorkspace({
             // frame's load count: each load starts its own.
             <CanvasGhost key={`${env}/${name}/${ghostLoad}`} src={ghostAt} file={ghostOf} up={frameUp} />
           )}
-          {starter && IS_WS_FRAME && frameUp && dir && !error && isBackendEnabled("claude") && (
-            // Its chat opens in the window's panel, which only a workspace
-            // tab has; elsewhere the canvas opens as it always did.
+          {starter && IS_WS_FRAME && !error && isBackendEnabled("claude") && (
+            // On mount, not on the frame's hello: the workbench takes ~20 s
+            // to come up on a new canvas, and the start needs only the
+            // watcher New canvas already started. Its chat opens in the
+            // window's panel, which only a workspace tab has.
             <CanvasStarter
               env={env}
               name={name}
               onDismiss={() => setStarter(false)}
-              onStarted={(runId) => {
+              onStarted={(runId, cloneDir) => {
                 setStarter(false);
-                showFixInPanel(runId);
+                openInWorkspace(chatUrl(cloneDir, "") + "&run=" + encodeURIComponent(runId));
               }}
             />
           )}

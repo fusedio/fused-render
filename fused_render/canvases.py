@@ -11135,7 +11135,9 @@ def api_canvases_start(body: dict = Body(...), x_fused: str | None = Header(defa
     threading.Thread(
         target=_run_recorder, daemon=True, name="fused-canvas-start-record",
     ).start()
-    return {"ok": True, "run_id": run_id}
+    # `dir`: the page opens the run's chat with it before its own status
+    # read has named the clone.
+    return {"ok": True, "run_id": run_id, "dir": str(manager.dir)}
 
 
 # -- sync observability: state, log, events ------------------------------------

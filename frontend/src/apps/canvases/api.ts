@@ -1076,7 +1076,7 @@ export const startCanvasWithClaude = (
   env: WorkbenchEnv,
   name: string,
   picks: { prompt: string; model: string; effort: string },
-) => postJson<{ ok: boolean; run_id: string }>("/api/canvases/start", { name, env, ...picks });
+) => postJson<{ ok: boolean; run_id: string; dir: string }>("/api/canvases/start", { name, env, ...picks });
 
 /** The token for `env`'s workbench — the CANVAS's env, so a deployment's canvas
  *  gets its own deployment's login, never the hosted one. */
