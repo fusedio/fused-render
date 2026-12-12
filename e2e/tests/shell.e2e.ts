@@ -5,7 +5,25 @@
 // Tab names are matched with a RegExp: a tab's accessible name gains its close
 // button's label ("Templates Close Templates") while the tab is hovered.
 import { describe, expect } from 'e2e';
+import { explorerPath, PROJECT, tabFrame, test as seeded } from './explorer-helpers.ts';
 import { test } from './shell-helpers.ts';
+
+/**
+ * An app whose state lives in its own `view` param (as Meeting Notebook's
+ * Calendar does): its heading is drawn from the param alone, so the page
+ * shows whatever the tab's URL holds.
+ */
+const TIDE_NOTES = `<!doctype html><html><head><meta name="fused-app"><title>Tide Notes</title></head>
+<body><h1 id="view">Showing to-dos</h1><button id="calendar">Show calendar</button>
+<script>
+const draw = () => {
+  document.getElementById('view').textContent =
+    fused.params.get('view') === 'calendar' ? 'Showing calendar' : 'Showing to-dos';
+};
+draw();
+fused.params.onChange(draw);
+document.getElementById('calendar').onclick = () => fused.params.set('view', 'calendar');
+</script></body></html>`;
 
 describe('Tabs', () => {
   test('a left-nav link opens its page in a new tab beside Home', async ({ app, agent, browser, screen }) => {
@@ -81,6 +99,40 @@ describe('Tabs', () => {
     await expect(dialog.getByRole('textbox', 'What do you want to build?')).toBeVisible();
     await expect(dialog.getByRole('button', 'Build it')).toBeDisabled();
   });
+
+  // #2654: the tab's URL settle dropped an app's own `view` param, so the app
+  // snapped back to its default view. #2725: Recent opens an app's bare entry
+  // page, which no longer matched the tab once the app had written its params,
+  // so every Recent click opened another tab.
+  test('reopening an app from Recent returns to its one tab in the view it left', async ({
+    app,
+    agent,
+    browser,
+    screen,
+    deskApp,
+  }) => {
+    const tabs = screen.getByRole('tablist', 'Pages');
+    const view = browser.frameLocator(tabFrame('Tide Notes')).frameLocator('iframe');
+    await deskApp('Tide Notes', TIDE_NOTES);
+    await app.open('/home');
+    await screen.getByRole('link', 'Tide Notes').waitFor();
+
+    await agent.act('open the app {app} from Recent in the left sidebar, then switch the app to its calendar', {
+      params: { app: 'Tide Notes' },
+    });
+    await view.getByRole('heading', 'Showing calendar').waitFor();
+    // Plain clicks from here: with the app's tab open, every other page's URL
+    // carries the app's seeded path (its uuid included) inside `_tabs`, a query
+    // value replay compares verbatim, so a goal starting or ending there never
+    // replays.
+    await tabs.getByRole('tab', 'Home').click();
+    await tabs.getByRole('tab', 'Home', { selected: true }).waitFor();
+    await screen.getByRole('link', 'Tide Notes').click();
+
+    await expect(tabs.getByRole('tab', /^Tide Notes/)).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
+    await expect(tabs.getByRole('tab')).toHaveCount(2);
+    await expect(view.getByRole('heading', 'Showing calendar')).toBeVisible();
+  });
 });
 
 describe('Terminal drawer', () => {
@@ -151,5 +203,24 @@ describe('Right rail', () => {
     await expect(panel.getByRole('combobox', 'Ask Claude about this folder…')).toBeVisible();
     // The run's workspace is `<tmp>/ws` (e2e.config.ts).
     await expect(panel.getByRole('group', 'Where this chat lives').getByRole('link')).toHaveText('ws');
+  });
+
+  // #2765: the panel's empty new chat kept the previous tab's folder.
+  seeded('an empty new chat follows a switch to a tab on another folder', async ({ app, screen, seedFolder }) => {
+    const folder = seedFolder({ 'notes.md': '# Notes\n' });
+    const tabs = screen.getByRole('tablist', 'Pages');
+    const where = screen.getByRole('complementary', 'Side panel').getByRole('group', 'Where this chat lives');
+    // Home, then the seeded folder's tab: Home is selected.
+    await app.open(`/home?_tabs=.,${encodeURIComponent(explorerPath(folder))}`);
+    await screen.getByRole('complementary', 'Claude').getByRole('button', 'New task').click();
+    // The link is named `Open <path>`; the run's workspace is `<tmp>/ws`.
+    await where.getByRole('link', /\/ws$/).waitFor();
+
+    // A plain click, not agent.act: the URL holds the seeded folder's path
+    // (e2e/CLAUDE.md).
+    await tabs.getByRole('tab', new RegExp(`^${PROJECT}`)).click();
+
+    // On the shown tab's own folder the name is plain text, not a link.
+    await expect(where).toHaveText(PROJECT);
   });
 });

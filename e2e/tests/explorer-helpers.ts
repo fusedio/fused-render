@@ -23,15 +23,15 @@ export function tabFrame(name: string): string {
   return `iframe[title="${name}"]`;
 }
 
-/** seedFolder() from files.ts: a new `project` folder holding `files`; returns its path. */
-export type SeedFolder = (files: Record<string, string>) => string;
+/** seedFolder() from files.ts: a new folder (`project` unless named) holding `files`; returns its path. */
+export type SeedFolder = (files: Record<string, string>, name?: string) => string;
 
 export const test = base.extend<{ seedFolder: SeedFolder }>({
   seedFolder: async ({}, use) => {
     const folders: string[] = [];
     try {
-      await use((files) => {
-        const folder = seed(files);
+      await use((files, name) => {
+        const folder = seed(files, name);
         folders.push(folder);
         return folder;
       });

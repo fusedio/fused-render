@@ -2,8 +2,8 @@
 //
 // The listing renders inside the shell's tab iframe, titled with the folder's
 // name (it changes as the user moves between folders). Every test seeds its
-// own `project` folder (the seedFolder fixture in explorer-helpers.ts), deleted
-// after the test.
+// own folder, `project` unless it names one (the seedFolder fixture in
+// explorer-helpers.ts), deleted after the test.
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect } from 'e2e';
@@ -92,5 +92,19 @@ describe('Explorer listing', () => {
     await expect(page.getByRole('cell', 'readme.txt')).toBeVisible();
     expect(statSync(join(root, 'reports')).isDirectory()).toBe(true);
     expect(existsSync(join(root, 'readme.txt'))).toBe(true);
+  });
+
+  // #2416: with no navigation hint (a typed URL, a deep link, a reload) the
+  // shell went by the name and showed the .fused install page for a FOLDER
+  // named x.fused. Clicking into it from its parent carries the hint and never
+  // showed the bug, so the act is the deep link itself.
+  test('a folder named like a .fused file opens on its listing from a direct link', async ({ app, browser, seedFolder }) => {
+    const folder = seedFolder({ 'README.md': '# Acme\n', 'app.py': 'print("hi")\n' }, 'acme.fused');
+    const listing = browser.frameLocator(tabFrame('acme.fused'));
+
+    await app.open(explorerPath(folder));
+
+    await expect(listing.getByRole('cell', 'README.md')).toBeVisible({ timeout: 10_000 });
+    await expect(listing.getByRole('cell', 'app.py')).toBeVisible();
   });
 });

@@ -41,15 +41,26 @@ message carries its result (`E2E tests: 12 passed (12)`, linked to the job).
 | The test agent: runs `agent.act` goals without a recording, and every `agent.assert` / `waitFor` / `extract` | Claude Code, Sonnet at xhigh effort, on your own Claude login | DeepSeek V4.1 Flash with high reasoning, on OpenRouter (`OPENROUTER_API_KEY`) |
 | The app's own task agent: the `claude` CLI that runs a task | Haiku at Low effort | Haiku at Low effort |
 
-The app's Claude reads its defaults from the run's own `CLAUDE_CONFIG_DIR`, so it
-does not see your login. Tests that run a task (tag `claude`) need
-`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (make one with
-`claude setup-token`). Without either they skip. To keep one around, put it in
-`e2e/.env.local`, which is gitignored:
+The app's Claude reads its defaults from the run's own `CLAUDE_CONFIG_DIR`, so
+its settings stay apart from yours. It signs in with, in order:
+`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` from `e2e/.env.local` or the
+environment (CI uses the secret), then, locally, the access token of your own
+Claude Code login (the macOS Keychain, else `.credentials.json` under
+`$CLAUDE_CONFIG_DIR` or `~/.claude`). So if `claude` works in your terminal,
+the tests tagged `claude` run with nothing else to set up. That token lasts a
+few hours and `claude` refreshes it each time it runs; when none can be read,
+or it expires within the hour, the run says so and those tests skip.
 
-```sh
-CLAUDE_CODE_OAUTH_TOKEN=...
-```
+### Scripted Claude for exact transcript shapes
+
+Most chat tests use the real CLI on Haiku. A few bugs need a shape real Claude
+cannot produce on demand: a usage-limit result, a turn flagged by auto mode, a
+specific question card, a turn held open for a message sent mid-run. For those,
+`fake-claude/claude` stands in for the CLI: a test scripts the folder its chat
+runs in (`fakeClaude.script(folder, turns)` in `tests/chat-helpers.ts`), and
+every run in an unscripted folder goes straight to the real `claude`. The step
+format is in the header of `fake-claude/claude`. `E2E_FAKE_CLAUDE=0` leaves it
+out.
 
 ## The recordings are committed
 

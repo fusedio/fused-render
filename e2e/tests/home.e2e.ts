@@ -1,5 +1,6 @@
-// The Home page (/home): its Tasks card and the Customize mode that edits the
-// widget grid. Home renders inside the shell's tab iframe titled "Home".
+// The Home page (/home): its Tasks card, the Customize mode that edits the
+// widget grid, and the Community widget's icon grid. Home renders inside the
+// shell's tab iframe titled "Home".
 import { describe, expect } from 'e2e';
 import { HOME_FRAME, TASKS_FRAME, test } from './home-helpers.ts';
 
@@ -44,5 +45,39 @@ describe('Home page', () => {
     await expect(home.getByRole('heading', 'Fused Apps')).toBeVisible();
     const saved = await homeLayout.read();
     expect(saved?.widgets.map((w) => w.source)).toEqual(['search', 'build', 'apps', 'tasks']);
+  });
+
+  // #2521: the icon grid counted rows one way and drew them another, so with
+  // an app count that is not a multiple of its columns the fit never settled
+  // and Home crashed (React #185, maximum update depth). At 1150px a 2x2
+  // Community widget draws 5 columns and two rows: 4 or 5 columns with room
+  // for 2 rows but not 3 loops pre-fix. The column count is the fragile part
+  // (at 6 all 11 apps fit and nothing loops), so it is pinned before the
+  // "+N more" link. N is not pinned: it follows the tile height, which follows
+  // the font. No interaction: loading Home is the trigger.
+  test('Home settles the Community widget when its apps do not fill the last row', async ({
+    app,
+    browser,
+    communityHome,
+  }) => {
+    const home = browser.frameLocator(HOME_FRAME);
+    await communityHome(11);
+    await browser.setViewport({ width: 1150, height: 900 });
+
+    await app.open('/home');
+
+    await expect
+      .poll(
+        () =>
+          browser.evaluate((frame: string) => {
+            const grid = document.querySelector<HTMLIFrameElement>(frame)?.contentDocument?.querySelector('.hw-icons');
+            return grid ? `${getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length} columns` : 'no grid';
+          }, HOME_FRAME),
+        { timeout: 10_000 },
+      )
+      .toMatch(/^[45] columns$/);
+    await expect(home.getByRole('link', /^\+\d+ more$/)).toBeVisible({ timeout: 10_000 });
+    await expect(home.getByRole('link', 'Acme App 1')).toBeVisible();
+    await expect(home.getByRole('link', 'Acme App 11')).toHaveCount(0);
   });
 });

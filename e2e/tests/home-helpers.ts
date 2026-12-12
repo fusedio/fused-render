@@ -13,9 +13,13 @@
 //   a server's first 15 minutes, so it is shown a server that just started.
 // - `offlineCatalog`: Community's catalog is fetched live from the network
 //   (`/api/marketplace/catalog`); the page is shown a fixed, empty one.
+// - `communityHome`: Home laid out as one 2x2 Community widget of icons, its
+//   catalog a fixed list of apps instead of the live network. `homeLayout`
+//   puts the layout back.
 // - `taskDetails`: the GET /api/tasks fields tasks.list() leaves out.
 import { expect } from 'e2e';
 import { test as base } from './explorer-helpers.ts';
+import { FUSED_HEADERS } from './fixtures.ts';
 
 export { explorerPath, PROJECT, tabFrame } from './explorer-helpers.ts';
 
@@ -55,8 +59,6 @@ export type TaskDetail = {
   next_run: number;
 };
 
-const FUSED = { 'X-Fused': '1', 'Content-Type': 'application/json' };
-
 async function readLayout(baseUrl: string): Promise<HomeLayout | null> {
   const res = await fetch(new URL('/api/home/layout', baseUrl));
   expect(res.status).toBe(200);
@@ -67,7 +69,7 @@ async function readLayout(baseUrl: string): Promise<HomeLayout | null> {
 async function writeLayout(baseUrl: string, layout: HomeLayout): Promise<void> {
   const res = await fetch(new URL('/api/home/layout', baseUrl), {
     method: 'PUT',
-    headers: FUSED,
+    headers: FUSED_HEADERS,
     body: JSON.stringify(layout),
   });
   expect(res.status).toBe(200);
@@ -99,10 +101,44 @@ const EMPTY_CATALOG = {
   apps: [],
 };
 
+/** A catalog app as GET /api/marketplace/catalog lists it: "Acme App <n>", ranked by install count. */
+function catalogApp(n: number) {
+  return {
+    slug: `acme-app-${n}`,
+    name: `Acme App ${n}`,
+    description: '',
+    author: { name: 'Acme', github: 'acme' },
+    tags: [],
+    category: 'tools',
+    version: '1.0.0',
+    requires_python: false,
+    min_fused_render: null,
+    ai_capabilities: [],
+    ai_models: [],
+    ai_model_param: null,
+    icon_url: null,
+    preview_url: null,
+    size_bytes: 1,
+    file_count: 1,
+    release_id: 'r1',
+    commit: 'c1',
+    published_at: null,
+    updated_at: null,
+    source_url: null,
+    featured: false,
+    installed: null,
+    update_available: false,
+    compatible: true,
+    install_count: 1000 - n,
+  };
+}
+
 export const test = base.extend<{
   homeLayout: HomeLayoutApi;
   offlineModels: void;
   offlineCatalog: void;
+  /** Home shows one 2x2 Community widget of icons, its catalog `apps` apps named "Acme App <n>". */
+  communityHome: (apps: number) => Promise<void>;
   taskDetails: () => Promise<TaskDetail[]>;
 }>({
   homeLayout: async ({ app }, use) => {
@@ -134,6 +170,20 @@ export const test = base.extend<{
       await route.fulfill({ json: { ...EMPTY_CATALOG, fetched_at: new Date().toISOString() } });
     });
     await use();
+  },
+
+  communityHome: async ({ app, browser, homeLayout }, use) => {
+    void homeLayout; // puts back the layout this writes over
+    await use(async (count) => {
+      await writeLayout(app.baseUrl, {
+        version: 5,
+        widgets: [{ id: 'community', source: 'marketplace', size: '2x2', format: 'icons', x: 0, y: 0 }],
+      });
+      const apps = Array.from({ length: count }, (_, i) => catalogApp(i + 1));
+      await browser.route({ method: 'GET', url: /\/api\/marketplace\/catalog(\?.*)?$/ }, async (route) => {
+        await route.fulfill({ json: { ...EMPTY_CATALOG, fetched_at: new Date().toISOString(), apps } });
+      });
+    });
   },
 
   taskDetails: async ({ app }, use) => {

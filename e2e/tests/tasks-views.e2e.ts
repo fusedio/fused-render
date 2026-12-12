@@ -2,9 +2,38 @@
 // Calendar, Detailed, and the grouped lists. See tasks.e2e.ts for the frame
 // layout (`page` is the Tasks iframe, `screen` the shell around it).
 import { describe, expect } from 'e2e';
-import { daysFromNow, test } from './fixtures.ts';
+import { daysFromNow, FUSED_HEADERS, test as base } from './fixtures.ts';
+import { expectAligned } from './geometry.ts';
 
 const TASKS_FRAME = 'iframe[title="Tasks"]';
+
+// `viewTabs`: adding a view writes the switcher's tabs to the server's prefs
+// (`tasks_view_tabs`), so they are put back: a second run would otherwise
+// find the Calendar tab already there. The client's write is not awaited, so
+// a test waits on `read()` for it before the restore runs.
+type ViewTabs = { read(): Promise<string[]> };
+
+async function readViewTabs(baseUrl: string): Promise<string[]> {
+  const res = await fetch(new URL('/api/prefs', baseUrl));
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { tasks_view_tabs: string[] }).tasks_view_tabs;
+}
+
+const test = base.extend<{ viewTabs: ViewTabs }>({
+  viewTabs: async ({ app }, use) => {
+    const original = await readViewTabs(app.baseUrl);
+    try {
+      await use({ read: () => readViewTabs(app.baseUrl) });
+    } finally {
+      const res = await fetch(new URL('/api/prefs', app.baseUrl), {
+        method: 'PUT',
+        headers: FUSED_HEADERS,
+        body: JSON.stringify({ tasks_view_tabs: original }),
+      });
+      expect(res.status).toBe(200);
+    }
+  },
+});
 
 /** `Scheduled 01` … `Scheduled <count>`, created in order. */
 async function scheduleMany(schedule: (title: string) => Promise<void>, count: number): Promise<void> {
@@ -30,6 +59,28 @@ describe('Long task list', () => {
     await expect(page.getByRole('heading', 'Tasks')).toBeInViewport();
   });
 
+  // #2804: the grouped lists' scroller was the centred 1050px column, so its
+  // bar floated mid-page over the cards' right borders. The flat List keeps
+  // its bordered box with the bar inside, so this reads the Recent view.
+  test("the Recent list's scrollbar sits at the pane's right edge", async ({ app, browser, tasks }) => {
+    const page = browser.frameLocator(TASKS_FRAME);
+    const scroller = page.locator('.tasks-list.is-grouped');
+    await scheduleMany((t) => tasks.schedule(t), 30);
+    await app.open('/tasks?view=time');
+    await page.getByRole('checkbox', 'Select Scheduled 01').waitFor();
+
+    // 30 rows overflow the pane, so the scroller has a bar to place.
+    await expect
+      .poll(() =>
+        browser.evaluate((frame: string) => {
+          const el = document.querySelector<HTMLIFrameElement>(frame)?.contentDocument?.querySelector('.tasks-list.is-grouped');
+          return el ? el.scrollHeight > el.clientHeight : null;
+        }, TASKS_FRAME),
+      )
+      .toBe(true);
+    await expectAligned('right', [browser.locator(TASKS_FRAME), scroller]);
+  });
+
   test('selecting a whole board column archives every task in it', async ({ app, agent, browser, tasks }) => {
     const page = browser.frameLocator(TASKS_FRAME);
     const rows = page.getByRole('checkbox', /^Select Scheduled \d+$/);
@@ -39,13 +90,14 @@ describe('Long task list', () => {
 
     await agent.act('select every task in the Upcoming column and archive them all');
 
-    await expect(rows).toHaveCount(0);
+    // 15 s: on the loaded shared Mac the archive's round-trip has taken ~5 s.
+    await expect(rows).toHaveCount(0, { timeout: 15_000 });
     expect(await tasks.list()).toEqual([]);
   });
 });
 
 describe('Calendar view', () => {
-  test('adding the Calendar view shows a task at its scheduled time', async ({ app, agent, browser, tasks }) => {
+  test('adding the Calendar view shows a task at its scheduled time', async ({ app, agent, browser, tasks, viewTabs }) => {
     const page = browser.frameLocator(TASKS_FRAME);
     // Tomorrow at 15:00 UTC: inside the default 4-day range, and the browser
     // runs in UTC (e2e.config.ts), so the slot label is always 3:00 PM.
@@ -59,11 +111,9 @@ describe('Calendar view', () => {
     const calendarTab = page.getByRole('radiogroup', 'View').getByRole('button', /^Calendar/);
     await calendarTab.click();
 
-    await expect(calendarTab).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expect(calendarTab).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', 'Tomorrow review — 3:00 PM')).toBeVisible();
+    await expect.poll(() => viewTabs.read(), { timeout: 10_000 }).toContain('calendar');
   });
 });
 
