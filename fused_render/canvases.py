@@ -4093,6 +4093,9 @@ def api_canvases_new(body: dict = Body(...), x_fused: str | None = Header(defaul
                 res = _new_clone_in_hold(env, name)
             if isinstance(res, JSONResponse):
                 failure = _error_text(res)
+            # A listing fetched while this ran may have cached the account
+            # without the new canvas after the clear above.
+            _cli_cache_clear(own_only=True)
         except Exception as e:  # noqa: BLE001 — reported to the waiting clone
             logger.exception("canvas %s: create failed", _sync_key(env, name))
             failure = f"could not create canvas {name!r}: {e}"

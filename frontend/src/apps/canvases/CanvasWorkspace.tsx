@@ -1124,13 +1124,24 @@ export default function CanvasWorkspace({
   const ensureSync = useCallback(async (): Promise<void> => {
     try {
       const key = `${env}/${name}`;
+      let cloneFailed = false;
       const started = await startSync(env, name).catch(async (e: unknown) => {
         const code = ((e as { body?: { code?: unknown } }).body ?? {}).code;
         if (code !== "not_cloned" || cloneTriedRef.current === key) throw e;
         cloneTriedRef.current = key;
-        await cloneCanvas(env, name);
+        try {
+          await cloneCanvas(env, name);
+        } catch (err) {
+          // The page's one clone failed — or the background create it waited
+          // on (newCanvas): a page error, not the retrying sync banner, whose
+          // retries could only ever answer `not_cloned` again.
+          cloneFailed = true;
+          setError(`Couldn't open ${name}: ${(err as Error).message}`);
+          return null;
+        }
         return startSync(env, name);
       });
+      if (cloneFailed || !started) return;
       setOwned(null);
       setTakeoverError(null);
       setForceQuitPid(null);
