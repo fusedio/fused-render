@@ -334,6 +334,14 @@
   min-width: 380px;
   max-width: 480px;
 }
+/* …and in a narrow window it is the other lists' width (the rule above
+   `.ws-newmenu-item`): at 380px it fits on neither side of the menu. */
+@media (max-width: 1000px) {
+  .ws-newmenu.ws-newmenu-sub.ws-newmenu-nest:has(> .ws-newmenu-tasks) {
+    min-width: 200px;
+    max-width: 280px;
+  }
+}
 .ws-newmenu .ws-newmenu-tasks {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
