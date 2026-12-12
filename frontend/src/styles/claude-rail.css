@@ -385,6 +385,17 @@
   font: inherit;
   cursor: pointer;
 }
+/* ITS OPEN LOOK, THE RINGS' OWN (`.claude-rail-chat.peeked`): the wash while
+   its list stands — or, beside a rail on the left, the card of a task behind
+   it (D1617) — and the step firmer with the hairline once that is held. The
+   item wore `.is-open` with nothing drawn for it: lit only under the pointer. */
+.claude-rail-more.is-open::after {
+  background: rgba(var(--tint), 0.08);
+}
+.claude-rail-more.is-open.is-pinned::after {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+}
 /* PLAIN WORDS, NO CHIP (Akshil, 2026-11-30: "remove the bg circle, choose
    some other style, it should be subtle but readable", "add a bit of
    spacing"): the number in the rail's own ink a step back, the plus a step
