@@ -173,7 +173,15 @@ export default function TabSearch({
         aria-label="Search tabs"
         className="ws-newmenu ws-newmenu-searchable ws-tabsearch"
         initialFocus={field}
-        finalFocus={() => (picked.current || away.current ? false : (trigger.current ?? true))}
+        // A chevron that goes with the list (the bar stopped being full while it stood: D1626) cannot take
+        // focus back, so the current tab gets it (CodeRabbit on #2885).
+        finalFocus={() => {
+          if (picked.current || away.current) return false;
+          const t = trigger.current;
+          if (!t) return true;
+          if (t.offsetParent !== null) return t;
+          return t.parentElement?.querySelector<HTMLElement>('.ws-strip [role="tab"][aria-selected="true"]') ?? false;
+        }}
       >
         <div className="ws-newmenu-search">
           <span className="ws-newtab-ico" aria-hidden="true">
