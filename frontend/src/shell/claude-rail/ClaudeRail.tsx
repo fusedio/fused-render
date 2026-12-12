@@ -3265,9 +3265,19 @@ export function ClaudeRail({
   const moreOf = (section: RailSection, hidden: number) => {
     const key = moreKey(section);
     const open = peekKey === key;
-    // Lit for the card of a task behind it too (`doorOf`: beside a rail on
-    // the left that card is this item's): its press brings the list back.
-    const holds = !open && peekKey !== null && doorOf(peekKey) === ringEls.current.get(key) && ringEls.current.has(key);
+    // Lit for the card of a task behind it too (beside a rail on the left
+    // that card is this item's, `doorOf`): its press brings the list back.
+    // Read from the hidden seats THIS render drew, not from the rings in the
+    // page — a task that just slid behind the count still has its old ring
+    // there until the commit (CodeRabbit on #2873). A hidden DRAFT's card is
+    // the New task popover, not window A (`pressRing`): lit for that too,
+    // with that card's own pin (Bugbot on #2873).
+    const behind = (k: string | null | undefined) =>
+      !!k && railOnLeft() && !!moreSeats.get(key)?.seats.some((s) => s.pulse.key === k);
+    const holdsPeek = !open && behind(peekKey);
+    const holdsPop = !open && !holdsPeek && !!card?.pop && behind(card.door);
+    const holds = holdsPeek || holdsPop;
+    const heldLook = holdsPop ? !!card?.pinned : (open || holds) && pinned;
     const words = `${hidden} more tasks`;
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
@@ -3280,7 +3290,7 @@ export function ClaudeRail({
           }}
           type="button"
           data-rail-more={section}
-          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + doorOpen(open || holds, (open || holds) && pinned)}
+          className={"sidebar-rail-btn claude-rail-item claude-rail-chat claude-rail-more" + doorOpen(open || holds, heldLook)}
           // A ring's caption rule: its window is its caption; where window A
           // shows no hover (beside the open panel, another window pinned) it
           // says its name in the rings' row.
