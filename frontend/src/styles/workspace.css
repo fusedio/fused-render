@@ -1635,6 +1635,57 @@ html.ws-panel-detaching * {
   border-right: 0;
   border-radius: 8px 0 0 8px;
 }
+/* A WINDOW AGAINST THE BAR IS PART OF IT (D1645; owner, 2026-12-13: "the gap
+   between them is too much, have the C section thing … for floating windows
+   as well, but when they pin they don't have C section … make them close"):
+   a task's, a favourite's or a bot's window that is not pinned stands flush
+   against the bar (rail-peek-lib `railGap`), so — as the count item's list —
+   its near edge goes: the bar's line is the edge there, broken by its item's
+   tab above, and its shadow stops at the bar. A pinned window (`is-floating`)
+   or one being dragged keeps its own four edges. */
+:root.tasks-left .claude-rail-peek:not(.is-floating):not(.is-dragging) .claude-rail-peek-card {
+  border-left: 0;
+  border-radius: 0 10px 10px 0;
+  clip-path: inset(-48px -48px -48px 0);
+}
+/* THE DOOR'S TAB (D1645): the + and Settings open a menu, not a window, and
+   stand against the bar the same way (NewTabMenu `sideOffset`, GlobalSidebar
+   `togglePrefsMenu`). Their icon wears the same tab while the menu is up,
+   drawn on the button (base-ui marks the + `data-popup-open`, SidebarFrame
+   the gear `data-menu-open`): the seat's row out to the bar's edge, in the
+   menu's own ground and edge, in place of the button's wash. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-rail-door="new-tab"][data-popup-open],
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] {
+  background: none;
+  box-shadow: none;
+}
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-rail-door="new-tab"][data-popup-open]::before,
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open]::before {
+  content: "";
+  position: absolute;
+  inset: 0 -11px 0 -9px;
+  border: 1px solid var(--border);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  background: var(--bg-alt);
+  pointer-events: none;
+}
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open]::before {
+  border-color: var(--nt-card-border-strong);
+  background: var(--bg);
+}
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-rail-door="new-tab"][data-popup-open] > svg,
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] > svg {
+  position: relative;
+}
+/* …and the menu's near edge goes, as a window's. The Settings menu's flyout
+   (Help) is drawn inside it, so its clip is open on the far side. */
+:root.tasks-left .ws-newmenu.ws-newmenu-roottasks,
+:root.tasks-left .context-menu.sidebar-prefs-menu[data-docked] {
+  border-left: 0;
+  border-radius: 0 8px 8px 0;
+  clip-path: inset(-100vh -100vw -100vh 0);
+}
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */
 @media (max-width: 700px) {

@@ -30,6 +30,16 @@
 // item's tab is the mirror's — open on its right, from the item's wash to the
 // rail's right edge (workspace.css `#sidebar .sidebar-rail-seat
 // .claude-rail-attach-tab`).
+//
+// …AND EVERY WINDOW OF A RAIL ON THE LEFT THAT STANDS AGAINST IT (D1645;
+// owner, 2026-12-13: "have the C section thing i had when we had the right
+// sidebar that attached it to expanded sidebar — so like for floating windows
+// as well, but when they pin they don't have C section"): a task's window, a
+// favourite's, a bot's each stand flush against the bar (rail-peek-lib
+// `railGap`) and their item wears this tab in the window's ground; a pinned
+// window stands where the reader put it and wears none. The + and Settings,
+// which are not this rail's items, draw the same shape in CSS (workspace.css
+// "THE DOOR'S TAB").
 import { useLayoutEffect, useRef, useState } from "react";
 import { railOnLeft } from "@platform/lib/rail-side";
 
@@ -117,8 +127,12 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?:
     // The ring's row, cut to what its scrollport shows; none when it shows
     // none of it.
     const port = portOf(ring, rail);
-    const top = Math.max(r.top - 2, port ? port.top : -Infinity);
-    const bottom = Math.min(r.bottom + 2, port ? port.bottom : Infinity);
+    // A RAIL ON THE LEFT: the item's own 30px seat, no more (D1645) — its
+    // windows hang from the seat's top or stand on its bottom (rail-peek-lib
+    // `peekPlacement`), so the tab's edge is the window's there, one line.
+    const over = railOnLeft() ? 0 : 2;
+    const top = Math.max(r.top - over, port ? port.top : -Infinity);
+    const bottom = Math.min(r.bottom + over, port ? port.bottom : Infinity);
     if (bottom <= top) {
       if (was.current) {
         was.current = null;

@@ -3401,7 +3401,7 @@ export function ClaudeRail({
       const aboveFav = !!favBox && box.top + box.height <= favBox.top - PEEK_GAP;
       const bottom = Math.min(b.top + b.height, aboveFav && favBox ? favBox.top - PEEK_GAP : Infinity) - PEEK_INSET;
       // …its tab's top (RailPanelTab: 2px over the item) on the list's.
-      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top - 2));
+      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top - (railOnLeft() ? 0 : 2)));
       return { ...box, top: Math.round(top), height: Math.round(height) };
     };
     // FLUSH AGAINST THE RAIL (owner, 2026-12-11: "make it look like part of
@@ -4703,6 +4703,10 @@ export function ClaudeRail({
   const panelTabKey = drive
     ? ([...baseSeats.map((s) => s.pulse), ...favs.map((s) => s.pulse)].find((t) => panelShowsTask(drive.shows, t))?.key ?? null)
     : null;
+  // THE WINDOWS THAT STAND AGAINST THE LEFT BAR (D1645): the favourite's —
+  // the hovered one, else the open one — and the bot's, neither while pinned.
+  const favTabKey = favHoverKey ?? favTempKey;
+  const botTabKey = botKey && !botPinned ? botKey : null;
   const column = (
     <aside
       ref={railNode}
@@ -4734,6 +4738,26 @@ export function ClaudeRail({
         selector={shownMore ? `[data-rail-more="${shownMore.section}"]` : undefined}
         fill="var(--bg)"
       />
+      {/* …AND, ON THE LEFT BAR, THE ITEM WHOSE WINDOW STANDS AGAINST IT
+          (D1645): a task's ring (window A), a favourite's (window B, hovered
+          or open) and a bot's seat, each while its window is not pinned. */}
+      {railOnLeft() && <RailPanelTab rail={railEl} ringKey={shownMore ? null : (freeSeat?.pulse.key ?? null)} fill="var(--bg)" />}
+      {railOnLeft() && (
+        <RailPanelTab
+          rail={railEl}
+          ringKey={favTabKey}
+          selector={favTabKey ? `.claude-rail-favs a[data-task-key="${CSS.escape(favTabKey)}"]` : undefined}
+          fill="var(--bg)"
+        />
+      )}
+      {railOnLeft() && (
+        <RailPanelTab
+          rail={railEl}
+          ringKey={botTabKey}
+          selector={botTabKey ? `a[data-bot-id="${CSS.escape(botTabKey)}"]` : undefined}
+          fill="var(--bg)"
+        />
+      )}
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
           expand sidebar icon, instead first icon will be +") — and, on the
           left bar, Bots and Tasks over it, each with its window A card
