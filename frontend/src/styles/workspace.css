@@ -1624,67 +1624,40 @@ html.ws-panel-detaching * {
   -webkit-mask-image: none;
   mask-image: none;
 }
-/* THE COUNT ITEM'S TAB, mirrored (claude-rail.css `.claude-rail-attach-tab`;
-   the panel's own tab stands on no rail on the left, D1615): its list stands
-   right of the rail, so the tab runs from the item's wash to the bar's outer
-   edge — over that line — and is open on the right, where the list is. */
-#sidebar .sidebar-rail-seat .claude-rail-attach-tab {
-  left: auto;
-  right: 0;
-  border: 1px solid var(--border);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
-}
-/* A WINDOW AGAINST THE BAR IS PART OF IT (D1645; owner, 2026-12-13: "the gap
-   between them is too much, have the C section thing … for floating windows
-   as well, but when they pin they don't have C section … make them close"):
-   a task's, a favourite's or a bot's window that is not pinned stands flush
-   against the bar (rail-peek-lib `railGap`), so — as the count item's list —
-   its near edge goes: the bar's line is the edge there, broken by its item's
-   tab above, and its shadow stops at the bar. A pinned window (`is-floating`)
-   or one being dragged keeps its own four edges. */
-:root.tasks-left .claude-rail-peek:not(.is-floating):not(.is-dragging) .claude-rail-peek-card {
-  border-left: 0;
-  border-radius: 0 10px 10px 0;
-  clip-path: inset(-48px -48px -48px 0);
-}
-/* THE DOOR'S TAB (D1645): the + and Settings open a menu, not a window, and
-   stand against the bar the same way (NewTabMenu `sideOffset`, GlobalSidebar
-   `togglePrefsMenu`). Their icon wears the same tab while the menu is up,
-   drawn on the button (base-ui marks the + `data-popup-open`, SidebarFrame
-   the gear `data-menu-open`): the seat's row out to the bar's edge, in the
-   menu's own ground and edge, in place of the button's wash. */
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-rail-door="new-tab"][data-popup-open],
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] {
-  background: none;
-  box-shadow: none;
-}
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-rail-door="new-tab"][data-popup-open]::before,
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open]::before {
-  content: "";
-  position: absolute;
-  inset: 0 -11px 0 -9px;
-  border: 1px solid var(--border);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
-  background: var(--bg-alt);
-  pointer-events: none;
-}
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open]::before {
+/* WHAT THE BAR OPENS STANDS OFF IT, IN A STRONGER EDGE (D1645; owner,
+   2026-12-13: "the gap between them is too much … make them close", then of
+   a tab joining each to its icon: "remove C section thing bad idea … there
+   is no contrast the window blends in with the bg … add border better for
+   contrast"): a task's, a favourite's or a bot's window, the count list and
+   the + menu stand 4px off the bar (rail-peek-lib `LEFT_BAR_GAP`, NewTabMenu
+   `sideOffset`, GlobalSidebar `togglePrefsMenu`) in their own four edges,
+   drawn in the menus' strong edge (`--nt-card-border-strong`, the Settings
+   menu's own) rather than the page's hairline, which vanished on the page's
+   ground. The count list is one of them here: no tab, no open side. */
+:root.tasks-left :is(.claude-rail-peek-card, .claude-rail-more-list, .ws-newmenu.ws-newmenu-roottasks) {
   border-color: var(--nt-card-border-strong);
-  background: var(--bg);
 }
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-rail-door="new-tab"][data-popup-open] > svg,
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] > svg {
-  position: relative;
+:root.tasks-left .claude-rail-more-list {
+  border: 1px solid var(--nt-card-border-strong);
+  border-radius: 10px;
+  clip-path: none;
 }
-/* …and the menu's near edge goes, as a window's. The Settings menu's flyout
-   (Help) is drawn inside it, so its clip is open on the far side. */
-:root.tasks-left .ws-newmenu.ws-newmenu-roottasks,
-:root.tasks-left .context-menu.sidebar-prefs-menu[data-docked] {
-  border-left: 0;
-  border-radius: 0 8px 8px 0;
-  clip-path: inset(-100vh -100vw -100vh 0);
+/* THE GEAR, HELD WHILE ITS MENU IS UP (SidebarFrame `data-menu-open`): the
+   +'s own held look (above, `.is-open.is-pinned`), so the menu beside it
+   says which icon it came from. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+  color: var(--fg);
+}
+/* THE FIRST ITEM'S BOX IS NOT CUT (owner, 2026-12-13: "first item gets
+   clipped border top … every first item in left rail"): the rail's item
+   column clips 2px past its items (sidebar.css), 3px short of the 5px an
+   item's box stands over its icon here, so the top item's held border lost
+   its top line. The column gives the same 5px the sections do. */
+:root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-items {
+  padding-block: 5px;
+  margin-block: -5px;
 }
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */

@@ -30,16 +30,6 @@
 // item's tab is the mirror's — open on its right, from the item's wash to the
 // rail's right edge (workspace.css `#sidebar .sidebar-rail-seat
 // .claude-rail-attach-tab`).
-//
-// …AND EVERY WINDOW OF A RAIL ON THE LEFT THAT STANDS AGAINST IT (D1645;
-// owner, 2026-12-13: "have the C section thing i had when we had the right
-// sidebar that attached it to expanded sidebar — so like for floating windows
-// as well, but when they pin they don't have C section"): a task's window, a
-// favourite's, a bot's each stand flush against the bar (rail-peek-lib
-// `railGap`) and their item wears this tab in the window's ground; a pinned
-// window stands where the reader put it and wears none. The + and Settings,
-// which are not this rail's items, draw the same shape in CSS (workspace.css
-// "THE DOOR'S TAB").
 import { useLayoutEffect, useRef, useState } from "react";
 import { railOnLeft } from "@platform/lib/rail-side";
 
@@ -103,13 +93,7 @@ function same(a: Measured | null, b: Measured): boolean {
  *  DOM yet; #2560's CodeRabbit fix): on any scroll (the list scrolls its
  *  rings), any resize, two frames after the key lands (the panel beside it
  *  has painted), and after every render of the rail; set only when moved. */
-function useRingRow(
-  rail: HTMLElement | null,
-  ringKey: string | null,
-  selector?: string,
-  fixedFill?: string,
-  beside?: string,
-): Measured | null {
+function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?: string, fixedFill?: string): Measured | null {
   const [m, setM] = useState<Measured | null>(null);
   const was = useRef<Measured | null>(null);
   const ringRef = useRef<HTMLElement | null>(null);
@@ -133,19 +117,9 @@ function useRingRow(
     // The ring's row, cut to what its scrollport shows; none when it shows
     // none of it.
     const port = portOf(ring, rail);
-    // A RAIL ON THE LEFT: the item's own 30px seat, no more (D1645) — its
-    // windows hang from the seat's top or stand on its bottom (rail-peek-lib
-    // `peekPlacement`), so the tab's edge is the window's there, one line.
-    const over = railOnLeft() ? 0 : 2;
-    // …AND ONLY ALONG THE WINDOW'S OWN EDGE (`beside`; Bugbot on #2918): a
-    // window stands at its section's height, not always its item's (window
-    // A at the list's top, a favourite's or bot's on the rail's foot), so an
-    // item past its window's top or bottom wears no tab, or the part of one
-    // the window reaches. No window found yet: no tab.
-    const win = beside ? (document.querySelector<HTMLElement>(beside)?.getBoundingClientRect() ?? null) : null;
-    const top = Math.max(r.top - over, port ? port.top : -Infinity, win ? win.top : -Infinity);
-    const bottom = Math.min(r.bottom + over, port ? port.bottom : Infinity, win ? win.bottom : Infinity);
-    if (bottom <= top || (beside && !win)) {
+    const top = Math.max(r.top - 2, port ? port.top : -Infinity);
+    const bottom = Math.min(r.bottom + 2, port ? port.bottom : Infinity);
+    if (bottom <= top) {
       if (was.current) {
         was.current = null;
         setM(null);
@@ -183,7 +157,7 @@ function useRingRow(
       window.removeEventListener("resize", run);
       ro?.disconnect();
     };
-  }, [rail, ringKey, selector, beside]);
+  }, [rail, ringKey, selector]);
   // The rail re-rendered: the ring may have come, gone or moved (a re-sort).
   useLayoutEffect(() => measure.current());
   // Unmounted: the mark goes with it.
@@ -200,23 +174,19 @@ function useRingRow(
 /** THE TAB, in the rail (ClaudeRail draws it first among the rail's
  *  children); none while `ringKey` is null (the panel shut, or on no chat).
  *  `selector`: the seat is that element of the rail rather than a task's
- *  ring (the count item); `fill`: its ground as given, not read beside it;
- *  `beside`: the window it joins (a selector in the document), whose top and
- *  bottom bound the tab. */
+ *  ring (the count item); `fill`: its ground as given, not read beside it. */
 export function RailPanelTab({
   rail,
   ringKey,
   selector,
   fill,
-  beside,
 }: {
   rail: HTMLElement | null;
   ringKey: string | null;
   selector?: string;
   fill?: string;
-  beside?: string;
 }) {
-  const m = useRingRow(rail, ringKey, selector, fill, beside);
+  const m = useRingRow(rail, ringKey, selector, fill);
   if (!m) return null;
   return (
     <span

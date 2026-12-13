@@ -133,9 +133,6 @@ const measuring: Record<string, unknown> = {
     disconnect() {}
   },
   getComputedStyle: () => ({ display: "block", paddingTop: "0", paddingBottom: "0", rowGap: "0", getPropertyValue: () => "" }),
-  // A left rail's window finds its item to wear the tab (RailPanelTab
-  // `ringIn`, D1645); the keys here need no escaping.
-  CSS: { escape: (s: string) => s },
 };
 beforeEach(() => {
   for (const [name, stub] of Object.entries(measuring)) {

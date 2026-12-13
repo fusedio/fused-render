@@ -66,10 +66,10 @@ import { RailRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAp
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
 import { EnvCornerChip } from "@apps/canvases/EnvChip";
-import { railOnLeft } from "@platform/lib/rail-side";
+import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
 
-/** Where the Settings menu stands. `docked`: flush against the bar that
- *  carries the tasks, beside the gear (D1645), not over the bar above it. */
+/** Where the Settings menu stands. `docked`: beside the gear, off the bar
+ *  that carries the tasks (D1645), not over the bar above it. */
 interface PrefsPos {
   left: number;
   bottom: number;
@@ -276,7 +276,6 @@ function PreferencesPopover({
       ref={rootRef}
       className="context-menu placed sidebar-prefs-menu"
       role="menu"
-      {...(pos.docked ? { "data-docked": "" } : {})}
       style={{ left: pos.left, bottom: pos.bottom }}
       /* The pointer leaving the menu takes the flyout with it; while it is
          inside, entering any row is what closes the previous one (below). */
@@ -462,13 +461,13 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     }
     prefsTriggerRef.current = el;
     const r = el.getBoundingClientRect();
-    // BESIDE THE BAR WHEN THE BAR CARRIES THE TASKS (D1645): flush against
-    // its edge and level with the gear's foot, as every window the bar opens
-    // — the gear wears the tab that joins them (workspace.css "THE DOOR'S
-    // TAB").
+    // BESIDE THE BAR WHEN THE BAR CARRIES THE TASKS (D1645): 4px off its
+    // edge and level with the gear's foot, as every window the bar opens;
+    // the gear is held meanwhile (`menuOpen`).
     const bar = railOnLeft() ? el.closest("#sidebar") : null;
     if (bar) {
-      setPrefsPos({ left: bar.getBoundingClientRect().right, bottom: window.innerHeight - r.bottom, docked: true });
+      const left = bar.getBoundingClientRect().right + LEFT_BAR_GAP;
+      setPrefsPos({ left, bottom: window.innerHeight - r.bottom, docked: true });
       return;
     }
     // Grows upward: pinned by its bottom edge just above the trigger.

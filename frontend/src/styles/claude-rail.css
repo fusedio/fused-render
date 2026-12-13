@@ -2068,8 +2068,7 @@ a.claude-rail-peek-scope:focus-visible {
   border-radius: 0 8px 8px 0;
 }
 /* The tab's ring: its own wash steps aside, the tab is its look. */
-.claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after,
-.claude-rail-bot.claude-rail-bot[data-attached][data-attached]::after {
+.claude-rail-chat.claude-rail-chat[data-attached][data-attached]::after {
   background: none;
   box-shadow: none;
 }

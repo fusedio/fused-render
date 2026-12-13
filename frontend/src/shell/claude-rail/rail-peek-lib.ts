@@ -44,7 +44,7 @@
 import type { TaskPulseTask } from "@platform/lib/api";
 import { inFlight, liveJobRow, taskColumn } from "@shell/tasks-lib";
 import { usualPace, type HoverPace } from "./rail-zone-lib";
-import { flipBox, flipX, mirrorWidth, railOnLeft } from "@platform/lib/rail-side";
+import { LEFT_BAR_GAP, flipBox, flipX, mirrorWidth, railOnLeft } from "@platform/lib/rail-side";
 import { RAIL_SEAT_ATTR } from "@platform/lib/rail-seat";
 
 /** A BLOCKED CHAT (owner, 2026-11-05: "blocked tasks will also be added on
@@ -186,13 +186,10 @@ export function favCardWish(base: PeekWish, stored: StoredSize | null, viewportH
 export const PEEK_PLAIN_HEIGHT = 250;
 /** Between the card's right edge and the rail. */
 export const PEEK_GAP = 8;
-/** …AND NONE BESIDE A RAIL ON THE LEFT (D1645; owner, 2026-12-13: "the gap
- *  between them is too much … make them close"): a window there stands
- *  against the bar's line, joined to its item by the tab (RailPanelTab), as
- *  the count item's list already did. Between two windows the gap stays
- *  `PEEK_GAP` on either side. */
+/** The gap a docked card keeps from its rail: `LEFT_BAR_GAP` beside the
+ *  left bar, `PEEK_GAP` beside the right rail. */
 export function railGap(): number {
-  return railOnLeft() ? 0 : PEEK_GAP;
+  return railOnLeft() ? LEFT_BAR_GAP : PEEK_GAP;
 }
 /** The card keeps this far inside the row's edges. */
 export const PEEK_INSET = 8;
