@@ -130,7 +130,7 @@ def test_a_shell_only_install_is_adopted_as_the_override(tmp_path, monkeypatch):
     cli = _fake_cli(tmp_path)
     monkeypatch.setattr(codex_health, "_shell_probe", lambda: cli)
     monkeypatch.setattr(codex_health, "probe_version", lambda p: "0.163.0")
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_IN)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_IN, "models": None})
     snap = codex_health._measure()
     assert snap["source"] == "shell" and snap["found"] is True
     assert os.environ.get(codex_health.BIN_ENV) == cli
@@ -162,6 +162,30 @@ _SIGNED_IN = {"account": {"type": "chatgpt", "email": "dev@example.com",
                                    "backendOrigin": "https://chatgpt.com",
                                    "accountRoutingOverride": "NO_CONSTRAINT"}}
 _SIGNED_OUT = {"account": None, "requiresOpenaiAuth": True, "workspaceRouting": None}
+
+
+def _model_row(mid, name, efforts=("low", "medium", "high", "xhigh", "max"),
+               default=False, hidden=False, default_effort="medium"):
+    """One `model/list` row, trimmed to the fields 0.177.4 was observed to
+    send that the probe reads (plus one it ignores)."""
+    return {"id": mid, "model": mid, "displayName": name, "description": name + ".",
+            "hidden": hidden, "isDefault": default,
+            "supportedReasoningEfforts": [{"reasoningEffort": e, "description": e}
+                                          for e in efforts],
+            "defaultReasoningEffort": default_effort,
+            "inputModalities": ["text", "image"]}
+
+
+#: A plan's `model/list` page, shaped as 0.177.4 answered it: the default is
+#: NOT first here on purpose (the probe moves it), one row is hidden, and the
+#: newest model lists levels past the shared vocabulary.
+_MODEL_ROWS = [
+    _model_row("gpt-6.2-sol", "GPT-6.2-Sol"),
+    _model_row("gpt-6.3-astra", "GPT-6.3-Astra", default=True, default_effort="low",
+               efforts=("low", "medium", "high", "xhigh", "max", "ultra", "persistent")),
+    _model_row("gpt-6-luna", "GPT-6-Luna"),
+    _model_row("codex-internal", "Internal", hidden=True),
+]
 
 
 _FAKE_APP_SERVER = textwrap.dedent("""\
@@ -228,6 +252,20 @@ _FAKE_APP_SERVER = textwrap.dedent("""\
                 "provider": {{"account": None, "requiresOpenaiAuth": False}},
             }}[mode]
             send({{"id": msg["id"], "result": result}})
+        elif method == "model/list":
+            # FAKE_CODEX_MODELS: ok (one page), paged (two), error (an older
+            # CLI's unknown-method reply), silent (never answers).
+            how = os.environ.get("FAKE_CODEX_MODELS", "ok")
+            if not initialized:
+                send({{"id": msg["id"], "error": {{"code": -32600, "message": "not initialized"}}}})
+            elif how == "error":
+                send({{"id": msg["id"], "error": {{"code": -32601, "message": "unknown method"}}}})
+            elif how == "paged" and not (msg.get("params") or {{}}).get("cursor"):
+                send({{"id": msg["id"], "result": {{"data": {rows}[:2], "nextCursor": "p2"}}}})
+            elif how == "paged":
+                send({{"id": msg["id"], "result": {{"data": {rows}[2:], "nextCursor": None}}}})
+            elif how == "ok":
+                send({{"id": msg["id"], "result": {{"data": {rows}, "nextCursor": None}}}})
     # stdin EOF: the real app-server exits here (verified), which is what the
     # probe's close-then-wait reap order relies on.
 """)
@@ -241,7 +279,8 @@ def fake_server(tmp_path, monkeypatch):
     p.parent.mkdir()
     p.write_text(_FAKE_APP_SERVER.format(python=sys.executable,
                                          signed_in=repr(_SIGNED_IN),
-                                         signed_out=repr(_SIGNED_OUT)))
+                                         signed_out=repr(_SIGNED_OUT),
+                                         rows=repr(_MODEL_ROWS)))
     p.chmod(p.stat().st_mode | stat.S_IXUSR)
     log = tmp_path / "fake.log"
     monkeypatch.setenv("FAKE_CODEX_LOG", str(log))
@@ -250,6 +289,12 @@ def fake_server(tmp_path, monkeypatch):
         monkeypatch.setenv("FAKE_CODEX_MODE", mode)
         return codex_health._app_server_probe(str(p))
 
+    def session(mode, models="ok"):
+        monkeypatch.setenv("FAKE_CODEX_MODE", mode)
+        monkeypatch.setenv("FAKE_CODEX_MODELS", models)
+        return codex_health._app_server_session(str(p))
+
+    run.session = session
     run.log = lambda: json.loads(log.read_text())
     run.path = str(p)
     return run
@@ -281,10 +326,102 @@ def test_the_handshake_is_initialize_initialized_then_account_read(fake_server):
     and `refreshToken: false` keeps the read off the network."""
     assert fake_server("in") is not None
     got = fake_server.log()["got"]
-    assert [m.get("method") for m in got] == ["initialize", "initialized", "account/read"]
+    assert [m.get("method") for m in got] == [
+        "initialize", "initialized", "account/read", "model/list"]
     assert got[0]["params"]["clientInfo"]["name"] == "fused-render"
     assert "id" not in got[1]
     assert got[2]["params"] == {"refreshToken": False}
+    assert got[3]["params"] == {"limit": codex_health._MODELS_PAGE_SIZE}
+
+
+# -- the account's models (`model/list`) ---------------------------------------
+
+
+def test_the_same_spawn_lists_the_plans_models_default_first(fake_server):
+    got = fake_server.session("in")
+    assert codex_health._classify(got["account"]) is True
+    rows = codex_health.normalize_models(got["models"])
+    # hidden row dropped, the plan's default moved first, CLI order otherwise
+    assert [r["id"] for r in rows] == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]
+    assert rows[0] == {"id": "gpt-6.3-astra", "label": "GPT-6.3-Astra",
+                       "description": "GPT-6.3-Astra.",
+                       "efforts": ["low", "medium", "high", "xhigh", "max",
+                                   "ultra", "persistent"],
+                       "default_effort": "low", "is_default": True}
+    assert [r["is_default"] for r in rows] == [True, False, False]
+
+
+def test_a_paged_list_is_followed_to_its_end(fake_server):
+    got = fake_server.session("in", models="paged")
+    assert [r["model"] for r in got["models"]] == [r["model"] for r in _MODEL_ROWS]
+    sent = [m for m in fake_server.log()["got"] if m.get("method") == "model/list"]
+    assert [m["params"].get("cursor") for m in sent] == [None, "p2"]
+
+
+def test_an_older_cli_without_model_list_still_answers_the_account(fake_server):
+    got = fake_server.session("in", models="error")
+    assert codex_health._classify(got["account"]) is True
+    assert got["models"] is None
+
+
+def test_a_silent_model_list_costs_the_grace_not_the_timeout(fake_server, monkeypatch):
+    monkeypatch.setattr(codex_health, "_MODELS_GRACE_S", 0.3)
+    began = time.monotonic()
+    got = fake_server.session("in", models="silent")
+    assert codex_health._classify(got["account"]) is True
+    assert got["models"] is None
+    assert time.monotonic() - began < codex_health._RPC_TIMEOUT_S / 2
+
+
+def _measured(monkeypatch, tmp_path, account, models):
+    cli = _fake_cli(tmp_path)
+    monkeypatch.setenv("PATH", os.path.dirname(cli))
+    monkeypatch.setattr(codex_health, "probe_version", lambda p: "0.163.0")
+    monkeypatch.setattr(codex_health, "_app_server_session",
+                        lambda p: {"account": account, "models": models})
+    return codex_health.summary_refreshed()
+
+
+def test_the_snapshot_carries_the_models_and_the_catalog_serves_them(tmp_path, monkeypatch):
+    from fused_render.agent_backends import codex, registry
+    snap = _measured(monkeypatch, tmp_path, _SIGNED_IN, _MODEL_ROWS)
+    assert [r["id"] for r in snap["models"]] == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]
+    found = codex.discovered_models(snap)
+    assert [m.id for m in found] == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]
+    # levels past the one shared vocabulary are not offered
+    assert found[0].efforts == codex.EFFORTS and found[0].default_effort == "low"
+    # the catalog row follows the CLI: its list, its default
+    row = next(r for r in registry.catalog()["all"] if r["id"] == "codex")
+    assert [m["id"] for m in row["models"]] == ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"]
+    assert row["default_model"] == "gpt-6.3-astra"
+    assert "models" not in (row["health"] or {})
+    assert "gpt-6.3-astra" in codex.CODEX.model_ids(discovered=True)
+
+
+def test_an_unknown_listing_carries_the_last_models_a_sign_out_drops_them(tmp_path, monkeypatch):
+    assert _measured(monkeypatch, tmp_path, _SIGNED_IN, _MODEL_ROWS)["models"]
+    # signed in, but `model/list` could not tell: the last list stands
+    snap = _measured(monkeypatch, tmp_path, _SIGNED_IN, None)
+    assert [r["id"] for r in snap["models"]][0] == "gpt-6.3-astra"
+    # the whole probe could not tell: still carried
+    snap = _measured(monkeypatch, tmp_path, None, None)
+    assert snap["signed_in"] is None and snap["models"]
+    # a definite sign-out: no account, no models
+    snap = _measured(monkeypatch, tmp_path, _SIGNED_OUT, None)
+    assert snap["signed_in"] is False and snap["models"] is None
+    # ...nor carried across CODEX_HOMEs
+    _measured(monkeypatch, tmp_path, _SIGNED_IN, _MODEL_ROWS)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "elsewhere"))
+    assert _measured(monkeypatch, tmp_path, None, None)["models"] is None
+
+
+def test_without_a_listing_the_static_seed_stands(tmp_path, monkeypatch):
+    from fused_render.agent_backends import codex, registry
+    _measured(monkeypatch, tmp_path, _SIGNED_IN, None)
+    assert codex.discovered_models(None) is None
+    row = next(r for r in registry.catalog()["all"] if r["id"] == "codex")
+    assert [m["id"] for m in row["models"]] == [m.id for m in codex.MODELS]
+    assert row["default_model"] == codex.CODEX.default_model
 
 
 def test_a_server_request_with_our_id_is_not_mistaken_for_a_reply(fake_server):
@@ -358,7 +495,7 @@ def test_the_child_gets_codex_home_as_found_and_no_python_path(fake_server, monk
 
 def test_signed_in_without_a_cli_is_unknown(monkeypatch):
     assert codex_health.signed_in(None) is None
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_OUT)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_OUT, "models": None})
     assert codex_health.signed_in("/x/codex") is False
 
 
@@ -414,7 +551,7 @@ def test_snapshot_is_cached_then_served_from_disk(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(codex_health, "probe_version",
                         lambda p: calls.append(p) or "0.163.0")
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_IN)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_IN, "models": None})
     first = codex_health.summary()
     assert first["version"] == "0.163.0" and first["signed_in"] is True
     assert os.path.isfile(codex_health._cache_path())
@@ -430,7 +567,7 @@ def test_an_upgraded_binary_or_a_moved_home_invalidates_the_cache(tmp_path, monk
     calls = []
     monkeypatch.setattr(codex_health, "probe_version",
                         lambda p: calls.append(p) or "0.163.0")
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_IN)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_IN, "models": None})
     codex_health.summary()
     os.utime(cli, (time.time() + 100, time.time() + 100))
     codex_health.summary()
@@ -447,9 +584,9 @@ def test_an_unknown_probe_carries_the_last_account_forward(tmp_path, monkeypatch
     cli = _fake_cli(tmp_path)
     monkeypatch.setenv("PATH", os.path.dirname(cli))
     monkeypatch.setattr(codex_health, "probe_version", lambda p: "0.163.0")
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_IN)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_IN, "models": None})
     assert codex_health.summary()["account"]["method"] == "chatgpt"
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: None)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": None, "models": None})
     snap = codex_health.summary_refreshed()
     assert snap["signed_in"] is None
     assert snap["account"]["method"] == "chatgpt"
@@ -462,15 +599,15 @@ def test_a_definite_sign_out_does_not_carry_the_account(tmp_path, monkeypatch):
     cli = _fake_cli(tmp_path)
     monkeypatch.setenv("PATH", os.path.dirname(cli))
     monkeypatch.setattr(codex_health, "probe_version", lambda p: "0.163.0")
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_IN)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_IN, "models": None})
     codex_health.summary()
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_OUT)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_OUT, "models": None})
     snap = codex_health.summary_refreshed()
     assert snap["signed_in"] is False and snap["account"] is None
 
 
 def test_refresh_re_probes_and_a_corrupt_cache_is_tolerated(monkeypatch):
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: None)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": None, "models": None})
     os.makedirs(os.path.dirname(codex_health._cache_path()), exist_ok=True)
     with open(codex_health._cache_path(), "w") as f:
         f.write("{not json")
@@ -872,7 +1009,7 @@ def test_disabled_health_serves_the_cache_never_a_measure(tmp_path, monkeypatch)
     cli = _fake_cli(tmp_path)
     monkeypatch.setenv("PATH", os.path.dirname(cli))
     monkeypatch.setattr(codex_health, "probe_version", lambda p: "0.163.0")
-    monkeypatch.setattr(codex_health, "_app_server_probe", lambda p: _SIGNED_IN)
+    monkeypatch.setattr(codex_health, "_app_server_session", lambda p: {"account": _SIGNED_IN, "models": None})
     codex_health.summary()  # measured while the switch was on
     _codex_switch(monkeypatch, False)
     _no_spawn(monkeypatch)

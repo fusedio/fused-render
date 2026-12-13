@@ -2327,6 +2327,26 @@ def test_codex_defaults_keep_the_model_raw(agent, target):
     assert agent._defaults(file, SID_CODEX)["model"] == "claude-sonnet-4.5"
 
 
+def test_a_new_codex_chat_opens_on_the_plans_listed_default(agent, target):
+    """The cached health snapshot's `model/list` rows name the plan's default
+    (`is_default`); a new chat opens on it, and on the static seed without."""
+    file, _workdir = target
+    path = os.path.join(agent._home_dir(), agent._CODEX_HEALTH_FILE)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump({"models": [{"id": "gpt-6.3-astra", "is_default": True},
+                              {"id": "gpt-6-luna", "is_default": False}]}, fh)
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6.3-astra"
+    # Copilot never reads Codex's list
+    assert agent._defaults(file, backend="copilot")["model"] == "auto"
+    with open(path, "w") as fh:
+        json.dump({"models": None}, fh)
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6-luna"
+    with open(path, "w") as fh:
+        fh.write("{not json")
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6-luna"
+
+
 def test_codex_history_notice_and_window(agent, target):
     """The first-turn notice row is matched by its shape (system /
     task_notification) on any non-Claude transcript, never by its words;
