@@ -6835,14 +6835,21 @@ def _codex_listed_default() -> str:
     `model/list`, `is_default`), or "" when it lists none — then a new chat
     falls to `_NEW_CHAT_MODELS`. Read raw, as `_copilot_listed_efforts` is:
     which model the plan defaults to is not a question of the probe's
-    freshness. Absent, unreadable or malformed → ""."""
+    freshness — but it is a question of WHICH credential store: a snapshot
+    measured under another CODEX_HOME (`config_dir`, `codex_health.
+    config_dir`'s rule copied) names another login's plan, so it counts as
+    none, as the catalog's own read does. Absent, unreadable or malformed
+    → ""."""
     try:
         with open(os.path.join(_home_dir(), _CODEX_HEALTH_FILE),
                   encoding="utf-8") as fh:
             snap = json.load(fh)
     except (OSError, ValueError):
         return ""
-    rows = snap.get("models") if isinstance(snap, dict) else None
+    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+    if not isinstance(snap, dict) or snap.get("config_dir") != home:
+        return ""
+    rows = snap.get("models")
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, dict) and row.get("is_default") is True:
             mid = row.get("id")

@@ -406,6 +406,13 @@ def test_an_unknown_listing_carries_the_last_models_a_sign_out_drops_them(tmp_pa
     # the whole probe could not tell: still carried
     snap = _measured(monkeypatch, tmp_path, None, None)
     assert snap["signed_in"] is None and snap["models"]
+    # another account signed in to the same home, its listing failed: the
+    # first account's plan list is not carried to it
+    other = {"account": {"type": "chatgpt", "email": "other@example.com",
+                         "planType": "pro"}, "requiresOpenaiAuth": True}
+    snap = _measured(monkeypatch, tmp_path, other, None)
+    assert snap["signed_in"] is True and snap["models"] is None
+    _measured(monkeypatch, tmp_path, _SIGNED_IN, _MODEL_ROWS)
     # a definite sign-out: no account, no models
     snap = _measured(monkeypatch, tmp_path, _SIGNED_OUT, None)
     assert snap["signed_in"] is False and snap["models"] is None

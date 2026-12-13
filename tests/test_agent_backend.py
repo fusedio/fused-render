@@ -2327,16 +2327,23 @@ def test_codex_defaults_keep_the_model_raw(agent, target):
     assert agent._defaults(file, SID_CODEX)["model"] == "claude-sonnet-4.5"
 
 
-def test_a_new_codex_chat_opens_on_the_plans_listed_default(agent, target):
+def test_a_new_codex_chat_opens_on_the_plans_listed_default(agent, target, tmp_path, monkeypatch):
     """The cached health snapshot's `model/list` rows name the plan's default
-    (`is_default`); a new chat opens on it, and on the static seed without."""
+    (`is_default`); a new chat opens on it — only when the snapshot was
+    measured under this CODEX_HOME — and on the static seed without."""
     file, _workdir = target
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     path = os.path.join(agent._home_dir(), agent._CODEX_HEALTH_FILE)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as fh:
-        json.dump({"models": [{"id": "gpt-6.3-astra", "is_default": True},
+        json.dump({"config_dir": str(tmp_path / "codex"),
+                   "models": [{"id": "gpt-6.3-astra", "is_default": True},
                               {"id": "gpt-6-luna", "is_default": False}]}, fh)
     assert agent._defaults(file, backend="codex")["model"] == "gpt-6.3-astra"
+    # another credential store's plan is not this one's
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "elsewhere"))
+    assert agent._defaults(file, backend="codex")["model"] == "gpt-6-luna"
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     # Copilot never reads Codex's list
     assert agent._defaults(file, backend="copilot")["model"] == "auto"
     with open(path, "w") as fh:

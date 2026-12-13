@@ -535,13 +535,34 @@ def cached_models() -> Optional[list]:
     """The last snapshot's `models`, read raw (no freshness gate: the plan's
     list does not go stale with the PATH), or None. What `agent_backends.
     codex.discovered_models` falls back to when the catalog has no row to
-    read — and, for a probe that could not tell, what `_measure` carries
-    forward from the same CODEX_HOME."""
+    read. Not what `_measure` carries: that is `_carried_models`, which also
+    asks that the account be the same one."""
     prev = _read_cache()
     if not prev or prev.get("config_dir") != config_dir():
         return None
     rows = prev.get("models")
     return list(rows) if isinstance(rows, list) and rows else None
+
+
+def _same_account(a, b) -> bool:
+    """Whether two snapshot `account`s are the same signed-in user: same
+    method, email and plan. Two unknowns are never "the same"."""
+    if not isinstance(a, dict) or not isinstance(b, dict) or not a.get("method"):
+        return False
+    return all(a.get(k) == b.get(k) for k in ("method", "email", "plan"))
+
+
+def _carried_models(acct: Optional[dict]) -> Optional[list]:
+    """The last snapshot's `models`, for a measure whose listing could not
+    tell — from the same CODEX_HOME (`cached_models`) and ONLY for the same
+    account (`_same_account`), as `copilot_health._carried_models` binds its
+    list: the list is the plan's, and a new `codex login` in one home may
+    be another plan. A measure that cannot name its user, or names another,
+    carries nothing and the static seed shows until the next listing."""
+    prev = _read_cache()
+    if not prev or not _same_account(prev.get("account"), acct):
+        return None
+    return cached_models()
 
 
 #: The CLI's account `type` → the snapshot's `method`. `apiKey` is respelled
@@ -745,9 +766,10 @@ def _measure(allow_shell: bool = True) -> dict:
         acct = _carried_account() if usable else None
     if usable and signed is not False and models is None:
         # Nor the pickers' list: a probe whose `model/list` could not tell
-        # (a timeout, an error) keeps the last list this CODEX_HOME measured.
-        # A definite sign-out drops it — no account, no models.
-        models = cached_models()
+        # (a timeout, an error) keeps the last list this CODEX_HOME measured
+        # for this same account. A definite sign-out drops it — no account,
+        # no models.
+        models = _carried_models(acct)
 
     return {
         "found": usable,
