@@ -16,12 +16,20 @@
 * Codex has `turn/steer`, but v1 does not use it: the host holds a mid-turn
   message in `inbox/` until the turn's `result`, as Copilot's host does.
 
-The model list is a seed, not a probe: `model/list` is dynamic and
-plan-dependent (a Go plan listed three), so the catalog names the ids the
-build machine's account offered, `gpt-6-luna` first because it is that
-plan's default. Ids are passed through to `turn/start` unvalidated, as
-Claude's and Copilot's are, so a user may type one this list has not caught
-up with.
+THE MODEL LIST COMES FROM THE CLI. `codex_health` asks the app-server's
+`model/list` (the list Codex's own `/model` picker shows, per plan, with each
+model's effort levels and the plan's default) in the same spawn as its
+sign-in read, and stores it in the snapshot; `discovered_models` serves that
+in place of the static `MODELS` below, the plan's default first. A new
+OpenAI model therefore shows up with the CLI that knows it — no change here.
+
+`MODELS` is only the SEED for before the first probe (or with no CLI): the
+build machine's list from Codex CLI 0.177.4 on 2026-12-13. `default_model`
+stays `gpt-6-luna` rather than that account's default because it is listed
+on every plan measured so far (a Go plan listed three); the discovered list's
+own default replaces it once the probe has run. Ids are passed through to
+`turn/start` unvalidated, as Claude's and Copilot's are, so a user may type
+one this list has not caught up with.
 """
 from __future__ import annotations
 
@@ -30,9 +38,14 @@ import shlex
 from fused_render.agent_backends.base import Backend, Caps, Model
 
 MODELS = (
-    Model("gpt-6-luna", "GPT-6 Luna"),
+    Model("gpt-6.3-astra", "GPT-6.3 Astra"),
+    Model("gpt-6.2-sol", "GPT-6.2 Sol"),
+    Model("gpt-6.2-astra", "GPT-6.2 Astra"),
+    Model("gpt-6.1-terra", "GPT-6.1 Terra"),
     Model("gpt-6.1-sol", "GPT-6.1 Sol"),
-    Model("gpt-5.6-terra", "GPT-5.6 Terra"),
+    Model("gpt-6-astra", "GPT-6 Astra"),
+    Model("gpt-6-sol", "GPT-6 Sol"),
+    Model("gpt-6-luna", "GPT-6 Luna"),
     Model("gpt-5.6-luna", "GPT-5.6 Luna"),
 )
 
@@ -60,6 +73,40 @@ def _health_cached():
     from fused_render import codex_health
     cached = codex_health.cached()
     return codex_health._public(cached) if cached else None
+
+
+def discovered_models(snapshot=None):
+    """The account's models as the cached health snapshot lists them
+    (`codex_health.normalize_models` rows off `model/list`, the plan's
+    default first), as `Model`s — or None when nothing is cached, so the
+    static `MODELS` stand. Each row's efforts are the CLI's, kept to the one
+    vocabulary every agent shares (`EFFORTS`): a level beyond it (0.177.4
+    lists `ultra` and `persistent` for some models) is not offered, exactly
+    as Copilot's extra levels are not."""
+    rows = snapshot.get("models") if isinstance(snapshot, dict) else None
+    if not isinstance(rows, list) or not rows:
+        from fused_render import codex_health
+        rows = codex_health.cached_models()
+    if not rows:
+        return None
+    out, seen = [], set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        mid = str(row.get("id") or "").strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        efforts = row.get("efforts")
+        efforts = tuple(e for e in EFFORTS if e in efforts) \
+            if isinstance(efforts, list) else None
+        out.append(Model(
+            mid, str(row.get("label") or mid),
+            reasoning=bool(efforts) if efforts is not None else True,
+            efforts=efforts,
+            default_effort=str(row.get("default_effort") or ""),
+        ))
+    return tuple(out) or None
 
 
 CODEX = Backend(
@@ -101,4 +148,8 @@ CODEX = Backend(
     health_cached=_health_cached,
     routes_prefix="/api/codex",
     pref_key="codex_enabled",
+    discovered_models=discovered_models,
+    # The discovered list leads with the plan's own default
+    # (`normalize_models`), so the catalog's default follows the CLI's.
+    default_from_discovered=True,
 )

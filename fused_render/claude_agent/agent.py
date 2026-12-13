@@ -318,6 +318,10 @@ _GH_CANDIDATES = ("/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh",
 # (`storage.home_dir()`, which `appenv.home_dir()` resolves to). Its
 # `account.method` says which credential a spawn should carry (D10).
 _COPILOT_HEALTH_FILE = "copilot-health.json"
+# Codex's twin (`codex_health.py`). Its `models` rows are the CLI's own
+# `model/list` for the signed-in plan, the plan's default first and flagged
+# `is_default` — what a new Codex chat opens on (`_codex_listed_default`).
+_CODEX_HEALTH_FILE = "codex-health.json"
 
 # The user-facing name of each backend, for refusals this module words itself
 # (`_backend_disabled_error`). `agent_backends.<id>.label` is the app-side
@@ -341,7 +345,9 @@ _NO_PREAPPROVE_BACKENDS = ("codex", "gemini", "opencode", "cursor")
 
 # What a NEW chat's model pill opens on, per non-Claude backend (Claude's
 # comes from ~/.claude/settings.json, `_global_defaults`). A COPY of each
-# `agent_backends/<id>.py` `default_model`, pinned equal by a test.
+# `agent_backends/<id>.py` `default_model`, pinned equal by a test. Codex's is
+# the fallback only: the plan's own default off the cached health snapshot
+# (`_codex_listed_default`) comes first, as the catalog's does.
 _NEW_CHAT_MODELS = {"copilot": "auto", "codex": "gpt-6-luna", "gemini": "auto",
                     "opencode": "anthropic/claude-sonnet-5-5", "cursor": "auto"}
 
@@ -6821,6 +6827,34 @@ def _copilot_listed_efforts(model: str):
                 return tuple(str(e) for e in efforts)
             return tuple(_EFFORT_LEVELS)
     return None
+
+
+def _codex_listed_default() -> str:
+    """The model the cached Codex health snapshot says is the signed-in
+    plan's default (`codex_health.normalize_models` rows off the CLI's
+    `model/list`, `is_default`), or "" when it lists none — then a new chat
+    falls to `_NEW_CHAT_MODELS`. Read raw, as `_copilot_listed_efforts` is:
+    which model the plan defaults to is not a question of the probe's
+    freshness — but it is a question of WHICH credential store: a snapshot
+    measured under another CODEX_HOME (`config_dir` vs `agent_roots.
+    codex_cli_home`, invariant 16) names another login's plan, so it counts as
+    none, as the catalog's own read does. Absent, unreadable or malformed
+    → ""."""
+    try:
+        with open(os.path.join(_home_dir(), _CODEX_HEALTH_FILE),
+                  encoding="utf-8") as fh:
+            snap = json.load(fh)
+    except (OSError, ValueError):
+        return ""
+    if (not isinstance(snap, dict)
+            or snap.get("config_dir") != _agent_roots.codex_cli_home()):
+        return ""
+    rows = snap.get("models")
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict) and row.get("is_default") is True:
+            mid = row.get("id")
+            return mid.strip() if isinstance(mid, str) else ""
+    return ""
 
 
 def _copilot_signs_in_with_gh() -> bool:
@@ -14511,7 +14545,8 @@ def _defaults(file: str, session_id: str = "", backend: str = "") -> dict:
     # A BRAND-NEW CHAT TAKES THE GLOBAL PREFERENCE AND NOTHING ELSE — see the
     # docstring for why the folder ladder that used to run here is gone.
     if _non_claude(backend):
-        model, source = _NEW_CHAT_MODELS.get(backend, ""), "backend"
+        listed = _codex_listed_default() if backend == "codex" else ""
+        model, source = listed or _NEW_CHAT_MODELS.get(backend, ""), "backend"
     else:
         model, effort = _global_defaults()
         if model or effort:

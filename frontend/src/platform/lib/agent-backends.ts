@@ -110,15 +110,26 @@ export const COPILOT_FALLBACK: AgentBackendRow = {
  *  until the server says otherwise (D17). Unlike Copilot, model and mode are
  *  per turn on Codex's wire, so both live switches are on (§7).
  *  KEEP IN SYNC BY HAND with fused_render/agent_backends/codex.py — pinned
- *  field for field by tests/test_agent_backend_pins.py. */
+ *  field for field by tests/test_agent_backend_pins.py.
+ *
+ *  THE MODELS HERE ARE THE STATIC SEED. Once the server has asked the CLI's
+ *  `model/list` which models the signed-in plan may run (carried in the
+ *  Codex health snapshot), the catalog row serves that list instead, with
+ *  each model's effort levels and the plan's default first — so a new
+ *  OpenAI model needs no edit here. */
 export const CODEX_FALLBACK: AgentBackendRow = {
   id: "codex",
   label: "Codex",
   enabled: false,
   models: [
-    { id: "gpt-6-luna", label: "GPT-6 Luna" },
+    { id: "gpt-6.3-astra", label: "GPT-6.3 Astra" },
+    { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" },
+    { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" },
+    { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
     { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
-    { id: "gpt-5.6-terra", label: "GPT-5.6 Terra" },
+    { id: "gpt-6-astra", label: "GPT-6 Astra" },
+    { id: "gpt-6-sol", label: "GPT-6 Sol" },
+    { id: "gpt-6-luna", label: "GPT-6 Luna" },
     { id: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
   ],
   default_model: "gpt-6-luna",

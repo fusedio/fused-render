@@ -336,31 +336,62 @@ def _reap(proc: subprocess.Popen) -> None:
             return
 
 
-def _app_server_probe(path: str) -> Optional[dict]:
-    """Ask the CLI's app-server who is signed in: the `account/read` result,
-    or None when it would not say.
+#: The request ids the probe sends: `initialize`, `account/read`, then the
+#: first `model/list` page; a follow-up page takes the next id up.
+_RPC_INIT, _RPC_ACCOUNT, _RPC_MODELS = 1, 2, 3
+#: `model/list` is paged (`nextCursor`). The page size asked for is far above
+#: any plan's list (nine on the build machine's plan, 0.177.4), so a second
+#: page is a surprise; the cap keeps a server that never stops paging from
+#: pinning the probe.
+_MODELS_PAGE_SIZE = 200
+_MODELS_MAX_PAGES = 5
+#: How long the probe keeps waiting for `model/list` once `account/read` has
+#: answered. An older CLI that never answers the method must not stretch every
+#: health read to the full `_RPC_TIMEOUT_S`; an error reply ends it at once.
+_MODELS_GRACE_S = 3.0
 
-    `initialize` → (its reply) → the `initialized` notification and
-    `account/read {refreshToken: false}` — the notification is required
-    before any other request, so the second write waits for the first reply.
-    `refreshToken: false` keeps the read local: it reports the stored
-    credential and never refreshes it over the network. Timeout, a dead
-    child, an error reply, output we could not parse — all None, because
-    "could not tell" must never render as "sign in".
 
-    No `cwd=` (the fork argument in `_reap`) and no tempdir: `account/read`
-    needs no workspace, and nothing here creates a thread for a cwd to name.
+def _app_server_session(path: str) -> dict:
+    """One `codex app-server` spawn, two questions: who is signed in, and
+    which models this account may run. `{"account": <account/read result> |
+    None, "models": <model/list rows, every page> | None}` — None for either
+    when the CLI would not say.
+
+    `initialize` → (its reply) → the `initialized` notification, then
+    `account/read {refreshToken: false}` and `model/list` together — the
+    notification is required before any other request, so those wait for the
+    first reply. `refreshToken: false` keeps the account read local: it
+    reports the stored credential and never refreshes it over the network.
+    `model/list` is the CLI's own picker list for the signed-in plan (what
+    `codex`'s `/model` offers), so the app never hand-keeps one. Timeout, a
+    dead child, an error reply, output we could not parse — all None,
+    because "could not tell" must never render as "sign in" nor as "no
+    models".
+
+    No `cwd=` (the fork argument in `_reap`) and no tempdir: neither read
+    needs a workspace, and nothing here creates a thread for a cwd to name.
     """
     proc = None
-    answer: list = []
+    acct_reply: list = []
+    rows: list = []
+    listing = {"done": False, "ok": False, "pages": 0}
+    got_account = threading.Event()
+    finished = threading.Event()
 
     def _send(*msgs: dict) -> None:
         for msg in msgs:
             proc.stdin.write(json.dumps(msg) + "\n")
         proc.stdin.flush()
 
+    def _models_request(rid: int, cursor: Optional[str]) -> dict:
+        params: dict = {"limit": _MODELS_PAGE_SIZE}
+        if cursor:
+            params["cursor"] = cursor
+        return {"id": rid, "method": "model/list", "params": params}
+
     def _reader(stream) -> None:
-        # Runs until EOF or the answer; the deadline is kept by the join below.
+        # Runs until EOF or both answers; the deadline is kept by the waits
+        # below. Whatever ends it, the waiters are released.
         try:
             for line in stream:
                 try:
@@ -371,17 +402,39 @@ def _app_server_probe(path: str) -> Optional[dict]:
                 # `method`); only a reply to one of ours is read here.
                 if not isinstance(msg, dict) or "method" in msg:
                     continue
-                if msg.get("id") == 1:
+                rid = msg.get("id")
+                if rid == _RPC_INIT:
                     if not isinstance(msg.get("result"), dict):
                         return  # initialize refused: unknown
                     _send({"method": "initialized"},
-                          {"id": 2, "method": "account/read",
-                           "params": {"refreshToken": False}})
-                elif msg.get("id") == 2:
-                    answer.append(msg)
+                          {"id": _RPC_ACCOUNT, "method": "account/read",
+                           "params": {"refreshToken": False}},
+                          _models_request(_RPC_MODELS, None))
+                elif rid == _RPC_ACCOUNT:
+                    acct_reply.append(msg)
+                    got_account.set()
+                elif (isinstance(rid, int) and rid >= _RPC_MODELS
+                      and not listing["done"]):
+                    result = msg.get("result")
+                    data = result.get("data") if isinstance(result, dict) else None
+                    if not isinstance(data, list):
+                        listing["done"] = True  # an error: an older CLI
+                    else:
+                        rows.extend(data)
+                        listing["pages"] += 1
+                        cursor = result.get("nextCursor")
+                        if (isinstance(cursor, str) and cursor
+                                and listing["pages"] < _MODELS_MAX_PAGES):
+                            _send(_models_request(rid + 1, cursor))
+                        else:
+                            listing["ok"] = listing["done"] = True
+                if got_account.is_set() and listing["done"]:
                     return
         except (OSError, ValueError):
             pass
+        finally:
+            got_account.set()
+            finished.set()
 
     try:
         proc = subprocess.Popen(
@@ -390,27 +443,38 @@ def _app_server_probe(path: str) -> Optional[dict]:
             stderr=subprocess.DEVNULL, env=_child_env(),
             **SUBPROCESS_KWARGS,
         )
-        _send({"id": 1, "method": "initialize",
+        _send({"id": _RPC_INIT, "method": "initialize",
                "params": {"clientInfo": {"name": "fused-render", "version": "1"}}})
         thread = threading.Thread(target=_reader, args=(proc.stdout,), daemon=True)
         thread.start()
-        thread.join(_RPC_TIMEOUT_S)
+        began = time.monotonic()
+        got_account.wait(_RPC_TIMEOUT_S)
+        left = _RPC_TIMEOUT_S - (time.monotonic() - began)
+        finished.wait(max(0.0, min(left, _MODELS_GRACE_S)))
     except (OSError, ValueError, subprocess.SubprocessError):
-        return None
+        return {"account": None, "models": None}
     finally:
         if proc is not None:
             _reap(proc)
-    if not answer:
-        return None
-    result = answer[0].get("result")
-    return result if isinstance(result, dict) else None
+    result = acct_reply[0].get("result") if acct_reply else None
+    return {"account": result if isinstance(result, dict) else None,
+            "models": list(rows) if listing["ok"] else None}
+
+
+def _app_server_probe(path: str) -> Optional[dict]:
+    """The `account/read` result alone, or None when the CLI would not say
+    (`_app_server_session`)."""
+    return _app_server_session(path)["account"]
 
 
 def _sign_in(path: str) -> tuple:
-    """`(signed, result)` — one app-server probe, classified. `result` is the
-    raw `account/read` reply (None when there was none), for `account`."""
-    result = _app_server_probe(path)
-    return _classify(result), result
+    """`(signed, result, models)` — one app-server spawn, classified.
+    `result` is the raw `account/read` reply (None when there was none), for
+    `account`; `models` is `model/list`'s raw rows (None when it would not
+    say), for `normalize_models`."""
+    got = _app_server_session(path)
+    result = got.get("account")
+    return _classify(result), result, got.get("models")
 
 
 def signed_in(path: Optional[str] = None) -> Optional[bool]:
@@ -422,8 +486,83 @@ def signed_in(path: Optional[str] = None) -> Optional[bool]:
     worth trusting (an `auth.json` may hold an expired login), so None.
     """
     if path:
-        return _sign_in(path)[0]
+        return _classify(_app_server_probe(path))
     return None
+
+
+# --- the account's models -----------------------------------------------------
+
+
+def normalize_models(raw) -> list:
+    """`model/list`'s rows as the snapshot stores them: `{id, label,
+    description, efforts, default_effort, is_default}`, in the CLI's order
+    with its default row moved first, hidden rows (`hidden: true`, which the
+    CLI's own picker leaves out) and malformed or duplicate rows dropped.
+
+    `efforts` is the CLI's `supportedReasoningEfforts[].reasoningEffort`
+    verbatim; which of them the app offers is `agent_backends.codex`'s call
+    (it keeps the one effort vocabulary every agent shares). None when the
+    row did not say, so the backend's list stands."""
+    out, seen = [], set()
+    if not isinstance(raw, list):
+        return out
+    for row in raw:
+        if not isinstance(row, dict) or row.get("hidden") is True:
+            continue
+        mid = str(row.get("model") or row.get("id") or "").strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        efforts = row.get("supportedReasoningEfforts")
+        if isinstance(efforts, list):
+            efforts = [str(e.get("reasoningEffort")) for e in efforts
+                       if isinstance(e, dict) and e.get("reasoningEffort")]
+        else:
+            efforts = None
+        out.append({
+            "id": mid,
+            "label": str(row.get("displayName") or mid),
+            "description": str(row.get("description") or "") or None,
+            "efforts": efforts,
+            "default_effort": str(row.get("defaultReasoningEffort") or ""),
+            "is_default": row.get("isDefault") is True,
+        })
+    out.sort(key=lambda r: not r["is_default"])  # stable: CLI order otherwise
+    return out
+
+
+def cached_models() -> Optional[list]:
+    """The last snapshot's `models`, read raw (no freshness gate: the plan's
+    list does not go stale with the PATH), or None. What `agent_backends.
+    codex.discovered_models` falls back to when the catalog has no row to
+    read. Not what `_measure` carries: that is `_carried_models`, which also
+    asks that the account be the same one."""
+    prev = _read_cache()
+    if not prev or prev.get("config_dir") != config_dir():
+        return None
+    rows = prev.get("models")
+    return list(rows) if isinstance(rows, list) and rows else None
+
+
+def _same_account(a, b) -> bool:
+    """Whether two snapshot `account`s are the same signed-in user: same
+    method, email and plan. Two unknowns are never "the same"."""
+    if not isinstance(a, dict) or not isinstance(b, dict) or not a.get("method"):
+        return False
+    return all(a.get(k) == b.get(k) for k in ("method", "email", "plan"))
+
+
+def _carried_models(acct: Optional[dict]) -> Optional[list]:
+    """The last snapshot's `models`, for a measure whose listing could not
+    tell — from the same CODEX_HOME (`cached_models`) and ONLY for the same
+    account (`_same_account`), as `copilot_health._carried_models` binds its
+    list: the list is the plan's, and a new `codex login` in one home may
+    be another plan. A measure that cannot name its user, or names another,
+    carries nothing and the static seed shows until the next listing."""
+    prev = _read_cache()
+    if not prev or not _same_account(prev.get("account"), acct):
+        return None
+    return cached_models()
 
 
 #: The CLI's account `type` → the snapshot's `method`. `apiKey` is respelled
@@ -570,7 +709,8 @@ def add_to_shell_path() -> dict:
 
 _CACHE_NAME = "codex-health.json"
 _LOCK = threading.Lock()
-_CACHE_VERSION = 1
+#: 2: the snapshot carries `models` (2026-12-13); a 1 re-measures once.
+_CACHE_VERSION = 2
 _MAX_AGE_S = 60.0
 
 
@@ -614,14 +754,22 @@ def _measure(allow_shell: bool = True) -> dict:
             on_shell_path = _shell_probe() is not None
     fix = path_fix(path) if (usable and on_shell_path is False) else None
 
-    # One app-server spawn answers both "signed in?" and "as whom?".
-    signed, result = _sign_in(path) if usable else (None, None)
+    # One app-server spawn answers "signed in?", "as whom?" and "which
+    # models?" (the catalog's `discovered_models`).
+    signed, result, raw_models = _sign_in(path) if usable else (None, None, None)
     acct = account(result) if signed else None
+    models = (normalize_models(raw_models) or None) if signed and raw_models else None
     if signed is None:
         # A probe that could not tell is no news about the credential, so the
         # last snapshot's account stands: one slow read must not blank the
         # strip's "Signed in as …" row.
         acct = _carried_account() if usable else None
+    if usable and signed is not False and models is None:
+        # Nor the pickers' list: a probe whose `model/list` could not tell
+        # (a timeout, an error) keeps the last list this CODEX_HOME measured
+        # for this same account. A definite sign-out drops it — no account,
+        # no models.
+        models = _carried_models(acct)
 
     return {
         "found": usable,
@@ -644,10 +792,9 @@ def _measure(allow_shell: bool = True) -> dict:
         # `codex doctor` exists but is not consulted (D10); kept so the
         # snapshots share a shape.
         "doctor": None,
-        # Copilot's snapshot carries the account's discovered model list
-        # here (COPILOT D11a); Codex's static catalog stands, so None —
-        # kept, again, so the three snapshots share one shape.
-        "models": None,
+        # The account's own model list off `model/list`
+        # (`normalize_models` rows), or None: the static seed stands.
+        "models": models,
         "on_shell_path": on_shell_path,
         "path_fix_command": fix["command"] if fix else None,
         "checked_at": time.time(),
