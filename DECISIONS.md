@@ -5958,7 +5958,7 @@ Amends D1624, D1630.
 
 ## D1633: From the left bar, an open shows the chat's place in the left tab on the Tasks page too (2026-12-13)
 Amends D1604.
-- **Decision.** With the rail on the left, every open of a task from it (a ring's double-click, its card's Open, a + menu or count-list pick) shows the task's place as the active left tab and its chat in the right panel, whatever page is on screen: the Tasks page no longer holds its tab (`place-tab` `showPlaceTab`). With the rail on the right, D1604 stands: the Tasks tab never moves.
+- **Decision.** With the rail on the left, every open of a task from it (a ring's double-click, its card's Open, a + menu pick) shows the task's place as the active left tab and its chat in the right panel, whatever page is on screen: the Tasks page no longer holds its tab (`place-tab` `showPlaceTab`). With the rail on the right, D1604 stands: the Tasks tab never moves. A ring's single press and a count-list pick still open the card first (D1615); its Open is the open.
 - **Why.** Akshil, 2026-12-13: "from left rail any time we open or double click it opens left tab as well as right tab, no matter if it is tasks page or not". On the left the rail is the window's task list, not the Tasks page's companion, so one press should always land on the same two panes.
 
 ## D1634: The left +'s Tasks-page row reads "Open tasks" (2026-12-13)
