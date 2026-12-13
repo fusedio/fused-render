@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-11T11:32:35.562Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Reply with only the word pong.\" into combobox \"Ask Claude about this folder…\"",
+        "target": {
+          "role": "combobox",
+          "name": "Ask Claude about this folder…",
+          "placeholder": "Ask Claude about this folder…"
+        },
+        "value": "Reply with only the word pong."
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/chat-live.e2e.ts::A%20live%20chat%20beside%20a%20folder::the%20panel%27s%20task%20head%20ends%20on%20the%20path%20bar%27s%20line",
+      "targetId": "chromium",
+      "instructionDigest": "2c95bec073b099edcf379ec1a10b005d1dc65e1a634fe1cf82f132a97628cd50",
+      "paramsDigest": "b755fbe075510f177ce16bc1c776e80a9acdb48d99180781820fc5b8264843d7",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "The side panel's \"Ask Claude about this folder…\" combobox now holds \"Reply with only the word pong.\" as its value. I did not press Send, since the step only asked to write the message.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/1a563109-cb96-48a8-b46a-3d9f3cae4e68/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F1a563109-cb96-48a8-b46a-3d9f3cae4e68%2Fproject:",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/1a563109-cb96-48a8-b46a-3d9f3cae4e68/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F1a563109-cb96-48a8-b46a-3d9f3cae4e68%2Fproject:",
+    "endAnchors": [
+      {
+        "role": "combobox",
+        "name": "Ask Claude about this folder…",
+        "text": "Reply with only the word pong.",
+        "placeholder": "Ask Claude about this folder…",
+        "value": "Reply with only the word pong."
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "combobox",
+        "name": "Ask Claude about this folder…",
+        "placeholder": "Ask Claude about this folder…"
+      }
+    ],
+    "endWaitMs": 10111,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

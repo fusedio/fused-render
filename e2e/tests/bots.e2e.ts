@@ -1,6 +1,9 @@
 // The Bots page (/bots): its bot list, the New bot flow, a bot's menu and
 // settings, and the Browsers dialog.
 //
+// Expects that follow a create, rename or delete wait 15 s, not the default
+// 5: on the loaded shared Mac the server's create has taken ~5 s.
+//
 // The page renders in the shell's tab iframe titled "Bots" (`page` below); the
 // dialogs it opens render inside that frame too. Bare /bots redirects to a
 // bot's chat (/bots/<id>), so each test waits for that before acting. No test
@@ -36,8 +39,8 @@ describe('Bots page', () => {
     });
     await page.getByRole('button', 'Create bot').click();
 
-    await expect(page.locator('#botlist').getByText(name)).toBeVisible();
-    await expect(page.getByRole('combobox', `Message ${name}`)).toBeVisible();
+    await expect(page.locator('#botlist').getByText(name)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('combobox', `Message ${name}`)).toBeVisible({ timeout: 15_000 });
     expect((await bots.list()).map((b) => b.name)).toEqual([name]);
   });
 
@@ -61,7 +64,7 @@ describe('Bots page', () => {
     });
     await page.getByRole('alertdialog', 'Delete "Alpha Scout"?').getByRole('button', 'Delete').click();
 
-    await expect(list.getByText('Alpha Scout')).toHaveCount(0);
+    await expect(list.getByText('Alpha Scout')).toHaveCount(0, { timeout: 15_000 });
     await expect(list.getByText('Beta Scout')).toBeVisible();
     expect((await bots.list()).map((b) => b.name)).toEqual(['Beta Scout']);
   });
@@ -79,7 +82,7 @@ describe('Bots page', () => {
       params: { old: 'Alpha Scout', name: 'Gamma Scout' },
     });
 
-    await expect(list.getByText('Gamma Scout')).toBeVisible();
+    await expect(list.getByText('Gamma Scout')).toBeVisible({ timeout: 15_000 });
     await expect(list.getByText('Alpha Scout')).toHaveCount(0);
     await expect(list.getByText('Beta Scout')).toBeVisible();
     expect((await bots.list()).map((b) => b.name).sort()).toEqual(['Beta Scout', 'Gamma Scout']);

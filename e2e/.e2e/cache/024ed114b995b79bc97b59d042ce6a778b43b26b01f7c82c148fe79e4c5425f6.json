@@ -1,0 +1,117 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-11T09:41:04.217Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "tap",
+        "summary": "tap link \"Tide Notes\"",
+        "target": {
+          "role": "link",
+          "name": "Tide Notes"
+        }
+      },
+      {
+        "name": "tap",
+        "summary": "tap button \"Show calendar\"",
+        "target": {
+          "role": "button",
+          "name": "Show calendar"
+        }
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/shell.e2e.ts::Tabs::reopening%20an%20app%20from%20Recent%20returns%20to%20its%20one%20tab%20in%20the%20view%20it%20left",
+      "targetId": "chromium",
+      "instructionDigest": "043009eb635fafda960beeb37a2d17446d99d825470c5ef244c250d787b4697e",
+      "paramsDigest": "9b58a4c113b19b897db5a5449d53a94f36c8a827fd0826d8f441929ec93109d3",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Opened Tide Notes from the left sidebar link (it was in the nav list, not under a \"Recent\" label) and tapped \"Show calendar\". The heading now reads \"Showing calendar\" and the URL has ?view=calendar.",
+    "startPath": "/home",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/746399f8-718e-4bf8-be69-9fef3d310f70/Tide%20Notes/index.html?view=calendar&_tabs=%2Fhome,.",
+    "endAnchors": [
+      {
+        "role": "tab",
+        "name": "Home"
+      },
+      {
+        "text": "Tide Notes"
+      },
+      {
+        "role": "button",
+        "name": "Search this folder"
+      },
+      {
+        "role": "link",
+        "name": "/"
+      },
+      {
+        "role": "link",
+        "name": "tmp"
+      },
+      {
+        "text": "/"
+      },
+      {
+        "name": "index.html"
+      },
+      {
+        "role": "button",
+        "name": "Bookmark this view"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "tab",
+        "name": "Home",
+        "states": [
+          "selected"
+        ]
+      },
+      {
+        "role": "button",
+        "name": "Customize"
+      },
+      {
+        "role": "combobox",
+        "name": "Search your files",
+        "placeholder": "Search your files — or paste a path like ~/Downloads"
+      },
+      {
+        "role": "button",
+        "name": "All files"
+      },
+      {
+        "text": "What do you want to build?"
+      },
+      {
+        "role": "textbox",
+        "name": "What do you want to build?",
+        "placeholder": "What do you want to build?"
+      },
+      {
+        "text": "Haiku"
+      },
+      {
+        "text": "Low"
+      }
+    ],
+    "endWaitMs": 14191,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

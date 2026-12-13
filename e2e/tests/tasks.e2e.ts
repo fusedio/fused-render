@@ -4,6 +4,9 @@
 // "Tasks"; the shell around it (sidebar, tab strip, the New task dialog) is the
 // top-level page. `page` below scopes locators to the iframe; `screen` is the
 // shell. The agent sees both.
+//
+// Expects that follow a server round-trip (create, archive) wait 15 s, not
+// the default 5: on the loaded shared Mac one has taken ~5 s.
 import { describe, expect } from 'e2e';
 import { appClaudeAuth, test } from './fixtures.ts';
 
@@ -40,7 +43,7 @@ describe('Tasks page', () => {
       params: { title: 'Old report' },
     });
 
-    await expect(row).toBeHidden();
+    await expect(row).toBeHidden({ timeout: 15_000 });
     // Archived rows leave the default listing (GET /api/tasks) too.
     expect(await tasks.list()).toEqual([]);
   });
@@ -96,8 +99,8 @@ describe('Running a task', { tags: ['claude'] }, () => {
       });
       await dialog.getByRole('button', 'Create').click();
 
-      await expect(screen.getByRole('dialog', 'New task')).toBeHidden();
-      await expect(row).toBeVisible();
+      await expect(screen.getByRole('dialog', 'New task')).toBeHidden({ timeout: 15_000 });
+      await expect(row).toBeVisible({ timeout: 15_000 });
       await expect(async () => {
         const task = (await tasks.list()).find((r) => r.title === title);
         expect(task?.status).toBe('done');

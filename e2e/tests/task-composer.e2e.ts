@@ -1,6 +1,9 @@
 // The right rail's side-panel composer ("New task on <folder>"), opened on a
 // seeded folder. Nothing here runs the app's `claude`: the one task it makes is
 // scheduled for tomorrow morning, hours after the test is over.
+//
+// The expect after the task's create waits 15 s, not the default 5: on the
+// loaded shared Mac the server's round-trip has taken ~5 s.
 import { describe, expect } from 'e2e';
 import { PROJECT, TASKS_FRAME, explorerPath, test } from './home-helpers.ts';
 
@@ -44,7 +47,7 @@ describe('Side-panel composer', () => {
     await panel.getByRole('link', prompt).waitFor();
     await app.open('/tasks?view=board');
 
-    await expect(page.getByRole('button', 'Upcoming Upcoming 1')).toBeVisible();
+    await expect(page.getByRole('button', 'Upcoming Upcoming 1')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('checkbox', `Select ${prompt}`)).toBeVisible();
     const task = (await taskDetails()).find((t) => t.title === prompt);
     expect(task).toMatchObject({ status: 'upcoming', model: 'haiku', effort: 'low', target: folder });

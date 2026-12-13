@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "trace-1",
+  "createdAt": "2026-12-11T09:55:37.017Z",
+  "payload": {
+    "actions": [
+      {
+        "name": "type",
+        "summary": "type \"Summarise the notes in this folder\" into combobox \"Ask Claude about this folder…\"",
+        "target": {
+          "role": "combobox",
+          "name": "Ask Claude about this folder…",
+          "placeholder": "Ask Claude about this folder…"
+        },
+        "value": "Summarise the notes in this folder"
+      }
+    ],
+    "executor": {
+      "name": "claude-code",
+      "version": "1"
+    },
+    "recordedFor": {
+      "testId": "tests/chat.e2e.ts::Background%20subagent::a%20background%20subagent%27s%20shell%20notices%20stay%20out%20of%20the%20main%20chat",
+      "targetId": "chromium",
+      "instructionDigest": "2c95bec073b099edcf379ec1a10b005d1dc65e1a634fe1cf82f132a97628cd50",
+      "paramsDigest": "40ccc126ba4d6617bfd7a78abe287998dfc9b25264eaa8b8f7b5d013697a2317",
+      "callIndex": 0,
+      "agent": "default"
+    },
+    "summary": "Typed \"Summarise the notes in this folder\" into the side panel's \"Ask Claude about this folder…\" box (#n8979). The box now shows that text. I did not send it.",
+    "startPath": "/explorer/view/tmp/fused-render-e2e-seeded/9453c1d0-4a6d-4595-acaf-e39c76d29efc/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F9453c1d0-4a6d-4595-acaf-e39c76d29efc%2Fproject:",
+    "endPath": "/explorer/view/tmp/fused-render-e2e-seeded/9453c1d0-4a6d-4595-acaf-e39c76d29efc/project?_tabs=%2Fhome,.&_right=chat:%2Ftmp%2Ffused-render-e2e-seeded%2F9453c1d0-4a6d-4595-acaf-e39c76d29efc%2Fproject:",
+    "endAnchors": [
+      {
+        "role": "combobox",
+        "name": "Ask Claude about this folder…",
+        "text": "Summarise the notes in this folder",
+        "placeholder": "Ask Claude about this folder…",
+        "value": "Summarise the notes in this folder"
+      }
+    ],
+    "goneAnchors": [
+      {
+        "role": "combobox",
+        "name": "Ask Claude about this folder…",
+        "placeholder": "Ask Claude about this folder…"
+      }
+    ],
+    "endWaitMs": 13395,
+    "keyedBy": {
+      "cacheSchema": "trace-1",
+      "policyVersion": "conservative/6",
+      "project": "838f4a35b7be4efacdaff36f3eb49f1a01543344ce72dd86fdace35b1c7767e1",
+      "platform": "web",
+      "engineName": "web",
+      "engineSpiVersion": 1,
+      "appIdentity": "f9f49ed79c2662c7f6e0522da33af26cd0588919fce8b674530ba7c83e5d217c",
+      "agentContextDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}
