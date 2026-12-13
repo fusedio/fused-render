@@ -274,7 +274,6 @@ import {
   moreLabel,
   slotsThatFit,
   SECTION_SLOTS_MAX,
-  type RailItem,
   type RailSection,
   queuedEditHref,
   railRows,
@@ -405,8 +404,8 @@ import { RailPanelTab } from "./RailPanelTab";
 import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./RailMoreList";
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
-import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
-import { inboxKeep, inboxWantsBot, inboxWantsTask } from "./rail-inbox";
+import { menuRank } from "./rail-menu-rows";
+import { inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, inboxWantsTask, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -518,7 +517,7 @@ function cardFocusSoon(cardId: string, focus: () => boolean): void {
  *  on the press). `seq` keys the mount: every press is a fresh card. */
 /** One item of the bar's list: a task's seat or the count item
  *  (claude-rail-lib `RailItem`), or — in the inbox (D1632) — a bot's seat. */
-type ListItem = RailItem | { kind: "bot"; bot: BotPulseRow };
+type ListItem = InboxItem;
 
 interface Card {
   seq: number;
@@ -1136,7 +1135,8 @@ export function ClaudeRail({
   const anyRing = allSeats.length + inboxBots.length > 0 && facesReady;
   // ONE LIST, SORTED BY STATUS AND RECENCY (claude-rail-lib `flatRail`;
   // owner, 2026-12-07): no active-tab section, nothing faded.
-  const baseSeats = useMemo(() => flatRail(allSeats), [allSeats]);
+  // The inbox's own order is the left +'s (rail-inbox `inboxSeatOrder`).
+  const baseSeats = useMemo(() => (inbox ? inboxSeatOrder(allSeats) : flatRail(allSeats)), [allSeats, inbox]);
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
   // and below the scrolled box — read on every scroll and whenever the
@@ -1757,7 +1757,9 @@ export function ClaudeRail({
   // too, by id, for whichever rail drew them last.
   const botEls = useRef(new Map<string, HTMLElement>());
   // A bot unpinned or hidden under the pointer takes its card with it.
-  const botIds = JSON.stringify(bots.map((b) => b.id));
+  // EVERY BOT THIS RAIL SEATS: the foot's pinned ones and the inbox's.
+  const railBots = useMemo(() => [...bots, ...inboxBots], [bots, inboxBots]);
+  const botIds = JSON.stringify(railBots.map((b) => b.id));
   // THE OUTGOING RAIL LETS GO (CodeRabbit on #2201): a page switch unmounts
   // this rail's rings with no leave event, so the shared machine would still
   // think the pointer or the focus rests on one — a preview stuck up, or a
@@ -2124,7 +2126,7 @@ export function ClaudeRail({
   // the unmoved pointer is not a hover (owner, 2026-11-04: "when I
   // unfavourite, a random task from above opens"). In the layout phase: the
   // engine's enter comes after the paint.
-  const ringOrder = JSON.stringify([seats.map((x) => x.pulse.key), favs.map((x) => x.pulse.key), bots.map((b) => b.id)]);
+  const ringOrder = JSON.stringify([seats.map((x) => x.pulse.key), favs.map((x) => x.pulse.key), railBots.map((b) => b.id)]);
   const ringsWere = useRef(ringOrder);
   useLayoutEffect(() => {
     if (ringsWere.current === ringOrder) return;
@@ -3304,28 +3306,10 @@ export function ClaudeRail({
   const railItems = useMemo<ListItem[]>(() => {
     // One list (`flatRail`): one cap for the room, one count item.
     const slots = Math.min(slotsThatFit(listRoomPx, false), SECTION_SLOTS_MAX * 2);
-    if (inboxBots.length === 0) return capList(baseSeats, slots);
-    // THE INBOX'S BOTS AMONG ITS TASKS (D1632): the bots keep their seats and
-    // the tasks take the rest (the count item is theirs); then one order,
-    // status first and newest first within it — the left +'s own
-    // (rail-menu-rows `mixMenuRows`).
-    const capped = capList(baseSeats, slots - inboxBots.length);
-    const more = capped.filter((x) => x.kind === "more");
-    const mixed = mixMenuRows<{ rank: number; at: number; item: ListItem }>([
-      ...capped
-        .filter((x) => x.kind === "seat")
-        .map((item) => {
-          const t = (item as Extract<RailItem, { kind: "seat" }>).seat.pulse;
-          return { item, rank: menuRank(taskColumn(t)), at: t.happened_at || t.last_active || 0 };
-        }),
-      ...inboxBots.map((bot) => ({
-        item: { kind: "bot" as const, bot },
-        rank: menuRank(botColumn(bot.status)),
-        at: bot.last_ts || bot.last_user_ts || bot.created || 0,
-      })),
-    ]);
-    return [...mixed.map((x) => x.item), ...more];
-  }, [baseSeats, listRoomPx, inboxBots]);
+    // THE INBOX (D1632): its bots among its tasks, in one order and one cap
+    // (rail-inbox `inboxItems`).
+    return inbox ? inboxItems(baseSeats, inboxBots, slots) : capList(baseSeats, slots);
+  }, [baseSeats, listRoomPx, inboxBots, inbox]);
   // THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "+3 it shows a
   // small list … instead of projects filtered … on click it opens chat in
   // expanded sidebar"). Until then the count item was a door to the Tasks
@@ -3740,7 +3724,7 @@ export function ClaudeRail({
       );
     }
     if (railMenu.kind === "bot") {
-      const b = bots.find((x) => x.id === railMenu.id);
+      const b = railBots.find((x) => x.id === railMenu.id);
       if (!b) return null;
       const name = b.name || b.id;
       const href = botHref(b.id);
@@ -3756,6 +3740,8 @@ export function ClaudeRail({
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
+        // Only a foot's ring is a pin; the inbox's is there for its news.
+        noUnpin: !bots.some((x) => x.id === b.id),
       });
       // THE HEAD: the face's own hover row — its name — and its state.
       const header = (

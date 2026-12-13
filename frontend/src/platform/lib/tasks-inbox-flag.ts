@@ -30,13 +30,29 @@ function set(next: boolean): void {
   for (const fn of [...listeners]) fn();
 }
 
+/** The newest prefs `revision` taken here, from a read or from the channel:
+ *  of two answers the larger is the newer, whichever arrived first
+ *  (tasks-left-flag's guard; CodeRabbit and Bugbot on #2902 — a slow first
+ *  read landing after a newer re-read put the old value back). */
+let newest = -Infinity;
+const outdated = (p: Prefs): boolean => typeof p.revision === "number" && p.revision < newest;
+function take(p: Prefs): void {
+  if (typeof p.revision === "number" && p.revision > newest) newest = p.revision;
+  set(answer(p));
+}
+/** Reads already taken in: prefs-reread hands the SAME in-flight GET to every
+ *  asker, and a second registration would give it a newer generation. */
+const registered = new WeakSet<Promise<Prefs>>();
+
 /** One read's answer, unless something newer was heard while it was out. A
  *  failed read is not an answer: what stands, stands. */
 function read(fresh: Promise<Prefs>): void {
+  if (registered.has(fresh)) return;
+  registered.add(fresh);
   const departed = generation;
   fresh
     .then((p) => {
-      if (generation === departed) set(answer(p));
+      if (generation === departed && !outdated(p)) take(p);
     })
     .catch(() => {});
 }
@@ -48,8 +64,9 @@ function start(): void {
   try {
     onPrefsReread(read);
     onPrefsWrittenElsewhere((p) => {
+      if (outdated(p)) return;
       generation += 1;
-      set(answer(p));
+      take(p);
     });
   } catch {
     /* no window events: the first read is all there is */

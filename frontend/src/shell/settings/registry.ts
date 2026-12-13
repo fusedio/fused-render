@@ -510,7 +510,7 @@ const ENTRIES = [
     group: "features",
     section: "Other",
     label: "Inbox on the left bar",
-    description: "With Tasks on the left: the list under the + shows only tasks and bots that are blocked, in progress or unread. An item leaves once you have read it.",
+    description: "With Tasks on the left: the list under the + shows only tasks and bots that are blocked, in progress or unread. An item leaves once it is read and no longer blocked or in progress.",
     keywords: "inbox unread blocked in progress tasks bots left bar rail experimental",
   },
   {

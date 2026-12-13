@@ -116,7 +116,7 @@ export const markAllBotsRead = (): void => markBotsRead();
  *  Delete) stay the page's. */
 export function botRingRows(
   b: BotPulseRow,
-  on: { onOpen: () => void; onOpenPage: () => void },
+  on: { onOpen: () => void; onOpenPage: () => void; noUnpin?: boolean },
 ): MenuEntry[] {
   const rows: MenuEntry[] = [
     { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
@@ -125,7 +125,8 @@ export function botRingRows(
   if (!b.expert && botHasUnread(b)) {
     rows.push("separator", { label: "Mark as read", icon: MI.read, onClick: () => markBotsRead([b.id]) });
   }
-  rows.push("separator", { label: "Unpin", icon: MI.unpin, onClick: () => unpinBot(b) });
+  // An inbox bot's ring (D1632) is not a pin: nothing to unpin.
+  if (!on.noUnpin) rows.push("separator", { label: "Unpin", icon: MI.unpin, onClick: () => unpinBot(b) });
   return rows;
 }
 
