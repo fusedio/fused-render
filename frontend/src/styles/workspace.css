@@ -1560,6 +1560,14 @@ html.ws-panel-detaching * {
   width: 30px;
   height: 30px;
 }
+/* …AND THE HEADER LINE STAYS ON THE STRIP'S (owner, 2026-12-13: "don't mess
+   up the line"): the rule under the logo is the tab bar's own line, at y 42
+   (sidebar.css `.sidebar-rail-items`, D1584), counted for a 28px head. The
+   30px head takes 28px of the column, 1px over each edge, so the rule does
+   not drop 2px under the strip's. */
+:root.ws-host.tasks-left #sidebar > .sidebar-rail-btn {
+  margin-block: -1px;
+}
 :root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
   gap: 10px;
 }
