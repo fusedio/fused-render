@@ -1894,18 +1894,22 @@ export default function Listing({
                       const baseText = searchBase === home ? "~" : contractHome(searchBase, home);
                       const baseLabel = searchBase ? `Path in ${baseText}` : "";
                       return (
-                        <th className="col-name col-search-base" title={baseLabel || undefined}>
+                        <th className="col-name col-search-base" title={(!scopeGlobal && baseLabel) || undefined}>
                           {/* D1642: Finder's "This Mac | <folder>" — the same query,
                               from the folder open or from the home root (the root the
                               home page's box searches). Rides the header's own
                               "Path in …" row, the existing segmented control
                               (.mode-tabs); the mousedown swallow keeps the search
-                              field focused. Not on remote locations or home itself. */}
+                              field focused. Not on remote locations or home itself.
+                              The machine first, the folder second and the one
+                              selected at first; "Path in …" is the folder scope's
+                              alone (owner, 2026-12-13: "this computer should be
+                              first option, and don't show path in in this case"). */}
                           {scopeSwitchOffered(fsPath, home) && (
                             <>
                               <span className="mode-tabs" role="radiogroup" aria-label="Search scope">
                                 <span className="mode-tabs-group">
-                                  {([false, true] as const).map((global) => (
+                                  {([true, false] as const).map((global) => (
                                     <button
                                       key={String(global)}
                                       type="button"
@@ -1924,7 +1928,7 @@ export default function Listing({
                               </span>{" "}
                             </>
                           )}
-                          {searchBase ? (
+                          {scopeGlobal ? null : searchBase ? (
                             <>
                               Path in <span className="col-search-base-path">{baseText}</span>
                             </>
