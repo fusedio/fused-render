@@ -284,10 +284,12 @@ export default function RailMoreList({
   }, []);
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
-  // beside the row; a title that fits says nothing more.
+  // beside the row; a title that fits says nothing more. A task's row only:
+  // a bot's row says its last line whole in its own `title` (`botRowTitle`),
+  // and a hint beside that would be the same words twice (D1643).
   useLayoutEffect(() => {
     if (!box) return;
-    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])) {
+    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']:not([data-bot-id])") ?? [])) {
       const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
       if (t && t.scrollWidth > t.clientWidth + 1) {
         row.setAttribute("data-hint", t.textContent ?? "");
