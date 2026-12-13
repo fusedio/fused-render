@@ -3,6 +3,7 @@
 // Rows that change slot glide (FLIP, lib/layout glideRows); new rows fade in. Right-click hands off to the menu.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBotsMissing } from "@platform/lib/bots-available";
+import { BotDot } from "@platform/ui/BotDot";
 import { isLanHost } from "@platform/lib/host";
 import type { Bot, BotEvent } from "../lib/api";
 import { activeHandoff, lastBotMsg, lastTs, previewLine, lastUserTs, routineGlyph, routineNote, statusLabel } from "../lib/derive";
@@ -60,9 +61,9 @@ export function Row({ b, S, onContextMenu, sel: selProp, onOpen }: RowProps) {
       <span className={`av${settings ? " settings" : ""}`} title={settings ? "Settings" : undefined}
         onClick={settings ? (e) => { e.stopPropagation(); openDialog({ kind: "settings", id: b.id }); } : undefined}>
         <Face b={b} svgId={sel ? "lface" : undefined} />
-        {/* Amber "needs you in the browser" (a bot-initiated hand-over) replaces the status colour; red stays "needs an answer". */}
-        {needsYou(b) ? <span className="dot needsyou" title="Needs you in the browser" />
-          : <span className={`dot ${b.status}${n ? " unread" : ""}`} />}</span>
+        {/* The one bot dot (D1639): blinking yellow in progress, red blocked, green unread, none when done. A bot
+            that handed its browser to the reader is blocked on them, whatever its status says. */}
+        <BotDot status={b.status} unread={n > 0} blocked={needsYou(b)} title={needsYou(b) ? "Needs you in the browser" : undefined} /></span>
       <div className="name">
         {/* The name alone truncates (.nm); the pin and the badges never shrink, so a badge is never clipped. */}
         {b.pinned ? <span className="pin">📌</span> : null}<span className="nm">{b.name}</span>

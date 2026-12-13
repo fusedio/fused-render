@@ -64,7 +64,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import type { BotPulseRow } from "@platform/lib/botsPulse";
+import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
+import { BotDot } from "@platform/ui/BotDot";
 import { getUiLayout, patchUiLayout, subscribeUiLayout } from "@platform/lib/ui-layout";
 import { ChatChunkBoundary } from "@apps/claude/ChatMount";
 import { Face } from "@apps/bots/components/Face";
@@ -696,6 +697,8 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
                 <RailPinButton variant="legacy" pinned={pinCtl.pinned} onToggle={pinCtl.onToggle} />
                 <span className="claude-rail-peek-botface" aria-hidden="true">
                   <Face b={subject} />
+                  {/* The one bot dot (D1639). */}
+                  <BotDot status={view.status} unread={botHasUnread(view)} blocked={view.needs_you === true} />
                 </span>
                 <span className="claude-rail-peek-botname" data-hint={name}>
                   {name}

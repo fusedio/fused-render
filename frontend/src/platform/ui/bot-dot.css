@@ -1,0 +1,36 @@
+/* A BOT'S STATUS DOT (D1639; BotDot.tsx): one dot, one rule, on every bot
+   icon — the left +'s list, the left bar's seats, the Bots page's list and
+   cards, Home's Bots card. The Tasks hues (tokens.css): yellow and blinking
+   while it works, red when it is blocked, green when it has something unread,
+   nothing when it is done. The host seats it (a positioned face box). */
+.bot-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bg);
+  box-sizing: content-box;
+  pointer-events: none;
+}
+.bot-dot.is-progress {
+  background: var(--status-progress);
+  animation: bot-dot-blink 1s ease-in-out infinite;
+}
+.bot-dot.is-blocked {
+  background: var(--status-failed);
+}
+.bot-dot.is-unread {
+  background: var(--status-done);
+}
+@keyframes bot-dot-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-dot.is-progress {
+    animation: none;
+  }
+}

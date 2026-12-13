@@ -1047,6 +1047,11 @@ button.hw-row:hover {
   display: inline-flex;
   color: var(--fg-muted);
 }
+/* A bot's face in the Bots card: the box its status dot sits on (D1639). */
+.hw-bot-face {
+  position: relative;
+  display: inline-flex;
+}
 
 /* A canvas preview image as a row icon (the Canvases widget); in a tile it
    cover-fills the squircle like any other icon image. */

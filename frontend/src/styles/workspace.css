@@ -471,6 +471,10 @@
    cell; its name at its own width (cut only past half the row); the "Bot"
    tag; then the last thing said, muted, which takes the slack and is what
    an ellipsis cuts first. */
+/* …and the box its status dot sits on (D1639; `.bot-dot`). */
+.ws-newmenu .ws-newmenu-botface {
+  position: relative;
+}
 .ws-newmenu .ws-newmenu-botface svg {
   display: block;
   width: 20px;
