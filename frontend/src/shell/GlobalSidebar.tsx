@@ -462,6 +462,12 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     setSettingsMenuOpen(prefsOpen);
     return () => setSettingsMenuOpen(false);
   }, [prefsOpen]);
+  // PLACED ONCE, FOR THE BAR IT OPENED ON: when the tasks move onto or off
+  // the bar under an open menu (the flag flipped in another tab), the place
+  // is the other layout's, so the menu closes instead of standing there.
+  useEffect(() => {
+    setPrefsPos(null);
+  }, [railRides]);
   const togglePrefsMenu = (el: HTMLElement) => {
     if (prefsPos) {
       setPrefsPos(null);
