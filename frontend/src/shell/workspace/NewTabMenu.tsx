@@ -137,8 +137,16 @@ import {
   type NewTabRow,
   type NewTabSectionId,
 } from "./newtab-lib";
-import { TASKS_ICON } from "@shell/nav-icons";
-import { MoreRowCells } from "@shell/claude-rail/RailMoreList";
+import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
+import { botHasUnread, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
+import { useBotsAvailable } from "@platform/lib/bots-available";
+import { Face } from "@apps/bots/components/Face";
+import type { FaceSubject } from "@apps/bots/lib/face";
+import { botHref } from "@shell/claude-rail/BotPeek";
+import { botStatusWords } from "@shell/claude-rail/claude-rail-lib";
+import { botColumn, menuRank, mixMenuRows } from "@shell/claude-rail/rail-menu-rows";
+import { relativeWhen } from "@shell/tasks-lib";
+import { CountIcon, MoreRowCells, type MoreListItem } from "@shell/claude-rail/RailMoreList";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
@@ -594,6 +602,21 @@ export default function NewTabMenu({
   const rail_ = nest && rail && open ? railMenuTasks() : null;
   const taskRows = rail_ ? rail_.items() : [];
   const taskPlaceEnd = rail_ ? rail_.placeEnd() : false;
+  // THE BOTS, AMONG THE TASKS (D1630): the left +'s list is one list — every
+  // bot the Bots page lists (hidden ones are off every list; an expert is a
+  // task session and rows as its task), seated by status and then by its
+  // last message (rail-menu-rows), as the tasks are.
+  const botsOffered = useBotsAvailable(!!nest && rail);
+  const botRows = useBotsRows(!!nest && rail && botsOffered);
+  type MenuRow = { rank: number; at: number } & ({ task: MoreListItem } | { bot: BotPulseRow });
+  const listRows: MenuRow[] = rail_
+    ? mixMenuRows<MenuRow>([
+        ...taskRows.map((it) => ({ task: it, rank: it.rank ?? menuRank("done"), at: it.at ?? 0 })),
+        ...botRows
+          .filter((b) => !b.hidden && !b.expert)
+          .map((b) => ({ bot: b, rank: menuRank(botColumn(b.status)), at: b.last_ts || b.last_user_ts || b.created || 0 })),
+      ])
+    : [];
   // THE BAR'S + IS A DOOR (header; D1621): `held` — a click opened it, or
   // took its preview; false while the pointer's rest alone shows it.
   const [held, setHeld] = useState(true);
@@ -824,26 +847,86 @@ export default function NewTabMenu({
         </span>
         <span className="ws-newmenu-name">Open all tasks</span>
       </DropdownMenuItem>
+      {botsOffered && (
+        <DropdownMenuItem
+          className={ITEM}
+          onClick={() => {
+            // The Bots page in its tab: what the bar's Bots door opened
+            // (D1630: the door left the bar's foot for this row).
+            picked.current = "page";
+            onOpenPage("/bots");
+          }}
+        >
+          <span className="ws-newtab-ico" aria-hidden="true">
+            {BOTS_ICON}
+          </span>
+          <span className="ws-newmenu-name">Open bots</span>
+        </DropdownMenuItem>
+      )}
     </>
   );
   const taskList = (
     <>
-      {taskRows.map((it) => (
-        <DropdownMenuItem
-          key={it.key}
-          className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
-          {...(it.current ? { "aria-current": "true" as const } : {})}
-          // A cut title's whole words, as the menu's other rows say theirs.
-          title={it.place ? `${it.title} — ${it.place}` : it.title}
-          label={it.title}
-          onClick={() => {
-            picked.current = "own";
-            rail_?.pick(it.key);
-          }}
-        >
-          <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
-        </DropdownMenuItem>
-      ))}
+      {listRows.map((row) => {
+        if ("bot" in row) {
+          // A BOT'S ROW (D1630): its face where a task wears its ring, its
+          // name, the "Bot" tag where a task wears its folder, the last thing
+          // said in its chat, how many messages, how long ago.
+          const b = row.bot;
+          const name = b.name || b.id;
+          const subject: FaceSubject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
+          const said = b.last_text || "";
+          return (
+            <DropdownMenuItem
+              key={"bot:" + b.id}
+              className="claude-rail-more-row ws-newmenu-botrow"
+              title={`${name} — ${botStatusWords(b.status)}${said ? " — " + said : ""}`}
+              label={name}
+              onClick={() => {
+                picked.current = "page";
+                onOpenPage(botHref(b.id));
+              }}
+            >
+              <span className="claude-rail-more-ring ws-newmenu-botface" aria-hidden="true">
+                <Face b={subject} />
+              </span>
+              <span className="claude-rail-more-name">
+                <span className={"ws-newmenu-botname" + (botHasUnread(b) ? " is-unread" : "")}>{name}</span>
+                <span className="place-tag">Bot</span>
+                <span className="ws-newmenu-botsaid">{said}</span>
+              </span>
+              <span className="tasks-row-msgs">
+                {b.msgs ? (
+                  <>
+                    {b.msgs}
+                    <span className="tasks-row-msgs-icon" aria-hidden="true">
+                      <CountIcon />
+                    </span>
+                  </>
+                ) : null}
+              </span>
+              <span className="tasks-row-time">{relativeWhen(b.last_ts || 0)}</span>
+            </DropdownMenuItem>
+          );
+        }
+        const it = row.task;
+        return (
+          <DropdownMenuItem
+            key={it.key}
+            className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
+            {...(it.current ? { "aria-current": "true" as const } : {})}
+            // A cut title's whole words, as the menu's other rows say theirs.
+            title={it.place ? `${it.title} — ${it.place}` : it.title}
+            label={it.title}
+            onClick={() => {
+              picked.current = "own";
+              rail_?.pick(it.key);
+            }}
+          >
+            <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
+          </DropdownMenuItem>
+        );
+      })}
     </>
   );
   /** One page row of a nested list: its glyph, its name, its place. */
@@ -969,7 +1052,7 @@ export default function NewTabMenu({
           <>
             {taskHead}
             <DropdownMenuSeparator className="ws-newmenu-sep" />
-            {taskRows.length > 0 ? (
+            {listRows.length > 0 ? (
               <div className="ws-newmenu-list ws-newmenu-tasks">{taskList}</div>
             ) : (
               <div className="ws-newmenu-empty">No tasks yet</div>

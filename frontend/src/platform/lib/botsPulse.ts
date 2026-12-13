@@ -38,6 +38,12 @@ export interface BotPulseRow {
    *  older server: 0. */
   last_user_ts?: number;
   created?: number;
+  /** WHAT WAS SAID LAST (bot.py `last_message`; D1630): how many messages
+   *  the chat holds, the newest one's text (one line) and its time — the
+   *  left +'s bot rows. Absent on an older server. */
+  msgs?: number;
+  last_text?: string;
+  last_ts?: number;
   /** AN EXPERT'S ROW (`expertPulseRow`): a task session, not a bot of the
    *  bots backend — pinned, it stands on the rail like a bot. It has no
    *  event seqs, so it is never unread; working, it counts as running. */

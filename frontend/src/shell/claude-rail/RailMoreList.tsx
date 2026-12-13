@@ -66,6 +66,10 @@ export interface MoreListItem {
   off?: boolean;
   /** Its status ring, as its rail ring draws it (ClaudeRail `ringFacts`). */
   ring: RingFacts;
+  /** Where the left +'s list seats it among the bots (rail-menu-rows;
+   *  D1630): its status's rank, and when it last moved. */
+  rank?: number;
+  at?: number;
 }
 
 /** What a task's status ring is drawn from — `StatusIcon`'s own facts. */

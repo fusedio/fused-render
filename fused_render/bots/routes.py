@@ -348,6 +348,10 @@ def bots_pulse():
                    "hidden": bool(m.get("hidden")), "pinned": bool(m.get("pinned")),
                    "name": str(m.get("name") or b.id), "face": m.get("face") if isinstance(m.get("face"), dict) else None,
                    "last_user_ts": b.last_user_ts() or 0, "created": m.get("created") or 0}
+            # `msgs`, `last_text`, `last_ts` (D1630): the left +'s list rows a bot among the tasks — its last
+            # message, how many there are and when — and must not fetch `/api/bots` and its events for them.
+            msgs, last_text, last_ts = b.last_message(n)
+            row.update({"msgs": msgs, "last_text": last_text, "last_ts": last_ts})
             if isinstance(m.get("seen_seq"), int):
                 row["seen_seq"] = m["seen_seq"]
             out.append(row)

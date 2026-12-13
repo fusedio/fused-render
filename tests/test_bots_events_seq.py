@@ -61,6 +61,19 @@ def test_pulse_is_the_small_row_for_the_sidebar(client, tmp_path, monkeypatch):
     assert st == 200
     st, _, body = client.get("/api/bots/pulse")
     assert next(b for b in json.loads(body)["bots"] if b["id"] == a.id)["pinned"] is True
+    # The + menu's bot row (D1630): the last thing said, how many messages, when. A thought is not a message.
+    assert me["last_text"] == "second" and me["msgs"] >= 2 and me["last_ts"] > 0
+    said = me["msgs"]
+    a.emit("thought", "let me look at   the page")
+    a.emit("done", "third\n line")
+    st, _, body = client.get("/api/bots/pulse")
+    after = next(b for b in json.loads(body)["bots"] if b["id"] == a.id)
+    assert after["last_text"] == "third line" and after["msgs"] == said + 1
+    # A fresh process reads the same from the log (no cache to lean on).
+    assert botmod.Bot(a.id).last_message()[:2] == (said + 1, "third line")
+    full["seq"] += 2
+    full["news_seq"] += 2
+    me = after
     # `news_seq` is the newest MESSAGE row: a system note appended after it moves `seq`, not `news_seq`, so a bot
     # read up to its last message stays read on the rail (the page's unreadOf skips system rows the same way).
     assert me["news_seq"] == full["news_seq"] == me["seq"]

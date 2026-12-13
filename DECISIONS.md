@@ -5878,7 +5878,7 @@ Amends D1615, D1616.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.
-Amended by D1620, D1621, D1623, D1624, D1629.
+Amended by D1620, D1621, D1623, D1624, D1629, D1630.
 - **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
 - **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
 
@@ -5908,7 +5908,7 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630.
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
@@ -5935,5 +5935,11 @@ Amends D1626.
 
 ## D1629: The left bar's + is the Tasks list; the tab bar's + has no Tasks (2026-12-13)
 Amends D1619, D1621, D1624.
+Amended by D1630.
 - **Decision.** With "Tasks on the left" on, the two + menus no longer hold the same rows. The left bar's + shows Search, then the Tasks list itself at the menu's root: "+ New task in <folder>", "Open all tasks", a hairline, and the rail's tasks (they scroll; "No tasks yet" when there are none). It has no Canvases, Local apps or Files row. The tab bar's + shows Search, Canvases, Local apps and Files, and no Tasks row. Community is therefore reached from the tab bar's + (Local apps), and the left bar's + no longer wears the update dot. With the preference off, the tab bar's + is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side plus let's remove canvas, local apps and files options. [hide] and since we only have tasks, we shift tasks to the root"; "from new tab topbar + options remove tasks". One list behind a row is a wasted step, so the row goes and its list stands in its place. The dot left the bar's + because the row it pointed at is no longer in that menu.
+
+## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
+Amends D1619, D1624, D1629.
+- **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
+- **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.

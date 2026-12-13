@@ -467,6 +467,39 @@
   background: var(--row-bg-hover);
   color: var(--fg);
 }
+/* A BOT'S ROW AMONG THE TASKS (NewTabMenu, D1630): its face in the ring's
+   cell; its name at its own width (cut only past half the row); the "Bot"
+   tag; then the last thing said, muted, which takes the slack and is what
+   an ellipsis cuts first. */
+.ws-newmenu .ws-newmenu-botface svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: -2px;
+}
+.ws-newmenu .ws-newmenu-botname {
+  flex: 0 1 auto;
+  max-width: 50%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.ws-newmenu .ws-newmenu-botname.is-unread {
+  font-weight: 600;
+}
+.ws-newmenu .ws-newmenu-botrow .place-tag {
+  flex: 0 0 auto;
+}
+.ws-newmenu .ws-newmenu-botsaid {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+}
 .ws-newmenu .ws-newmenu-empty {
   display: flex;
   align-items: center;
@@ -1426,12 +1459,6 @@ html.ws-panel-detaching * {
 #sidebar .sidebar-rail-seat .claude-rail-nav > :is([data-rail-door="tasks"], [data-rail-door="bots"]).is-open.is-pinned {
   background: rgba(var(--tint), 0.14);
   box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
-}
-/* THE BOTS DOOR AT THE BAR'S FOOT (ClaudeRail `.claude-rail-nav-foot`;
-   D1624): under the rail's last ring, a door's step over the setup ring and
-   Settings below it. */
-#sidebar .sidebar-rail-seat .claude-rail-nav-foot {
-  margin: 4px 0;
 }
 /* …the bar's 28px wash, not the rings' wider one (claude-rail.css
    `.claude-rail-nav .sidebar-rail-btn::after`). */
