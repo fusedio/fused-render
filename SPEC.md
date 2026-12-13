@@ -14551,7 +14551,14 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629, D1630; a preference, off by default).
+  AS OF D1630, over what follows: the bar has no Bots door. The left +'s
+  menu reads Search, "+ New task in <folder>", "Open all tasks", "Open bots"
+  (the Bots page in a tab), a hairline, then ONE list of tasks and bots:
+  status first (the Tasks list's rank; a bot running is In progress, waiting
+  is Blocked, in error is Needs attention, else Done), newest first within a
+  status. A bot's row: face, name, "Bot" tag, last message, message count,
+  time; a press opens the bot in a tab. Hidden bots and experts are not rows.
   AS OF D1629, over what follows: the two + menus hold different rows. The
   left bar's + is Search, then the Tasks list at the menu's root — "+ New
   task in <folder>", "Open all tasks", a hairline, the rail's tasks — with

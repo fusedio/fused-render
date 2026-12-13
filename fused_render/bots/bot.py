@@ -484,6 +484,19 @@ def _iter_events(path):
 # Event roles that are bookkeeping, not a message: never "unread" (news_seq; the page's lib/unread.ts unreadOf keeps
 # the same pair). `delivery` is the "texted to your phone" row joined to a bubble (docs §10 D12).
 NOISE_ROLES = frozenset({"system", "delivery"})
+# Rows that are the bot's working chatter, not something it said to you: never the "last message" a list row shows
+# (Bot.last_message; the + menu's bot rows, D1630).
+CHATTER_ROLES = frozenset({"thought", "action"})
+_LAST_TEXT_MAX = 200
+
+
+def _said(ev) -> bool:
+    """Is this event a message a list row may show as the bot's last one?"""
+    return ev.get("role") not in NOISE_ROLES and ev.get("role") not in CHATTER_ROLES
+
+
+def _one_line(text) -> str:
+    return " ".join(str(text or "").split())[:_LAST_TEXT_MAX]
 
 
 def _engine_for(meta) -> str:
@@ -568,7 +581,7 @@ class Bot:
         self.events_path = os.path.join(self.dir, "events.jsonl")
         self.lock = threading.RLock()
         self._last_user_ts = None  # ts of the newest user event; lazily read from events.jsonl (last_user_ts)
-        self._news = None  # (line count, seq of the newest message row); lazily read from events.jsonl (news_seq)
+        self._news = None  # (line count, seq of the newest message row, (count, text, ts) of what was said); lazily read from events.jsonl (news_seq, last_message)
         self.meta = _read_meta(bid)
         # Read-only: this home's owner does not hold the workspace claim (registry module docstring), so another
         # fused-render runs this bot and writes its files. The bot loads from disk as-is: no adoption, no load-time
@@ -769,7 +782,10 @@ class Bot:
             if role == "user" and (ev.get("via") or {}).get("kind") != chan.ROUTINE_KIND:
                 self._last_user_ts = ev["ts"]  # a routine's prompt is the schedule's doing, not the user's (last_user_ts)
             if self._news is not None:  # one line appended: keep the cache in step instead of rescanning (news_seq)
-                self._news = (self._news[0] + 1, ev["seq"] if role not in NOISE_ROLES else self._news[1])
+                n0, seq0, said0 = self._news
+                if _said(ev):
+                    said0 = (said0[0] + 1, _one_line(text), ev["ts"])
+                self._news = (n0 + 1, ev["seq"] if role not in NOISE_ROLES else seq0, said0)
         _registry().on_event(self, ev)
         return ev
 
@@ -784,11 +800,25 @@ class Bot:
             n = self._count_events() if nlines is None else nlines
             if self._news is None or self._news[0] != n:
                 seq = 0
+                said = (0, "", 0)
                 for _i, ev in _iter_events(self.events_path):
-                    if isinstance(ev, dict) and ev.get("role") not in NOISE_ROLES and isinstance(ev.get("seq"), int):
+                    if not isinstance(ev, dict):
+                        continue
+                    if ev.get("role") not in NOISE_ROLES and isinstance(ev.get("seq"), int):
                         seq = max(seq, ev["seq"])
-                self._news = (n, seq)
+                    if _said(ev):
+                        said = (said[0] + 1, _one_line(ev.get("text")), ev.get("ts") or 0)
+                self._news = (n, seq, said)
             return self._news[1]
+
+    def last_message(self, nlines=None):
+        """(count, text, ts) of what was SAID in this bot's chat: how many message rows there are, and the newest
+        one's text (one line, cut) and time — a list row's "last message · count · time ago" (the + menu's bot rows,
+        D1630). Thoughts and actions are the bot's working chatter and system notes are bookkeeping: neither counts.
+        Read in the same pass, and kept by the same cache, as `news_seq`."""
+        with self.lock:
+            self.news_seq(nlines)
+            return self._news[2]
 
     def last_user_ts(self):
         """ts of the newest message the user sent (0 if none): one pass over events.jsonl, then kept current by
@@ -1966,7 +1996,11 @@ class Bot:
             inbox_n = len(self.inbox)
             if meta.get("handoffs"):
                 meta["handoffs"] = [dict(h) for h in meta["handoffs"]]
+        # What was last said, for a list row (last_message): the pulse carries the same three, and the Bots page
+        # republishes THESE rows over the pulse's while it is open (store publishPulse), so they must not lack them.
+        msgs, last_text, last_ts = self.last_message()
         return {**meta, "inbox_n": inbox_n, "id": self.id, "seq": self.seq, "news_seq": self.news_seq(), "last_user_ts": self.last_user_ts(), "browser": bs, "browser_id": self.browser_id,
+                "msgs": msgs, "last_text": last_text, "last_ts": last_ts,
                 "browser_name": browsers.read_meta(self.browser_id).get("name") or self.meta.get("name") or "",
                 "shared_with": self.shared_with(), "encrypt": bool(self.browser.encrypt),
                 "terminal_id": self.terminal_id(), "terminal_available": _tools_mod().terminal_enabled(self),

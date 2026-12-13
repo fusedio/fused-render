@@ -178,6 +178,11 @@ export interface Bot {
   updated?: number;
   /** ts of the newest message you sent this bot (0 if none); unlike `updated`, idle-sleep and download ticks never bump it. */
   last_user_ts?: number;
+  /** What was last said in this bot's chat (bot.py last_message): how many message rows, the newest one's text
+   *  (one line, cut) and its time. A list row's "last message, count, time ago" (the left +'s bot rows, D1630). */
+  msgs?: number;
+  last_text?: string;
+  last_ts?: number;
   approval?: "ask" | "auto";
   /** Steps (tool calls) one task may take before the bot is stopped; absent = the default (200, Super Bot 1000). */
   max_steps?: number;
