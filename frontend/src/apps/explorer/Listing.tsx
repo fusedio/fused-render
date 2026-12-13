@@ -48,8 +48,9 @@ import { getAppEntry, statPath } from "@platform/lib/api";
 import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
-import { isMod } from "@platform/lib/platform";
-import { formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
+import { isMac, isMod } from "@platform/lib/platform";
+import { globalScopeLabel, scopeSwitchOffered } from "@apps/explorer/listing/search-scope";
+import { basename, formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
@@ -281,6 +282,8 @@ export default function Listing({
     gateOpen,
     commitSearch,
     rerunQuery,
+    scopeGlobal,
+    setScopeGlobal,
   } = useListingSearch(fsPath, home, refresh, syncUrl, () => setIndexNonce((n) => n + 1));
 
   // Decision 5: is the typed query itself a filesystem address? Resolved
@@ -1892,6 +1895,35 @@ export default function Listing({
                       const baseLabel = searchBase ? `Path in ${baseText}` : "";
                       return (
                         <th className="col-name col-search-base" title={baseLabel || undefined}>
+                          {/* D1642: Finder's "This Mac | <folder>" — the same query,
+                              from the folder open or from the home root (the root the
+                              home page's box searches). Rides the header's own
+                              "Path in …" row, the existing segmented control
+                              (.mode-tabs); the mousedown swallow keeps the search
+                              field focused. Not on remote locations or home itself. */}
+                          {scopeSwitchOffered(fsPath, home) && (
+                            <>
+                              <span className="mode-tabs" role="radiogroup" aria-label="Search scope">
+                                <span className="mode-tabs-group">
+                                  {([false, true] as const).map((global) => (
+                                    <button
+                                      key={String(global)}
+                                      type="button"
+                                      role="radio"
+                                      aria-checked={scopeGlobal === global}
+                                      className={"bar-ctl mode-tab" + (scopeGlobal === global ? " active" : "")}
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => setScopeGlobal(global)}
+                                    >
+                                      <span className="mode-tab-label">
+                                        {global ? globalScopeLabel(isMac) : basename(fsPath) || fsPath}
+                                      </span>
+                                    </button>
+                                  ))}
+                                </span>
+                              </span>{" "}
+                            </>
+                          )}
                           {searchBase ? (
                             <>
                               Path in <span className="col-search-base-path">{baseText}</span>

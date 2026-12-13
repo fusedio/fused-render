@@ -9,11 +9,15 @@
 //           listing or a plain file's own field — it portals in here, so its
 //           column has one header strip instead of two (search-slot.ts)
 //
+// An Up button (↑, D1642) opens the bar: it goes to the PARENT folder — the
+// click twin of the go-up chord and of clicking the previous crumb — and is
+// disabled at the filesystem root. Remote locations (s3://) get none.
+//
 // The star sits where its own subject ends: immediately after the last crumb,
 // reading as "this path, starred", which is how a browser's location bar
 // arranges it. The bar has no ‹ › history arrows of its own — the window's
 // titlebar carries the one global pair, and a second pair here was a
-// duplicate answer to "where was I".
+// duplicate answer to "where was I". (Up is not history: it climbs the path.)
 //
 // The Finder glyph used to live INSIDE the crumb strip, welded to the last
 // path segment. Reveal/copy then moved into a `···` overflow, and have now left
@@ -26,6 +30,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { navigate, currentUrl, IS_EMBED, IS_WS_FRAME } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
+import { ArrowUp } from "lucide-react";
+import { dirname, normDir } from "@apps/explorer/lib/fs-actions";
 import { isMod } from "@platform/lib/platform";
 import {
   addBookmark,
@@ -816,8 +822,25 @@ export function Breadcrumb({
     }
   });
 
+  // D1642: the parent folder, which is the folder itself at a root.
+  const here = normDir(fsPath);
+  const parentDir = dirname(here);
+  const atRoot = parentDir === here;
+
   return (
     <>
+      {!remote && (
+        <button
+          type="button"
+          className="bar-ctl bar-ctl-icon"
+          aria-label="Up one folder"
+          title="Up one folder"
+          disabled={atRoot}
+          onClick={() => navigate(parentDir, { isDir: true, sel: cameFromSelParam(parentDir, here) })}
+        >
+          <ArrowUp size={16} aria-hidden="true" />
+        </button>
+      )}
       {claimed ? null : editing ? (
         <input
           className="crumb-edit"
