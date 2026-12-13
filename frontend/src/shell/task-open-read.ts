@@ -138,6 +138,49 @@ export function useOpenTaskKeys(tasks: readonly TaskPulseTask[]): string[] {
   return openTaskKeys(tasks, { peekedKey, search, visible, held });
 }
 
+// MARKED UNREAD BY HAND (D1640; owner, 2026-12-13: "give option to make tasks
+// unread in kebab menu of tasks and on right"). An open chat reads its news
+// as it lands (above), which would undo an unread mark put on it while it is
+// on screen — so until D1640 the menus offered no such mark there. A key
+// marked unread by hand is now left alone by the open-task reader until its
+// chat leaves the screen: the mark stands while the reader looks at it, and
+// the NEXT open reads it as any other.
+const keptUnread = new Set<string>();
+const keptListeners = new Set<(key: string) => void>();
+
+/** `key` was marked unread by hand: the open-task reader leaves it be until
+ *  it is no longer open, and whoever holds a local read mark for it (the
+ *  rail's hollow ring) hears so. */
+export function keepTaskUnread(key: string): void {
+  keptUnread.add(key);
+  for (const fn of keptListeners) fn(key);
+}
+
+/** `key` was marked read by hand: no longer kept. */
+export function letTaskRead(key: string): void {
+  keptUnread.delete(key);
+}
+
+/** Hears every hand-made unread mark; returns the unsubscribe. */
+export function onTaskKeptUnread(fn: (key: string) => void): () => void {
+  keptListeners.add(fn);
+  return () => {
+    keptListeners.delete(fn);
+  };
+}
+
+/** The open keys the reader should mark read: unread, and not kept unread by
+ *  hand. A kept key whose chat is no longer open is let go — only while the
+ *  reader is `here`: away, nothing counts as open (`openTaskKeys`), and a
+ *  chat still on screen must keep its mark for their return. */
+export function autoReadKeys(tasks: readonly TaskPulseTask[], open: readonly string[], here = true): string[] {
+  if (here) {
+    const isOpen = new Set(open);
+    for (const key of [...keptUnread]) if (!isOpen.has(key)) keptUnread.delete(key);
+  }
+  return unreadOpenKeys(tasks, open).filter((key) => !keptUnread.has(key));
+}
+
 /** Marks every unread message of an open, visible task read. One request per
  *  task at a time: the next poll reports the new count, and a still-unread
  *  answer after a failed write is simply asked again. */
@@ -146,8 +189,9 @@ export function useAutoReadOpenTasks(
   open: readonly string[],
 ): void {
   const inFlight = useRef<Set<string>>(new Set());
+  const here = useReaderHere();
   useEffect(() => {
-    for (const key of unreadOpenKeys(tasks, open)) {
+    for (const key of autoReadKeys(tasks, open, here)) {
       if (inFlight.current.has(key)) continue;
       inFlight.current.add(key);
       void markWholeTaskRead(key)
@@ -156,5 +200,5 @@ export function useAutoReadOpenTasks(
           inFlight.current.delete(key);
         });
     }
-  }, [tasks, open.join("\u0000")]);
+  }, [tasks, open.join("\u0000"), here]);
 }

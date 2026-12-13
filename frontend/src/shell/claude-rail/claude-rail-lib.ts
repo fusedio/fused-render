@@ -41,11 +41,13 @@
 // the listed rows rather than above them — a chat that just finished takes
 // its place under the running ones, not the rail's head.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
+import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { isDraftTask, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
 import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
+import { railOnLeft } from "@platform/lib/rail-side";
 // The Tasks page test, for an app (the panel chat) that may reach this lib
 // but not the Tasks tab's own (check-boundaries).
 export { isTasksUrl } from "@shell/tasks-tab-lib";
@@ -657,13 +659,16 @@ export type SectionSlots = Record<RailSection, number>;
 /** The px one slot takes in the list (claude-rail.css: a 28px seat and the
  *  4px gap), and what the tabs' hairline adds (1px, 2px margins, its gap). */
 const SLOT_PX = 32;
+/** …and on the left bar (D1641, workspace.css "THE LEFT BAR'S MEASURE"): a
+ *  30px icon and the 10px gap. */
+const SLOT_PX_LEFT = 40;
 const SECTION_SEP_PX = 9;
 
 /** HOW MANY SLOTS FIT A LIST `px` TALL (its box, wash padding included — the
  *  padding is what the last slot's missing gap gives back), `sep` when the
  *  tabs' hairline stands in it. */
 export function slotsThatFit(px: number, sep: boolean): number {
-  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / SLOT_PX));
+  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / (railOnLeft() ? SLOT_PX_LEFT : SLOT_PX)));
 }
 
 /**
@@ -687,7 +692,15 @@ export function sectionSlots(active: number, others: number, room: number): Sect
  *  count item — the door to the tasks it does not draw. */
 export type RailItem =
   | { kind: "seat"; seat: RailRow }
-  | { kind: "more"; section: RailSection; hidden: number; seats: RailRow[] };
+  | {
+      kind: "more";
+      section: RailSection;
+      hidden: number;
+      seats: RailRow[];
+      /** The inbox's hidden bots (rail-inbox `inboxItems`, D1640): the count
+       *  item's list rows them among its tasks. */
+      bots?: BotPulseRow[];
+    };
 
 /** The two sections of a workspace rail (`railRows`): the active tab's
  *  tasks, and every other tab's (the seats that carry `at`). */
@@ -759,6 +772,12 @@ export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
   const rest = seats.slice(n - 1);
   out.push({ kind: "more", section: "active", hidden: rest.length, seats: rest });
   return out;
+}
+
+/** The count item's name, and its list's: how many it stands for — tasks,
+ *  and the inbox's bots when some are behind it (D1640). */
+export function moreWords(hidden: number, withBots = false): string {
+  return `${hidden} more ${withBots ? "tasks and bots" : "tasks"}`;
 }
 
 /** The count item's words: how many tasks it stands for, then a plus —

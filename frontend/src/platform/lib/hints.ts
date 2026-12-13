@@ -65,8 +65,26 @@ function ensurePanel(): HTMLDivElement {
 function hintOf(target: EventTarget | null): Element | null {
   if (!(target instanceof Element)) return null;
   const el = target.closest("[data-hint]");
-  if (!el) return null;
+  if (!el || grabMiss(el, target)) return null;
   return (el.getAttribute("data-hint") || "").trim() ? el : null;
+}
+
+/** A HINT FOR THE PART THAT GRABS ONLY (D1641; owner, 2026-12-13: "when
+ *  border shows and when pointer is in draggable areas, there should be a
+ *  tooltip saying click and drag to pin the chat"). A box that says
+ *  `data-hint-grab="<selector>"` beside its `data-hint` captions only the
+ *  pointer resting inside that part of it (a rail window's head row), and not
+ *  on one of the part's controls (`data-hint-grab-not`, a selector): anywhere
+ *  else in the box this hint is not there, and the walk goes on as if the box
+ *  had none. */
+function grabMiss(el: Element, node: Element): boolean {
+  const part = el.getAttribute("data-hint-grab");
+  if (!part) return false;
+  const grab = node.closest(part);
+  if (!grab || !el.contains(grab)) return true;
+  const not = el.getAttribute("data-hint-grab-not");
+  const ctl = not ? node.closest(not) : null;
+  return !!ctl && grab.contains(ctl);
 }
 
 /** The hinted element under a POINT, piercing overlays.
@@ -103,7 +121,7 @@ function hintAt(x: number, y: number, target: EventTarget | null): Element | nul
   if (typeof document.elementsFromPoint !== "function") return hintOf(target);
   for (const node of document.elementsFromPoint(x, y)) {
     const el = node.closest("[data-hint]");
-    if (el) return (el.getAttribute("data-hint") || "").trim() ? el : null;
+    if (el && !grabMiss(el, node)) return (el.getAttribute("data-hint") || "").trim() ? el : null;
     if (node.closest(".modal-overlay, [data-hint-stop]")) return null;
   }
   return null;

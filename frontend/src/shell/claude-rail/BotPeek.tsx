@@ -101,6 +101,7 @@ import {
   PEEK_MIN_WIDTH,
   dragMaxWidth,
   bridgeBox,
+  clampAnchor,
   dragResize,
   railNearEdge,
   favCardWish,
@@ -280,9 +281,22 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
     // never "no room" (rail-move-lib).
     const at = floatingRef.current ? move.at() : null;
     if (at) return floatPlacement(at, move.size() ?? wishSize(wish()), viewportOf(window));
-    if (!anchorOf(key) || !railEl || !row) return null;
+    const ring = anchorOf(key);
+    if (!ring || !railEl || !row) return null;
     const rail = railEl.getBoundingClientRect();
     railLeft.current = railNearEdge(rail);
+    // A BOT OF THE LIST (the inbox's, D1632) STANDS WHERE WINDOW A DOES
+    // (D1640; owner, 2026-12-13: "it should follow window A rule, not open in
+    // bottom … i hover on a bot near + and it shows me window at bottom that
+    // was a bug"): beside the list, its top on the list's first ring
+    // (RailPeek `place`) — not at the bar's foot, which is a pinned bot's.
+    const list = ring.closest(".claude-rail-chats");
+    if (list) {
+      const first = list.querySelector<HTMLElement>("a[data-task-key], a[data-bot-id]") ?? ring;
+      const at = clampAnchor(first.getBoundingClientRect(), list.getBoundingClientRect());
+      const { width, maxHeight } = wish();
+      return peekPlacement(at, rail, row.getBoundingClientRect(), { width, maxHeight });
+    }
     return peekPlacement(rail, rail, row.getBoundingClientRect(), wish());
   };
 
@@ -665,6 +679,8 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
         // A free pin stands in the pins' own stacking (useCardMove `z`).
         style={drawn ? { left: drawn.left, top: drawn.top, width: drawn.width, height: drawn.height, ...(move.z !== null ? { zIndex: move.z } : {}) } : undefined}
         {...(pinId ? { "data-pin-id": pinId } : {})}
+        // The head row's caption where a press grabs it (useCardMove `grabHint`).
+        {...move.grabHint}
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
         onPointerDownCapture={onPressInsideCapture}

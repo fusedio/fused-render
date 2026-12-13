@@ -1500,10 +1500,12 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       // chat — the chat is this window: the head's star in words, and the
       // read mark.
       star: { on: starOf(head.t), onToggle: () => void toggleStar(head.t) },
-      // Only "Mark as read": this window holds the chat open, and the open
-      // chat reads its news again — an unread mark here would undo itself
-      // (CodeRabbit on #2850).
-      ...(head.t.unread > 0 ? { read: { unread: true, onToggle: () => readFromMenu(head.t.key, false) } } : {}),
+      // BOTH WAYS (D1640; owner, 2026-12-13: "give option to make tasks
+      // unread in kebab menu of tasks"). This window holds the chat open, and
+      // the open chat reads its news again — so the unread mark is KEPT while
+      // it stays open (task-open-read `keepTaskUnread`; until D1640 only
+      // "Mark as read" stood here, CodeRabbit on #2850).
+      read: { unread: head.t.unread > 0, onToggle: () => readFromMenu(head.t.key, !(head.t.unread > 0)) },
     });
     return (
     <AgentProvider backend={menu.backend}>
@@ -1554,6 +1556,8 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
       // Which window the card is, and — a free pin — which pin (many pins:
       // no two pinned cards share an id stem's meaning any more).
       data-rail-win={moveWin}
+      // The head row's caption where a press grabs it (useCardMove `grabHint`).
+      {...move.grabHint}
       {...(pinId ? { "data-pin-id": pinId } : {})}
       // Ours: never makes the canvas screenshot refuse (canvas-shot-native).
       data-shot-own=""

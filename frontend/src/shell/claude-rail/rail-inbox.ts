@@ -13,6 +13,14 @@
 //   one, read or not.
 //   plus a task with a pinned window: the pin's ring stands while the pin does.
 //
+// NOT OLDER THAN A WEEK, AND FIVE RINGS (D1640; owner, 2026-12-13: "left
+// sidebar no more than a week, unread after a week shouldn't be shown … not
+// more than 5 tasks shown +9 … have a dropdown at bottom"): an unread or
+// blocked item nothing has moved on for a week has left the bar (it is still
+// on the Tasks page; one in progress always stays), and the bar draws five
+// rings at most, tasks and bots together — the rest are the count item's list
+// (RailMoreList), which marks its own items read in one press.
+//
 // Pure: the rail (ClaudeRail) feeds it the pulse rows and what is open.
 import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
 import type { TaskPulseTask } from "@platform/lib/api";
@@ -21,18 +29,33 @@ import { SECTION_SLOTS, type RailItem, type RailRow } from "./claude-rail-lib";
 import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
 import { isBlockedChat } from "./rail-peek-lib";
 
+const taskAt = (t: TaskPulseTask): number => t.happened_at || t.last_active || 0;
+const botAt = (b: BotPulseRow): number => b.last_ts || b.last_user_ts || b.created || 0;
+
+/** A WEEK, in the feeds' seconds (D1640; owner, 2026-12-13: "left sidebar no
+ *  more than a week, unread after a week shouldn't be shown"). */
+export const INBOX_WEEK_S = 7 * 24 * 60 * 60;
+
+/** Has nothing moved on it for a week? A row with no time is not old. */
+const old = (at: number, nowMs: number): boolean => at > 0 && nowMs / 1000 - at > INBOX_WEEK_S;
+
 /** Does this task call for the reader? A row with no chat (no session) or an
  *  archived one never does. Unread is the server's count (`unread`), the same
- *  word every dot reads. */
-export function inboxWantsTask(t: TaskPulseTask): boolean {
+ *  word every dot reads. An unread or blocked one that has not moved for a
+ *  week has left the bar (D1640); one in progress never does. */
+export function inboxWantsTask(t: TaskPulseTask, nowMs: number = Date.now()): boolean {
   if (t.status === "archived" || !t.session_id) return false;
-  return isBlockedChat(t) || taskColumn(t) === "in_progress" || t.unread > 0;
+  if (taskColumn(t) === "in_progress") return true;
+  return (isBlockedChat(t) || t.unread > 0) && !old(taskAt(t), nowMs);
 }
 
-/** Does this bot call for the reader? Hidden bots and experts never do. */
-export function inboxWantsBot(b: BotPulseRow): boolean {
+/** Does this bot call for the reader? Hidden bots and experts never do. The
+ *  week's rule is the task's: a running bot stays, a waiting, failed or
+ *  unread one a week old does not. */
+export function inboxWantsBot(b: BotPulseRow, nowMs: number = Date.now()): boolean {
   if (b.hidden || b.expert) return false;
-  return b.status === "waiting" || b.status === "error" || b.status === "running" || botHasUnread(b);
+  if (b.status === "running") return true;
+  return (b.status === "waiting" || b.status === "error" || botHasUnread(b)) && !old(botAt(b), nowMs);
 }
 
 export interface InboxOpen {
@@ -59,7 +82,7 @@ export function inboxKeep<T>(
 }
 
 /** One slot of the inbox's list: a task's ring, a bot's face, or the count
- *  item for the tasks that do not fit. */
+ *  item for what does not fit — tasks (`seats`) and bots (`bots`). */
 export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
 
 /** THE BOTS A CARD CAN SHOW while the inbox is on: every bot the reader can
@@ -71,9 +94,6 @@ export function inboxCardBots<B extends Pick<BotPulseRow, "hidden" | "expert">>(
   return rows.filter((b) => !b.hidden && !b.expert);
 }
 
-const taskAt = (t: TaskPulseTask): number => t.happened_at || t.last_active || 0;
-const botAt = (b: BotPulseRow): number => b.last_ts || b.last_user_ts || b.created || 0;
-
 /** The inbox's tasks in ITS order — the left +'s (rail-menu-rows): status
  *  first, newest first within it. One order with or without a bot in the
  *  list, so a bot arriving never reshuffles the tasks, and the tasks behind
@@ -84,26 +104,34 @@ export function inboxSeatOrder(seats: readonly RailRow[]): RailRow[] {
   );
 }
 
+/** How many rings the inbox draws at most, tasks and bots together (D1640;
+ *  owner, 2026-12-13: "not more than 5 tasks shown +9"). */
+export const INBOX_MAX = 5;
+
 /** THE LIST, CAPPED: `seats` (in `inboxSeatOrder`) and `bots` mixed in the
- *  one order, in `slots` seats. A bot is never hidden — the count item's list
- *  rows tasks — so the bots take their seats first and the tasks the rest:
- *  all of them when they fit, else all but the last seat's worth and one
- *  count item for the others. More bots than seats: every task goes behind
- *  the count item and the list scrolls. Never fewer than `SECTION_SLOTS`
- *  seats (`capList`'s floor). */
+ *  one order, `INBOX_MAX` of them at most — fewer where the bar has no room
+ *  for that many and the count item (never fewer than `SECTION_SLOTS` seats
+ *  in all, `capList`'s floor). The order's tail, tasks and bots alike, goes
+ *  behind ONE count item at the list's foot. */
 export function inboxItems(seats: readonly RailRow[], bots: readonly BotPulseRow[], slots: number): InboxItem[] {
-  const n = Math.max(slots, SECTION_SLOTS);
-  const room = n - bots.length;
-  const drawn = seats.length <= room ? seats.length : Math.max(room - 1, 0);
-  const rest = seats.slice(drawn);
   const mixed = mixMenuRows<{ rank: number; at: number; item: InboxItem }>([
-    ...seats.slice(0, drawn).map((seat) => ({
+    ...seats.map((seat) => ({
       item: { kind: "seat" as const, seat },
       rank: menuRank(taskColumn(seat.pulse)),
       at: taskAt(seat.pulse),
     })),
     ...bots.map((bot) => ({ item: { kind: "bot" as const, bot }, rank: menuRank(botColumn(bot.status)), at: botAt(bot) })),
   ]).map((x) => x.item);
-  if (rest.length > 0) mixed.push({ kind: "more", section: "active", hidden: rest.length, seats: [...rest] });
-  return mixed;
+  const room = Math.max(slots, SECTION_SLOTS);
+  if (mixed.length <= Math.min(INBOX_MAX, room)) return mixed;
+  // One seat is the count item's.
+  const drawn = Math.min(INBOX_MAX, room - 1);
+  const rest = mixed.slice(drawn);
+  const hiddenSeats: RailRow[] = [];
+  const hiddenBots: BotPulseRow[] = [];
+  for (const x of rest) {
+    if (x.kind === "seat") hiddenSeats.push(x.seat);
+    else if (x.kind === "bot") hiddenBots.push(x.bot);
+  }
+  return [...mixed.slice(0, drawn), { kind: "more", section: "active", hidden: rest.length, seats: hiddenSeats, bots: hiddenBots }];
 }
