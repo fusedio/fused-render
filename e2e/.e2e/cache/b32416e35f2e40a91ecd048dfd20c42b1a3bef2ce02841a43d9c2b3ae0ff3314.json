@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:13:26.176Z",
+  "createdAt": "2026-12-13T04:09:08.613Z",
   "payload": {
     "actions": [
       {
@@ -26,9 +26,9 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Checked the \"Reader\" switch under Tools in the Preferences iframe; it now shows [checked].",
-    "startPath": "/preferences?_tabs=%2Fhome,.",
-    "endPath": "/preferences?_tabs=%2Fhome,.",
+    "summary": "Turned on the Reader switch under Tools in Preferences. It now shows [checked]. The Process monitor switch was not touched.",
+    "startPath": "/home",
+    "endPath": "/home",
     "endAnchors": [
       {
         "role": "switch",
@@ -44,7 +44,7 @@
         "name": "Reader About Reader"
       }
     ],
-    "endWaitMs": 12475,
+    "endWaitMs": 12446,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

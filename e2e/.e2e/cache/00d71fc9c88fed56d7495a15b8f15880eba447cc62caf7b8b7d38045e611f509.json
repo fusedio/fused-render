@@ -1,15 +1,16 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:13:13.931Z",
+  "createdAt": "2026-12-13T04:08:06.327Z",
   "payload": {
     "actions": [
       {
         "name": "type",
-        "summary": "type \"reader\" into searchbox \"Search settings\"",
+        "summary": "type \"reader\" into searchbox \"Search settings\" in \"Preferences\"",
         "target": {
           "role": "searchbox",
           "name": "Search settings",
-          "placeholder": "Search 64 settings"
+          "placeholder": "Search 66 settings",
+          "within": "Preferences"
         },
         "value": "reader"
       }
@@ -26,14 +27,14 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. The results heading reads \"1 setting matches “reader”\" and shows the Reader switch (General › Tools). The URL now has ?q=reader and the General count is 1.",
-    "startPath": "/preferences?_tabs=%2Fhome,.",
-    "endPath": "/preferences?q=reader&_tabs=%2Fhome,.",
+    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. The results show \"1 setting matches “reader”\": the Reader switch under General › Tools. Every other group count dropped to 0.",
+    "startPath": "/home",
+    "endPath": "/home",
     "endAnchors": [
       {
         "role": "searchbox",
         "name": "Search settings",
-        "placeholder": "Search 64 settings",
+        "placeholder": "Search 66 settings",
         "value": "reader"
       },
       {
@@ -58,18 +59,18 @@
       },
       {
         "role": "button",
-        "name": "Coding agents 0"
+        "name": "Experimental flags 0"
       },
       {
         "role": "button",
-        "name": "Chats & tasks 0"
+        "name": "Coding agents 0"
       }
     ],
     "goneAnchors": [
       {
         "role": "searchbox",
         "name": "Search settings",
-        "placeholder": "Search 64 settings"
+        "placeholder": "Search 66 settings"
       },
       {
         "role": "heading",
@@ -100,7 +101,7 @@
         "text": "Default"
       }
     ],
-    "endWaitMs": 12516,
+    "endWaitMs": 12409,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

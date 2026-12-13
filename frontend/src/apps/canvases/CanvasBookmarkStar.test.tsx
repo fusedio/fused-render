@@ -1,9 +1,4 @@
-// The canvas sync strip's right end (Akshil, 2026-12-08): the canvas's
-// bookmark star in place of the four leg dots, which moved beside the Sync
-// log's title. The star bookmarks the bare canvas page, so a bookmark on that
-// page with any query (the selected node's) still fills it, and pressing a
-// filled star removes every one of them.
-//
+// The path bar star bookmarks the bare canvas across node selection.
 // A fetch stub, not a module mock (bookmarks-order.test.ts has the story):
 // GET /api/bookmarks serves `server`; PUT replaces it.
 import { installDomShim } from "@platform/lib/testDomShim";
@@ -57,12 +52,11 @@ function render(el: React.ReactElement): ReactTestRenderer {
 const starOf = (r: ReactTestRenderer): ReactTestInstance =>
   r.root.find((n) => n.type === "button" && String(n.props.className).includes("bookmark-star-btn"));
 
-test("the strip ends in the canvas's star, not the leg dots", () => {
+test("the sync control leaves the bookmark to the path bar and leg dots to the drawer", () => {
   const sync = emptySyncState("alpha");
   sync.watching = true;
   const r = render(
     <SyncStrip
-      env="unstable"
       name="alpha"
       server={sync}
       queue={[]}
@@ -72,11 +66,9 @@ test("the strip ends in the canvas's star, not the leg dots", () => {
       pull={{ busy: false, disabled: false, error: null, onPull: () => {} }}
       open={false}
       onToggle={() => {}}
-      onBack={() => {}}
-      workbenchUrl={null}
     />,
   );
-  expect(starOf(r).props["aria-label"]).toBe("Bookmark this canvas");
+  expect(r.root.findAllByType(CanvasBookmarkStar)).toHaveLength(0);
   // The level dot stays; the four leg dots (each titled by its leg) are gone.
   expect(r.root.findAll((n) => typeof n.props.title === "string" && /^Disk/.test(n.props.title))).toHaveLength(0);
 });

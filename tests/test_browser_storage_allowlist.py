@@ -44,6 +44,7 @@ ALLOWED = {
     "platform/ui/ServerStatusBanner.tsx": "dev",
     "platform/ui/UpdateNotifier.tsx": "tab",
     # ---- shell ------------------------------------------------------------
+    "shell/CanvasFolder.tsx": "tab",               # last canvas view (Workbench or Listing) in this window
     "shell/CurrentAppsSection.tsx": "signal",       # desk-changed nudge (+ the desk's last rows, a cache re-read on boot, D1572)
     "shell/ScheduleTaskViews.tsx": "tab",           # list memory, board lanes, group folds
     "shell/Scheduled.tsx": "import",

@@ -10,7 +10,7 @@ import { appClaudeAuth } from './fixtures.ts';
 import { test } from './shell-helpers.ts';
 
 const TASKS_FRAME = 'iframe[title="Tasks"]';
-const PREFS_FRAME = 'iframe[title="Preferences"]';
+const PREFS_FRAME = '.modal-overlay.deploy-overlay iframe[title="Preferences"]';
 
 describe('Folder after title in task rows', () => {
   test('moves the folder tag after the title in the Tasks list, and back', async ({ app, browser, prefs, tasks }) => {

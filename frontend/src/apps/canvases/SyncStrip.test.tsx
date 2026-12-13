@@ -27,7 +27,6 @@ function strip(waiting: boolean | undefined, busy = false, onPublish = () => {})
   act(() => {
     r = create(
       <SyncStrip
-        env="unstable"
         name="alpha"
         server={server}
         queue={[]}
@@ -38,8 +37,6 @@ function strip(waiting: boolean | undefined, busy = false, onPublish = () => {})
         publish={{ busy, error: null, onPublish }}
         open={false}
         onToggle={() => {}}
-        onBack={() => {}}
-        workbenchUrl={null}
       />,
     );
   });

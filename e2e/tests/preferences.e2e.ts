@@ -19,7 +19,7 @@ const PREFS_MODAL_FRAME = `.modal-overlay.deploy-overlay ${PREFS_FRAME}`;
 async function reopenFlags(browser: any) {
   await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
   await browser.locator('.sidebar-prefs-menu [role="menuitem"]:has-text("Preferences")').click();
-  const page = browser.frameLocator(PREFS_FRAME);
+  const page = browser.frameLocator(PREFS_MODAL_FRAME);
   await page.getByRole('navigation', 'Preference groups').getByRole('button', /^Experimental flags/).click();
 }
 
@@ -27,21 +27,23 @@ describe('Preferences', () => {
   // The Appearance choice lives in the browser's localStorage (theme.ts), so
   // the reload keeps it while the next test's fresh context starts on Dark.
   test('choosing Light appearance is kept after a reload', async ({ app, agent, browser }) => {
-    const page = browser.frameLocator(PREFS_FRAME);
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
     const appearance = page.getByRole('group', 'Appearance');
     await app.open('/preferences');
     await appearance.getByRole('button', 'Dark').waitFor();
 
     await agent.act('choose the Light appearance');
     await appearance.getByRole('button', 'Light', { pressed: true }).waitFor();
+    // Reload returns to the underlying tab. Reopen the settings modal.
     await browser.reload();
+    await app.open('/preferences');
 
     await expect(appearance.getByRole('button', 'Light')).toHaveAttribute('aria-pressed', 'true');
     await expect(appearance.getByRole('button', 'Dark')).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('searching settings narrows the page to the matches', async ({ app, agent, browser }) => {
-    const page = browser.frameLocator(PREFS_FRAME);
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
     const groups = page.getByRole('navigation', 'Preference groups');
     await app.open('/preferences');
     await page.getByRole('switch', /^Process monitor/).waitFor();
@@ -57,7 +59,7 @@ describe('Preferences', () => {
   });
 
   test('picking a preference group shows that group', async ({ app, agent, browser }) => {
-    const page = browser.frameLocator(PREFS_FRAME);
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
     const main = page.getByRole('main');
     await app.open('/preferences');
     await main.getByRole('heading', 'General', { level: 2 }).waitFor();
@@ -73,7 +75,7 @@ describe('Preferences', () => {
   });
 
   test('turning Reader on is kept after a reload', async ({ app, agent, browser, prefs }) => {
-    const page = browser.frameLocator(PREFS_FRAME);
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
     const reader = page.getByRole('switch', /^Reader/);
     const monitor = page.getByRole('switch', /^Process monitor/);
     await app.open('/preferences');
@@ -82,7 +84,9 @@ describe('Preferences', () => {
     // Reader, the second switch under Tools; Process monitor must not move.
     await agent.act('turn on the Reader switch under Tools');
     await page.getByRole('switch', /^Reader/, { checked: true }).waitFor();
+    // Reload returns to the underlying tab. Reopen the settings modal.
     await browser.reload();
+    await app.open('/preferences');
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
@@ -173,7 +177,8 @@ describe('Preferences', () => {
     const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
     await community.waitFor();
     await community.click();
-    await browser.locator('iframe[title="Community"]').waitFor();
+    // Wait for navigation to settle before opening another sidebar menu.
+    await browser.frameLocator('iframe[title="Community"]').getByRole('link', 'Installed').waitFor();
 
     await settings.click();
     const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
