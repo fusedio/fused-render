@@ -477,6 +477,17 @@
   height: 20px;
   margin: -2px;
 }
+/* The face's own geometry, which styles/bots.css scopes to `.bots-page`:
+   Face moves `.face` and each eye by the bot's mood, and without these
+   origins a running or waiting bot's eyes draw off their place. */
+.ws-newmenu .ws-newmenu-botface :is(.face, .body, .ribbons) {
+  transform-origin: 50px 50px;
+  transform-box: view-box;
+}
+.ws-newmenu .ws-newmenu-botface :is(.eyeg, .eye, .mark) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
 .ws-newmenu .ws-newmenu-botname {
   flex: 0 1 auto;
   max-width: 50%;

@@ -336,6 +336,9 @@ function publishPulse(): void {
   publishBots(S.bots.map((b) => b.expert ? expertPulseRow(b.expert) : ({
     id: b.id, status: b.status, seq: b.seq, news_seq: b.news_seq, seen_seq: S.seen[b.id], hidden: b.hidden, pinned: b.pinned,
     name: b.name, face: b.face, last_user_ts: lastUserTs(eventsOf(b.id)) || b.last_user_ts || 0, created: b.created,
+    // …and what was last said: the left +'s bot rows read it off these rows (D1630), and a publish without it
+    // blanked them while this page was the feeder (Bugbot and CodeRabbit on #2899).
+    msgs: b.msgs, last_text: b.last_text, last_ts: b.last_ts,
   })));
 }
 export const unreadCount = (b: Bot): number => unreadOf(S.seen[b.id], eventsOf(b.id), b);

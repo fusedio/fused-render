@@ -394,9 +394,7 @@ import {
   useTasksCard,
 } from "./tasks-peek-store";
 import {
-  BOTS_CARD_KEY,
   BOTS_PEEK_ID,
-  botsCardIntent,
   botsCardStore,
   closeBotsCard,
   registerBotsDoor,
@@ -2354,22 +2352,8 @@ export function ClaudeRail({
     // A Bots, Git or mode card pinned earlier has no door to come back on:
     // the Bots mark is done with here, the others go by the orphan rule
     // below (`pinDoorGone`).
-    if (pin.kind === "bots") {
-      // …unless this rail draws the Bots door (the left bar's, D1620): the
-      // Tasks card's way, below.
-      if (!railOnLeft()) return true;
-      if (botsCard.up) {
-        botsCardStore.setHeld(true);
-        return true;
-      }
-      // Not ready yet: wait for it, as the Tasks card is waited for — unless
-      // the server said it runs no bots, where the card never comes.
-      if (!botsCard.ready) return botsMissing;
-      if (lateOverTheirs()) return true;
-      botsCardIntent().press(BOTS_CARD_KEY);
-      botsCardStore.setHeld(true);
-      return true;
-    }
+    // No rail draws a Bots door any more (D1630): nothing to bring back.
+    if (pin.kind === "bots") return true;
     if (pin.kind !== "tasks") return false;
     // The left bar draws no Tasks door (D1624): a card pinned on it earlier
     // has no door to come back on, and goes by the orphan rule below.
@@ -2402,7 +2386,7 @@ export function ClaudeRail({
   // pin whose door left.
   const pinDoorGone = (door: string): boolean => {
     const pin = readAPin(door);
-    return pin !== null && (pin.kind === "git" || pin.kind === "mode" || (pin.kind === "bots" && !railOnLeft()) || (pin.kind === "tasks" && railOnLeft()));
+    return pin !== null && (pin.kind === "git" || pin.kind === "mode" || pin.kind === "bots" || (pin.kind === "tasks" && railOnLeft()));
   };
   // …EXCEPT A CHAT DRAGGED OUT OF THE WORKSPACE'S PANEL (owner, 2026-12-07:
   // "drag the sidebar header to get into a pinned floating window";

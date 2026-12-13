@@ -69,6 +69,10 @@ def test_pulse_is_the_small_row_for_the_sidebar(client, tmp_path, monkeypatch):
     st, _, body = client.get("/api/bots/pulse")
     after = next(b for b in json.loads(body)["bots"] if b["id"] == a.id)
     assert after["last_text"] == "third line" and after["msgs"] == said + 1
+    # The Bots page publishes ITS rows (/api/bots) over the pulse's while it is open: the same three ride there.
+    st, _, body = client.get("/api/bots")
+    listed = next(b for b in json.loads(body)["bots"] if b["id"] == a.id)
+    assert (listed["msgs"], listed["last_text"], listed["last_ts"]) == (after["msgs"], after["last_text"], after["last_ts"])
     # A fresh process reads the same from the log (no cache to lean on).
     assert botmod.Bot(a.id).last_message()[:2] == (said + 1, "third line")
     full["seq"] += 2

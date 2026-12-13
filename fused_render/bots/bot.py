@@ -1996,7 +1996,11 @@ class Bot:
             inbox_n = len(self.inbox)
             if meta.get("handoffs"):
                 meta["handoffs"] = [dict(h) for h in meta["handoffs"]]
+        # What was last said, for a list row (last_message): the pulse carries the same three, and the Bots page
+        # republishes THESE rows over the pulse's while it is open (store publishPulse), so they must not lack them.
+        msgs, last_text, last_ts = self.last_message()
         return {**meta, "inbox_n": inbox_n, "id": self.id, "seq": self.seq, "news_seq": self.news_seq(), "last_user_ts": self.last_user_ts(), "browser": bs, "browser_id": self.browser_id,
+                "msgs": msgs, "last_text": last_text, "last_ts": last_ts,
                 "browser_name": browsers.read_meta(self.browser_id).get("name") or self.meta.get("name") or "",
                 "shared_with": self.shared_with(), "encrypt": bool(self.browser.encrypt),
                 "terminal_id": self.terminal_id(), "terminal_available": _tools_mod().terminal_enabled(self),
