@@ -108,10 +108,14 @@ import { IS_SETTINGS_FRAME, deferSettingsOpen } from "@platform/lib/settings-mod
 import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
-import { BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
+import { CanvasBookmarkStar } from "@apps/canvases/CanvasBookmarkStar";
+import { BookmarkOverride, BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
 import EmbedStrip from "@apps/explorer/EmbedStrip";
 import Listing from "@apps/explorer/Listing";
-import Preview from "@apps/explorer/Preview";
+import { CanvasFolder, CanvasModes } from "./CanvasFolder";
+import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
+import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
+import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -357,12 +361,14 @@ function RouteFallback() {
 // community catalog. Every caller is the explorer, so the chrome is
 // unconditional again.
 function StatView({
+  fusedDir,
   fsPath,
   epoch,
   home,
 }: {
   fsPath: string;
   epoch: number;
+  fusedDir: string;
   home: string;
 }) {
   // Bumped by Preview's onReload to re-stat in place.
@@ -414,6 +420,16 @@ function StatView({
   // builder's parallel (tag, name) store went with its route — nothing displays
   // it now that the builder sidebar is gone.
   useRecentsTracking(fsPath, isDir, renderedTitle);
+  const [workspace, setWorkspace] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isDir || IS_EMBED || !canvasCloneOf(fsPath, fusedDir) ||
+        new URLSearchParams(location.search).has("_snapshot")) return;
+    let current = true;
+    void canvasWorkbenchUrl(fsPath).then((url) => {
+      if (current) setWorkspace(url);
+    });
+    return () => { current = false; };
+  }, [fsPath, fusedDir, isDir]);
   let content = null;
   if (stat.status === "loading") {
     // Not a blank screen: paint the scaffold immediately (Fix #1). A directory
@@ -438,7 +454,18 @@ function StatView({
     // empty list only when a `null` binding disables it; the shell still lists
     // it then — a folder must always render something.
     const s = stat.stat;
-    if (s.is_dir && s.templates.length === 0) {
+    if (s.is_dir && workspace) {
+      content = (
+        <>
+          <TopbarActions>
+            <CanvasModes path={fsPath} listing select={(listing) => {
+              if (!listing) navigateUrl(workspace, { stay: true });
+            }} />
+          </TopbarActions>
+          <Listing fsPath={fsPath} barChrome />
+        </>
+      );
+    } else if (s.is_dir && s.templates.length === 0) {
       content = <Listing fsPath={fsPath} barChrome />;
     } else {
       content = (
@@ -1142,6 +1169,11 @@ export default function App({ config }: { config: Config }) {
             key={`${canvasWorkspace.env}/${canvasWorkspace.name}`}
             env={canvasWorkspace.env}
             name={canvasWorkspace.name}
+            renderBar={(path, sync, url, listing, select) => (
+              <BookmarkOverride.Provider value={<CanvasBookmarkStar env={canvasWorkspace.env} name={canvasWorkspace.name} />}>
+                <CanvasFolder path={path} home={config.home} sync={sync} url={url} listing={listing} select={select} />
+              </BookmarkOverride.Provider>
+            )}
           />
         </Suspense>
       </div>
@@ -1260,6 +1292,7 @@ export default function App({ config }: { config: Config }) {
   } else {
     main = (
       <StatView
+        fusedDir={config.fused_dir}
         key={epoch + ":" + fsPath}
         fsPath={fsPath}
         epoch={epoch}

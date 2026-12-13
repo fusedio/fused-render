@@ -307,7 +307,13 @@ function BarSearchSlot() {
 // breadcrumb today (App.tsx's Home route), so this is the backstop for any
 // bar that ever comes to stand there — no star rather than a dead one
 // (`addBookmark` refuses a Home url).
-export function BookmarkStar({ name, id }: { name: string; id?: string }) {
+export const BookmarkOverride = React.createContext<React.ReactNode>(null);
+
+export function BookmarkStar(props: { name: string; id?: string }) {
+  return React.useContext(BookmarkOverride) ?? <ViewBookmarkStar {...props} />;
+}
+
+function ViewBookmarkStar({ name, id }: { name: string; id?: string }) {
   useUrlVersion();
   useBookmarksVersion();
   if (isHomeBookmarkUrl(currentUrl())) return null;
