@@ -319,6 +319,15 @@ describe("Enter on a pasted address", () => {
     expect(pushed).toEqual([]);
   });
 
+  test("an IME's Escape closes the IME's list, not the box: the text stays", async () => {
+    const renderer = mount();
+    await type(renderer, "/tmp/data");
+    const e = key(renderer, "Escape", { keyCode: 229 });
+    await flush();
+    expect(e.prevented).toBe(false);
+    expect(searchInput(renderer).props!.value).toBe("/tmp/data");
+  });
+
   test("a file under ~ opens as a file", async () => {
     onDisk = { [HOME + "/notes/plan.md"]: false };
     const renderer = mount();

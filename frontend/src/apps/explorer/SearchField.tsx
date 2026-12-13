@@ -827,6 +827,13 @@ export function SearchField({
             setQuery(e.target.value);
           }}
           onKeyDown={(e) => {
+            // A KEY PRESSED MID-COMPOSITION IS THE IME'S (a new tab's box):
+            // its Enter takes the composition and opens nothing — `~/日本`
+            // being a real folder must not take the tab away from `~/日本語`
+            // in the making — and its arrows, Tab and Escape walk and close
+            // the IME's own list, never the dropdown or the box. Ahead of
+            // every branch below. (229: what WebKit reports for those keys.)
+            if (bare && (e.nativeEvent?.isComposing || e.keyCode === 229)) return;
             if (e.key === "Escape") {
               e.preventDefault();
               // `clearSearchQuery` itself blurs now (ITEM 2 fix, above) —
@@ -908,11 +915,6 @@ export function SearchField({
               return;
             }
             if (e.key !== "Enter") return;
-            // AN IME'S CONFIRMING ENTER IS THE IME'S (a new tab's box): it
-            // takes the composition, and opens nothing — `~/日本` being a
-            // real folder must not take the tab away from `~/日本語` in the
-            // making. (229: what WebKit reports for that key.)
-            if (bare && (e.nativeEvent?.isComposing || e.keyCode === 229)) return;
             // Decision 5: Enter resolves the field three ways. A real folder
             // navigates; a real file navigates too. Anything else falls
             // through to committing the search (decision 4's gate).
