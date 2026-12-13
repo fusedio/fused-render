@@ -6836,8 +6836,8 @@ def _codex_listed_default() -> str:
     falls to `_NEW_CHAT_MODELS`. Read raw, as `_copilot_listed_efforts` is:
     which model the plan defaults to is not a question of the probe's
     freshness — but it is a question of WHICH credential store: a snapshot
-    measured under another CODEX_HOME (`config_dir`, `codex_health.
-    config_dir`'s rule copied) names another login's plan, so it counts as
+    measured under another CODEX_HOME (`config_dir` vs `agent_roots.
+    codex_cli_home`, invariant 16) names another login's plan, so it counts as
     none, as the catalog's own read does. Absent, unreadable or malformed
     → ""."""
     try:
@@ -6846,8 +6846,8 @@ def _codex_listed_default() -> str:
             snap = json.load(fh)
     except (OSError, ValueError):
         return ""
-    home = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
-    if not isinstance(snap, dict) or snap.get("config_dir") != home:
+    if (not isinstance(snap, dict)
+            or snap.get("config_dir") != _agent_roots.codex_cli_home()):
         return ""
     rows = snap.get("models")
     for row in rows if isinstance(rows, list) else ():

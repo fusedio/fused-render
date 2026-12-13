@@ -90,6 +90,14 @@ def codex_dir() -> str:
     return os.path.join(home, "codex")
 
 
+def codex_cli_home() -> str:
+    """Codex CLI's OWN home: `CODEX_HOME`, else `~/.codex` — the rule
+    `codex_health.config_dir` applies, for a reader that cannot import the
+    package (agent.py asks whether the cached health snapshot was measured
+    under this credential store, invariant 16)."""
+    return os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+
+
 def gemini_dir() -> str:
     """fused's own root for Gemini sessions — the third twin of
     `copilot_dir()`, under the same UNNESTED home. NOT Gemini CLI's own
