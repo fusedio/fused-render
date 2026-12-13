@@ -41,6 +41,7 @@
 // the listed rows rather than above them — a chat that just finished takes
 // its place under the running ones, not the rail's head.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
+import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { isDraftTask, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
 import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
@@ -687,7 +688,15 @@ export function sectionSlots(active: number, others: number, room: number): Sect
  *  count item — the door to the tasks it does not draw. */
 export type RailItem =
   | { kind: "seat"; seat: RailRow }
-  | { kind: "more"; section: RailSection; hidden: number; seats: RailRow[] };
+  | {
+      kind: "more";
+      section: RailSection;
+      hidden: number;
+      seats: RailRow[];
+      /** The inbox's hidden bots (rail-inbox `inboxItems`, D1640): the count
+       *  item's list rows them among its tasks. */
+      bots?: BotPulseRow[];
+    };
 
 /** The two sections of a workspace rail (`railRows`): the active tab's
  *  tasks, and every other tab's (the seats that carry `at`). */
@@ -759,6 +768,12 @@ export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
   const rest = seats.slice(n - 1);
   out.push({ kind: "more", section: "active", hidden: rest.length, seats: rest });
   return out;
+}
+
+/** The count item's name, and its list's: how many it stands for — tasks,
+ *  and the inbox's bots when some are behind it (D1640). */
+export function moreWords(hidden: number, withBots = false): string {
+  return `${hidden} more ${withBots ? "tasks and bots" : "tasks"}`;
 }
 
 /** The count item's words: how many tasks it stands for, then a plus —

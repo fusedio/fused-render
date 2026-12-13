@@ -116,7 +116,7 @@ export const markAllBotsRead = (): void => markBotsRead();
  *  Delete) stay the page's. */
 export function botRingRows(
   b: BotPulseRow,
-  on: { onOpen: () => void; onOpenPage: () => void; noUnpin?: boolean },
+  on: { onOpen: () => void; onOpenPage: () => void },
 ): MenuEntry[] {
   const rows: MenuEntry[] = [
     { label: "Open", icon: MenuIcons.open, onClick: on.onOpen },
@@ -125,17 +125,25 @@ export function botRingRows(
   if (!b.expert && botHasUnread(b)) {
     rows.push("separator", { label: "Mark as read", icon: MI.read, onClick: () => markBotsRead([b.id]) });
   }
-  // An inbox bot's ring (D1632) is not a pin: nothing to unpin.
-  if (!on.noUnpin) rows.push("separator", { label: "Unpin", icon: MI.unpin, onClick: () => unpinBot(b) });
+  // PIN, OR UNPIN, whichever it is not (D1640; owner, 2026-12-13: "allow pin
+  // options to be shown in right click"): an inbox bot's ring (D1632) is
+  // there for its news, and Pin seats it at the bar's foot for good.
+  rows.push(
+    "separator",
+    b.pinned === true
+      ? { label: "Unpin", icon: MI.unpin, onClick: () => pinBot(b, false) }
+      : { label: "Pin", icon: MI.pin, onClick: () => pinBot(b, true) },
+  );
   return rows;
 }
 
-/** Off the rail: the pin flag cleared (the Bots page's "Unpin"), the ring
- *  gone at once, the server's answer read back on the next poll. */
-function unpinBot(b: BotPulseRow): void {
-  const call = b.expert ? expertApi.pin(b.id, false) : api.flag(b.id, { pinned: false });
+/** On or off the rail's foot: the pin flag (the Bots page's "Pin to top" /
+ *  "Unpin"), the ring moved at once, the server's answer read back on the
+ *  next poll. */
+function pinBot(b: BotPulseRow, pinned: boolean): void {
+  const call = b.expert ? expertApi.pin(b.id, pinned) : api.flag(b.id, { pinned });
   void call.catch(() => {});
-  publishBots(botsRowsNow().map((x) => (x.id === b.id ? { ...x, pinned: false } : x)));
+  publishBots(botsRowsNow().map((x) => (x.id === b.id ? { ...x, pinned } : x)));
 }
 
 export function railRowMenu(

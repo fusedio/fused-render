@@ -978,7 +978,14 @@
    row"): the resize grips' ring look (`.rail-grip-ring`), round the whole
    box and half as thick, lit while the pointer rests on the head's first
    row — the row that grabs — and under the drag itself. It takes no
-   pointer. */
+   pointer.
+   ONLY WHERE A PRESS WOULD GRAB (D1640; owner, 2026-12-13: "on clickable
+   buttons like nasa and canvas we should not show the border … if my pointer
+   is on some area that i can click and drag to move it should show the
+   border, otherwise not … reduce the opacity a little bit it is too much in
+   face"): not while the pointer is on one of the row's controls — the very
+   ones a press does not drag by (rail-move-lib `MOVE_CONTROL_SELECTOR`) —
+   and at a third of the text's colour, no longer half. */
 .claude-rail-peek.is-movable::after,
 .modal-popover.is-movable .modal-popover-frame::after {
   content: "";
@@ -986,21 +993,26 @@
   inset: 0;
   z-index: 2;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--fg) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 34%, transparent);
   border-radius: 10px;
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
-.claude-rail-peek.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *):hover)::after,
-.modal-popover.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.modal-body *):hover) .modal-popover-frame::after {
+.claude-rail-peek.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *):hover):not(
+    :has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *) :is(button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]):hover)
+  )::after,
+.modal-popover.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.modal-body *):hover):not(
+    :has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.modal-body *) :is(button, a, input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="menuitem"]):hover)
+  )
+  .modal-popover-frame::after {
   opacity: 1;
   transition-delay: 80ms;
 }
 .claude-rail-peek.is-dragging::after,
 .modal-popover.is-dragging .modal-popover-frame::after {
   opacity: 1;
-  border-color: color-mix(in srgb, var(--fg) 75%, transparent);
+  border-color: color-mix(in srgb, var(--fg) 50%, transparent);
   transition-delay: 0s;
 }
 /* …under the drag: no glide (the box follows the pointer every frame), no

@@ -1,4 +1,4 @@
-// The left bar's inbox: who is in it (rail-inbox.ts, D1632).
+// The left bar's inbox: who is in it (rail-inbox.ts, D1632, D1640).
 import { describe, expect, test } from "bun:test";
 import type { TaskPulseTask } from "@platform/lib/api";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
@@ -21,6 +21,32 @@ describe("inboxWantsTask", () => {
     expect(inboxWantsTask(task({ status: "done", unread: 0 }))).toBe(false);
     expect(inboxWantsTask(task({ status: "archived", unread: 3 }))).toBe(false);
     expect(inboxWantsTask(task({ status: "in_progress", session_id: "" }))).toBe(false);
+  });
+});
+
+// D1640: an unread or blocked item nothing has moved on for a week has left
+// the bar; one in progress never does.
+describe("the week's limit", () => {
+  const now = 1_000_000_000_000; // ms
+  const at = (daysAgo: number) => now / 1000 - daysAgo * 24 * 60 * 60;
+
+  test("unread or blocked for more than a week: not wanted; within it: wanted", () => {
+    expect(inboxWantsTask(task({ status: "done", unread: 2, happened_at: at(8) }), now)).toBe(false);
+    expect(inboxWantsTask(task({ status: "blocked", happened_at: at(8) }), now)).toBe(false);
+    expect(inboxWantsTask(task({ status: "done", unread: 2, happened_at: at(6) }), now)).toBe(true);
+    expect(inboxWantsTask(task({ status: "blocked", last_active: at(6) }), now)).toBe(true);
+  });
+
+  test("in progress always stays; a row with no time is not old", () => {
+    expect(inboxWantsTask(task({ status: "in_progress", happened_at: at(30) }), now)).toBe(true);
+    expect(inboxWantsTask(task({ status: "done", unread: 1 }), now)).toBe(true);
+  });
+
+  test("bots: the same rule", () => {
+    expect(inboxWantsBot(bot({ news_seq: 5, seen_seq: 3, last_ts: at(8) }), now)).toBe(false);
+    expect(inboxWantsBot(bot({ status: "waiting", last_ts: at(8) }), now)).toBe(false);
+    expect(inboxWantsBot(bot({ news_seq: 5, seen_seq: 3, last_ts: at(2) }), now)).toBe(true);
+    expect(inboxWantsBot(bot({ status: "running", last_ts: at(30) }), now)).toBe(true);
   });
 });
 
@@ -92,17 +118,25 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
     expect(kinds(inboxItems(seats, [], 4))).toEqual(["a", "b", "c", "+2"]);
   });
 
-  test("bots keep their seats and are never hidden; the tasks take the rest", () => {
-    const seats = inboxSeatOrder(["a", "b", "c", "d"].map((k, i) => seat(k, { status: "in_progress", last_active: 50 - i })));
-    const items = kinds(inboxItems(seats, [bot({ id: "x", status: "running", last_ts: 49.5 })], 4));
-    expect(items).toEqual(["a", "bot:x", "b", "+2"]);
-    expect(items.length).toBe(4);
+  // D1640: five rings at most, tasks and bots together; the rest behind the
+  // count item, bots included.
+  test("five rings at most, whatever the room: the rest is the count item's", () => {
+    const seats = inboxSeatOrder(
+      Array.from({ length: 14 }, (_, i) => seat("t" + i, { status: "in_progress", last_active: 100 - i })),
+    );
+    expect(kinds(inboxItems(seats, [], 12))).toEqual(["t0", "t1", "t2", "t3", "t4", "+9"]);
+    // Five that fit are five rings, no count item.
+    expect(kinds(inboxItems(seats.slice(0, 5), [], 12))).toEqual(["t0", "t1", "t2", "t3", "t4"]);
   });
 
-  test("more bots than seats: every task is behind the count item", () => {
-    const seats = [seat("a", { status: "in_progress" })];
-    const bots = ["p", "q", "r", "s"].map((id, i) => bot({ id, status: "running", last_ts: 10 - i }));
-    expect(kinds(inboxItems(seats, bots, 3))).toEqual(["bot:p", "bot:q", "bot:r", "bot:s", "+1"]);
+  test("bots count towards the five and go behind the count item too", () => {
+    const seats = inboxSeatOrder(["a", "b", "c", "d"].map((k, i) => seat(k, { status: "in_progress", last_active: 50 - i })));
+    const bots = [bot({ id: "x", status: "running", last_ts: 49.5 }), bot({ id: "y", status: "running", last_ts: 1 }), bot({ id: "z", status: "running", last_ts: 0.5 })];
+    const items = inboxItems(seats, bots, 12);
+    expect(kinds(items)).toEqual(["a", "bot:x", "b", "c", "d", "+2"]);
+    const more = items[items.length - 1]!;
+    expect(more.kind === "more" && more.seats.length).toBe(0);
+    expect(more.kind === "more" && more.bots?.map((b) => b.id)).toEqual(["y", "z"]);
   });
 
   test("a card can show any bot the reader can see", () => {

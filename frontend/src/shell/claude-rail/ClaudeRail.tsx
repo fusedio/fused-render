@@ -200,7 +200,7 @@ import { useUrlVersion } from "@platform/lib/hooks";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
-import { archiveAllTasks, botRingRows, fromKeyboard, markAllBotsRead, markAllTasksRead, railDoorRows, railTasksRows } from "@shell/rail-menu-lib";
+import { archiveAllTasks, botRingRows, fromKeyboard, markAllBotsRead, markAllTasksRead, markBotsRead, railDoorRows, railTasksRows } from "@shell/rail-menu-lib";
 import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import type { ScreenPlace } from "@platform/lib/screen-context";
 import {
@@ -273,6 +273,7 @@ import {
   capList,
   flatRail,
   moreLabel,
+  moreWords,
   slotsThatFit,
   SECTION_SLOTS_MAX,
   type RailSection,
@@ -363,7 +364,7 @@ import { RailPeek, storedPeekSize, type RailPeekHandle, type RailPeekProps } fro
 import { botHasUnread, botsPulseAnswered, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
-import { readHeldOpenTasks, useHeldOpenTasks } from "@shell/task-open-read";
+import { onTaskKeptUnread, useHeldOpenTasks } from "@shell/task-open-read";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
 import { topWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
@@ -1170,6 +1171,21 @@ export function ClaudeRail({
   useEffect(() => {
     setMarks((m) => keepMarks(m, rows));
   }, [rows]);
+  // A HAND-MADE UNREAD MARK (task-open-read `keepTaskUnread`, D1640) ends the
+  // ring's own read mark, whoever made it (this rail's menu, a window's ⋮):
+  // the dot comes back with the pulse that says so.
+  useEffect(
+    () =>
+      onTaskKeptUnread((key) =>
+        setMarks((m) => {
+          if (!m.has(key)) return m;
+          const next = new Map(m);
+          next.delete(key);
+          return next;
+        }),
+      ),
+    [],
+  );
   const dropMark = useCallback((key: string, mark: ReadMark) => {
     setMarks((m) => {
       if (m.get(key) !== mark) return m;
@@ -3329,7 +3345,7 @@ export function ClaudeRail({
   // the title, beside the count.
   const placeEnd = useTaskRowPlaceEnd();
   const moreSeats = useMemo(() => {
-    const out = new Map<string, { section: RailSection; hidden: number; seats: readonly RailRow[] }>();
+    const out = new Map<string, { section: RailSection; hidden: number; seats: readonly RailRow[]; bots?: readonly BotPulseRow[] }>();
     for (const x of railItems) if (x.kind === "more") out.set(moreKey(x.section), x);
     return out;
   }, [railItems]);
@@ -3547,7 +3563,7 @@ export function ClaudeRail({
     const holdsPop = !open && !holdsPeek && !!card?.pop && behind(card.door);
     const holds = holdsPeek || holdsPop;
     const heldLook = holdsPop ? !!card?.pinned : (open || holds) && pinned;
-    const words = `${hidden} more tasks`;
+    const words = moreWords(hidden, (moreSeats.get(key)?.bots ?? []).length > 0);
     return (
       <div key={`more:${section}`} role="listitem" className={`claude-rail-seat${section === "others" ? " is-off" : ""}`}>
         <button
@@ -3694,13 +3710,14 @@ export function ClaudeRail({
   const railMenuNode = (() => {
     if (!railMenu) return null;
     if (railMenu.kind === "more") {
-      const hidden = moreSeats.get(railMenu.key)?.seats ?? [];
+      const more = moreSeats.get(railMenu.key);
+      const hidden = more?.seats ?? [];
       const seq = railMenu.seq;
       const items = railTasksRows({
-        // The ring's own read (`clearUnread`): hollow at once, the write
-        // behind it.
+        // The list's own "Mark all as read" (`readMore`): its tasks and its
+        // bots, no others.
         onRead: () => {
-          for (const st of hidden) if (st.pulse.unread > 0) clearUnread(st.pulse);
+          if (more) readMore(more);
         },
         // The left rail canvas menu's own Archive all (rail-menu-lib
         // `archiveAllTasks`), over the hidden tasks by key — never-run
@@ -3739,8 +3756,6 @@ export function ClaudeRail({
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
-        // Only a foot's ring is a pin; the inbox's is there for its news.
-        noUnpin: !bots.some((x) => x.id === b.id),
       });
       // THE HEAD: the face's own hover row — its name — and its state.
       const header = (
@@ -3779,7 +3794,6 @@ export function ClaudeRail({
     // the pulse agrees.
     const read = (x: TaskPulseTask) => dotCleared(marks.get(x.key), x);
     const unread = t.unread > 0 && !read(t);
-    const onScreen = (panel.open && panelShowsTask(panel.shows, t)) || readHeldOpenTasks().includes(t.key);
     const facts = moreItem(seat, panel.shows, read);
     const menu = railTaskMenu(t, seat.row, {
       onFiled: () => refreshListing(),
@@ -3795,10 +3809,11 @@ export function ClaudeRail({
               openInPanel(t, seat.row);
             },
       star: { on: !!t.starred, onToggle: () => void starFromMenu(t.key, !t.starred, refreshListing) },
-      // A CHAT ON SCREEN (the right panel, a window holding it) reads its own
-      // news again, so an unread mark would undo itself: only "Mark as read"
-      // there, as the window's ⋮ (RailPeek).
-      read: onScreen && !unread ? undefined : {
+      // BOTH WAYS, ON SCREEN OR NOT (D1640): a chat on screen (the right
+      // panel, a window holding it) reads its own news again, so until D1640
+      // only "Mark as read" stood there; the hand-made unread mark is now
+      // kept while its chat stays open (task-open-read `keepTaskUnread`).
+      read: {
         unread,
         onToggle: () => {
           if (unread) {
@@ -3851,11 +3866,32 @@ export function ClaudeRail({
     );
   })();
 
+  // "MARK ALL AS READ" IS THE LIST'S OWN (D1640): what the count item stands
+  // for, tasks and bots, and nothing the bar draws or the Tasks page holds.
+  // A task by its ring's own read (`clearUnread`): hollow at once, the write
+  // behind it.
+  const readMore = (more: { seats: readonly RailRow[]; bots?: readonly BotPulseRow[] }) => {
+    for (const st of more.seats) if (st.pulse.unread > 0) clearUnread(st.pulse);
+    const ids = (more.bots ?? []).filter(botHasUnread).map((b) => b.id);
+    if (ids.length > 0) markBotsRead(ids);
+  };
+  const moreUnread =
+    !!shownMore &&
+    (shownMore.seats.some((st) => st.pulse.unread > 0 && !dotCleared(marks.get(st.pulse.key), st.pulse)) ||
+      (shownMore.bots ?? []).some(botHasUnread));
   const moreList = shownMore ? (
     <RailMoreList
       id={MORE_LIST_ID}
-      label={`${shownMore.hidden} more tasks`}
+      label={moreWords(shownMore.hidden, (shownMore.bots ?? []).length > 0)}
       items={shownMore.seats.map((s) => moreItem(s, panel.shows, (t) => dotCleared(marks.get(t.key), t)))}
+      bots={shownMore.bots ?? []}
+      // A hidden bot's row is the left +'s: its page (no ring here for a card
+      // to stand beside).
+      onPickBot={(id) => {
+        intent.dismiss();
+        void navigateUrl(botHref(id));
+      }}
+      onReadAll={inbox && moreUnread ? () => readMore(shownMore) : undefined}
       placeOf={moreBox}
       onPick={pickMore}
       onPointerEnter={() => intent.enterCard()}

@@ -472,10 +472,12 @@
    tag; then the last thing said, muted, which takes the slack and is what
    an ellipsis cuts first. */
 /* …and the box its status dot sits on (D1639; `.bot-dot`). */
-.ws-newmenu .ws-newmenu-botface {
+/* …and in the count item's list (RailMoreList), which rows the inbox's
+   hidden bots the same way (D1640). */
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface {
   position: relative;
 }
-.ws-newmenu .ws-newmenu-botface svg {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface svg {
   display: block;
   width: 20px;
   height: 20px;
@@ -484,15 +486,15 @@
 /* The face's own geometry, which styles/bots.css scopes to `.bots-page`:
    Face moves `.face` and each eye by the bot's mood, and without these
    origins a running or waiting bot's eyes draw off their place. */
-.ws-newmenu .ws-newmenu-botface :is(.face, .body, .ribbons) {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface :is(.face, .body, .ribbons) {
   transform-origin: 50px 50px;
   transform-box: view-box;
 }
-.ws-newmenu .ws-newmenu-botface :is(.eyeg, .eye, .mark) {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface :is(.eyeg, .eye, .mark) {
   transform-box: fill-box;
   transform-origin: center;
 }
-.ws-newmenu .ws-newmenu-botname {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botname {
   flex: 0 1 auto;
   max-width: 50%;
   min-width: 0;
@@ -501,13 +503,13 @@
   white-space: nowrap;
   font-weight: 400;
 }
-.ws-newmenu .ws-newmenu-botname.is-unread {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botname.is-unread {
   font-weight: 600;
 }
-.ws-newmenu .ws-newmenu-botrow .place-tag {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botrow .place-tag {
   flex: 0 0 auto;
 }
-.ws-newmenu .ws-newmenu-botsaid {
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botsaid {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;

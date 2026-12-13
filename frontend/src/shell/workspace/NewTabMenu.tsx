@@ -106,7 +106,6 @@
 // list is headed by the user's directory ("~", the account's name, its path)
 // and "S3 Buckets" (s3://): an icon, a name and a path, as a favourite's row.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { BotDot } from "@platform/ui/BotDot";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
 import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
@@ -139,15 +138,11 @@ import {
   type NewTabSectionId,
 } from "./newtab-lib";
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
-import { botHasUnread, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
+import { useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
 import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
-import { Face } from "@apps/bots/components/Face";
-import type { FaceSubject } from "@apps/bots/lib/face";
 import { botHref } from "@shell/claude-rail/BotPeek";
-import { botStatusWords } from "@shell/claude-rail/claude-rail-lib";
 import { botColumn, menuRank, mixMenuRows } from "@shell/claude-rail/rail-menu-rows";
-import { relativeWhen } from "@shell/tasks-lib";
-import { CountIcon, MoreRowCells, type MoreListItem } from "@shell/claude-rail/RailMoreList";
+import { BotRowCells, MoreRowCells, botRowTitle, type MoreListItem } from "@shell/claude-rail/RailMoreList";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
@@ -909,40 +904,19 @@ export default function NewTabMenu({
           // said in its chat, how many messages, how long ago.
           const b = row.bot;
           const name = b.name || b.id;
-          const subject: FaceSubject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
-          const said = b.last_text || "";
           return (
             <DropdownMenuItem
               key={"bot:" + b.id}
               className="claude-rail-more-row ws-newmenu-botrow"
-              title={`${name} — ${botStatusWords(b.status)}${said ? " — " + said : ""}`}
+              title={botRowTitle(b)}
               label={name}
               onClick={() => {
                 picked.current = "page";
                 onOpenPage(botHref(b.id));
               }}
             >
-              <span className="claude-rail-more-ring ws-newmenu-botface" aria-hidden="true">
-                <Face b={subject} />
-                {/* The one bot dot (D1639). */}
-                <BotDot status={b.status} unread={botHasUnread(b)} blocked={b.needs_you === true} />
-              </span>
-              <span className="claude-rail-more-name">
-                <span className={"ws-newmenu-botname" + (botHasUnread(b) ? " is-unread" : "")}>{name}</span>
-                <span className="place-tag">{b.expert ? "Expert" : "Bot"}</span>
-                <span className="ws-newmenu-botsaid">{said}</span>
-              </span>
-              <span className="tasks-row-msgs">
-                {b.msgs ? (
-                  <>
-                    {b.msgs}
-                    <span className="tasks-row-msgs-icon" aria-hidden="true">
-                      <CountIcon />
-                    </span>
-                  </>
-                ) : null}
-              </span>
-              <span className="tasks-row-time">{relativeWhen(b.last_ts || 0)}</span>
+              {/* The row's cells, the count item's list's too (RailMoreList). */}
+              <BotRowCells b={b} />
             </DropdownMenuItem>
           );
         }
