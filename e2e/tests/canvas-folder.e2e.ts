@@ -45,6 +45,41 @@ describe('Canvas folder', () => {
     },
   });
 
+  for (const mode of ['Workbench', 'Listing']) {
+    test(`keeps ${mode} when browsing through the parent to a sibling canvas`, async ({ app, browser, seedFolder }) => {
+      const root = seedFolder({
+        'canvas/unstable/user/canvas_229/canvas.toml': '',
+        'canvas/unstable/user/canvas_230/canvas.toml': '',
+      });
+      const parent = root + '/canvas/unstable/user';
+      await browser.route({ method: 'GET', url: /\/api\/config$/ }, async route => {
+        const config = await (await route.fetch()).json() as Record<string, unknown>;
+        await route.fulfill({ json: { ...config, fused_dir: root } });
+      });
+      await browser.route({ method: 'GET', url: /\/api\/canvases\/clone-of\?/ }, async route => {
+        await route.fulfill({ json: { canvas: { env: 'unstable', name: 'canvas_230' } } });
+      });
+      await browser.route({ method: 'GET', url: /\/api\/canvases\/status(\?.*)?$/ }, async route => {
+        await route.fulfill({ json: { envs: { unstable: { base_url: 'https://example.invalid', canvases_dir: parent } } } });
+      });
+      await browser.route({ method: 'POST', url: /\/api\/canvases\/sync\/start$/ }, async route => {
+        const { name } = JSON.parse(route.request.postData!);
+        await route.fulfill({ json: { dir: parent + '/' + name } });
+      });
+      await browser.route({ method: 'GET', url: /\/api\/canvases\/whoami(\?.*)?$/ }, async route => {
+        await route.fulfill({ json: { handle: null } });
+      });
+      await app.open('/canvases/unstable/canvas_229');
+      const first = browser.frameLocator('iframe[title*="canvas_229"]');
+      if (mode === 'Listing') await first.getByRole('radio', 'Listing').tap();
+      await first.getByRole('link', 'user').tap();
+      await browser.frameLocator(tabFrame('user')).getByRole('cell', 'canvas_230').tap();
+
+      const next = browser.frameLocator('iframe[title*="canvas_230"]');
+      await expect(next.getByRole('radio', mode)).toHaveAttribute('aria-checked', 'true');
+    });
+  }
+
   for (const existing of [true, false]) {
     canvasTest(`Back to home closes the canvas and ${existing ? 'focuses the open' : 'shows a new'} catalog`, async ({ app, browser, canvas }) => {
       const catalog = encodeURIComponent('/canvases?env=unstable&tab=team');

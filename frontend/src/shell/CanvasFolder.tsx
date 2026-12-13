@@ -1,5 +1,6 @@
 import { LayoutDashboardIcon, ListIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { ModeMenu, OverflowMenu } from "@apps/explorer/BarMenu";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
@@ -9,11 +10,39 @@ import Listing from "@apps/explorer/Listing";
 import { TopbarActions } from "@apps/explorer/Preview";
 import { canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 
+// Shared by the tab frames in this window. Ordinary folders never write it.
+const MODE_KEY = "fused.canvas.folderMode";
+
+export function preferCanvasWorkbench(search: string): boolean {
+  const query = new URLSearchParams(search);
+  // An explicit view, a search or a reveal needs the requested folder view.
+  if (["_mode", "q", "sel", "_snapshot"].some((key) => query.has(key))) return false;
+  try {
+    return sessionStorage.getItem(MODE_KEY) === "workbench";
+  } catch {
+    return false;
+  }
+}
+
 export function CanvasModes({ path, listing, select }: {
   path: string;
   listing: boolean;
   select: (listing: boolean) => void;
 }) {
+  useEffect(() => {
+    const remember = () => {
+      if (isTabHidden()) return;
+      try {
+        sessionStorage.setItem(MODE_KEY, listing ? "_listing" : "workbench");
+      } catch {
+        // Browsing still works with storage disabled.
+      }
+    };
+    remember();
+    window.addEventListener(TAB_VISIBILITY_EVENT, remember);
+    return () => window.removeEventListener(TAB_VISIBILITY_EVENT, remember);
+  }, [listing]);
+
   return (
     <ModeMenu
       entries={[

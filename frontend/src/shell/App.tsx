@@ -112,7 +112,7 @@ import { CanvasBookmarkStar } from "@apps/canvases/CanvasBookmarkStar";
 import { BookmarkOverride, BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
 import EmbedStrip from "@apps/explorer/EmbedStrip";
 import Listing from "@apps/explorer/Listing";
-import { CanvasFolder, CanvasModes } from "./CanvasFolder";
+import { CanvasFolder, CanvasModes, preferCanvasWorkbench } from "./CanvasFolder";
 import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
 import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
 import Preview, { TopbarActions } from "@apps/explorer/Preview";
@@ -425,8 +425,12 @@ function StatView({
     if (!isDir || IS_EMBED || !canvasCloneOf(fsPath, fusedDir) ||
         new URLSearchParams(location.search).has("_snapshot")) return;
     let current = true;
+    const useWorkbench = preferCanvasWorkbench(location.search);
     void canvasWorkbenchUrl(fsPath).then((url) => {
-      if (current) setWorkspace(url);
+      if (!current || !url) return;
+      setWorkspace(url);
+      // Replace the intermediate folder entry so Back returns to its parent.
+      if (useWorkbench) void navigateUrl(url, { stay: true, replace: true });
     });
     return () => { current = false; };
   }, [fsPath, fusedDir, isDir]);
@@ -459,7 +463,7 @@ function StatView({
         <>
           <TopbarActions>
             <CanvasModes path={fsPath} listing select={(listing) => {
-              if (!listing) navigateUrl(workspace, { stay: true });
+              if (!listing) navigateUrl(workspace, { stay: true, replace: true });
             }} />
           </TopbarActions>
           <Listing fsPath={fsPath} barChrome hasWorkbenchMode />
