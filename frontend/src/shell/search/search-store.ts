@@ -7,6 +7,9 @@ import { useSyncExternalStore } from "react";
 let open = false;
 let returnTo: Element | null = null;
 let closedBy: "pick" | "dismiss" = "dismiss";
+// What the opening starts with in its field (the + menu's Search field hands over what was typed or pasted there,
+// D1636). Read once by the panel.
+let seed = "";
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -19,8 +22,9 @@ export function isSearchOpen(): boolean {
 
 /** Open it, noting what has the keyboard: `from` when the key was pressed in another document (a tab's frame, an
  *  app page nested in it — noted there, before this document takes the focus), else what has it here now. */
-export function openSearch(from?: Element | null): void {
+export function openSearch(from?: Element | null, seedText?: string): void {
   if (open) return;
+  seed = seedText ?? "";
   returnTo = from ?? (typeof document !== "undefined" ? document.activeElement : null);
   closedBy = "dismiss";
   open = true;
@@ -33,6 +37,13 @@ export function closeSearch(how: "pick" | "dismiss" = "dismiss"): void {
   closedBy = how;
   open = false;
   emit();
+}
+
+/** The text this opening starts with (read once: a second read answers ""). */
+export function takeSearchSeed(): string {
+  const text = seed;
+  seed = "";
+  return text;
 }
 
 /** Did the last close come from a pick? */

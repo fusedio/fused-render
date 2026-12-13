@@ -274,7 +274,6 @@ import {
   moreLabel,
   slotsThatFit,
   SECTION_SLOTS_MAX,
-  type RailItem,
   type RailSection,
   queuedEditHref,
   railRows,
@@ -341,7 +340,7 @@ const pinNoop = () => {};
 const pinNoRing = () => null;
 import { setRailResizing, useCardMove } from "./useCardMove";
 import { BRIDGE_SELECTOR, aPinWord, cardMode, doorSelector, inFullModal, inRailView, readAPin, ringClick, ringSelector, viewPress, type APin } from "./rail-pin-lib";
-import { PinAngle, RailPinButton, useTempOutside, type PressFlag } from "./RailPin";
+import { RailPinButton, useTempOutside, type PressFlag } from "./RailPin";
 import {
   dismissFavHover,
   favHoverIntent,
@@ -360,10 +359,10 @@ import { PLUS_DOOR, PlusPopIntent } from "./plus-pop-lib";
 import { installRailZone, railPace } from "./rail-zone";
 import { publishPlusRender, registerPlusDoor, usePlusCard, usePlusHosted, withdrawPlusRender } from "./plus-card-store";
 import { RailPeek, storedPeekSize, type RailPeekHandle, type RailPeekProps } from "./RailPeek";
-import { botHasUnread, botsPulseAnswered, useBotsRows } from "@platform/lib/botsPulse";
+import { botHasUnread, botsPulseAnswered, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
 import { navigateUrl } from "@platform/lib/router";
 import { isMac } from "@platform/lib/platform";
-import { readHeldOpenTasks } from "@shell/task-open-read";
+import { readHeldOpenTasks, useHeldOpenTasks } from "@shell/task-open-read";
 import { isNewTabModClick } from "@platform/lib/new-tab-gesture";
 import { showPlaceTab } from "./place-tab";
 import { topWorkspaceHost, workspaceHost } from "@platform/lib/workspace-bridge";
@@ -406,6 +405,8 @@ import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./Ra
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { menuRank } from "./rail-menu-rows";
+import { inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, inboxWantsTask, type InboxItem } from "./rail-inbox";
+import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
 /** THE RAIL'S WIDTH, SAID TO THE DOCUMENT (owner, 2026-11-05: "move the
@@ -514,6 +515,10 @@ function cardFocusSoon(cardId: string, focus: () => boolean): void {
  *  (NewJobModal `permissionModes`, `recentTargets` — what Scheduled.tsx hands
  *  it off the schedule it already holds; the rail has no schedule, so it asks
  *  on the press). `seq` keys the mount: every press is a fresh card. */
+/** One item of the bar's list: a task's seat or the count item
+ *  (claude-rail-lib `RailItem`), or — in the inbox (D1632) — a bot's seat. */
+type ListItem = InboxItem;
+
 interface Card {
   seq: number;
   /** The locked target as it was at the press: a node switched while the
@@ -1010,7 +1015,20 @@ export function ClaudeRail({
   const botPinIds = useBotPins();
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const favs = useMemo(() => favSeats(rows, full), [rows, full]);
+  // THE BOT CARD'S STATE (bot-card-store; its story is at `botIntent` below):
+  // read up here because the inbox's bots are chosen with it.
+  const botCard = useBotCardState();
+  const botKey = botCard.key;
+  const botPinned = botCard.pinned;
+  const botHeld = botCard.held;
+  // THE LIST IS AN INBOX (rail-inbox, D1632): behind its own flag, on the
+  // left bar only. The list under the + is then every task and bot that
+  // calls for the reader — blocked, in progress, unread — from anywhere, not
+  // the open tabs' tasks; a read one leaves when its card closes.
+  const inbox = useTasksInbox() && railOnLeft();
+  const favsAll = useMemo(() => favSeats(rows, full), [rows, full]);
+  // …and the blocked are the inbox's, so the favourites are the starred alone.
+  const favs = useMemo(() => (inbox ? favsAll.filter((s) => s.pulse.starred) : favsAll), [favsAll, inbox]);
   // THE BLOCKED ARE AT THEIR HEAD (claude-rail-lib `favSeats`, rail-peek-lib
   // `favLike`; owner, 2026-11-05): favourites in every way bar the star —
   // window B's hover, the favourite's card, the panel hand-over — drawn with
@@ -1043,9 +1061,55 @@ export function ClaudeRail({
   }, [botRows, botsOffered]);
   // THE LIST: the place's chats, starred or blocked or not (owner,
   // 2026-11-05: a favourite's ring stands in both sections).
+  // THE INBOX'S TASKS (rail-inbox `inboxKeep`): what calls for the reader, a
+  // read one whose chat is still open (a card, the panel: task-open-read's
+  // held keys), and a pinned window's.
+  const heldOpenTasks = useHeldOpenTasks();
+  const inboxWas = useRef<ReadonlySet<string>>(new Set());
+  const inboxTasks = useMemo(
+    () =>
+      inbox
+        ? inboxKeep(
+            rows.filter((t) => t.status !== "archived" && !!t.session_id),
+            (t) => t.key,
+            inboxWantsTask,
+            { was: inboxWas.current, open: new Set(heldOpenTasks), pinned: new Set(aPinTasks(aWords)) },
+          )
+        : null,
+    [inbox, rows, heldOpenTasks, aWords],
+  );
+  useEffect(() => {
+    inboxWas.current = new Set((inboxTasks ?? []).map((t) => t.key));
+  }, [inboxTasks]);
+  // …AND ITS BOTS, among the tasks (owner, 2026-12-13: "same for bots …
+  // tasks and bots together"). A bot pinned to the foot keeps its seat there,
+  // dots and all, and is not drawn twice.
+  const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
+  const inboxBots = useMemo(
+    () =>
+      inbox && botsOffered
+        ? inboxKeep(
+            botRows.filter((b) => b.pinned !== true && !b.hidden && !b.expert),
+            (b) => b.id,
+            inboxWantsBot,
+            {
+              was: inboxBotWas.current,
+              open: new Set(botKey !== null && (botPinned || botHeld) ? [botKey] : []),
+              pinned: new Set(botPinIds),
+            },
+          )
+        : [],
+    [inbox, botsOffered, botRows, botKey, botPinned, botHeld, botPinIds],
+  );
+  useEffect(() => {
+    inboxBotWas.current = new Set(inboxBots.map((b) => b.id));
+  }, [inboxBots]);
   const allSeats = useMemo(
-    () => railRows(rows, full, seatPlace, Date.now(), seatOthers),
-    [rows, full, seatPlace, seatOthers],
+    () =>
+      inboxTasks
+        ? inboxTasks.map((pulse): RailRow => ({ pulse, row: full.get(pulse.key) ?? null }))
+        : railRows(rows, full, seatPlace, Date.now(), seatOthers),
+    [inboxTasks, rows, full, seatPlace, seatOthers],
   );
   // THE CARD'S STATE IS THE SHELL'S (plus-card-store): a pinned card
   // outlives this rail's page, as the Tasks card does.
@@ -1068,10 +1132,11 @@ export function ClaudeRail({
   // stays settled for the document. The bots' faces are not held: they are
   // drawn here, not from the sprite.
   const facesReady = useTaskSpriteSettled();
-  const anyRing = allSeats.length > 0 && facesReady;
+  const anyRing = allSeats.length + inboxBots.length > 0 && facesReady;
   // ONE LIST, SORTED BY STATUS AND RECENCY (claude-rail-lib `flatRail`;
   // owner, 2026-12-07): no active-tab section, nothing faded.
-  const baseSeats = useMemo(() => flatRail(allSeats), [allSeats]);
+  // The inbox's own order is the left +'s (rail-inbox `inboxSeatOrder`).
+  const baseSeats = useMemo(() => (inbox ? inboxSeatOrder(allSeats) : flatRail(allSeats)), [allSeats, inbox]);
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
   // and below the scrolled box — read on every scroll and whenever the
@@ -1682,10 +1747,6 @@ export function ClaudeRail({
   // a view switch remounts this rail, and a card that lived here flickered
   // out and back): the state and the intent machine are the store's, the
   // rings this rail's own (registered by id for the card to stand level with).
-  const botCard = useBotCardState();
-  const botKey = botCard.key;
-  const botPinned = botCard.pinned;
-  const botHeld = botCard.held;
   const setBotHeld = setBotCardHeld;
   const botHeldRef = useRef(false);
   botHeldRef.current = botHeld;
@@ -1696,7 +1757,9 @@ export function ClaudeRail({
   // too, by id, for whichever rail drew them last.
   const botEls = useRef(new Map<string, HTMLElement>());
   // A bot unpinned or hidden under the pointer takes its card with it.
-  const botIds = JSON.stringify(bots.map((b) => b.id));
+  // EVERY BOT THIS RAIL SEATS: the foot's pinned ones and the inbox's.
+  const railBots = useMemo(() => [...bots, ...inboxBots], [bots, inboxBots]);
+  const botIds = JSON.stringify(railBots.map((b) => b.id));
   // THE OUTGOING RAIL LETS GO (CodeRabbit on #2201): a page switch unmounts
   // this rail's rings with no leave event, so the shared machine would still
   // think the pointer or the focus rests on one — a preview stuck up, or a
@@ -2063,7 +2126,7 @@ export function ClaudeRail({
   // the unmoved pointer is not a hover (owner, 2026-11-04: "when I
   // unfavourite, a random task from above opens"). In the layout phase: the
   // engine's enter comes after the paint.
-  const ringOrder = JSON.stringify([seats.map((x) => x.pulse.key), favs.map((x) => x.pulse.key), bots.map((b) => b.id)]);
+  const ringOrder = JSON.stringify([seats.map((x) => x.pulse.key), favs.map((x) => x.pulse.key), railBots.map((b) => b.id)]);
   const ringsWere = useRef(ringOrder);
   useLayoutEffect(() => {
     if (ringsWere.current === ringOrder) return;
@@ -3104,10 +3167,149 @@ export function ClaudeRail({
     if (roomRef.current) ro.observe(roomRef.current);
     return () => ro.disconnect();
   }, [anyRing]);
-  const railItems = useMemo<RailItem[]>(() => {
+  // ONE BOT'S SEAT: its face, its dots, its card's hover and press. Drawn at
+  // the foot for a pinned bot, and in the list for the inbox's (D1632).
+  const botSeatOf = (b: BotPulseRow): ReactNode => {
+    const name = b.name || b.id;
+    const href = botHref(b.id);
+    const subject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
+    const waiting = b.status === "waiting";
+    const unread = botHasUnread(b);
+    // THE RING'S CARD (BotPeek; claude-rail-lib `botRingRoute`):
+    // a hover previews, a press pins — or, with no room for one,
+    // the ring is the page's door as it was. While the card can stand it is the ring's
+    // caption (an empty hint is the opt-out, as the chats').
+    const card = botRingRoute({ noRoom: botNoRoom }) === "card";
+    // ONE WINDOW B (header): with a favourite's card open the
+    // ring's hover is its caption, as a favourite's ring beside
+    // an open favourite; a press still takes the window. While a
+    // bot's card is PINNED the other bots' rings say their name
+    // too — their hover shows no card (`botIntent` sits still for
+    // a held card; Bugbot on #2201).
+    // FREE PINS: nor does the pinned bot's own ring — its chat
+    // stands in its pinned window.
+    const hovers =
+      card &&
+      openFavKey === null &&
+      !(botPinned && botKey !== null && botKey !== b.id) &&
+      !botPinIds.includes(b.id) &&
+      // …nor any face with a window open (`railQuiet`), bar the
+      // one whose own card that is.
+      !(railQuiet && !(botPinned && botKey === b.id));
+    const peeked = card && botKey === b.id;
+    return (
+      <div key={b.id} role="listitem" className="claude-rail-seat">
+        <a
+          ref={(el) => {
+            if (el) {
+              botEls.current.set(b.id, el);
+              setBotRing(b.id, el);
+            } else {
+              const was = botEls.current.get(b.id);
+              botEls.current.delete(b.id);
+              if (was) clearBotRing(b.id, was);
+            }
+          }}
+          href={href}
+          data-bot-id={b.id}
+          className={
+            "sidebar-rail-btn claude-rail-item claude-rail-bot" +
+            (waiting ? " is-waiting" : "") +
+            (peeked ? " peeked" : "") +
+            (peeked && botPinned ? " is-pinned" : "") +
+            pinRing(botPinIds.includes(b.id))
+          }
+          aria-label={`${name} — ${botStatusWords(b.status)}`}
+          data-hint={hovers ? "" : name}
+          data-hint-title={name}
+          data-hint-side={railOpensTo()}
+          // The rings' row whenever the face says its name
+          // (2026-11-30: one tooltip style on the rail).
+          {...(!hovers
+            ? { "data-hint-row": "", "data-hint-window": botPinIds.includes(b.id) ? "none" : "b" }
+            : {})}
+          {...(card
+            ? {
+                "aria-haspopup": "dialog" as const,
+                "aria-expanded": peeked,
+                "aria-keyshortcuts": railIntoKey(),
+                ...(peeked ? { "aria-controls": BOT_PEEK_ID } : {}),
+                onKeyDown: onBotRingKey(b.id),
+                // A leave is always heard (the chats' rule): the
+                // intent must not think the pointer still rests
+                // on a ring it left.
+                onPointerLeave: () => botIntent.leaveRing("pointer"),
+                onBlur: () => botIntent.leaveRing("focus"),
+              }
+            : botPinIds.includes(b.id)
+              ? {
+                  // …and keeps its ArrowLeft with no room for a
+                  // card (`onBotRingKey` raises it).
+                  "aria-keyshortcuts": railIntoKey(),
+                  onKeyDown: onBotRingKey(b.id),
+                }
+              : {})}
+          {...(hovers
+            ? {
+                onPointerEnter: (e: ReactPointerEvent<HTMLAnchorElement>) => enterRing(b.id, e, botIntent),
+                onFocus: (e: ReactFocusEvent<HTMLAnchorElement>) =>
+                  takeQuietFocus(e.currentTarget) ? botIntent.quietFocus(b.id) : botIntent.enterRing(b.id, "focus"),
+              }
+            : {})}
+          // ITS RIGHT-CLICK (owner, 2026-12-11): the bot's own
+          // rows at the pointer (`railMenu`, rail-menu-lib
+          // `botRingRows`); no card opens for it.
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            hideHint();
+            botIntent.forget(b.id);
+            setRailMenu({
+              kind: "bot",
+              id: b.id,
+              x: e.clientX,
+              y: e.clientY,
+              at: e.currentTarget,
+              seq: ++menuSeq.current,
+              kbd: fromKeyboard(e),
+            });
+          }}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            // FREE PINS: the pinned bot's ring raises its pinned
+            // window whatever room the row leaves (`pressBotRing`
+            // — CodeRabbit on #2349): it floats, and "no room for
+            // a card" is the non-pin's question.
+            if (!card && !botPinIds.includes(b.id)) {
+              hideHint();
+              void navigateUrl(href);
+              return;
+            }
+            pressBotRing(b.id, href);
+          }}
+        >
+          <>
+            <span className="claude-rail-bot-face" aria-hidden="true">
+              <Face b={subject} />
+            </span>
+            {waiting ? (
+              <span className="sidebar-rail-dot is-attention" aria-hidden="true" />
+            ) : unread ? (
+              <span className="sidebar-rail-dot is-unread" aria-hidden="true" />
+            ) : null}
+          </>
+        </a>
+      </div>
+    );
+  };
+  const railItems = useMemo<ListItem[]>(() => {
     // One list (`flatRail`): one cap for the room, one count item.
-    return capList(baseSeats, Math.min(slotsThatFit(listRoomPx, false), SECTION_SLOTS_MAX * 2));
-  }, [baseSeats, listRoomPx]);
+    const slots = Math.min(slotsThatFit(listRoomPx, false), SECTION_SLOTS_MAX * 2);
+    // THE INBOX (D1632): its bots among its tasks, in one order and one cap
+    // (rail-inbox `inboxItems`).
+    return inbox ? inboxItems(baseSeats, inboxBots, slots) : capList(baseSeats, slots);
+  }, [baseSeats, listRoomPx, inboxBots, inbox]);
   // THE COUNT ITEM'S LIST (RailMoreList; owner, 2026-12-07: "+3 it shows a
   // small list … instead of projects filtered … on click it opens chat in
   // expanded sidebar"). Until then the count item was a door to the Tasks
@@ -3522,7 +3724,7 @@ export function ClaudeRail({
       );
     }
     if (railMenu.kind === "bot") {
-      const b = bots.find((x) => x.id === railMenu.id);
+      const b = railBots.find((x) => x.id === railMenu.id);
       if (!b) return null;
       const name = b.name || b.id;
       const href = botHref(b.id);
@@ -3538,6 +3740,8 @@ export function ClaudeRail({
           else pressBotRing(b.id, href);
         },
         onOpenPage: () => void navigateUrl(href),
+        // Only a foot's ring is a pin; the inbox's is there for its news.
+        noUnpin: !bots.some((x) => x.id === b.id),
       });
       // THE HEAD: the face's own hover row — its name — and its state.
       const header = (
@@ -3713,18 +3917,13 @@ export function ClaudeRail({
     // the faces) still scrolls its active ring in.
   }, [place, activeList, measureEdges, anyRing]);
 
-  // THE PIN ON THE DOOR OF A PINNED WINDOW (owner, 2026-11-18: "when we pin
-  // we should show a pin icon topleft of the task ring in rail, smaller
-  // version, also invert the pin on x axis so it faces right side"): the
-  // head's own filled pin, small and mirrored (claude-rail.css
-  // `.claude-rail-pinmark`), on the ring, face or door whose window the
-  // reader PINNED — never a hover's or a temp card's.
-  const pinMark = (on: boolean) =>
-    on ? (
-      <span className="claude-rail-pinmark" aria-hidden="true">
-        <PinAngle size={9} filled />
-      </span>
-    ) : null;
+  // THE RING OF A PINNED WINDOW WEARS A BORDER (D1635; Akshil, 2026-12-13:
+  // "remove the pin icon, from the window and from task ring as well … we
+  // can have a border around the task to let user know this window is
+  // pinned/dragged"): `PIN_RING` on the ring, face or door whose window the
+  // reader PINNED — never a hover's or a temp card's (claude-rail.css
+  // `.has-pin`). Until then a small pin glyph sat at the seat's corner.
+  const pinRing = (on: boolean) => (on ? " has-pin" : "");
   // A DOOR'S CAPTION (owner, 2026-11-18: the rail's tooltips "consistent and
   // shown instantly like we have in tasks"): the app's instant hint beside
   // the door (platform/lib/hints, `data-hint-side`), as the rings have it —
@@ -3870,6 +4069,13 @@ export function ClaudeRail({
                     // a favourite's foot ring too: the look only, its card and
                     // pin keep their own rules. Driven or not (WS-41).
                     ...(panelShowsTask(panel.shows, t) && !wears.classes.includes("peeked") ? ["peeked"] : []),
+                    // FREE PINS: the pin is the task's — every ring of a
+                    // pinned task wears its border, in the list and in the
+                    // favourites. (A draft's ring — never in the foot —
+                    // wears its + card's.)
+                    ...((!popDoor ? pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null : popHeld && card?.door === t.key)
+                      ? ["has-pin"]
+                      : []),
                   ].join(" ")}
                   aria-label={`${label} — ${words}`}
                   // The list row's own caption (platform/lib/hints): the
@@ -4105,13 +4311,6 @@ export function ClaudeRail({
                     // (owner, 2026-11-18: one tooltip, instant): `quiet`.
                     {...(captionless ? { label: "" } : { quiet: true })}
                   />
-                  {pinMark(
-                    // FREE PINS: the pin is the task's — every ring of a
-                    // pinned task wears it, in the list and in the favourites
-                    // ("pin shown in task ring for pin tasks").
-                    // (A draft's ring — never in the foot — wears its + card's.)
-                    !popDoor ? pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null : popHeld && card?.door === t.key,
-                  )}
                   </>
                 </a>
                 </div>
@@ -4549,7 +4748,8 @@ export function ClaudeRail({
                 ? doorLook({ driven: false, shown: panelDoor("home"), card: doorOpen(plusUp, plusUp && !!card?.pinned) })
                 : driveDoor("home")
                   ? " is-open"
-                  : "")
+                  : "") +
+              pinRing(popHeld && card?.door === PLUS_DOOR)
             }
             // Its card is its caption where a hover shows one (a ring's rule).
             {...doorHint(plusLabel, plusPops && (plusUp || aHovers()))}
@@ -4586,10 +4786,7 @@ export function ClaudeRail({
               panel.openHome();
             }}
           >
-            <>
-              <SquarePen size={16} aria-hidden="true" />
-              {pinMark(popHeld && card?.door === PLUS_DOOR)}
-            </>
+            <SquarePen size={16} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -4609,7 +4806,7 @@ export function ClaudeRail({
             ref={listRef}
             className="claude-rail-chats"
             role="list"
-            aria-label={`Chats on ${node ? name : scope}`}
+            aria-label={inbox ? "Inbox: tasks and bots that need you" : `Chats on ${node ? name : scope}`}
             // CAPPED IN HEIGHT, then it scrolls (claude-rail.css `.is-scroll`);
             // the fades at its edges say there is more above / below
             // (`listEdges`).
@@ -4626,10 +4823,10 @@ export function ClaudeRail({
           >
             {railItems.map((item) => {
               return (
-                <Fragment key={item.kind === "seat" ? item.seat.pulse.key : `more:${item.section}`}>
+                <Fragment key={item.kind === "seat" ? item.seat.pulse.key : item.kind === "bot" ? `bot:${item.bot.id}` : `more:${item.section}`}>
                   {/* ONE LIST, NO HAIRLINE (owner, 2026-12-07: "remove the faded
                       out thing and line between sessions"; `flatRail`). */}
-                  {item.kind === "seat" ? ringOf(item.seat) : moreOf(item.section, item.hidden)}
+                  {item.kind === "seat" ? ringOf(item.seat) : item.kind === "bot" ? botSeatOf(item.bot) : moreOf(item.section, item.hidden)}
                 </Fragment>
               );
             })}
@@ -4705,140 +4902,7 @@ export function ClaudeRail({
           <>
             <span className="sidebar-rail-sep is-tight is-over-faces" aria-hidden="true" />
             <div className="claude-rail-bots" role="list" aria-label="Pinned bots">
-              {bots.map((b) => {
-                const name = b.name || b.id;
-                const href = botHref(b.id);
-                const subject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
-                const waiting = b.status === "waiting";
-                const unread = botHasUnread(b);
-                // THE RING'S CARD (BotPeek; claude-rail-lib `botRingRoute`):
-                // a hover previews, a press pins — or, with no room for one,
-                // the ring is the page's door as it was. While the card can stand it is the ring's
-                // caption (an empty hint is the opt-out, as the chats').
-                const card = botRingRoute({ noRoom: botNoRoom }) === "card";
-                // ONE WINDOW B (header): with a favourite's card open the
-                // ring's hover is its caption, as a favourite's ring beside
-                // an open favourite; a press still takes the window. While a
-                // bot's card is PINNED the other bots' rings say their name
-                // too — their hover shows no card (`botIntent` sits still for
-                // a held card; Bugbot on #2201).
-                // FREE PINS: nor does the pinned bot's own ring — its chat
-                // stands in its pinned window.
-                const hovers =
-                  card &&
-                  openFavKey === null &&
-                  !(botPinned && botKey !== null && botKey !== b.id) &&
-                  !botPinIds.includes(b.id) &&
-                  // …nor any face with a window open (`railQuiet`), bar the
-                  // one whose own card that is.
-                  !(railQuiet && !(botPinned && botKey === b.id));
-                const peeked = card && botKey === b.id;
-                return (
-                  <div key={b.id} role="listitem" className="claude-rail-seat">
-                    <a
-                      ref={(el) => {
-                        if (el) {
-                          botEls.current.set(b.id, el);
-                          setBotRing(b.id, el);
-                        } else {
-                          const was = botEls.current.get(b.id);
-                          botEls.current.delete(b.id);
-                          if (was) clearBotRing(b.id, was);
-                        }
-                      }}
-                      href={href}
-                      data-bot-id={b.id}
-                      className={
-                        "sidebar-rail-btn claude-rail-item claude-rail-bot" +
-                        (waiting ? " is-waiting" : "") +
-                        (peeked ? " peeked" : "") +
-                        (peeked && botPinned ? " is-pinned" : "")
-                      }
-                      aria-label={`${name} — ${botStatusWords(b.status)}`}
-                      data-hint={hovers ? "" : name}
-                      data-hint-title={name}
-                      data-hint-side={railOpensTo()}
-                      // The rings' row whenever the face says its name
-                      // (2026-11-30: one tooltip style on the rail).
-                      {...(!hovers
-                        ? { "data-hint-row": "", "data-hint-window": botPinIds.includes(b.id) ? "none" : "b" }
-                        : {})}
-                      {...(card
-                        ? {
-                            "aria-haspopup": "dialog" as const,
-                            "aria-expanded": peeked,
-                            "aria-keyshortcuts": railIntoKey(),
-                            ...(peeked ? { "aria-controls": BOT_PEEK_ID } : {}),
-                            onKeyDown: onBotRingKey(b.id),
-                            // A leave is always heard (the chats' rule): the
-                            // intent must not think the pointer still rests
-                            // on a ring it left.
-                            onPointerLeave: () => botIntent.leaveRing("pointer"),
-                            onBlur: () => botIntent.leaveRing("focus"),
-                          }
-                        : botPinIds.includes(b.id)
-                          ? {
-                              // …and keeps its ArrowLeft with no room for a
-                              // card (`onBotRingKey` raises it).
-                              "aria-keyshortcuts": railIntoKey(),
-                              onKeyDown: onBotRingKey(b.id),
-                            }
-                          : {})}
-                      {...(hovers
-                        ? {
-                            onPointerEnter: (e: ReactPointerEvent<HTMLAnchorElement>) => enterRing(b.id, e, botIntent),
-                            onFocus: (e: ReactFocusEvent<HTMLAnchorElement>) =>
-                              takeQuietFocus(e.currentTarget) ? botIntent.quietFocus(b.id) : botIntent.enterRing(b.id, "focus"),
-                          }
-                        : {})}
-                      // ITS RIGHT-CLICK (owner, 2026-12-11): the bot's own
-                      // rows at the pointer (`railMenu`, rail-menu-lib
-                      // `botRingRows`); no card opens for it.
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        hideHint();
-                        botIntent.forget(b.id);
-                        setRailMenu({
-                          kind: "bot",
-                          id: b.id,
-                          x: e.clientX,
-                          y: e.clientY,
-                          at: e.currentTarget,
-                          seq: ++menuSeq.current,
-                          kbd: fromKeyboard(e),
-                        });
-                      }}
-                      onClick={(e) => {
-                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                        e.preventDefault();
-                        // FREE PINS: the pinned bot's ring raises its pinned
-                        // window whatever room the row leaves (`pressBotRing`
-                        // — CodeRabbit on #2349): it floats, and "no room for
-                        // a card" is the non-pin's question.
-                        if (!card && !botPinIds.includes(b.id)) {
-                          hideHint();
-                          void navigateUrl(href);
-                          return;
-                        }
-                        pressBotRing(b.id, href);
-                      }}
-                    >
-                      <>
-                        <span className="claude-rail-bot-face" aria-hidden="true">
-                          <Face b={subject} />
-                        </span>
-                        {waiting ? (
-                          <span className="sidebar-rail-dot is-attention" aria-hidden="true" />
-                        ) : unread ? (
-                          <span className="sidebar-rail-dot is-unread" aria-hidden="true" />
-                        ) : null}
-                        {pinMark(botPinIds.includes(b.id))}
-                      </>
-                    </a>
-                  </div>
-                );
-              })}
+              {bots.map(botSeatOf)}
             </div>
           </>
         )}
@@ -4847,7 +4911,7 @@ export function ClaudeRail({
           icon we have below +, that goes all the way down above settings"):
           the same door with the same window A card (`navDoor`; D1620), under
           the rings, the favourites and the pinned bots. The Tasks door is
-          gone from the bar: the + menu's Tasks list has "Open all tasks". */}
+          gone from the bar: the + menu's Tasks list has "Open tasks". */}
       {/* NO BOTS DOOR AT THE FOOT (D1630): "Open bots" is a row of the +
           menu, and the bots themselves are rows of its list. */}
       {/* The list's chat card (built above, `listCards`): drawn here unless

@@ -2773,9 +2773,9 @@ export default function WorkspaceHost({
           menuReturn.current = null;
           setNewApp(true);
         }}
-        onSearch={() => {
+        onSearch={(seed) => {
           menuReturn.current = null;
-          openSearch();
+          openSearch(undefined, seed);
         }}
         returnFocus={(toShownTab) => {
           // The search's key closed it: the search has the keyboard.

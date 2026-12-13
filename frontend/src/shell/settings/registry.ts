@@ -504,6 +504,15 @@ const ENTRIES = [
     description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
     keywords: "tasks rail left panel layout sidebar chat experimental",
   },
+  // The left bar's list as an inbox (D1632): only drawn with the flag above.
+  {
+    id: "tasks-inbox",
+    group: "features",
+    section: "Other",
+    label: "Inbox on the left bar",
+    description: "With Tasks on the left: the list under the + shows only tasks and bots that are blocked, in progress or unread. An item leaves once it is read and no longer blocked or in progress; it stays while its card is open or pinned.",
+    keywords: "inbox unread blocked in progress tasks bots left bar rail experimental",
+  },
   {
     id: "task-search",
     group: "features",

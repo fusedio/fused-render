@@ -255,6 +255,28 @@ def test_put_rejects_bad_tasks_left_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+def test_tasks_inbox_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["tasks_inbox_enabled"] is False
+    body = client.put("/api/prefs", json={"tasks_inbox_enabled": True}, headers=FUSED).json()
+    assert body["tasks_inbox_enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["tasks_inbox_enabled"] is True
+    assert client.get("/api/prefs").json()["tasks_inbox_enabled"] is True
+    assert client.put("/api/prefs", json={"tasks_inbox_enabled": False}, headers=FUSED).json()[
+        "tasks_inbox_enabled"
+    ] is False
+
+
+def test_put_rejects_bad_tasks_inbox_enabled(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    assert (
+        client.put("/api/prefs", json={"tasks_inbox_enabled": "yes"}, headers=FUSED).status_code
+        == 400
+    )
+    assert not (home / "prefs.json").exists()
+
+
 def test_marketplace_and_contrib_are_always_on(tmp_path, monkeypatch):
     """The Community and the contribution loop stopped being switches on
     2026-10-29: the payload says on, a stored key is ignored, and a PUT of

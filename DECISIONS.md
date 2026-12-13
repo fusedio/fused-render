@@ -5818,6 +5818,7 @@ Supersedes D1584 (centring of a tab's label on the header line).
 - **Why.** Owner: "if after folder we have a file associated it should open the file; for a node it should focus on node". A fresh canvas selected the node before layout and did not zoom.
 
 ## D1604: Beside the open panel a rail click or window Open shows the chat's place in the left tab (2026-12-07)
+Amended by D1633.
 - **Decision.** Panel closed: a ring's click opens its window as before; the window's Open shows the chat's place tab (`showPlaceTab`) and opens the chat in the panel. Panel open: a list ring's click does both directly; +N picks too. While the Tasks tab is on screen the left tab never moves. A place already on screen is left as is.
 - **Why.** Owner: "plain and cmd + click no different".
 
@@ -5908,7 +5909,7 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630.
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
@@ -5935,13 +5936,13 @@ Amends D1626.
 
 ## D1629: The left bar's + is the Tasks list; the tab bar's + has no Tasks (2026-12-13)
 Amends D1619, D1621, D1624.
-Amended by D1630, D1631.
+Amended by D1630, D1631, D1634, D1636.
 - **Decision.** With "Tasks on the left" on, the two + menus no longer hold the same rows. The left bar's + shows Search, then the Tasks list itself at the menu's root: "+ New task in <folder>", "Open all tasks", a hairline, and the rail's tasks (they scroll; "No tasks yet" when there are none). It has no Canvases, Local apps or Files row. The tab bar's + shows Search, Canvases, Local apps and Files, and no Tasks row. Community is therefore reached from the tab bar's + (Local apps), and the left bar's + no longer wears the update dot. With the preference off, the tab bar's + is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side plus let's remove canvas, local apps and files options. [hide] and since we only have tasks, we shift tasks to the root"; "from new tab topbar + options remove tasks". One list behind a row is a wasted step, so the row goes and its list stands in its place. The dot left the bar's + because the row it pointed at is no longer in that menu.
 
 ## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
 Amends D1619, D1624, D1629.
-Amended by D1631.
+Amended by D1631, D1632.
 - **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
 - **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.
 
@@ -5949,3 +5950,27 @@ Amended by D1631.
 Amends D1629, D1630.
 - **Decision.** One rule for every automatic read mark, `platform/lib/reader-here`: the window is visible, the app's window has the focus (any frame of it), and the document's workspace tab is the shown one. A task open in the panel, a pinned card or its own page is marked read only then (`task-open-read`); so is the chat's own NEW mark (`chatSeen`), and a bot's `seen_seq`. A hover preview of a chat moves neither mark; the press that opens it moves both, and the card's head shows the ring's unread. The reader coming back marks what landed meanwhile. Explicit marks (Mark as read, sending a message) are unchanged. Separately, the left bar's + menu drops its Search row; the tab bar's + keeps it.
 - **Why.** Akshil, 2026-12-13: "the unread dot on right task, and inside chat is not same condition"; "you have to focus on the page to mark it as [read], even if we have it"; "remove search from the left rail +". A chat left open in a window behind another app was read as replies landed. Grok Bot clears unread on opening the chat with the app in front. Rejected: `visibilityState` alone (a covered window is still "visible").
+
+## D1632: Behind its own flag, the left bar's list is an inbox of tasks and bots (2026-12-13)
+Amends D1624, D1630.
+- **Decision.** A new Experimental preference, "Inbox on the left bar" (`tasks_inbox_enabled`, off by default, acted on only with "Tasks on the left"). On, the list under the + is no longer the open tabs' tasks: it holds every task that is blocked (or needs attention), in progress or unread, and every bot that is waiting, in error, running or unread, in one list ordered as the + menu's (`rail-inbox`, `rail-menu-rows`). An item that is only unread leaves once it is read (D1631's rule); a blocked or running one stays until that ends, then leaves once read. An item whose card is open, or pinned, keeps its seat until the card closes, so it never vanishes under the pointer. Starred tasks keep their own section; a bot pinned to the foot stays there and is not repeated. The + menu is unchanged.
+- **Why.** Akshil, 2026-12-13: "the left side below tasks, we show blocked, in progress and unread. And once you read those they disappear. Like an inbox"; "same for bots … tasks and bots together"; "under flag". Asked which rule, he chose "stays while active". Rejected: dropping running items on read (work in flight would vanish).
+
+## D1633: From the left bar, an open shows the chat's place in the left tab on the Tasks page too (2026-12-13)
+Amends D1604.
+- **Decision.** With the rail on the left, every open of a task from it (a ring's double-click, its card's Open, a + menu pick) shows the task's place as the active left tab and its chat in the right panel, whatever page is on screen: the Tasks page no longer holds its tab (`place-tab` `showPlaceTab`). With the rail on the right, D1604 stands: the Tasks tab never moves. A ring's single press and a count-list pick still open the card first (D1615); its Open is the open.
+- **Why.** Akshil, 2026-12-13: "from left rail any time we open or double click it opens left tab as well as right tab, no matter if it is tasks page or not". On the left the rail is the window's task list, not the Tasks page's companion, so one press should always land on the same two panes.
+
+## D1634: The left +'s Tasks-page row reads "Open tasks" (2026-12-13)
+Amends D1629.
+- **Decision.** The row of the left bar's + menu that opens the Tasks page in a tab is labelled "Open tasks", not "Open all tasks". Nothing else about it changes.
+- **Why.** Akshil, 2026-12-13: "instead of open all tasks in left rail + option call it open tasks". It sits over "Open bots", and the two now read alike.
+
+## D1635: A rail window has no pin icon; a pinned task's ring wears a border, and the window's border lights on its head row (2026-12-13)
+- **Decision.** The pin glyph leaves the rail's windows and rings. A window is pinned by dragging its head's first row (`useCardMove` `dragPins`, as before); a pinned window keeps its × (it closes, it is not a pin). The Pin button stays in the head for the keyboard, which cannot drag: unseen until it holds a visible focus (`.rail-pin-btn.is-quiet`). On the rail, the ring, face or door of a pinned window wears a 1px border (`.has-pin`) where the small pin glyph sat. While the pointer rests on a movable window's first head row, and under the drag, a 1px border lights round the whole window (the resize grips' ring look, half as thick); it goes when the pointer leaves the row.
+- **Why.** Akshil, 2026-12-13: "remove the pin icon, from the window and from task ring as well"; "a border around the task to let user know this window is pinned/dragged"; "the border … active [like we do when resize] but the whole window border, and make it thinner … an indicator of the window being able to move". Rejected: removing the button outright (a keyboard user could no longer pin).
+
+## D1636: The + menu's Search row is its active field; text entered there opens the search on it (2026-12-13)
+Amends D1629.
+- **Decision.** Wherever the + menu has a Search row (the tab bar's; not the left bar's, D1631), that row is a text field that takes the keyboard as the menu opens, caret blinking. The first character typed, or a paste, closes the menu and opens the window's search (`openSearch(from, seed)`) on that text, the caret after it; an IME composition is handed over whole at its end. Enter on the empty field opens the search empty; ArrowDown, ArrowUp, Tab and Esc are the menu's as before. The shortcut hint stays at the row's end.
+- **Why.** Akshil, 2026-12-13: "when we click on + the first thing active will be search so search will be active input and will have cursor blinking … when you type or paste the cmd k prompt will show up and show you your stuff". One field for the query (the search's own), so the menu never grows a second result list.

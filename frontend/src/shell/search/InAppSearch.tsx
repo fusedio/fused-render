@@ -22,7 +22,7 @@ import type { LauncherRow } from "../../launcher/launcher-lib";
 import { mountLauncherView, prefetchLauncherRows, type LauncherView } from "../../launcher/launcher-view";
 import botHomeImg from "@assets/fusedbot-icon-1024.png";
 import renderHomeImg from "@assets/fusedrender-icon-1024.png";
-import { closeSearch, frameChain, frameHidden, lastCloseWasPick, takeSearchReturn, useSearchOpen } from "./search-store";
+import { closeSearch, frameChain, frameHidden, lastCloseWasPick, takeSearchReturn, takeSearchSeed, useSearchOpen } from "./search-store";
 
 // The empty-query list is read once the window has drawn the search, so even the first opening has it at once.
 const PREFETCH_MS = 1500;
@@ -78,6 +78,15 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
     });
     view.current = v;
     v.shown();
+    // OPENED WITH TEXT (search-store `takeSearchSeed`; D1636): what was typed
+    // or pasted into the + menu's Search field is the query, the caret after
+    // it — the view hears it as its own field's input.
+    const seed = takeSearchSeed();
+    if (seed) {
+      v.input.value = seed;
+      v.input.setSelectionRange(seed.length, seed.length);
+      v.input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     return () => {
       view.current = null;
       v.destroy();

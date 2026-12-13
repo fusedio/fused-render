@@ -90,7 +90,7 @@ describe('Preferences', () => {
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
-    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, placeEnd: false });
+    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false, placeEnd: false });
   });
 
   // Plain locators, no agent.act: nothing here needs a recording. The rail is
@@ -146,6 +146,29 @@ describe('Preferences', () => {
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
   });
 
+  // Plain locators (D1632): "Inbox on the left bar" is its own switch under
+  // Experimental flags, off by default, kept by the server; the reload shows
+  // it still on.
+  test('turning Inbox on the left bar on is kept after a reload', async ({ app, browser, prefs }) => {
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
+    const inbox = page.getByRole('switch', /^Inbox on the left bar/);
+
+    await app.open('/preferences?tab=features');
+    await inbox.waitFor();
+    await expect(inbox).not.toBeChecked();
+    expect((await prefs.read()).tasksInbox).toBe(false);
+
+    await inbox.click();
+    await expect(inbox).toBeChecked();
+    await expect.poll(async () => (await prefs.read()).tasksInbox).toBe(true);
+
+    await browser.reload();
+    await app.open('/preferences?tab=features');
+    await expect(inbox).toBeChecked();
+    // Its own switch: "Tasks on the left" did not move with it.
+    expect((await prefs.read()).tasksLeft).toBe(false);
+  });
+
   // Plain locators (D1619, D1624): with the switch on the left bar's top is
   // the + alone — no Tasks door, no New task door, no Bots door (D1630:
   // "Open bots" is a row of the + menu); AI Models heads the Settings menu
@@ -169,10 +192,10 @@ describe('Preferences', () => {
     // The bar's + is the Tasks list itself (D1629): the list's head rows, and
     // no row with a list behind it. No Search row either (D1631): that is the
     // tab bar's.
-    // D1630: "Open bots" stands under "Open all tasks" — the bar has no Bots door.
+    // D1630: "Open bots" stands under "Open tasks" — the bar has no Bots door.
     // The menu's OWN rows (its direct children): the list under the hairline
     // holds tasks and bots, whose titles and messages can say any word.
-    for (const name of ['New task in', 'Open all tasks', 'Open bots']) {
+    for (const name of ['New task in', 'Open tasks', 'Open bots']) {
       await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toBeVisible();
     }
     for (const name of ['Search', 'Local apps', 'Files']) {
@@ -263,7 +286,7 @@ describe('Preferences', () => {
     await expect(browser).toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
 
-  test('with Tasks on the left on, the + menu is the Tasks list: New task in Fused and Open all tasks, and no Local apps or Files', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the + menu is the Tasks list: New task in Fused and Open tasks, and no Local apps or Files', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
 
@@ -271,7 +294,7 @@ describe('Preferences', () => {
     await browser.locator(MENU).waitFor();
 
     await expect(root(browser, 'New task in Fused')).toBeVisible();
-    await expect(root(browser, 'Open all tasks')).toBeVisible();
+    await expect(root(browser, 'Open tasks')).toBeVisible();
     await expect(root(browser, 'Local apps')).toHaveCount(0);
     await expect(root(browser, 'Files')).toHaveCount(0);
     await expect(browser.locator('.ws-newmenu-nest[aria-label="Tasks"]')).toHaveCount(0);
@@ -287,7 +310,7 @@ describe('Preferences', () => {
     await expect(root(browser, 'Local apps')).toBeVisible();
     await expect(root(browser, 'Files')).toBeVisible();
     await expect(root(browser, 'Tasks')).toHaveCount(0);
-    await expect(root(browser, 'Open all tasks')).toHaveCount(0);
+    await expect(root(browser, 'Open tasks')).toHaveCount(0);
   });
 
   // D1624: the menu's "New task in …" is the panel's new chat on the folder
@@ -305,13 +328,13 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
-  test('with Tasks on the left on, Open all tasks in the + menu opens the Tasks page in a tab', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, Open tasks in the + menu opens the Tasks page in a tab', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
     await browser.locator(MENU).waitFor();
 
-    await root(browser, 'Open all tasks').click();
+    await root(browser, 'Open tasks').click();
 
     await expect(browser.locator('iframe[title="Tasks"]')).toBeVisible();
     await expect(browser.locator(MENU)).toHaveCount(0);
