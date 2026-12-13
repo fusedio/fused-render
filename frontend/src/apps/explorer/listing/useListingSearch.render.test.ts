@@ -382,6 +382,39 @@ describe("an uncovered folder: scan, poll, answer", () => {
   });
 });
 
+describe("the search scope switch and a committed escaping query (D1642)", () => {
+  const mount = () =>
+    renderHook((p: string, r: number) => useListingSearch(p, "/home/u", r, false), "/home/u/proj", 0);
+
+  test("switching scope keeps the commit: no second Enter for the same query", async () => {
+    const box = mount();
+    await flush(() => box.current().setQuery("/tmp/widget"));
+    expect(box.current().gateOpen).toBe(false);
+    await flush(() => box.current().commitSearch());
+    expect(box.current().gateOpen).toBe(true);
+    await flush(() => box.current().setScopeGlobal(true));
+    await flush(() => {});
+    expect(box.current().scopeGlobal).toBe(true);
+    expect(box.current().gateOpen).toBe(true);
+    await flush(() => box.current().setScopeGlobal(false));
+    await flush(() => {});
+    expect(box.current().gateOpen).toBe(true);
+    box.unmount();
+  });
+
+  test("a new folder still closes it", async () => {
+    const box = mount();
+    await flush(() => box.current().setQuery("/tmp/widget"));
+    await flush(() => box.current().commitSearch());
+    expect(box.current().gateOpen).toBe(true);
+    await flush(() => box.rerender("/home/u/other", 0));
+    // The gate is a ref, read on the render after the one that closed it.
+    await flush(() => box.rerender("/home/u/other", 0));
+    expect(box.current().gateOpen).toBe(false);
+    box.unmount();
+  });
+});
+
 describe("an uncoverable folder reports the index gap, not an infinite loop", () => {
   test("a mount-backed folder answers immediately with its reason, and never polls", async () => {
     const box = await search("widget");
