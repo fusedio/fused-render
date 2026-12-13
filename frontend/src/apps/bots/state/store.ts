@@ -24,6 +24,7 @@ import { expertPulseRow, publishBots } from "@platform/lib/botsPulse";
 import { BOTS_OPEN_EVENT, BOTS_PREFIX, botHref, isBotsPath, parseBotsPath, searchSansTask } from "../routes";
 import { navigateUrl, replaceSearch } from "@platform/lib/router";
 import { isPageHidden, isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
+import { appFocused, readerHere } from "@platform/lib/reader-here";
 
 export { SLOW_MS, STALL_MS } from "../lib/api";
 
@@ -405,6 +406,9 @@ let markHeld = false;
 /** THE TAB SHOWS THE SELECTED BOT'S CHAT AGAIN (lib/notify, on the host's "shown"): its held "New" rule first, from
  *  the read mark it had while unseen, then the bot marked read. */
 export function markShown(b: Bot): void {
+  // …and only with the reader here (reader-here, D1631): a tab shown in a window behind another app is seen by nobody,
+  // and the mark stays held for the window's return (lib/notify hears it).
+  if (!readerHere()) return;
   if (markHeld && b.id === S.sel) { markHeld = false; setNewMark(b); }
   markSeen(b.id, b.seq);
 }
@@ -415,6 +419,8 @@ export function markShown(b: Bot): void {
  *  rule never showed. `markShown` places the rule and marks the bot read itself. */
 export function markSeenAtEnd(id: string, seq: number): void {
   if (markHeld && id === S.sel) return;
+  // The reader away (reader-here, D1631: hidden, or the app behind another window): nothing is read.
+  if (!readerHere()) return;
   markSeen(id, seq);
 }
 
@@ -483,7 +489,8 @@ function applySel(id: string | null): void {
   // In a workspace tab nobody is looking at (SPEC §56 WS-50; the selected bot deleted meanwhile, the poll's
   // replacement pick) the mark waits for the tab to be seen (`markShown`): marking read here cleared unread nobody saw.
   const b = cur();
-  if (b && isTabHidden()) markHeld = true;
+  // …and so does a pick made with the app behind another window (reader-here, D1631): held for the reader's return.
+  if (b && (isTabHidden() || !appFocused())) markHeld = true;
   else if (b) { markHeld = false; setNewMark(b); markSeen(b.id, b.seq); }
   // A bot waiting for you in its browser opens Stage the moment you pick it.
   if (b && stageable(b)) requestStage(b.id);
@@ -542,7 +549,7 @@ function syncFromUrl() {
     if (id !== S.sel && (!S.bots.length || S.bots.some((b) => b.id === id))) batch(() => applySel(id));
     // The tab was shown on the bot's Tasks or Apps (nothing placed: its chat was off screen) and the reader now goes
     // to the chat: that is the tab first showing the bot (SPEC §56 WS-50).
-    else if (id === S.sel && markHeld && !isPageHidden()) { const b = cur(); if (b) markShown(b); }
+    else if (id === S.sel && markHeld && readerHere()) { const b = cur(); if (b) markShown(b); }
     return;
   }
   if (isBotsPath(location.pathname) && parseBotsPath(location.pathname).kind === "list" && (S.bots.length || S.sel)) landOnBare();
@@ -707,8 +714,8 @@ export async function pollOnce(): Promise<void> {
       // …and in a workspace tab nobody is looking at, held for the tab's showing (`markHeld`, SPEC §56 WS-50): this is
       // the only poll that places it.
       const firstMark = (first || (pageFirstPoll && parseBotsPath(location.pathname).kind === "bot")) && !!S.sel;
-      if (firstMark && !isPageHidden()) { const c = cur(); if (c) { markHeld = false; setNewMark(c); markSeen(c.id, c.seq); } }
-      else if (firstMark && isTabHidden()) markHeld = true;
+      if (firstMark && readerHere()) { const c = cur(); if (c) { markHeld = false; setNewMark(c); markSeen(c.id, c.seq); } }
+      else if (firstMark && (isTabHidden() || !appFocused())) markHeld = true;
       pageFirstPoll = false;
       // A remount landed on stale rows (startStore): a bot that started waiting, or got a reply, while you were on
       // another page is only known now. After the mark above, so a switch places its own "New" rule. Not while

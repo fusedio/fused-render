@@ -166,15 +166,16 @@ describe('Preferences', () => {
     await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
     await plus.click();
-    // The bar's + is the Tasks list itself (D1629): Search and the list's two
-    // head rows, and no row with a list behind it.
+    // The bar's + is the Tasks list itself (D1629): the list's head rows, and
+    // no row with a list behind it. No Search row either (D1631): that is the
+    // tab bar's.
     // D1630: "Open bots" stands under "Open all tasks" — the bar has no Bots door.
     // The menu's OWN rows (its direct children): the list under the hairline
     // holds tasks and bots, whose titles and messages can say any word.
-    for (const name of ['Search', 'New task in', 'Open all tasks', 'Open bots']) {
+    for (const name of ['New task in', 'Open all tasks', 'Open bots']) {
       await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toBeVisible();
     }
-    for (const name of ['Local apps', 'Files']) {
+    for (const name of ['Search', 'Local apps', 'Files']) {
       await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toHaveCount(0);
     }
     await plus.click();
