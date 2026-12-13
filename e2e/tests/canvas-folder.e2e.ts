@@ -33,7 +33,10 @@ describe('Canvas folder', () => {
     });
     await app.open('/canvases/unstable/' + PROJECT);
     const page = browser.frameLocator('iframe[title*="project"]');
+    const favorite = page.getByRole('button', 'Bookmark this canvas');
+    await expect(favorite).toBeVisible();
     await page.getByRole('radio', 'Listing').tap();
+    await expect(favorite).toBeVisible();
     await expect(page.getByRole('cell', 'canvas.toml')).toBeVisible();
     await page.getByRole('radio', 'Workbench').tap();
     await expect(page.getByRole('cell', 'canvas.toml')).toBeHidden();
