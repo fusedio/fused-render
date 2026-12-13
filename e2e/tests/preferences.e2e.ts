@@ -177,7 +177,8 @@ describe('Preferences', () => {
     const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
     await community.waitFor();
     await community.click();
-    await browser.locator('iframe[title="Community"]').waitFor();
+    // Wait for navigation to settle before opening another sidebar menu.
+    await browser.frameLocator('iframe[title="Community"]').getByRole('link', 'Installed').waitFor();
 
     await settings.click();
     const firstRow = browser.locator('.sidebar-prefs-menu > .context-menu-row:first-child [role="menuitem"]');
