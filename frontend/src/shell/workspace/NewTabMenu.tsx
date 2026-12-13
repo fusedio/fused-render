@@ -139,7 +139,7 @@ import {
 } from "./newtab-lib";
 import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
 import { botHasUnread, useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
-import { useBotsAvailable } from "@platform/lib/bots-available";
+import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
 import { Face } from "@apps/bots/components/Face";
 import type { FaceSubject } from "@apps/bots/lib/face";
 import { botHref } from "@shell/claude-rail/BotPeek";
@@ -637,14 +637,17 @@ export default function NewTabMenu({
   // task, so without its row here it was nowhere in the menu). Hidden ones
   // are off every list. Seated by status and then by its last message
   // (rail-menu-rows), as the tasks are.
+  // A server that runs no bots (Windows) still has experts: the rows are
+  // read there too, and are the experts alone.
   const botsOffered = useBotsAvailable(!!nest && rail);
-  const botRows = useBotsRows(!!nest && rail && botsOffered);
+  const botsMissing = useBotsMissing(!!nest && rail);
+  const botRows = useBotsRows(!!nest && rail && (botsOffered || botsMissing));
   type MenuRow = { rank: number; at: number } & ({ task: MoreListItem } | { bot: BotPulseRow });
   const listRows: MenuRow[] = rail_
     ? mixMenuRows<MenuRow>([
         ...taskRows.map((it) => ({ task: it, rank: it.rank ?? menuRank("done"), at: it.at ?? 0 })),
         ...botRows
-          .filter((b) => !b.hidden)
+          .filter((b) => !b.hidden && (botsOffered || b.expert === true))
           .map((b) => ({ bot: b, rank: menuRank(botColumn(b.status)), at: b.last_ts || b.last_user_ts || b.created || 0 })),
       ])
     : [];
