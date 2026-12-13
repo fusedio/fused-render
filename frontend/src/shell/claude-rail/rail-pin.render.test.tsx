@@ -1010,19 +1010,22 @@ describe("a pinned window moves by its head (owner, 2026-11-17)", () => {
 
 });
 
-describe("the pin on the door of a pinned window (owner, 2026-11-18)", () => {
-  const marksIn = (n: ReactTestInstance) => n.findAll((c) => c.props?.className === "claude-rail-pinmark");
-  const marks = (r: ReactTestRenderer) => marksIn(r.root);
+describe("the ring of a pinned window wears a border (D1635)", () => {
+  const wearsPin = (n: ReactTestInstance) => String(n.props?.className ?? "").split(" ").includes("has-pin");
+  const ringsWithPin = (r: ReactTestRenderer) => r.root.findAll((c) => typeof c.type === "string" && wearsPin(c));
+  const glyphs = (r: ReactTestRenderer) => r.root.findAll((c) => c.props?.className === "claude-rail-pinmark");
 
-  test("window A: no mark on a temp card's ring; the pin icon puts it on that ring, and takes it off again", async () => {
+  test("window A: no border on a temp card's ring; pinning puts it on that ring, and unpinning takes it off again", async () => {
     const r = await mount({});
     await press(listRing(r, "a"));
-    expect(marks(r)).toHaveLength(0);
+    expect(ringsWithPin(r)).toHaveLength(0);
     await act(async () => peek(r)!.props.pinCtl.onToggle());
-    expect(marksIn(listRing(r, "a"))).toHaveLength(1);
-    expect(marks(r)).toHaveLength(1);
+    expect(wearsPin(listRing(r, "a"))).toBe(true);
+    expect(ringsWithPin(r)).toHaveLength(1);
+    // The pin glyph is gone from the rail for good.
+    expect(glyphs(r)).toHaveLength(0);
     await act(async () => peek(r)!.props.pinCtl.onToggle());
-    expect(marks(r)).toHaveLength(0);
+    expect(ringsWithPin(r)).toHaveLength(0);
   });
 
 });

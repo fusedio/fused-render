@@ -545,8 +545,9 @@ export default function NewTabMenu({
   newTaskIn?: string;
   /** The sidebar's New app composer, in the window's modal. */
   onNewApp: () => void;
-  /** The window's in-app search (SPEC §57). */
-  onSearch: () => void;
+  /** The window's in-app search (SPEC §57), opened on `seed` when the
+   *  menu's Search field was typed or pasted into (D1636). */
+  onSearch: (seed?: string) => void;
   /** Where the keyboard goes when the menu closes (header): the shown tab's
    *  frame (`toShownTab`: a page was picked, or the page was pressed); else
    *  the frame ⌘T was pressed in. Null: the menu's own default (the +).
@@ -582,10 +583,38 @@ export default function NewTabMenu({
   // SEARCH (header): its shortcut as Settings › Keyboard has it — it can be
   // rebound there. The search takes the keyboard itself.
   const searchKeys = useSearchKeyLabel();
-  const search = () => {
+  const search = (seed?: string) => {
     picked.current = "own";
-    onSearch();
+    onSearch(seed);
+    onOpenChange(false);
   };
+  // SEARCH IS THE MENU'S FIRST, ACTIVE FIELD (D1636; Akshil, 2026-12-13:
+  // "when we click on + the first thing active will be search so search will
+  // be active input and will have cursor blinking … when you type or paste
+  // the cmd k prompt will show up"): the row is a field that takes the keys
+  // as the menu opens; the first character typed or pasted hands over to the
+  // window's search, opened on that text. An IME's composition is handed
+  // over whole, at its end.
+  const rootField = useRef<HTMLInputElement | null>(null);
+  const composing = useRef(false);
+  // (The left bar's copy has no Search: D1631.)
+  const leftBar = useTasksLeft();
+  const hasRootField = !(leftBar && rail);
+  useEffect(() => {
+    if (!open || !hasRootField) return;
+    let raf = 0;
+    let tries = 0;
+    const take = () => {
+      const f = rootField.current;
+      if (f && f.isConnected) {
+        f.focus({ preventScroll: true });
+        if (document.activeElement === f) return;
+      }
+      if (tries++ < 20) raf = requestAnimationFrame(take);
+    };
+    raf = requestAnimationFrame(take);
+    return () => cancelAnimationFrame(raf);
+  }, [open, hasRootField]);
 
   const input = useNewTabInput(home, opens);
   // THE USER'S DIRECTORY (D1624): the Files list's first row — its name the
@@ -1043,13 +1072,61 @@ export default function NewTabMenu({
             2026-12-13: "remove search from the left rail +"): the left + is
             the tasks and bots list, and Search has its own row in the bar. */}
         {!(nest && rail) && (
-          <DropdownMenuItem className={ITEM} onClick={search}>
+          <div className="ws-newmenu-search ws-newmenu-rootsearch">
             <span className="ws-newtab-ico" aria-hidden="true">
               <Search {...LUCIDE} />
             </span>
-            <span className="ws-newmenu-name">Search</span>
+            <DropdownMenuItem
+              className="ws-newmenu-field"
+              closeOnClick={false}
+              // Nothing for the typeahead to match.
+              label=""
+              role="searchbox"
+              aria-label="Search"
+              onKeyDown={(e) => {
+                const k = e.key;
+                if (!e.nativeEvent.isComposing) {
+                  // The menu's own keys pass on: the rows, Tab, Esc.
+                  if (k === "ArrowDown" || k === "ArrowUp" || k === "Tab" || k === "Escape") return;
+                  // The app's shortcuts (⌘W, ⌘K…) are still heard.
+                  if ((e.metaKey || e.ctrlKey) && k.length === 1 && k.toLowerCase() !== "v") return;
+                }
+                // Everything else is the field's: no typeahead, and Enter or
+                // Space never "press" it.
+                e.preventBaseUIHandler();
+                e.stopPropagation();
+                if (e.nativeEvent.isComposing) return;
+                if (k === "Enter") {
+                  e.preventDefault();
+                  search();
+                }
+              }}
+              render={
+                <input
+                  ref={rootField}
+                  type="text"
+                  value=""
+                  onCompositionStart={() => {
+                    composing.current = true;
+                  }}
+                  onCompositionEnd={(e) => {
+                    composing.current = false;
+                    const text = e.currentTarget.value || e.data;
+                    if (text) search(text);
+                  }}
+                  onChange={(e) => {
+                    if (composing.current) return;
+                    if (e.target.value) search(e.target.value);
+                  }}
+                  placeholder="Search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              }
+            />
             {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
-          </DropdownMenuItem>
+          </div>
         )}
         {nest && rail ? (
           // THE BAR'S + IS THE TASKS LIST (header; D1629): its two head rows
