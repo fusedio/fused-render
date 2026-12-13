@@ -5984,6 +5984,7 @@ Amends D1624.
 
 ## D1638: Experts are rows of the left +'s list too, tagged "Expert" (2026-12-13)
 Amends D1630.
+Amended by D1643 (the name in the pill; no tag).
 - **Decision.** With "Tasks on the left" on, the left +'s list holds every expert the Bots page lists, among the tasks and bots: its face, its name, an "Expert" tag where a bot wears "Bot", its last line (what it is about until it has a chat) and how long ago; no message count. It is seated as a bot is: working reads as In progress, anything else Done, newest first within a rank. A press opens it on the Bots page in a tab. Hidden bots stay off the list. The inbox list (D1632) is unchanged: an expert has no unread, so it never calls for the reader there.
 - **Why.** Akshil, 2026-12-13: "it should show expert bots". D1630 left experts out on the ground that an expert's session would row as a task, but the server lists no expert session as a task (`_expert_session`), so an expert was nowhere in the menu.
 ## D1639: One status dot on every bot icon; no dot on Settings (2026-12-13)
@@ -5998,9 +5999,20 @@ Amends D1632.
 
 ## D1641: The left bar's items are 30px icons in 50 × 40 boxes; a window's border lights only where a press grabs it (2026-12-13)
 Amends D1635.
+Amended by D1644 (20px icons; the favourites too).
 - **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
 ## D1642: Explorer search scope switch and an Up button (2026-12-13)
 - **Decision.** The folder bar opens with an Up arrow ("Up one folder") that goes to the parent; it is disabled at a root and absent on remote locations. While a search shows results, the "Path in …" header row holds a two-way switch: "This Mac" ("This computer" off a Mac) first, then the open folder's name, selected at first; "Path in …" shows for the folder only. "This Mac" re-runs the same query from the home root through the same `/api/index/rank` the home page's box uses; no new endpoint. The scope returns to the folder on navigation or when the search is cleared. No switch on remote locations, or inside home itself, where both would search the same tree.
 - **Why.** Owner, 2026-12-13: "the path we have in explorer doubles down as search as well, it should have a option of global search … like finder have option to switch to this mac … also left side of path have a up arrow button that goes up a directory". Home is the root the file index covers, so it is the machine-wide search we have.
+
+## D1643: A bot's row is a task's row: its name in the pill, no "Bot" or "Expert" tag (2026-12-13)
+Amends D1638.
+- **Decision.** In the left +'s list and the inbox's count list, a bot's or expert's row uses a task row's own cells and styles: its name stands in the pill a task's folder wears (`.place-tag`) and the last thing said stands where a task's title does (`.claude-rail-more-title`, bold while unread). The "Bot" and "Expert" tags are gone. "Folder after title in task rows" moves a bot's pill as it moves a task's. The face, its status dot, the count and the time are unchanged.
+- **Why.** Akshil, 2026-12-13: "have bot name same css and folder pill tag … remove this tag for now, we can add later … same CSS so we follow tasks css and look more uniform in for dropdown". The tag on the right on hover is left for later, as he said.
+
+## D1644: The left bar's icons are 20px, 15px from each side and 20px apart; the favourites keep the same measure (2026-12-13)
+Amends D1641.
+- **Decision.** With "Tasks on the left" on, every icon of the bar (the +, a task's ring, a favourite's glyph, a bot's face, the count, Settings) is drawn at 20px in D1641's 30px seat; the Fused logo alone fills it at 30px: 15px to each side of it in the 50px bar, 10px over and under, so two icons stand 20px apart. The seat, its wash and its hit area are unchanged. The starred tasks' section, which D1641 missed and left 4px apart, has the list's gap and box. A divider stands 10px from the icon over it and the icon under it.
+- **Why.** Akshil, 2026-12-13, of starred tasks standing tight under 30px rings: "what the heck is this"; then "have instead 15px padding left and right, and 10px on top and bottom, this is too much"; asked which he meant, "50x50 we increase padding so icon gets smaller"; of the logo, "don't mess up fused icon, fill it"; of the dividers, "reduce the padding … around divider".

@@ -139,11 +139,12 @@ export function MoreRowCells({ it, placeEnd = false }: { it: MoreListItem; place
 }
 
 /** A BOT'S ROW'S CELLS (D1630): its face where a task wears its ring, with
- *  the one bot dot (D1639); its name, the "Bot" tag ("Expert" on an expert's,
- *  D1638) where a task wears its folder, the last thing said in its chat; how
- *  many messages; how long ago. The left +'s list (NewTabMenu) and the count
- *  item's (below) draw the same row. */
-export function BotRowCells({ b }: { b: BotPulseRow }) {
+ *  the one bot dot (D1639); then a task row's own cells (D1643) — its name in
+ *  the pill a task's folder wears, the last thing said in its chat where a
+ *  task's title is (bold while unread), the pill after it under `placeEnd`;
+ *  how many messages; how long ago. No "Bot" / "Expert" tag. The left +'s
+ *  list (NewTabMenu) and the count item's (below) draw the same row. */
+export function BotRowCells({ b, placeEnd = false }: { b: BotPulseRow; placeEnd?: boolean }) {
   const name = b.name || b.id;
   const subject: FaceSubject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
   const unread = botHasUnread(b);
@@ -154,9 +155,9 @@ export function BotRowCells({ b }: { b: BotPulseRow }) {
         <BotDot status={b.status} unread={unread} blocked={b.needs_you === true} />
       </span>
       <span className="claude-rail-more-name">
-        <span className={"ws-newmenu-botname" + (unread ? " is-unread" : "")}>{name}</span>
-        <span className="place-tag">{b.expert ? "Expert" : "Bot"}</span>
-        <span className="ws-newmenu-botsaid">{b.last_text || ""}</span>
+        {placeEnd ? null : <span className="place-tag">{name}</span>}
+        <span className={"claude-rail-more-title" + (unread ? " is-unread" : "")}>{b.last_text || ""}</span>
+        {placeEnd ? <span className="place-tag">{name}</span> : null}
       </span>
       <span className="tasks-row-msgs">
         {b.msgs ? (
@@ -283,10 +284,12 @@ export default function RailMoreList({
   }, []);
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
-  // beside the row; a title that fits says nothing more.
+  // beside the row; a title that fits says nothing more. A task's row only:
+  // a bot's row says its last line whole in its own `title` (`botRowTitle`),
+  // and a hint beside that would be the same words twice (D1643).
   useLayoutEffect(() => {
     if (!box) return;
-    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])) {
+    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']:not([data-bot-id])") ?? [])) {
       const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
       if (t && t.scrollWidth > t.clientWidth + 1) {
         row.setAttribute("data-hint", t.textContent ?? "");
@@ -362,7 +365,7 @@ export default function RailMoreList({
                 }
               : {})}
           >
-            <BotRowCells b={b} />
+            <BotRowCells b={b} placeEnd={placeEnd} />
           </button>
         ) : it ? (
         <button
