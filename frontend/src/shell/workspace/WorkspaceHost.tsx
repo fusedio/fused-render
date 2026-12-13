@@ -120,6 +120,7 @@ import {
   navReplay,
   gitSideAsMode,
   encodeRight,
+  blankChat,
   homeFollowsTab,
   HOME_URL,
   isHomeUrl,
@@ -2835,8 +2836,9 @@ export default function WorkspaceHost({
   // 2026-12-12: "if sidebar is visible and in new chat mode, we grey it out.
   // if it is not in new chat mode or collapsed we show it as is"): the click
   // would open what stands. Another folder's new chat (a chat's Back) is not
-  // this one, so the button stays live there.
-  const askStands = !!view && view.kind === "chat" && showsOf(view).kind === "home" && view.file === homeOf;
+  // this one, so the button stays live there; nor is a chat known only by
+  // its run (a first send, before its session id exists).
+  const askStands = !!view && view.kind === "chat" && blankChat(view.query) && view.file === homeOf;
   const stripTail = useMemo(
     () =>
       tasksLeft ? (
