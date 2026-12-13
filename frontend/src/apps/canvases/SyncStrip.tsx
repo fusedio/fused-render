@@ -143,21 +143,24 @@ export function SyncStrip({
       style={{
         display: "flex",
         alignItems: "center",
-        gap: 10,
+        gap: 6,
+        pointerEvents: "auto",
+        marginLeft: 6,
+        fontFamily: "var(--font-sans, system-ui)",
         minWidth: 0,
         padding: "4px 8px",
-        minHeight: 28,
+        height: 26,
         borderRadius: 6,
         flex: "none",
         boxSizing: "border-box",
         border: `1px solid ${level === "ok" ? "transparent" : style.border}`,
         background: level === "ok" ? "transparent" : style.bg,
-        fontSize: 12,
+        fontSize: 11,
         cursor: "pointer",
         userSelect: "none",
       }}
     >
-      <Dot level={level} />
+      <Dot level={level} size={7} />
       <span
         style={{
           flex: "1 1 auto",
@@ -165,8 +168,8 @@ export function SyncStrip({
           overflow: "hidden",
           textOverflow: "ellipsis",
           whiteSpace: "nowrap",
-          display: server && level === "ok" ? "none" : undefined,
-          maxWidth: "20vw",
+          color: level === "ok" ? "var(--fg-muted)" : undefined,
+          maxWidth: "30vw",
           fontWeight: level === "ok" ? 400 : 600,
         }}
         title={text}

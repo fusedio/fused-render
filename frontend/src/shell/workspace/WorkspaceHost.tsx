@@ -66,7 +66,7 @@ import type { Config, CurrentAppEntry } from "@platform/lib/api";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { useAgentBackends } from "@platform/lib/agent-backends";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
-import { showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
+import { returnToCatalog, showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
 import { NewAppModal } from "@shell/CurrentAppsSection";
 import NewTabMenu from "./NewTabMenu";
 import InAppSearch from "@shell/search/InAppSearch";
@@ -2184,8 +2184,8 @@ export default function WorkspaceHost({
 
   // Handlers close over `st` and stable maps but are re-created per render, so
   // the effects below read them through a ref.
-  const live = useRef({ onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
-  live.current = { onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
+  const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
+  live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<() => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
@@ -2340,6 +2340,7 @@ export default function WorkspaceHost({
       },
       openRight: (view, opts) => void live.current.openRightView(parseRight(view), opts?.replace ? "replace" : "push"),
       takeHop: (url, role, win, hint) => live.current.takeHop(String(url), role, win, hint),
+      returnToCatalog: (win) => returnToCatalog(live.current.modeHost, win),
       takeModeSwitch: (win, url, defaultMode, how) =>
         live.current.takeModeSwitch(win, String(url), String(defaultMode), how === "dry" || how === "settle" ? how : undefined),
       adoptArrival: (win, url) => live.current.adoptArrival(win, String(url)),

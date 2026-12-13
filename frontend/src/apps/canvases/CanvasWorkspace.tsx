@@ -1341,7 +1341,7 @@ export default function CanvasWorkspace({
           // takes a `stale ""` from it as a really empty file, not a missing one.
           // `rename`: the canvas title in the frame asks this host to
           // rename (`fused-embed-canvas-rename`, module doc).
-          caps: ["body", "ai", "open", "gone", "rename"],
+          caps: ["body", "ai", "open", "gone", "rename", "catalog"],
           ...(publicOrigin ? { publicOrigin } : {}),
         },
         origin, // exact origin — this message carries a credential
@@ -2490,6 +2490,13 @@ export default function CanvasWorkspace({
         const udfName = event.data?.udfName;
         if (typeof udfName !== "string" || !udfName) return;
         if (nodeRef.current?.udfName !== udfName) sendSelect(udfName);
+        return;
+      }
+      if (type === "fused-embed-canvas-home") {
+        if (!frameRef.current || event.source !== frameRef.current.contentWindow || isTabHidden()) return;
+        if (!workspaceHost()?.returnToCatalog?.(window)) {
+          navigateUrl(catalogPath(env), { stay: true, replace: true });
+        }
         return;
       }
       if (type === "fused-embed-delete") {

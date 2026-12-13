@@ -19,25 +19,58 @@ describe('Canvas folder', () => {
     await expect(page.getByRole('radio', 'Workbench')).toBeVisible();
   });
 
-  test('switches views at the root and leaves subfolders in Explorer', async ({ app, browser, seedFolder }) => {
-    const root = seedFolder({ 'canvas.toml': '', 'notes/example.md': '# Example' });
-    // Exercise the real listing without a connected workbench or a live watcher.
-    await browser.route({ method: 'GET', url: /\/api\/canvases\/status(\?.*)?$/ }, async route => {
-      await route.fulfill({ json: { envs: { unstable: { base_url: 'https://example.invalid', canvases_dir: dirname(root) } } } });
+  const canvasTest = test.extend<{ canvas: string }>({
+    canvas: async ({ browser, seedFolder }, use) => {
+      await browser.route({ method: 'GET', url: /^https:\/\/example\.invalid\/workbench\// }, async route => {
+        await route.fulfill({
+          contentType: 'text/html',
+          body: `<button onclick="parent.postMessage({type:'fused-embed-canvas-home'}, '*')">Back to home</button>`,
+        });
+      });
+      const root = seedFolder({ 'canvas.toml': '', 'notes/example.md': '# Example' });
+      // Exercise the real listing without a connected workbench or a live watcher.
+      await browser.route({ method: 'GET', url: /\/api\/canvases\/status(\?.*)?$/ }, async route => {
+        await route.fulfill({ json: { envs: { unstable: { base_url: 'https://example.invalid', canvases_dir: dirname(root) } } } });
+      });
+      await browser.route({ method: 'POST', url: /\/api\/canvases\/sync\/start$/ }, async route => {
+        await route.fulfill({ json: { dir: root } });
+      });
+      await browser.route({ method: 'GET', url: /\/api\/canvases\/whoami(\?.*)?$/ }, async route => {
+        await route.fulfill({ json: { handle: 'tester' } });
+      });
+      await use('/canvases/unstable/' + PROJECT);
+    },
+  });
+
+  for (const existing of [true, false]) {
+    canvasTest(`Back to home closes the canvas and ${existing ? 'focuses the open' : 'shows a new'} catalog`, async ({ app, browser, canvas }) => {
+      const catalog = encodeURIComponent('/canvases?env=unstable&tab=team');
+      const tabs = existing ? `?_tabs=%2Fhome,${catalog},.` : '';
+      await app.open(canvas + tabs);
+      const editor = browser.frameLocator('iframe[title*="project"]');
+      const workbench = editor.frameLocator('iframe[title="Workbench: project"]');
+      await workbench.getByRole('button', 'Back to home').tap();
+
+      await browser.waitForURL(/\/canvases\?/);
+      const url = new URL(await browser.url());
+      expect(url.searchParams.get('env')).toBe('unstable');
+      expect(url.searchParams.get('tab')).toBe(existing ? 'team' : null);
+      expect(url.searchParams.get('_tabs')).not.toContain('/canvases/');
+      await expect(browser.locator('iframe[title*="project"]')).toHaveCount(0);
     });
-    await browser.route({ method: 'POST', url: /\/api\/canvases\/sync\/start$/ }, async route => {
-      await route.fulfill({ json: { dir: root } });
-    });
-    await browser.route({ method: 'GET', url: /\/api\/canvases\/whoami(\?.*)?$/ }, async route => {
-      await route.fulfill({ json: { handle: null } });
-    });
-    await app.open('/canvases/unstable/' + PROJECT);
+  }
+
+  canvasTest('switches views at the root and leaves subfolders in Explorer', async ({ app, browser, canvas }) => {
+    await app.open(canvas);
     const page = browser.frameLocator('iframe[title*="project"]');
+    const status = page.locator('.listing-search-crumbs').getByRole('button', /Show sync log/);
+    await expect(status).toBeVisible();
     const favorite = page.getByRole('button', 'Bookmark this canvas');
     await expect(favorite).toBeVisible();
     await page.getByRole('radio', 'Listing').tap();
     await expect(favorite).toBeVisible();
     await expect(page.getByRole('cell', 'canvas.toml')).toBeVisible();
+    await expect(status).toBeVisible();
     await page.getByRole('radio', 'Workbench').tap();
     await expect(page.getByRole('cell', 'canvas.toml')).toBeHidden();
     await page.getByRole('radio', 'Listing').tap();

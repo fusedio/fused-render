@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ModeMenu, OverflowMenu } from "@apps/explorer/BarMenu";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
 import { FileSearchField } from "@apps/explorer/FileSearchField";
+import { PathStatus } from "@apps/explorer/listing/path-crumbs";
 import Listing from "@apps/explorer/Listing";
 import { TopbarActions } from "@apps/explorer/Preview";
 import { canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
@@ -37,10 +38,9 @@ export function CanvasFolder({ path, home, sync, url, listing, select }: {
 }) {
   if (!path) return <div style={{ minHeight: 48 }}>{sync}</div>;
   return (
-    <>
+    <PathStatus.Provider value={sync}>
       <BreadcrumbBar fsPath={path} home={home} />
       <TopbarActions>
-        {sync}
         <CanvasModes path={path} listing={listing} select={select} />
         {!listing && (
           <OverflowMenu title="Canvas actions" items={[
@@ -50,6 +50,6 @@ export function CanvasFolder({ path, home, sync, url, listing, select }: {
         )}
       </TopbarActions>
       {listing ? <Listing fsPath={path} barChrome /> : <FileSearchField active folder fsPath={path} />}
-    </>
+    </PathStatus.Provider>
   );
 }

@@ -7,7 +7,7 @@ installDomShim();
 import { describe, expect, test } from "bun:test";
 
 const { WS_SWITCH_MODE_EVENT } = await import("@platform/lib/workspace-bridge");
-const { askPageModeSwitch, showOnMode, takeModeSwitch } = await import("./mode-switch-host");
+const { returnToCatalog, askPageModeSwitch, showOnMode, takeModeSwitch } = await import("./mode-switch-host");
 type ModeSwitchHost = import("./mode-switch-host").ModeSwitchHost;
 
 const F = "/explorer/view/Users/me/notes.md";
@@ -114,5 +114,24 @@ describe("askPageModeSwitch / showOnMode", () => {
     showOnMode(h, "t1", "", F);
     expect(log).toEqual(["activate t1 push"]);
     expect(win.asked).toEqual([""]);
+  });
+});
+
+describe("returnToCatalog", () => {
+  const editor = "/canvases/unstable/example?node=foo";
+  test("focuses the matching catalog without reloading and closes only the sender", () => {
+    const { h, log, asker } = host(["/home", "/canvases?env=prod", editor, "/canvases?env=unstable&tab=team"], {});
+    expect(returnToCatalog(h, asker)).toBe(true);
+    expect(log).toEqual(["activate t3 none", "close t2"]);
+  });
+  test("recognizes a bare catalog", () => {
+    const { h, log, asker } = host(["/home", "/canvases", editor], {});
+    expect(returnToCatalog(h, asker)).toBe(true);
+    expect(log).toEqual(["activate t1 none", "close t2"]);
+  });
+  test("leaves navigation in place to the editor when there is no catalog", () => {
+    const { h, log, asker } = host(["/home", "/canvases/unstable/other", editor], {});
+    expect(returnToCatalog(h, asker)).toBe(false);
+    expect(log).toEqual([]);
   });
 });
