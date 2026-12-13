@@ -14551,7 +14551,13 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629; a preference, off by default).
+  AS OF D1629, over what follows: the two + menus hold different rows. The
+  left bar's + is Search, then the Tasks list at the menu's root — "+ New
+  task in <folder>", "Open all tasks", a hairline, the rail's tasks — with
+  no Canvases, Local apps or Files row and no update dot on its door. The
+  tab bar's + is Search, Canvases, Local apps (Community in it) and Files,
+  with no Tasks row.
   AS OF D1624, over what follows: the bar's column reads the +, the chats,
   the favourites and the pinned bots, then the Bots door at its foot, over
   the setup ring and Settings. There is no Tasks door and no New task door
