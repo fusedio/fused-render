@@ -55,6 +55,7 @@ import {
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
 import {
   useNavEpoch,
+  useUrlVersion,
   useDocumentTitle,
   useFavicon,
   useRefreshOnReturn,
@@ -108,10 +109,14 @@ import { IS_SETTINGS_FRAME, deferSettingsOpen } from "@platform/lib/settings-mod
 import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
-import { BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
+import { CanvasBookmarkStar } from "@apps/canvases/CanvasBookmarkStar";
+import { BookmarkOverride, BreadcrumbBar, StaticBreadcrumb } from "@apps/explorer/Breadcrumb";
 import EmbedStrip from "@apps/explorer/EmbedStrip";
 import Listing from "@apps/explorer/Listing";
-import Preview from "@apps/explorer/Preview";
+import { CanvasFolder, CanvasModes, preferCanvasWorkbench } from "./CanvasFolder";
+import { canvasCloneOf } from "@apps/explorer/lib/bar-menus";
+import { canvasWorkbenchUrl } from "@apps/explorer/lib/canvas-rows";
+import Preview, { TopbarActions } from "@apps/explorer/Preview";
 import { RemoteView } from "@apps/explorer/RemoteView";
 import { isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
 import { S3Home } from "@shell/S3Home";
@@ -357,12 +362,14 @@ function RouteFallback() {
 // community catalog. Every caller is the explorer, so the chrome is
 // unconditional again.
 function StatView({
+  fusedDir,
   fsPath,
   epoch,
   home,
 }: {
   fsPath: string;
   epoch: number;
+  fusedDir: string;
   home: string;
 }) {
   // Bumped by Preview's onReload to re-stat in place.
@@ -414,6 +421,27 @@ function StatView({
   // builder's parallel (tag, name) store went with its route — nothing displays
   // it now that the builder sidebar is gone.
   useRecentsTracking(fsPath, isDir, renderedTitle);
+  useUrlVersion();
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("_mode");
+  const canShowCanvas = !IS_EMBED && isDir && !params.has("_snapshot") &&
+    (!mode || mode === "_listing") && !!canvasCloneOf(fsPath, fusedDir);
+  const [workspace, setWorkspace] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canShowCanvas) {
+      setWorkspace(null);
+      return;
+    }
+    let current = true;
+    const useWorkbench = preferCanvasWorkbench(location.search);
+    void canvasWorkbenchUrl(fsPath).then((url) => {
+      if (!current || !url) return;
+      setWorkspace(url);
+      // Replace the intermediate folder entry so Back returns to its parent.
+      if (useWorkbench) void navigateUrl(url, { stay: true, replace: true });
+    });
+    return () => { current = false; };
+  }, [fsPath, canShowCanvas]);
   let content = null;
   if (stat.status === "loading") {
     // Not a blank screen: paint the scaffold immediately (Fix #1). A directory
@@ -438,7 +466,18 @@ function StatView({
     // empty list only when a `null` binding disables it; the shell still lists
     // it then — a folder must always render something.
     const s = stat.stat;
-    if (s.is_dir && s.templates.length === 0) {
+    if (canShowCanvas && workspace) {
+      content = (
+        <>
+          <TopbarActions>
+            <CanvasModes path={fsPath} listing select={(listing) => {
+              if (!listing) navigateUrl(workspace, { stay: true, replace: true });
+            }} />
+          </TopbarActions>
+          <Listing fsPath={fsPath} barChrome hasWorkbenchMode />
+        </>
+      );
+    } else if (s.is_dir && s.templates.length === 0) {
       content = <Listing fsPath={fsPath} barChrome />;
     } else {
       content = (
@@ -1142,6 +1181,11 @@ export default function App({ config }: { config: Config }) {
             key={`${canvasWorkspace.env}/${canvasWorkspace.name}`}
             env={canvasWorkspace.env}
             name={canvasWorkspace.name}
+            renderBar={(path, sync, url, listing, select) => (
+              <BookmarkOverride.Provider value={<CanvasBookmarkStar env={canvasWorkspace.env} name={canvasWorkspace.name} />}>
+                <CanvasFolder path={path} home={config.home} sync={sync} url={url} listing={listing} select={select} />
+              </BookmarkOverride.Provider>
+            )}
           />
         </Suspense>
       </div>
@@ -1260,6 +1304,7 @@ export default function App({ config }: { config: Config }) {
   } else {
     main = (
       <StatView
+        fusedDir={config.fused_dir}
         key={epoch + ":" + fsPath}
         fsPath={fsPath}
         epoch={epoch}

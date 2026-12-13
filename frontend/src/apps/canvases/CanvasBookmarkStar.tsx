@@ -1,13 +1,4 @@
-// THE CANVAS'S BOOKMARK STAR (Akshil, 2026-12-08: "instead of that let's
-// have the fav star, basically you can bookmark your canvas"): at the sync
-// strip's right end, where the four leg dots stood (they moved beside the
-// Sync log's title, SyncDrawer). The explorer path bar's star in look and
-// store (`.bookmark-star-btn`, platform/lib/bookmarks), but it bookmarks the
-// CANVAS, not the URL on screen: the page writes the selected node into its
-// own query (`node=`, `node_file=`), and a star keyed on the whole URL would
-// empty on every node click. So the bookmark is the bare canvas page
-// (`/canvases/<env>/<name>`), and any bookmark on that page — whatever its
-// query — fills the star; pressing a filled star removes them all.
+// The canvas bookmark follows the canvas across node selection and view changes.
 import { useRef } from "react";
 import { addBookmark, allBookmarks, deleteBookmark, splitBookmarkUrl } from "@platform/lib/bookmarks";
 import { notifyBookmarksChanged, useBookmarksVersion } from "@platform/lib/hooks";
@@ -40,13 +31,12 @@ export function CanvasBookmarkStar({ env, name }: { env: WorkbenchEnv; name: str
 
   return (
     <button
+      id="bookmark-btn"
       type="button"
       className={"bookmark-star-btn" + (starred ? " active" : "")}
       title={starred ? "Remove bookmark" : "Bookmark this canvas"}
       aria-label={starred ? "Remove bookmark" : "Bookmark this canvas"}
       aria-pressed={starred}
-      // Inside the strip, which is itself a button (it opens the log): the
-      // press and its keys stay with the star.
       onClick={(e) => {
         e.stopPropagation();
         // A failed write leaves the store as it was; the star re-reads it.

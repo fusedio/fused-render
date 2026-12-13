@@ -14569,7 +14569,7 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627; a preference, off by default).
   AS OF D1624, over what follows: the bar's column reads the +, the chats,
   the favourites and the pinned bots, then the Bots door at its foot, over
   the setup ring and Settings. There is no Tasks door and no New task door
@@ -14586,7 +14586,8 @@ off side.
   reach that box it stands between the last tab and the + (D1626), and it
   stays while its list is open. The box holds "Ask AI" under the default
   agent's mark (D1625), panel open or closed (D1626), which opens the panel
-  on the shown tab's new chat.
+  on the shown tab's new chat; it is greyed, and takes no click, while the
+  open panel already shows that new chat (D1627).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which

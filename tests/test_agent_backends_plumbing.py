@@ -781,6 +781,7 @@ def test_the_catalog_endpoint_serves_the_registry(client, monkeypatch):
     # A disabled agent's health is read from its cache too, never probed.
     monkeypatch.setattr(copilot_health, "cached", lambda: None)
     monkeypatch.setattr(codex_health, "cached", lambda: None)
+    monkeypatch.setattr(codex_health, "cached_models", lambda: None)
     monkeypatch.setattr(gemini_health, "cached", lambda: None)
     monkeypatch.setattr(opencode_health, "cached", lambda: None)
     monkeypatch.setattr(opencode_health, "cached_models", lambda: None)

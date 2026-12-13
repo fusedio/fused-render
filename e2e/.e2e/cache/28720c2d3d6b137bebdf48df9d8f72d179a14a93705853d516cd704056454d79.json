@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-12T17:12:30.641Z",
+  "createdAt": "2026-12-13T04:08:41.298Z",
   "payload": {
     "actions": [
       {
@@ -32,7 +32,7 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Hovered the Tasks tab, tapped its \"Close Tasks\" button. The Pages tablist now has only Home and Templates (Templates selected), and the app is on /templates?_tabs=%2Fhome,. with the Tasks tab gone.",
+    "summary": "Hovered the Tasks tab to reveal its \"Close Tasks\" button and tapped it. The tablist now shows only Home and Templates, and the Templates tab is selected (path /templates?_tabs=%2Fhome,.). The Tasks tab is gone.",
     "startPath": "/tasks?_tabs=%2Fhome,.,%2Ftemplates",
     "endPath": "/templates?_tabs=%2Fhome,.",
     "endAnchors": [
@@ -99,7 +99,7 @@
         "text": "New task"
       }
     ],
-    "endWaitMs": 14592,
+    "endWaitMs": 13675,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

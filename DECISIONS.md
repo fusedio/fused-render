@@ -5927,5 +5927,15 @@ Amended by D1626 (Ask AI stays).
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
+Amended by D1627 (Ask AI greyed on the new chat).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
+
+## D1627: Ask AI is greyed while the panel shows the new chat it opens (2026-12-12)
+Amends D1626.
+- **Decision.** With "Tasks on the left" on, the tab bar's "Ask AI" is disabled and drawn at 40% while the side panel is open on the shown tab's new chat. It is live with the panel closed, on any chat, on a page mode, and on another folder's new chat.
+- **Why.** Akshil, 2026-12-12: "ask ai button, if sidebar is visible and in new chat mode, we grey it out. if it is not in new chat mode or collapsed we show it as is". A click there would open what already stands. Another folder's new chat is kept live because the click does change the panel.
+
+## D1628: The MLX Whisper runner's venv installs no torch (2026-12-13)
+- **Decision.** `ai/runners/mlx_whisper/pyproject.toml` overrides `torch` away (`override-dependencies = ["torch; sys_platform == 'never'"]`). `mlx-whisper` declares it, but only its checkpoint converter (`torch_whisper.py`) imports it; the transcribe path never does. The venv drops from ~1.3GB to ~670MB and a rebuild no longer downloads the ~140MB torch wheel. `test_mlx_whisper_keeps_torch_out_of_its_venv` pins the override and that no runner body imports torch.
+- **Why.** Akshil, 2026-12-13: "everytime i update i have to wait for whisper download". Every rebuild of this venv (the `FusedRender.app` → `Fused Render.app` rename made every runner venv's interpreter dangle; a bundled-uv cache-format bump misses the wheels already cached) paid the torch download, seen as "Preparing MLX Whisper — downloading torch" on the first dictation. Verified by hand: a venv built with the bundled uv from this manifest transcribes a real recording on `mlx-community/whisper-tiny.en-8bit` with torch absent, and `worker.py`, `vad.py` and `diarize.py` import in it.

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-12T17:12:21.606Z",
+  "createdAt": "2026-12-13T04:08:34.042Z",
   "payload": {
     "actions": [
       {
@@ -44,7 +44,7 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Opened Search tabs, typed \"Templ\" (list filtered to only the Templates option), and picked it. The Templates tab is now selected, the path is /templates, and the iframe shows the Templates page (File bindings / Library).",
+    "summary": "Opened Search tabs, typed \"Templ\" (list filtered to only the Templates option), and picked it. The Templates tab is now selected, the path is /templates, and the iframe shows the Templates page.",
     "startPath": "/tasks?_tabs=%2Fhome,%2Ftemplates,.",
     "endPath": "/templates?_tabs=%2Fhome,.,%2Ftasks",
     "endAnchors": [
@@ -114,7 +114,7 @@
         "text": "No tasks yet. Everything Claude runs for you shows up here."
       }
     ],
-    "endWaitMs": 14886,
+    "endWaitMs": 14125,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

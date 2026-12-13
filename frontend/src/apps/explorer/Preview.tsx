@@ -151,7 +151,7 @@ function Header({ fsPath, stat, children, afterName, onContextMenu }: HeaderProp
 // itself portals down into the listing's left column, which rebuilds the slot
 // — and a node captured once would be a detached div from then on
 // (topbar-slot.ts).
-function TopbarActions({ children }: { children: ReactNode }) {
+export function TopbarActions({ children }: { children: ReactNode }) {
   const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
   return slot ? createPortal(children, slot) : null;
 }

@@ -32,15 +32,21 @@ export const CANVAS_MARK = "\u0000canvas";
 // (/api/canvases/clone-of; a reference copy there is adopted by that page),
 // else — a team/public copy, a removed environment's clone, an old-layout
 // canvas, a failed probe — its canvas.toml in the chrome-free embed's view.
-export async function canvasOpenUrl(dir: string): Promise<string> {
+export async function canvasWorkbenchUrl(dir: string): Promise<string | null> {
   try {
     const { canvas } = await getJson<{ canvas: { env: string; name: string } | null }>(
       "/api/canvases/clone-of?path=" + encodeURIComponent(dir),
     );
     if (canvas) return `/canvases/${canvas.env}/${encodeURIComponent(canvas.name)}`;
   } catch {
-    /* the embed below */
+    /* Keep the ordinary folder view available offline. */
   }
+  return null;
+}
+
+export async function canvasOpenUrl(dir: string): Promise<string> {
+  const workspace = await canvasWorkbenchUrl(dir);
+  if (workspace) return workspace;
   return embedUrlForFsPath(join(dir, CANVAS_ENTRY), "?_mode=canvas");
 }
 

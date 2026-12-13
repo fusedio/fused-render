@@ -74,7 +74,7 @@ describe("/model argument", () => {
     expect(localModelArg("gpt-6-luna")).toBe("");
     expect(localEffortArg("xhigh", "codex")).toBe("xhigh");
     const bad = planLocalCommand(classifyCommand("/model ???")!, { worktreeReady: true, backend: "codex" });
-    expect("refuse" in bad && bad.refuse).toContain("gpt-6-luna, gpt-6.1-sol, gpt-5.6-terra, gpt-5.6-luna, or a full model id");
+    expect("refuse" in bad && bad.refuse).toContain("gpt-6-luna, gpt-5.6-luna, or a full model id");
   });
 
   test("Gemini's shortlist and its own full ids, and no effort at all (GEMINI D7)", () => {

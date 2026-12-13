@@ -30,12 +30,13 @@ describe('Explorer listing', () => {
     await expect(notes.getByRole('contentinfo')).toHaveText('1 item');
   });
 
-  test('the breadcrumb goes back up to the parent folder', async ({ app, agent, browser, seedFolder }) => {
+  test('the breadcrumb goes back up to the parent folder', async ({ app, browser, seedFolder }) => {
     const root = seedFolder(twoFolders);
     await app.open(explorerPath(join(root, 'notes')));
     await browser.frameLocator(tabFrame('notes')).getByRole('cell', 'journal.md').waitFor();
 
-    await agent.act('go up to the {folder} folder using the breadcrumb', { params: { folder: PROJECT } });
+    // A recent folder with the same name can also appear in the shell.
+    await browser.frameLocator(tabFrame('notes')).getByRole('link', PROJECT).tap();
 
     const project = browser.frameLocator(tabFrame(PROJECT));
     await expect(project.getByRole('cell', 'data')).toBeVisible();

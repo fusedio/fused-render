@@ -113,6 +113,8 @@ export interface WorkspaceHostApi {
    *  it is another tab's page — the asking tab closes, the other is shown
    *  (shell/workspace mode-switch-host). */
   takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
+  /** Focus the open canvas catalog and retire the requesting editor tab. */
+  returnToCatalog?(win: Window): boolean;
   /** A tab frame's arrival URL naming a chat door (`_side=claude`,
    *  `_mode=claude`, a canvas task's `session_id`): the host opens that chat
    *  on the right when `win` is the shown tab, and answers the URL the tab
@@ -249,6 +251,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     joinNextRight: () => impl?.joinNextRight?.(),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win, hint) => impl?.takeHop?.(url, role, win, hint) ?? false,
+    returnToCatalog: (win) => impl?.returnToCatalog?.(win) ?? false,
     takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),

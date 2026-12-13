@@ -212,7 +212,7 @@ import { statPath } from "@platform/lib/api";
 import { WS_SELECT_NODE_EVENT, holdTabClose, openInWorkspace, useWorkspacePlace, workspaceHost } from "@platform/lib/workspace-bridge";
 import { TAB_VISIBILITY_EVENT, isPageHidden, isTabHidden, pauseWhileHidden, type HiddenGated } from "@platform/lib/pause-while-hidden";
 import { chatUrl } from "@platform/lib/queue";
-import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, navigateUrl, spaLinkProps, viewUrlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, WS_ROLE, NAV_EVENT, navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { fixOf, type FixId } from "@platform/lib/fixes";
 import { FixButton } from "@platform/ui/FixButton";
@@ -543,10 +543,13 @@ function nodeFromUrl(): NodeSel | null {
 export default function CanvasWorkspace({
   env,
   name,
+  renderBar,
 }: {
   env: WorkbenchEnv;
   name: string;
+  renderBar: (path: string | null, sync: React.ReactNode, url: string | null, listing: boolean, select: (listing: boolean) => void) => React.ReactNode;
 }) {
+  const [listing, setListing] = useState(false);
   const [baseUrl, setBaseUrl] = useState<string | null>(null);
   // The workbench's own origin, for links a person opens: `baseUrl` is the
   // embed proxy's loopback origin while that runs, which changes port on
@@ -1338,7 +1341,7 @@ export default function CanvasWorkspace({
           // takes a `stale ""` from it as a really empty file, not a missing one.
           // `rename`: the canvas title in the frame asks this host to
           // rename (`fused-embed-canvas-rename`, module doc).
-          caps: ["body", "ai", "open", "gone", "rename"],
+          caps: ["body", "ai", "open", "gone", "rename", "catalog"],
           ...(publicOrigin ? { publicOrigin } : {}),
         },
         origin, // exact origin — this message carries a credential
@@ -2138,6 +2141,7 @@ export default function CanvasWorkspace({
       const spendFocus = () => {
         if (!focus) return;
         if (focus === "view") return;
+        setListing(false);
         if (!frameUpRef.current) {
           bootFocusRef.current = focus;
           return;
@@ -2489,6 +2493,13 @@ export default function CanvasWorkspace({
         if (nodeRef.current?.udfName !== udfName) sendSelect(udfName);
         return;
       }
+      if (type === "fused-embed-canvas-home") {
+        if (!frameRef.current || event.source !== frameRef.current.contentWindow || isTabHidden()) return;
+        if (!workspaceHost()?.returnToCatalog?.(window)) {
+          navigateUrl(catalogPath(env), { stay: true, replace: true });
+        }
+        return;
+      }
       if (type === "fused-embed-delete") {
         // The canvas menu's confirmed "Delete canvas" (header). The editor
         // frame's own window only.
@@ -2833,10 +2844,6 @@ export default function CanvasWorkspace({
   const ghostAt = ghostSrc(ghostView, ghostDir);
   const ghostOf = ghostFile(ghostDir);
 
-  // No header bar (owner call): the workspace is the two panes, full height,
-  // under ONE line — the sync strip (SyncStrip.tsx): the worst of the four
-  // sync legs, "Published 12 s ago" when all is well, the Pull button when
-  // the server moved, and the sync log drawer on click.
   const s2dState = sync?.legs.server_to_disk.state;
 
   const pushLeg = sync?.legs.disk_to_server;
@@ -2850,41 +2857,38 @@ export default function CanvasWorkspace({
       {startError && !error && (
         <ErrorBanner>{`Could not start syncing this canvas (retrying): ${startError}`}</ErrorBanner>
       )}
-      {/* Always up ("Connecting…" before the first state): it carries the
-          way back to the listing, which must not wait on sync. */}
-      <SyncStrip
-        name={name}
-        env={env}
-        server={sync}
-        queue={relayQueue}
-        failure={relayFailure}
-        owned={owned}
-        live={live}
-        open={drawerOpen}
-        // No drawer to open before the first state: arming it now would pop
-        // it unprompted when that state lands.
-        onToggle={() => {
-          if (sync || owned) setDrawerOpen((o) => !o);
-        }}
-        // Back to the environment this canvas lives in, not the default. In
-        // tabs mode it stays in this tab (or shows the tab already on that
-        // listing), the way the card's open came in: back, not a new tab.
-        onBack={() => navigateUrl(catalogPath(env), { stay: true })}
-        workbenchUrl={workbenchUrl}
-        explorerLink={dir ? spaLinkProps(dir, { isDir: true }) : null}
-        pushErrors={
-          pushError
-            ? { count: pushErrorCount, open: pushDetailOpen, onToggle: () => setPushDetailOpen((o) => !o) }
-            : null
-        }
-        pull={{
-          busy: pullBusy,
-          error: pullError,
-          disabled: pullBusy || s2dState === "pulling" || pushLeg?.state === "pushing",
-          onPull: () => void onPull(),
-        }}
-        publish={{ busy: publishBusy, error: publishError, onPublish: () => void onPublish() }}
-      />
+      {renderBar(
+        dir ?? ghostDir,
+        <SyncStrip
+          name={name}
+          server={sync}
+          queue={relayQueue}
+          failure={relayFailure}
+          owned={owned}
+          live={live}
+          open={drawerOpen}
+          // No drawer to open before the first state: arming it now would pop
+          // it unprompted when that state lands.
+          onToggle={() => {
+            if (sync || owned) setDrawerOpen((o) => !o);
+          }}
+          pushErrors={
+            pushError
+              ? { count: pushErrorCount, open: pushDetailOpen, onToggle: () => setPushDetailOpen((o) => !o) }
+              : null
+          }
+          pull={{
+            busy: pullBusy,
+            error: pullError,
+            disabled: pullBusy || s2dState === "pulling" || pushLeg?.state === "pushing",
+            onPull: () => void onPull(),
+          }}
+          publish={{ busy: publishBusy, error: publishError, onPublish: () => void onPublish() }}
+        />,
+        workbenchUrl,
+        listing,
+        setListing,
+      )}
       {drawerOpen && (sync || owned) && (
         <SyncDrawer
           env={env}
@@ -3016,8 +3020,10 @@ export default function CanvasWorkspace({
       const d = (e as CustomEvent<{ udfName?: unknown; tag?: unknown } | null>).detail;
       if (!d || typeof d !== "object") return;
       const udf = typeof d.udfName === "string" ? d.udfName : null;
-      if (d.tag) selectFromTag(udf);
-      else selectFromRail(udf);
+      if (d.tag) {
+        setListing(false);
+        selectFromTag(udf);
+      } else selectFromRail(udf);
     };
     window.addEventListener(WS_SELECT_NODE_EVENT, onSelect);
     return () => window.removeEventListener(WS_SELECT_NODE_EVENT, onSelect);
@@ -3036,7 +3042,7 @@ export default function CanvasWorkspace({
           post={postSyncState}
         />
       )}
-      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "row" }}>
+      <div style={{ flex: 1, minHeight: 0, display: listing ? "none" : "flex", flexDirection: "row" }}>
         <div
           // The wrapper, not the iframe: a frame swallows pointer events, but
           // the wrapper's mouseenter still fires as the pointer crosses in.
