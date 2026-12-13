@@ -14582,6 +14582,9 @@ off side.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.
+  AS OF D1643: a bot's or expert's row there is a task's row — its name in
+  the folder's pill, its last line where the title is — with no "Bot" or
+  "Expert" tag.
   AS OF D1639 (with the preference on or off): every bot icon wears one
   status dot — blinking yellow in progress, red blocked, green unread, none
   when done — and the Settings icon wears none.

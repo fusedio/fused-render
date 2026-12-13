@@ -899,9 +899,10 @@ export default function NewTabMenu({
     <>
       {listRows.map((row) => {
         if ("bot" in row) {
-          // A BOT'S ROW (D1630): its face where a task wears its ring, its
-          // name, the "Bot" tag ("Expert" on an expert's, D1638) where a task wears its folder, the last thing
-          // said in its chat, how many messages, how long ago.
+          // A BOT'S ROW (D1630): its face where a task wears its ring, then
+          // a task row's cells (D1643) — its name in the folder's pill, the
+          // last thing said where the title is — how many messages, how
+          // long ago.
           const b = row.bot;
           const name = b.name || b.id;
           return (
@@ -916,7 +917,7 @@ export default function NewTabMenu({
               }}
             >
               {/* The row's cells, the count item's list's too (RailMoreList). */}
-              <BotRowCells b={b} />
+              <BotRowCells b={b} placeEnd={taskPlaceEnd} />
             </DropdownMenuItem>
           );
         }

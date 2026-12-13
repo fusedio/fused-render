@@ -468,9 +468,9 @@
   color: var(--fg);
 }
 /* A BOT'S ROW AMONG THE TASKS (NewTabMenu, D1630): its face in the ring's
-   cell; its name at its own width (cut only past half the row); the "Bot"
-   tag; then the last thing said, muted, which takes the slack and is what
-   an ellipsis cuts first. */
+   cell; then a task row's own cells (D1643) — its name in the folder's pill
+   (`.place-tag`) and the last thing said in the title's place
+   (`.claude-rail-more-title`), with no styles of its own. */
 /* …and the box its status dot sits on (D1639; `.bot-dot`). */
 /* …and in the count item's list (RailMoreList), which rows the inbox's
    hidden bots the same way (D1640). */
@@ -493,29 +493,6 @@
 :is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface :is(.eyeg, .eye, .mark) {
   transform-box: fill-box;
   transform-origin: center;
-}
-:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botname {
-  flex: 0 1 auto;
-  max-width: 50%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 400;
-}
-:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botname.is-unread {
-  font-weight: 600;
-}
-:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botrow .place-tag {
-  flex: 0 0 auto;
-}
-:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botsaid {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg-muted);
 }
 .ws-newmenu .ws-newmenu-empty {
   display: flex;

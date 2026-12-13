@@ -359,9 +359,10 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
-  // D1638: an expert is a row of the left +'s list, tagged "Expert". The
+  // D1638, D1643: an expert is a row of the left +'s list, its name in the
+  // pill a task's folder wears and no "Expert" tag. The
   // experts are mocked: which ones a machine has is its own.
-  test('with Tasks on the left on, an expert is a row of the + list, tagged Expert', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, an expert is a row of the + list, its name in the pill', async ({ app, browser, prefs }) => {
     void prefs;
     await browser.route({ method: 'GET', url: /\/api\/experts(\?.*)?$/ }, async (route) => {
       await route.fulfill({
@@ -384,7 +385,7 @@ describe('Preferences', () => {
 
     const ROW = `${MENU} .ws-newmenu-botrow:has-text("Ledger")`;
     await expect(browser.locator(ROW)).toBeVisible();
-    await expect(browser.locator(`${ROW} .place-tag`)).toHaveText('Expert');
+    await expect(browser.locator(`${ROW} .place-tag`)).toHaveText('Ledger');
     await expect(browser.locator(ROW)).toContainText('Month-end close rules');
   });
 
