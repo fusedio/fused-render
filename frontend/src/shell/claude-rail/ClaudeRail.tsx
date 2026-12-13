@@ -4918,7 +4918,7 @@ export function ClaudeRail({
           icon we have below +, that goes all the way down above settings"):
           the same door with the same window A card (`navDoor`; D1620), under
           the rings, the favourites and the pinned bots. The Tasks door is
-          gone from the bar: the + menu's Tasks list has "Open all tasks". */}
+          gone from the bar: the + menu's Tasks list has "Open tasks". */}
       {/* NO BOTS DOOR AT THE FOOT (D1630): "Open bots" is a row of the +
           menu, and the bots themselves are rows of its list. */}
       {/* The list's chat card (built above, `listCards`): drawn here unless

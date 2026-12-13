@@ -101,7 +101,7 @@
 //
 // D1624 (Akshil, 2026-12-12), over the above: the Tasks list is headed by
 // "+ New task in <folder>" — the shown tab's folder, else Fused; the panel's
-// new chat on it (`onNewTask`, `newTaskIn`) — and "Open all tasks", the Tasks
+// new chat on it (`onNewTask`, `newTaskIn`) — and "Open tasks" (D1634; "Open all tasks" before), the Tasks
 // page in a tab, now that the bar has no Tasks or New task door. The Files
 // list is headed by the user's directory ("~", the account's name, its path)
 // and "S3 Buckets" (s3://): an icon, a name and a path, as a favourite's row.
@@ -845,7 +845,7 @@ export default function NewTabMenu({
         <span className="ws-newtab-ico" aria-hidden="true">
           {TASKS_ICON}
         </span>
-        <span className="ws-newmenu-name">Open all tasks</span>
+        <span className="ws-newmenu-name">Open tasks</span>
       </DropdownMenuItem>
       {botsOffered && (
         <DropdownMenuItem

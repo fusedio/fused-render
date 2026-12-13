@@ -14561,6 +14561,7 @@ off side.
   tasks keep their section and a bot pinned to the foot its seat. And every
   open of a task from the left bar shows its place as the active left tab
   with its chat in the right panel, on the Tasks page too.
+  AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1631, over what follows: the left +'s menu has no Search row (the
   tab bar's + keeps its own). And nothing is marked read automatically
   unless the reader is here (`platform/lib/reader-here`): the window

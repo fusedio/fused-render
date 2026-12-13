@@ -5936,7 +5936,7 @@ Amends D1626.
 
 ## D1629: The left bar's + is the Tasks list; the tab bar's + has no Tasks (2026-12-13)
 Amends D1619, D1621, D1624.
-Amended by D1630, D1631.
+Amended by D1630, D1631, D1634.
 - **Decision.** With "Tasks on the left" on, the two + menus no longer hold the same rows. The left bar's + shows Search, then the Tasks list itself at the menu's root: "+ New task in <folder>", "Open all tasks", a hairline, and the rail's tasks (they scroll; "No tasks yet" when there are none). It has no Canvases, Local apps or Files row. The tab bar's + shows Search, Canvases, Local apps and Files, and no Tasks row. Community is therefore reached from the tab bar's + (Local apps), and the left bar's + no longer wears the update dot. With the preference off, the tab bar's + is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side plus let's remove canvas, local apps and files options. [hide] and since we only have tasks, we shift tasks to the root"; "from new tab topbar + options remove tasks". One list behind a row is a wasted step, so the row goes and its list stands in its place. The dot left the bar's + because the row it pointed at is no longer in that menu.
 
@@ -5960,3 +5960,8 @@ Amends D1624, D1630.
 Amends D1604.
 - **Decision.** With the rail on the left, every open of a task from it (a ring's double-click, its card's Open, a + menu or count-list pick) shows the task's place as the active left tab and its chat in the right panel, whatever page is on screen: the Tasks page no longer holds its tab (`place-tab` `showPlaceTab`). With the rail on the right, D1604 stands: the Tasks tab never moves.
 - **Why.** Akshil, 2026-12-13: "from left rail any time we open or double click it opens left tab as well as right tab, no matter if it is tasks page or not". On the left the rail is the window's task list, not the Tasks page's companion, so one press should always land on the same two panes.
+
+## D1634: The left +'s Tasks-page row reads "Open tasks" (2026-12-13)
+Amends D1629.
+- **Decision.** The row of the left bar's + menu that opens the Tasks page in a tab is labelled "Open tasks", not "Open all tasks". Nothing else about it changes.
+- **Why.** Akshil, 2026-12-13: "instead of open all tasks in left rail + option call it open tasks". It sits over "Open bots", and the two now read alike.
