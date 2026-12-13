@@ -698,7 +698,7 @@ export const BotPeek = forwardRef<BotPeekHandle, BotPeekProps>(function BotPeek(
                 <span className="claude-rail-peek-botface" aria-hidden="true">
                   <Face b={subject} />
                   {/* The one bot dot (D1639). */}
-                  <BotDot status={view.status} unread={botHasUnread(view)} />
+                  <BotDot status={view.status} unread={botHasUnread(view)} blocked={view.needs_you === true} />
                 </span>
                 <span className="claude-rail-peek-botname" data-hint={name}>
                   {name}

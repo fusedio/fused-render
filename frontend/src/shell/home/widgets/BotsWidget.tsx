@@ -39,7 +39,7 @@ export function toItem(b: Bot): WidgetItem {
     icon: (
       <span className="hw-bot-face">
         <Face b={b} />
-        <BotDot status={b.status} unread={botHasUnread(b)} />
+        <BotDot status={b.status} unread={botHasUnread(b)} blocked={!!b.control && b.control_by === "bot"} />
       </span>
     ),
     sub,

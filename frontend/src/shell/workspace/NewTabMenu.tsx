@@ -920,7 +920,7 @@ export default function NewTabMenu({
               <span className="claude-rail-more-ring ws-newmenu-botface" aria-hidden="true">
                 <Face b={subject} />
                 {/* The one bot dot (D1639). */}
-                <BotDot status={b.status} unread={botHasUnread(b)} />
+                <BotDot status={b.status} unread={botHasUnread(b)} blocked={b.needs_you === true} />
               </span>
               <span className="claude-rail-more-name">
                 <span className={"ws-newmenu-botname" + (botHasUnread(b) ? " is-unread" : "")}>{name}</span>

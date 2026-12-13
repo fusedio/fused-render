@@ -44,6 +44,9 @@ export interface BotPulseRow {
   msgs?: number;
   last_text?: string;
   last_ts?: number;
+  /** THE BOT HANDED ITS BROWSER TO THE READER (routes.py `needs_you`; D1639):
+   *  blocked on them whatever its status says. Absent otherwise. */
+  needs_you?: boolean;
   /** AN EXPERT'S ROW (`expertPulseRow`): a task session, not a bot of the
    *  bots backend — pinned, it stands on the rail like a bot. It has no
    *  event seqs, so it is never unread; working, it counts as running. */

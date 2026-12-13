@@ -3296,7 +3296,7 @@ export function ClaudeRail({
             </span>
             {/* The one bot dot (D1639): blinking yellow in progress, red
                 blocked, green unread, none when done. */}
-            <BotDot status={b.status} unread={unread} />
+            <BotDot status={b.status} unread={unread} blocked={b.needs_you === true} />
           </>
         </a>
       </div>

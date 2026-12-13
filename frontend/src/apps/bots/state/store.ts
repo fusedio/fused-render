@@ -340,6 +340,8 @@ function publishPulse(): void {
     // …and what was last said: the left +'s bot rows read it off these rows (D1630), and a publish without it
     // blanked them while this page was the feeder (Bugbot and CodeRabbit on #2899).
     msgs: b.msgs, last_text: b.last_text, last_ts: b.last_ts,
+    // …and the browser hand-over, so every bot icon's dot reads blocked while this page feeds too (D1639).
+    ...(needsYou(b) ? { needs_you: true } : {}),
   })));
 }
 export const unreadCount = (b: Bot): number => unreadOf(S.seen[b.id], eventsOf(b.id), b);
