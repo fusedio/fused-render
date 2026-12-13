@@ -108,5 +108,5 @@ package = false
 # does. It was ~560MB of this venv and a ~140MB wheel on every (re)build — the
 # "Preparing MLX Whisper — downloading torch" wait users hit after an update
 # moved the venv (a bundle rename, a uv cache-format bump). The impossible
-# marker drops it from the resolution entirely.
+# marker drops it from the resolution entirely (D1628).
 override-dependencies = ["torch; sys_platform == 'never'"]
