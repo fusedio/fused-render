@@ -168,11 +168,18 @@ describe('Preferences', () => {
     await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
     await plus.click();
-    // The menu's rows (D1621): each of the four has a list behind it.
-    for (const name of ['Search', 'Tasks', 'Local apps', 'Files']) {
+    // The bar's + is the Tasks list itself (D1629): Search and the list's two
+    // head rows, and no row with a list behind it.
+    for (const name of ['Search', 'New task in', 'Open all tasks']) {
       await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toBeVisible();
     }
-    // Community is the Local apps list's second head row.
+    for (const name of ['Local apps', 'Files']) {
+      await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toHaveCount(0);
+    }
+    await plus.click();
+    await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
+    // Community is the Local apps list's second head row, in the tab bar's +.
+    await browser.locator('.ws-strip-new').click();
     await browser.locator('.ws-newmenu [role="menuitem"]:has-text("Local apps")').click();
     const community = browser.locator('.ws-newmenu-nest [role="menuitem"]:has-text("Community")');
     await community.waitFor();
@@ -194,10 +201,13 @@ describe('Preferences', () => {
   });
 
   // Plain locators (D1621, D1622): the bar's + is a door — the pointer
-  // resting on it previews the menu, a click holds it — and each of the
-  // menu's rows has a list behind it whose head rows open their pages. One
-  // behaviour a test; each turns the bar on for itself (`leftBarOn`).
+  // resting on it previews the menu, a click holds it. D1629: its menu is the
+  // Tasks list itself, and the tab bar's + (`STRIP`) has the other lists —
+  // Local apps, Files — whose head rows open their pages, and no Tasks row.
+  // One behaviour a test; each turns the bar on for itself (`leftBarOn`).
   const PLUS = 'nav#sidebar button[data-rail-door="new-tab"]';
+  const STRIP = '.ws-strip-new';
+  const root = (browser: any, item: string) => browser.locator(`${MENU} > [role="menuitem"]:has-text("${item}")`);
   const MENU = '.ws-newmenu:not(.ws-newmenu-sub)';
   const head = (browser: any, name: string, item: string) =>
     browser.locator(`.ws-newmenu-nest[aria-label="${name}"] > [role="menuitem"]:has-text("${item}")`);
@@ -251,16 +261,31 @@ describe('Preferences', () => {
     await expect(browser).toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
 
-  test('with Tasks on the left on, the + menu\'s Tasks row opens a list headed by New task in Fused and Open all tasks', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the + menu is the Tasks list: New task in Fused and Open all tasks, and no Local apps or Files', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
+
     await browser.locator(PLUS).click();
     await browser.locator(MENU).waitFor();
 
-    await rest(browser, 'Tasks');
+    await expect(root(browser, 'New task in Fused')).toBeVisible();
+    await expect(root(browser, 'Open all tasks')).toBeVisible();
+    await expect(root(browser, 'Local apps')).toHaveCount(0);
+    await expect(root(browser, 'Files')).toHaveCount(0);
+    await expect(browser.locator('.ws-newmenu-nest[aria-label="Tasks"]')).toHaveCount(0);
+  });
 
-    await expect(head(browser, 'Tasks', 'New task in Fused')).toBeVisible();
-    await expect(head(browser, 'Tasks', 'Open all tasks')).toBeVisible();
+  test('with Tasks on the left on, the tab bar\'s + has Local apps and Files and no Tasks row', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+
+    await browser.locator(STRIP).click();
+    await browser.locator(MENU).waitFor();
+
+    await expect(root(browser, 'Local apps')).toBeVisible();
+    await expect(root(browser, 'Files')).toBeVisible();
+    await expect(root(browser, 'Tasks')).toHaveCount(0);
+    await expect(root(browser, 'Open all tasks')).toHaveCount(0);
   });
 
   // D1624: the menu's "New task in …" is the panel's new chat on the folder
@@ -270,9 +295,8 @@ describe('Preferences', () => {
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
     await browser.locator(MENU).waitFor();
-    await rest(browser, 'Tasks');
 
-    await head(browser, 'Tasks', 'New task in Fused').click();
+    await root(browser, 'New task in Fused').click();
 
     await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toBeVisible();
     await expect(browser.locator('.modal-overlay .new-task-field')).toHaveCount(0);
@@ -284,18 +308,17 @@ describe('Preferences', () => {
     await leftBarOn(app, browser);
     await browser.locator(PLUS).click();
     await browser.locator(MENU).waitFor();
-    await rest(browser, 'Tasks');
 
-    await head(browser, 'Tasks', 'Open all tasks').click();
+    await root(browser, 'Open all tasks').click();
 
     await expect(browser.locator('iframe[title="Tasks"]')).toBeVisible();
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
-  test('with Tasks on the left on, the + menu\'s Local apps row opens a list headed by New app and Community', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the tab bar\'s + menu\'s Local apps row opens a list headed by New app and Community', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
-    await browser.locator(PLUS).click();
+    await browser.locator(STRIP).click();
     await browser.locator(MENU).waitFor();
 
     await rest(browser, 'Local apps');
@@ -304,10 +327,10 @@ describe('Preferences', () => {
     await expect(head(browser, 'Local apps', 'Community')).toBeVisible();
   });
 
-  test('with Tasks on the left on, the + menu\'s Files row opens a list headed by the user directory and S3 Buckets', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the tab bar\'s + menu\'s Files row opens a list headed by the user directory and S3 Buckets', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
-    await browser.locator(PLUS).click();
+    await browser.locator(STRIP).click();
     await browser.locator(MENU).waitFor();
 
     await rest(browser, 'Files');
@@ -319,10 +342,10 @@ describe('Preferences', () => {
     await expect(browser.locator('.ws-newmenu-nest[aria-label="Files"] > [role="separator"]')).toHaveCount(1);
   });
 
-  test('with Tasks on the left on, Files › S3 Buckets in the + menu opens S3 in a tab and closes the menu', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, Files › S3 Buckets in the tab bar\'s + menu opens S3 in a tab and closes the menu', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
-    await browser.locator(PLUS).click();
+    await browser.locator(STRIP).click();
     await browser.locator(MENU).waitFor();
     await rest(browser, 'Files');
 
@@ -330,7 +353,6 @@ describe('Preferences', () => {
 
     await expect(browser.locator('iframe[title="S3"]')).toBeVisible();
     await expect(browser.locator(MENU)).toHaveCount(0);
-    await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
   });
 
   // D1626: the chevron (tab search) is not drawn while every tab fits; it

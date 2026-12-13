@@ -591,7 +591,7 @@ export default function NewTabMenu({
   const nest = community ? newTabNestMenu(input) : null;
   const { adds, kinds } = newTabMenu(input);
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
-  const rail_ = nest && open ? railMenuTasks() : null;
+  const rail_ = nest && rail && open ? railMenuTasks() : null;
   const taskRows = rail_ ? rail_.items() : [];
   const taskPlaceEnd = rail_ ? rail_.placeEnd() : false;
   // THE BAR'S + IS A DOOR (header; D1621): `held` — a click opened it, or
@@ -787,6 +787,65 @@ export default function NewTabMenu({
       +
     </span>
   );
+  // THE TASKS LIST'S ROWS (D1624), in the bar's + itself (D1629): the two
+  // head rows, then the rail's tasks.
+  const taskHead = (
+    <>
+      <DropdownMenuItem
+        className={ITEM + " ws-newmenu-add"}
+        title={`New task in ${newTaskIn}`}
+        onClick={() => {
+          // The panel's new chat on the folder the row names —
+          // the shown tab's, else Fused — opened if it is closed
+          // (D1624; the bar has no New task door any more).
+          picked.current = "own";
+          onNewTask();
+        }}
+      >
+        {plusIco}
+        {/* The folder is its tag, the pill the task rows under
+            it wear (`.place-tag`; Akshil, 2026-12-12: "the tag
+            fused same css in New task in fused"). */}
+        <span className="ws-newmenu-name ws-newmenu-tagged">
+          New task in <span className="place-tag">{newTaskIn}</span>
+        </span>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        className={ITEM}
+        onClick={() => {
+          // The Tasks page in its tab: what the bar's Tasks door
+          // opened (D1624).
+          picked.current = "page";
+          onOpenPage("/tasks");
+        }}
+      >
+        <span className="ws-newtab-ico" aria-hidden="true">
+          {TASKS_ICON}
+        </span>
+        <span className="ws-newmenu-name">Open all tasks</span>
+      </DropdownMenuItem>
+    </>
+  );
+  const taskList = (
+    <>
+      {taskRows.map((it) => (
+        <DropdownMenuItem
+          key={it.key}
+          className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
+          {...(it.current ? { "aria-current": "true" as const } : {})}
+          // A cut title's whole words, as the menu's other rows say theirs.
+          title={it.place ? `${it.title} — ${it.place}` : it.title}
+          label={it.title}
+          onClick={() => {
+            picked.current = "own";
+            rail_?.pick(it.key);
+          }}
+        >
+          <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
+        </DropdownMenuItem>
+      ))}
+    </>
+  );
   /** One page row of a nested list: its glyph, its name, its place. */
   const rowOf = (r: NewTabRow) => (
     <DropdownMenuItem key={r.key} className={ITEM} title={r.location ? `${r.name} — ${r.location}` : r.name} onClick={() => pick(r)}>
@@ -872,7 +931,6 @@ export default function NewTabMenu({
               {...(open || previews ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
-              {marketWaits && <span className="sidebar-rail-dot is-update" title={marketTip} />}
             </button>
           ) : (
             // A pointer target like the arrows; the keyboard has ⌘T.
@@ -895,7 +953,7 @@ export default function NewTabMenu({
         // by the 8px the rail's cards keep from it.
         sideOffset={rail ? 18 : 4}
         aria-label="New tab"
-        className={POPUP}
+        className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
       >
         <DropdownMenuItem className={ITEM} onClick={search}>
@@ -905,72 +963,20 @@ export default function NewTabMenu({
           <span className="ws-newmenu-name">Search</span>
           {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
         </DropdownMenuItem>
-        {nest ? (
+        {nest && rail ? (
+          // THE BAR'S + IS THE TASKS LIST (header; D1629): its two head rows
+          // and, under a hairline, the rail's tasks — in the menu itself.
           <>
-            <NestMenu
-              label="Tasks"
-              glyph={TASKS_ICON}
-              className={subClass("tasks")}
-              onLive={onLive("tasks")}
-              finalFocus={subFinalFocus}
-              rows={taskRows.length}
-              empty="No tasks yet"
-              listClass="ws-newmenu-tasks"
-              head={
-                <>
-                  <DropdownMenuItem
-                    className={ITEM + " ws-newmenu-add"}
-                    title={`New task in ${newTaskIn}`}
-                    onClick={() => {
-                      // The panel's new chat on the folder the row names —
-                      // the shown tab's, else Fused — opened if it is closed
-                      // (D1624; the bar has no New task door any more).
-                      picked.current = "own";
-                      onNewTask();
-                    }}
-                  >
-                    {plusIco}
-                    {/* The folder is its tag, the pill the task rows under
-                        it wear (`.place-tag`; Akshil, 2026-12-12: "the tag
-                        fused same css in New task in fused"). */}
-                    <span className="ws-newmenu-name ws-newmenu-tagged">
-                      New task in <span className="place-tag">{newTaskIn}</span>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className={ITEM}
-                    onClick={() => {
-                      // The Tasks page in its tab: what the bar's Tasks door
-                      // opened (D1624).
-                      picked.current = "page";
-                      onOpenPage("/tasks");
-                    }}
-                  >
-                    <span className="ws-newtab-ico" aria-hidden="true">
-                      {TASKS_ICON}
-                    </span>
-                    <span className="ws-newmenu-name">Open all tasks</span>
-                  </DropdownMenuItem>
-                </>
-              }
-            >
-              {taskRows.map((it) => (
-                <DropdownMenuItem
-                  key={it.key}
-                  className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
-                  {...(it.current ? { "aria-current": "true" as const } : {})}
-                  // A cut title's whole words, as the menu's other rows say theirs.
-                  title={it.place ? `${it.title} — ${it.place}` : it.title}
-                  label={it.title}
-                  onClick={() => {
-                    picked.current = "own";
-                    rail_?.pick(it.key);
-                  }}
-                >
-                  <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
-                </DropdownMenuItem>
-              ))}
-            </NestMenu>
+            {taskHead}
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+            {taskRows.length > 0 ? (
+              <div className="ws-newmenu-list ws-newmenu-tasks">{taskList}</div>
+            ) : (
+              <div className="ws-newmenu-empty">No tasks yet</div>
+            )}
+          </>
+        ) : nest ? (
+          <>
             {nest.canvases && (
               <NestMenu
                 label="Canvases"
