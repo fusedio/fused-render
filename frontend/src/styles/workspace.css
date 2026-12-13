@@ -1550,10 +1550,15 @@ html.ws-panel-detaching * {
    too much" — "50x50 we increase padding so icon gets smaller"): 15px to
    each side of it and 10px over and under, so two icons stand 20px apart.
    The seat, its wash and its hit area keep D1641's measure. */
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg,
-:root.ws-host.tasks-left #sidebar .sidebar-rail-logo svg {
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg {
   width: 20px;
   height: 20px;
+}
+/* THE FUSED LOGO FILLS ITS SEAT (owner, 2026-12-13: "don't mess up fused
+   icon, fill it"): the bar's one mark that is not an item's icon stays 30px. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-logo svg {
+  width: 30px;
+  height: 30px;
 }
 :root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
   gap: 10px;
