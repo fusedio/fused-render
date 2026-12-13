@@ -169,11 +169,13 @@ describe('Preferences', () => {
     // The bar's + is the Tasks list itself (D1629): Search and the list's two
     // head rows, and no row with a list behind it.
     // D1630: "Open bots" stands under "Open all tasks" — the bar has no Bots door.
+    // The menu's OWN rows (its direct children): the list under the hairline
+    // holds tasks and bots, whose titles and messages can say any word.
     for (const name of ['Search', 'New task in', 'Open all tasks', 'Open bots']) {
-      await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toBeVisible();
+      await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toBeVisible();
     }
     for (const name of ['Local apps', 'Files']) {
-      await expect(browser.locator(`.ws-newmenu [role="menuitem"]:has-text("${name}")`)).toHaveCount(0);
+      await expect(browser.locator(`.ws-newmenu > [role="menuitem"]:has-text("${name}")`)).toHaveCount(0);
     }
     await plus.click();
     await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
