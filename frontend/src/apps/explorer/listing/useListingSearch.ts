@@ -46,6 +46,7 @@ import {
   subscribeFsMutations,
   subscribeIndexLifecycle,
 } from "@platform/lib/index-freshness";
+import { searchRoot } from "@apps/explorer/listing/search-scope";
 import { escapesFsPath } from "@apps/explorer/listing/query-base";
 import { isPathShapedQuery } from "@apps/explorer/listing/path-shaped-query";
 import { navHintQCommitted, replaceSearch } from "@platform/lib/router";
@@ -132,7 +133,7 @@ interface RankAnswer {
 // computed, for the one hook that both drives the rank request AND is the
 // query's source of truth.
 export function useListingSearch(
-  fsPath: string,
+  folderPath: string,
   home: string | undefined,
   refresh: number,
   urlSync = true,
@@ -159,6 +160,14 @@ export function useListingSearch(
   // The owner's unranked-search preference (D720) — same module-level cache
   // FilesHome.tsx's home search reads; both boxes honour the one setting.
   const rankedPref = useRankedSearchEnabled();
+  // D1642: the search scope — this folder, or the whole machine ("This Mac").
+  // `fsPath` below is the SEARCHED root: the folder itself, or the home root
+  // (the one the home page's box searches) when global. Everything this hook
+  // keys on a root — requests, memo, scans, base — follows it, so switching
+  // scope is just a root change. Back to the folder on navigation or when the
+  // query is cleared.
+  const [scopeGlobal, setScopeGlobal] = useState(false);
+  const fsPath = searchRoot(folderPath, home, scopeGlobal ? "global" : "folder");
   const [query, setQueryState] = useState<string>(() => (urlSync ? currentQuery() : ""));
   // Bumped to re-run the request after an error, from a real user gesture only
   // (focus / typing) — an effect-driven retry would loop forever.
@@ -773,6 +782,12 @@ export function useListingSearch(
     [],
   );
 
+  // D1642: the scope never outlives the search or the folder it was chosen in.
+  useEffect(() => setScopeGlobal(false), [folderPath]);
+  useEffect(() => {
+    if (query === "") setScopeGlobal(false);
+  }, [query]);
+
   const setQuery = (value: string) => {
     setQueryState(value);
     // A query change is deliberately NOT a revalidation boundary: adopting
@@ -1061,5 +1076,7 @@ export function useListingSearch(
     rowsAnswerQuery,
     cappedAway,
     mode,
+    scopeGlobal,
+    setScopeGlobal,
   };
 }
