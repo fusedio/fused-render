@@ -7,7 +7,7 @@
 // The right-hand answers themselves are proved in each lib's own tests; here
 // the left is held to them.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { flipBox, setRailOnLeft } from "@platform/lib/rail-side";
+import { LEFT_BAR_GAP, flipBox, setRailOnLeft } from "@platform/lib/rail-side";
 import { POPOVER_GAP, popoverDrag, popoverPlacement } from "@platform/ui/modal/popover-place";
 import { dockEdge, dockGrips, dockedBAxes, isDockEdge } from "./rail-move-lib";
 import {
@@ -68,18 +68,20 @@ function onLeft<T>(fn: () => T): T {
 }
 
 describe("where a card stands (peekPlacement)", () => {
-  test("beside a left rail: to its right, the same gap away, at its ring's height", () => {
+  test("beside a left rail: to its right, the left bar's 4px gap away (D1645), at its ring's height", () => {
     const box = onLeft(() => peekPlacement({ left: 10, top: 100, width: 28, height: 28 }, RAIL_L, ROW_L))!;
-    expect(box.left).toBe(RAIL_L.left + RAIL_L.width + PEEK_GAP);
+    expect(LEFT_BAR_GAP).toBe(4);
+    expect(box.left).toBe(RAIL_L.left + RAIL_L.width + LEFT_BAR_GAP);
     expect(box.width).toBe(PEEK_WIDTH);
     expect(box.top).toBe(100);
   });
 
-  test("the mirror of the right-hand answer, for every ring height", () => {
+  test("the mirror of the right-hand answer, at the left bar's smaller gap, for every ring height", () => {
     for (const top of [42, 60, 300, 700, 860]) {
       const right = peekPlacement(ring(top), RAIL_R, ROW_R)!;
       const left = onLeft(() => peekPlacement(flip(ring(top)), flip(RAIL_R), flip(ROW_R)))!;
-      expect(left).toEqual(flip(right));
+      const mirror = flip(right);
+      expect(left).toEqual({ ...mirror, left: mirror.left - (PEEK_GAP - LEFT_BAR_GAP) });
     }
   });
 

@@ -109,7 +109,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
 import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
-import { railOpensTo } from "@platform/lib/rail-side";
+import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { armBookmark } from "@platform/lib/bookmarks";
@@ -1044,8 +1044,9 @@ export default function NewTabMenu({
         side={rail ? railOpensTo() : "bottom"}
         align="start"
         // The bar's copy: clear of the bar (its edge is 10px past the door)
-        // by the 8px the rail's cards keep from it.
-        sideOffset={rail ? 18 : 4}
+        // by the 8px the rail's cards keep from it. On the left bar, the
+        // 4px its windows keep (10px, its 1px line, `LEFT_BAR_GAP`; D1645).
+        sideOffset={rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
         aria-label="New tab"
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}

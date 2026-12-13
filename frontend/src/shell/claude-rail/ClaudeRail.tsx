@@ -304,6 +304,7 @@ import {
   railOpenFav,
   pulseFace,
   rowOf,
+  railGap,
   railNearEdge,
   statusWords,
   bottomClear,
@@ -3395,8 +3396,9 @@ export function ClaudeRail({
       const height = natural;
       const aboveFav = !!favBox && box.top + box.height <= favBox.top - PEEK_GAP;
       const bottom = Math.min(b.top + b.height, aboveFav && favBox ? favBox.top - PEEK_GAP : Infinity) - PEEK_INSET;
-      // …its tab's top (RailPanelTab: 2px over the item) on the list's.
-      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top - 2));
+      // …its tab's top (RailPanelTab: 2px over the item) on the list's; on
+      // the left bar, which draws no tab (D1645), the item's own top.
+      const top = Math.max(b.top + PEEK_INSET, Math.min(bottom - height, own.top - (railOnLeft() ? 0 : 2)));
       return { ...box, top: Math.round(top), height: Math.round(height) };
     };
     // FLUSH AGAINST THE RAIL (owner, 2026-12-11: "make it look like part of
@@ -3407,10 +3409,14 @@ export function ClaudeRail({
     // On the rail's near side either way (rail-side: a rail on the left
     // has its list to its right).
     const edge = railNearEdge(r);
-    const attach = (box: Box): Box =>
-      railOnLeft()
-        ? { ...box, left: Math.round(edge), width: Math.round(box.left + box.width - edge) }
-        : { ...box, width: Math.round(edge - box.left) };
+    // …BUT NOT THE LEFT BAR (D1645; owner, 2026-12-13: "remove C section
+    // thing bad idea … add border better for contrast"): there the list is a
+    // window like the others, `railGap` off the bar in its own four edges.
+    const attach = (box: Box): Box => {
+      if (!railOnLeft()) return { ...box, width: Math.round(edge - box.left) };
+      const left = Math.round(edge + railGap());
+      return { ...box, left, width: Math.round(box.left + box.width - left) };
+    };
     const placed = placeColumn(at, r, b, favBox, { width: size.width, maxHeight: size.height });
     if (placed) return attach(fit(placed));
     // …NARROWER THAN A CHAT'S FLOOR (`PEEK_MIN_WIDTH`, which keeps a chat
@@ -4715,13 +4721,16 @@ export function ClaudeRail({
           the ring paints over it. */}
       <RailPanelTab rail={railEl} ringKey={panelTabKey} />
       {/* …and the count item's, while its list stands against the rail
-          (`moreBox`): in the list's own ground. */}
-      <RailPanelTab
-        rail={railEl}
-        ringKey={shownMore ? peekKey : null}
-        selector={shownMore ? `[data-rail-more="${shownMore.section}"]` : undefined}
-        fill="var(--bg)"
-      />
+          (`moreBox`): in the list's own ground. None on the left bar, where
+          the list stands off the bar in its own edges (D1645). */}
+      {!railOnLeft() && (
+        <RailPanelTab
+          rail={railEl}
+          ringKey={shownMore ? peekKey : null}
+          selector={shownMore ? `[data-rail-more="${shownMore.section}"]` : undefined}
+          fill="var(--bg)"
+        />
+      )}
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the
           expand sidebar icon, instead first icon will be +") — and, on the
           left bar, Bots and Tasks over it, each with its window A card

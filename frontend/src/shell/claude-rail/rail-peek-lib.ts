@@ -44,7 +44,7 @@
 import type { TaskPulseTask } from "@platform/lib/api";
 import { inFlight, liveJobRow, taskColumn } from "@shell/tasks-lib";
 import { usualPace, type HoverPace } from "./rail-zone-lib";
-import { flipBox, flipX, mirrorWidth, railOnLeft } from "@platform/lib/rail-side";
+import { LEFT_BAR_GAP, flipBox, flipX, mirrorWidth, railOnLeft } from "@platform/lib/rail-side";
 import { RAIL_SEAT_ATTR } from "@platform/lib/rail-seat";
 
 /** A BLOCKED CHAT (owner, 2026-11-05: "blocked tasks will also be added on
@@ -186,6 +186,11 @@ export function favCardWish(base: PeekWish, stored: StoredSize | null, viewportH
 export const PEEK_PLAIN_HEIGHT = 250;
 /** Between the card's right edge and the rail. */
 export const PEEK_GAP = 8;
+/** The gap a docked card keeps from its rail: `LEFT_BAR_GAP` beside the
+ *  left bar, `PEEK_GAP` beside the right rail. */
+export function railGap(): number {
+  return railOnLeft() ? LEFT_BAR_GAP : PEEK_GAP;
+}
 /** The card keeps this far inside the row's edges. */
 export const PEEK_INSET = 8;
 /** How many previewed chats stay mounted after their card closed. */
@@ -228,13 +233,13 @@ export function peekPlacement(anchor: Box, rail: Box, bounds: Box, wish: number 
  *  rail's side has one: the name, then `Right`). */
 function peekPlacementRight(anchor: Box, rail: Box, bounds: Box, wish: number | PeekWish): Box | null {
   const w: PeekWish = typeof wish === "number" ? { maxHeight: wish } : wish;
-  const room = rail.left - bounds.left - PEEK_GAP - PEEK_INSET;
+  const room = rail.left - bounds.left - railGap() - PEEK_INSET;
   const width = Math.min(w.width ?? PEEK_WIDTH, PEEK_MAX_WIDTH, room);
   const height = Math.min(w.maxHeight ?? PEEK_MAX_HEIGHT, bounds.height - 2 * PEEK_INSET);
   // Under the chat's floor the card would clip its chat (PEEK_MIN_WIDTH):
   // no card, and the ring's press opens the pane instead (ClaudeRail).
   if (width < PEEK_MIN_WIDTH || height < 120) return null;
-  const left = rail.left - PEEK_GAP - width;
+  const left = rail.left - railGap() - width;
   const minTop = bounds.top + PEEK_INSET;
   const maxTop = bounds.top + bounds.height - PEEK_INSET - height;
   const want = w.align === "bottom" ? anchor.top + anchor.height - height : anchor.top;

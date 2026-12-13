@@ -5856,7 +5856,7 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 - **Why.** A headless Chrome registers as a regular app for its first ~15-150 ms, which put a second Chrome in the Dock and among the recent apps after every picture (owner report). Same picture (Chromium 0.003% of pixels differ, WebKit 0.6-0.8%) at the same or better speed. Rejected: `chrome-headless-shell` (a ~90 MB download), an `LSUIElement` wrapper around Chrome (breaks its signature).
 
 ## D1614: "Tasks on the left" is the right rail's geometry in a mirror, behind a preference (2026-12-11)
-Amended by D1615, D1616, D1619.
+Amended by D1615, D1616, D1619, D1645.
 - **Decision.** A Preferences switch (`tasks_left_enabled`, off by default; under Experimental flags) moves the task rail into the left bar's column (`SidebarFrame` `railSeat`; `ClaudeRail` portals its column into it), drops Recent from that bar, and puts the panel left of the tabs with CSS `order`. The row's DOM order is untouched. Placement rules stay written for a rail on the right: each rule that knows the side (`peekPlacement`, `dragResize`, `snapWidth`, `pushedPos`, `defaultPinBox`, `popoverPlacement`, `popoverDrag`, the safe cone) turns its boxes about the viewport's middle, asks the right-hand rule and turns the answer back (`platform/lib/rail-side`). Grip names in the rules stay as on a right rail; `dockGrips` and `dockEdge` translate to and from what is on screen. SPEC §56 WS-62.
 - **Why.** Akshil with Isaac: "see if we can move the task rail to the left side … under flag"; "one column, we remove recent apps and move right rail into left one"; "all interaction and UX and functionality should stay intact". A hand-written left-hand copy of each rule would drift from the right-hand one. A tab frame moved in the DOM reloads (TM-5), so the swap is CSS only.
 
@@ -6017,6 +6017,11 @@ Amended by D1646 (the preference is removed).
 Amends D1641.
 - **Decision.** With "Tasks on the left" on, every icon of the bar (the +, a task's ring, a favourite's glyph, a bot's face, the count, Settings) is drawn at 20px in D1641's 30px seat; the Fused logo alone fills it at 30px: 15px to each side of it in the 50px bar, 10px over and under, so two icons stand 20px apart. The seat, its wash and its hit area are unchanged. The starred tasks' section, which D1641 missed and left 4px apart, has the list's gap and box. A divider stands 10px from the icon over it and the icon under it.
 - **Why.** Akshil, 2026-12-13, of starred tasks standing tight under 30px rings: "what the heck is this"; then "have instead 15px padding left and right, and 10px on top and bottom, this is too much"; asked which he meant, "50x50 we increase padding so icon gets smaller"; of the logo, "don't mess up fused icon, fill it"; of the dividers, "reduce the padding … around divider".
+
+## D1645: What the left bar opens stands 4px off it, beside its icon, in a stronger border and with no tab (2026-12-13)
+Amends D1614.
+- **Decision.** With "Tasks on the left" on, everything an item of the bar opens (a task's, a starred task's or a bot's window, the count list, the + menu, the Settings menu) stands 4px off the bar's edge, not 8px, and beside its icon: the Settings menu opens to the right of the gear, not over the bar above it. Each keeps its own four edges, drawn in the menus' strong border (`--nt-card-border-strong`). No icon wears a tab; the count list, which had one and an open side, is a window like the others. The open item keeps its wash, and the gear is held while its menu is up. The top item's box is no longer cut by the column's clip. The right rail is unchanged.
+- **Why.** Akshil, 2026-12-13: "the gap between them is too much … make them close". A tab joining window and icon was tried first: "remove C section thing bad idea, let's have what we had previously way of highlighting"; "there is no contrast, the window blends in with the bg … add border better for contrast"; "first item gets clipped border top … every first item in left rail".
 
 ## D1646: The "Folder after title in task rows" preference is removed (2026-12-13)
 Amends D1643.

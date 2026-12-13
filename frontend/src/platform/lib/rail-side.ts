@@ -26,6 +26,12 @@ export function railOnLeft(): boolean {
   return left;
 }
 
+/** WHAT THE LEFT BAR OPENS STANDS THIS FAR OFF ITS EDGE (D1645; owner,
+ *  2026-12-13: "the gap between them is too much … make them close"): a
+ *  window, the count list, the + menu and the Settings menu — half the 8px a
+ *  card keeps from the right rail (rail-peek-lib `PEEK_GAP`). */
+export const LEFT_BAR_GAP = 4;
+
 /** The flag's word (tasks-left-flag `adopt`); a test's, for a mirrored case. */
 export function setRailOnLeft(on: boolean): void {
   left = on;
