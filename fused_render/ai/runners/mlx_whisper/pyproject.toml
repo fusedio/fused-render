@@ -103,3 +103,10 @@ dependencies = [
 # Not a distribution — a folder of scripts, not something to build and install.
 [tool.uv]
 package = false
+# `mlx-whisper` declares `torch`, but only its checkpoint CONVERTER
+# (`mlx_whisper/torch_whisper.py`) imports it; nothing on the transcribe path
+# does. It was ~560MB of this venv and a ~140MB wheel on every (re)build — the
+# "Preparing MLX Whisper — downloading torch" wait users hit after an update
+# moved the venv (a bundle rename, a uv cache-format bump). The impossible
+# marker drops it from the resolution entirely.
+override-dependencies = ["torch; sys_platform == 'never'"]
