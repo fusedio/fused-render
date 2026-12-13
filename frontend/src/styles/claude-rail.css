@@ -686,24 +686,19 @@
   background: rgba(var(--tint), 0.14);
   box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
-/* THE PIN ON THE RING OF A PINNED WINDOW (ClaudeRail `pinMark`; owner,
-   2026-11-18: "when we pin we should show a pin icon topleft of the task
-   ring in rail, smaller version, also invert the pin on x axis so it faces
-   right side"): the head's own filled pin (RailPin `PinAngle`), small, at
-   the seat's top-left corner — outside the ring's circle — and mirrored (the
-   glyph itself is, RailPin `PinAngle`), so its point leans in toward the
-   ring it holds. Only while the window is
-   PINNED (not a hover, not a temp card): the wash says "open", the pin says
-   "stays". The head's muted ink; it takes no pointer and no name (the
-   window's pin button says it). On every door of the rail whose window is
-   pinned: a ring, a favourite, a bot's face, a nav door. */
-.claude-rail-pinmark {
-  position: absolute;
-  top: -1px;
-  left: -4px;
-  display: flex;
-  color: var(--fg-muted);
-  pointer-events: none;
+/* THE RING OF A PINNED WINDOW WEARS A BORDER (ClaudeRail `pinRing`, D1635;
+   Akshil, 2026-12-13: "for pin indicator on rail we can have a border around
+   the task to let user know this window is pinned/dragged"): a hairline
+   round the seat's own wash box — the `::after` the hover and open marks are
+   drawn on — in the head's muted ink. Only while the window is PINNED (not a
+   hover, not a temp card). On every door of the rail whose window is pinned:
+   a ring, a favourite, a bot's face, the + door. Until D1635 a small pin
+   glyph sat at the seat's corner. */
+.claude-rail :is(.claude-rail-chat, .claude-rail-bot).has-pin::after {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 45%, transparent);
+}
+.claude-rail .sidebar-rail-btn.has-pin:not(.claude-rail-chat, .claude-rail-bot) {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 45%, transparent);
 }
 /* The favourite's card (FavouritePeek `#claude-rail-fav-peek`): ONE ABOVE
    THE RAIL'S OWN CARD (45) and its bridge (44), so where the two must
@@ -973,6 +968,38 @@
 :where(:is(.claude-rail-peek, .modal-popover).is-movable :is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *, .modal-body *))
   :where(a[href]) {
   cursor: pointer;
+}
+/* THE WINDOW SAYS IT CAN MOVE (D1635; Akshil, 2026-12-13: "the border
+   around it should be active [like we do when resize] but the whole window
+   border, and make it thinner … when we are hovering over the topbar 1st
+   row the border becomes active … and goes away when pointer leaves the 1st
+   row"): the resize grips' ring look (`.rail-grip-ring`), round the whole
+   box and half as thick, lit while the pointer rests on the head's first
+   row — the row that grabs — and under the drag itself. It takes no
+   pointer. */
+.claude-rail-peek.is-movable::after,
+.modal-popover.is-movable .modal-popover-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--fg) 55%, transparent);
+  border-radius: 10px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.claude-rail-peek.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.claude-rail-peek-body *):hover)::after,
+.modal-popover.is-movable:has(:is(.task-head-row, .claude-rail-peek-head > .claude-rail-peek-row:first-child):not(.modal-body *):hover) .modal-popover-frame::after {
+  opacity: 1;
+  transition-delay: 80ms;
+}
+.claude-rail-peek.is-dragging::after,
+.modal-popover.is-dragging .modal-popover-frame::after {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--fg) 75%, transparent);
+  transition-delay: 0s;
 }
 /* …under the drag: no glide (the box follows the pointer every frame), no
    text selection; and the page's frames take no pointer, so a drag over the

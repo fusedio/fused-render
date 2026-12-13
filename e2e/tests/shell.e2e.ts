@@ -81,6 +81,21 @@ describe('Tabs', () => {
     await expect(dialog.getByRole('textbox', 'What do you want to build?')).toBeVisible();
     await expect(dialog.getByRole('button', 'Build it')).toBeDisabled();
   });
+
+  // Plain locators (D1636): the menu's first row is a Search field; what is
+  // typed or pasted there opens the window's search on that text.
+  test('text entered in the New tab menu\'s Search field opens the search on it', async ({ app, browser }) => {
+    await app.open('/home');
+    await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
+
+    await browser.locator('.ws-strip-new').click();
+    const field = browser.locator('.ws-newmenu input[placeholder="Search"]');
+    await field.waitFor();
+    await field.fill('notes');
+
+    await expect(browser.locator('input.lv-q')).toHaveValue('notes');
+    await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
+  });
 });
 
 describe('Terminal drawer', () => {

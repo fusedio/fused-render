@@ -89,7 +89,13 @@ export function RailPinButton({
         (variant === "head" ? "task-head-btn" : "claude-rail-peek-btn") +
         " rail-pin-btn" +
         (pinned ? " is-pinned" : "") +
-        (closes ? " is-close" : "")
+        // NO PIN ICON ON A WINDOW (D1635; Akshil, 2026-12-13: "remove the pin
+        // icon, from the window"): a window is pinned by dragging its head
+        // (useCardMove `dragPins`). The button stays for the keyboard, which
+        // cannot drag: drawn only while it holds a visible focus
+        // (task-head.css `.rail-pin-btn.is-quiet`). A pinned window's × is
+        // not a pin and stays.
+        (closes ? " is-close" : " is-quiet")
       }
       // A PINNED WINDOW'S SEAT IS ITS × (free pins; owner, 2026-11-19: "unpin
       // should close it as well, so instead of unpin filled pin icon it should

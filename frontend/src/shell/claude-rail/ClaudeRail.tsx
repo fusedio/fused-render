@@ -340,7 +340,7 @@ const pinNoop = () => {};
 const pinNoRing = () => null;
 import { setRailResizing, useCardMove } from "./useCardMove";
 import { BRIDGE_SELECTOR, aPinWord, cardMode, doorSelector, inFullModal, inRailView, readAPin, ringClick, ringSelector, viewPress, type APin } from "./rail-pin-lib";
-import { PinAngle, RailPinButton, useTempOutside, type PressFlag } from "./RailPin";
+import { RailPinButton, useTempOutside, type PressFlag } from "./RailPin";
 import {
   dismissFavHover,
   favHoverIntent,
@@ -3216,7 +3216,8 @@ export function ClaudeRail({
             "sidebar-rail-btn claude-rail-item claude-rail-bot" +
             (waiting ? " is-waiting" : "") +
             (peeked ? " peeked" : "") +
-            (peeked && botPinned ? " is-pinned" : "")
+            (peeked && botPinned ? " is-pinned" : "") +
+            pinRing(botPinIds.includes(b.id))
           }
           aria-label={`${name} — ${botStatusWords(b.status)}`}
           data-hint={hovers ? "" : name}
@@ -3297,7 +3298,6 @@ export function ClaudeRail({
             ) : unread ? (
               <span className="sidebar-rail-dot is-unread" aria-hidden="true" />
             ) : null}
-            {pinMark(botPinIds.includes(b.id))}
           </>
         </a>
       </div>
@@ -3917,18 +3917,13 @@ export function ClaudeRail({
     // the faces) still scrolls its active ring in.
   }, [place, activeList, measureEdges, anyRing]);
 
-  // THE PIN ON THE DOOR OF A PINNED WINDOW (owner, 2026-11-18: "when we pin
-  // we should show a pin icon topleft of the task ring in rail, smaller
-  // version, also invert the pin on x axis so it faces right side"): the
-  // head's own filled pin, small and mirrored (claude-rail.css
-  // `.claude-rail-pinmark`), on the ring, face or door whose window the
-  // reader PINNED — never a hover's or a temp card's.
-  const pinMark = (on: boolean) =>
-    on ? (
-      <span className="claude-rail-pinmark" aria-hidden="true">
-        <PinAngle size={9} filled />
-      </span>
-    ) : null;
+  // THE RING OF A PINNED WINDOW WEARS A BORDER (D1635; Akshil, 2026-12-13:
+  // "remove the pin icon, from the window and from task ring as well … we
+  // can have a border around the task to let user know this window is
+  // pinned/dragged"): `PIN_RING` on the ring, face or door whose window the
+  // reader PINNED — never a hover's or a temp card's (claude-rail.css
+  // `.has-pin`). Until then a small pin glyph sat at the seat's corner.
+  const pinRing = (on: boolean) => (on ? " has-pin" : "");
   // A DOOR'S CAPTION (owner, 2026-11-18: the rail's tooltips "consistent and
   // shown instantly like we have in tasks"): the app's instant hint beside
   // the door (platform/lib/hints, `data-hint-side`), as the rings have it —
@@ -4074,6 +4069,13 @@ export function ClaudeRail({
                     // a favourite's foot ring too: the look only, its card and
                     // pin keep their own rules. Driven or not (WS-41).
                     ...(panelShowsTask(panel.shows, t) && !wears.classes.includes("peeked") ? ["peeked"] : []),
+                    // FREE PINS: the pin is the task's — every ring of a
+                    // pinned task wears its border, in the list and in the
+                    // favourites. (A draft's ring — never in the foot —
+                    // wears its + card's.)
+                    ...((!popDoor ? pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null : popHeld && card?.door === t.key)
+                      ? ["has-pin"]
+                      : []),
                   ].join(" ")}
                   aria-label={`${label} — ${words}`}
                   // The list row's own caption (platform/lib/hints): the
@@ -4309,13 +4311,6 @@ export function ClaudeRail({
                     // (owner, 2026-11-18: one tooltip, instant): `quiet`.
                     {...(captionless ? { label: "" } : { quiet: true })}
                   />
-                  {pinMark(
-                    // FREE PINS: the pin is the task's — every ring of a
-                    // pinned task wears it, in the list and in the favourites
-                    // ("pin shown in task ring for pin tasks").
-                    // (A draft's ring — never in the foot — wears its + card's.)
-                    !popDoor ? pinOf(t.key, { aWords, favKeys: favPinKeys }) !== null : popHeld && card?.door === t.key,
-                  )}
                   </>
                 </a>
                 </div>
@@ -4753,7 +4748,8 @@ export function ClaudeRail({
                 ? doorLook({ driven: false, shown: panelDoor("home"), card: doorOpen(plusUp, plusUp && !!card?.pinned) })
                 : driveDoor("home")
                   ? " is-open"
-                  : "")
+                  : "") +
+              pinRing(popHeld && card?.door === PLUS_DOOR)
             }
             // Its card is its caption where a hover shows one (a ring's rule).
             {...doorHint(plusLabel, plusPops && (plusUp || aHovers()))}
@@ -4790,10 +4786,7 @@ export function ClaudeRail({
               panel.openHome();
             }}
           >
-            <>
-              <SquarePen size={16} aria-hidden="true" />
-              {pinMark(popHeld && card?.door === PLUS_DOOR)}
-            </>
+            <SquarePen size={16} aria-hidden="true" />
           </button>
         )}
       </div>

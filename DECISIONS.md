@@ -5936,7 +5936,7 @@ Amends D1626.
 
 ## D1629: The left bar's + is the Tasks list; the tab bar's + has no Tasks (2026-12-13)
 Amends D1619, D1621, D1624.
-Amended by D1630, D1631, D1634.
+Amended by D1630, D1631, D1634, D1636.
 - **Decision.** With "Tasks on the left" on, the two + menus no longer hold the same rows. The left bar's + shows Search, then the Tasks list itself at the menu's root: "+ New task in <folder>", "Open all tasks", a hairline, and the rail's tasks (they scroll; "No tasks yet" when there are none). It has no Canvases, Local apps or Files row. The tab bar's + shows Search, Canvases, Local apps and Files, and no Tasks row. Community is therefore reached from the tab bar's + (Local apps), and the left bar's + no longer wears the update dot. With the preference off, the tab bar's + is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side plus let's remove canvas, local apps and files options. [hide] and since we only have tasks, we shift tasks to the root"; "from new tab topbar + options remove tasks". One list behind a row is a wasted step, so the row goes and its list stands in its place. The dot left the bar's + because the row it pointed at is no longer in that menu.
 
@@ -5965,3 +5965,12 @@ Amends D1604.
 Amends D1629.
 - **Decision.** The row of the left bar's + menu that opens the Tasks page in a tab is labelled "Open tasks", not "Open all tasks". Nothing else about it changes.
 - **Why.** Akshil, 2026-12-13: "instead of open all tasks in left rail + option call it open tasks". It sits over "Open bots", and the two now read alike.
+
+## D1635: A rail window has no pin icon; a pinned task's ring wears a border, and the window's border lights on its head row (2026-12-13)
+- **Decision.** The pin glyph leaves the rail's windows and rings. A window is pinned by dragging its head's first row (`useCardMove` `dragPins`, as before); a pinned window keeps its × (it closes, it is not a pin). The Pin button stays in the head for the keyboard, which cannot drag: unseen until it holds a visible focus (`.rail-pin-btn.is-quiet`). On the rail, the ring, face or door of a pinned window wears a 1px border (`.has-pin`) where the small pin glyph sat. While the pointer rests on a movable window's first head row, and under the drag, a 1px border lights round the whole window (the resize grips' ring look, half as thick); it goes when the pointer leaves the row.
+- **Why.** Akshil, 2026-12-13: "remove the pin icon, from the window and from task ring as well"; "a border around the task to let user know this window is pinned/dragged"; "the border … active [like we do when resize] but the whole window border, and make it thinner … an indicator of the window being able to move". Rejected: removing the button outright (a keyboard user could no longer pin).
+
+## D1636: The + menu's Search row is its active field; text entered there opens the search on it (2026-12-13)
+Amends D1629.
+- **Decision.** Wherever the + menu has a Search row (the tab bar's; not the left bar's, D1631), that row is a text field that takes the keyboard as the menu opens, caret blinking. The first character typed, or a paste, closes the menu and opens the window's search (`openSearch(from, seed)`) on that text, the caret after it; an IME composition is handed over whole at its end. Enter on the empty field opens the search empty; ArrowDown, ArrowUp, Tab and Esc are the menu's as before. The shortcut hint stays at the row's end.
+- **Why.** Akshil, 2026-12-13: "when we click on + the first thing active will be search so search will be active input and will have cursor blinking … when you type or paste the cmd k prompt will show up and show you your stuff". One field for the query (the search's own), so the menu never grows a second result list.

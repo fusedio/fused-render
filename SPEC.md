@@ -14562,6 +14562,13 @@ off side.
   open of a task from the left bar shows its place as the active left tab
   with its chat in the right panel, on the Tasks page too.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
+  AS OF D1635 and D1636 (both with the preference on or off): a rail window
+  has no pin icon — it is pinned by dragging its head, a pinned window keeps
+  its ×, the Pin button shows only under keyboard focus — a pinned task's
+  ring wears a 1px border, and a movable window's border lights while the
+  pointer rests on its head's first row. The + menu's Search row is a field
+  holding the keyboard as the menu opens; text typed or pasted there opens
+  the window's search on it.
   AS OF D1631, over what follows: the left +'s menu has no Search row (the
   tab bar's + keeps its own). And nothing is marked read automatically
   unless the reader is here (`platform/lib/reader-here`): the window
