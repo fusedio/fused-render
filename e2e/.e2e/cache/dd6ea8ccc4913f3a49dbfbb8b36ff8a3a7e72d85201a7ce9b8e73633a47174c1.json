@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:13:09.104Z",
+  "createdAt": "2026-12-13T04:09:03.512Z",
   "payload": {
     "actions": [
       {
@@ -25,9 +25,9 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Tapped the \"Light\" button in the Appearance group. It now shows [pressed] and \"Dark\" is no longer pressed.",
-    "startPath": "/preferences?_tabs=%2Fhome,.",
-    "endPath": "/preferences?_tabs=%2Fhome,.",
+    "summary": "Tapped \"Light\" in the Appearance group of Preferences. Light is now pressed and Dark is no longer pressed.",
+    "startPath": "/home",
+    "endPath": "/home",
     "endAnchors": [
       {
         "role": "button",
@@ -54,7 +54,7 @@
         ]
       }
     ],
-    "endWaitMs": 12445,
+    "endWaitMs": 12818,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

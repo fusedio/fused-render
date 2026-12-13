@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:22:56.020Z",
+  "createdAt": "2026-12-13T04:08:11.427Z",
   "payload": {
     "actions": [
       {
@@ -25,9 +25,9 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Tapped \"Chats & tasks\" in the Preferences group nav. The main pane now shows the \"Chats & tasks\" heading with Running, Summaries & notifications, and Canvas screenshots sections; URL is /preferences?tab=tasks.",
-    "startPath": "/preferences?_tabs=%2Fhome,.",
-    "endPath": "/preferences?tab=tasks&_tabs=%2Fhome,.",
+    "summary": "Tapped the \"Chats & tasks\" group button in the Preferences dialog. The main pane now shows the heading \"Chats & tasks\" with its Running, Summaries & notifications, and Canvas screenshots sections.",
+    "startPath": "/home",
+    "endPath": "/home",
     "endAnchors": [
       {
         "role": "heading",
@@ -92,7 +92,7 @@
         "text": "Default"
       }
     ],
-    "endWaitMs": 12982,
+    "endWaitMs": 12825,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",
