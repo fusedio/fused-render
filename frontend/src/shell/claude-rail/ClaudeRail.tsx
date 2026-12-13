@@ -4741,13 +4741,21 @@ export function ClaudeRail({
       {/* …AND, ON THE LEFT BAR, THE ITEM WHOSE WINDOW STANDS AGAINST IT
           (D1645): a task's ring (window A), a favourite's (window B, hovered
           or open) and a bot's seat, each while its window is not pinned. */}
-      {railOnLeft() && <RailPanelTab rail={railEl} ringKey={shownMore ? null : (freeSeat?.pulse.key ?? null)} fill="var(--bg)" />}
+      {railOnLeft() && (
+        <RailPanelTab
+          rail={railEl}
+          ringKey={shownMore ? null : (freeSeat?.pulse.key ?? null)}
+          fill="var(--bg)"
+          beside="#claude-rail-peek .claude-rail-peek-card"
+        />
+      )}
       {railOnLeft() && (
         <RailPanelTab
           rail={railEl}
           ringKey={favTabKey}
           selector={favTabKey ? `.claude-rail-favs a[data-task-key="${CSS.escape(favTabKey)}"]` : undefined}
           fill="var(--bg)"
+          beside="#claude-rail-fav-peek .claude-rail-peek-card"
         />
       )}
       {railOnLeft() && (
@@ -4756,6 +4764,7 @@ export function ClaudeRail({
           ringKey={botTabKey}
           selector={botTabKey ? `a[data-bot-id="${CSS.escape(botTabKey)}"]` : undefined}
           fill="var(--bg)"
+          beside="#claude-rail-bot-peek .claude-rail-peek-card"
         />
       )}
       {/* THE NAV DOORS' TOP: the + alone (owner, 2026-12-07: "remove the

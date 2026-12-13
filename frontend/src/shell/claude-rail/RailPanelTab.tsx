@@ -103,7 +103,13 @@ function same(a: Measured | null, b: Measured): boolean {
  *  DOM yet; #2560's CodeRabbit fix): on any scroll (the list scrolls its
  *  rings), any resize, two frames after the key lands (the panel beside it
  *  has painted), and after every render of the rail; set only when moved. */
-function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?: string, fixedFill?: string): Measured | null {
+function useRingRow(
+  rail: HTMLElement | null,
+  ringKey: string | null,
+  selector?: string,
+  fixedFill?: string,
+  beside?: string,
+): Measured | null {
   const [m, setM] = useState<Measured | null>(null);
   const was = useRef<Measured | null>(null);
   const ringRef = useRef<HTMLElement | null>(null);
@@ -131,9 +137,15 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?:
     // windows hang from the seat's top or stand on its bottom (rail-peek-lib
     // `peekPlacement`), so the tab's edge is the window's there, one line.
     const over = railOnLeft() ? 0 : 2;
-    const top = Math.max(r.top - over, port ? port.top : -Infinity);
-    const bottom = Math.min(r.bottom + over, port ? port.bottom : Infinity);
-    if (bottom <= top) {
+    // …AND ONLY ALONG THE WINDOW'S OWN EDGE (`beside`; Bugbot on #2918): a
+    // window stands at its section's height, not always its item's (window
+    // A at the list's top, a favourite's or bot's on the rail's foot), so an
+    // item past its window's top or bottom wears no tab, or the part of one
+    // the window reaches. No window found yet: no tab.
+    const win = beside ? (document.querySelector<HTMLElement>(beside)?.getBoundingClientRect() ?? null) : null;
+    const top = Math.max(r.top - over, port ? port.top : -Infinity, win ? win.top : -Infinity);
+    const bottom = Math.min(r.bottom + over, port ? port.bottom : Infinity, win ? win.bottom : Infinity);
+    if (bottom <= top || (beside && !win)) {
       if (was.current) {
         was.current = null;
         setM(null);
@@ -171,7 +183,7 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?:
       window.removeEventListener("resize", run);
       ro?.disconnect();
     };
-  }, [rail, ringKey, selector]);
+  }, [rail, ringKey, selector, beside]);
   // The rail re-rendered: the ring may have come, gone or moved (a re-sort).
   useLayoutEffect(() => measure.current());
   // Unmounted: the mark goes with it.
@@ -188,19 +200,23 @@ function useRingRow(rail: HTMLElement | null, ringKey: string | null, selector?:
 /** THE TAB, in the rail (ClaudeRail draws it first among the rail's
  *  children); none while `ringKey` is null (the panel shut, or on no chat).
  *  `selector`: the seat is that element of the rail rather than a task's
- *  ring (the count item); `fill`: its ground as given, not read beside it. */
+ *  ring (the count item); `fill`: its ground as given, not read beside it;
+ *  `beside`: the window it joins (a selector in the document), whose top and
+ *  bottom bound the tab. */
 export function RailPanelTab({
   rail,
   ringKey,
   selector,
   fill,
+  beside,
 }: {
   rail: HTMLElement | null;
   ringKey: string | null;
   selector?: string;
   fill?: string;
+  beside?: string;
 }) {
-  const m = useRingRow(rail, ringKey, selector, fill);
+  const m = useRingRow(rail, ringKey, selector, fill, beside);
   if (!m) return null;
   return (
     <span
