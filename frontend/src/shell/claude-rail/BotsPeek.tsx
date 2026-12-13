@@ -43,6 +43,8 @@ import { useBotsAvailable } from "@platform/lib/bots-available";
 import { Face } from "@apps/bots/components/Face";
 import { botHref } from "@apps/bots/routes";
 import { useBotsSelector } from "@apps/bots/state/store";
+import { botHasUnread } from "@platform/lib/botsPulse";
+import { BotDot } from "@platform/ui/BotDot";
 import { botStatusWords } from "./claude-rail-lib";
 import { DoorCard } from "./DoorCard";
 import { RailPinButton } from "./RailPin";
@@ -141,6 +143,8 @@ export function BotsPeek() {
                 {bot && (
                   <span className="claude-rail-peek-botface" aria-hidden="true">
                     <Face b={bot} />
+                    {/* The one bot dot (D1639). */}
+                    <BotDot status={bot.status} unread={botHasUnread(bot)} />
                   </span>
                 )}
                 <span className="claude-rail-peek-botname" data-hint={title}>

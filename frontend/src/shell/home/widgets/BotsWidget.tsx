@@ -1,6 +1,8 @@
 import type { Bot } from "@apps/bots/lib/api";
 import { botHref, listHref } from "@apps/bots/routes";
 import { Face } from "@apps/bots/components/Face";
+import { botHasUnread } from "@platform/lib/botsPulse";
+import { BotDot } from "@platform/ui/BotDot";
 import { useHomeBots } from "../data";
 import { homeBots } from "../bots";
 import { itemCapacity, type Widget } from "../layout";
@@ -32,7 +34,14 @@ export function toItem(b: Bot): WidgetItem {
   return {
     key: b.id,
     name: b.name,
-    icon: <Face b={b} />,
+    // The one bot dot on its face (D1639): blinking yellow in progress, red
+    // blocked, green unread, none when done.
+    icon: (
+      <span className="hw-bot-face">
+        <Face b={b} />
+        <BotDot status={b.status} unread={botHasUnread(b)} />
+      </span>
+    ),
     sub,
     href: botHref(b.id),
     pill: { label: b.status, tone: TONE[b.status] ?? "idle" },

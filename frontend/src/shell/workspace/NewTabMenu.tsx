@@ -106,6 +106,7 @@
 // list is headed by the user's directory ("~", the account's name, its path)
 // and "S3 Buckets" (s3://): an icon, a name and a path, as a favourite's row.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BotDot } from "@platform/ui/BotDot";
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
 import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
@@ -918,6 +919,8 @@ export default function NewTabMenu({
             >
               <span className="claude-rail-more-ring ws-newmenu-botface" aria-hidden="true">
                 <Face b={subject} />
+                {/* The one bot dot (D1639). */}
+                <BotDot status={b.status} unread={botHasUnread(b)} />
               </span>
               <span className="claude-rail-more-name">
                 <span className={"ws-newmenu-botname" + (botHasUnread(b) ? " is-unread" : "")}>{name}</span>

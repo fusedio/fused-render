@@ -194,6 +194,7 @@ import {
 import { createPortal } from "react-dom";
 import { SquarePen } from "lucide-react";
 import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@platform/lib/api";
+import { BotDot } from "@platform/ui/BotDot";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { useUrlVersion } from "@platform/lib/hooks";
 import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
@@ -3293,11 +3294,9 @@ export function ClaudeRail({
             <span className="claude-rail-bot-face" aria-hidden="true">
               <Face b={subject} />
             </span>
-            {waiting ? (
-              <span className="sidebar-rail-dot is-attention" aria-hidden="true" />
-            ) : unread ? (
-              <span className="sidebar-rail-dot is-unread" aria-hidden="true" />
-            ) : null}
+            {/* The one bot dot (D1639): blinking yellow in progress, red
+                blocked, green unread, none when done. */}
+            <BotDot status={b.status} unread={unread} />
           </>
         </a>
       </div>

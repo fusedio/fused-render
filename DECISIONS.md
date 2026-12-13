@@ -5942,7 +5942,7 @@ Amended by D1630, D1631, D1634, D1636.
 
 ## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
 Amends D1619, D1624, D1629.
-Amended by D1631, D1632.
+Amended by D1631, D1632, D1639 (the status dot).
 - **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
 - **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.
 
@@ -5979,3 +5979,8 @@ Amends D1629.
 Amends D1624.
 - **Decision.** With "Tasks on the left" on, the left bar's "+ New task in <folder>" on a tab that names no folder of its own (Home, Tasks, Bots, Apps…) shows the default folder as the active left tab (the tab already on it, else a new one) and opens the panel on that folder's new chat, one history step: Back takes both. The keyboard goes to the chat's composer. On a canvas, folder or file tab the row's folder is already on screen, so the tab stays as it was. The tab bar's "Ask AI" is unchanged: it opens the panel only.
 - **Why.** Akshil, 2026-12-13: "in left rail we have +, for + new task in ..., if not already open it should open the left tab as well. so in home tasks etc it will open fused". The same pairing as a ring's open from the left bar (D1633): the chat and the place it is about read as one.
+
+## D1639: One status dot on every bot icon; no dot on Settings (2026-12-13)
+Amends D1630.
+- **Decision.** A bot's icon wears one dot by one rule (`platform/ui/BotDot`): blinking yellow while it works (`running`), red when blocked (`waiting`, `error`, or its browser handed to the reader), green when done with something unread, none when done and read. In progress outranks blocked outranks unread. The same dot is on the left +'s bot rows, the left bar's bot seats, the Bots page's list and cards' heads, and Home's Bots card. It replaces the Bots list's own colours (green running, amber "needs you", yellow paused, accent unread); the list's unread badge turns green too. The Settings icon wears no dot: an update waiting stays the status bar's Updates chip.
+- **Why.** Akshil, 2026-12-13: "in the bot icon, we have a dot green for unread. in progress blinking yellow dot. and if it is blocked then red. if it is done then no dot. fix this in list in + and in bots sidebar all places where we see bot icons"; "in settings icon there should be no dot, it doesn't make sense remove it". The Tasks hues, so a colour means one thing on a task and on a bot.
