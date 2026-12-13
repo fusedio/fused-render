@@ -3,18 +3,20 @@
 // Read state used to be set only on a click-through, so a message that arrived
 // while the task sat open in the peek (or in a page on its chat) stayed unread
 // and the row, the sidebar badge and the notice all kept calling for a task the
-// reader was looking at. The rule here: while a task is open AND the document is
-// visible, every unread message on it is marked read as the poll reports it. A
-// hidden or backgrounded window marks nothing, so what arrives while you are
-// away is still news when you come back.
+// reader was looking at. The rule here: while a task is open AND the reader is
+// here (platform/lib/reader-here: the window visible and the app in front),
+// every unread message on it is marked read as the poll reports it. A hidden,
+// backgrounded or unfocused window marks nothing, so what arrives while you
+// are away is still news when you come back (D1631).
 //
 // The decisions are pure (`openTaskKeys`, `unreadOpenKeys`); the hook at the
 // foot only feeds them the peek store, the URL and the visibility state, and
 // spends the answer on the one whole-task read call the List's Mark read button
 // already makes.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { markWholeTaskRead } from "@platform/lib/api";
 import type { TaskPulseTask } from "@platform/lib/api";
+import { useReaderHere } from "@platform/lib/reader-here";
 import { usePeekedKey } from "@shell/task-peek-store";
 
 export interface OpenContext {
@@ -24,7 +26,7 @@ export interface OpenContext {
    *  mode (`_mode=claude`, an embed window) keeps that chat's params in its
    *  URL, the conversation as `session_id`. */
   search: string;
-  /** `document.visibilityState === "visible"`. */
+  /** The reader is here (`useDocumentVisible`): visible and in front. */
   visible: boolean;
   /** Keys a card holds open on screen (`useHoldOpenTask`): the rail's
    *  pressed card, a held favourite's card. */
@@ -60,21 +62,14 @@ export function unreadOpenKeys(tasks: readonly TaskPulseTask[], open: readonly s
   return tasks.filter((t) => want.has(t.key) && t.unread > 0).map((t) => t.key);
 }
 
-function documentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState !== "hidden";
-}
-
-/** Tracks `document.visibilityState` as state, so a window coming back to the
- *  front re-runs the effect that marks what arrived while it was away. */
+/** Is the reader here (platform/lib/reader-here, D1631): the window visible,
+ *  the app in front (focused), this document's tab the shown one? As state, so
+ *  the reader coming back re-runs the effect that marks what arrived while
+ *  they were away. The name is older than the rule: until D1631 this asked
+ *  `document.visibilityState` alone, and a chat left open in a window behind
+ *  another app was read as its replies landed. */
 export function useDocumentVisible(): boolean {
-  const [visible, setVisible] = useState<boolean>(documentVisible);
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const on = (): void => setVisible(documentVisible());
-    document.addEventListener("visibilitychange", on);
-    return () => document.removeEventListener("visibilitychange", on);
-  }, []);
-  return visible;
+  return useReaderHere();
 }
 
 // A CHAT A CARD HOLDS OPEN (2026-11-11: "status update and unread dot

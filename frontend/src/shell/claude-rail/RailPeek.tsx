@@ -126,6 +126,7 @@ import { Archive, ArchiveRestore, Star } from "lucide-react";
 import { notify } from "@platform/lib/notifications";
 import { archiveTask, setTaskFavourite, unarchiveTask, type Task } from "@platform/lib/api";
 import { pokeTasks } from "@shell/tasksPulse";
+import { readerMoved, useReaderHere } from "@platform/lib/reader-here";
 import { useHoldOpenTask } from "@shell/task-open-read";
 import { useArchiveConfirm } from "@shell/archive-confirm";
 import { shortTaskId } from "@platform/lib/task-id";
@@ -904,7 +905,20 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   // OPEN, SO READ (task-open-read `useHoldOpenTask`): a chat the reader
   // pressed open here — pinned or held, not a passing hover — is a chat on
   // screen; what lands in it while it shows is read, and raises no notice.
-  useHoldOpenTask(visible && (pinned || held) && shown?.pulse.session_id ? shownKey : null);
+  const reading = visible && (pinned || held);
+  useHoldOpenTask(reading && shown?.pulse.session_id ? shownKey : null);
+  // …and the chat's own NEW mark waits for the same press (Transcript, the
+  // `data-chat-preview` mark below): a hover's preview moves neither, so the
+  // dot on the ring and the mark inside the chat never disagree (D1631). The
+  // press is told to the chat, which measures nothing on its own for it.
+  useEffect(() => {
+    if (reading) readerMoved();
+  }, [reading]);
+  // THE HEAD'S UNREAD IS THE RING'S (D1631): the press that opened this card
+  // cleared the ring's dot at once (ClaudeRail `clearUnread`), and the head
+  // went on showing the pulse's count until the next poll. A chat the reader
+  // has open in front of them is read, in the head as on the ring.
+  const readerIsHere = useReaderHere();
   // The host that places another card around this one hears where it is.
   const onBoxRef = useRef(onBox);
   onBoxRef.current = onBox;
@@ -1160,6 +1174,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
   };
 
   const head = view ? seatFacts(view, where) : null;
+  const headUnread = head && !(reading && readerIsHere && head.t.key === shownKey) ? head.unread : 0;
   // The Open's ↗ (`openIcon`): only for a door that leaves the page on screen.
   const openArrow = !!head?.href && !!openIcon?.(head.href);
 
@@ -1620,7 +1635,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               // The ring's own facts, as the old head passed them to its
               // StatusIcon: the unread mark, the unsent-draft dot, a failure.
               ring={{
-                unread: head.unread > 0,
+                unread: headUnread > 0,
                 draftHeld: !!head.row && draftRing(head.merged as Task),
                 ...(head.row?.failed ? { failed: true } : {}),
               }}
@@ -1675,7 +1690,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               // for a draft or a chat with no session, as the pulse had none.
               count={
                 head.t.session_id && !head.draft && head.count > 0
-                  ? { n: head.count, unread: head.unread }
+                  ? { n: head.count, unread: headUnread }
                   : null
               }
               when={
@@ -1725,6 +1740,7 @@ export const RailPeek = forwardRef<RailPeekHandle, RailPeekProps>(function RailP
               <div
                 key={t.key}
                 className={"claude-rail-peek-chat" + (t.key === viewKey ? " is-shown" : "")}
+                {...(reading ? {} : { "data-chat-preview": "" })}
               >
                 {t.session_id ? (
                   <ChatMount

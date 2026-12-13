@@ -22,6 +22,7 @@
 //     that only takes up room once it loads — so a ResizeObserver answers all
 //     of them with the one flag.
 import { splitAnchor } from "@platform/lib/msg-anchor";
+import { readerHere, subscribeReaderHere } from "@platform/lib/reader-here";
 import { clearMarks, markExchange, SEARCH_CLEARED } from "./search-marks";
 import {
   Fragment,
@@ -1192,7 +1193,12 @@ export const Transcript = memo(function Transcript({
         // Not mid-fork: the log is cut at the fork point under the ORIGINAL
         // session's id until the new one is minted, and a mark written from it
         // would put NEW above replies already read there.
-        if (!forking && (typeof document === "undefined" || !document.hidden)) {
+        // …and only with the reader HERE (reader-here, D1631: the window in
+        // front, not merely not hidden) and the chat OPEN, not a hover preview
+        // of it (`data-chat-preview` on the rail card): the same two things a
+        // task's unread dot waits for (shell/task-open-read), so the dot on
+        // the task and this mark move together.
+        if (!forking && readerHere() && !wrap.closest("[data-chat-preview]")) {
           setChatSeen(sessionId, seenMarkOf(turns, done));
         }
       } else if (total > Math.max(u.viewed, u.base)) {
@@ -1290,6 +1296,9 @@ export const Transcript = memo(function Transcript({
     wrap.addEventListener("scroll", scheduleJump, { passive: true });
     const doc = typeof document === "undefined" ? null : document;
     doc?.addEventListener("visibilitychange", scheduleJump);
+    // The reader coming back to the window (reader-here): what sat at the end
+    // while they were away is seen now.
+    const offReader = subscribeReaderHere(scheduleJump);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleJump);
     ro?.observe(wrap);
     // …and the log: a picture or a chip growing moves your message without a
@@ -1298,6 +1307,7 @@ export const Transcript = memo(function Transcript({
     return () => {
       wrap.removeEventListener("scroll", scheduleJump);
       doc?.removeEventListener("visibilitychange", scheduleJump);
+      offReader();
       ro?.disconnect();
       if (jumpFrame.current && typeof cancelAnimationFrame !== "undefined") cancelAnimationFrame(jumpFrame.current);
       jumpFrame.current = 0;

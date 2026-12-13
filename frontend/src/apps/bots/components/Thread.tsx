@@ -18,7 +18,7 @@ import { chosenOption, clearIndex, firstNewIndex, foldHint, foldStretches, isHan
 import { act, clearScrollSeq, errMsg, eventsOf, getState, jumpTo, markSeenAtEnd, openDialog, poll, select, setNewCount, setScrollToEnd, showBanner, unviewed, useBots, viewedSet } from "../state/store";
 import { END_GAP, clearSearchHighlight, gapOf, evBox, highlightSearch, pinToEnd, restoreAnchor, copyCsv, tableToCsv, topVisible, updateToBottom, type Anchor } from "./threadDom";
 import { approvalParts } from "@platform/lib/approvalParts";
-import { isPageHidden } from "@platform/lib/pause-while-hidden";
+import { readerHere } from "@platform/lib/reader-here";
 import { activateRemoteLink } from "@platform/lib/remote-links";
 import { GateCard } from "@platform/ui/GateCard";
 import { linkifyPaths } from "@apps/claude/ui/linkifyPaths";
@@ -701,7 +701,7 @@ export function Thread({ b, threadRef, searchQ, onSearchCount, onReact, onReply,
     // tab that is not the shown one (SPEC §56 WS-50): its window is visible, the thread is not. Nor while the bot's
     // read mark is held for the tab's showing: `markShown` places the held "New" rule first (markSeenAtEnd).
     const s2 = getState();
-    if (c && markRead && !isPageHidden() && pinnedNow() && !(s2.fast && botsRoot().classList.contains("sfull"))) markSeenAtEnd(c.id, c.seq);
+    if (c && markRead && readerHere() && pinnedNow() && !(s2.fast && botsRoot().classList.contains("sfull"))) markSeenAtEnd(c.id, c.seq);
   });
 
   // The observer (threshold .4, rooted at the thread) and the ResizeObserver that keeps a pinned thread pinned when its

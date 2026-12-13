@@ -1039,13 +1039,18 @@ export default function NewTabMenu({
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
       >
-        <DropdownMenuItem className={ITEM} onClick={search}>
-          <span className="ws-newtab-ico" aria-hidden="true">
-            <Search {...LUCIDE} />
-          </span>
-          <span className="ws-newmenu-name">Search</span>
-          {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
-        </DropdownMenuItem>
+        {/* SEARCH HEADS THE TAB BAR'S MENU, NOT THE LEFT BAR'S (D1631; Akshil,
+            2026-12-13: "remove search from the left rail +"): the left + is
+            the tasks and bots list, and Search has its own row in the bar. */}
+        {!(nest && rail) && (
+          <DropdownMenuItem className={ITEM} onClick={search}>
+            <span className="ws-newtab-ico" aria-hidden="true">
+              <Search {...LUCIDE} />
+            </span>
+            <span className="ws-newmenu-name">Search</span>
+            {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+          </DropdownMenuItem>
+        )}
         {nest && rail ? (
           // THE BAR'S + IS THE TASKS LIST (header; D1629): its two head rows
           // and, under a hairline, the rail's tasks — in the menu itself.

@@ -5935,11 +5935,17 @@ Amends D1626.
 
 ## D1629: The left bar's + is the Tasks list; the tab bar's + has no Tasks (2026-12-13)
 Amends D1619, D1621, D1624.
-Amended by D1630.
+Amended by D1630, D1631.
 - **Decision.** With "Tasks on the left" on, the two + menus no longer hold the same rows. The left bar's + shows Search, then the Tasks list itself at the menu's root: "+ New task in <folder>", "Open all tasks", a hairline, and the rail's tasks (they scroll; "No tasks yet" when there are none). It has no Canvases, Local apps or Files row. The tab bar's + shows Search, Canvases, Local apps and Files, and no Tasks row. Community is therefore reached from the tab bar's + (Local apps), and the left bar's + no longer wears the update dot. With the preference off, the tab bar's + is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side plus let's remove canvas, local apps and files options. [hide] and since we only have tasks, we shift tasks to the root"; "from new tab topbar + options remove tasks". One list behind a row is a wasted step, so the row goes and its list stands in its place. The dot left the bar's + because the row it pointed at is no longer in that menu.
 
 ## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
 Amends D1619, D1624, D1629.
+Amended by D1631.
 - **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
 - **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.
+
+## D1631: Nothing is marked read unless the reader is here; the left + has no Search (2026-12-13)
+Amends D1629, D1630.
+- **Decision.** One rule for every automatic read mark, `platform/lib/reader-here`: the window is visible, the app's window has the focus (any frame of it), and the document's workspace tab is the shown one. A task open in the panel, a pinned card or its own page is marked read only then (`task-open-read`); so is the chat's own NEW mark (`chatSeen`), and a bot's `seen_seq`. A hover preview of a chat moves neither mark; the press that opens it moves both, and the card's head shows the ring's unread. The reader coming back marks what landed meanwhile. Explicit marks (Mark as read, sending a message) are unchanged. Separately, the left bar's + menu drops its Search row; the tab bar's + keeps it.
+- **Why.** Akshil, 2026-12-13: "the unread dot on right task, and inside chat is not same condition"; "you have to focus on the page to mark it as [read], even if we have it"; "remove search from the left rail +". A chat left open in a window behind another app was read as replies landed. Grok Bot clears unread on opening the chat with the app in front. Rejected: `visibilityState` alone (a covered window is still "visible").
