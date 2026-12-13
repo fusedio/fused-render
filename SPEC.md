@@ -14582,6 +14582,10 @@ off side.
   AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
   apart; the starred tasks stand at the same measure; the Fused logo fills
   its seat at 30px.
+  AS OF D1645: what an item of the bar opens (a task's, starred task's or
+  bot's window, the count list, the + menu, the Settings menu) stands 4px
+  off the bar, beside its icon, in its own four edges and a stronger border;
+  no icon wears a tab, the count item's included.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.

@@ -66,6 +66,15 @@ import { RailRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAp
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
 import { EnvCornerChip } from "@apps/canvases/EnvChip";
+import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
+
+/** Where the Settings menu stands. `docked`: beside the gear, off the bar
+ *  that carries the tasks (D1645), not over the bar above it. */
+interface PrefsPos {
+  left: number;
+  bottom: number;
+  docked?: boolean;
+}
 
 // The Bots and Tasks glyphs live in shell/nav-icons.tsx (beside the Git
 // glyph the tab strip and the task head wear).
@@ -236,7 +245,7 @@ function PreferencesPopover({
   onClose,
   triggerRef,
 }: {
-  pos: { left: number; bottom: number };
+  pos: PrefsPos;
   entries: (PrefsMenuEntry | "separator")[];
   onClose: () => void;
   /** The element that opened this popover — see useDismiss. */
@@ -441,7 +450,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
 
   // Owned here, not inside the icon, because the popover renders as a
   // sibling of SidebarFrame.
-  const [prefsPos, setPrefsPos] = useState<{ left: number; bottom: number } | null>(null);
+  const [prefsPos, setPrefsPos] = useState<PrefsPos | null>(null);
   // Which trigger opened it — the popover's outside-click check must not
   // treat a re-click on this element as "outside" (see PreferencesPopover).
   const prefsTriggerRef = useRef<HTMLElement | null>(null);
@@ -452,6 +461,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     }
     prefsTriggerRef.current = el;
     const r = el.getBoundingClientRect();
+    // BESIDE THE BAR WHEN THE BAR CARRIES THE TASKS (D1645): 4px off its
+    // edge and level with the gear's foot, as every window the bar opens;
+    // the gear is held meanwhile (`menuOpen`).
+    const bar = railOnLeft() ? el.closest("#sidebar") : null;
+    if (bar) {
+      const left = bar.getBoundingClientRect().right + LEFT_BAR_GAP;
+      setPrefsPos({ left, bottom: window.innerHeight - r.bottom, docked: true });
+      return;
+    }
     // Grows upward: pinned by its bottom edge just above the trigger.
     setPrefsPos({ left: r.left, bottom: window.innerHeight - r.top + 4 });
   };
@@ -497,6 +515,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // The Settings popover, not a straight nav — the rail otherwise has no
     // way to reach Templates/etc.
     onClick: (e) => togglePrefsMenu(e.currentTarget),
+    menuOpen: prefsPos?.docked === true,
     // NO DOT ON SETTINGS (D1639; Akshil, 2026-12-13: "in settings icon
     // there should be no dot, it doesn't make sense remove it"): an update
     // waiting is the status bar's Updates chip, a model in memory the AI

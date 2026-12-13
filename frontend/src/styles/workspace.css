@@ -1624,16 +1624,40 @@ html.ws-panel-detaching * {
   -webkit-mask-image: none;
   mask-image: none;
 }
-/* THE COUNT ITEM'S TAB, mirrored (claude-rail.css `.claude-rail-attach-tab`;
-   the panel's own tab stands on no rail on the left, D1615): its list stands
-   right of the rail, so the tab runs from the item's wash to the bar's outer
-   edge — over that line — and is open on the right, where the list is. */
-#sidebar .sidebar-rail-seat .claude-rail-attach-tab {
-  left: auto;
-  right: 0;
-  border: 1px solid var(--border);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
+/* WHAT THE BAR OPENS STANDS OFF IT, IN A STRONGER EDGE (D1645; owner,
+   2026-12-13: "the gap between them is too much … make them close", then of
+   a tab joining each to its icon: "remove C section thing bad idea … there
+   is no contrast the window blends in with the bg … add border better for
+   contrast"): a task's, a favourite's or a bot's window, the count list and
+   the + menu stand 4px off the bar (rail-peek-lib `LEFT_BAR_GAP`, NewTabMenu
+   `sideOffset`, GlobalSidebar `togglePrefsMenu`) in their own four edges,
+   drawn in the menus' strong edge (`--nt-card-border-strong`, the Settings
+   menu's own) rather than the page's hairline, which vanished on the page's
+   ground. The count list is one of them here: no tab, no open side. */
+:root.tasks-left :is(.claude-rail-peek-card, .claude-rail-more-list, .ws-newmenu.ws-newmenu-roottasks) {
+  border-color: var(--nt-card-border-strong);
+}
+:root.tasks-left .claude-rail-more-list {
+  border: 1px solid var(--nt-card-border-strong);
+  border-radius: 10px;
+  clip-path: none;
+}
+/* THE GEAR, HELD WHILE ITS MENU IS UP (SidebarFrame `data-menu-open`): the
+   +'s own held look (above, `.is-open.is-pinned`), so the menu beside it
+   says which icon it came from. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+  color: var(--fg);
+}
+/* THE FIRST ITEM'S BOX IS NOT CUT (owner, 2026-12-13: "first item gets
+   clipped border top … every first item in left rail"): the rail's item
+   column clips 2px past its items (sidebar.css), 3px short of the 5px an
+   item's box stands over its icon here, so the top item's held border lost
+   its top line. The column gives the same 5px the sections do. */
+:root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-items {
+  padding-block: 5px;
+  margin-block: -5px;
 }
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */
