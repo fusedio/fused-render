@@ -14552,6 +14552,15 @@ off side.
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
 - **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629, D1630; a preference, off by default).
+  AS OF D1632 and D1633, over what follows: a second preference, "Inbox on
+  the left bar" (`tasks_inbox_enabled`, Experimental, off by default), turns
+  the list under the + into an inbox: every task that is blocked, in
+  progress or unread and every bot that is waiting, in error, running or
+  unread, in one list in the + menu's order; an item leaves once it is read
+  and no longer active, and never while its card is open or pinned. Starred
+  tasks keep their section and a bot pinned to the foot its seat. And every
+  open of a task from the left bar shows its place as the active left tab
+  with its chat in the right panel, on the Tasks page too.
   AS OF D1631, over what follows: the left +'s menu has no Search row (the
   tab bar's + keeps its own). And nothing is marked read automatically
   unless the reader is here (`platform/lib/reader-here`): the window

@@ -90,7 +90,7 @@ describe('Preferences', () => {
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
-    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, placeEnd: false });
+    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false, placeEnd: false });
   });
 
   // Plain locators, no agent.act: nothing here needs a recording. The rail is
@@ -144,6 +144,29 @@ describe('Preferences', () => {
     await expect(navRail).toHaveCount(0);
     await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
     await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
+  });
+
+  // Plain locators (D1632): "Inbox on the left bar" is its own switch under
+  // Experimental flags, off by default, kept by the server; the reload shows
+  // it still on.
+  test('turning Inbox on the left bar on is kept after a reload', async ({ app, browser, prefs }) => {
+    const page = browser.frameLocator(PREFS_MODAL_FRAME);
+    const inbox = page.getByRole('switch', /^Inbox on the left bar/);
+
+    await app.open('/preferences?tab=features');
+    await inbox.waitFor();
+    await expect(inbox).not.toBeChecked();
+    expect((await prefs.read()).tasksInbox).toBe(false);
+
+    await inbox.click();
+    await expect(inbox).toBeChecked();
+    await expect.poll(async () => (await prefs.read()).tasksInbox).toBe(true);
+
+    await browser.reload();
+    await app.open('/preferences?tab=features');
+    await expect(inbox).toBeChecked();
+    // Its own switch: "Tasks on the left" did not move with it.
+    expect((await prefs.read()).tasksLeft).toBe(false);
   });
 
   // Plain locators (D1619, D1624): with the switch on the left bar's top is

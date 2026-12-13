@@ -117,6 +117,12 @@ function subscribeHeld(fn: () => void): () => void {
   };
 }
 
+/** The keys cards hold open, as state (the left bar's inbox keeps a read item
+ *  on the bar while its chat is still open: claude-rail/rail-inbox, D1632). */
+export function useHeldOpenTasks(): readonly string[] {
+  return useSyncExternalStore(subscribeHeld, readHeldOpenTasks, readHeldOpenTasks);
+}
+
 /** Holds `key` open while it is non-null (a card showing that chat to the
  *  reader); null holds nothing. */
 export function useHoldOpenTask(key: string | null): void {
