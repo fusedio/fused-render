@@ -517,6 +517,7 @@ export function Breadcrumb({
   // Recents, for its sidebar row) so "My DB app" beats "index.html".
   renderedTitle?: string | null;
 }) {
+  const bookmarkOverride = React.useContext(BookmarkOverride);
   const crumbsRef = useRef<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);
   // Read by the always-on click-away listener, which must not rebind on every toggle.
@@ -884,7 +885,7 @@ export function Breadcrumb({
           bar had no right-click AT ALL, so the gesture people try first did
           nothing, and a four-item dropdown was standing in for it three pixels
           from the path. The path field's own affordance is the same bet. */}
-      <UpdateBookmarkButton />
+      {bookmarkOverride == null && <UpdateBookmarkButton />}
       <TopbarActionsSlot />
     </>
   );

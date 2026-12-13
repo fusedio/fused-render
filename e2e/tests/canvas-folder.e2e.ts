@@ -3,6 +3,13 @@ import { describe, expect } from 'e2e';
 import { explorerPath, PROJECT, tabFrame, test } from './explorer-helpers.ts';
 
 describe('Canvas folder', () => {
+  test.beforeEach(async ({ browser }) => {
+    // A temporary clone must not end up on the shared server's desk.
+    await browser.route({ method: 'POST', url: /\/api\/current-apps\/add$/ }, async route => {
+      await route.fulfill({ json: { ok: true, added: false, path: JSON.parse(route.request.postData!).path } });
+    });
+  });
+
   test('offers Workbench when opening a clone directly in Explorer', async ({ app, browser, seedFolder }) => {
     const root = seedFolder({ 'canvas/unstable/user/example/canvas.toml': '' });
     await browser.route({ method: 'GET', url: /\/api\/config$/ }, async route => {
@@ -79,6 +86,25 @@ describe('Canvas folder', () => {
       await expect(next.getByRole('radio', mode)).toHaveAttribute('aria-checked', 'true');
     });
   }
+
+  canvasTest('search and sort stay inside the canvas without changing its URL', async ({ app, browser, canvas }) => {
+    await app.open(canvas);
+    const page = browser.frameLocator('iframe[title*="project"]');
+    const input = page.locator('.listing-search-input');
+    await page.getByRole('button', 'Search this folder').tap();
+    await input.fill('example');
+
+    await expect(page.getByRole('radio', 'Listing')).toHaveAttribute('aria-checked', 'true');
+    await expect(input).toHaveValue('example');
+    await input.fill('');
+    await page.getByRole('columnheader', 'Size').tap();
+    await expect(page.getByRole('columnheader', 'Size ▲')).toBeVisible();
+    const url = new URL(await browser.url());
+    expect(url.pathname).toBe(canvas);
+    for (const key of ['q', 'sort', 'order']) expect(url.searchParams.has(key)).toBe(false);
+    await page.getByRole('radio', 'Workbench').tap();
+    await expect(page.getByRole('radio', 'Workbench')).toHaveAttribute('aria-checked', 'true');
+  });
 
   for (const existing of [true, false]) {
     canvasTest(`Back to home closes the canvas and ${existing ? 'focuses the open' : 'shows a new'} catalog`, async ({ app, browser, canvas }) => {

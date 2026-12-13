@@ -134,6 +134,7 @@ export default function Listing({
   provisional = false,
   barChrome = false,
   hasWorkbenchMode = false,
+  localQuery,
 }: {
   fsPath: string;
   // `provisional`: this Listing is rendering inside the pre-stat loading
@@ -154,6 +155,8 @@ export default function Listing({
   barChrome?: boolean;
   /** The mode switch already opens this folder as a canvas. */
   hasWorkbenchMode?: boolean;
+  /** The host owns the URL. Seed its committed search and keep listing state local. */
+  localQuery?: string;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
   // The resolution itself lives in useSnapshotForFolder (listing/), extracted
@@ -175,6 +178,7 @@ export default function Listing({
   // read-only bucket with nothing on this disk cannot have — every write
   // (useFileOps `readOnly`, no move-drag), the app rows (MCP among them) and
   // the index-scan caveat, each gated on this below.
+  const syncUrl = localQuery === undefined;
   const remote = isRemoteLocation(fsPath);
   const urlVersion = useUrlVersion();
   const { resolvedSnapshot, backToLive } = useSnapshotForFolder(fsPath, urlVersion);
@@ -195,14 +199,14 @@ export default function Listing({
   const [{ sort, order }, setSortState] = useState<{
     sort: SortKey;
     order: SortOrder;
-  }>(() => resolveSort(fsPath));
+  }>(() => resolveSort(fsPath, syncUrl));
   // When the sort was restored from saved state (URL carried none), reflect it
   // in the URL so the address bar, bookmarks, and Back-button history match
   // what's shown — as if the column had been clicked. Only syncs a genuinely
   // saved order; an unsorted folder keeps its clean, param-free URL. replaceState
   // (not navigate) so the view doesn't remount.
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
+    if (!syncUrl || new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
     const s = new URLSearchParams(getViewState(fsPath));
     // No stored SORT → leave default sort + clean URL.
     if (!s.get("sort")) return;
@@ -217,10 +221,12 @@ export default function Listing({
       sort: key,
       order: key === sort && order === "asc" ? "desc" : "asc",
     };
-    const params = new URLSearchParams(location.search);
-    params.set("sort", next.sort);
-    params.set("order", next.order);
-    replaceSearch(location.pathname + "?" + params.toString());
+    if (syncUrl) {
+      const params = new URLSearchParams(location.search);
+      params.set("sort", next.sort);
+      params.set("order", next.order);
+      replaceSearch(location.pathname + "?" + params.toString());
+    }
     setSortState(next);
     // Remember this folder's choice so returning to it later restores this sort.
     // Only sort/order are persisted — the in-folder search `q` stays transient.
@@ -275,7 +281,7 @@ export default function Listing({
     gateOpen,
     commitSearch,
     rerunQuery,
-  } = useListingSearch(fsPath, home, refresh, true, () => setIndexNonce((n) => n + 1));
+  } = useListingSearch(fsPath, home, refresh, syncUrl, () => setIndexNonce((n) => n + 1));
 
   // Decision 5: is the typed query itself a filesystem address? Resolved
   // independently of the ranked search above — Enter checks this first.
@@ -367,6 +373,18 @@ export default function Listing({
   // effect focuses — one ref, so every path to "the search input" agrees on
   // which element that is.
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearch = useRef(localQuery);
+  // Continue typing in the listing after the host hands off a search.
+  useLayoutEffect(() => {
+    const seed = pendingSearch.current;
+    if (!seed) return;
+    if (query !== seed) {
+      rerunQuery(seed);
+      return;
+    }
+    pendingSearch.current = undefined;
+    searchInputRef.current?.focus();
+  }, [query, rerunQuery]);
 
   // Path -> RowCtx for the rendered rows, read by the once-registered keydown
   // handler so Enter can pass the row's is_dir as a nav hint (assigned each

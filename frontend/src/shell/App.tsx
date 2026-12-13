@@ -55,6 +55,7 @@ import {
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
 import {
   useNavEpoch,
+  useUrlVersion,
   useDocumentTitle,
   useFavicon,
   useRefreshOnReturn,
@@ -420,10 +421,17 @@ function StatView({
   // builder's parallel (tag, name) store went with its route — nothing displays
   // it now that the builder sidebar is gone.
   useRecentsTracking(fsPath, isDir, renderedTitle);
+  useUrlVersion();
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("_mode");
+  const canShowCanvas = !IS_EMBED && isDir && !params.has("_snapshot") &&
+    (!mode || mode === "_listing") && !!canvasCloneOf(fsPath, fusedDir);
   const [workspace, setWorkspace] = useState<string | null>(null);
   useEffect(() => {
-    if (!isDir || IS_EMBED || !canvasCloneOf(fsPath, fusedDir) ||
-        new URLSearchParams(location.search).has("_snapshot")) return;
+    if (!canShowCanvas) {
+      setWorkspace(null);
+      return;
+    }
     let current = true;
     const useWorkbench = preferCanvasWorkbench(location.search);
     void canvasWorkbenchUrl(fsPath).then((url) => {
@@ -433,7 +441,7 @@ function StatView({
       if (useWorkbench) void navigateUrl(url, { stay: true, replace: true });
     });
     return () => { current = false; };
-  }, [fsPath, fusedDir, isDir]);
+  }, [fsPath, canShowCanvas]);
   let content = null;
   if (stat.status === "loading") {
     // Not a blank screen: paint the scaffold immediately (Fix #1). A directory
@@ -458,7 +466,7 @@ function StatView({
     // empty list only when a `null` binding disables it; the shell still lists
     // it then — a folder must always render something.
     const s = stat.stat;
-    if (s.is_dir && workspace) {
+    if (canShowCanvas && workspace) {
       content = (
         <>
           <TopbarActions>

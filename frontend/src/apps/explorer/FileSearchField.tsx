@@ -56,9 +56,10 @@ export interface FileSearchFieldProps {
   fsPath: string;
   // `fsPath` is a folder showing a non-listing view (see the header).
   folder?: boolean;
+  onSearch?: (query: string) => void;
 }
 
-export function FileSearchField({ active, fsPath, folder = false }: FileSearchFieldProps) {
+export function FileSearchField({ active, fsPath, folder = false, onSearch }: FileSearchFieldProps) {
   // The folder the box searches and hands off to: the file's parent, or the
   // folder itself.
   const parentPath = folder ? fsPath : dirname(fsPath);
@@ -138,7 +139,8 @@ export function FileSearchField({ active, fsPath, folder = false }: FileSearchFi
     // file's own path as a "committed" search query.
     if (isPristineQuery(q, parentPath, home, fsPath)) return;
     firedRef.current = true;
-    navigate(parentPath, { isDir: true, q: query });
+    if (onSearch) onSearch(query);
+    else navigate(parentPath, { isDir: true, q: query });
   });
 
   // Same target Listing.tsx's folder box portals into (search-slot.ts) —

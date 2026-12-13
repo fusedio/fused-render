@@ -2141,6 +2141,7 @@ export default function CanvasWorkspace({
       const spendFocus = () => {
         if (!focus) return;
         if (focus === "view") return;
+        setListing(false);
         if (!frameUpRef.current) {
           bootFocusRef.current = focus;
           return;
@@ -3019,8 +3020,10 @@ export default function CanvasWorkspace({
       const d = (e as CustomEvent<{ udfName?: unknown; tag?: unknown } | null>).detail;
       if (!d || typeof d !== "object") return;
       const udf = typeof d.udfName === "string" ? d.udfName : null;
-      if (d.tag) selectFromTag(udf);
-      else selectFromRail(udf);
+      if (d.tag) {
+        setListing(false);
+        selectFromTag(udf);
+      } else selectFromRail(udf);
     };
     window.addEventListener(WS_SELECT_NODE_EVENT, onSelect);
     return () => window.removeEventListener(WS_SELECT_NODE_EVENT, onSelect);

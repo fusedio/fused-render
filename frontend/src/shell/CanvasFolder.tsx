@@ -1,9 +1,9 @@
 import { LayoutDashboardIcon, ListIcon } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { isTabHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import { ModeMenu, OverflowMenu } from "@apps/explorer/BarMenu";
-import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
+import { BookmarkStar, BreadcrumbBar } from "@apps/explorer/Breadcrumb";
 import { FileSearchField } from "@apps/explorer/FileSearchField";
 import { PathStatus } from "@apps/explorer/listing/path-crumbs";
 import Listing from "@apps/explorer/Listing";
@@ -66,7 +66,14 @@ export function CanvasFolder({ path, home, sync, url, listing, select }: {
   listing: boolean;
   select: (listing: boolean) => void;
 }) {
-  if (!path) return <div style={{ minHeight: 48 }}>{sync}</div>;
+  const [search, setSearch] = useState("");
+  useEffect(() => { if (!listing) setSearch(""); }, [listing]);
+  if (!path) return (
+    <div style={{ minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      {sync}
+      <BookmarkStar name="" />
+    </div>
+  );
   return (
     <PathStatus.Provider value={sync}>
       <BreadcrumbBar fsPath={path} home={home} />
@@ -79,7 +86,14 @@ export function CanvasFolder({ path, home, sync, url, listing, select }: {
           ]} />
         )}
       </TopbarActions>
-      {listing ? <Listing fsPath={path} barChrome hasWorkbenchMode /> : <FileSearchField active folder fsPath={path} />}
+      {listing ? (
+        <Listing fsPath={path} barChrome hasWorkbenchMode localQuery={search} />
+      ) : (
+        <FileSearchField active folder fsPath={path} onSearch={(query) => {
+          setSearch(query);
+          select(true);
+        }} />
+      )}
     </PathStatus.Provider>
   );
 }
