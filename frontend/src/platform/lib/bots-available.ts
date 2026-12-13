@@ -11,7 +11,7 @@
 // reader hears the first answer that lands.
 import { useEffect, useState } from "react";
 import { botsAvailable, getConfig, launcherAvailable, type Config } from "./api";
-import { forgetPinnedBots } from "./botsPulse";
+import { forgetPinnedBots, setBotsMissing } from "./botsPulse";
 import { isLanHost } from "./host";
 
 const READ_MS = 10_000;
@@ -58,6 +58,8 @@ function settle(c: Config): void {
   if (!botsAvailable(c)) forgetPinnedBots();
   server = c;
   known = { ...c, ...pins };
+  // …and the pulse asks for no bots there: its rows are the experts alone.
+  setBotsMissing(!botsAvailable(known));
   for (const l of [...listeners]) l(c);
 }
 

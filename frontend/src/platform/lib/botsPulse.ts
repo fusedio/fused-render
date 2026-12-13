@@ -58,6 +58,10 @@ export function expertPulseRow(e: Expert): BotPulseRow {
   return {
     id: e.id, status: e.working ? "running" : "idle", seq: 0, pinned: !!e.pinned, name: e.name, face: e.face,
     last_user_ts: 0, created: e.last?.at || e.created || 0, expert: true,
+    // Its last line and when, for the left +'s row (D1638) — what it is
+    // about until it has a chat, as its row on the Bots page reads; no
+    // message count.
+    last_text: (e.last?.text || e.about || "").replace(/\s+/g, " ").trim(), last_ts: e.last?.at || 0,
   };
 }
 
@@ -294,14 +298,34 @@ async function expertRows(prev: readonly BotPulseRow[]): Promise<BotPulseRow[]> 
   }
 }
 
+/** THE SERVER RUNS NO BOTS (Windows; bots-available `settle` says so): its
+ *  Bots page is the experts alone, and so is this feed — `/api/bots/pulse` is
+ *  not asked, where it would fail and take the experts' answer down with it
+ *  (Bugbot and CodeRabbit on #2906: the left +'s list had no expert there). */
+let noBots = false;
+export function setBotsMissing(missing: boolean): void {
+  noBots = missing;
+}
+
+/** One poll's rows: the bots (none asked for on a server without them), then
+ *  the experts. Exported for its test. */
+export async function pollRows(
+  before: readonly BotPulseRow[],
+  io: { pulse: () => Promise<{ bots: BotPulseRow[] }>; experts: (prev: readonly BotPulseRow[]) => Promise<BotPulseRow[]> } = {
+    pulse: getBotsPulse,
+    experts: expertRows,
+  },
+): Promise<BotPulseRow[]> {
+  const [r, experts] = await Promise.all([noBots ? Promise.resolve({ bots: [] as BotPulseRow[] }) : io.pulse(), io.experts(before)]);
+  return [...(await withPins(r.bots ?? [], before.filter((b) => !b.expert))), ...experts];
+}
+
 async function poll() {
   if (inFlight) return;
   inFlight = true;
   const departed = generation;
   try {
-    const before = current();
-    const [r, experts] = await Promise.all([getBotsPulse(), expertRows(before)]);
-    const rows = [...(await withPins(r.bots ?? [], before.filter((b) => !b.expert))), ...experts];
+    const rows = await pollRows(current());
     if (feeders === 0 && generation === departed) publishBots(rows);
   } catch {
     // Bots off, no owner (503), or a restart mid-poll: not news. The row keeps
@@ -396,6 +420,7 @@ const EMPTY_ROWS: BotPulseRow[] = [];
 
 /** Test seam: forget every answer and owner. */
 export function resetBotsPulseForTests() {
+  noBots = false;
   pulse = EMPTY_BOTS_PULSE;
   rows = [];
   answered = false;

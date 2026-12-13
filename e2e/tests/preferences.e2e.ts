@@ -359,6 +359,35 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
+  // D1638: an expert is a row of the left +'s list, tagged "Expert". The
+  // experts are mocked: which ones a machine has is its own.
+  test('with Tasks on the left on, an expert is a row of the + list, tagged Expert', async ({ app, browser, prefs }) => {
+    void prefs;
+    await browser.route({ method: 'GET', url: /\/api\/experts(\?.*)?$/ }, async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            id: 'e2e-expert',
+            name: 'Ledger',
+            about: 'Month-end close rules',
+            face: { shape: 'hexagon', color: '#2a9a86', icon: '' },
+            working: false,
+            created: 1,
+            last: null,
+          },
+        ],
+      });
+    });
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    const ROW = `${MENU} .ws-newmenu-botrow:has-text("Ledger")`;
+    await expect(browser.locator(ROW)).toBeVisible();
+    await expect(browser.locator(`${ROW} .place-tag`)).toHaveText('Expert');
+    await expect(browser.locator(ROW)).toContainText('Month-end close rules');
+  });
+
   // D1639: a bot's icon wears one status dot. The bots are mocked: which
   // ones a machine has, and what they are doing, is its own.
   test('with Tasks on the left on, a bot row in the + list wears its status dot: in progress, blocked, unread, none when done', async ({ app, browser, prefs }) => {
