@@ -1587,6 +1587,15 @@ html.ws-panel-detaching * {
 :root.ws-host.tasks-left #sidebar .sidebar-rail-sep {
   width: 30px;
 }
+/* A DIVIDER STANDS 10px FROM THE ICON OVER IT AND THE ICON UNDER IT (owner,
+   2026-12-13, of the rule between the starred tasks and the pinned bots:
+   "reduce the padding … around divider"): half the 20px two icons keep, so
+   a rule sits in the middle of one step of the column. It took the column's
+   10px gap on each side and margins on top (4px; 10px over the faces), 19px
+   and 25px from the icons; it gives 5px of each gap back. */
+:root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-sep.is-tight {
+  margin: -5px 0;
+}
 /* The item's box — its wash and its hit area: 5px over the icon, 10px to the
    bar's edges (it was 2px and 9px round a 28px seat), and the list's clip
    gives it that 5px. */
