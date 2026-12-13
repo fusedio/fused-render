@@ -1,6 +1,5 @@
-// The rails' right-click menus and the "Folder after title in task rows"
-// preference. Plain locators only, no agent.act: the rail ring's menu needs a
-// folder in the URL (`/explorer/view<dir>`), which differs every run, and the
+// The rails' right-click menus. Plain locators only, no agent.act: the rail
+// ring's menu needs a folder in the URL (`/explorer/view<dir>`), which differs every run, and the
 // rest reads positions and API state a recording could not settle.
 //
 // The rail test runs one real task on the app's `claude` (Haiku/Low), so it
@@ -8,47 +7,6 @@
 import { describe, expect } from 'e2e';
 import { appClaudeAuth } from './fixtures.ts';
 import { test } from './shell-helpers.ts';
-
-const TASKS_FRAME = 'iframe[title="Tasks"]';
-const PREFS_FRAME = '.modal-overlay.deploy-overlay iframe[title="Preferences"]';
-
-describe('Folder after title in task rows', () => {
-  test('moves the folder tag after the title in the Tasks list, and back', async ({ app, browser, prefs, tasks }) => {
-    void prefs; // puts the switch back in its finally
-    const list = browser.frameLocator(TASKS_FRAME);
-    const title = list.getByText('Alpha plan');
-    const tag = list.getByRole('button', 'Show only alpha');
-    const toggle = browser.frameLocator(PREFS_FRAME).getByRole('switch', /^Folder after title in task rows/);
-    const tagAfterTitle = async () => (await tag.boundingBox())!.x > (await title.boundingBox())!.x;
-    // Two folders: the List shows a row's folder tag only when its tasks
-    // span more than one.
-    await tasks.schedule('Alpha plan', { folder: 'alpha' });
-    await tasks.schedule('Beta plan', { folder: 'beta' });
-
-    await app.open('/tasks?view=list');
-    await tag.waitFor();
-    await expect.poll(tagAfterTitle).toBe(false);
-
-    await app.open('/preferences?tab=features');
-    await toggle.waitFor();
-    await expect(toggle).not.toBeChecked();
-    await toggle.click();
-    await expect(toggle).toBeChecked();
-    expect((await prefs.read()).placeEnd).toBe(true);
-
-    await app.open('/tasks?view=list');
-    await tag.waitFor();
-    await expect.poll(tagAfterTitle).toBe(true);
-
-    await app.open('/preferences?tab=features');
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
-
-    await app.open('/tasks?view=list');
-    await tag.waitFor();
-    await expect.poll(tagAfterTitle).toBe(false);
-  });
-});
 
 describe('Rail menus', { tags: ['claude'] }, () => {
   test.skipIf(!appClaudeAuth)(

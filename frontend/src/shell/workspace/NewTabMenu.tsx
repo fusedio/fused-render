@@ -626,7 +626,6 @@ export default function NewTabMenu({
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
   const rail_ = nest && rail && open ? railMenuTasks() : null;
   const taskRows = rail_ ? rail_.items() : [];
-  const taskPlaceEnd = rail_ ? rail_.placeEnd() : false;
   // THE BOTS, AMONG THE TASKS (D1630): the left +'s list is one list — every
   // bot the Bots page lists, EXPERTS TOO (D1638; Akshil, 2026-12-13: "it
   // should show expert bots" — the server lists an expert's session as no
@@ -917,7 +916,7 @@ export default function NewTabMenu({
               }}
             >
               {/* The row's cells, the count item's list's too (RailMoreList). */}
-              <BotRowCells b={b} placeEnd={taskPlaceEnd} />
+              <BotRowCells b={b} />
             </DropdownMenuItem>
           );
         }
@@ -935,7 +934,7 @@ export default function NewTabMenu({
               rail_?.pick(it.key);
             }}
           >
-            <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
+            <MoreRowCells it={it} />
           </DropdownMenuItem>
         );
       })}

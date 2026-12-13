@@ -1712,10 +1712,6 @@ export interface Prefs {
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
-  // The rail's task rows say their folder pill after the title
-  // (`task_row_place_end_enabled`, shell/prefs.py; Experimental, off by
-  // default). Optional: absent reads as off.
-  task_row_place_end?: { enabled: boolean };
   // Search conversations on the Tasks page (`task_search_enabled`, shell/prefs.py;
   // off by default, D1608). Optional: absent reads as off.
   task_search?: { enabled: boolean };
@@ -2292,10 +2288,6 @@ export function putProjectQueueEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putTaskSummaryTitlesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { task_summary_titles_enabled: enabled });
-}
-
-export function putTaskRowPlaceEndEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { task_row_place_end_enabled: enabled });
 }
 
 export function putTaskSearchEnabled(enabled: boolean): Promise<Prefs> {

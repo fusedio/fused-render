@@ -197,7 +197,6 @@ import { getSchedule, markWholeTaskRead, type Task, type TaskPulseTask } from "@
 import { BotDot } from "@platform/ui/BotDot";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { TaskContextMenu, primeTaskMenu } from "@apps/claude/ui/Kebab";
 import { AgentProvider } from "@apps/claude/ui/agent-context";
 import { archiveAllTasks, botRingRows, fromKeyboard, markAllBotsRead, markAllTasksRead, markBotsRead, railDoorRows, railTasksRows } from "@shell/rail-menu-lib";
@@ -3340,10 +3339,6 @@ export function ClaudeRail({
   // no head. A row's press opens that chat in the right panel, the panel
   // opened when it is closed (`panel.openChat`); a draft, which has no chat,
   // keeps its ring's own press (its New task card).
-  // The Experimental "Folder after title in task rows" (owner, 2026-12-10):
-  // the count item's list's rows and a ring's hover row say the folder after
-  // the title, beside the count.
-  const placeEnd = useTaskRowPlaceEnd();
   const moreSeats = useMemo(() => {
     const out = new Map<string, { section: RailSection; hidden: number; seats: readonly RailRow[]; bots?: readonly BotPulseRow[] }>();
     for (const x of railItems) if (x.kind === "more") out.set(moreKey(x.section), x);
@@ -3510,7 +3505,7 @@ export function ClaudeRail({
       )
       .slice(0, MENU_TASKS_MAX)
       .map((t) => ({ pulse: t, row: full.get(t.key) ?? null }));
-  const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {}, placeEnd: false });
+  const menuTasks = useRef({ items: (): MoreListItem[] => [], pick: (_key: string) => {} });
   menuTasks.current = {
     items: () => menuSeats().map((st) => moreItem(st, panel.shows, (t) => dotCleared(marks.get(t.key), t))),
     // The row is looked up among EVERY task, not the fifty of this moment:
@@ -3536,14 +3531,12 @@ export function ClaudeRail({
       const href = seatHref(seat);
       if (href) void openChat(href);
     },
-    placeEnd,
   };
   useEffect(() => {
     if (!plusPops) return;
     return offerRailMenuTasks({
       items: () => menuTasks.current.items(),
       pick: (key) => menuTasks.current.pick(key),
-      placeEnd: () => menuTasks.current.placeEnd,
     });
   }, [plusPops]);
   /** ONE COUNT ITEM, in its section's last slot. */
@@ -3837,9 +3830,8 @@ export function ClaudeRail({
     const header = (
       <div className="hint-row">
         <StatusIcon {...facts.ring} quiet />
-        {facts.place && !placeEnd ? <span className="place-tag hint-row-place">{facts.place}</span> : null}
+        {facts.place ? <span className="place-tag hint-row-place">{facts.place}</span> : null}
         <span className="hint-row-title">{facts.title}</span>
-        {facts.place && placeEnd ? <span className="place-tag hint-row-place is-end">{facts.place}</span> : null}
         {facts.count ? (
           <span className="hint-row-count">
             {facts.count}
@@ -3906,7 +3898,6 @@ export function ClaudeRail({
         } else onPressInside();
       }}
       onClose={dismissToRing}
-      placeEnd={placeEnd}
       onRowMenu={(key, x, y, at, kbd) => {
         const seat = shownMore.seats.find((st) => st.pulse.key === key);
         if (seat?.pulse.session_id) openTaskMenuAt(seat, x, y, at, true, kbd);
@@ -4122,9 +4113,6 @@ export function ClaudeRail({
                   // The row's own folder or canvas, said before its title
                   // (owner, 2026-11-30; hints.ts `renderRowHint`).
                   data-hint-place={placeLabel(t)}
-                  // …or after the title, beside the count (the Experimental
-                  // "Folder after title in task rows"; hints.ts).
-                  {...(placeEnd ? { "data-hint-place-at": "end" } : {})}
                   data-hint-reply={titleOnly ? "" : reply}
                   // Beside the ring, not at the pointer (platform/lib/hints
                   // `placeBeside`): a 48px column at the window's edge.

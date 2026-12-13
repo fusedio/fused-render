@@ -90,7 +90,7 @@ describe('Preferences', () => {
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
-    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false, placeEnd: false });
+    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false });
   });
 
   // Plain locators, no agent.act: nothing here needs a recording. The rail is

@@ -6009,6 +6009,7 @@ Amended by D1644 (20px icons; the favourites too).
 
 ## D1643: A bot's row is a task's row: its name in the pill, no "Bot" or "Expert" tag (2026-12-13)
 Amends D1638.
+Amended by D1646 (the preference is removed).
 - **Decision.** In the left +'s list and the inbox's count list, a bot's or expert's row uses a task row's own cells and styles: its name stands in the pill a task's folder wears (`.place-tag`) and the last thing said stands where a task's title does (`.claude-rail-more-title`, bold while unread). The "Bot" and "Expert" tags are gone. "Folder after title in task rows" moves a bot's pill as it moves a task's. The face, its status dot, the count and the time are unchanged.
 - **Why.** Akshil, 2026-12-13: "have bot name same css and folder pill tag … remove this tag for now, we can add later … same CSS so we follow tasks css and look more uniform in for dropdown". The tag on the right on hover is left for later, as he said.
 
@@ -6016,3 +6017,8 @@ Amends D1638.
 Amends D1641.
 - **Decision.** With "Tasks on the left" on, every icon of the bar (the +, a task's ring, a favourite's glyph, a bot's face, the count, Settings) is drawn at 20px in D1641's 30px seat; the Fused logo alone fills it at 30px: 15px to each side of it in the 50px bar, 10px over and under, so two icons stand 20px apart. The seat, its wash and its hit area are unchanged. The starred tasks' section, which D1641 missed and left 4px apart, has the list's gap and box. A divider stands 10px from the icon over it and the icon under it.
 - **Why.** Akshil, 2026-12-13, of starred tasks standing tight under 30px rings: "what the heck is this"; then "have instead 15px padding left and right, and 10px on top and bottom, this is too much"; asked which he meant, "50x50 we increase padding so icon gets smaller"; of the logo, "don't mess up fused icon, fill it"; of the dividers, "reduce the padding … around divider".
+
+## D1646: The "Folder after title in task rows" preference is removed (2026-12-13)
+Amends D1643.
+- **Decision.** The Experimental preference "Folder after title in task rows" (`task_row_place_end_enabled`) is gone, with its code. A task's row, in the right rail's count list, a ring's hover row and the Tasks page, always draws its folder pill before the title, and a bot's pill before its last line. A stored key is ignored; a PUT of it names no known preference.
+- **Why.** Akshil, 2026-12-13: "remove this flag it should be off and remove code … we don't need it, bad feature — Folder after title in task rows".
