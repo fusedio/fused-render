@@ -73,6 +73,17 @@ def test_pulse_is_the_small_row_for_the_sidebar(client, tmp_path, monkeypatch):
     st, _, body = client.get("/api/bots")
     listed = next(b for b in json.loads(body)["bots"] if b["id"] == a.id)
     assert (listed["msgs"], listed["last_text"], listed["last_ts"]) == (after["msgs"], after["last_text"], after["last_ts"])
+    # The bot icon's dot (D1639): a browser the BOT handed to the reader rides the pulse as `needs_you`; the
+    # reader's own take-over does not, and neither does a bot with no hand-over at all.
+    assert "needs_you" not in after
+    a.meta.update({"control": True, "control_by": "user"})
+    a.save()
+    st, _, body = client.get("/api/bots/pulse")
+    assert "needs_you" not in next(b for b in json.loads(body)["bots"] if b["id"] == a.id)
+    a.meta.update({"control": True, "control_by": "bot"})
+    a.save()
+    st, _, body = client.get("/api/bots/pulse")
+    assert next(b for b in json.loads(body)["bots"] if b["id"] == a.id)["needs_you"] is True
     # A fresh process reads the same from the log (no cache to lean on).
     assert botmod.Bot(a.id).last_message()[:2] == (said + 1, "third line")
     full["seq"] += 2

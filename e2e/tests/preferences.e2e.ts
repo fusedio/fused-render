@@ -388,6 +388,48 @@ describe('Preferences', () => {
     await expect(browser.locator(ROW)).toContainText('Month-end close rules');
   });
 
+  // D1639: a bot's icon wears one status dot. The bots are mocked: which
+  // ones a machine has, and what they are doing, is its own.
+  test('with Tasks on the left on, a bot row in the + list wears its status dot: in progress, blocked, unread, none when done', async ({ app, browser, prefs }) => {
+    void prefs;
+    const bot = (id: string, name: string, status: string, unread: boolean) => ({
+      id,
+      name,
+      status,
+      seq: 4,
+      news_seq: 4,
+      seen_seq: unread ? 2 : 4,
+      hidden: false,
+      pinned: false,
+      face: { shape: 'hexagon', color: '#2a6fd6', icon: '' },
+      last_user_ts: 0,
+      created: 1,
+      msgs: 2,
+      last_text: 'hello',
+      last_ts: 1,
+    });
+    await browser.route({ method: 'GET', url: /\/api\/bots\/pulse(\?.*)?$/ }, async (route) => {
+      await route.fulfill({
+        json: {
+          bots: [bot('d-run', 'Runner', 'running', false), bot('d-blk', 'Blocker', 'waiting', false), bot('d-unr', 'Unreader', 'idle', true), bot('d-don', 'Doner', 'idle', false)],
+          ts: 1,
+        },
+      });
+    });
+    await leftBarOn(app, browser);
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    const dot = (name: string) => browser.locator(`${MENU} .ws-newmenu-botrow:has-text("${name}") .bot-dot`);
+    await expect(browser.locator(`${MENU} .ws-newmenu-botrow:has-text("Runner") .bot-dot.is-progress`)).toHaveCount(1);
+    await expect(browser.locator(`${MENU} .ws-newmenu-botrow:has-text("Blocker") .bot-dot.is-blocked`)).toHaveCount(1);
+    await expect(browser.locator(`${MENU} .ws-newmenu-botrow:has-text("Unreader") .bot-dot.is-unread`)).toHaveCount(1);
+    await expect(browser.locator(`${MENU} .ws-newmenu-botrow:has-text("Doner")`)).toHaveCount(1);
+    await expect(dot('Doner')).toHaveCount(0);
+    // And the Settings icon wears no dot.
+    await expect(browser.locator('nav#sidebar a[href="/preferences"] .sidebar-rail-dot')).toHaveCount(0);
+  });
+
   test('with Tasks on the left on, Open bots in the + menu opens the Bots page in a tab', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);

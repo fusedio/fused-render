@@ -352,6 +352,10 @@ def bots_pulse():
             # message, how many there are and when — and must not fetch `/api/bots` and its events for them.
             msgs, last_text, last_ts = b.last_message(n)
             row.update({"msgs": msgs, "last_text": last_text, "last_ts": last_ts})
+            # `needs_you` (D1639): the bot handed its browser to the reader (control_by "bot"), which no status
+            # says — a popped-out sign-in reads `paused` — so every bot icon's dot can show it blocked, not done.
+            if m.get("control") and m.get("control_by") == "bot":
+                row["needs_you"] = True
             if isinstance(m.get("seen_seq"), int):
                 row["seen_seq"] = m["seen_seq"]
             out.append(row)

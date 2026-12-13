@@ -500,7 +500,7 @@ a.sidebar-rail-btn {
 /* -- The Updates popover's parts (shell/UpdatesDock) ---------------------------
    The accent button, the indeterminate bar and the spinner. --on-accent is the
    token for text on an accent fill, so the button holds in both themes. The
-   rail shows an update waiting as `.sidebar-rail-dot.is-update` on Settings. */
+   No dot on Settings for an update waiting (D1639): the status bar's Updates chip says it. */
 .update-card-actions {
   display: flex;
   align-items: center;

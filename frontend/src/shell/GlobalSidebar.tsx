@@ -66,8 +66,6 @@ import { RailRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAp
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
 import { EnvCornerChip } from "@apps/canvases/EnvChip";
-import { useRestartFlow } from "@platform/lib/restart-store";
-import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
 
 // The Bots and Tasks glyphs live in shell/nav-icons.tsx (beside the Git
 // glyph the tab strip and the task head wear).
@@ -366,13 +364,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // its icon; and it is border-box against the other's `content-box`, so its 1px
   // ring ate the dot down to 5px of fill beside a 7px neighbour. One dot
   // vocabulary in this sidebar, one class that draws it.
-  // An update waiting (update-status `updateWaiting`): a dot on Settings.
-  const updateStatus = useUpdateStatus();
-  const restartFlow = useRestartFlow();
-  const updateDot = updateWaiting(updateStatus, restartFlow.stage) ? (
-    <span className="sidebar-rail-dot is-update" title="Update available. Act on it from the Updates chip in the status bar" />
-  ) : undefined;
-
   const residentDot = residentModels.length ? (
     <span
       className="sidebar-rail-dot is-resident"
@@ -506,9 +497,10 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // The Settings popover, not a straight nav — the rail otherwise has no
     // way to reach Templates/etc.
     onClick: (e) => togglePrefsMenu(e.currentTarget),
-    // An update waiting shows as a dot — else, with the Models row in this
-    // menu, a model resident in memory does (the AI Models icon's dot).
-    badge: updateDot ?? (railRides ? residentDot : undefined),
+    // NO DOT ON SETTINGS (D1639; Akshil, 2026-12-13: "in settings icon
+    // there should be no dot, it doesn't make sense remove it"): an update
+    // waiting is the status bar's Updates chip, a model in memory the AI
+    // Models row's own mark.
   };
 
   // ---- THE RAIL (owner, 2026-12-03) ----------------------------------------
