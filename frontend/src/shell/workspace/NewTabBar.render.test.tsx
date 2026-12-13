@@ -135,8 +135,9 @@ async function type(renderer: ReactTestRenderer, value: string): Promise<void> {
   });
 }
 
-function key(renderer: ReactTestRenderer, k: string): { prevented: boolean } {
+function key(renderer: ReactTestRenderer, k: string, extra: Record<string, unknown> = {}): { prevented: boolean } {
   const e = {
+    ...extra,
     key: k,
     prevented: false,
     altKey: false,
@@ -296,6 +297,28 @@ describe("Enter on a pasted address", () => {
     expect(pushed).toEqual(["/explorer/view/tmp/my%20folder"]);
   });
 
+  test("a path with a space in it under the home folder waits for Enter: no search hop while it is typed", async () => {
+    onDisk = { [HOME + "/my folder"]: true };
+    const renderer = mount();
+    await type(renderer, "~/my folder");
+    await flush();
+    expect(pushed).toEqual([]);
+    key(renderer, "Enter");
+    await flush();
+    expect(pushed).toEqual(["/explorer/view/home/me/my%20folder"]);
+  });
+
+  test("an IME's confirming Enter is the IME's: nothing asked, nothing opened", async () => {
+    onDisk = { "/tmp/data": true };
+    const renderer = mount();
+    await type(renderer, "/tmp/data");
+    const e = key(renderer, "Enter", { nativeEvent: { isComposing: true } });
+    await flush();
+    expect(e.prevented).toBe(false);
+    expect(statAsked).toEqual([]);
+    expect(pushed).toEqual([]);
+  });
+
   test("a file under ~ opens as a file", async () => {
     onDisk = { [HOME + "/notes/plan.md"]: false };
     const renderer = mount();
@@ -342,6 +365,14 @@ describe("an answer to that Enter that comes back late", () => {
   test("opens nothing once the box was emptied", async () => {
     const renderer = await pasteAndEnter();
     key(renderer, "Escape");
+    await flush(() => statGate!.resolve());
+    expect(pushed).toEqual([]);
+  });
+
+  test("opens nothing once the box was emptied and the same text put back: that is a new entry, and it waits for its own Enter", async () => {
+    const renderer = await pasteAndEnter();
+    key(renderer, "Escape");
+    await type(renderer, "/tmp/data");
     await flush(() => statGate!.resolve());
     expect(pushed).toEqual([]);
   });

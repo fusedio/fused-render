@@ -25,6 +25,7 @@ import { navigate } from "@platform/lib/router";
 import { SearchField } from "@apps/explorer/SearchField";
 import { requestSearchFocus } from "@apps/explorer/listing/search-focus";
 import { carryTyping, endTypingCarry } from "@apps/explorer/listing/typing-carry";
+import { isLiteralAddress } from "@apps/explorer/listing/path-shaped-query";
 import { showingSearchHits } from "@apps/explorer/listing/search-body-mode";
 import { useCompletion } from "@apps/explorer/listing/useCompletion";
 import { useListingSearch } from "@apps/explorer/listing/useListingSearch";
@@ -51,7 +52,10 @@ export function NewTabBar({ home, inputRef, onLeaveDown }: NewTabBarProps) {
   // THE HAND-OFF (header). A layout effect, as a file's box makes it: ahead of
   // the hook's own request, so no search goes out from this page. A path-
   // shaped query never leaves — the hook runs no search for one either
-  // (`isPathQuery`), and its Enter is the field's own.
+  // (`isPathQuery`), and its Enter is the field's own. Nor does a LITERAL
+  // ADDRESS with a space in it (`~/my folder`): it reads as a search pattern
+  // to `isPathQuery`, and the tab left for the home folder's search while
+  // the path was still being typed, ahead of the Enter that opens it.
   //
   // ONLY ONCE THE TWO VALUES AGREE (`query === q`): `searching` and the gate
   // are read off the deferred text and `isPathQuery` off the live one, so
@@ -74,7 +78,7 @@ export function NewTabBar({ home, inputRef, onLeaveDown }: NewTabBarProps) {
     if (query === "" && q === "") fired.current = false;
     if (fired.current || composing) return;
     if (query !== q || q.trim() === "") return;
-    if (!searching || !gateOpen || isPathQuery) return;
+    if (!searching || !gateOpen || isPathQuery || isLiteralAddress(query)) return;
     fired.current = true;
     // What is typed while the tab changes pages is kept for the folder's own
     // field (typing-carry.ts): the reader does not stop typing for the hop.

@@ -427,7 +427,12 @@ export function SearchField({
   // itself and acts on the answer later: what it needs to know then — the
   // text in the box now, whether the box still stands, and the text a
   // question is already out for.
+  // WHICH ENTRY, not which text (`queryGen`): the box emptied and the same
+  // address put back is a new entry that waits for its own Enter, so every
+  // change of the text starts one.
   const queryRef = useRef(query);
+  const queryGen = useRef(0);
+  if (queryRef.current !== query) queryGen.current += 1;
   queryRef.current = query;
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -436,7 +441,7 @@ export function SearchField({
       mountedRef.current = false;
     };
   }, []);
-  const bareAsking = useRef<string | null>(null);
+  const bareAsking = useRef<number | null>(null);
   // The teardown Escape and the clear button both need — an uncommitted
   // query is discarded and the box stands down from its pinned-open state.
   //
@@ -903,6 +908,11 @@ export function SearchField({
               return;
             }
             if (e.key !== "Enter") return;
+            // AN IME'S CONFIRMING ENTER IS THE IME'S (a new tab's box): it
+            // takes the composition, and opens nothing — `~/日本` being a
+            // real folder must not take the tab away from `~/日本語` in the
+            // making. (229: what WebKit reports for that key.)
+            if (bare && (e.nativeEvent?.isComposing || e.keyCode === 229)) return;
             // Decision 5: Enter resolves the field three ways. A real folder
             // navigates; a real file navigates too. Anything else falls
             // through to committing the search (decision 4's gate).
@@ -923,10 +933,10 @@ export function SearchField({
               const address = listingAddress(query, fsPath, home);
               if (address !== null) {
                 e.preventDefault();
-                // ONE QUESTION PER TEXT: a second Enter while the first is
+                // ONE QUESTION PER ENTRY: a second Enter while the first is
                 // out asks nothing more (two answers would be two hops).
-                if (bareAsking.current === query) return;
-                const asked = query;
+                const asked = queryGen.current;
+                if (bareAsking.current === asked) return;
                 bareAsking.current = asked;
                 const settle = () => {
                   if (bareAsking.current === asked) bareAsking.current = null;
@@ -934,11 +944,11 @@ export function SearchField({
                 statPath(address).then(
                   (st) => {
                     settle();
-                    // ANSWERED ONLY TO THE TEXT IT WAS ASKED ABOUT, in a box
+                    // ANSWERED ONLY TO THE ENTRY IT WAS ASKED ABOUT, in a box
                     // still standing: an answer that comes back after the
-                    // reader typed on, emptied the box or left the page
-                    // opens nothing.
-                    if (!mountedRef.current || queryRef.current !== asked) return;
+                    // reader typed on, emptied the box (the same text put
+                    // back included) or left the page opens nothing.
+                    if (!mountedRef.current || queryGen.current !== asked) return;
                     navigate(st.path, { isDir: st.is_dir });
                   },
                   settle,
