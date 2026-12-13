@@ -1,5 +1,6 @@
 import { LayoutDashboardIcon, ListIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { MenuIcons } from "@platform/ui/MenuIcons";
 import { ModeMenu, OverflowMenu } from "@apps/explorer/BarMenu";
 import { BreadcrumbBar } from "@apps/explorer/Breadcrumb";
 import { FileSearchField } from "@apps/explorer/FileSearchField";
@@ -44,12 +45,12 @@ export function CanvasFolder({ path, home, sync, url, listing, select }: {
         <CanvasModes path={path} listing={listing} select={select} />
         {!listing && (
           <OverflowMenu title="Canvas actions" items={[
-            ...(url ? [{ label: "Open in workbench", onClick: () => window.open(url, "_blank", "noopener,noreferrer") }] : []),
+            ...(url ? [{ label: "Open in workbench", icon: MenuIcons.open, onClick: () => window.open(url, "_blank", "noopener,noreferrer") }] : []),
             ...canvasMenuRows(path, home).share,
           ]} />
         )}
       </TopbarActions>
-      {listing ? <Listing fsPath={path} barChrome /> : <FileSearchField active folder fsPath={path} />}
+      {listing ? <Listing fsPath={path} barChrome hasWorkbenchMode /> : <FileSearchField active folder fsPath={path} />}
     </PathStatus.Provider>
   );
 }

@@ -133,6 +133,7 @@ export default function Listing({
   fsPath,
   provisional = false,
   barChrome = false,
+  hasWorkbenchMode = false,
 }: {
   fsPath: string;
   // `provisional`: this Listing is rendering inside the pre-stat loading
@@ -151,6 +152,8 @@ export default function Listing({
   // row instead of at the far end of the bar. False for every other host: the
   // learn variant has no crumb bar to claim.
   barChrome?: boolean;
+  /** The mode switch already opens this folder as a canvas. */
+  hasWorkbenchMode?: boolean;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
   // The resolution itself lives in useSnapshotForFolder (listing/), extracted
@@ -782,7 +785,10 @@ export default function Listing({
       create: own.create,
       clipboard: own.clipboard,
     };
-    if (folderCanvas) return entryMenu("canvas", { ...rows, ...canvasRows(normDir(fsPath)) });
+    if (folderCanvas) {
+      const { open, share } = canvasRows(normDir(fsPath));
+      return entryMenu("canvas", { ...rows, open: hasWorkbenchMode ? [] : open, share });
+    }
     return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
   folderMenuRef.current = () => buildFolderMenu();

@@ -17,6 +17,9 @@ describe('Canvas folder', () => {
     const page = browser.frameLocator(tabFrame('example'));
     await expect(page.getByRole('cell', 'canvas.toml')).toBeVisible();
     await expect(page.getByRole('radio', 'Workbench')).toBeVisible();
+    await page.getByRole('button', 'Folder actions').tap();
+    await expect(page.getByText('Download canvas')).toBeVisible();
+    await expect(page.getByText('Open as Canvas')).toHaveCount(0);
   });
 
   const canvasTest = test.extend<{ canvas: string }>({

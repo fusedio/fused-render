@@ -462,7 +462,7 @@ function StatView({
               if (!listing) navigateUrl(workspace, { stay: true });
             }} />
           </TopbarActions>
-          <Listing fsPath={fsPath} barChrome />
+          <Listing fsPath={fsPath} barChrome hasWorkbenchMode />
         </>
       );
     } else if (s.is_dir && s.templates.length === 0) {
