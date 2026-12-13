@@ -2094,3 +2094,31 @@ def test_update_supported_follows_start_rules(monkeypatch):
     assert update.supported() is False
     monkeypatch.setenv(DEV_MANAGER_ENV, "1")
     assert update.supported() is True
+
+
+def test_beta_updates_persist_and_immediately_check_the_selected_feed(tmp_path, monkeypatch):
+    import threading
+    from fused_render.update import common, mac
+
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["update"]["beta"] is False
+    assert client.put("/api/prefs", json={"beta_updates": 1}, headers=FUSED).status_code == 400
+    manager = mac.UpdateManager(method="dmg", check_only=True)
+    monkeypatch.setattr(mac, "_manager", manager)
+    urls = []
+    done = threading.Event()
+
+    def fetch(url):
+        urls.append(url)
+        return {"version": "99.0.0" if url.endswith("beta.json") else "0.0.1"}
+
+    monkeypatch.setattr(common, "fetch_manifest", fetch)
+    monkeypatch.setattr(manager, "maybe_auto_install", done.set)
+    for enabled, feed in [(True, "/beta.json"), (False, "/latest.json")]:
+        done.clear()
+        result = client.put("/api/prefs", json={"beta_updates": enabled}, headers=FUSED)
+        assert result.json()["update"] == {"beta": enabled, "auto_download": False}
+        assert json.loads((home / "prefs.json").read_text())["beta_updates"] is enabled
+        assert done.wait(5)
+        assert urls[-1].endswith(feed)
+        assert manager.status()["latest_version"] == ("99.0.0" if enabled else None)

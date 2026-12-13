@@ -2,6 +2,7 @@
 // renders in the modal's iframe titled "Preferences". Switch names carry their info button's
 // label ("Reader About Reader") and group buttons their setting count
 // ("Chats & tasks 9"), so both are matched by their start.
+import type { WebFixtures } from '@e2e-dev/web';
 import { describe, expect } from 'e2e';
 import { test } from './shell-helpers.ts';
 
@@ -24,6 +25,42 @@ async function reopenFlags(browser: any) {
 }
 
 describe('Preferences', () => {
+  // The test server is a CLI install. Simulate only the packaged app's
+  // capability flag and use real preference writes without contacting the CDN.
+  for (const enable of [true, false]) {
+    test(`beta updates stay ${enable ? 'on' : 'off'} after reopening Preferences`, async ({ app, browser }) => {
+      const api = new URL('/api/prefs', app.baseUrl);
+      const setBeta = async (beta_updates: boolean) => {
+        const res = await fetch(api, {
+          method: 'PUT', headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ beta_updates }),
+        });
+        if (!res.ok) throw new Error('Failed to set beta preference');
+      };
+      const original = (await (await fetch(api)).json()).update;
+      await browser.route({ method: 'GET', url: /\/api\/prefs(\?.*)?$/ }, async (route) => {
+        const body = (await (await route.fetch()).json()) as { unavailable: Record<string, string> };
+        delete body.unavailable.update;
+        await route.fulfill({ json: body });
+      });
+      const page = browser.frameLocator(PREFS_MODAL_FRAME);
+      const beta = (checked: boolean) => page.getByRole('switch', /^Include beta releases/, { checked });
+      try {
+        await setBeta(!enable);
+        await app.open('/preferences');
+        await beta(!enable).click();
+        await beta(enable).waitFor();
+        await browser.reload();
+        await app.open('/preferences');
+
+        await expect(beta(enable)).toBeVisible();
+        expect((await (await fetch(api)).json()).update).toEqual({ ...original, beta: enable });
+      } finally {
+        await setBeta(original.beta);
+      }
+    });
+  }
+
   // The Appearance choice lives in the browser's localStorage (theme.ts), so
   // the reload keeps it while the next test's fresh context starts on Dark.
   test('choosing Light appearance is kept after a reload', async ({ app, agent, browser }) => {
@@ -232,9 +269,9 @@ describe('Preferences', () => {
   // One behaviour a test; each turns the bar on for itself (`leftBarOn`).
   const PLUS = 'nav#sidebar button[data-rail-door="new-tab"]';
   const STRIP = '.ws-strip-new';
-  const root = (browser: any, item: string) => browser.locator(`${MENU} > [role="menuitem"]:has-text("${item}")`);
+  const root = (browser: WebFixtures["browser"], item: string) => browser.locator(`${MENU} > [role="menuitem"]:has-text("${item}")`);
   const MENU = '.ws-newmenu:not(.ws-newmenu-sub)';
-  const head = (browser: any, name: string, item: string) =>
+  const head = (browser: WebFixtures["browser"], name: string, item: string) =>
     browser.locator(`.ws-newmenu-nest[aria-label="${name}"] > [role="menuitem"]:has-text("${item}")`);
   // The pointer resting on a row opens its list. Moved by its coordinates:
   // while the menu is up the page behind takes no locator's hover, and with

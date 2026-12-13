@@ -221,6 +221,15 @@ const ENTRIES = [
     keywords: "update upgrade version download install auto release check now",
   },
   {
+    id: "beta-updates",
+    needs: "update",
+    group: "general",
+    section: "Windows & updates",
+    label: "Include beta releases",
+    description: "Try new builds early. Turn this off to wait for the next stable update without downgrading.",
+    keywords: "beta stable updates channel release preview",
+  },
+  {
     id: "rollback",
     needs: "update",
     group: "general",

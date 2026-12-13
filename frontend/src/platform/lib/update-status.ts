@@ -8,7 +8,7 @@
 // ServerStatusBanner's 5s one — see UpdateBadge.tsx's header for why.
 import { useSyncExternalStore } from "react";
 
-import { getConfig, updateCheck, updateInstall, type UpdateStatus } from "@platform/lib/api";
+import { getConfig, onPrefsWrittenElsewhere, updateCheck, updateInstall, type UpdateStatus } from "@platform/lib/api";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { restartInFlight, type RestartStage } from "@platform/lib/restart-flow";
 
@@ -37,6 +37,7 @@ const RETURN_CHECK_GAP_MS = 30 * 60_000;
 let current: UpdateStatus | null = null;
 const listeners = new Set<() => void>();
 let started = false;
+let unsubscribePrefs: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 // When a check was last TRIGGERED from here — bumped only by the return
 // trigger below. The 60s poll does not touch it: that poll only reads
@@ -258,6 +259,15 @@ async function onReturn(): Promise<void> {
 function ensureStarted(): void {
   if (started) return;
   started = true;
+  // Preferences runs in its own frame. Refresh open update surfaces as soon
+  // as the server changes feeds, instead of leaving the old offer up for 60s.
+  let beta: boolean | undefined;
+  unsubscribePrefs = onPrefsWrittenElsewhere((prefs) => {
+    const next = prefs.update?.beta;
+    if (next === undefined || next === beta) return;
+    beta = next;
+    pokeUpdateStatus();
+  });
   // Registered once for the life of the page, alongside the one shared poll:
   // three surfaces subscribe to this store and none of them should own a
   // listener. `focus` catches the app being brought forward, and
@@ -280,6 +290,8 @@ export function resetUpdateStatusForTests(): void {
   generation += 1;
   current = null;
   started = false;
+  unsubscribePrefs?.();
+  unsubscribePrefs = undefined;
   listeners.clear();
 }
 
