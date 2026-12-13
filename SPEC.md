@@ -70,6 +70,13 @@ The differentiating feature is the **renderable HTML** system: HTML files can ca
 
 - **FS-1** Directory listing with name, size, modified time, type; sortable columns (sort state in URL params `sort`/`order`; **name** sorts purely alphabetically with dirs and files interleaved, **size**/**mtime** group dirs first since a dir has neither meaningfully; dot-entries always last).
 - **FS-2** Breadcrumb navigation. *(tree pane, keyboard nav: follow-up)*
+  AS OF D1642, over what follows: the path bar opens with an Up button (↑,
+  "Up one folder") that goes to the parent folder, disabled at a root and
+  absent on remote locations. While a search shows results, its "Path in …"
+  header row carries a two-way switch, the open folder's name or "This Mac"
+  ("This computer" off a Mac); "This Mac" runs the same query from the home
+  root, the search the home page's box uses. The scope returns to the folder
+  on navigation or when the search is cleared.
 - **FS-3** **DECIDED:** the explorer browses the **entire computer** — there is no root-scoping concept. The CLI may take a *start directory* (`--start-dir`, default home) but it is only the initial UI location, not a restriction.
 - **FS-4** v1 shows all files including dotfiles. *(hide/toggle: follow-up)*
 - **FS-5** Opening a file shows its preview (§5); opening a directory navigates into it. **What OPENS is a plain press's RELEASE, provided it never left the row — no drag, no sweep — or `Enter`; a MODIFIED press (Shift/Mod) only selects — on every row, in every listing, at every window width** (FS-15, D460). *This clause has gone through three shapes. It first said a single click opened, with a second click model taking over "with the split preview pane on" — two press models chosen by a pane the user no longer switched on (FS-9), so the same click in the same folder opened a file or not depending on how wide the window happened to be. That became double-click-opens, uniformly, because the pane still needed a plain click to be able to SELECT a row without navigating away from it — the pane's own Preview mode showed whatever was selected. D460 deleted that dependency (the pane is folder-scoped now, FS-10/FS-11) and with it the reason double-click ever existed, so a plain click is back to opening — this time for every row in every listing alike, with no width or pane-state exception anywhere in it.*
