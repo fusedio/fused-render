@@ -47,6 +47,7 @@ import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
+import { railOnLeft } from "@platform/lib/rail-side";
 // The Tasks page test, for an app (the panel chat) that may reach this lib
 // but not the Tasks tab's own (check-boundaries).
 export { isTasksUrl } from "@shell/tasks-tab-lib";
@@ -658,13 +659,16 @@ export type SectionSlots = Record<RailSection, number>;
 /** The px one slot takes in the list (claude-rail.css: a 28px seat and the
  *  4px gap), and what the tabs' hairline adds (1px, 2px margins, its gap). */
 const SLOT_PX = 32;
+/** …and on the left bar (D1641, workspace.css "THE LEFT BAR'S MEASURE"): a
+ *  30px icon and the 10px gap. */
+const SLOT_PX_LEFT = 40;
 const SECTION_SEP_PX = 9;
 
 /** HOW MANY SLOTS FIT A LIST `px` TALL (its box, wash padding included — the
  *  padding is what the last slot's missing gap gives back), `sep` when the
  *  tabs' hairline stands in it. */
 export function slotsThatFit(px: number, sep: boolean): number {
-  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / SLOT_PX));
+  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / (railOnLeft() ? SLOT_PX_LEFT : SLOT_PX)));
 }
 
 /**

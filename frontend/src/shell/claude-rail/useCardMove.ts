@@ -133,7 +133,7 @@ export interface CardMove {
    *  ` is-dragging`, ` is-front` (pressed last, rail-move-lib `raised`) —
    *  "" while none applies, so a card with nothing to move renders as it was. */
   className: string;
-  /** For a CHAT's box (D1640): the head row's caption where a press would
+  /** For a CHAT's box (D1641): the head row's caption where a press would
    *  grab it — "Click and drag to pin the chat" on a non-pin, "…to move…" on
    *  a pinned one — and nowhere else in the box (platform/lib/hints
    *  `data-hint-grab`). Empty while the head grabs nothing. */

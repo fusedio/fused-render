@@ -14561,6 +14561,17 @@ off side.
   tasks keep their section and a bot pinned to the foot its seat. And every
   open of a task from the left bar shows its place as the active left tab
   with its chat in the right panel, on the Tasks page too.
+  AS OF D1640, over the inbox above: an unread or blocked item nothing has
+  moved on for a week leaves the bar (one in progress stays); the bar draws
+  five rings at most, tasks and bots together, the rest behind one count
+  item whose list rows them and opens on "Mark all as read" (that list's
+  items only); a list bot's card stands at the list's top; a bot's
+  right-click has Pin / Unpin; "Mark as unread" is offered with the chat on
+  screen too and kept until it closes.
+  AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
+  apart, in a 50px bar; the list has no edge fade; a movable window's border
+  lights only where a press would drag it, with the caption "Click and drag
+  to pin the chat".
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.

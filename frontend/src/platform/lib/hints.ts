@@ -69,7 +69,7 @@ function hintOf(target: EventTarget | null): Element | null {
   return (el.getAttribute("data-hint") || "").trim() ? el : null;
 }
 
-/** A HINT FOR THE PART THAT GRABS ONLY (D1640; owner, 2026-12-13: "when
+/** A HINT FOR THE PART THAT GRABS ONLY (D1641; owner, 2026-12-13: "when
  *  border shows and when pointer is in draggable areas, there should be a
  *  tooltip saying click and drag to pin the chat"). A box that says
  *  `data-hint-grab="<selector>"` beside its `data-hint` captions only the
