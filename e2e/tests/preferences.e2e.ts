@@ -430,6 +430,57 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar a[href="/preferences"] .sidebar-rail-dot')).toHaveCount(0);
   });
 
+  // D1640: the left bar's inbox shows five rings at most; the rest stand
+  // behind one count item whose list starts with "Mark all as read". Unread
+  // with nothing new for a week is not on the bar at all. Bots are mocked.
+  test('with the inbox on the left bar, five rings show and the rest wait behind the count item; week-old unread is gone', async ({ app, browser, prefs }) => {
+    void prefs; // puts both switches back in its finally
+    const now = Math.floor(Date.now() / 1000);
+    const bot = (id: string, status: string, unread: boolean, at: number) => ({
+      id,
+      name: id,
+      status,
+      seq: 4,
+      news_seq: 4,
+      seen_seq: unread ? 2 : 4,
+      hidden: false,
+      pinned: false,
+      face: { shape: 'hexagon', color: '#2a6fd6', icon: '' },
+      last_user_ts: 0,
+      created: at,
+      msgs: 2,
+      last_text: 'hello',
+      last_ts: at,
+    });
+    const bots = [
+      ...[1, 2, 3, 4, 5, 6].map((i) => bot(`in-run-${i}`, 'running', false, now - i * 60)),
+      bot('in-new', 'idle', true, now - 3600),
+      bot('in-old', 'idle', true, 1),
+    ];
+    await browser.route({ method: 'GET', url: /\/api\/bots\/pulse(\?.*)?$/ }, async (route) => {
+      await route.fulfill({ json: { bots, ts: 1 } });
+    });
+    const res = await fetch(new URL('/api/prefs', app.baseUrl), {
+      method: 'PUT',
+      headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tasks_inbox_enabled: true }),
+    });
+    expect(res.status).toBe(200);
+    await leftBarOn(app, browser);
+    const BAR = 'nav#sidebar .claude-rail-chats';
+    await browser.locator(`${BAR} [data-rail-more]`).waitFor();
+
+    await expect(browser.locator(`${BAR} a[data-bot-id]`)).toHaveCount(5);
+    await expect(browser.locator(`${BAR} [data-rail-more]`)).toHaveCount(1);
+    await expect(browser.locator('nav#sidebar a[data-bot-id="in-old"]')).toHaveCount(0);
+
+    await browser.locator(`${BAR} [data-rail-more]`).click();
+    const LIST = '.claude-rail-more-list';
+    await expect(browser.locator(`${LIST} [data-more-act="read-all"]`)).toHaveText('Mark all as read');
+    await expect(browser.locator(`${LIST} [data-bot-id]`)).toHaveCount(2);
+    await expect(browser.locator(`${LIST} [data-bot-id="in-old"]`)).toHaveCount(0);
+  });
+
   test('with Tasks on the left on, Open bots in the + menu opens the Bots page in a tab', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
