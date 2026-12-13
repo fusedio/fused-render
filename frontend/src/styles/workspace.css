@@ -1528,8 +1528,8 @@ html.ws-panel-detaching * {
    be 30x30" — then: "top and bottom padding … 5px instead 10px, because
    otherwise padding between icons would be 20px rather than 10px gap"). With
    the tasks on it, every item of the bar — the +, a task's ring, a bot's
-   face, the count item, Settings — is a 30px icon in a 50 × 40 box: 10px to
-   each side of it, 5px over and under, so two icons stand 10px apart. The
+   face, the count item, Settings — is a 30px seat in a 50 × 40 box: 10px to
+   each side of it, 5px over and under (its icon 20px since D1644, below). The
    bar is that box's 50px and its edge line. A task's ring is the Tasks
    list's 16px one drawn at 30 (every mark inside it scales with it); a bot's
    face is drawn at 30 too ("reduce size of bots icons": it stood at 27 beside
@@ -1545,30 +1545,31 @@ html.ws-panel-detaching * {
   width: 30px;
   height: 30px;
 }
+/* THE ICON IS 20px IN THAT 30px SEAT (D1644; owner, 2026-12-13: "have
+   instead 15px padding left and right, and 10px on top and bottom, this is
+   too much" — "50x50 we increase padding so icon gets smaller"): 15px to
+   each side of it and 10px over and under, so two icons stand 20px apart.
+   The seat, its wash and its hit area keep D1641's measure. */
 :root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg,
 :root.ws-host.tasks-left #sidebar .sidebar-rail-logo svg {
-  width: 30px;
-  height: 30px;
+  width: 20px;
+  height: 20px;
 }
-:root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg.lucide {
-  stroke-width: 1.5;
-}
-:root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-bots) {
+:root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
   gap: 10px;
 }
 :root.ws-host.tasks-left #sidebar .claude-rail-chat > .schedule-ring {
-  transform: scale(1.875);
+  transform: scale(1.25);
 }
 :root.ws-host.tasks-left #sidebar .claude-rail-more-count {
-  font-size: 14px;
+  font-size: 12px;
 }
-/* The face's drawing is three quarters of its box (Face's viewBox): a 40px
-   box, 5px of it over each edge of the seat, puts a 30px face in the 30px
-   seat — as big as a ring, where it stood well over one. */
+/* The face's drawing is three quarters of its box (Face's viewBox): a 28px
+   box puts a 21px face in the middle of the 30px seat — as big as a ring. */
 :root.ws-host.tasks-left #sidebar .claude-rail-bot-face {
-  width: 40px;
-  height: 40px;
-  margin: -5px;
+  width: 28px;
+  height: 28px;
+  margin: 1px;
 }
 :root.ws-host.tasks-left #sidebar .sidebar-rail-sep {
   width: 30px;
@@ -1579,9 +1580,17 @@ html.ws-panel-detaching * {
 :root.ws-host.tasks-left #sidebar :is(.claude-rail-chat, .claude-rail-bot)::after {
   inset: -5px -10px;
 }
-:root.ws-host.tasks-left #sidebar :is(.claude-rail-chats, .claude-rail-bots) {
+:root.ws-host.tasks-left #sidebar :is(.claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
   padding: 5px 0;
   margin: -5px 0;
+}
+/* THE FAVOURITES ARE ITEMS OF THE BAR TOO (owner, 2026-12-13, of starred
+   tasks standing 4px apart: "30x30px should be icon and have left and right
+   10px and 5px on top and bottom"): the same gap and box as the list above,
+   and their floor (claude-rail.css `--fav-floor`) counted in this measure's
+   40px rows. */
+:root.ws-host.tasks-left #sidebar .claude-rail-favs {
+  min-height: calc(var(--fav-floor, 3) * 40px);
 }
 /* The list is as tall as its rows at this measure (claude-rail.css
    `--list-rows`), and NO FADE at its edges (owner, 2026-12-13: "we have fade

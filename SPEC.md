@@ -14579,6 +14579,8 @@ off side.
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
   to pin the chat".
+  AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
+  apart; the starred tasks stand at the same measure.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.
