@@ -5942,7 +5942,7 @@ Amended by D1630, D1631, D1634, D1636.
 
 ## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
 Amends D1619, D1624, D1629.
-Amended by D1631, D1632.
+Amended by D1631, D1632, D1638 (experts are listed).
 - **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
 - **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.
 
@@ -5979,3 +5979,8 @@ Amends D1629.
 Amends D1624.
 - **Decision.** With "Tasks on the left" on, the left bar's "+ New task in <folder>" on a tab that names no folder of its own (Home, Tasks, Bots, Apps…) shows the default folder as the active left tab (the tab already on it, else a new one) and opens the panel on that folder's new chat, one history step: Back takes both. The keyboard goes to the chat's composer. On a canvas, folder or file tab the row's folder is already on screen, so the tab stays as it was. The tab bar's "Ask AI" is unchanged: it opens the panel only.
 - **Why.** Akshil, 2026-12-13: "in left rail we have +, for + new task in ..., if not already open it should open the left tab as well. so in home tasks etc it will open fused". The same pairing as a ring's open from the left bar (D1633): the chat and the place it is about read as one.
+
+## D1638: Experts are rows of the left +'s list too, tagged "Expert" (2026-12-13)
+Amends D1630.
+- **Decision.** With "Tasks on the left" on, the left +'s list holds every expert the Bots page lists, among the tasks and bots: its face, its name, an "Expert" tag where a bot wears "Bot", its last line (what it is about until it has a chat) and how long ago; no message count. It is seated as a bot is: working reads as In progress, anything else Done, newest first within a rank. A press opens it on the Bots page in a tab. Hidden bots stay off the list. The inbox list (D1632) is unchanged: an expert has no unread, so it never calls for the reader there.
+- **Why.** Akshil, 2026-12-13: "it should show expert bots". D1630 left experts out on the ground that an expert's session would row as a task, but the server lists no expert session as a task (`_expert_session`), so an expert was nowhere in the menu.
