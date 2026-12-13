@@ -5909,7 +5909,7 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
@@ -5974,3 +5974,8 @@ Amends D1629.
 Amends D1629.
 - **Decision.** Wherever the + menu has a Search row (the tab bar's; not the left bar's, D1631), that row is a text field that takes the keyboard as the menu opens, caret blinking. The first character typed, or a paste, closes the menu and opens the window's search (`openSearch(from, seed)`) on that text, the caret after it; an IME composition is handed over whole at its end. Enter on the empty field opens the search empty; ArrowDown, ArrowUp, Tab and Esc are the menu's as before. The shortcut hint stays at the row's end.
 - **Why.** Akshil, 2026-12-13: "when we click on + the first thing active will be search so search will be active input and will have cursor blinking … when you type or paste the cmd k prompt will show up and show you your stuff". One field for the query (the search's own), so the menu never grows a second result list.
+
+## D1637: The left +'s "New task in Fused" brings the Fused folder's tab too (2026-12-13)
+Amends D1624.
+- **Decision.** With "Tasks on the left" on, the left bar's "+ New task in <folder>" on a tab that names no folder of its own (Home, Tasks, Bots, Apps…) shows the default folder as the active left tab (the tab already on it, else a new one) and opens the panel on that folder's new chat, one history step: Back takes both. The keyboard goes to the chat's composer. On a canvas, folder or file tab the row's folder is already on screen, so the tab stays as it was. The tab bar's "Ask AI" is unchanged: it opens the panel only.
+- **Why.** Akshil, 2026-12-13: "in left rail we have +, for + new task in ..., if not already open it should open the left tab as well. so in home tasks etc it will open fused". The same pairing as a ring's open from the left bar (D1633): the chat and the place it is about read as one.

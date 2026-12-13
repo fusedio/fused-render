@@ -14562,6 +14562,10 @@ off side.
   open of a task from the left bar shows its place as the active left tab
   with its chat in the right panel, on the Tasks page too.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
+  AS OF D1637: the left +'s "New task in <folder>", on a tab that names no
+  folder of its own (Home, Tasks, Bots…), also shows the default folder as
+  the active left tab, the new chat riding on that history step. A canvas,
+  folder or file tab stays as it is.
   AS OF D1635 and D1636 (both with the preference on or off): a rail window
   has no pin icon — it is pinned by dragging its head, a pinned window keeps
   its ×, the Pin button shows only under keyboard focus — a pinned task's

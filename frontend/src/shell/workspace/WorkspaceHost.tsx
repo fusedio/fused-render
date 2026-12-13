@@ -38,6 +38,7 @@ import {
   navigateUrl,
   type NavCall,
   type NavDetail,
+  urlForFsPath,
   VIEW_PREFIX,
 } from "@platform/lib/router";
 import { attachEmbedUrlChange, detachEmbedUrlChange, type UrlChangeHook } from "@platform/lib/layout-codec";
@@ -2187,7 +2188,7 @@ export default function WorkspaceHost({
   const live = useRef({ modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab });
   live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
-  const openHomeRef = useRef<() => void>(noop);
+  const openHomeRef = useRef<(overTab?: boolean) => void>(noop);
   // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
   // THIS document so it covers the window as the sidebar's does — a tab's
   // frame could only cover itself.
@@ -2589,7 +2590,7 @@ export default function WorkspaceHost({
   };
   // The + is the ACTIVE TAB's Claude home, fixed at the click (WS-21): the
   // place's target, else the default Fused folder.
-  openHomeRef.current = () => {
+  openHomeRef.current = (overTab = false) => {
     const file = railNewTask.target || config.fused_dir;
     if (!file) return;
     // THE KEYBOARD GOES TO ITS COMPOSER: a chat focuses itself only as its
@@ -2605,7 +2606,11 @@ export default function WorkspaceHost({
     const asker = document.activeElement;
     const hand = (left: number) => {
       const at = document.activeElement;
-      if (at && at !== asker && at !== document.body) return;
+      // …a tab's frame aside when this open brought that tab itself
+      // (`overTab`, D1637): the frame took the keyboard as it came on
+      // screen, not the reader.
+      const cameWithTab = overTab && at instanceof HTMLIFrameElement && at.classList.contains("ws-frame");
+      if (at && at !== asker && at !== document.body && !cameWithTab) return;
       if (focusAnyChatComposer() || left <= 0) return;
       window.setTimeout(() => hand(left - 1), 100);
     };
@@ -2647,6 +2652,10 @@ export default function WorkspaceHost({
     return last(dir) || dir || "Fused";
   }, [railPlace, railNewTask.target, config.fused_dir]);
   const homeKnown = !!railNewTask.target || railPlace.kind !== "canvas";
+  // The default folder's page, for a tab that names no folder of its own
+  // (D1637); null on a tab that does, and on a canvas whose folder is not
+  // known yet.
+  const homeTabHref = !railNewTask.target && homeKnown && config.fused_dir ? urlForFsPath(config.fused_dir) : null;
   const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
   useEffect(() => {
     if (!homeKnown || homeSeen.current === homeOf) return;
@@ -2767,7 +2776,20 @@ export default function WorkspaceHost({
           // closed (D1624; `openHomeRef`): what the bar's New task door's
           // double-click did, now that the bar has no such door.
           menuReturn.current = null;
-          openHomeRef.current();
+          // FROM THE LEFT BAR, THE FOLDER'S TAB COMES TOO (D1637; Akshil,
+          // 2026-12-13: "if not already open it should open the left tab as
+          // well. so in home tasks etc it will open fused"): a page with no
+          // folder of its own (Home, Tasks, Bots…) gets the default folder
+          // as the active tab — the tab already on it, else a new one — and
+          // the new chat rides on that history step, as a ring's open does
+          // (D1633). A canvas, folder or file tab is the row's folder
+          // already: it stays.
+          const withTab = rail && !!homeTabHref;
+          if (withTab) {
+            now.current.open(homeTabHref, { newTab: true });
+            R.joinRightUntil = performance.now() + 1500;
+          }
+          openHomeRef.current(withTab);
         }}
         onNewApp={() => {
           menuReturn.current = null;
@@ -2797,7 +2819,7 @@ export default function WorkspaceHost({
   const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag],
+    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag, homeTabHref],
   );
   // THE STRIP'S END (D1624, D1625; Akshil, 2026-12-12: "ask ai in the
   // remaining 80px with the default harness icon. instead of the expand

@@ -328,6 +328,25 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
+  // D1637: on a page with no folder of its own (Home here), that row also
+  // shows the default folder as the active tab, the new chat beside it.
+  test('with Tasks on the left on, New task in Fused also shows the Fused folder as the active tab', async ({ app, browser, prefs }) => {
+    void prefs;
+    await leftBarOn(app, browser);
+    const tabs = browser.locator('.ws-tab');
+    const before = await tabs.count();
+    await browser.locator(PLUS).click();
+    await browser.locator(MENU).waitFor();
+
+    await root(browser, 'New task in Fused').click();
+
+    await expect(browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)')).toBeVisible();
+    await expect(tabs).toHaveCount(before + 1);
+    const url = new URL(await browser.url());
+    expect(url.pathname.startsWith('/explorer/view/')).toBe(true);
+    expect(decodeURIComponent(url.search)).toContain('_right=chat:');
+  });
+
   test('with Tasks on the left on, Open tasks in the + menu opens the Tasks page in a tab', async ({ app, browser, prefs }) => {
     void prefs;
     await leftBarOn(app, browser);
