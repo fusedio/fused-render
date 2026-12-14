@@ -115,9 +115,10 @@ describe('Tabs', () => {
     await field.fill('zebra');
 
     // The Cmd+K palette ranks one mixed list (no group heads); a row's type is its meta column.
+    // A Locator has no `.locator()` (e2e): the meta column is a `has` filter.
     const hit = browser.locator('.lv-row').filter({ hasText: 'Quarterly zebra census' });
     await expect(hit).toBeVisible();
-    await expect(hit.locator('.lv-meta').filter({ hasText: 'Task' })).toBeVisible();
+    await expect(hit.filter({ has: browser.locator('.lv-meta').filter({ hasText: 'Task' }) })).toBeVisible();
   });
 
   // Plain locators throughout: no agent.act (real-HOME data).

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:32:25.930Z",
+  "createdAt": "2026-12-14T16:51:48.936Z",
   "payload": {
     "actions": [
       {
@@ -24,7 +24,7 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Tapped the \"Models\" tab in the AI Models page; it is now selected and the path is /ai-models/local. The catalog is still showing \"Reading the model catalog…\".",
+    "summary": "The Models tab of the AI Models page is open. The path is /ai-models/local and the \"Models\" tab is selected. The page shows \"What this Mac can do\" with Text generation models (Liquid 2.5, Qwen 3.5).",
     "startPath": "/ai-models/playground?_tabs=%2Fhome,.",
     "endPath": "/ai-models/local?_tabs=%2Fhome,.",
     "endAnchors": [
@@ -47,19 +47,32 @@
         "text": "Text generation"
       },
       {
-        "text": "Image generation"
+        "text": "Engine files"
       },
       {
-        "text": "Speech to text"
+        "role": "heading",
+        "name": "Text generation"
       },
       {
-        "text": "Text to speech"
+        "text": "Ask questions, draft text and write code — all on this Mac, nothing sent anywhere."
       },
       {
-        "text": "Search & similarity"
+        "text": "Needs a one-time download"
       }
     ],
     "goneAnchors": [
+      {
+        "role": "status",
+        "name": "Loading chats"
+      },
+      {
+        "role": "status",
+        "name": "Loading favourite chats"
+      },
+      {
+        "role": "status",
+        "name": "Loading pinned bots"
+      },
       {
         "role": "tab",
         "name": "Playground",
@@ -72,10 +85,18 @@
         "name": "Models"
       },
       {
-        "text": "Reading the model catalog…"
+        "text": "Writing & chat"
+      },
+      {
+        "name": "668 MB download — judged against this machine's memory",
+        "text": "668 MB"
+      },
+      {
+        "role": "button",
+        "name": "Download Liquid 2.5"
       }
     ],
-    "endWaitMs": 12906,
+    "endWaitMs": 10207,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

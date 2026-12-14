@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-14T10:44:55.057Z",
+  "createdAt": "2026-12-14T16:45:17.501Z",
   "payload": {
     "actions": [
       {
@@ -9,7 +9,7 @@
         "target": {
           "role": "searchbox",
           "name": "Search settings",
-          "placeholder": "Search 66 settings",
+          "placeholder": "Search 67 settings",
           "within": "Preferences"
         },
         "value": "reader"
@@ -27,14 +27,14 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. Results now show \"1 setting matches “reader”\": the Reader switch under General › Tools. Every other group's count is 0.",
+    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. Results filtered to \"1 setting matches “reader”\": the Reader switch under General › Tools. All other groups show 0.",
     "startPath": "/home",
     "endPath": "/home",
     "endAnchors": [
       {
         "role": "searchbox",
         "name": "Search settings",
-        "placeholder": "Search 66 settings",
+        "placeholder": "Search 67 settings",
         "value": "reader"
       },
       {
@@ -70,7 +70,7 @@
       {
         "role": "searchbox",
         "name": "Search settings",
-        "placeholder": "Search 66 settings"
+        "placeholder": "Search 67 settings"
       },
       {
         "role": "heading",
@@ -101,7 +101,7 @@
         "text": "Default"
       }
     ],
-    "endWaitMs": 12367,
+    "endWaitMs": 13437,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",
