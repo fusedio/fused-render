@@ -1442,7 +1442,12 @@ export function ComposerCard({
   attachmentsRef.current = attachments;
   useEffect(() => {
     if (!holdsPanelDraft || !file) return;
-    return registerDraftHold(file, () => dirtyRef.current || (attachmentsRef.current?.().length ?? 0) > 0);
+    // A saved draft's files still on their way in (`restoring`) hold too: the
+    // tray is empty only until they land (Bugbot on #2931).
+    return registerDraftHold(
+      file,
+      () => dirtyRef.current || restoring.current > 0 || (attachmentsRef.current?.().length ?? 0) > 0,
+    );
   }, [holdsPanelDraft, file]);
 
   // ---- THE SESSION COMPOSER'S AUTOSAVE ------------------------------------
