@@ -51,7 +51,7 @@ export const CANVAS_ENTRY = "canvas.toml";
 // clone when it has none, `web` the hosted workbench page's parts.
 export interface CanvasFolderInfo {
   canvas: { env: string; name: string } | null;
-  open: { how: "copy"; env: string; name: string; id: string } | { how: "clone"; env: string; name: string } | null;
+  open: { how: "copy"; env: string; name: string; id: string } | null;
   web: { base: string; name: string; handle: string | null } | null;
   signed_in: boolean;
 }
@@ -132,7 +132,7 @@ function openInWorkbench(dir: string, known: string | null | undefined): void {
 // second copy.
 const opening = new Set<string>();
 
-// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1652):
+// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1662):
 //   a `user/<name>` clone or reference copy  its canvas page, which adopts a
 //                                            reference copy (PR #2882)
 //   a team/public reference copy             copied into the account as
@@ -178,8 +178,7 @@ async function openCanvasIn(dir: string): Promise<void> {
     return preview();
   }
   try {
-    const target = make.how === "copy" ? await copyIntoAccount(make.env, make.id, make.name) : make.name;
-    if (make.how === "clone") notify({ title: `Cloning ${name}…`, tone: "info" });
+    const target = await copyIntoAccount(make.env, make.id, make.name);
     // A no-op on a canvas that is a clone already (the server's own rule).
     await cloneCanvas(make.env, target);
     await startSyncForOpen(make.env, target);
@@ -255,7 +254,8 @@ export function canvasMenuRows(
   // else the URL can be known, so the row stays; a click that still finds
   // none (never signed in) says so.
   const scope = canvasScopeOf(dir, cachedFusedDir) ?? referenceScopeOf(dir);
-  const web = scope === "team" || scope === "public" ? [] : [
+  const reference = scope === "team" || scope === "public";
+  const web = reference ? [] : [
     {
       label: "Open in Workbench",
       icon: createElement(FusedMark, { size: 16 }),
@@ -268,12 +268,22 @@ export function canvasMenuRows(
       ...(opts.here
         ? []
         : [
-            {
-              label: "Open as Canvas",
-              icon: MenuIcons.open,
-              title: "Open " + name + " as a canvas in this tab",
-              onClick: () => void openCanvasHere(dir),
-            },
+            // A team or public canvas is not the account's: the row says
+            // what it does — copies it in, then opens the copy (owner,
+            // 2026-12-14).
+            reference
+              ? {
+                  label: "Clone canvas",
+                  icon: MenuIcons.duplicate,
+                  title: "Copy " + name + " into your canvases and open it",
+                  onClick: () => void openCanvasHere(dir),
+                }
+              : {
+                  label: "Open as Canvas",
+                  icon: MenuIcons.open,
+                  title: "Open " + name + " as a canvas in this tab",
+                  onClick: () => void openCanvasHere(dir),
+                },
           ]),
       ...web,
     ],

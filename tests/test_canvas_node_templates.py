@@ -643,9 +643,10 @@ def test_clone_of_a_team_copy_without_an_id_is_not_openable(client, base):
     assert _clone_of_all(client, _canvas(base / ENV / "team" / "demo"))["open"] is None
 
 
-def test_clone_of_says_to_clone_an_old_layout_canvas(client, base):
+def test_clone_of_offers_nothing_for_an_old_layout_canvas(client, base):
+    """`canvas/<env>/<name>`, from before the scope folders: no clone offered."""
     pre_scope = _canvas(base / ENV / "older")
-    assert _clone_of_all(client, pre_scope)["open"] == {"how": "clone", "env": ENV, "name": "older"}
+    assert _clone_of_all(client, pre_scope)["open"] is None
     # An environment folder is no canvas.
     assert _clone_of_all(client, base / ENV)["open"] is None
 

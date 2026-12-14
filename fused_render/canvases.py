@@ -2618,10 +2618,7 @@ def api_canvases_clone_of(path: str = ""):
     `open`: for a canvas folder that has no canvas page yet, how "Open as
     Canvas" makes one (`_uncloned_canvas_of`): `{how: "copy", env, name, id}`
     for a team/public reference copy (copied into the account, as its card
-    on the Canvases page does), `{how: "clone", env, name}` for a clone left
-    at an old layout's path (cloned into its environment's `user/`, read from
-    the path or, before the env segment, the marker's base_url; `_clone`
-    moves a pre-D1476 one first). Null otherwise.
+    on the Canvases page does: "Clone canvas"). Null otherwise.
 
     `web`: `{base, name, handle}` for the hosted workbench's own page of the
     canvas (`<base>/workbench/<handle>/<name>`, "Open in Workbench"), or
@@ -2651,8 +2648,7 @@ def api_canvases_clone_of(path: str = ""):
     make = _uncloned_canvas_of(folder)
     if make is None:
         return none
-    web = _canvas_web(make["env"], make["name"], folder) if make["how"] == "clone" else None
-    return {"canvas": None, "open": make, "web": web, "signed_in": _logged_in(make["env"])}
+    return {"canvas": None, "open": make, "web": None, "signed_in": _logged_in(make["env"])}
 
 
 def _canvas_web(env: str, name: str, folder: str) -> dict:
@@ -2672,11 +2668,8 @@ def _uncloned_canvas_of(folder: str) -> dict | None:
     the canvas base, then a `canvas.toml` in it:
       `<env>/team/<name>`, `<env>/public/<name>`  a reference copy: copied,
                                                   by its marker's collection id
-      `<env>/<name>`                              a pre-D1476 clone: cloned
-                                                  (`_clone` moves it first)
-    A folder straight under the base (`<name>`, from before the env segment)
-    is no canvas any more — a plain folder (owner, 2026-12-14). Never raises;
-    no CLI run."""
+    Old-layout canvases (`<name>`, `<env>/<name>`) get nothing: no new user
+    has them (owner, 2026-12-14). Never raises; no CLI run."""
     folder = os.path.normpath(folder)
     base = canvases_base()
     rel = None
@@ -2695,8 +2688,6 @@ def _uncloned_canvas_of(folder: str) -> dict | None:
         if marker is None or not marker.id:
             return None
         return {"how": "copy", "env": parts[0], "name": marker.name or parts[2], "id": marker.id}
-    if len(parts) == 2 and parts[0] in envs and parts[1] not in SCOPE_DIRS and _NAME_RE.match(parts[1]):
-        return {"how": "clone", "env": parts[0], "name": parts[1]}
     return None
 
 
