@@ -499,6 +499,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   }
 
   function pick(row: LauncherRow | undefined) {
+    state.queuedEnter = false; // any pick settles the ↩: a late reply must not open a second one
     if (!row || (!row.home && !row.url && !row.path)) return;
     host.onPick(row);
   }
@@ -548,9 +549,11 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       // always for S3, which has none); the native panel asks nothing.
       const empty: Got = { rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false };
       state.seq++;
-      if (f === "page") {
-        // The Pages filter lists every page for no text: a blank (not "Type to search pages…") until they land.
+      if (palette && f !== "s3") {
+        // A query will be sent (recents; for Pages, every page): show the empty state WITHOUT marking it answered, so
+        // an early ↩ queues for the reply instead of opening nothing. Pages is a blank (not "Type to search pages…").
         state.rows = [];
+        state.sections = new Map();
         state.rowsFor = null;
         state.rowsFilter = null;
         state.answered = false;
@@ -559,7 +562,6 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
         return;
       }
       land(empty, text, f);
-      if (palette && f !== "s3") query(text, f);
       return;
     }
     const kept = keptFor(palette);
@@ -626,7 +628,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
         state.pending = null;
         state.choices = null;
         queryChanged();
-      } else host.onClose();
+      } else {
+        state.queuedEnter = false;
+        host.onClose();
+      }
     } else if (e.key === "Backspace" && !q.value && state.filter && !e.isComposing && !e.repeat) {
       e.preventDefault();
       setFilter(null);
@@ -703,6 +708,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     },
     destroy() {
       state.live = false;
+      state.queuedEnter = false;
       target.removeEventListener("keydown", onKey);
       target.removeEventListener("pointerdown", onPointer);
       q.removeEventListener("input", onInput);

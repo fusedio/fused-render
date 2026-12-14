@@ -186,9 +186,22 @@ describe("the launcher view", () => {
     expect(m.picks).toEqual([HOME]);
     m.net.waiting[1].land([B]);
     await settle();
-    expect(m.picks).toEqual([HOME, B]); // the queued ↩ fired when the reply landed
+    expect(m.picks).toEqual([HOME]); // the Home pick cancelled the queued ↩: the late reply opens nothing more
     m.key("Enter");
-    expect(m.picks).toEqual([HOME, B, B]);
+    expect(m.picks).toEqual([HOME, B]);
+  });
+
+  test("palette: ↩ right after `:app ` queues and opens the top recent when the reply lands", async () => {
+    const m = mount({ palette: true });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":app ");
+    m.key("Enter");
+    expect(m.picks).toEqual([]);
+    m.net.waiting[1].reply({ recents: { apps: [B, A], canvases: [], files: [], tasks: [] } });
+    await settle();
+    expect(m.picks).toEqual([B]);
   });
 
   test("a fast ↩ is queued and opens the first row when its reply lands", async () => {
@@ -578,7 +591,7 @@ describe("the launcher view", () => {
       expect(m.net.waiting.length).toBe(2);
       expect(m.net.waiting[1].url).toContain("type=app");
       expect(m.net.waiting[1].url).toContain("view=palette");
-      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search apps…");
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe(""); // blank until the recents land
       m.net.waiting[1].reply({ recents: { apps: [A], canvases: [], files: [], tasks: [] } });
       await settle();
       expect(m.rows().length).toBe(1);
