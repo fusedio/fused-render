@@ -2995,3 +2995,24 @@ table.listing-table td.mtime {
   margin-left: 6px;
   font-size: 12px;
 }
+
+/* Fit the action inside the 26px canvas sync strip. */
+.sync-publish-now {
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid rgba(200, 140, 30, 0.4);
+  border-radius: 4px;
+  background: rgba(200, 140, 30, 0.12);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sync-publish-now:hover:not(:disabled) {
+  background: rgba(200, 140, 30, 0.25);
+}
+.sync-publish-now:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}

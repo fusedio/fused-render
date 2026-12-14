@@ -58,6 +58,11 @@ test("offers Publish now while the publish waits on a session, and a press publi
   const r = strip(true, false, () => {
     pressed += 1;
   });
+  const status = r.root.findByProps({ role: "button" });
+  expect(status.findByProps({ children: "Waiting for Claude" }).props.title).toContain(
+    "waiting for another Claude session",
+  );
+  expect(status.props["aria-label"]).toContain("waiting for another Claude session");
   const button = publishButton(r);
   expect(button).toBeDefined();
   act(() => button!.props.onClick());
