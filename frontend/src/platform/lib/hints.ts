@@ -37,7 +37,7 @@ import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
  *  at — a caption you have to move the pointer off to read is worse than none. */
 const OFFSET_X = 12;
 const OFFSET_Y = 18;
-/** …AND FROM A HAND (D1652; owner, 2026-12-14: "the tooltip was quite far off
+/** …AND FROM A HAND (D1659; owner, 2026-12-14: "the tooltip was quite far off
  *  from the cursor for the drag to pin thing make it closer"). Those offsets
  *  clear the ARROW, which hangs below and right of its hotspot. Over a part
  *  that grabs (`data-hint-grab`) the cursor is the open hand, drawn AROUND its

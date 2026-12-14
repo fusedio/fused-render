@@ -50,7 +50,7 @@ describe("grabVerdict (D1641: the drag hint is where a press drags)", () => {
   });
 });
 
-describe("pointerOffset (D1652: the drag hint stands nearer the hand)", () => {
+describe("pointerOffset (D1659: the drag hint stands nearer the hand)", () => {
   test("a caption stands below and right of the arrow", () => {
     expect(pointerOffset(el())).toEqual([12, 18]);
     expect(pointerOffset(null)).toEqual([12, 18]);

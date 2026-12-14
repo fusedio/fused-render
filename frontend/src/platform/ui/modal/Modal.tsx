@@ -189,8 +189,7 @@ export interface ModalProps {
   // Drop the `deploy-body` form vocabulary from the body — its descendant
   // `button`/`p` rules (fields.css) out-specify a component's own classes and
   // would re-skin a surface that arrives already designed. For hosting a
-  // component lifted verbatim from a page (the /apps composer in the sidebar's
-  // New app modal, D489); every FORM modal keeps the default.
+  // component lifted verbatim from a page.
   plainBody?: boolean;
   /** The ✕ in the head's LEFT corner, before the title — the rail cards'
    *  seat (TasksPeek, the bot card). Default: the right end. */

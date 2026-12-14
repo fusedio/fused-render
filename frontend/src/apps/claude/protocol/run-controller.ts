@@ -214,6 +214,10 @@ export const DEFAULT_PERMISSION: PermissionMode = "prompt";
  *  publish a run id, rather than dropping the message. */
 export const FOLLOWUP_WAIT_TRIES = 15;
 export const FOLLOWUP_WAIT_MS = 200;
+/** How long an `orStart` follow-up waits behind ANOTHER send's `start` (the
+ *  gate held) before opening its own turn: a cold CLI spawn outlasts the 3 s
+ *  above, and giving up there handed a typed line back as "no run to attach". */
+export const FOLLOWUP_START_WAIT_TRIES = 150;
 /** T:15733 — polls a request may see an empty snapshot before the page answers
  *  with the explicit "no app" sentence instead (~2 s at 400 ms). */
 export const APP_STATE_NULL_POLLS = 5;
@@ -3385,6 +3389,9 @@ export function createChatController(deps: ControllerDeps): ChatController {
     let runId = activeRun;
     for (let tries = 0; !runId && tries < FOLLOWUP_WAIT_TRIES; tries++) {
       await sleep(FOLLOWUP_WAIT_MS);
+      // A run that turns up after a Back (or a dispose) is ANOTHER
+      // conversation's: never read it as this line's.
+      if (logGen !== gen || disposed) return;
       runId = activeRun;
     }
     if (!runId) {
@@ -3400,14 +3407,22 @@ export function createChatController(deps: ControllerDeps): ChatController {
         // gate and be REFUSED, the very "third message swallowed" this queue
         // exists to end. So only the first opens the turn; a later one waits
         // for that turn to have a run and follows it in, in order.
-        if (!sending) {
-          drop();
-          const { orStart: _o, ...rest } = opts;
-          await sendMessage(text, { ...rest, optimisticKey: bubble.key });
-          return;
-        }
-        for (let tries = 0; !runId && tries < FOLLOWUP_WAIT_TRIES; tries++) {
+        //
+        // WAITED ON FOR AS LONG AS THE GATE IS HELD, not a fixed 3 s: the
+        // first line's `start` (a cold CLI spawn) routinely outlasts that, and
+        // the second line came back "no run to attach" while the turn it was
+        // waiting for was coming up. A gate that opens with no run (that start
+        // failed) leaves this line to open the turn itself.
+        for (let tries = 0; !runId && tries < FOLLOWUP_START_WAIT_TRIES; tries++) {
+          if (!sending) {
+            drop();
+            const { orStart: _o, onOpensTurn, ...rest } = opts;
+            onOpensTurn?.();
+            await sendMessage(text, { ...rest, optimisticKey: bubble.key });
+            return;
+          }
           await sleep(FOLLOWUP_WAIT_MS);
+          if (logGen !== gen || disposed) return;
           runId = activeRun;
         }
       }

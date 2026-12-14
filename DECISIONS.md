@@ -6003,7 +6003,7 @@ Amends D1632.
 ## D1641: The left bar's items are 30px icons in 50 × 40 boxes; a window's border lights only where a press grabs it (2026-12-13)
 Amends D1635.
 Amended by D1644 (20px icons; the favourites too).
-Amended by D1652 (the resize border is the same line; the caption stands nearer).
+Amended by D1659 (the resize border is the same line; the caption stands nearer).
 - **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
@@ -6055,7 +6055,11 @@ Amends D1643.
 - **Decision.** A session in a clone gets `canvas_rename(new_name)`. It is not pre-allowed and is never offered to a breakout. The tool queues `/api/canvases/rename/queue`, which refuses up front what it can (names, no clone, a taken name, another owner). A worker runs the sidebar's `_rename_held` once no session is live there, and drops a job after 30 min. A failure is reported in sync/state, the sync log, and the session's next hook. sync/start on the old name answers `renamed`, but only toward a live clone. The `fused` wrapper refuses `canvas rename` of a cloned canvas.
 - **Why.** canvas_233: a session's raw CLI rename stranded the clone, and its publish by name trashed the files. `_rename_held` refuses mid-turn, so the rename is queued. Owner chose a render-side tool. A hosted-workbench rename is still unhandled.
 
-## D1652: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
+## D1652: The Detailed view's first group is Favourites, not Pinned (2026-12-14)
+- **Decision.** The Tasks page's Detailed view leads with a "Favourites" group: every non-archived task whose `task.starred` is true (the global star, `TaskStar`), newest star first by `starred_at` (an unknown one last, ties in row order). Archived tasks stay in Archived. Per-card pins, the `p` key and the `pinned_tasks` pref are removed. A stored `pinned_tasks` is ignored and not migrated to favourites. This supersedes the pins of D1436.
+- **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
+
+## D1659: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
 Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
 - **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
