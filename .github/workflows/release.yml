@@ -124,8 +124,18 @@ jobs:
             exit 0
           fi
           # GitHub's own previous-tag auto-detection has proven unreliable
-          # here — pin it explicitly (empty on the very first release).
-          PREV_TAG="$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -Fvx "$TAG" | head -n1 || true)"
+          # here — pin it explicitly (empty on the very first release). Start
+          # from the newest tag below this one that HAS a Release, not the
+          # newest git tag: a version whose run failed before its Release was
+          # created leaves a bare tag, and starting there drops its PRs from
+          # every set of notes.
+          PREV_TAG="$(
+            { gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' \
+                | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true
+              echo "$TAG"; } \
+              | sort -V -u | grep -Fx -B1 "$TAG" | grep -Fvx "$TAG" || true
+          )"
+          echo "Release notes start at: ${PREV_TAG:-<first release>}"
           gh release create "$TAG" --prerelease --target "${{ github.sha }}" \
             --title "Fused Render $TAG" \
             --generate-notes ${PREV_TAG:+--notes-start-tag "$PREV_TAG"}
