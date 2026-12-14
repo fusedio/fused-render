@@ -237,7 +237,7 @@ export class ServerManager implements vscode.Disposable {
     const stopWaiting = new AbortController();
     try {
       const health = await Promise.race([waitForHealth(api, START_TIMEOUT_MS, stopWaiting.signal), exited]);
-      const record: SidecarRecord = { url: api.baseUrl, pid: child.pid ?? health.pid, log };
+      const record: SidecarRecord = { url: api.baseUrl, pid: health.pid, log };
       this.owned = { record, child };
       await this.globalState.update(SIDECAR_KEY, record);
       child.once("exit", (code, signal) => {
@@ -353,9 +353,12 @@ export class ServerManager implements vscode.Disposable {
 }
 
 function signal(pid: number, child: childProcess.ChildProcess | undefined, name: NodeJS.Signals): void {
+  // `child` may be a launcher (uvx, a shim) around the server whose pid the
+  // health answer gave: signal both.
+  if (child) child.kill(name);
+  if (child?.pid === pid) return;
   try {
-    if (child) child.kill(name);
-    else process.kill(pid, name);
+    process.kill(pid, name);
   } catch {
     // Already gone.
   }

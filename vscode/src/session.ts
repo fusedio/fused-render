@@ -118,8 +118,9 @@ export class CanvasSession implements vscode.Disposable {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
     try {
-      const answer = await api.syncStart(canvas.env, canvas.name);
-      if (answer.error) throw new Error(answer.error);
+      // A 2xx answer means the watcher runs; its `error` is the last publish's,
+      // which the status bar reads from sync/state.
+      await api.syncStart(canvas.env, canvas.name);
       this.setProblem(undefined);
     } catch (error) {
       if (error instanceof ApiError) {
@@ -153,6 +154,9 @@ export class CanvasSession implements vscode.Disposable {
     const api = this.api();
     const canvas = this.active;
     if (!api || !canvas || state.name !== canvas.name) return;
+    // A refused start (another owner, not cloned) is retried on its own slower
+    // timer; an unwatched state is the expected answer meanwhile.
+    if (this.retryTimer) return;
     if (state.watching === false || state.watcher_epoch == null) void this.start(api, canvas);
   }
 
@@ -207,6 +211,9 @@ class EventsSocket {
   connect(): void {
     if (this.closed) return;
     const url = new URL("/api/canvases/sync/events", this.baseUrl);
+    // Fused Render is plain http on loopback; without the socket the status
+    // bar still polls.
+    if (url.protocol !== "http:") return;
     url.searchParams.set("env", this.canvas.env);
     url.searchParams.set("name", this.canvas.name);
     const request = http.request(url, {

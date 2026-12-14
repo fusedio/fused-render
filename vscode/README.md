@@ -85,5 +85,9 @@ server.
 - Holding publishes while a Copilot or Cursor turn is running (Fused Render
   does this for Claude Code through its hooks).
 - Packaging and publishing to the marketplace.
+- A canvas opened in a new window uses the first window's server and loses it
+  when that window closes.
+- The Claude Code setup stores the path of the installed extension version, so
+  it has to be run again after the extension updates.
 - Copilot sees each tool twice, once as a language model tool and once through
   the MCP definition; one of the two should go.

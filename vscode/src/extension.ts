@@ -77,12 +77,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     try {
       const env = vscode.workspace.getConfiguration("fused").get<string>("environment")?.trim() || undefined;
       const [next, nextEnabled] = await Promise.all([api.status(env), api.canvasesEnabled()]);
-      if (nextEnabled !== enabled) {
+      const enabledChanged = nextEnabled !== enabled;
+      if (enabledChanged) {
         enabled = nextEnabled;
         // Folder detection answers "not a canvas" while the preference is off.
         if (enabled) void session.detect();
       }
-      const loginChanged = next.logged_in !== status?.logged_in || next.workbench_env !== status?.workbench_env;
+      const loginChanged =
+        enabledChanged || next.logged_in !== status?.logged_in || next.workbench_env !== status?.workbench_env;
       status = next;
       computeState();
       if (loginChanged) {
@@ -379,8 +381,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       () => api.pull(ref.env, ref.name),
     );
     void statusBar.poll();
-    const problem = result.error ?? result.pull_error;
-    if (problem) throw new Error(`Pull failed: ${problem}`);
+    // `error` on this answer is the last publish's, not the pull's.
+    if (result.ok === false) throw new Error(`Pull failed: ${result.pull_error ?? "the server gave no reason"}`);
     void vscode.window.showInformationMessage(`Pulled the server's version of ${ref.name}.`);
   });
 

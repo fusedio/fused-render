@@ -89,7 +89,9 @@ class CanvasPanel {
   ) {
     panel.webview.options = { enableScripts: true, localResourceRoots: [] };
     this.disposables.push(
-      panel.webview.onDidReceiveMessage((message: FromWebview) => void this.onMessage(message)),
+      panel.webview.onDidReceiveMessage((message: FromWebview) => {
+        this.onMessage(message).catch((error) => this.fused.output.warn(`Canvas panel: ${String(error)}`));
+      }),
       panel.onDidDispose(() => {
         onDispose();
         for (const d of this.disposables) d.dispose();
@@ -176,6 +178,7 @@ class CanvasPanel {
     // A deselect leaves the editors alone; a file named with a path is not a
     // node file of this clone.
     if (!udfName || !file || file !== path.basename(file)) return;
+    if (!NODE_FILE_EXTENSIONS.has(path.extname(file).toLowerCase())) return;
     const dir = await this.cloneDir();
     if (!dir) return;
     const target = path.join(dir, file);
@@ -296,7 +299,9 @@ function frameHtml(ref: CanvasRef, origin: string, pageUrl: string): string {
       });
       return;
     }
-    // The extension.
+    // The extension, whose messages arrive from this document's own origin; a
+    // frame nested in the canvas page has another.
+    if (event.origin !== window.origin) return;
     if (data.type === "select" && frame.contentWindow) {
       frame.contentWindow.postMessage({ type: "fused-host-select", udfName: data.udfName }, ORIGIN);
     }
