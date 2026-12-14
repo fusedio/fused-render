@@ -149,8 +149,6 @@ import {
   openMovesTab,
   planOpen,
   canDuplicateTab,
-  samePage,
-  lastIndexWhere,
   hopStaysInTab,
   showNavigates,
   type HopHint,
@@ -2621,11 +2619,17 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
-  // THE PANEL CHAT'S PLACE CHIP IS A DOOR while a tab RIGHT of the shown one
-  // is on its page (a duplicate, D1656): the right-most is that place's tab
-  // (D1657), so the chip goes there rather than reading "here".
+  // THE PANEL CHAT'S PLACE CHIP IS A DOOR while its click would show a tab
+  // RIGHT of the shown one (a duplicate, D1656): the right-most on the
+  // place's address is that place's tab (D1657), so the chip goes there
+  // rather than reading "here". Asked of the open rules themselves
+  // (`planOpen` on the chip's own address), so the chip is a door only when
+  // its click lands on that tab — never one that does nothing or opens a
+  // third tab (another view of the page, `?_mode=git`, is not a copy).
+  const chipHref = railPlace.kind === "file" ? urlForFsPath(railPlace.file) : railPlace.kind === "folder" ? urlForFsPath(railPlace.dir.replace(/\/+$/, "")) : null;
   const activeAt = st.order.indexOf(st.active);
-  const rightTwin = lastIndexWhere(st.order, (id) => samePage(st.tabs.get(id)?.url ?? "", activeUrl)) > activeAt;
+  const chipPlan = chipHref === null ? null : planOpen(st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL), chipHref);
+  const rightTwin = chipPlan?.kind === "activate" && chipPlan.index > activeAt;
   const chipRoot = rightTwin ? null : railRoot;
   const otherPlaces = useMemo(() => {
     const roots = new Set([railRoot]);

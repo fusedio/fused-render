@@ -15,6 +15,7 @@ import type { TaskPulseTask } from "@platform/lib/api";
 import { railOnLeft } from "@platform/lib/rail-side";
 import { currentPageUrl, openInNewTab, topWorkspaceHost, type WsOpenTab } from "@platform/lib/workspace-bridge";
 import { isTasksUrl } from "@shell/tasks-tab-lib";
+import { sameUrl } from "@shell/workspace/workspace-lib";
 import { placeTabHref } from "./claude-rail-lib";
 
 /** The page path of a URL, decoded, without a trailing slash. */
@@ -27,19 +28,25 @@ function pagePath(url: string): string {
   }
 }
 
-/** The address of the right-most of `tabs` (strip order) on page `path`
- *  when it stands right of the tab on screen, else null (D1657). */
-export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">[], path: string): string | null {
+/** The address of the right-most of `tabs` (strip order) that stands right
+ *  of the tab on screen and is a COPY of it for place address `href` — on
+ *  exactly `href`, or on exactly the shown tab's own address (a duplicate,
+ *  D1656) — else null (D1657). Another VIEW of the page (`?_mode=git`,
+ *  `?_mode=code`, another sort) is not a copy: with no duplicate a click on
+ *  a place already on screen moves nothing, as before. */
+export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">[], href: string): string | null {
   const shown = tabs.findIndex((x) => x.active);
-  for (let i = tabs.length - 1; i > shown && shown >= 0; i--) if (pagePath(tabs[i].url) === path) return tabs[i].url;
+  if (shown < 0) return null;
+  const at = tabs[shown].url;
+  for (let i = tabs.length - 1; i > shown; i--) if (sameUrl(tabs[i].url, href) || sameUrl(tabs[i].url, at)) return tabs[i].url;
   return null;
 }
-const rightOfShown = (path: string) => rightOfShownTab(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], path);
+const rightOfShown = (href: string) => rightOfShownTab(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], href);
 
 /** Show `t`'s place (`placeTabHref`) as the active tab; whether it did. No
  *  workspace, the Tasks tab on screen beside a rail on the right, a row with
  *  no place, or the place's page already on screen (whatever its query)
- *  with no other tab on it further right (D1657): nothing. */
+ *  with no copy of it further right (D1657): nothing. */
 export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): boolean {
   if (!topWorkspaceHost()) return false;
   // The active tab's page (`currentPageUrl`): the host's own address mirrors
@@ -52,7 +59,7 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
     // …unless a tab RIGHT of the one on screen is on it too (a duplicate,
     // D1656): the right-most is the place's tab (D1657), shown by its own
     // address.
-    const right = rightOfShown(pagePath(tab));
+    const right = rightOfShown(tab);
     if (!right || !openInNewTab(right)) return false;
   } else if (!openInNewTab(tab)) return false;
   // The chat that follows rides on this tab's history step: Back takes both.
