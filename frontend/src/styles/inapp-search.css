@@ -32,12 +32,14 @@
   --lv-fg: var(--fg);
   --lv-fg-dim: var(--fg-muted);
   --lv-fg-faint: var(--fg-faint);
-  --lv-sel-bg: var(--row-bg-active);
+  /* Neutral greys, not the app accent: `--row-bg-active` is accent-tinted in
+     every theme, so the selection is the foreground colour at a low alpha. */
+  --lv-sel-bg: color-mix(in srgb, var(--fg) 10%, transparent);
   --lv-sel-fg: var(--fg);
   --lv-line: var(--border);
   --lv-kbd-bg: var(--search-kbd-bg);
-  --lv-accent: var(--accent);
-  --lv-hl: color-mix(in srgb, var(--accent) 20%, transparent);
+  --lv-accent: var(--fg-faint);
+  --lv-hl: color-mix(in srgb, var(--fg) 14%, transparent);
   --lv-foot-bg: var(--bg-alt);
   --lv-mono-fg: var(--tile-fg);
   --lv-dot: var(--search-dot);
