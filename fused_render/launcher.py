@@ -1019,7 +1019,7 @@ def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
 # ---- type filters and the Cmd+K palette -------------------------------------------
 
 #: The `type` values of GET /api/launcher: one group, searched on its own.
-#: ``page`` (the Pages tab) is Cmd+K's alone: the native page ignores it.
+#: ``page`` (the Pages filter) is Cmd+K's alone: the native page ignores it.
 FILTER_TYPES = ("file", "app", "canvas", "task", "bot", "s3", "page")
 
 #: Rows per group in the palette's empty-state recents.
@@ -1033,29 +1033,17 @@ PALETTE_FILTER_FALLBACK = 6
 _RECENT_WINDOW_S = 48 * 3600.0
 
 
-#: Pages in Cmd+K's one mixed list (the Pages tab lists them all).
+#: Pages in Cmd+K's one mixed list (the Pages filter lists them all).
 PAGE_MIXED_RESULTS = 5
 
-#: The shell's pages Cmd+K can open: (url, name). Labels for the Preferences groups and the AI Models tabs
-#: are the pages' own (frontend/src/shell/settings/registry.ts, apps/ai_models/routes.ts); a test fails when
-#: a group or a tab is missing here.
+#: The shell's top-level pages Cmd+K can open: (url, name). Only top-level pages: no Preferences groups or AI Models tabs (D1666).
 _TOP_PAGES = (
     ("/home", "Home"), ("/tasks", "Tasks"), ("/bots", "Bots"), ("/canvases", "Canvases"),
     ("/apps", "Apps"), ("/marketplace", "Community"), ("/marketplace/installed", "Installed apps"),
     ("/skills", "Skills"), ("/claude-config", "Claude Code config"), ("/templates", "Templates"),
-    ("/preferences", "Preferences"),
+    ("/preferences", "Preferences"), ("/ai-models", "AI Models"),
 )
-_PREFERENCES_GROUPS = (
-    ("general", "General"), ("integrations", "Integrations"), ("features", "Experimental flags"),
-    ("ai", "Coding agents"), ("tasks", "Chats & tasks"), ("claude-cli", "Claude Code"),
-    ("apps", "Sharing & sync"), ("indexing", "File index"), ("lan", "Phone access"),
-    ("advanced", "Debugging"),
-)
-_AI_MODELS_TABS = (
-    ("playground", "Playground"), ("local", "Models"), ("benchmark", "Benchmark"),
-    ("engines", "Engines"), ("usage", "Usage"),
-)
-_PAGE_KEYWORDS = {"/preferences": ("settings",), "/skills": ("settings",), "/claude-config": ("settings",),
+_PAGE_KEYWORDS = {"/preferences": ("settings", "preferences"), "/ai-models": ("ai", "models"), "/skills": ("settings",), "/claude-config": ("settings",),
                   "/templates": ("settings",), "/marketplace": ("marketplace", "store"),
                   "/marketplace/installed": ("community",)}
 
@@ -1071,8 +1059,8 @@ def _monitor_offered() -> bool:
 
 def page_rows() -> list[dict]:
     """The shell's pages as launcher rows (``kind: "page"``) — Cmd+K only: the
-    top-level pages, then one row per Preferences group, then the AI Models
-    tabs. Monitor only while its flag is on. ``subtitle`` is the grey line;
+    top-level pages only (one Preferences row, one AI Models row; no settings
+    groups or tabs, D1666). Monitor only while its flag is on. ``subtitle`` is the grey line;
     ``keywords`` are extra words a search matches (`_score`)."""
     def row(url: str, name: str, subtitle: str, keywords: tuple[str, ...] = ()) -> dict:
         return {"kind": "page", "name": name, "title": name, "path": "", "url": url, "subtitle": subtitle,
@@ -1092,10 +1080,6 @@ def page_rows() -> list[dict]:
 
     rows = [row(u, n, u, _PAGE_KEYWORDS.get(u, ()) + path_words(u) + (home_words() if u == "/home" else ()))
             for u, n in top]
-    rows += [row(f"/preferences?tab={g}", n, "Preferences", ("settings", "preferences") + path_words(f"/preferences?tab={g}"))
-             for g, n in _PREFERENCES_GROUPS]
-    rows += [row(f"/ai-models/{t}", f"AI Models › {n}", f"/ai-models/{t}", ("ai", "models") + path_words(f"/ai-models/{t}"))
-             for t, n in _AI_MODELS_TABS]
     return rows
 
 

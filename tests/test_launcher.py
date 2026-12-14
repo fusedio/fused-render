@@ -935,12 +935,6 @@ def test_stamp_file_recency_never_raises(monkeypatch):
 # ---- Cmd+K: no shell row, and the Pages group -------------------------------------
 
 
-def _frontend(rel: str) -> str:
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(here, "frontend", "src", rel), encoding="utf-8") as fh:
-        return fh.read()
-
-
 def test_palette_reply_has_no_shell_row_but_keeps_bots(groups):
     # The native page's rows are untouched (the shell row is still there) ...
     plain = groups.get("/api/launcher?q=cat").json()
@@ -968,45 +962,27 @@ def test_palette_fused_query_finds_no_shell_row_and_native_still_does(home, tmp_
     assert any(x["kind"] == "page" and x["url"] == "/home" for x in body["mixed"])
 
 
-def test_page_rows_cover_top_level_pages_groups_and_ai_tabs(home, monkeypatch):
+def test_page_rows_are_top_level_pages_only(home, monkeypatch):
     monkeypatch.setattr(launcher, "_canvases_offered", lambda: True)
     rows = launcher.page_rows()
     by_url = {r["url"]: r for r in rows}
     assert all(r["kind"] == "page" and r["name"] and r["url"].startswith("/") for r in rows)
     assert len(by_url) == len(rows)
     for url in ("/home", "/tasks", "/bots", "/canvases", "/apps", "/marketplace",
-                "/marketplace/installed", "/skills", "/claude-config", "/templates", "/preferences"):
+                "/marketplace/installed", "/skills", "/claude-config", "/templates", "/preferences",
+                "/ai-models"):
         assert url in by_url, url
     assert by_url["/marketplace"]["name"] == "Community"
-    assert by_url["/preferences?tab=indexing"]["name"] == "File index"
-    assert by_url["/preferences?tab=indexing"]["subtitle"] == "Preferences"
-    assert by_url["/ai-models/usage"]["name"] == "AI Models › Usage"
-    # Order: top-level pages, then the Preferences groups, then AI Models.
-    urls = [r["url"] for r in rows]
-    assert urls.index("/templates") < urls.index("/preferences?tab=general") < urls.index("/ai-models/playground")
-
-
-def test_page_rows_follow_the_registry_and_the_ai_models_routes(home):
-    import re
-
-    groups = re.findall(r'\{\s*id:\s*"([a-z-]+)",\s*nav:\s*"', _frontend("shell/settings/registry.ts"))
-    assert len(groups) >= 9
-    urls = {r["url"] for r in launcher.page_rows()}
-    for g in groups:
-        assert f"/preferences?tab={g}" in urls, f"settings group {g!r} has no page row"
-    routes = _frontend("apps/ai_models/routes.ts")
-    block = re.search(r"AI_MODELS_TABS[^=]*=\s*\[(.*?)\]", routes, re.S).group(1)
-    tabs = re.findall(r'"([a-z]+)"', block)
-    assert tabs
-    for t in tabs:
-        assert f"/ai-models/{t}" in urls, f"AI Models tab {t!r} has no page row"
+    assert by_url["/preferences"]["name"] == "Preferences"
+    assert by_url["/ai-models"]["name"] == "AI Models"
+    # No settings groups and no AI Models tabs (D1666).
+    assert not [u for u in by_url if "?" in u or u.startswith("/ai-models/")]
 
 
 def test_page_search_matches_the_url_path_and_home_keywords(home):
     rows = launcher.page_rows()
     assert launcher.search("claude-config", rows)[0]["url"] == "/claude-config"
-    assert launcher.search("ai-models/engines", rows)[0]["url"] == "/ai-models/engines"
-    assert launcher.search("claude-cli", rows)[0]["url"] == "/preferences?tab=claude-cli"
+    assert launcher.search("ai-models", rows)[0]["url"] == "/ai-models"
     assert launcher.search("shell", rows)[0]["url"] == "/home"
     names = [r["name"] for r in rows]
     assert len(set(names)) == len(names)
@@ -1037,9 +1013,11 @@ def test_monitor_page_follows_its_flag(home, monkeypatch):
 
 def test_page_search_matches_settings_and_preferences_words(home):
     got = launcher.search("settings", launcher.page_rows(), limit=50)
-    assert "File index" in [r["name"] for r in got]
-    got = launcher.search("file index", launcher.page_rows())
-    assert got[0]["name"] == "File index"
+    assert "Preferences" in [r["name"] for r in got]
+    got = launcher.search("preferences", launcher.page_rows())
+    assert got[0]["name"] == "Preferences"
+    for word in ("ai", "models"):
+        assert "AI Models" in [r["name"] for r in launcher.search(word, launcher.page_rows(), limit=50)]
     assert launcher.search("qqqq", launcher.page_rows()) == []
 
 
@@ -1053,23 +1031,23 @@ def test_mixed_rank_takes_a_pages_group_last_on_ties_and_caps_it(home):
 
 def test_palette_typed_reply_ranks_pages_into_the_mixed_list(home, tmp_path):
     client = _client(tmp_path)
-    mixed = client.get("/api/launcher?q=file index&view=palette").json()["mixed"]
-    assert "File index" in [r["name"] for r in mixed if r["kind"] == "page"]
+    mixed = client.get("/api/launcher?q=preferences&view=palette").json()["mixed"]
+    assert "Preferences" in [r["name"] for r in mixed if r["kind"] == "page"]
     # An empty query lists no pages (recents stay as they are); the native page never gets any.
     body = client.get("/api/launcher?view=palette").json()
     assert "mixed" not in body and "pages" not in body
     assert "page" not in {r["kind"] for k in ("apps", "bots", "tasks", "files", "remote")
-                          for r in client.get("/api/launcher?q=file index").json()[k]}
-    assert "pages" not in client.get("/api/launcher?q=file index").json()
+                          for r in client.get("/api/launcher?q=preferences").json()[k]}
+    assert "pages" not in client.get("/api/launcher?q=preferences").json()
 
 
 def test_pages_type_lists_every_page_empty_and_ranks_when_typed(home, tmp_path):
     client = _client(tmp_path)
     body = client.get("/api/launcher?view=palette&type=page").json()
     assert [r["url"] for r in body["pages"]] == [r["url"] for r in launcher.page_rows()]
-    body = client.get("/api/launcher?view=palette&type=page&q=file index").json()
-    assert body["pages"][0]["name"] == "File index"
+    body = client.get("/api/launcher?view=palette&type=page&q=preferences").json()
+    assert body["pages"][0]["name"] == "Preferences"
     assert all(r["kind"] == "page" for r in body["pages"])
     # Without view=palette the native page ignores the type: the default reply.
-    plain = client.get("/api/launcher?type=page&q=file index").json()
+    plain = client.get("/api/launcher?type=page&q=preferences").json()
     assert "pages" not in plain
