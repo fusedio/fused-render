@@ -6012,6 +6012,7 @@ Amended by D1644 (20px icons; the favourites too).
 
 ## D1643: A bot's row is a task's row: its name in the pill, no "Bot" or "Expert" tag (2026-12-13)
 Amends D1638.
+Amended by D1649 (the preference is removed).
 - **Decision.** In the left +'s list and the inbox's count list, a bot's or expert's row uses a task row's own cells and styles: its name stands in the pill a task's folder wears (`.place-tag`) and the last thing said stands where a task's title does (`.claude-rail-more-title`, bold while unread). The "Bot" and "Expert" tags are gone. "Folder after title in task rows" moves a bot's pill as it moves a task's. The face, its status dot, the count and the time are unchanged.
 - **Why.** Akshil, 2026-12-13: "have bot name same css and folder pill tag … remove this tag for now, we can add later … same CSS so we follow tasks css and look more uniform in for dropdown". The tag on the right on hover is left for later, as he said.
 
@@ -6043,3 +6044,7 @@ Amends D1632.
 ## D1649: Opening the Tasks or Bots page closes the right panel (2026-12-14)
 - **Decision.** An open that lands on the Tasks page (`/tasks`) or a Bots page (`/bots`, `/bots/<id>`) closes the right panel: the + menu's Open tasks, Open bots and bot rows, the bar's Tasks and Bots doors and their Open, and links inside pages (Home's See all), all through the host's `open()`. The close is a replace after the tab's own push, so Back brings the last tab with its panel. It does not fire when the reader is already on that tab at that address, on a tab-strip switch, ⌘⇧T reopen, Back/Forward or reload: the panel opened again on those pages stays.
 - **Why.** Akshil, 2026-12-14: "The bots page or tasks page, or bots opened from + menu should close the sidebar … if we navigate to these pages, it should close the right sidebar."
+## D1649: The "Folder after title in task rows" preference is removed (2026-12-13)
+Amends D1643.
+- **Decision.** The Experimental preference "Folder after title in task rows" (`task_row_place_end_enabled`) is gone, with its code. A task's row, in the right rail's count list, a ring's hover row and the Tasks page, always draws its folder pill before the title, and a bot's pill before its last line. A stored key is ignored; a PUT of it names no known preference.
+- **Why.** Akshil, 2026-12-13: "remove this flag it should be off and remove code … we don't need it, bad feature — Folder after title in task rows".

@@ -12,8 +12,6 @@ export interface RailMenuTasks {
   items: () => MoreListItem[];
   /** A row's press (ClaudeRail `pickMore`). */
   pick: (key: string) => void;
-  /** The folder pill after the title (the Experimental flag). */
-  placeEnd: () => boolean;
 }
 
 let current: RailMenuTasks | null = null;

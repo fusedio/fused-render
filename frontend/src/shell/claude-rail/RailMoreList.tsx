@@ -28,9 +28,6 @@
 // own (ScheduleTaskViews `StatusIcon`, the same facts — ClaudeRail
 // `ringFacts`), so a hidden task reads as its ring would.
 //
-// FOLDER AFTER THE TITLE (`placeEnd`, the Experimental "Folder after title in
-// task rows"; owner, 2026-12-10): `ring · title … folder · count · time`.
-//
 // THE PILL IS THE ROW'S OWN, NEVER A COLUMN (owner, 2026-12-11: titles cut at
 // half the width with empty space before the folder "because of another
 // folder name being big, make sure you handle cases like this"): it rides in
@@ -109,19 +106,17 @@ export function CountIcon() {
  *  or not: the count and the time line up down the list (claude-rail.css, a
  *  subgrid). The pill and the title are ONE cell — the title right after its
  *  own pill, never after the widest pill in the list (owner, 2026-12-07: "it
- *  should be tag and name, why is there unnecessary padding") — or the title
- *  then its pill (`placeEnd`), the pill pushed against the count by the
- *  title's slack: either way the row's own width. */
-export function MoreRowCells({ it, placeEnd = false }: { it: MoreListItem; placeEnd?: boolean }) {
+ *  should be tag and name, why is there unnecessary padding"): the row's own
+ *  width. */
+export function MoreRowCells({ it }: { it: MoreListItem }) {
   return (
     <>
       <span className="claude-rail-more-ring">
         <StatusIcon {...it.ring} quiet />
       </span>
       <span className="claude-rail-more-name">
-        {it.place && !placeEnd ? <span className="place-tag">{it.place}</span> : null}
+        {it.place ? <span className="place-tag">{it.place}</span> : null}
         <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
-        {it.place && placeEnd ? <span className="place-tag">{it.place}</span> : null}
       </span>
       <span className="tasks-row-msgs">
         {it.count ? (
@@ -141,10 +136,9 @@ export function MoreRowCells({ it, placeEnd = false }: { it: MoreListItem; place
 /** A BOT'S ROW'S CELLS (D1630): its face where a task wears its ring, with
  *  the one bot dot (D1639); then a task row's own cells (D1643) — its name in
  *  the pill a task's folder wears, the last thing said in its chat where a
- *  task's title is (bold while unread), the pill after it under `placeEnd`;
- *  how many messages; how long ago. No "Bot" / "Expert" tag. The left +'s
+ *  task's title is (bold while unread); how many messages; how long ago. No "Bot" / "Expert" tag. The left +'s
  *  list (NewTabMenu) and the count item's (below) draw the same row. */
-export function BotRowCells({ b, placeEnd = false }: { b: BotPulseRow; placeEnd?: boolean }) {
+export function BotRowCells({ b }: { b: BotPulseRow }) {
   const name = b.name || b.id;
   const subject: FaceSubject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
   const unread = botHasUnread(b);
@@ -155,9 +149,8 @@ export function BotRowCells({ b, placeEnd = false }: { b: BotPulseRow; placeEnd?
         <BotDot status={b.status} unread={unread} blocked={b.needs_you === true} />
       </span>
       <span className="claude-rail-more-name">
-        {placeEnd ? null : <span className="place-tag">{name}</span>}
+        <span className="place-tag">{name}</span>
         <span className={"claude-rail-more-title" + (unread ? " is-unread" : "")}>{b.last_text || ""}</span>
-        {placeEnd ? <span className="place-tag">{name}</span> : null}
       </span>
       <span className="tasks-row-msgs">
         {b.msgs ? (
@@ -194,7 +187,6 @@ export default function RailMoreList({
   onPointerLeave,
   onPressInside,
   onClose,
-  placeEnd = false,
   onRowMenu,
   bots = NO_BOTS,
   onPickBot,
@@ -216,8 +208,6 @@ export default function RailMoreList({
   /** Escape, the arrow towards the rail (rail-side `railBackKey`), Tab: the
    *  window goes, the keyboard back to its ring. */
   onClose: () => void;
-  /** The folder pill after the title, beside the count (see the header). */
-  placeEnd?: boolean;
   /** A row's right-click: its task's menu at the pointer (ClaudeRail
    *  `openTaskMenuAt`, the ⋮'s own rows). */
   onRowMenu?: (key: string, x: number, y: number, at: Element, kbd: boolean) => void;
@@ -299,7 +289,7 @@ export default function RailMoreList({
         row.removeAttribute("data-hint-side");
       }
     }
-  }, [box, rowsSig, placeEnd]);
+  }, [box, rowsSig]);
 
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? []);
@@ -365,7 +355,7 @@ export default function RailMoreList({
                 }
               : {})}
           >
-            <BotRowCells b={b} placeEnd={placeEnd} />
+            <BotRowCells b={b} />
           </button>
         ) : it ? (
         <button
@@ -387,7 +377,7 @@ export default function RailMoreList({
               }
             : {})}
         >
-          <MoreRowCells it={it} placeEnd={placeEnd} />
+          <MoreRowCells it={it} />
         </button>
         ) : null,
       )}
