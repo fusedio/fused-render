@@ -24,7 +24,7 @@ import type { StatResult } from "@platform/lib/api";
 
 const { usePaneState, AppPane } = await import("./AppPane");
 const { createMemoryParamsStore } = await import("../params/store");
-const { primePaneNoun, resetKnownNounsForTests } = await import("./known-nouns");
+const { primePaneNoun, forgetNoun, knownNoun, resetKnownNounsForTests } = await import("./known-nouns");
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -244,6 +244,18 @@ test("a remembered target whose stat now fails loses its noun, and its next moun
   expect(last(again.nouns)).toBe("");
   again.unmount();
   expect(mountChatOnly("/w/gone.md").nouns[0]).toBe("");
+});
+
+test("a prime that began before its target was forgotten does not remember its late answer", async () => {
+  const pending = heldFetch();
+  const primed = primePaneNoun("/w/late.md");
+  // The mount's own stat failed meanwhile: the target is forgotten.
+  forgetNoun("/w/late.md");
+  await act(async () => {
+    pending.find((p) => p.path === "/w/late.md")!.send();
+    await primed;
+  });
+  expect(knownNoun("/w/late.md")).toBeUndefined();
 });
 
 test("a target never statted still starts blank, and a pane target always does", async () => {

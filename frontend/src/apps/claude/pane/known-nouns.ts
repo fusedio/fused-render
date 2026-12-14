@@ -16,6 +16,9 @@ type Nouns = { noun: TargetNoun; paneNoun: PaneNoun };
 const known = new Map<string, Nouns>();
 /** The asks `primePaneNoun` has out, one per target. */
 const asks = new Map<string, Promise<void>>();
+/** How often each target was forgotten: an ask that began before a forget
+ *  must not remember what it then hears. */
+const forgets = new Map<string, number>();
 
 /** What `file` last statted to, if it has. */
 export function knownNoun(file: string): Nouns | undefined {
@@ -31,6 +34,8 @@ export function rememberNoun(file: string, nouns: Nouns): void {
  *  the next mount must not start on a noun the target no longer has. */
 export function forgetNoun(file: string): void {
   known.delete(file);
+  // An ask still out for it started before this failure: its answer is stale.
+  forgets.set(file, (forgets.get(file) ?? 0) + 1);
 }
 
 /** Stat a chat-only target ahead of its mount, so even its FIRST mount starts
@@ -41,12 +46,13 @@ export function primePaneNoun(file: string): Promise<void> {
   if (!file || known.has(file)) return Promise.resolve();
   let ask = asks.get(file);
   if (!ask) {
+    const began = forgets.get(file) ?? 0;
     ask = (async () => {
       const stat = await statPath(file);
       const appEntry = stat.is_dir ? await runAppEntry(file).catch(() => null) : null;
       const decision = decidePane({ file, chatOnly: true, stat, appEntry });
       // A mount's own answer that landed first stands.
-      if (!known.has(file)) rememberNoun(file, decision);
+      if (!known.has(file) && (forgets.get(file) ?? 0) === began) rememberNoun(file, decision);
     })()
       .catch(() => {})
       .finally(() => asks.delete(file));
@@ -59,4 +65,5 @@ export function primePaneNoun(file: string): Promise<void> {
 export function resetKnownNounsForTests(): void {
   known.clear();
   asks.clear();
+  forgets.clear();
 }
