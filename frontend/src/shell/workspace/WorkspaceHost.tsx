@@ -55,7 +55,7 @@ import {
   type WsPublishedPlace,
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
-import { isAlwaysModalHref, openSettingsModal } from "@platform/lib/settings-modal";
+import { isAlwaysModalHref, isSettingsModalHref, openSettingsModal } from "@platform/lib/settings-modal";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
@@ -1255,6 +1255,13 @@ export default function WorkspaceHost({
         : null;
       const url = (door && (taskChatDoor(door) ?? taskHref(door) ?? folderHref(door))) || row.url;
       if (url && !openInNewTab(url)) open(url, { newTab: true });
+      return;
+    }
+    // A PAGE row (Cmd+K's Pages) that is a settings page (Preferences group,
+    // Skills, Claude Code, Templates) opens the settings modal on it, as the
+    // settings menu does, never a blank tab.
+    if (row.kind === "page" && row.url && isSettingsModalHref(row.url)) {
+      openSettingsModal(row.url);
       return;
     }
     const url = row.home ? (row.kind === "bots" ? "/bots" : "/home") : row.url;
