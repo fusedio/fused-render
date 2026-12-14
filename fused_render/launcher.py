@@ -746,6 +746,9 @@ def _subsequence(q: str, s: str) -> bool:
     return all(ch in it for ch in q)
 
 
+_SUBSEQUENCE_TIER = 30  # `_score` at or above this = letters-in-order only (D1667)
+
+
 def _score(q: str, row: dict) -> int | None:
     """Lower is better; None when the row does not match."""
     best = None
@@ -789,6 +792,9 @@ def search(query: str, rows: list[dict], limit: int = MAX_RESULTS) -> list[dict]
         s = _score(q, r)
         if s is not None:
             scored.append((s, i, r))
+    # Letters-in-order hits (score 30/31, D1667) are a fallback: typing only narrows, so they show only when nothing better matched.
+    if any(t[0] < _SUBSEQUENCE_TIER for t in scored):
+        scored = [t for t in scored if t[0] < _SUBSEQUENCE_TIER]
     scored.sort(key=lambda t: (t[0], t[1]))
     return [r for _s, _i, r in scored[:limit]]
 
@@ -1241,6 +1247,34 @@ def palette_recents(limit: int = PALETTE_RECENTS, tasks: list[dict] | None = Non
     return {"canvases": _recent_canvas_rows(limit) if want("canvases") else [],
             "files": _recent_file_rows(limit) if want("files") else [],
             "apps": apps, "tasks": list(tasks or [])[:limit] if want("tasks") else []}
+
+
+def filter_all(key: str, limit: int = FILE_FILTER_RESULTS) -> list[dict]:
+    """A type chip with nothing typed (D1667): the WHOLE type, so typing only
+    narrows it. ``apps`` / ``canvases``: the recents first (their order), then
+    every other row of the type in registry order; ``bots``: `_bot_registry`.
+    At most ``limit``. Never raises."""
+    try:
+        if key == "bots":
+            return _bot_registry()[:limit]
+        if key == "apps":
+            first = recent_rows(limit, with_opened_at=True)[:limit]
+            rest = [r for r in registry() if r.get("kind") in ("app", "appfile")]
+        elif key == "canvases":
+            first = _recent_canvas_rows(limit)
+            rest = [r for r in registry() if r.get("kind") == "canvas"]
+        else:
+            return []
+        seen = {r.get("path") for r in first}
+        out = list(first)
+        for r in rest:
+            if r.get("path") not in seen:
+                seen.add(r.get("path"))
+                out.append({**r, "opened_at": None})
+        return out[:limit]
+    except Exception:  # noqa: BLE001
+        logger.debug("filter_all failed", exc_info=True)
+        return []
 
 
 def filter_fallback(key: str) -> list[dict]:

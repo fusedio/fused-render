@@ -6109,5 +6109,11 @@ Amended by D1666.
 
 ## D1666: Cmd+K drops the All/Pages tab strip; Pages is a type filter, top-level pages only (2026-12-14)
 Amends D1665.
+Amended by D1667.
 - **Decision.** There is no tab row under the Cmd+K field. Pages are reached by typing (they join the All list as "Page" rows) or by the `:pages ` / `:page ` filter, shown as the in-field token like every other filter; Tab no longer toggles to Pages and stays inert unless it completes a filter being typed. The page list is top-level pages only (`launcher.page_rows`): one "Preferences" row and one "AI Models" row, with "settings"/"preferences" and "ai"/"models" kept as keywords; no per-Preferences-group rows and no per-AI-Models-tab rows.
 - **Why.** The user removed the chip row from Cmd+K and wants no row of buttons under the field: one way to filter. Sub-groups of a settings page are noise in a page list.
+
+## D1667: Cmd+K typing only narrows: a type chip lists the whole type, and letters-in-order is a fallback (2026-12-14)
+Amends D1666.
+- **Decision.** With nothing typed, the Apps, Canvases and Bots filters list every row of that type (recents first, in their recent order, then the rest in registry order, at most 20, the `:file` cap) instead of only the recents; Files, Tasks and S3 stay as they were and Pages already listed all. `launcher.search` drops its letters-in-order hits (score 30/31) whenever any row matched better (prefix, word start, keyword, substring); with no better hit they stay. Pages, apps, canvases, bots and the mixed list all rank through `search`, so one rule covers them.
+- **Why.** The Apps chip showed 4 rows empty, then "dis" showed more (Audio Share, HF Model Insights: d...i...s in order), so typing widened the list. Typing must only narrow, and weak letters-in-order hits padded a list that had real matches.

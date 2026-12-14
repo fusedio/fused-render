@@ -106,8 +106,27 @@ def test_search_ranks_prefix_then_word_then_substring_then_subsequence():
     assert got[0] == "Screen Shot"
     assert set(got) == {"Screen Shot", "Photos", "OpenSVG"}
     got = [x["name"] for x in launcher.search("os", r)]
-    assert got == ["Photos", "OpenSVG"]  # substring beats subsequence
+    assert got == ["Photos"]  # a substring hit drops the letters-in-order one (D1667)
+    assert [x["name"] for x in launcher.search("osg", r)] == ["OpenSVG"]  # no better hit: subsequence kept
     assert launcher.search("zz", r) == []
+
+
+def test_search_letters_in_order_is_only_a_fallback():  # D1667: typing only narrows
+    r = rows("Disk Cleaner", "Audio Share")
+    assert [x["name"] for x in launcher.search("dis", r)] == ["Disk Cleaner"]
+    assert [x["name"] for x in launcher.search("dsk", r)] == ["Disk Cleaner"]
+    assert [x["name"] for x in launcher.search("ae", r)] == ["Disk Cleaner", "Audio Share"]
+
+
+def test_palette_app_chip_empty_lists_every_app_recents_first(groups, monkeypatch):  # D1667
+    monkeypatch.setattr(launcher, "recent_rows", lambda limit=9, with_opened_at=False: [
+        {**_row("app", "x3", path="/p/x3"), "opened_at": 5.0}])
+    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [
+        _row("canvas", "c", path="/p/c")] + [_row("app", f"x{i}", path=f"/p/x{i}") for i in range(30)])
+    apps = groups.get("/api/launcher?view=palette&type=app").json()["recents"]["apps"]
+    assert [r["name"] for r in apps][:3] == ["x3", "x0", "x1"]
+    assert len(apps) == launcher.FILE_FILTER_RESULTS == 20
+    assert [r["name"] for r in apps].count("x3") == 1
 
 
 def test_search_is_case_insensitive_and_uses_title():
@@ -812,7 +831,7 @@ def test_palette_chip_with_empty_query_lists_that_types_recents(groups, monkeypa
 def test_palette_bot_chip_with_empty_query_lists_bots(groups, monkeypatch):
     monkeypatch.setattr(launcher, "_bot_registry", lambda: [_row("bot", f"B{i}") for i in range(8)])
     body = groups.get("/api/launcher?view=palette&type=bot").json()
-    assert [r["name"] for r in body["bots"]] == [f"B{i}" for i in range(6)]
+    assert [r["name"] for r in body["bots"]] == [f"B{i}" for i in range(8)]  # the whole type (D1667)
     assert "recents" not in body
     assert groups.get("/api/launcher?type=bot").json()["bots"] == []  # not the palette
     assert groups.get("/api/launcher?view=palette&type=s3").json()["remote"] == []
@@ -826,11 +845,11 @@ def test_palette_app_chip_falls_back_only_without_recents(groups, monkeypatch):
         _row("app", "cat-app", path="/p/cat-app"), _row("appfile", "af", path="/p/af"),
         _row("canvas", "c", path="/p/c")] + [_row("app", f"x{i}", path=f"/p/x{i}") for i in range(8)])
     apps = groups.get("/api/launcher?view=palette&type=app").json()["recents"]["apps"]
-    assert [r["name"] for r in apps] == ["d1", "cat-app", "af", "x0", "x1", "x2"]
+    assert [r["name"] for r in apps] == ["cat-app", "af"] + [f"x{i}" for i in range(8)]  # the whole type (D1667)
     assert all(r["opened_at"] is None for r in apps)
     monkeypatch.setattr(launcher, "recent_rows", lambda limit=9, with_opened_at=False: [_row("app", "rec")])
     apps = groups.get("/api/launcher?view=palette&type=app").json()["recents"]["apps"]
-    assert [r["name"] for r in apps] == ["rec"]
+    assert [r["name"] for r in apps][0] == "rec"  # recents lead, the rest follow
     # The unfiltered empty state stays history-only.
     monkeypatch.setattr(launcher, "recent_rows", lambda limit=9, with_opened_at=False: [])
     assert groups.get("/api/launcher?view=palette").json()["recents"]["apps"] == []

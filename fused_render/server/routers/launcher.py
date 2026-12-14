@@ -189,14 +189,16 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
     if not q.strip():
         key = _RECENT_KEY.get(type_)
         if palette and key:
-            # A chip with nothing typed lists that type's recents (only that list is read).
+            # A chip with nothing typed lists that type's recents (only that list is read); apps and canvases list the whole type, recents first (D1667).
             reply["recents"] = launcher.palette_recents(
                 launcher.PALETTE_FILTER_RECENTS, only=key,
                 tasks=_recent_task_rows(launcher.PALETTE_FILTER_RECENTS) if key == "tasks" else None)
-            if not reply["recents"][key]:
+            if key in ("apps", "canvases"):
+                reply["recents"][key] = launcher.filter_all(key)
+            elif not reply["recents"][key]:
                 reply["recents"][key] = launcher.filter_fallback(key)
         elif palette and type_ == "bot":
-            reply["bots"] = launcher.filter_fallback("bots")
+            reply["bots"] = launcher.filter_all("bots")
         return reply
     if type_ in ("file", "") and pasted is not None:
         reply["files"] = [pasted]
