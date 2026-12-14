@@ -178,7 +178,7 @@ export function typeLabel(row: LauncherRow): string {
 }
 
 export type GlyphKind = "folder" | "table" | "code" | "geo" | "doc" | "file";
-const EXT_KIND: Record<string, GlyphKind> = {};
+const EXT_KIND: Record<string, GlyphKind> = Object.create(null);
 for (const e of "parquet csv tsv xlsx xls arrow feather duckdb sqlite db".split(" ")) EXT_KIND[e] = "table";
 for (const e of "py ts tsx js jsx mjs json toml yaml yml sh sql html css rs go ipynb".split(" ")) EXT_KIND[e] = "code";
 for (const e of "geojson tif tiff shp gpkg pmtiles fgb kml gpx".split(" ")) EXT_KIND[e] = "geo";

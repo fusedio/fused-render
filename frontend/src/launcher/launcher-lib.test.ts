@@ -238,6 +238,8 @@ describe("palette formatting", () => {
   });
   test("fileGlyphKind by extension, and every kind has a glyph", () => {
     expect(fileGlyphKind("x.PARQUET", false)).toBe("table");
+    expect(fileGlyphKind("report.constructor", false)).toBe("file");
+    expect(fileGlyphKind("a.toString", false)).toBe("file");
     expect(fileGlyphKind("a.ts", false)).toBe("code");
     expect(fileGlyphKind("a.geojson", false)).toBe("geo");
     expect(fileGlyphKind("a.md", false)).toBe("doc");

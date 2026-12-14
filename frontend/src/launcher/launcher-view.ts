@@ -376,7 +376,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
         li.append(textEl, hint);
       }
       li.addEventListener("pointermove", () => select(i));
-      li.addEventListener("click", () => applyChoice(type));
+      li.addEventListener("click", () => {
+        if (state.choices?.includes(type)) applyChoice(type);
+      });
       list.appendChild(li);
       state.els.push(li);
     });
@@ -537,6 +539,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
 
   // `:file ` typed at the start becomes the filter (and leaves the rest in the field).
   const onInput = () => {
+    const hadChoices = !!state.choices;
     // A filter the host does not offer (Canvases off; Tasks in Cmd+K) stays plain text, and a prefix is
     // resolved among the offered ones only.
     const p = parseFilter(q.value, FILTERS.map((f) => f.type).filter(offers));
@@ -546,6 +549,15 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     }
     state.choices = filterChoices(q.value, FILTERS.map((f) => f.type).filter(offers));
     state.pending = state.choices?.length === 1 ? state.choices[0] : null;
+    if (hadChoices && !state.choices) {
+      // Left the filter menu: its rows must not stay clickable while the next reply is in flight.
+      state.rows = [];
+      state.sections = new Map();
+      state.rowsFor = null;
+      state.rowsFilter = null;
+      state.answered = false;
+      render();
+    }
     queryChanged();
   };
 
@@ -631,6 +643,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       q.focus();
     },
     refresh() {
+      if (state.choices) {
+        state.choices = filterChoices(q.value, FILTERS.map((f) => f.type).filter(offers));
+        state.pending = state.choices?.length === 1 ? state.choices[0] : null;
+      }
       // The Canvases chips went away under a filter that needs them: drop the filter.
       if (state.filter && !offers(state.filter)) setFilter(null);
       else render();

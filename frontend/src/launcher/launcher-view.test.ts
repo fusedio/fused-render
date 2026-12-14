@@ -292,6 +292,31 @@ describe("the launcher view", () => {
     }
   });
 
+  test("leaving the `:` menu clears its rows at once, even if the reply never lands", async () => {
+    const m = mount({ palette: true });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":");
+    expect(m.rows().length).toBe(6);
+    m.type("alpha");
+    expect(m.rows().length).toBe(0);
+    expect(m.panel.all("lv-row").some((r) => r.querySelector(".lv-sub")?.textContent === ":app")).toBe(false);
+  });
+
+  test("the `:` menu drops Canvases and S3 when the Canvases gate turns off under it", async () => {
+    let canvases = true;
+    const m = mount({ palette: true, showCanvases: () => canvases });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":");
+    expect(m.rows().length).toBe(6);
+    canvases = false;
+    m.view.refresh();
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Files", "Tasks", "Bots"]);
+  });
+
   test("`:zzz` stays plain text and searches", async () => {
     const m = mount({ palette: true });
     m.view.shown();
