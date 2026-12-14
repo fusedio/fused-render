@@ -257,8 +257,9 @@ describe('Preferences', () => {
     await expect(browser.locator('nav#sidebar a[aria-label^="Community"]')).toHaveCount(0);
   });
 
-  // Plain locators (D1621, D1622): the bar's + is a door — the pointer
-  // resting on it previews the menu, a click holds it. D1629: its menu is the
+  // Plain locators (D1621, D1622; D1660: no hover preview any more): the
+  // bar's + is a door — the pointer resting on it shows its caption, a click
+  // opens its menu and holds it. D1629: its menu is the
   // Tasks list itself, and the tab bar's + (`STRIP`) has the other lists —
   // Local apps, Files — whose head rows open their pages, and no Tasks row.
   // One behaviour a test; each turns the bar on for itself (`leftBarOn`).
@@ -285,24 +286,13 @@ describe('Preferences', () => {
     await browser.locator(PREFS_FRAME).waitFor({ state: 'detached' });
   }
 
-  test('with Tasks on the left on, the pointer resting on the + previews its menu', async ({ app, browser, prefs }) => {
+  test('with Tasks on the left on, the pointer resting on the + shows its caption, not its menu', async ({ app, browser, prefs }) => {
     void prefs; // puts the switch back in its finally
     await leftBarOn(app, browser);
 
     await browser.locator(PLUS).hover();
 
-    await expect(browser.locator(MENU)).toBeVisible();
-    await expect(browser).not.toHaveClass(browser.locator(PLUS), /\bis-pinned\b/);
-  });
-
-  test('with Tasks on the left on, the + menu\'s preview goes when the pointer leaves', async ({ app, browser, prefs }) => {
-    void prefs;
-    await leftBarOn(app, browser);
-    await browser.locator(PLUS).hover();
-    await browser.locator(MENU).waitFor();
-
-    await browser.mouse.move(900, 600);
-
+    await expect(browser.locator('.hint-panel.is-on')).toContainText('New tab');
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 

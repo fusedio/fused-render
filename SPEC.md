@@ -14675,7 +14675,9 @@ off side.
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
-  its shortcut; D1621: a hover previews the menu, a click holds it (D1622:
+  its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
+  shows its caption "New tab", so what follows about its preview is history;
+  D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
