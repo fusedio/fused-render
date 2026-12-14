@@ -68,6 +68,7 @@ from fastapi.responses import JSONResponse
 
 from fused_render import _platform, app_hidden, app_listing, fused_api_version, schedule
 from fused_render.server.common import _error, _require_fused
+from fused_render.shell import storage
 from fused_render.shell.prefs import VALID_DEFAULT_MODELS
 from fused_render.shell.seed import fused_dir
 
@@ -180,21 +181,62 @@ def _matches(row: dict, tag: str | None, category: str | None, q: str) -> bool:
     return True
 
 
+_stars_lock = threading.Lock()
+
+
+def _stars_file() -> str:
+    return os.path.join(storage.home_dir(), "starred_apps.json")
+
+
+def _starred_apps() -> set[str]:
+    paths = storage.read_json(_stars_file())
+    return {p for p in paths if isinstance(p, str)} if isinstance(paths, list) else set()
+
+
+@router.post("/api/apps/star")
+def api_app_star(path: str = Body(...), starred: bool = Body(...),
+                 x_fused: str | None = Header(default=None)):
+    guard = _require_fused(x_fused)
+    if guard:
+        return guard
+    # Store the catalog identity only. Never open or modify the target folder.
+    with _stars_lock:
+        paths = _starred_apps()
+        if starred:
+            paths.add(path)
+        else:
+            paths.discard(path)
+        storage.write_json(_stars_file(), sorted(paths))
+    return {"starred": starred}
+
+
+AppSort = Literal["recent", "edited", "name", "oldest"]
+
+
 def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
-                q: str, fresh: bool) -> dict:
-    """One page of the hub: filter, sort and slice the discovery rows, then
-    hydrate only the slice. The order is the SERVER's (recency descending,
-    then name case-folded) and the client appends pages as they come, so the
-    tiebreak is fixed here rather than re-sorted per page on the client.
-    `tags` and `categories` are the chip rows for the WHOLE catalog — a chip
-    row derived from one page would lose options as the rest arrived."""
+                q: str, fresh: bool, sort: AppSort = "recent", starred: bool = False) -> dict:
+    """Filter and sort the entire snapshot before slicing. Only hydrate the page."""
     rows = _discovery_rows(fresh)
+    stars = _starred_apps()
     q = q.strip().lower()
-    shown = [r for r in rows if _matches(r, tag, category, q)]
-    shown.sort(key=lambda a: (-_app_recency(a), a["name"].casefold()))
+    shown = [r for r in rows if (not starred or r["path"] in stars)
+             and _matches(r, tag, category, q)]
+
+    def order(row):
+        if sort == "recent":
+            return (-_app_recency(row), row["name"].casefold())
+        name = (row.get("title") or row["name"]).casefold()
+        if sort == "name":
+            return (name, row["path"])
+        edited = row.get("updated_at") or 0
+        return (not edited, -edited if sort == "edited" else edited, name, row["path"])
+
+    shown.sort(key=order)
     # Copy, then hydrate: the snapshot's rows are shared between requests and
     # `hydrate_app` fills its row in place.
     page = [app_listing.hydrate_app(dict(r)) for r in shown[offset:offset + limit]]
+    for app in page:
+        app["starred"] = app["path"] in stars
     _with_contrib(page)
     return {
         "apps": page,
@@ -211,7 +253,8 @@ def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
 
 @router.get("/api/apps")
 def api_apps(offset: int = 0, limit: int | None = None, tag: str | None = None,
-             category: str | None = None, q: str = "", fresh: int = 0):
+             category: str | None = None, q: str = "", fresh: int = 0,
+             sort: AppSort = "recent", starred: bool = False):
     """The hub's catalog. With `limit`, one PAGE of it (`_paged_apps`):
     `{apps, offset, limit, total, total_all, tags, categories}`, filtered and
     sorted server-side from the discovery snapshot. Without `limit`, the
@@ -219,7 +262,7 @@ def api_apps(offset: int = 0, limit: int | None = None, tag: str | None = None,
     share and the onboarding step read that and are unchanged by paging."""
     if limit is not None:
         return _paged_apps(
-            max(0, offset), max(1, min(limit, 200)), tag, category, q, bool(fresh)
+            max(0, offset), max(1, min(limit, 200)), tag, category, q, bool(fresh), sort, starred
         )
     from fused_render import registered_apps
 

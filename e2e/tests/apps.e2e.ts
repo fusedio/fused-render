@@ -1,5 +1,5 @@
 // The Apps page (/apps): the grid of the workspace's apps, its search box and
-// Folders filter, and opening an app.
+// Starred view, and opening an app.
 //
 // The page renders in the shell's tab iframe titled "Apps" (`page` below). An
 // app is a workspace folder whose page carries `<meta name="fused-app">`; the
@@ -7,7 +7,7 @@
 // so a card's accessible name ("Tide Clock demos/Tide Clock Share app") has no
 // "3m ago" in it and the grid sorts the seeded apps by name. Each test seeds
 // its own app names: an app once opened keeps its open time on the server, and
-// its card shows it. The composer at the top ("What do you want to build?")
+// its card shows it. The New app dialog ("What do you want to build?")
 // is never submitted (that runs the app's `claude`), and its idea chips are
 // shuffled on every load, so no test uses them.
 import { describe, expect } from 'e2e';
@@ -28,7 +28,7 @@ describe('Apps page', () => {
     await expect(page.getByRole('link', card('demos', 'Tide Clock'))).toBeVisible();
   });
 
-  test('search narrows the grid to the matching app', async ({ app, agent, browser, apps }) => {
+  test('search narrows the grid to the matching app', async ({ app, browser, apps }) => {
     const page = browser.frameLocator(APPS_FRAME);
     const bean = page.getByRole('link', card('demos', 'Bean Counter'));
     const otter = page.getByRole('link', card('demos', 'Otter Log'));
@@ -40,29 +40,30 @@ describe('Apps page', () => {
     await app.open('/apps');
     await otter.waitFor();
 
-    await agent.act('search the apps for {query}', { params: { query: 'otter' } });
+    await page.getByRole('searchbox', 'Search apps').fill('otter');
 
-    await expect(page.getByRole('searchbox', 'Search apps…')).toHaveValue('otter');
+    await expect(page.getByRole('searchbox', 'Search apps')).toHaveValue('otter');
     await expect(otter).toBeVisible();
     await expect(bean).toBeHidden();
   });
 
-  test('the Folders filter shows only the apps in that folder', async ({ app, agent, browser, apps }) => {
+  test('Starred remembers an app after reopening and removes it when unstarred', async ({ app, browser, apps }) => {
     const page = browser.frameLocator(APPS_FRAME);
-    const moon = page.getByRole('link', card('demos', 'Moon Phase'));
-    const mixer = page.getByRole('link', card('tools', 'Unit Mixer'));
-    // Shown by name: Moon Phase (demos), then Unit Mixer (tools).
+    const star = page.getByRole('button', 'Star Unit Mixer');
     await apps.seed([
       { tag: 'demos', name: 'Moon Phase' },
       { tag: 'tools', name: 'Unit Mixer' },
     ]);
     await app.open('/apps');
-    await mixer.waitFor();
+    await star.click();
+    await expect(star).toHaveAttribute('aria-pressed', 'true');
 
-    await agent.act('filter the apps by the {folder} folder', { params: { folder: 'tools' } });
-
-    await expect(mixer).toBeVisible();
-    await expect(moon).toBeHidden();
+    await app.open('/apps');
+    await page.getByRole('button', 'Starred').click();
+    await expect(page.getByRole('link', card('tools', 'Unit Mixer'))).toBeVisible();
+    await expect(page.getByRole('link', card('demos', 'Moon Phase'))).toBeHidden();
+    await star.click();
+    await expect(page.getByText('Star an app in Your apps to see it here.')).toBeVisible();
   });
 
   // A plain click, not a goal: the app opens on its explorer URL, which holds

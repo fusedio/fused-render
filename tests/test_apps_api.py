@@ -1499,3 +1499,30 @@ def test_doctor_fix_task_is_lean(client, workspace, monkeypatch):
                     headers={"X-Fused": "1"})
     assert r.status_code == 200, r.text
     assert seen.get("strict_mcp") is True
+
+
+def test_gallery_orders_and_filters_before_paging(client, workspace):
+    paths = [_app_dir(workspace, name) for name in ("Zebra", "Apple", "Birch")]
+    for i, folder in enumerate(paths):
+        for item in [folder / "index.html", folder]:
+            os.utime(item, (100 + i, 100 + i))
+
+    def page(**params):
+        response = client.get("/api/apps", params={"limit": 1, **params})
+        assert response.status_code == 200
+        return response.json()["apps"]
+
+    assert page(sort="edited")[0]["name"] == "Birch"
+    assert page(sort="name")[0]["name"] == "Apple"
+    assert page(sort="oldest")[0]["name"] == "Zebra"
+    assert page(sort="edited", offset=1)[0]["name"] == "Apple"
+    body = {"path": str(paths[0]), "starred": True}
+    assert client.post("/api/apps/star", json=body).status_code == 403
+    headers = {"X-Fused": "1"}
+    assert client.post("/api/apps/star", headers=headers, json=body).is_success
+    star = page(starred=True, sort="edited")[0]
+    assert star["name"] == "Zebra" and star["starred"]
+    assert page(starred=True, q="birch") == []
+    body["starred"] = False
+    assert client.post("/api/apps/star", headers=headers, json=body).is_success
+    assert page(starred=True) == []

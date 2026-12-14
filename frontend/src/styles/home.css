@@ -33,59 +33,6 @@
   position: relative;
 }
 
-/* Fused mark + headline, one centered row above the composer (the "App"
-   wordmark between them is gone). The PNG bakes generous padding into the
-   canvas, so the rendered height runs larger than the visible mark. */
-.home-hero-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  /* Row gap keeps a wrapped tagline off the logo row; the column gap is the
-     mark-to-tagline spacing — tightened from the 18px the wordmark needed, so
-     the mark reads as attached to the headline rather than adrift left of it.
-     Small because the PNG's own baked-in canvas padding is doing most of the
-     spacing already. */
-  gap: 4px 2px;
-  margin: 0 0 18px;
-  text-align: center;
-}
-
-.home-hero-logo {
-  display: block;
-  height: 48px;
-}
-
-/* Theme pair: dark mark is the :root default; the light one takes over under
-   [data-theme="light"] (stamped on <html> by the pre-paint bootstrap). */
-.home-hero-logo-light,
-:root[data-theme="light"] .home-hero-logo-dark {
-  display: none;
-}
-
-:root[data-theme="light"] .home-hero-logo-light {
-  display: block;
-}
-
-/* The headline itself now that the wordmark is gone: title-sized, muted, with
-   the accent span carrying the only colour. */
-.home-hero-tagline {
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--fg-muted);
-}
-
-.home-hero-accent {
-  color: var(--accent);
-}
-
-/* Inside the subtle grey tagline the accent words go quiet too — one step
-   brighter than the muted body so they still read as the emphasis. */
-.home-hero-tagline .home-hero-accent {
-  color: var(--fg);
-}
-
 /* The hero's prompt composer — the claude.ai/v0 "what do you want to build?"
    box. One bordered surface holding the textarea (borderless inside it) and a
    footer bar with the keyboard hint and the round send button. */

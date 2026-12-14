@@ -3358,6 +3358,7 @@ export function openTemplateInClaude(name: string): Promise<{ url: string }> {
 // practice. `title` comes from that file's <title>, null falls back to the
 // folder name in the UI.
 export interface AppInfo {
+  starred?: boolean;
   name: string;
   tag: string;
   path: string;
@@ -3500,7 +3501,15 @@ export interface AppsPage {
   categories: string[];
 }
 
+export type GallerySort = "edited" | "name" | "oldest";
+
+export function setAppStar(path: string, starred: boolean) {
+  return postJson<{ starred: boolean }>("/api/apps/star", { path, starred });
+}
+
 export interface AppsPageParams {
+  sort?: GallerySort;
+  starred?: boolean;
   offset: number;
   limit: number;
   tag?: string | null;
@@ -3519,6 +3528,8 @@ export function getAppsPage(p: AppsPageParams, signal?: AbortSignal): Promise<Ap
   if (p.tag) params.set("tag", p.tag);
   if (p.category) params.set("category", p.category);
   if (p.q) params.set("q", p.q);
+  if (p.sort) params.set("sort", p.sort);
+  if (p.starred) params.set("starred", "1");
   if (p.fresh) params.set("fresh", "1");
   return getJson<AppsPage>(`/api/apps?${params.toString()}`, { signal });
 }
