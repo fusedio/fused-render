@@ -359,15 +359,6 @@ export default function Listing({
   // Where the search row's `⋮` stands when this listing does not own the bar:
   // the same surfaces, less a workspace tab (whose `⋮` rides the bar).
   const kebabHere = barChrome || (appRowsEnabled && !IS_WS_FRAME);
-  // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
-  // §56 WS-20): this folder says what that rail should show, as data.
-  const railPlace = useMemo(() => ({ kind: "folder" as const, dir: fsPath }), [fsPath]);
-  useWorkspacePlace(
-    IS_WS_FRAME && !remote
-      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
-      : null,
-  );
-
   const clipboard = useClipboard();
 
   // Search input, so a keystroke anywhere in the listing can focus it — and
@@ -639,6 +630,23 @@ export default function Listing({
     }
     return m;
   }, [showsSearchHits, visibleHits, sortedEntries, base, searchBase]);
+
+  // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
+  // §56 WS-20): this folder says what that rail should show, as data.
+  // …AND THE ONE FILE SELECTED IN IT (D1682; Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the right panel's home
+  // lists that file's chats first, then the folder's others. A folder row,
+  // several rows or none: the folder alone. The new chat stays the folder's.
+  const selFile = selectedSet.size <= 1 && selectedPath && rowCtxByPath.get(selectedPath)?.isDir === false ? selectedPath : null;
+  const railPlace = useMemo(
+    () => ({ kind: "folder" as const, dir: fsPath, ...(selFile ? { file: selFile } : {}) }),
+    [fsPath, selFile],
+  );
+  useWorkspacePlace(
+    IS_WS_FRAME && !remote
+      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
+      : null,
+  );
   rowCtxByPathRef.current = rowCtxByPath;
 
   // OPENING A FOLDER SELECTS NOTHING (FS-16, D278). There is no folder

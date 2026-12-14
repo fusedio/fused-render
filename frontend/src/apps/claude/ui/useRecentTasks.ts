@@ -121,6 +121,13 @@ export function useRecentTasks(
    * only moment the answer is about.
    */
   coverWrite = false,
+  /**
+   * A SECOND PANE whose rows the list also holds (D1682): the folder of the
+   * file the panel's home is on, the canvas clone of its node — the rows of
+   * the home's second section (claude-rail-lib `homeSplit`). The caller cuts
+   * them apart again. Null: this pane's alone, as before.
+   */
+  also: string | null = null,
 ): Task[] | null {
   const [rows, setRows] = useState<Task[] | null>(null);
   /** Has this list ever had real rows in it? The skeleton is only honest before
@@ -224,8 +231,11 @@ export function useRecentTasks(
     // to `sortForList`: applying the claim after the sort would print the new
     // caption on a row still sitting in its old place.
     const painted = applyQueueOverrides(rows, claimed);
-    return sortForList(painted.filter((t) => taskInPane(t, file)), now);
-  }, [rows, claimed, file, now]);
+    return sortForList(
+      painted.filter((t) => taskInPane(t, file) || (also !== null && taskInPane(t, also))),
+      now,
+    );
+  }, [rows, claimed, file, also, now]);
 }
 
 /**

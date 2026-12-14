@@ -36,6 +36,7 @@ import {
   rememberedTab,
 } from "./lists-visibility";
 import { paneChatUrl, taskPane } from "./list-rows";
+import { splitHome, type HomeSplit } from "@shell/claude-rail/claude-rail-lib";
 import { SCHEDULE_URL } from "../sched/scheduled";
 import { noteQueueClaim, reloadRecentTasks, seedSessionTask } from "./useRecentTasks";
 import { Snapshots } from "./Snapshots";
@@ -48,6 +49,11 @@ export const LIST_LABELS: Record<ListName, string> = {
   artifacts: "Artifacts",
   snaps: "Claude snapshots",
 };
+
+/** The rows the panel home's first section shows before its "See more"
+ *  (D1682; Akshil, 2026-12-14: "we show file associated first with a limit,
+ *  and see more"). */
+export const SECTION_CAP = 5;
 
 /** A row's tab stop: the stretched link, or the row itself when it opens in
  *  place (see `onRowKeys`). */
@@ -86,6 +92,12 @@ export interface ListsProps {
    *  hides the section entirely — no heading, no empty state, no error
    *  (T:18452-18477). */
   recent: Task[] | null;
+  /** THE PANEL HOME'S TWO SECTIONS (D1682; claude-rail-lib `homeSplit`):
+   *  `recent` is then the rows of both, and is cut into the narrow place's
+   *  (the open file's, the selected node's) — `SECTION_CAP` of them and a
+   *  "See more" — and the rest under the wide place's name. No row of the
+   *  narrow place: the rest, as one list. */
+  split?: HomeSplit | null;
   /** Every page published from this target's working directory
    *  (`useArtifacts`). Same `null` vs `[]` rule. */
   artifacts?: Artifact[] | null;
@@ -111,6 +123,7 @@ export interface ListsProps {
 export function Lists({
   file,
   recent,
+  split = null,
   artifacts = null,
   snaps,
   onOpen,
@@ -214,7 +227,27 @@ export function Lists({
    * not. With the queue off every key is `task.key`, exactly as before.
    */
   const queueOn = useProjectQueueEnabled();
-  const rowKeys = useMemo(() => taskListKeys(recent ?? [], queueOn), [recent, queueOn]);
+
+  // ---- the two sections (D1682) ----------------------------------------------
+  // The narrow place's rows first, `SECTION_CAP` of them until "See more" is
+  // pressed — which holds for this home and narrowing only — then the rest.
+  // `rows` is the list as drawn, top to bottom: what the fold and the arrow
+  // keys walk. An empty first section is no section: the rest is the list.
+  const [moreFor, setMoreFor] = useState<string | null>(null);
+  const splitKey = split ? `${file ?? ""}\n${JSON.stringify(split.narrow)}` : null;
+  const sections = useMemo(() => {
+    if (!split || !recent) return null;
+    const cut = splitHome(recent, split);
+    return cut.ours.length ? cut : null;
+  }, [split, recent]);
+  const capped = sections !== null && moreFor !== splitKey && sections.ours.length > SECTION_CAP;
+  const oursShown = sections ? (capped ? SECTION_CAP : sections.ours.length) : 0;
+  const rows = useMemo(
+    () => (recent === null ? null : sections ? [...sections.ours.slice(0, oursShown), ...sections.rest] : recent),
+    [recent, sections, oursShown],
+  );
+
+  const rowKeys = useMemo(() => taskListKeys(rows ?? [], queueOn), [rows, queueOn]);
 
   // ---- the fold --------------------------------------------------------------
   // THE TASKS LIST'S FOLD, BORROWED WITH ITS ROWS (2026-12-03). Recent chats is
@@ -236,7 +269,7 @@ export function Lists({
   // scroll memory is about to restore; nothing restores the home's scroller,
   // and the list sits below the composer card in it, so its first rows are
   // the ones a first paint can show.
-  const foldOn = (recent?.length ?? 0) > REVEAL_SEED;
+  const foldOn = (rows?.length ?? 0) > REVEAL_SEED;
   const fold = useRowFold(listRef, foldOn ? listEl : null, scrollerOf);
   // A row the keyboard walked onto while it was still a placeholder: pinned
   // open by the walk, and focused here once it is drawn — in the same commit,
@@ -427,8 +460,7 @@ export function Lists({
     // neither, and is passed by exactly as before.
     const node = active.closest(".tasks-node");
     const key = node ? fold.keyOf(node) : undefined;
-    const rows = recent ?? [];
-    const stops = rows.flatMap((task, ix) => {
+    const stops = (rows ?? []).flatMap((task, ix) => {
       const at = pressFor(task);
       return at.href !== null || at.onPress ? [ix] : [];
     });
@@ -449,6 +481,39 @@ export function Lists({
     fold.pin(toKey);
   };
 
+  const rowAt = (task: Task, ix: number) => {
+    const rowKey = rowKeys[ix] ?? task.key;
+    const isLast = last !== null && lastChatId(task) === last;
+    return (
+      <TaskRowItem
+        key={rowKeys[ix]}
+        task={task}
+        {...pick(task)}
+        selected={isLast}
+        // DRAWN IN FULL OR AS A PLACEHOLDER (the fold, above), with the
+        // List's own pins where this list has them: the row the
+        // keyboard is on (`fold.folds`) and the last-picked row, whose
+        // wash is this list's "where you were" and must not vanish
+        // under the reader. A borrowed row has no thread to expand and
+        // no peek, so those two pins of the List's have nothing to hold.
+        fold={{
+          folded: foldOn && !isLast && fold.folds(rowKey, ix, 0),
+          height: fold.heightOf(rowKey),
+          rowKey,
+          onNode: fold.onNode,
+        }}
+        // RUN NEXT'S TWO HALVES (Akshil QA, 2026-09-16). The row's own
+        // skip needs somewhere to put the claim it just made and a way to
+        // ask for the truth; unwired, the press was a request with no
+        // visible answer. Both go to the recents' store rather than to
+        // state in this component — it unmounts on the way into a chat,
+        // and the claim has to outlive that (`useRecentTasks`).
+        onQueued={noteQueueClaim}
+        onReload={reloadRecentTasks}
+      />
+    );
+  };
+
   const recentPanel = (
     <div
       ref={attachList}
@@ -457,47 +522,51 @@ export function Lists({
       // fold for it to pin against.
       {...(foldOn ? { onFocus: fold.onFocus, onBlur: fold.onBlur } : {})}
     >
-      {recent === null ? (
+      {rows === null ? (
         <RecentSkeleton />
+      ) : sections && split ? (
+        // THE TWO SECTIONS (D1682), each under its own heading as the lists
+        // stand under theirs — "Recent chats · <file or node>", then
+        // "Recent chats · <folder>" (Akshil, 2026-12-14), in the same frame of the same rows. "See more"
+        // is the Tasks page's capped section's own last row
+        // (`.tasks-group-more`); it shows the rest of the first section in
+        // place.
+        <>
+          <div className="c-list-section">
+            <div className="c-head">
+              <span>{LIST_LABELS.recent} · {split.ours}</span>
+            </div>
+            <div className="tasks-list-frame">
+              {rows.slice(0, oursShown).map((task, ix) => rowAt(task, ix))}
+              {capped && (
+                <button
+                  type="button"
+                  className="tasks-group-more"
+                  aria-expanded={false}
+                  onClick={() => setMoreFor(splitKey)}
+                >
+                  See more
+                </button>
+              )}
+            </div>
+          </div>
+          {rows.length > oursShown && (
+            <div className="c-list-section">
+              <div className="c-head">
+                <span>{LIST_LABELS.recent} · {split.rest}</span>
+              </div>
+              <div className="tasks-list-frame">
+                {rows.slice(oursShown).map((task, i) => rowAt(task, oursShown + i))}
+              </div>
+            </div>
+          )}
+        </>
       ) : (
         // The Tasks page's own frame around the Tasks page's own rows: the
         // border, the rounded end rows and the hairlines between them all hang
         // off it (styles/tasks.css), and without it the rows read as a column
         // of floating lines rather than as one list.
-        <div className="tasks-list-frame">
-          {recent.map((task, ix) => {
-            const rowKey = rowKeys[ix] ?? task.key;
-            const isLast = last !== null && lastChatId(task) === last;
-            return (
-            <TaskRowItem
-              key={rowKeys[ix]}
-              task={task}
-              {...pick(task)}
-              selected={isLast}
-              // DRAWN IN FULL OR AS A PLACEHOLDER (the fold, above), with the
-              // List's own pins where this list has them: the row the
-              // keyboard is on (`fold.folds`) and the last-picked row, whose
-              // wash is this list's "where you were" and must not vanish
-              // under the reader. A borrowed row has no thread to expand and
-              // no peek, so those two pins of the List's have nothing to hold.
-              fold={{
-                folded: foldOn && !isLast && fold.folds(rowKey, ix, 0),
-                height: fold.heightOf(rowKey),
-                rowKey,
-                onNode: fold.onNode,
-              }}
-              // RUN NEXT'S TWO HALVES (Akshil QA, 2026-09-16). The row's own
-              // skip needs somewhere to put the claim it just made and a way to
-              // ask for the truth; unwired, the press was a request with no
-              // visible answer. Both go to the recents' store rather than to
-              // state in this component — it unmounts on the way into a chat,
-              // and the claim has to outlive that (`useRecentTasks`).
-              onQueued={noteQueueClaim}
-              onReload={reloadRecentTasks}
-            />
-            );
-          })}
-        </div>
+        <div className="tasks-list-frame">{rows.map((task, ix) => rowAt(task, ix))}</div>
       )}
     </div>
   );
@@ -620,10 +689,13 @@ export function Lists({
           .filter((name) => view.shown[name])
           .map((name) => (
             <div className="c-list-panel" key={name}>
-              <div className="c-head">
-                <span>{LIST_LABELS[name]}</span>
-                {heads[name]}
-              </div>
+              {/* The two sections head themselves (D1682). */}
+              {!(name === "recent" && sections) && (
+                <div className="c-head">
+                  <span>{LIST_LABELS[name]}</span>
+                  {heads[name]}
+                </div>
+              )}
               {panels[name]}
             </div>
           ))}

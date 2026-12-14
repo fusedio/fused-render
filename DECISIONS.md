@@ -5922,7 +5922,7 @@ Amended by D1626 (Ask AI stays).
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
-Amended by D1627 (Ask AI greyed on the new chat).
+Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
 
@@ -6098,6 +6098,20 @@ Amends the panel's home-follows-tab rule (2026-12-07).
 Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
 - **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
+
+## D1680: The tab bar's chevron shows once the tabs are down to 120px, and Ask AI is then its mark alone (2026-12-14)
+Amends D1626.
+- **Decision.** With "Tasks on the left" on, the chevron comes up between the last tab and the + once the bar has shrunk its tabs (unpinned, cut below their own names) to 120px each or less, not when the + reaches the 80px end gap. It goes only when the tabs would still stand past 120px with its 26px handed back, or once none is shrunk, so it never flickers on the line; it still stays while its list is open. While it stands, "Ask AI" shows the agent's mark alone in a 24px square, named "Ask AI" for assistive tech. The 80px end gap is unchanged.
+- **Why.** Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron … between tab and +"; "when chevron comes up we show claude icon only, and hide 'ask ai' so it is much cleaner".
+
+## D1681: The tab bar's + menu and its lists stay over the tabs' column (2026-12-14)
+- **Decision.** The tab bar's + menu (not the left bar's) keeps inside the tabs' column (`.ws-left`): the menu slides left and its Canvases, Local apps, Files and kind lists open to the left rather than over the right panel. Only a column too narrow for them lets one spill over. Every other menu keeps the window as its bounds.
+- **Why.** Akshil, 2026-12-14: "the dropdown … shouldn't overlap with right panel … it opens only in left tab … unless there is width issue".
+
+## D1682: The panel's home on the active tab lists the open file's or selected node's chats first, then the rest of its folder or canvas (2026-12-14)
+- **Decision.** When the right panel shows the new chat of the active tab's own target, its Recent chats are two sections, the rail's narrowing: on a file (any kind, in an app or a folder), the file's chats under "Recent chats · <file>", five then "See more" (all, in place), then the folder's other chats under "Recent chats · <folder>"; on a canvas with a node selected, the node's chats, then the canvas's rest under its folder's name. An empty section is not drawn; with no first section the rest is the one list as before. A folder, an app page, a whole canvas and any other home keep one list.
+- **Why.** Akshil, 2026-12-14: "we show file associated first with a limit, and see more... and below it we show it of that folder … except the chats included in section above"; "the behaviour should be consistent in APP as well, py files and html files".
+- **Listing selection.** One file selected in a folder's listing splits the same way; the rail and the new chat stay the folder's. Akshil: "it should happen in file selection in listing".
 
 ## D1668: A failed task's chat offers Retry and Mark as archived above its composer (2026-12-14)
 - **Decision.** Every task in the Blocked lane (`showsStuckBanner`: not one parked on a card, which is `needs_attention`) shows one small banner directly above its composer, in every chat host: "This task stopped with an error." (a usage-limited one: "This task hit the usage limit."; its chat keeps its own Retry now) with Retry (exactly the Board's Blocked → In Progress drop, `stuckRetryAction` = `dropAction(task, "in_progress")`, performed by the Board's own `performRetry`: a message already waiting is fired, else the one whose run broke is sent again; hidden exactly when that drop is not offered) and Mark as archived (`archiveTask`). A press shows progress, holds both buttons, says a refusal in the banner, and the banner goes when it lands. Never over a running turn.

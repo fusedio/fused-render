@@ -22,6 +22,7 @@
 //                         (T:16435)
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -206,7 +207,9 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { PanelHomeContext } from "./ui/panel-home";
+import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
@@ -3388,11 +3391,30 @@ function ChatBody(props: ChatBodyProps) {
    * declared with the other gestures further down.
    */
   const [leftLive, setLeftLive] = useState(false);
-  const recent = useRecentTasks(
+  /**
+   * THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
+   * associated first with a limit, and see more... and below it we show it of
+   * that folder … except the chats included in section above"). On the right
+   * panel, a home whose target IS the active tab's (`PanelHomeContext`, the
+   * workspace host's) lists the rail's two sections: the open file's chats,
+   * then its folder's; the selected node's, then the canvas's
+   * (claude-rail-lib `homeSplit`). The list reads the second pane's rows too
+   * (`also`); `recent` stays this target's own — the held draft, the landing
+   * reads and the ready gate below are about the target, not the folder.
+   */
+  const panelHome = useContext(PanelHomeContext);
+  const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
+  const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
+  const recentWide = useRecentTasks(
     !inChat,
     file,
     undefined,
     leftLive,
+    homeCut?.wide ?? null,
+  );
+  const recent = useMemo(
+    () => (homeCut && recentWide ? recentWide.filter((t) => taskInPane(t, file)) : recentWide),
+    [homeCut, recentWide, file],
   );
   /**
    * THE DRAFT THE LANDING COMPOSER HOLDS (Akshil, 2026-09-17).
@@ -8133,6 +8155,7 @@ function ChatBody(props: ChatBodyProps) {
             {...(file ? { path: file } : {})}
             placeholder={homePlaceholderFor(pane.noun, agentLabel(chatBackend))}
             recent={recent}
+            {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
             onOpenSession={onOpenSession}
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
