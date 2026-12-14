@@ -90,7 +90,7 @@ export function ThemeControl() {
   );
 }
 
-// The Santa hat and header snow (D1628). Default ON, so `!== false`;
+// The Santa hat and header snow (D1683). Default ON, so `!== false`;
 // published so the rail and the band already on screen dress or undress at once.
 export function HolidayDecorationsControl({ prefs, onChange }: PrefControlProps) {
   return (

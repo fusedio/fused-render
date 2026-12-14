@@ -183,7 +183,7 @@ const ENTRIES = [
     keywords: "theme palette contrast high-contrast midnight color accessibility",
   },
   {
-    // D1628: on by default; the decorations show only Dec 1 – Jan 7.
+    // D1683: on by default; the decorations show only Dec 1 – Jan 7.
     id: "holiday-decorations",
     group: "general",
     section: "Appearance",

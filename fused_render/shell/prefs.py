@@ -488,7 +488,7 @@ def project_queue_enabled() -> bool:
 def holiday_decorations_enabled() -> bool:
     """Whether the window wears its holiday decorations — a Santa hat on the
     left rail's Fused mark and light snow across the header band — from Dec 1
-    to Jan 7 (D1628). Default ON: only a stored `false` is off. The season is
+    to Jan 7 (D1683). Default ON: only a stored `false` is off. The season is
     the page's to decide (local date); this is only the reader's switch."""
     return read_prefs().get("holiday_decorations_enabled") is not False
 
@@ -1326,7 +1326,7 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
-        # The Santa hat and header snow, Dec 1 – Jan 7 (default on, D1628).
+        # The Santa hat and header snow, Dec 1 – Jan 7 (default on, D1683).
         "holiday_decorations": {"enabled": holiday_decorations_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).

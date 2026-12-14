@@ -1,5 +1,5 @@
 // Light snow across the window's header band, Dec 1 – Jan 7 while the
-// "Holiday decorations" switch is on (D1628; platform/lib/holiday-flag). Fused
+// "Holiday decorations" switch is on (D1683; platform/lib/holiday-flag). Fused
 // Workbench's TopBarSnowfall, ported: ~24 tiny dots, 1.5–4px, a random x,
 // 5–10s straight down, 0.3–0.8 opaque.
 //

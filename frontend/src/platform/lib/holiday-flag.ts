@@ -1,4 +1,4 @@
-// Holiday decorations (D1628): a Santa hat on the left rail's Fused mark
+// Holiday decorations (D1683): a Santa hat on the left rail's Fused mark
 // (shell/GlobalSidebar) and light snow across the header band (platform/ui/
 // HolidaySnow), from Dec 1 to Jan 7 in local time, every year — the
 // `holiday_decorations_enabled` preference (shell/prefs.py, Preferences ›

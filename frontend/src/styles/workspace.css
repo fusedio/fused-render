@@ -1091,7 +1091,7 @@
   border-color: var(--ws-strip-bg);
 }
 
-/* HOLIDAY SNOW ON THE BAND (D1628; platform/ui/HolidaySnow, Dec 1 – Jan 7):
+/* HOLIDAY SNOW ON THE BAND (D1683; platform/ui/HolidaySnow, Dec 1 – Jan 7):
    one strip over the whole header band, above its rule, edge to edge. Never a
    click target. z-index 0, last in #app: over the band's ground, under
    anything stacked higher (the active tab, menus, tooltips). Blended so a

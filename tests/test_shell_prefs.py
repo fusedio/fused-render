@@ -1538,7 +1538,7 @@ def test_chat_recap_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
 
 
 def test_holiday_decorations_defaults_on_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Default ON (D1628): only a stored `false` is off; the PUT takes booleans."""
+    """Default ON (D1683): only a stored `false` is off; the PUT takes booleans."""
     client, home = _client(tmp_path, monkeypatch)
     assert client.get("/api/prefs").json()["holiday_decorations"] == {"enabled": True}
     body = client.put("/api/prefs", json={"holiday_decorations_enabled": False},

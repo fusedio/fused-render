@@ -1452,7 +1452,7 @@ export default function App({ config }: { config: Config }) {
           />
         )}
       </div>
-      {/* Snow over the header band, Dec 1 – Jan 7 (D1628). After the band's
+      {/* Snow over the header band, Dec 1 – Jan 7 (D1683). After the band's
           columns in the tree, so it paints over their ground; a host only —
           elsewhere there is no band. */}
       {wsHost && !NO_SHELL_CHROME && <HolidaySnow />}

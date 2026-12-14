@@ -2,7 +2,7 @@
 // follows `currentColor`, so the parent picks the token — the sidebar brand
 // row puts it on --accent, the onboarding top bar the same.
 //
-// `hat` (the left rail's head only, D1628): Fused Workbench's Santa hat —
+// `hat` (the left rail's head only, D1683): Fused Workbench's Santa hat —
 // its red hat, white fur and snowflake, the same paths as the workbench
 // logo's festive variant (application client/src/components/brand/logo.tsx,
 // viewBox 0 0 240 207) — drawn over the mark's top-left corner. The hat's
@@ -40,7 +40,7 @@ export function FusedMark({
 }: {
   size?: number;
   className?: string;
-  /** Wear the Santa hat (D1628). */
+  /** Wear the Santa hat (D1683). */
   hat?: boolean;
 }) {
   return (

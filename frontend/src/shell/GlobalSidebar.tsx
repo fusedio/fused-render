@@ -357,7 +357,7 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // THE TASK RAIL RIDES THIS COLUMN ("Tasks on the left", platform/lib
   // tasks-left-flag; below, where the rail's parts are put together).
   const railRides = useTasksLeft() && isWorkspaceHost();
-  // The Santa hat on the mark, Dec 1 – Jan 7 while the switch is on (D1628).
+  // The Santa hat on the mark, Dec 1 – Jan 7 while the switch is on (D1683).
   const holiday = useHolidayDecorations();
 
   // A model resident in memory is the one piece of app state that costs

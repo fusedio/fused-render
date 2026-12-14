@@ -1706,7 +1706,7 @@ export interface Prefs {
   // Optional: absent (an older server) reads as on, like the server's default.
   chat_recap?: { enabled: boolean };
   // The Santa hat and header snow, Dec 1 – Jan 7 (`holiday_decorations_enabled`,
-  // shell/prefs.py; DEFAULT ON, D1628). Optional: absent (an older server) reads as on.
+  // shell/prefs.py; DEFAULT ON, D1683). Optional: absent (an older server) reads as on.
   holiday_decorations?: { enabled: boolean };
   // The slow in-canvas screenshot fallback on a Mac
   // (`canvas_shot_slow_fallback_enabled`, shell/prefs.py; off by default).

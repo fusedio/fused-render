@@ -125,7 +125,7 @@ describe('Preferences', () => {
     expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false, holiday: true });
   });
 
-  // Holiday decorations (D1628): on by default, shown Dec 1 – Jan 7 only, so
+  // Holiday decorations (D1683): on by default, shown Dec 1 – Jan 7 only, so
   // the scenario pins the clock to Dec 15 and the snow is there to start. Plain
   // locators, no agent.act: nothing here needs a recording.
   test('turning Holiday decorations off takes the snow away and is kept after a reload', async ({ app, browser, prefs }) => {
