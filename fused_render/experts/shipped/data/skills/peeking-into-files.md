@@ -1,7 +1,7 @@
 # Peeking into files
 trigger: s3_read, header, first lines, preview, peek, sample, footer, parquet footer, metadata, schema, columns, csv header, json, manifest, readme, range, offset, bytes, binary, grep
 
-`mcp__fused_render__s3_read` reads one S3 file (`url`: `s3://fused-asset/<key>`):
+`mcp__fused_render__s3_read` reads one S3 file (`url`: `s3://<bucket>/<key>`, in `fused-asset` or any other bucket the signed-in account can read):
 
 - With `offset` and/or `length` it reads only those bytes (at most 64 MiB). `offset` is the first byte; NEGATIVE counts from the end (`offset: -65536` is the last 64 KiB). `length` omitted reads to the end.
 - A range of at most 32 KiB that is UTF-8 text comes back inline as `content`. A binary or larger range is saved to a local file and comes back as `path` (with a `note` saying why); a range of at most 256 bytes also comes back as `hex`.
