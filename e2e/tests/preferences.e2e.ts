@@ -560,7 +560,7 @@ describe('Preferences', () => {
     await expect(browser.locator(MENU)).toHaveCount(0);
   });
 
-  // D1669: the s3:// home lists each bucket as an explorer folder row, and
+  // D1672: the s3:// home lists each bucket as an explorer folder row, and
   // the keys are the listing's own (ArrowDown selects, Enter opens). The fold
   // below the rows ("Remote data") keeps its state for this window, so going
   // into a bucket and back up its S3 crumb finds it as it was left. The
