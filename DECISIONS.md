@@ -6045,3 +6045,7 @@ Amends D1632.
 Amends D1643.
 - **Decision.** The Experimental preference "Folder after title in task rows" (`task_row_place_end_enabled`) is gone, with its code. A task's row, in the right rail's count list, a ring's hover row and the Tasks page, always draws its folder pill before the title, and a bot's pill before its last line. A stored key is ignored; a PUT of it names no known preference.
 - **Why.** Akshil, 2026-12-13: "remove this flag it should be off and remove code … we don't need it, bad feature — Folder after title in task rows".
+
+## D1650: Opening the Tasks or Bots page closes the right panel (2026-12-14)
+- **Decision.** An open that lands on the Tasks page (`/tasks`) or a Bots page (`/bots`, `/bots/<id>`) closes the right panel: the + menu's Open tasks, Open bots and bot rows, the bar's Tasks and Bots doors and their Open, and links inside pages (Home's See all), all through the host's `open()`. The close is a replace after the tab's own push, so Back brings the last tab with its panel. It does not fire when the reader is already on that tab at that address, on a tab-strip switch, ⌘⇧T reopen, Back/Forward or reload: the panel opened again on those pages stays.
+- **Why.** Akshil, 2026-12-14: "The bots page or tasks page, or bots opened from + menu should close the sidebar … if we navigate to these pages, it should close the right sidebar."
