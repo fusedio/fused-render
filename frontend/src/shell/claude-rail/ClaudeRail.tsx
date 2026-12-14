@@ -407,7 +407,7 @@ import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./Ra
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { menuRank } from "./rail-menu-rows";
-import { inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, inboxWantsTask, type InboxItem } from "./rail-inbox";
+import { inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, tabsAndUnread, unreadAnywhere, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -1028,10 +1028,13 @@ export function ClaudeRail({
   const botKey = botCard.key;
   const botPinned = botCard.pinned;
   const botHeld = botCard.held;
-  // THE LIST IS AN INBOX (rail-inbox, D1632): behind its own flag, on the
-  // left bar only. The list under the + is then every task and bot that
-  // calls for the reader — blocked, in progress, unread — from anywhere, not
-  // the open tabs' tasks; a read one leaves when its card closes.
+  // THE LIST UNDER THE INBOX FLAG (rail-inbox, D1632; D1661): behind its own
+  // flag, on the left bar only. The list under the + is the open tabs' tasks
+  // (archived aside), as without the flag, AND every unread or blocked task
+  // from anywhere, with the bots that call for the reader; a tab's task
+  // stays while its tab is open (owner, 2026-12-14: "the task item won't
+  // disappear unless we close the tab itself"). A ring's one click opens
+  // the task's tab and its chat (the ring's `onClick`).
   const inbox = useTasksInbox() && railOnLeft();
   const favsAll = useMemo(() => favSeats(rows, full), [rows, full]);
   // …and the blocked are the inbox's, so the favourites are the starred alone.
@@ -1080,7 +1083,7 @@ export function ClaudeRail({
         ? inboxKeep(
             rows.filter((t) => t.status !== "archived" && !!t.session_id),
             (t) => t.key,
-            inboxWantsTask,
+            unreadAnywhere,
             { was: inboxWas.current, open: new Set(heldOpenTasks), pinned: new Set(aPinTasks(aWords)) },
           )
         : null,
@@ -1115,7 +1118,10 @@ export function ClaudeRail({
   const allSeats = useMemo(
     () =>
       inboxTasks
-        ? inboxTasks.map((pulse): RailRow => ({ pulse, row: full.get(pulse.key) ?? null }))
+        ? tabsAndUnread(
+            railRows(rows, full, seatPlace, Date.now(), seatOthers),
+            inboxTasks.map((pulse): RailRow => ({ pulse, row: full.get(pulse.key) ?? null })),
+          )
         : railRows(rows, full, seatPlace, Date.now(), seatOthers),
     [inboxTasks, rows, full, seatPlace, seatOthers],
   );
@@ -1144,7 +1150,8 @@ export function ClaudeRail({
   // ONE LIST, SORTED BY STATUS AND RECENCY (claude-rail-lib `flatRail`;
   // owner, 2026-12-07): no active-tab section, nothing faded.
   // The inbox's own order is the left +'s (rail-inbox `inboxSeatOrder`).
-  const baseSeats = useMemo(() => (inbox ? inboxSeatOrder(allSeats) : flatRail(allSeats)), [allSeats, inbox]);
+  // (Through `flatRail` first, for its fade on an inactive tab's rows.)
+  const baseSeats = useMemo(() => (inbox ? inboxSeatOrder(flatRail(allSeats)) : flatRail(allSeats)), [allSeats, inbox]);
   // THE LIST'S EDGES (owner, 2026-11-05: "subtle indicators showing this is
   // not the top and this is not the bottom"): whether there is more above
   // and below the scrolled box — read on every scroll and whenever the
@@ -4057,7 +4064,9 @@ export function ClaudeRail({
               const ownOpen = foot ? favRing : pinned && peekKey === t.key;
               // …and beside the open panel every list ring says its title
               // only (`aHovers`): the panel is the window it drives.
-              const quietRing = (railQuiet && !ownOpen && !pinnedRing) || (driven && !foot);
+              // …and under the inbox flag (D1661): a list ring's click
+              // opens its tab and its chat, so its hover is its title too.
+              const quietRing = (railQuiet && !ownOpen && !pinnedRing) || ((driven || inbox) && !foot);
               const titleOnly = wears.titleOnly || quietRing;
               const ringHovers = wears.hovers && !pinnedRing && !quietRing;
               // …BUT NOT THE RING OF THE WINDOW'S OWN OPEN TASK (Akshil,
@@ -4267,6 +4276,24 @@ export function ClaudeRail({
                       if (favOpen() === t.key) clearFavOpen(t.key);
                       dismissFavHover();
                       return;
+                    }
+                    // ONE CLICK OPENS THE TAB AND THE CHAT (D1661; owner,
+                    // 2026-12-14: "one click on them should directly open
+                    // left side tab and right side chat as well. both should
+                    // open on single click"): under the inbox flag a list
+                    // ring's click is the double-click's door above — the
+                    // task's place in the left tab, its chat in the right
+                    // panel, the panel opened when it is closed. Not a draft
+                    // (its New task card) nor a pinned task (its window is
+                    // raised): `pressRing` below keeps those, and a chat the
+                    // panel cannot take.
+                    if (inbox && !foot && !draft && !pinnedRing) {
+                      hideHint();
+                      if (openInPanel(t, row ?? null)) {
+                        intent.dismiss();
+                        dismissFavHover();
+                        return;
+                      }
                     }
                     // A FAVOURITE'S PRESS — its ring in the section, the
                     // only ring it has — opens the shell's favourite card in
@@ -4847,7 +4874,7 @@ export function ClaudeRail({
             ref={listRef}
             className="claude-rail-chats"
             role="list"
-            aria-label={inbox ? "Inbox: tasks and bots that need you" : `Chats on ${node ? name : scope}`}
+            aria-label={inbox ? "Tasks of the open tabs, and unread tasks and bots" : `Chats on ${node ? name : scope}`}
             // CAPPED IN HEIGHT, then it scrolls (claude-rail.css `.is-scroll`);
             // the fades at its edges say there is more above / below
             // (`listEdges`).
