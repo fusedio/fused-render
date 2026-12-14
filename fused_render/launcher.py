@@ -1024,7 +1024,14 @@ def filtered_apps(query: str, kind: str, running=frozenset()) -> list[dict]:
     registry cut down to canvases first, so the nine-row cap is not spent on
     apps. Empty when canvases are off."""
     if kind == "app":
-        return [r for r in results(query, running)
+        # Searched in a registry cut down to non-canvases first (as `results`
+        # otherwise would, minus the canvas rows that crowd the cap).
+        pool = [r for r in registry(running) if r.get("kind") != "canvas"]
+        if not str(query or "").strip():
+            rows = list(search(query, pool)) + home_rows()
+        else:
+            rows = list(search(query, pool + home_rows()))
+        return [r for r in rows
                 if r.get("kind") in ("app", "appfile") or r.get("home")]
     if kind == "canvas":
         if not _canvases_offered():
@@ -1078,6 +1085,32 @@ def _recent_file_rows(limit: int) -> list[dict]:
     except Exception:  # noqa: BLE001 — an unreadable store is no recents
         logger.debug("recent files failed", exc_info=True)
         return []
+
+
+def stamp_file_recency(rows: list[dict]) -> None:
+    """Stamp ``opened_at`` (epoch seconds) onto the file rows whose path is in
+    the file recents, so `mixed_rank` lifts them. In place; never raises, an
+    empty or unreadable store is a no-op."""
+    try:
+        from fused_render.shell import recents
+
+        opened: dict[str, float] = {}
+        for e in recents._read()["entries"]:  # noqa: SLF001
+            url = e.get("url")
+            if not isinstance(url, str):
+                continue
+            path = recents._decoded_fs_path(url)  # noqa: SLF001
+            t = _opened_epoch(e.get("openedAt"))
+            if path is not None and t is not None:
+                opened.setdefault(_file_row(path, False)["path"], t)
+        if not opened:
+            return
+        for r in rows:
+            t = opened.get(r.get("path"))
+            if t is not None and r.get("opened_at") is None:
+                r["opened_at"] = t
+    except Exception:  # noqa: BLE001
+        logger.debug("stamp file recency failed", exc_info=True)
 
 
 def _recent_canvas_rows(limit: int) -> list[dict]:

@@ -338,6 +338,9 @@ export function listIsEmpty(rows: readonly LauncherRow[], query: string): boolea
 /** The hint while the field holds a partial `:fi` — nothing is asked until the Space. */
 export const pendingCopy = (f: FilterType): string => `Press Space to search ${filterLabel(f).toLowerCase()}`;
 
+const SCANNING_TIP = "The file index is still scanning — files appear once it has covered your home folder.";
+const UNINDEXED_TIP = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
+
 export function emptyCopy(
   text: string,
   filesReason: string,
@@ -345,7 +348,8 @@ export function emptyCopy(
 ): { line: string; tip: string } {
   if (opts.filter) {
     const f = opts.filter;
-    return { line: text ? `No ${SINGULAR[f]} matches “${text}”` : `Type to search ${filterLabel(f).toLowerCase()}…`, tip: "" };
+    const tip = f === "file" && text && filesReason ? (filesReason === "scanning" ? SCANNING_TIP : UNINDEXED_TIP) : "";
+    return { line: text ? `No ${SINGULAR[f]} matches “${text}”` : `Type to search ${filterLabel(f).toLowerCase()}…`, tip };
   }
   const line = text ? (opts.palette ? `No matches for “${text}”` : `No app, task, bot or file matches “${text}”`) : "Nothing opened yet";
   let tip = "";
@@ -353,8 +357,8 @@ export function emptyCopy(
     ? "Type to search every app in your workspace, your bots and experts, and the files and folders in your home"
     : "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home")
     + " (and your canvases and indexed S3 buckets, with Canvases on).";
-  else if (filesReason === "scanning") tip = "The file index is still scanning — files appear once it has covered your home folder.";
-  else if (filesReason) tip = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
+  else if (filesReason === "scanning") tip = SCANNING_TIP;
+  else if (filesReason) tip = UNINDEXED_TIP;
   return { line, tip };
 }
 

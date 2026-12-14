@@ -279,6 +279,13 @@ describe("paletteRows", () => {
 });
 
 describe("emptyCopy with a filter", () => {
+  test("the file filter carries the index tip; other filters none", () => {
+    expect(emptyCopy("zz", "scanning", { filter: "file" }).tip).toContain("still scanning");
+    expect(emptyCopy("zz", "uncovered", { filter: "file" }).tip).toContain("not indexed yet");
+    expect(emptyCopy("zz", "", { filter: "file" }).tip).toBe("");
+    expect(emptyCopy("", "scanning", { filter: "file" }).tip).toBe("");
+    expect(emptyCopy("zz", "scanning", { filter: "canvas" }).tip).toBe("");
+  });
   test("no text: the hint, no tip; text: the singular", () => {
     expect(emptyCopy("", "", { filter: "file" })).toEqual({ line: "Type to search files…", tip: "" });
     expect(emptyCopy("zz", "", { filter: "canvas" }).line).toBe("No canvas matches “zz”");

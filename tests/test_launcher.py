@@ -578,7 +578,9 @@ def groups(home, tmp_path, monkeypatch):
         _row("app", "A"), _row("appfile", "AF"), _row("canvas", "C"), _row("new-canvas", "N"),
         _row("home", "H", home=True)])
     monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [
-        _row("app", "cat-app"), _row("canvas", "cat-one"), _row("canvas", "cat-two")])
+        _row("app", "cat-app"), _row("appfile", "cat-file"), _row("canvas", "cat-one"),
+        _row("canvas", "cat-two")])
+    monkeypatch.setattr(launcher, "home_rows", lambda: [_row("home", "cat-home", home=True)])
     monkeypatch.setattr(launcher, "_canvases_offered", lambda: True)
     monkeypatch.setattr(launcher, "bot_results", lambda q, limit=4: [_row("bot", "B")])
     monkeypatch.setattr(launcher, "file_results", lambda q, limit=6, exclude=(), total=False,
@@ -801,3 +803,45 @@ def test_mixed_rank_caps_at_nine_and_new_canvas_leads():
     assert got[0] is new and got[1] is app
     # The index's order is kept inside the files group.
     assert [r["name"] for r in got[2:]] == [f"report{i}.txt" for i in range(7)]
+
+
+def test_app_filter_not_crowded_out_by_canvases(monkeypatch):
+    canvases = [_row("canvas", f"cat-canvas-{i}") for i in range(launcher.MAX_RESULTS + 3)]
+    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): canvases + [_row("app", "cat-app")])
+    monkeypatch.setattr(launcher, "home_rows", lambda: [])
+    got = launcher.filtered_apps("cat", "app")
+    assert [r["name"] for r in got] == ["cat-app"]
+
+
+def test_stamp_file_recency_and_ranking(home, tmp_path, monkeypatch):
+    import time
+
+    from fused_render.shell import recents
+
+    monkeypatch.setattr(recents, "_local_exists", os.path.exists)
+    a = tmp_path / "report-a.txt"
+    b = tmp_path / "report-b.txt"
+    a.write_text("x")
+    b.write_text("x")
+    now = time.time()
+    iso = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(now - 60))
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "recents.json").write_text(json.dumps({"entries": [{"url": view_url_path(str(b)), "openedAt": iso}]}))
+    rows = [launcher._file_row(str(a), False), launcher._file_row(str(b), False)]  # noqa: SLF001
+    launcher.stamp_file_recency(rows)
+    assert rows[0].get("opened_at") is None
+    assert isinstance(rows[1]["opened_at"], float)
+    ranked = launcher.mixed_rank("report", {"files": rows}, now=now)
+    assert [r["name"] for r in ranked] == ["report-b.txt", "report-a.txt"]
+
+
+def test_stamp_file_recency_never_raises(monkeypatch):
+    from fused_render.shell import recents
+
+    def boom(*a, **k):
+        raise RuntimeError("gone")
+
+    monkeypatch.setattr(recents, "_read", boom)
+    rows = [_row("file", "x")]
+    launcher.stamp_file_recency(rows)
+    assert "opened_at" not in rows[0]

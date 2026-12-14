@@ -233,6 +233,7 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
              "files_reason": files["reason"], "remote": remote_rows}
     if palette:
         if typed:
+            launcher.stamp_file_recency(files["files"])
             reply["mixed"] = launcher.mixed_rank(
                 q, {"apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
                     "remote": remote_rows})
