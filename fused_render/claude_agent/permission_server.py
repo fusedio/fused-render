@@ -99,10 +99,6 @@ LEGACY_SERVER_NAME = "fused_approvals"
 TOOL_NAME = "approve"
 APP_STATE_TOOL = "app_state"
 CANVAS_SHOT_TOOL = "canvas_screenshot"
-# Renames the canvas this session works in, the way the sidebar's "Rename…"
-# does (server, clone folder, sync state, sessions), queued until the turn
-# is over (`canvases.api_canvases_rename_queue`). Offered in a canvas clone (D1651).
-CANVAS_RENAME_TOOL = "canvas_rename"
 TERMINAL_LIST_TOOL = "terminal_list"
 TERMINAL_READ_TOOL = "terminal_read"
 TERMINAL_SEND_TOOL = "terminal_send"
@@ -1017,36 +1013,6 @@ def _canvas_key() -> tuple:
     clone = os.path.normpath(CANVAS_CLONE)
     env_dir = os.path.dirname(os.path.dirname(clone))
     return os.path.basename(env_dir), os.path.basename(clone)
-
-
-def _canvas_rename_offered() -> bool:
-    """A session in a canvas clone, with the app to ask, and not a breakout
-    (read-only, talk-only: `_breakout_policy` would refuse the call, so it is
-    not listed at all). Not pre-allowed (agent.py's allowed tools): a call
-    goes through the chat's ordinary permission check, like any write."""
-    env, name = _canvas_key()
-    return bool(env and name and CANVAS_ORIGIN and not BREAKOUT_HANDOFF_DIR)
-
-
-def _handle_canvas_rename(args: dict) -> dict:
-    env, name = _canvas_key()
-    new = args.get("new_name")
-    if not isinstance(new, str) or not new.strip():
-        return _error_result("give `new_name`: the canvas's new name")
-    try:
-        status, payload = _server_http(CANVAS_ORIGIN, "POST", "/api/canvases/rename/queue",
-                                       {"env": env, "name": name, "new_name": new.strip()})
-    except OSError as exc:
-        return _error_result("could not reach the Fused Render server: %s" % exc)
-    if status != 200 or not isinstance(payload, dict):
-        return _error_result(_http_error_text(status, payload))
-    return _plain(
-        "Queued: canvas %r becomes %r when this turn ends. fused-render renames it on "
-        "the server and moves this folder with it once this session is idle; the "
-        "next message continues in the renamed folder. Until then the canvas and "
-        "this folder keep the name %r: do not rename the folder, edit the `name` in "
-        "canvas.toml, or run `fused workbench canvas rename` yourself. Tell the user "
-        "the rename happens when this turn is over." % (name, payload.get("new_name"), name))
 
 
 def _canvas_nodes() -> list:
@@ -2581,29 +2547,6 @@ APP_STATE_SCHEMA = {
     },
 }
 
-CANVAS_RENAME_SCHEMA = {
-    "name": CANVAS_RENAME_TOOL,
-    "description": (
-        "Rename this Fused canvas: the one this folder is a clone of. Use it "
-        "whenever the user asks to rename the canvas, and never `fused workbench "
-        "canvas rename` (that renames the server canvas but leaves this folder "
-        "under the old name, which then can no longer publish). The rename is "
-        "queued and done by fused-render when this turn ends: on the server, "
-        "the clone folder, its sync state and this chat all move to the new "
-        "name. Names use letters, digits and underscores. Fails at once if a "
-        "canvas or folder of that name exists."
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "new_name": {"type": "string", "pattern": "^[A-Za-z0-9_]{1,128}$",
-                         "description": "The canvas's new name: letters, digits, underscores."},
-        },
-        "required": ["new_name"],
-        "additionalProperties": False,
-    },
-}
-
 CANVAS_SHOT_SCHEMA = {
     "name": CANVAS_SHOT_TOOL,
     "description": (
@@ -2672,8 +2615,6 @@ def _dispatch(method: str, params: dict) -> dict:
             tools.append(APP_STATE_SCHEMA)
         if CANVAS_SHOT_DIR:
             tools.append(CANVAS_SHOT_SCHEMA)
-        if _canvas_rename_offered():
-            tools.append(CANVAS_RENAME_SCHEMA)
         if _terminal_origin():
             tools.extend(TERMINAL_SCHEMAS)
         if _s3_origin():
@@ -2689,8 +2630,6 @@ def _dispatch(method: str, params: dict) -> dict:
             known = known + (APP_STATE_TOOL,)
         if CANVAS_SHOT_DIR:
             known = known + (CANVAS_SHOT_TOOL,)
-        if _canvas_rename_offered():
-            known = known + (CANVAS_RENAME_TOOL,)
         if _terminal_origin():
             known = known + TERMINAL_TOOLS
         if _s3_origin():
@@ -2709,8 +2648,6 @@ def _dispatch(method: str, params: dict) -> dict:
             return _handle_envs(args)
         if name == CANVAS_SHOT_TOOL:
             return _handle_canvas_shot(args)
-        if name == CANVAS_RENAME_TOOL:
-            return _handle_canvas_rename(args)
         if name in EXPERT_TOOLS:
             return _handle_expert(name, args)
         return _handle_approve(args) if name == TOOL_NAME \

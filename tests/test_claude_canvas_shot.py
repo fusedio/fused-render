@@ -1027,13 +1027,13 @@ def layout_stub():
     s.close()
 
 
-def _layout_server(run_dir, clone="/x/prod/user/demo", origin="", **extra_env):
+def _layout_server(run_dir, clone="/x/prod/user/demo", origin=""):
     args = [sys.executable, os.path.abspath(SERVER), os.path.join(str(run_dir), "perm"),
             "--canvas-shots=" + os.path.join(str(run_dir), "canvasshot")]
     s = MCPServer(args, env={"FUSED_RENDER_CANVAS_CLONE": clone,
                              "FUSED_RENDER_CANVAS_NODE": "",
                              "FUSED_RENDER_CANVAS_PAGES": "",
-                             "FUSED_RENDER_CANVAS_ORIGIN": origin, **extra_env})
+                             "FUSED_RENDER_CANVAS_ORIGIN": origin})
     s.initialize()
     return s
 
@@ -1127,50 +1127,3 @@ def test_a_canvas_target_is_told_how_to_link_a_comment_thread(agent, tmp_path, m
     ref = root / "unstable" / "team" / "demo"
     ref.mkdir(parents=True)
     assert agent._canvas_comment_link_note(str(ref)) == ""
-
-
-# -- canvas_rename ------------------------------------------------------------------
-
-
-def test_canvas_rename_is_offered_only_with_a_canvas_and_an_origin(run_dir, layout_stub):
-    for origin, extra, offered in (("", {}, False), (layout_stub.origin, {}, True),
-                                   (layout_stub.origin,
-                                    {"FUSED_BREAKOUT_HANDOFF_DIR": str(run_dir)}, False)):
-        server = _layout_server(run_dir, origin=origin, **extra)
-        try:
-            names = [t["name"] for t in server.call("tools/list", {})["result"]["tools"]]
-        finally:
-            server.close()
-        assert ("canvas_rename" in names) is offered, names
-
-
-def test_canvas_rename_queues_the_apps_own_rename(run_dir, layout_stub):
-    """The tool never runs the CLI rename: it queues fused-render's rename of
-    THIS clone's canvas (env and name from the clone path)."""
-    layout_stub.answer = {"ok": True, "queued": True, "env": "prod", "name": "demo",
-                          "new_name": "better_name"}
-    server = _layout_server(run_dir, origin=layout_stub.origin)
-    try:
-        res = server.call("tools/call", {"name": "canvas_rename",
-                                         "arguments": {"new_name": " better_name "}})["result"]
-    finally:
-        server.close()
-    path, headers, body = layout_stub.requests[0]
-    assert path == "/api/canvases/rename/queue" and headers.get("X-Fused") == "1"
-    assert body == {"env": "prod", "name": "demo", "new_name": "better_name"}
-    text = res["content"][0]["text"]
-    assert "Queued" in text and "'better_name'" in text and "when this turn ends" in text
-    assert not res.get("isError")
-
-
-def test_canvas_rename_reports_a_refusal(run_dir, layout_stub):
-    layout_stub.status = 409
-    layout_stub.answer = {"error": "a canvas named 'taken' already exists; pick another name",
-                          "code": "exists"}
-    server = _layout_server(run_dir, origin=layout_stub.origin)
-    try:
-        res = server.call("tools/call", {"name": "canvas_rename",
-                                         "arguments": {"new_name": "taken"}})["result"]
-    finally:
-        server.close()
-    assert res.get("isError") and "already exists" in res["content"][0]["text"]
