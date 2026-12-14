@@ -2700,16 +2700,24 @@ export default function WorkspaceHost({
   // known yet.
   const homeTabHref = !railNewTask.target && homeKnown && config.fused_dir ? urlForFsPath(config.fused_dir) : null;
   const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
+  // A follow held back (a leave guard, a draft): asked again on the next tab
+  // switch even when that tab's home is the same one — Home then Tasks both
+  // read the default folder (CodeRabbit on #2931) — and never the moment the
+  // box empties.
+  const followOwed = useRef(false);
+  const activeTab = st.active;
   useEffect(() => {
-    if (!homeKnown || homeSeen.current === homeOf) return;
+    if (!homeKnown) return;
+    if (homeSeen.current === homeOf && !followOwed.current) return;
     const first = homeSeen.current === null;
     homeSeen.current = homeOf;
     if (first) return;
     const next = homeFollowsTab(st.right, homeOf);
     // …and an empty chat holding a draft (words, files) stays on its folder
     // too: the reader is still writing there (D1652).
-    if (next && !leaveWouldAsk() && !draftWouldHold(parseRight(st.right)?.file ?? "")) setRight(next, "replace");
-  }, [homeOf, homeKnown]);
+    followOwed.current = !!next && (leaveWouldAsk() || draftWouldHold(parseRight(st.right)?.file ?? ""));
+    if (next && !followOwed.current) setRight(next, "replace");
+  }, [homeOf, homeKnown, activeTab]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close
   // over nothing stale that way); handed down as they are, they made every
