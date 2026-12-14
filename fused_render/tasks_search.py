@@ -32,7 +32,15 @@ module's source and `tasks_store`'s (the strip lives there), so a change to
 what is extracted is a fresh file, never stale rows. Delete it and the next
 search rebuilds it in the background.
 
-LAZY. Nothing happens at startup. The first search starts a background build
+EACH BUILD TOUCHES ONLY ITS OWN FILE. An erase (`forget`) scrubs this stamp's
+index and leaves a forget marker that every other build applies to its own at
+its next pass or startup. Another stamp's file is deleted only when it is not
+open and nothing wrote it for 14 days (`_prune`). Markers are kept 30 days, so
+this stamp's own index, if nothing wrote it for that long, is deleted and
+rebuilt before it is used: erases from while it sat unused may have expired.
+
+LAZY. Nothing happens at startup but applying erases (`redo_pending`, on its
+own thread, only when there is one). The first search starts a background build
 and is answered from whatever the file already holds, with `building: true`
 until this process's first full pass completes. Later searches start a cheap
 incremental pass when the last one is more than `FRESH_AFTER_SEC` old.
@@ -133,6 +141,7 @@ _last_pass = 0.0  # monotonic end of the last pass
 _progress = (0, 0)  # (files done, files seen) of the running or last pass
 _stamp: str | None = None
 _pruned = False
+_own_checked = False  # `_drop_stale_own` ran in this process
 #: Set by `forget` while it waits for the running pass: the pass commits what
 #: it has and stops between two files, so the erase is not held for a whole
 #: cold build (the next search or re-ask starts the pass again).
@@ -194,15 +203,45 @@ def _stale_others() -> list[str]:
     for name in os.listdir(state):
         if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)) or name == current:
             continue
-        newest = 0.0
-        for suffix in ("", "-wal", "-shm"):
-            try:
-                newest = max(newest, os.stat(os.path.join(state, name + suffix)).st_mtime)
-            except OSError:
-                continue
+        # Open somewhere (sqlite keeps the SHM while a connection does, and
+        # drops it on a clean close): maybe a live build whose passes found
+        # nothing to write for weeks — never deleted.
+        if os.path.exists(os.path.join(state, name + "-shm")):
+            continue
+        newest = _last_write(os.path.join(state, name))
         if newest and newest < cutoff:
             out.append(name)
     return out
+
+
+def _last_write(full: str) -> float:
+    """The newest mtime of an index file, its WAL and its SHM (0: none)."""
+    newest = 0.0
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            newest = max(newest, os.stat(full + suffix).st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def _own_stale() -> bool:
+    """Has nothing written this stamp's index for `_FORGET_KEEP_S`? Then the
+    forget markers of the erases since may have expired unapplied, and it
+    must not be read: deleted and rebuilt (`_drop_stale_own`)."""
+    newest = _last_write(path())
+    return bool(newest) and newest < time.time() - _FORGET_KEEP_S
+
+
+def _drop_stale_own() -> None:
+    """Once per process, before this stamp's index is first used."""
+    global _own_checked
+    if _own_checked:
+        return
+    _own_checked = True
+    if _own_stale():
+        logger.info("tasks search: index unused for %d days, rebuilding", _FORGET_KEEP_S // 86400)
+        _unlink(os.path.basename(path()))
 
 
 def _prune() -> None:
@@ -213,14 +252,24 @@ def _prune() -> None:
         return
     _pruned = True
     try:
+        state = tasks_store.STATE_DIR
         for name in _stale_others():
-            _unlink(name)
+            if _unlink(name):
+                # …and what was pending for it: only its own build redoes
+                # those, and that build is gone.
+                for n in os.listdir(state):
+                    if n.startswith(name + _PENDING_TAG):
+                        try:
+                            os.unlink(os.path.join(state, n))
+                        except OSError:
+                            pass
     except Exception:  # noqa: BLE001 - housekeeping must never matter
         logger.debug("tasks search: prune failed", exc_info=True)
 
 
 def _connect() -> sqlite3.Connection:
     os.makedirs(tasks_store.STATE_DIR, exist_ok=True)
+    _drop_stale_own()
     con = sqlite3.connect(path(), timeout=30.0, isolation_level=None,
                           check_same_thread=False)
     con.execute("PRAGMA journal_mode=WAL")
@@ -567,9 +616,17 @@ def sync() -> int:
         with _STATE:
             _progress = (0, len(paths))
         con = _connect()
-        wrote = 0
         try:
             _apply_forgets(con)
+        except sqlite3.Error:
+            # An index that cannot take an erase is not read again: dropped,
+            # and this pass rebuilds it.
+            logger.warning("tasks search: could not apply an erase; rebuilding the index", exc_info=True)
+            con.close()
+            _unlink_or_mark(os.path.basename(path()))
+            con = _connect()
+        wrote = 0
+        try:
             known = {p: fid for fid, p in con.execute("SELECT id, path FROM files")}
             folds = _folds(con)
             pending = 0
@@ -780,7 +837,11 @@ def _apply_forgets(con: sqlite3.Connection) -> None:
     held, before a pass and at startup."""
     con.execute("CREATE TABLE IF NOT EXISTS forgot (marker TEXT PRIMARY KEY)")
     done = {r[0] for r in con.execute("SELECT marker FROM forgot")}
-    todo = [m for m in _forget_markers() if m[0] not in done]
+    markers = _forget_markers()
+    gone = done - {m[0] for m in markers}
+    if gone:  # expired markers: nothing left to tell apart
+        con.executemany("DELETE FROM forgot WHERE marker=?", [(m,) for m in gone])
+    todo = [m for m in markers if m[0] not in done]
     if not todo:
         return
     _scrub_with(con, [(sid, p) for _n, sid, p in todo], [n for n, _s, _p in todo])
@@ -935,12 +996,18 @@ def _catch_up() -> None:
     the same as it starts and ends."""
     try:
         with _LOCK:
+            _drop_stale_own()
             if os.path.exists(path()):
                 con = _connect()
                 try:
                     _apply_forgets(con)
-                finally:
+                except sqlite3.Error:
                     con.close()
+                    con = None
+                    _unlink_or_mark(os.path.basename(path()))
+                finally:
+                    if con is not None:
+                        con.close()
             _redo_pending()
     except Exception:  # noqa: BLE001 - the next pass does it
         logger.debug("tasks search: startup catch-up failed", exc_info=True)
@@ -951,8 +1018,9 @@ def redo_pending() -> threading.Thread | None:
     first listing never waits for it. None when there is nothing to do."""
     try:
         state = tasks_store.STATE_DIR
-        if not os.path.isdir(state) or not any(
-                n.startswith(_FORGET_PREFIX) or _PENDING_TAG in n for n in os.listdir(state)):
+        mine = os.path.basename(path()) + _PENDING_TAG
+        if not os.path.isdir(state) or not (_own_stale() or any(
+                n.startswith(_FORGET_PREFIX) or n.startswith(mine) for n in os.listdir(state))):
             return None
     except OSError:
         return None
@@ -1269,7 +1337,7 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
 def reset() -> None:
     """Forget this process's state (tests, `routers/tasks.reset_cache`). Waits
     for a running pass so it cannot write into the next test's directory."""
-    global _thread, _built, _failed, _last_pass, _progress, _pruned
+    global _thread, _built, _failed, _last_pass, _progress, _pruned, _own_checked
     with _STATE:
         thread = _thread
     if thread is not None:
@@ -1281,3 +1349,4 @@ def reset() -> None:
         _last_pass = 0.0
         _progress = (0, 0)
         _pruned = False
+        _own_checked = False

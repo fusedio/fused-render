@@ -572,6 +572,71 @@ def test_another_builds_live_index_is_never_deleted_for_being_outranked(projects
     assert all(os.path.exists(f) for f in files)
 
 
+def test_prune_takes_a_deleted_builds_pending_marks_with_it(projects_dir, state_dir, monkeypatch):
+    _write(projects_dir, "sess-a", [_user("teal words")])
+    stale = _as(monkeypatch, "h")
+    tasks_search.sync()
+    tasks_search._mark_pending(os.path.basename(stale), "checkpoint")
+    os.utime(stale, (1, 1))
+    _as(monkeypatch, "a")
+    # Another build's marks alone never start this build's catch-up.
+    assert tasks_search.redo_pending() is None
+    monkeypatch.setattr(tasks_search, "_pruned", False)
+    tasks_search.sync()
+    assert not os.path.exists(stale)
+    assert not [n for n in os.listdir(state_dir) if ".pending-" in n]
+
+
+def test_an_open_index_is_never_pruned_however_old(projects_dir, state_dir, monkeypatch):
+    # sqlite drops the SHM on a clean close: one there means a connection
+    # holds the file — maybe a build whose passes found nothing for weeks.
+    import sqlite3
+    _write(projects_dir, "sess-a", [_user("plum words")])
+    other = _as(monkeypatch, "h")
+    tasks_search.sync()
+    held = sqlite3.connect(other)
+    held.execute("SELECT COUNT(*) FROM files").fetchone()
+    try:
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(other + suffix):
+                os.utime(other + suffix, (1, 1))
+        assert os.path.exists(other + "-shm")
+        _as(monkeypatch, "a")
+        monkeypatch.setattr(tasks_search, "_pruned", False)
+        tasks_search.sync()
+        assert os.path.exists(other)
+    finally:
+        held.close()
+
+
+def test_an_index_unused_past_the_markers_life_is_rebuilt(projects_dir, state_dir, monkeypatch):
+    # An erase whose marker expired while this index sat unused must not
+    # come back from it: rebuilt before it is used.
+    word = b"saffronkestrel"
+    p = _write(projects_dir, "sess-a", [_user("the saffronkestrel note")])
+    tasks_search.sync()
+    p.unlink()  # erased elsewhere; its marker long gone
+    full = tasks_search.path()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(full + suffix):
+            os.utime(full + suffix, (1, 1))
+    tasks_search.reset()
+    thread = tasks_search.redo_pending()  # the startup catch-up drops it
+    assert thread is not None
+    thread.join(5)
+    assert not os.path.exists(full)
+    # …and a process that searches first drops it before reading it, too.
+    p2 = _write(projects_dir, "sess-b", [_user("the saffronkestrel again")])
+    tasks_search.sync()
+    p2.unlink()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(full + suffix):
+            os.utime(full + suffix, (1, 1))
+    tasks_search.reset()
+    tasks_search._connect().close()
+    assert word not in open(full, "rb").read() and _rows() == 0
+
+
 def test_a_mark_from_a_failed_scrub_is_applied_at_the_next_pass(projects_dir, state_dir, monkeypatch):
     word = b"cobaltheron"
     _write(projects_dir, "sess-a", [_user("the cobaltheron note")])
