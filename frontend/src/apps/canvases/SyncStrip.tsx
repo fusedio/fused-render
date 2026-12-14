@@ -121,6 +121,12 @@ export function SyncStrip({
   const d2s = merged.legs.disk_to_server;
   const showPublish =
     !!publish && (publish.busy || (d2s.state === "pending" && d2s.waiting_on_session === true));
+  // Keep the full reason on hover and in the accessible name. Never
+  // shorten a higher-priority warning from another leg.
+  const sessionWait = !owned && merged.worst.leg === "disk_to_server" &&
+    d2s.state === "pending" && d2s.waiting_on_session;
+  const countdown = sessionWait && text.match(/\d+:\d{2}$/)?.[0];
+  const label = sessionWait ? "Waiting for Claude" : text;
   // This page's own pull error first (it is the click the user just made),
   // else the server's reason for the failed pull leg.
   const pullErrorText = pulling
@@ -174,8 +180,13 @@ export function SyncStrip({
         }}
         title={text}
       >
-        {text}
+        {label}
       </span>
+      {countdown && (
+        <span style={{ flex: "none", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+          {countdown}
+        </span>
+      )}
       {!owned && server && showPull && (
         // The server_to_disk segment: what changed, and the user's Pull —
         // for as long as the server-changed flag is up: stale, mid-pull
@@ -250,8 +261,7 @@ export function SyncStrip({
           )}
           <button
             type="button"
-            className="btn"
-            style={{ padding: "1px 10px", fontSize: 12 }}
+            className="sync-publish-now"
             disabled={publish.busy}
             onClick={() => publish.onPublish()}
             title="Publish this folder now, including changes a Claude session has not finished yet"
