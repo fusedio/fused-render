@@ -83,31 +83,52 @@ export function useDocumentVisible(): boolean {
 // card and the favourite's) let go independently.
 const heldOpen = new Map<string, number>();
 let heldSnapshot: readonly string[] = [];
+// …AND THOSE A CARD OF THE BAR HOLDS, apart (D1648): the left bar's inbox
+// keeps a read item's seat under the card it opened, not under a chat that
+// merely sits in the right panel — that one would never leave.
+const heldByCard = new Map<string, number>();
+let cardSnapshot: readonly string[] = [];
 const heldListeners = new Set<() => void>();
+
+/** Who holds a chat open: a `card` the bar opened (the rail's window, a
+ *  starred task's), or a `pane` (the right panel's chat). */
+export type HoldBy = "card" | "pane";
 
 function publishHeld(): void {
   heldSnapshot = Array.from(heldOpen.keys());
+  cardSnapshot = Array.from(heldByCard.keys());
   for (const fn of heldListeners) fn();
 }
 
+function count(map: Map<string, number>, key: string, by: 1 | -1): void {
+  const n = (map.get(key) ?? 0) + by;
+  if (n > 0) map.set(key, n);
+  else map.delete(key);
+}
+
 /** Hold `key` open until the returned release is called (once). */
-export function holdOpenTask(key: string): () => void {
-  heldOpen.set(key, (heldOpen.get(key) ?? 0) + 1);
+export function holdOpenTask(key: string, by: HoldBy = "pane"): () => void {
+  count(heldOpen, key, 1);
+  if (by === "card") count(heldByCard, key, 1);
   publishHeld();
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    const n = (heldOpen.get(key) ?? 1) - 1;
-    if (n > 0) heldOpen.set(key, n);
-    else heldOpen.delete(key);
+    count(heldOpen, key, -1);
+    if (by === "card") count(heldByCard, key, -1);
     publishHeld();
   };
 }
 
-/** The keys cards hold open right now. */
+/** The keys held open right now, by a card or a pane. */
 export function readHeldOpenTasks(): readonly string[] {
   return heldSnapshot;
+}
+
+/** The keys a card of the bar holds open right now. */
+export function readCardHeldTasks(): readonly string[] {
+  return cardSnapshot;
 }
 
 function subscribeHeld(fn: () => void): () => void {
@@ -117,16 +138,18 @@ function subscribeHeld(fn: () => void): () => void {
   };
 }
 
-/** The keys cards hold open, as state (the left bar's inbox keeps a read item
- *  on the bar while its chat is still open: claude-rail/rail-inbox, D1632). */
-export function useHeldOpenTasks(): readonly string[] {
-  return useSyncExternalStore(subscribeHeld, readHeldOpenTasks, readHeldOpenTasks);
+/** The keys a card of the bar holds open, as state: the left bar's inbox
+ *  keeps a read item on the bar while the card it opened still shows its chat
+ *  (claude-rail/rail-inbox, D1632), and no longer for a chat in the right
+ *  panel (D1648). */
+export function useCardHeldTasks(): readonly string[] {
+  return useSyncExternalStore(subscribeHeld, readCardHeldTasks, readCardHeldTasks);
 }
 
-/** Holds `key` open while it is non-null (a card showing that chat to the
- *  reader); null holds nothing. */
-export function useHoldOpenTask(key: string | null): void {
-  useEffect(() => (key ? holdOpenTask(key) : undefined), [key]);
+/** Holds `key` open while it is non-null (a card or a pane showing that chat
+ *  to the reader); null holds nothing. */
+export function useHoldOpenTask(key: string | null, by: HoldBy = "pane"): void {
+  useEffect(() => (key ? holdOpenTask(key, by) : undefined), [key, by]);
 }
 
 /** The open-and-visible keys, recomputed on every poll. */

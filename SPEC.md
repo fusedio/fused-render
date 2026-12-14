@@ -14606,6 +14606,9 @@ off side.
   pointer rests on its head's first row. The + menu's Search row is a field
   holding the keyboard as the menu opens; text typed or pasted there opens
   the window's search on it.
+  AS OF D1648: a read inbox item keeps its seat on the left bar only under
+  the bar's own card for it (or a pinned window), not while its chat merely
+  sits in the right panel.
   AS OF D1647: the chat's own seen mark counts a reply as finished once the
   restore has said whether a run is live, not after the whole ~3 s live-run
   watch, so a short look at a read chat leaves no NEW rule behind.
