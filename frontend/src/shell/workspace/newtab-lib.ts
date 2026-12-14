@@ -45,16 +45,13 @@ function canvasOf(url: string): { canvas?: string } {
 
 export type NewTabSectionId = "projects" | "canvases" | "favourites" | "recent";
 
-/** The canvas catalog: where a canvas is made or cloned (the sidebar's
- *  "+ Canvas" door). */
+export const NEW_TAB_APPS_PAGE = "/apps";
 export const NEW_TAB_CANVASES_PAGE = "/canvases";
 
 export interface NewTabSection {
   id: NewTabSectionId;
   title: string;
-  /** The "+" row heading the rows, as the sidebar's section has one: a page
-   *  to open (`href`), or — `href` null — the New app composer, in a modal. */
-  add: { key: string; label: string; href: string | null } | null;
+  add: { key: string; label: string; href: string } | null;
   rows: NewTabRow[];
   /** "See more" at the section's foot, only while the kind holds more rows
    *  than are drawn: pressed, the rest of the list is shown in place, as the
@@ -228,8 +225,8 @@ function newTabRows(input: NewTabInput): Record<NewTabSectionId, NewTabRow[]> {
 }
 
 /** The "+" row a kind is headed by, where it has one. */
-const KIND_ADD: Record<NewTabSectionId, { label: string; href: string | null } | null> = {
-  projects: { label: "New app", href: null },
+const KIND_ADD: Record<NewTabSectionId, { label: string; href: string } | null> = {
+  projects: { label: "App", href: NEW_TAB_APPS_PAGE },
   canvases: { label: "Canvas", href: NEW_TAB_CANVASES_PAGE },
   favourites: null,
   recent: null,
@@ -245,12 +242,10 @@ const KIND_TITLE: Record<NewTabSectionId, string> = {
   recent: "Recent files",
 };
 
-/** One "+" row of the strip's + menu: a page to open (`href`), or — `href`
- *  null — the New app composer, in the window's modal. */
 export interface NewTabMenuAdd {
   key: string;
   label: string;
-  href: string | null;
+  href: string;
 }
 
 /** One kind of the strip's + menu (NewTabMenu): a row, and behind it — its
@@ -265,7 +260,7 @@ export interface NewTabMenuKind {
 
 /** THE + MENU's shape below its Search row. */
 export interface NewTabMenuShape {
-  /** The "+" rows, right under Search: New app, then Canvas where the
+  /** The "+" rows, right under Search: App, then Canvas where the
    *  feature is on. */
   adds: NewTabMenuAdd[];
   /** The kinds, each a row with a submenu. */
@@ -275,7 +270,7 @@ export interface NewTabMenuShape {
 /** THE + MENU (owner, 2026-12-03: "in the + dropdown in tabbar we keep
  *  search, projects nested menu, canvas nested menu and recent files nested
  *  menu and favourites nested menu, remove all other options"): under Search
- *  (the React half's), the kinds' "+" rows at the top level — "+ New app",
+ *  (the React half's), the kinds' "+" rows at the top level — "+ App",
  *  "+ Canvas" ("shifted right below search"; no longer inside their
  *  submenus) — then the kinds in his order: Apps, Canvases, Recent files,
  *  Favourites. The pages (Home, Tasks, Bots, AI Models, Community) and
@@ -352,11 +347,11 @@ export function newTabSections(input: NewTabInput, expanded: ReadonlySet<NewTabS
     id: NewTabSectionId;
     title: string;
     rows: NewTabRow[];
-    add: { label: string; href: string | null } | null;
+    add: { label: string; href: string } | null;
     more: boolean;
     shown: boolean;
   }[] = [
-    { id: "projects", title: KIND_TITLE.projects, rows: projects, add: KIND_ADD.projects, more: true, shown: true },
+    { id: "projects", title: KIND_TITLE.projects, rows: projects, add: { label: "New app", href: NEW_TAB_APPS_PAGE }, more: true, shown: true },
     { id: "canvases", title: KIND_TITLE.canvases, rows: canvases, add: KIND_ADD.canvases, more: true, shown: input.canvasesOn },
     { id: "favourites", title: KIND_TITLE.favourites, rows: favourites, add: null, more: true, shown: favourites.length > 0 },
     { id: "recent", title: KIND_TITLE.recent, rows: recent, add: null, more: false, shown: recent.length > 0 },

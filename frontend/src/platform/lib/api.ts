@@ -1732,9 +1732,6 @@ export interface Prefs {
    *  server-side as short identifiers only — the client still filters against
    *  tasks-lib.TASK_VIEWS, the one place a view NAME is decided. */
   tasks_view_tabs?: string[];
-  /** Task keys pinned to the top of the Tasks page's Detailed view
-   *  (shell/prefs.py `pinned_tasks`). */
-  pinned_tasks?: string[];
   /** The workspace's pinned tabs, ONE list for every window, in strip order
    *  after Home (shell/prefs.py `pinned_tabs`; SPEC §56 WS-58). Each a page's
    *  same-origin path+query; Home is never listed. */
@@ -2318,11 +2315,6 @@ export function putBotsPref(
 /** The Tasks switcher's tab row (`Prefs.tasks_view_tabs`). */
 export function putTasksViewTabs(tabs: string[]): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { tasks_view_tabs: tabs });
-}
-
-/** The Detailed view's pinned task keys (`Prefs.pinned_tasks`). */
-export function putPinnedTasks(keys: string[]): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { pinned_tasks: keys });
 }
 
 /** ONE CHANGE of the workspace's shared pins (`Prefs.pinned_tabs`, WS-58),

@@ -91,16 +91,23 @@ def test_readers_tolerate_a_hand_edited_file(tmp_path, monkeypatch):
     assert prefs.tasks_view_tabs() == ["list", "board"]
 
 
-def test_pinned_tasks_roundtrip_and_validation(tmp_path, monkeypatch):
+def test_pinned_tasks_pref_is_gone(tmp_path, monkeypatch):
+    """Pins were replaced by the global favourites: `pinned_tasks` is an unknown
+    key (rejected like any other), and a stale stored list is ignored."""
     client = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["pinned_tasks"] == []
-    r = client.put("/api/prefs", headers=FUSED, json={"pinned_tasks": ["a", "b", "a"]})
-    assert r.status_code == 200 and r.json()["pinned_tasks"] == ["a", "b"]
-    assert prefs.pinned_tasks() == ["a", "b"] and _stored()["pinned_tasks"] == ["a", "b"]
-    for bad in ("a", [""], [1], ["k"] * 501):
-        r = client.put("/api/prefs", headers=FUSED, json={"pinned_tasks": bad})
-        assert r.status_code == 400, bad
-    assert client.get("/api/prefs").json()["pinned_tasks"] == ["a", "b"]
+    assert "pinned_tasks" not in client.get("/api/prefs").json()
+    r = client.put("/api/prefs", headers=FUSED, json={"pinned_tasks": ["a", "b"]})
+    assert r.status_code == 400 and "no known preference" in r.json()["error"]
+    assert "pinned_tasks" not in r.json()["error"]
+    assert not hasattr(prefs, "pinned_tasks")
+    # An old prefs file that still carries the key loads fine and never echoes it.
+    path = os.path.join(storage.home_dir(), "prefs.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump({"pinned_tasks": ["a"], "bots_sounds": False}, f)
+    body = client.get("/api/prefs").json()
+    assert "pinned_tasks" not in body and body["bots"]["sounds"] is False
+    assert client.put("/api/prefs", headers=FUSED, json={"bots_sounds": True}).status_code == 200
 
 
 def test_every_put_answers_a_larger_revision(tmp_path, monkeypatch):
