@@ -220,6 +220,12 @@ class DevGateway:
         # index here at all, is still signed for real.
         return _fused_sign(_auth_env(), bucket, key)
 
+    def list(self, bucket: str, prefix: str) -> tuple[list[dict], bool]:
+        return _fused_list(_auth_env(), bucket, prefix)
+
+    def fd_root(self) -> str:
+        return _fused_fd_root(_auth_env())
+
 
 class FusedGateway:
     """The signed-in account's indexes, through fused-py."""
@@ -273,6 +279,12 @@ class FusedGateway:
     def sign(self, entry: dict | None, bucket: str, key: str) -> tuple[str, float | None]:
         return _fused_sign(self.env, bucket, key)
 
+    def list(self, bucket: str, prefix: str) -> tuple[list[dict], bool]:
+        return _fused_list(self.env, bucket, prefix)
+
+    def fd_root(self) -> str:
+        return _fused_fd_root(self.env)
+
 
 def _auth_env() -> str:
     from fused_render import canvases
@@ -315,6 +327,40 @@ def _fused_sign(env: str, bucket: str, key: str) -> tuple[str, float | None]:
     if not isinstance(url, str) or not url.startswith("https://"):
         raise GatewayError("the Fused server did not sign the object")
     return url, _link_expiry(url)
+
+
+def _fused_list(env: str, bucket: str, prefix: str) -> tuple[list[dict], bool]:
+    """One level of `s3://bucket/prefix`, listed live by the Fused server:
+    `([{key, name, is_dir, size, mtime}], truncated)`, folders first. Only
+    the folder's own children are kept (a server answer naming anything else
+    is dropped), so a key here is always under `prefix`."""
+    out = _shim(env, "list", {"path": f"s3://{bucket}/{prefix}", "max": LIST_MAX})
+    entries = []
+    for e in out.get("entries") or []:
+        url = e.get("url") if isinstance(e, dict) else None
+        if not isinstance(url, str) or not url.startswith(f"s3://{bucket}/"):
+            continue
+        key = url[len(f"s3://{bucket}/"):]
+        is_dir = bool(e.get("is_dir"))
+        if is_dir and not key.endswith("/"):
+            key += "/"
+        rest = key[len(prefix):] if key.startswith(prefix) else ""
+        if not rest or "/" in rest.rstrip("/"):
+            continue
+        size, mtime = e.get("size"), e.get("modified")
+        entries.append({"key": key, "name": rest.rstrip("/"), "is_dir": is_dir,
+                        "size": size if _is_int(size) and not is_dir else None,
+                        "mtime": float(mtime) if isinstance(mtime, (int, float))
+                        and not isinstance(mtime, bool) else None})
+    entries.sort(key=lambda e: (not e["is_dir"], e["name"]))
+    return entries, bool(out.get("truncated"))
+
+
+def _fused_fd_root(env: str) -> str:
+    root = _shim(env, "fd_root", {}).get("root")
+    if not isinstance(root, str) or not root.startswith("s3://"):
+        raise GatewayError("the Fused server did not say where fd:// points")
+    return root if root.endswith("/") else root + "/"
 
 
 def _link_expiry(url: str) -> float | None:
@@ -453,6 +499,58 @@ def sign(bucket: str, key: str) -> tuple[str, float | None]:
             _sign_cache.clear()
         _sign_cache[cache_key] = signed
     return signed
+
+
+# --- live listing and fd:// ----------------------------------------------------------
+#
+# A folder no index covers is listed live by the Fused server (`list_live`),
+# for whatever it can list for the account: its own storage, the team's
+# buckets, public data it hosts. It is not a general S3 lister — a public
+# bucket elsewhere may sign file links but refuse a listing (GatewayError,
+# which the routes report as "browse by exact file address instead").
+
+#: Most entries one live listing keeps (the server has no paging).
+LIST_MAX = 10_000
+#: How long a live listing answers again from memory, so paging through it
+#: (cursor = an offset) costs one server call, not one per page.
+LIST_TTL_S = 60.0
+_list_cache: dict[tuple, tuple[float, list[dict], bool]] = {}
+_fd_roots: dict[tuple, str] = {}
+
+
+def list_live(bucket: str, prefix: str) -> tuple[list[dict], bool]:
+    """One level of `s3://bucket/prefix` from the Fused server (see
+    `_fused_list`), cached for `LIST_TTL_S`. Raises GatewayError."""
+    gw = gateway()
+    if gw is None:
+        raise GatewayError("nobody is signed in to Fused")
+    ck = (gw.scope, bucket, prefix)
+    with _guard:
+        hit = _list_cache.get(ck)
+        if hit and time.monotonic() - hit[0] < LIST_TTL_S:
+            return hit[1], hit[2]
+    entries, truncated = gw.list(bucket, prefix)
+    with _guard:
+        if len(_list_cache) > 200:
+            _list_cache.clear()
+        _list_cache[ck] = (time.monotonic(), entries, truncated)
+    return entries, truncated
+
+
+def fd_root() -> str:
+    """`s3://bucket/prefix/` that `fd://` (the team's Fused storage) stands
+    for, asked once per signed-in account. Raises GatewayError."""
+    gw = gateway()
+    if gw is None:
+        raise GatewayError("nobody is signed in to Fused")
+    with _guard:
+        hit = _fd_roots.get(gw.scope)
+    if hit:
+        return hit
+    root = gw.fd_root()
+    with _guard:
+        _fd_roots[gw.scope] = root
+    return root
 
 
 # --- selection --------------------------------------------------------------------

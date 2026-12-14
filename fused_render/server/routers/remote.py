@@ -21,14 +21,16 @@
 
 All of it is gated on the Canvases flag (off -> 403 `disabled`; `exists`
 alone answers "does not exist" for everything instead). Every error is
-`{"error": <plain message>, "code": <code>}`. Two scopes, checked right after
-parsing, before any network call. Folders come from an index the signed-in
-account has (`remote_index`; 503 `index_not_ready` while it loads), so a
-folder anywhere else is 400 `unsupported_bucket`. Files are a live read of
-the object (size/etag must be current) plus a download, in ANY bucket while
-signed in (`remote_access.require_readable`): an address a UDF printed opens
-even where nothing is indexed, and the Fused server's signer decides whether
-the account may read it. `GET /api/remote/buckets` lists the indexes. Blocking work
+`{"error": <plain message>, "code": <code>}`. Any bucket while signed in
+(`remote_access.require_readable`, checked right after parsing, before any
+network call), and an `fd://` address is taken for the `s3://` one it stands
+for (`resolve_address`): an address a UDF printed opens even where nothing is
+indexed. Folders come from an index the account has where one covers them
+(`remote_index`; 503 `index_not_ready` while it loads), else from the Fused
+server, listed live (`remote_access.live_page`; `live: true`, no folder sizes;
+a folder it will not list is 400 `unsupported_bucket`). Files are a live read
+of the object (size/etag must be current) plus a download; the Fused server's
+signer decides whether the account may read it. `GET /api/remote/buckets` lists the indexes. Blocking work
 runs in the threadpool, never on the event loop. The POSTs carry the same
 `X-Fused` write guard as every other mutating route.
 """
@@ -80,10 +82,15 @@ def _guard(x_fused: str | None) -> JSONResponse | None:
 
 
 def _parse(url) -> tuple[str, str]:
-    """`parse_url`, then the object scope check (signed in, any bucket) —
-    before anything touches S3. A folder route adds `require_supported`."""
-    bucket, key = remote_access.parse_url(url)
+    """`resolve_address` (an `fd://` address becomes its `s3://` one), then
+    the scope check (signed in, any bucket) — before anything touches S3."""
+    bucket, key = remote_access.resolve_address(url)
     return remote_access.require_readable(bucket), key
+
+
+#: Entries per page of a live listing (`/api/remote/list` on a folder no
+#: index covers).
+LIVE_PAGE = 500
 
 
 def _name(bucket: str, key: str) -> str:
@@ -204,8 +211,12 @@ def _stat(url) -> dict:
 
     bucket, key = _parse(url)
     if not key or key.endswith("/"):
-        remote_access.require_supported(bucket)
-        ix = _ix(bucket, key)
+        ix = remote_buckets.resolve(bucket, key)
+        if ix is None:
+            # No index here: the folder exists when the Fused server lists
+            # something in it (raises not_found / unsupported_bucket).
+            remote_access.live_page(bucket, key, None, 1)
+            return _dir_payload(bucket, key)
         known = _index_answer("has_dir", ix, key)
         if known is None:
             raise _not_ready(bucket, ix)
@@ -214,7 +225,8 @@ def _stat(url) -> dict:
         return _dir_payload(bucket, key)
     ix = remote_buckets.resolve(bucket, key)
     # Index first, so folder navigation needs no network and works offline.
-    # No index covering the address: it can only be a file, asked of S3.
+    # No index covering the address: asked of S3 as a file, then of the
+    # Fused server as a folder written without its trailing "/".
     d = _index_answer("has_dir", ix, key + "/") if ix else False
     f = _index_answer("has_file", ix, key) if ix else None
     if d is True and f is False:
@@ -225,6 +237,12 @@ def _stat(url) -> dict:
         if d is None and e.code == "not_found":
             raise _not_ready(bucket, ix) from None  # may be a folder the index cannot show yet
         if d is True and e.code in ("not_found", "network"):
+            return _dir_payload(bucket, key + "/")
+        if ix is None and e.code == "not_found":
+            try:
+                remote_access.live_page(bucket, key + "/", None, 1)
+            except RemoteError:
+                raise e from None
             return _dir_payload(bucket, key + "/")
         raise
     # An object that is also a prefix resolves to the file here; the folder is
@@ -242,7 +260,16 @@ def _list(url, cursor) -> dict:
     prefix = key if (not key or key.endswith("/")) else key + "/"
     if cursor is not None and len(cursor) > 4096:
         raise RemoteError("bad_url", "the listing cursor is not valid")
-    remote_access.require_supported(bucket)
+    from fused_render import remote_buckets
+
+    if remote_buckets.resolve(bucket, prefix) is None:
+        # No index covers it: listed live by the Fused server, one level,
+        # paged here (`live: true` — a folder's size and mtime are unknown).
+        raw, next_cursor = remote_access.live_page(bucket, prefix, cursor or None, LIVE_PAGE)
+        return {"url": canonical_url(bucket, prefix), "live": True, "cursor": next_cursor,
+                "entries": [{"url": canonical_url(bucket, e["key"]), "name": e["name"],
+                             "is_dir": e["is_dir"], "size": e["size"], "mtime": e["mtime"]}
+                            for e in raw]}
     ix = _ix(bucket, prefix)
     page = _index_list(ix, prefix, cursor or None)
     if page is None:
@@ -481,9 +508,14 @@ async def api_remote_sign(request: Request, x_fused: str | None = Header(default
 # (`remote_index.exists_many`). A file is that exact key; a folder is a
 # prefix with or without its trailing "/" (a key that is both is the file,
 # as in `_stat`); a bucket root is any bucket the account has an index in.
-# Anything unparseable, unindexed or not loaded yet simply does not exist:
-# the chat shows plain text, never an error. Switch off or signed out:
-# every address does not exist (200), like `/api/remote-index/rank`.
+# A FILE address no index covers (a bucket nobody indexed, which a UDF's
+# output often names) is assumed to exist — `{exists, is_dir: false,
+# assumed: true}` — since a file anywhere now opens while signed in and the
+# opened view says so if it does not; the chat links only an assumed
+# address's first word (remote-links.ts), never a longer guess. Anything
+# unparseable, under an index that lacks it, or not loaded yet does not
+# exist: plain text, never an error. Switch off or signed out: every address
+# does not exist (200), like `/api/remote-index/rank`.
 
 #: Most addresses one `/api/remote/exists` request may ask about.
 EXISTS_MAX = 200
@@ -497,9 +529,9 @@ def _exists(urls: list[str]) -> dict:
         return {"results": results}
     from fused_render import remote_buckets, remote_index
 
-    ixs = remote_buckets.indexes()
-    if not ixs:
+    if not remote_buckets.signed_in():
         return {"results": results}
+    ixs = remote_buckets.indexes()
     # url -> (index, key): one file ask and one folder ask per address, each
     # against the index `_stat` would read it from.
     plan: dict[str, tuple] = {}
@@ -511,6 +543,8 @@ def _exists(urls: list[str]) -> dict:
             continue
         ix = remote_buckets.resolve(bucket, key, ixs)
         if ix is None:
+            if key and not key.endswith("/"):
+                results[u] = {"exists": True, "is_dir": False, "assumed": True}
             continue
         _ix, files, dirs = asks.setdefault(ix.id, (ix, set(), set()))
         if key and not key.endswith("/"):

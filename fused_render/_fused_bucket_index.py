@@ -10,6 +10,13 @@ Ops:
 * ``sign``     ``{"path": "s3://bucket/key"}`` -> ``{"url": <https url>}``.
   `fused.api.sign_url`: the plain URL for a public bucket, a presigned GET
   for a private one. This is the one op that runs against today's server.
+* ``list``     ``{"path": "s3://bucket/prefix/", "max": n}`` ->
+  ``{"entries": [{"url", "is_dir", "size", "modified"}], "truncated": bool}``.
+  `fused.api.list(details=True)`: one level of a folder, listed live by the
+  Fused server for the signed-in account (no paging there; at most `max`
+  entries come back). `modified` is an epoch time or null.
+* ``fd_root``  ``{}`` -> ``{"root": "s3://bucket/prefix/"}``: where `fd://`
+  (the team's Fused storage) points for this account (`fused.api.resolve`).
 * ``manifest`` ``{}`` -> ``{"indexes": [...]}``.
 * ``resolve``  ``{"index_id": ..., "since": <version or null>}`` ->
   ``{"status": <http status>, "url": <signed link or null>, "version": ...}``.
@@ -50,6 +57,25 @@ def _sign(args: dict) -> dict:
     return {"url": fused.api.sign_url(args["path"])}
 
 
+def _list(args: dict) -> dict:
+    cap = int(args.get("max") or 10000)
+    out = fused.api.list(args["path"], details=True)
+    entries = []
+    for o in out[:cap]:
+        when = getattr(o, "last_modified", None)
+        entries.append({"url": o.url, "is_dir": bool(o.is_directory), "size": o.size,
+                        "modified": when.timestamp() if when is not None else None})
+    return {"entries": entries, "truncated": len(out) > cap}
+
+
+def _fd_root(_args: dict) -> dict:
+    resolved = get_api()._resolve("fd://")
+    if isinstance(resolved, dict):  # older servers answer an object
+        resolved = next((resolved[k] for k in ("path", "resolved_path", "url")
+                         if resolved.get(k)), None)
+    return {"root": resolved if isinstance(resolved, str) else None}
+
+
 def _manifest(_args: dict) -> dict:
     api = get_api()
     r = requests.get(f"{api.base_url}{MANIFEST_PATH}", headers=api._generate_headers(),
@@ -76,7 +102,8 @@ def _resolve(args: dict) -> dict:
 
 
 def main() -> None:
-    ops = {"sign": _sign, "manifest": _manifest, "resolve": _resolve}
+    ops = {"sign": _sign, "list": _list, "fd_root": _fd_root, "manifest": _manifest,
+           "resolve": _resolve}
     op = ops.get(sys.argv[1] if len(sys.argv) > 1 else "")
     if op is None:
         print("unknown op", file=sys.stderr)

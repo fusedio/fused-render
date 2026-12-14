@@ -105,6 +105,26 @@ def parse_url(s) -> tuple[str, str]:
     return bucket, key
 
 
+def resolve_address(s) -> tuple[str, str]:
+    """`(bucket, key)` like `parse_url`, also for `fd://<path>` — the team's
+    Fused storage, which UDFs hand out — translated to the `s3://` address it
+    stands for (`remote_buckets.fd_root`, asked of the Fused server once per
+    account). Every route that takes an address from a caller goes through
+    here, so the answer always names the canonical `s3://` address."""
+    if isinstance(s, str) and s.lstrip()[:5].lower() == "fd://":
+        from fused_render import fixes, remote_buckets
+
+        if not remote_buckets.signed_in():
+            raise RemoteError("signed_out", "Sign in to Fused to open fd:// locations.",
+                              fix=fixes.FUSED_LOGIN)
+        try:
+            root = remote_buckets.fd_root()
+        except remote_buckets.GatewayError as e:
+            raise RemoteError("network", f"could not find where fd:// points: {e}") from None
+        s = root + s.lstrip()[5:].lstrip("/")
+    return parse_url(s)
+
+
 def canonical_url(bucket: str, key: str) -> str:
     return f"s3://{bucket}/{key}"
 
@@ -215,6 +235,33 @@ def sign_read_url(bucket: str, key: str) -> SignedUrl:
     except remote_buckets.GatewayError as e:
         raise RemoteError("not_public", f"{canonical_url(bucket, key)} could not be signed: {e}") from None
     return SignedUrl(url=url, expires_at=expires_at)
+
+
+def live_page(bucket: str, prefix: str, cursor: str | None, limit: int) -> tuple[list[dict], str | None]:
+    """One page of a folder no index covers, listed live by the Fused server
+    (`remote_buckets.list_live`): `(entries, next cursor or None)`, entries
+    `{key, name, is_dir, size, mtime}` (a folder's size and mtime unknown).
+    The cursor is an offset into the listing. A folder the server will not
+    list is `unsupported_bucket` (a file in it still reads by its address);
+    an empty one is `not_found` — S3 has no empty folders."""
+    from fused_render import remote_buckets
+
+    if cursor is not None and not (cursor.isdigit() and len(cursor) <= 9):
+        raise RemoteError("bad_url", "the listing cursor is not valid")
+    try:
+        entries, _truncated = remote_buckets.list_live(bucket, prefix)
+    except remote_buckets.GatewayError:
+        raise RemoteError("unsupported_bucket",
+                          f"Fused could not list {canonical_url(bucket, prefix)} (the bucket has "
+                          "no index and the Fused server does not list it); a file in it still "
+                          "opens by its full address.") from None
+    if not entries and prefix:
+        raise RemoteError("not_found", f"{canonical_url(bucket, prefix)} does not exist "
+                                       "(or holds nothing)")
+    start = int(cursor or 0)
+    page = entries[start:start + limit]
+    more = start + limit < len(entries)
+    return page, (str(start + limit) if more else None)
 
 
 def iso_utc(ts: float | None) -> str | None:

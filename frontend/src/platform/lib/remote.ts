@@ -375,11 +375,15 @@ export const REMOTE_EXISTS_MAX = 200;
 export interface RemoteExistsAnswer {
   exists: boolean;
   is_dir: boolean;
+  /** A file address no index covers: not checked, assumed to open (any
+   *  bucket's file does while signed in). */
+  assumed?: boolean;
 }
 
 /** Which addresses the signed-in account's LOCAL indexes hold — no S3 read,
- *  no Fused call. Keyed by the address as sent. Switch off, signed out, a
- *  malformed address or an unindexed bucket all answer `exists: false`. At
+ *  no Fused call. Keyed by the address as sent. A file address no index
+ *  covers answers `exists: true, assumed: true`. Switch off, signed out or a
+ *  malformed address answer `exists: false`. At
  *  most `REMOTE_EXISTS_MAX` per call. */
 export function remoteExists(urls: string[]): Promise<{ results: Record<string, RemoteExistsAnswer> }> {
   return wrap(postJson<{ results: Record<string, RemoteExistsAnswer> }>("/api/remote/exists", { urls }));

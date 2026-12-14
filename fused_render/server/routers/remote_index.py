@@ -64,19 +64,6 @@ def _rank(q: str, limit: int, ranked: bool, token, under: tuple | None = None) -
     return remote_index.rank(q, limit, ranked, token, under=under)
 
 
-def _resolve(url: str):
-    """`(bucket, key, index)` for an `s3://` address, or RemoteError."""
-    from fused_render import remote_buckets
-
-    bucket, key = remote_access.parse_url(url)
-    remote_access.require_supported(bucket)
-    ix = remote_buckets.resolve(bucket, key)
-    if ix is None:
-        raise RemoteError("not_found", f"{canonical_url(bucket, key)} is not in an indexed "
-                                       "part of this bucket")
-    return bucket, key, ix
-
-
 @router.get("/api/remote-index/status")
 def api_remote_index_status():
     if not canvases_enabled():
@@ -107,11 +94,20 @@ async def api_remote_index_rank(request: Request, q: str = Query(default=""),
     want_ranked = ranked.strip().lower() not in ("0", "false", "no", "off")
     scope = None
     if under.strip():
+        from fused_render import remote_buckets
+
         try:
-            bucket, key, ix = _resolve(under)
+            bucket, key = remote_access.parse_url(under)
+            remote_access.require_readable(bucket)
+            prefix = key if (not key or key.endswith("/")) else key + "/"
+            ix = await asyncio.to_thread(remote_buckets.resolve, bucket, prefix)
+            if ix is None:
+                # A folder only the Fused server lists (no index here): its
+                # names, one level, matched as a plain substring.
+                return await asyncio.to_thread(_live_rank, bucket, prefix, q, limit_n)
         except RemoteError as e:
             return _error(e.message, e.code, 400, e.fix)
-        scope = (ix, key if (not key or key.endswith("/")) else key + "/")
+        scope = (ix, prefix)
     async with cancellable(request) as token:
         try:
             return await asyncio.to_thread(_rank, q, limit_n, want_ranked, token, scope)
@@ -137,6 +133,9 @@ async def api_remote_index_rank(request: Request, q: str = Query(default=""),
 # `{bucket, mode: "search"|"list", hits: [{url, is_dir, size, modified}],
 #   truncated, cursor}` — `modified` ISO-8601 UTC or null, folders size null.
 # In list mode `truncated` is "more pages follow" (cursor is not null).
+# A `path` no index covers (any bucket, or `fd://`) is listed live by the
+# Fused server instead (`remote_access.live_page`): the same answer with
+# `live: true`, folders without size/files/modified, and no `summary`.
 # Search mode adds `not_searched` (the `s3://` roots of indexes with no copy
 # on this machine) when there are any, so an empty answer is not read as
 # "no such file". `path` inside an index with no copy that no pass will fetch
@@ -224,6 +223,44 @@ def _search_list(ix, bucket: str, prefix: str, cursor: str | None, limit: int,
             "truncated": nxt is not None, "cursor": nxt}
 
 
+def _live_rank(bucket: str, prefix: str, q: str, limit: int) -> dict:
+    """`/rank` for a folder no index covers: the live listing's own entries
+    whose name holds `q` (case folded) — one level, not the subtree, since
+    nothing here can walk a bucket. Same answer shape as an indexed rank."""
+    entries, _ = _list_live(bucket, prefix)
+    needle = q.strip().lower()
+    found = [e for e in entries if needle in e["name"].lower()]
+    return {"ready": True, "total": len(found), "truncated": len(found) > limit,
+            "mode": "substring", "pattern": q.strip(),
+            "hits": [{"url": canonical_url(bucket, e["key"]), "key": e["key"],
+                      "is_dir": e["is_dir"], "size": e["size"], "mtime": e["mtime"]}
+                     for e in found[:limit]]}
+
+
+def _list_live(bucket: str, prefix: str) -> tuple[list[dict], bool]:
+    """`remote_buckets.list_live`, a refusal as `unsupported_bucket` (like
+    `remote_access.live_page`)."""
+    from fused_render import remote_buckets
+
+    try:
+        return remote_buckets.list_live(bucket, prefix)
+    except remote_buckets.GatewayError:
+        raise RemoteError("unsupported_bucket",
+                          f"Fused could not list {canonical_url(bucket, prefix)}.") from None
+
+
+def _live_list(bucket: str, prefix: str, cursor: str | None, limit: int) -> dict | JSONResponse:
+    try:
+        page, nxt = remote_access.live_page(bucket, prefix, cursor, limit)
+    except RemoteError as e:
+        status = 404 if e.code == "not_found" else 400
+        return _error(e.message, e.code, status, e.fix)
+    return {"bucket": bucket, "mode": "list", "live": True,
+            "hits": [_hit(canonical_url(bucket, e["key"]), e["is_dir"], e["size"], e["mtime"])
+                     for e in page],
+            "truncated": nxt is not None, "cursor": nxt}
+
+
 @router.get("/api/remote-index/search")
 async def api_remote_index_search(request: Request, q: str = Query(default=""),
                                   path: str = Query(default=""),
@@ -256,13 +293,23 @@ async def api_remote_index_search(request: Request, q: str = Query(default=""),
     limit_n = min(limit_n, SEARCH_LIMIT_MAX)
 
     if has_path:
+        from fused_render import remote_buckets
+
         try:
-            bucket, key, ix = _resolve(path)
+            bucket, key = await asyncio.to_thread(remote_access.resolve_address, path)
+            remote_access.require_readable(bucket)
+            ix = await asyncio.to_thread(remote_buckets.resolve, bucket, key)
         except RemoteError as e:
             return _error(e.message, e.code, 400, e.fix)
         if len(cursor) > 4096:
             return _error("the listing cursor is not valid", "bad_url", 400)
         prefix = key if (not key or key.endswith("/")) else key + "/"
+        if ix is None:
+            if want_summary:
+                return _error(f"{canonical_url(bucket, prefix)} has no index, so it cannot be "
+                              "summed; list it with `path` instead (sizes of files only)",
+                              "bad_url", 400)
+            return await asyncio.to_thread(_live_list, bucket, prefix, cursor or None, limit_n)
         if want_summary:
             try:
                 return await asyncio.to_thread(_summary, ix, bucket, prefix)

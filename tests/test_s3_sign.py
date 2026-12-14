@@ -430,6 +430,6 @@ def test_a_streaming_gate_runs_on_the_signed_url(tmp_path, monkeypatch):
     app.include_router(fs_read.router)
     c = TestClient(app)
     assert c.get("/api/fs/conditions", params={"path": OBJ}).json() == {"path": OBJ, "conditions": {"streams": True}}
-    assert c.get("/api/fs/conditions", params={"path": "s3://other-bucket/x.parquet"}).status_code == 400
+    assert c.get("/api/fs/conditions", params={"path": "s3://Not_A_Bucket/x.parquet"}).status_code == 400
     monkeypatch.setattr(prefs, "canvases_enabled", lambda: False)
     assert c.get("/api/fs/conditions", params={"path": "s3://fused-asset/y.parquet"}).status_code == 403
