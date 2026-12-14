@@ -76,7 +76,8 @@ import type { LauncherRow } from "../../launcher/launcher-lib";
 import { chordMatches, modalUpIn, searchBlockedIn, searchHotkey, type SearchChord } from "@platform/lib/search-key";
 import { TasksDialogHost } from "./TasksDialogHost";
 import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
-import { WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
+import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import type { AnnPage } from "@apps/claude";
@@ -1134,21 +1135,37 @@ export default function WorkspaceHost({
     // on screen taken over, so its leave guard is never asked (nothing there
     // is left). A page's own hops stay in its tab before they get here
     // (`takeHop`, `hopStaysInTab`); Shift (`newTab`) asks for what this does.
+    // THE TASKS AND BOTS PAGES CLOSE THE RIGHT PANEL (Akshil, 2026-12-14:
+    // "if we navigate to these pages, it should close the right sidebar"):
+    // both are task and chat pages of their own, so the panel beside them
+    // only repeats them. An open from anywhere (the rail's doors, the +
+    // menu's rows, a link) closes it; a tab-strip switch to one already open
+    // does not, and the panel opened again there stays. Unsent words in its
+    // chat still ask first (`openRightView`'s leave guard). After the tab's
+    // own push, in its entry: Back brings the last tab with its panel.
+    const path = new URL(url, location.href).pathname;
+    const shut = () => {
+      if (st.right !== null && (path === TASKS_PATH || isBotsPath(path))) void openRightView(null, "replace");
+    };
     const urls = st.order.map((id) => st.tabs.get(id)?.url ?? HOME_URL);
     const plan = planOpen(urls, url, st.order.indexOf(st.active));
     if (plan.kind === "activate") {
       const id = st.order[plan.index];
+      // Already there (the tab on screen, at that address): no arrival.
+      const moves = id !== st.active || plan.navigate;
       activate(id, "push");
       const riding = armFor(id, url, !plan.navigate, armed);
       if (plan.navigate) navigateTab(id, url, opts?.call, riding);
       // Already on the page but not loaded yet: armed at its first location.
       else if (riding) pend(id, riding, null);
+      if (moves) shut();
       return;
     }
     const t = addTab(url);
     const riding = armFor(t.id, url, false, armed);
     if (riding) pend(t.id, riding, null);
     activate(t.id, "push");
+    shut();
   };
 
   // A NEW TAB (WS-44, the strip's + and ⌘T): the + menu of kinds (owner,
