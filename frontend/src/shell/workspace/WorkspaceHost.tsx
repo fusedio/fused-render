@@ -1231,6 +1231,7 @@ export default function WorkspaceHost({
     const from = document.activeElement;
     menuReturn.current = from instanceof HTMLIFrameElement ? from : null;
     window.focus();
+    setNewMenuAt(null);
     setNewMenu(true);
     return true;
   };
@@ -2276,6 +2277,12 @@ export default function WorkspaceHost({
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
   const [railMenu, setRailMenu] = useState(false);
+  // Where a right-click on a bar's empty space opened its menu (NewTabMenu
+  // `at`); null when it was opened at its + (a click, ⌘T). Left as it is on
+  // a close, so the menu's exit stays where it stood.
+  type MenuAt = { x: number; y: number } | null;
+  const [newMenuAt, setNewMenuAt] = useState<MenuAt>(null);
+  const [railMenuAt, setRailMenuAt] = useState<MenuAt>(null);
   const [railHold, setRailHold] = useState(0);
   // That copy goes with its bar — the switch flipped off, or the bar gone
   // from under it (its box over the bar's icons, D1619; the rail's column
@@ -2864,12 +2871,18 @@ export default function WorkspaceHost({
   const home = config.home;
   // …and the left bar's copy of it (D1616): the same menu behind a door of
   // that bar, with its own open state.
-  const plusOf = (open: boolean, onOpenChange: (open: boolean) => void, rail: boolean) => (
+  const plusOf = (open: boolean, setOpen: (open: boolean) => void, rail: boolean, at: MenuAt) => (
       <NewTabMenu
         home={home}
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={(next) => {
+          // Opened at its + (its door's click): not at an earlier
+          // right-click's point.
+          if (next) (rail ? setRailMenuAt : setNewMenuAt)(null);
+          setOpen(next);
+        }}
         rail={rail}
+        at={at}
         holdSeq={rail ? railHold : 0}
         onOpenPage={(href) => {
           menuReturn.current = null;
@@ -2917,10 +2930,38 @@ export default function WorkspaceHost({
         }}
       />
   );
-  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
+  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false, newMenuAt), [home, newMenu, newMenuAt, frames, st, newTaskTag]);
+  // A RIGHT-CLICK ON THE STRIP'S EMPTY SPACE (TabStrip `onEmptyMenu`) opens
+  // the strip's + menu, as ⌘T does (`newTab`), at the pointer. One callback
+  // for the memoed strip.
+  const openNewMenuFromStrip = useCallback((at: { x: number; y: number }) => {
+    live.current.newTab();
+    setNewMenuAt(at);
+  }, []);
+  // …AND ON THE LEFT BAR'S EMPTY SPACE, the bar's + menu (D1616), at the
+  // pointer, held as a click on its door holds it. The bar is the shell's (GlobalSidebar) and
+  // the rail is drawn into it through a portal, so this listens on the
+  // document: a right-click inside #sidebar that nothing else took (a door's
+  // or a row's own menu prevents the default) and that is not on a control.
+  const railPlusShown = tasksLeft && !!(railTopSeat || railSeat);
+  useEffect(() => {
+    if (!railPlusShown) return;
+    const onMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (!at?.closest("#sidebar")) return;
+      if (at.closest("button, a, input, textarea, select, [role='button'], [role='menuitem'], [role='tab'], [role='link']")) return;
+      e.preventDefault();
+      setRailMenuAt({ x: e.clientX, y: e.clientY });
+      setRailMenu(true);
+      setRailHold((n) => n + 1);
+    };
+    document.addEventListener("contextmenu", onMenu);
+    return () => document.removeEventListener("contextmenu", onMenu);
+  }, [railPlusShown]);
   const railPlus = useMemo(
-    () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag, homeTabHref],
+    () => (tasksLeft ? plusOf(railMenu, setRailMenu, true, railMenuAt) : undefined),
+    [home, railMenu, railMenuAt, railHold, frames, st, tasksLeft, newTaskTag, homeTabHref],
   );
   // THE STRIP'S END (D1624, D1625; Akshil, 2026-12-12: "ask ai in the
   // remaining 80px with the default harness icon. instead of the expand
@@ -2999,6 +3040,7 @@ export default function WorkspaceHost({
           onDuplicate={doors.onDuplicate}
           onReorder={doors.onReorder}
           plus={plus}
+          onEmptyMenu={openNewMenuFromStrip}
           endGap={tasksLeft}
           tail={stripTail}
         />

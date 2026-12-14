@@ -196,6 +196,7 @@ import {
   liveJobRow,
   liveJobs,
   VIEW_LABELS,
+  stuckRetryAction,
 } from "./tasks-lib";
 
 // 2026-08-16 is a Sunday; 2026-08-10 a Monday.
@@ -1662,6 +1663,29 @@ describe("dropLanes", () => {
     const t = upcoming([T9]);
     const orphan = { ...t, messages: [{ ...t.messages[0], entry_id: "" }] };
     expect(dropLanes(orphan).includes("in_progress")).toBe(false);
+  });
+});
+
+describe("stuckRetryAction (D1668: the red chat's Retry is the Blocked → In Progress drop)", () => {
+  it("fires the message already waiting on the task, as the drop does", () => {
+    const waiting = upcoming([T9], { status: FAILED });
+    expect(stuckRetryAction(waiting)).toEqual({ kind: "run", entryId: "e1", messageId: "MSG-001" });
+    expect(stuckRetryAction(waiting)).toEqual(dropAction(waiting, "in_progress") as never);
+  });
+
+  it("with nothing waiting, re-runs the one whose run broke", () => {
+    expect(stuckRetryAction(task({ status: FAILED }))?.kind).toBe("resend");
+    const typed = task({
+      status: FAILED,
+      messages: [msg({ message_id: "MSG-002", kind: "chat", entry_id: "", body: "fix the bug" }), msg()],
+    });
+    expect(stuckRetryAction(typed)?.kind).toBe("resay");
+  });
+
+  it("is null exactly when the drop is not offered", () => {
+    const nothing = task({ status: FAILED, messages: [msg({ state: "cancelled" })] });
+    expect(dropLanes(nothing).includes("in_progress")).toBe(false);
+    expect(stuckRetryAction(nothing)).toBeNull();
   });
 });
 

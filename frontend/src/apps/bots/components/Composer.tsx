@@ -9,13 +9,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { enterIsNewline } from "@platform/lib/host";
 import { screenContext } from "@platform/lib/screen-context";
-import { api, rawFileUrl, request, type Bot } from "../lib/api";
+import { api, markBotSeen, rawFileUrl, request, type Bot } from "../lib/api";
 import { canClear, commandFor, matchCommands, slashQuery, type Command } from "../lib/commands";
 import { jobNote } from "../lib/dictation";
-import { runningStatusText } from "../lib/derive";
+import { botStuck, IGNORE_NOT_LANDED, runningStatusText } from "../lib/derive";
 import { fmtBytes, fmtSecs } from "../lib/format";
 import { isBotsPath } from "../routes";
-import { act, errMsg, eventsOf, markSeen, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
+import { act, errMsg, eventsOf, markSeen, poll, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
+import { StuckBanner, StuckNotLanded, type StuckAction } from "@platform/ui/StuckBanner";
+import { announceBotsChanged } from "@platform/lib/botsPulse";
 
 export interface ReplyTo { seq: number; text: string }
 
@@ -370,6 +372,7 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   // The status line beside Pause / Stop: what the bot is doing and how long since its last step, so a long wait (a
   // login that takes minutes, a slow page) reads as "working, quiet for 3 min" rather than as a hang. Re-renders on
   // the poll (the selector) and once a second meanwhile for the clock.
+  const stuckEvents = useBotsSelector(() => eventsOf(b?.status === "error" ? b.id : null));
   const lastStepTs = useBotsSelector(() => { const evs = b ? eventsOf(b.id) : []; for (let i = evs.length - 1; i >= 0; i--) if (evs[i].role !== "user" && evs[i].role !== "delivery") return evs[i].ts; return 0; });
   const [, tick] = useState(0);
   useEffect(() => { if (!running) return; const t = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(t); }, [running]);
@@ -383,8 +386,45 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
     : running ? "Add an instruction mid-task…" : `Message ${b.name}`;
   const ctl = (fn: (id: string) => Promise<unknown>) => () => { if (b) void act(() => fn(b.id)); };
 
+  // A RED BOT'S WAY OUT (D1669; lib/derive botStuck): Retry sends the failed task's typed text again, as this box's own
+  // send does (only when that text is known: never the task's label); Ignore settles the error on the server, so every
+  // dot and list agrees, and marks the bot read. Both poll, so the row (and the banner) follow. An Ignore answered with
+  // the status still `error` did not land: the banner stays and says so (StuckNotLanded).
+  const stuck = botStuck(b, stuckEvents);
+  const stuckActions: StuckAction[] = !b || !stuck ? [] : [
+    ...(stuck.retry ? [{
+      label: "Retry", busyLabel: "Retrying…", title: "Send the task that failed again",
+      run: async () => {
+        askScrollToEnd(threadRef);
+        setBase(b.id, b.seq);
+        markSeen(b.id, b.seq);
+        // The page behind a floating chat, as this box's own send says it ("" on the Bots page clears the last note):
+        // left out, the bot would keep whatever page the last message named.
+        const screen = floating && !isBotsPath(location.pathname) ? screenContext() : "";
+        await api.send(b.id, stuck.retry!, null, undefined, undefined, screen);
+        announceBotsChanged();
+        await poll();
+      },
+    }] : []),
+    // Ignore is "mark as read" too (owner: "ignore them from inbox 'mark as read' equivalent"): an unread bot stays in
+    // the left bar's inbox whatever its status, so the error read here must not keep it there.
+    { label: "Ignore", busyLabel: "Ignoring…", title: "Stop showing this bot as failed; the error stays in the chat",
+      run: async () => {
+        const out = await api.ignore(b.id);
+        if (out?.status === "error") throw new StuckNotLanded(IGNORE_NOT_LANDED);
+        markSeen(b.id, b.seq);
+        // Every left-bar ring, here and in every other document (a second tab, the shell around this card), asks now —
+        // once the read mark is on the server too, so their answer is not still "unread" (markSeen's own POST is
+        // fire-and-forget; the server never lowers the mark, so a second one is harmless).
+        await markBotSeen(b.id, b.seq).catch(() => {});
+        announceBotsChanged();
+        await poll();
+      } },
+  ];
+
   return (
     <div className="composer">
+      {stuck && b ? <StuckBanner key={b.id} line={stuck.line} actions={stuckActions} stamp={`${b.id}|${b.status}|${b.updated || 0}`} /> : null}
       <div className="ctl">
         {stat ? <span className="stat" title={b?.title ? `${stat}\n${b.title}` : stat}><span className={`dot ${b?.status}`} />{stat}</span> : null}
         <button id="pause" disabled={!on || b?.status !== "running"} onClick={ctl(api.pause)}

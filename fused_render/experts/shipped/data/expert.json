@@ -1,5 +1,5 @@
 {
   "name": "Data",
-  "about": "The datasets you can reach (today the fused-asset S3 bucket): what exists, how each is laid out, its columns, size and coverage, and how to read it",
+  "about": "The datasets you can reach (the indexed S3 buckets, such as fused-asset, and any S3 or fd:// file the Fused account can read): what exists, how each is laid out, its columns, size and coverage, and how to read it",
   "face": {"shape": "drop", "color": "#2f7ae5", "icon": ""}
 }
