@@ -53,18 +53,39 @@ describe("runningStatusText", () => {
 });
 
 describe("botStuck (D1655)", () => {
+  const ev = (seq: number, role: BotEvent["role"], text: string, more: Partial<BotEvent> = {}): BotEvent => ({ seq, ts: seq, role, text, ...more });
+  const typed = [ev(1, "user", "find a laptop"), ev(2, "thought", "looking"), ev(3, "error", "boom")];
   test("only an error shows the banner", () => {
-    for (const status of ["idle", "running", "waiting", "paused"] as const) expect(botStuck(bot({ status, note: "x", task: "y" }))).toBeNull();
+    for (const status of ["idle", "running", "waiting", "paused"] as const) expect(botStuck(bot({ status, note: "x", task: "y" }), typed)).toBeNull();
     expect(botStuck(undefined)).toBeNull();
   });
   test("the error's own words when the bot kept them, one line", () => {
-    expect(botStuck(bot({ status: "error", note: "TimeoutError:\n  page never loaded", task: "find a laptop" }))).toEqual({
+    expect(botStuck(bot({ status: "error", note: "TimeoutError:\n  page never loaded", task: "find a laptop" }), typed)).toEqual({
       line: "Stopped with an error: TimeoutError: page never loaded", retry: "find a laptop",
     });
     expect(botStuck(bot({ status: "error", note: "  ", task: "find a laptop" }))?.line).toBe("This bot stopped with an error.");
   });
-  test("no task text, no Retry", () => {
-    expect(botStuck(bot({ status: "error", note: "boom" }))?.retry).toBeNull();
-    expect(botStuck(bot({ status: "error", note: "boom", task: "  " }))?.retry).toBeNull();
+  test("Retry re-sends the typed line's full text, only when it is the failed task itself", () => {
+    const err = (task?: string) => bot({ status: "error", note: "boom", task });
+    expect(botStuck(err("find a laptop"), typed)?.retry).toBe("find a laptop");
+    expect(botStuck(err("find a laptop"), [ev(1, "user", "find a laptop", { via: { kind: "web", addr: "" } }), ev(2, "error", "boom")])?.retry).toBe("find a laptop");
+    // The label alone is never sent: no events (not loaded yet), no task text.
+    expect(botStuck(err("find a laptop"))?.retry).toBeNull();
+    expect(botStuck(err(undefined), typed)?.retry).toBeNull();
+    expect(botStuck(err("  "), typed)?.retry).toBeNull();
+  });
+  test("no Retry when the task's origin is not a plain send typed here", () => {
+    const err = (task: string) => bot({ status: "error", note: "boom", task });
+    // A routine, a hand-off, an app or a text: the line carries where it came from.
+    for (const kind of ["routine", "handoff", "app", "imessage"])
+      expect(botStuck(err("check prices"), [ev(1, "user", "check prices", { via: { kind, addr: "x" } }), ev(2, "error", "boom")])?.retry).toBeNull();
+    // A reply reached the model with the quote above it, so its words alone are not what ran.
+    expect(botStuck(err("yes that one"), [ev(1, "user", "yes that one", { reply: { seq: 0, role: "thought", text: "which?" } }), ev(2, "error", "boom")])?.retry).toBeNull();
+    // A setup task ("Sign in to …") writes no user line: the newest one is older and is not its label.
+    expect(botStuck(err("Sign in to Google"), typed)?.retry).toBeNull();
+    // Several queued messages ran as one task labelled by the first: the newest line is not the label.
+    expect(botStuck(err("first"), [ev(1, "user", "first"), ev(2, "user", "second"), ev(3, "error", "boom")])?.retry).toBeNull();
+    // The typed line was an instruction to a task that then finished; a later task (labelled the same) failed.
+    expect(botStuck(err("find a laptop"), [ev(1, "user", "find a laptop"), ev(2, "done", "found"), ev(3, "error", "boom")])?.retry).toBeNull();
   });
 });

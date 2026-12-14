@@ -2497,6 +2497,20 @@ export function showsStuckBanner(task: Pick<Task, "status" | "kind" | "blocked_r
  *  transcript above shows the error), so one plain sentence. */
 export const STUCK_TASK_LINE = "This task stopped with an error.";
 
+/** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
+ *  message, or re-run the one whose run broke. */
+export type RetryAction = Extract<DropAction, { kind: "run" | "resend" | "resay" }>;
+
+/** THE RED CHAT'S RETRY IS THE BOARD'S BLOCKED → IN PROGRESS DROP (D1654):
+ *  exactly `dropAction(task, "in_progress")` — a message already waiting on the
+ *  task is fired (`run`, `runNowTarget`), else the broken one is sent again
+ *  (`rerunAction`) — offered exactly when that drop would be, and null (no
+ *  Retry) when it would not. */
+export function stuckRetryAction(task: Task): RetryAction | null {
+  const a = dropAction(task, "in_progress");
+  return a && (a.kind === "run" || a.kind === "resend" || a.kind === "resay") ? a : null;
+}
+
 /**
  * Whether this task is waiting on the READER — a permission or question card
  * raised by its live run that nobody has answered (server: tasks.py

@@ -3,30 +3,31 @@
 // mounts (the rail's windows, a pinned window, the Tasks page's side peek, the
 // right panel, the full chat page), so each of them shows it alike.
 //
-// THE BOARD'S OWN TWO MOVES, not a second copy of either: Retry is the
-// Blocked → In Progress drop's re-run (tasks-lib `rerunAction`, performed by
-// ScheduleTaskViews `performRerun`), and is not offered when that answers
-// null — there is nothing to send again, and a dead button is worse than none;
-// Mark as archived is `api.archiveTask`, the Archive drop. Either one rings the
-// tasks feed (`announceTasksChanged`), so the row, the ring and the inbox
-// follow at once by their own rules.
+// THE BOARD'S OWN TWO MOVES, not a second copy of either: Retry is exactly the
+// Blocked → In Progress drop (tasks-lib `stuckRetryAction`, which is
+// `dropAction(task, "in_progress")`: a message already waiting is fired, else
+// the broken one is sent again), performed by the Board's own performer
+// (ScheduleTaskViews `performRetry`), and offered exactly when that drop is —
+// a dead button is worse than none; Mark as archived is `api.archiveTask`, the
+// Archive drop. Either one rings the tasks feed (`announceTasksChanged`), so
+// the row, the ring and the inbox follow at once by their own rules.
 import { archiveTask, type Task } from "@platform/lib/api";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { StuckBanner, type StuckAction } from "@platform/ui/StuckBanner";
-import { performRerun } from "@shell/ScheduleTaskViews";
-import { rerunAction, showsStuckBanner, STUCK_TASK_LINE } from "@shell/tasks-lib";
+import { performRetry } from "@shell/ScheduleTaskViews";
+import { showsStuckBanner, STUCK_TASK_LINE, stuckRetryAction } from "@shell/tasks-lib";
 
 export function TaskStuckBanner({ task }: { task: Task | null | undefined }) {
   if (!task || !showsStuckBanner(task)) return null;
-  const rerun = rerunAction(task);
+  const retry = stuckRetryAction(task);
   const actions: StuckAction[] = [];
-  if (rerun && (rerun.kind === "resend" || rerun.kind === "resay")) {
+  if (retry) {
     actions.push({
       label: "Retry",
       busyLabel: "Retrying…",
-      title: "Send the message whose run broke again",
+      title: retry.kind === "run" ? "Send the message waiting on this task now" : "Send the message whose run broke again",
       run: async () => {
-        await performRerun(task, rerun);
+        await performRetry(task, retry);
         announceTasksChanged();
       },
     });
@@ -40,8 +41,11 @@ export function TaskStuckBanner({ task }: { task: Task | null | undefined }) {
       announceTasksChanged();
     },
   });
+  // Keyed by the task: a host that swaps tasks under one chat gets a fresh
+  // banner, never the last task's busy press or refusal.
   return (
     <StuckBanner
+      key={task.key}
       line={STUCK_TASK_LINE}
       actions={actions}
       stamp={`${task.key}|${task.status}|${task.happened_at || task.last_active || 0}`}

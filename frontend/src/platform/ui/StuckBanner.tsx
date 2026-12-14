@@ -14,6 +14,16 @@
 import { useEffect, useState } from "react";
 import "./stuck-banner.css";
 
+/** A press the server answered without the state having moved (the bot is
+ *  still tearing its task down): the banner stays, and this message is said
+ *  as it is, without the "did not go through:" lead-in. */
+export class StuckNotLanded extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StuckNotLanded";
+  }
+}
+
 export interface StuckAction {
   /** The button's word ("Retry"). */
   label: string;
@@ -21,7 +31,8 @@ export interface StuckAction {
   busyLabel: string;
   /** What it says it does, on hover. */
   title?: string;
-  /** The press. Throws on a refusal; its message is shown. */
+  /** The press. Throws on a refusal; its message is shown. Throws
+   *  StuckNotLanded when the answer came back but the state did not move. */
   run: () => Promise<unknown>;
 }
 
@@ -52,7 +63,11 @@ export function StuckBanner({ line, actions, stamp }: StuckBannerProps) {
       await actions[i].run();
       setLandedOn(stamp);
     } catch (e) {
-      setFailed(`${actions[i].label} did not go through: ${(e as Error)?.message || String(e)}`);
+      setFailed(
+        e instanceof StuckNotLanded
+          ? e.message
+          : `${actions[i].label} did not go through: ${(e as Error)?.message || String(e)}`,
+      );
     } finally {
       setBusy(null);
     }

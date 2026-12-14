@@ -2684,10 +2684,13 @@ class Bot:
         """The reader's "Ignore" on a bot that ended its last task in an error (D1655): the status goes to the settled
         `idle`, so every reader of the status (its dot, the left bar's inbox, the Bots page, Home, the rail) stops
         showing it red at once, and it stays so across reloads. The error itself stays in the chat; a new task, error
-        or message moves the status again. Only an `error` with no task thread behind it changes: anything else is
-        newer than what the reader ignored, and is answered as it stands. Returns {"status": <status now>}."""
+        or message moves the status again. Anything but `error` is newer than what the reader ignored and is answered
+        as it stands. An `error` whose task thread is still alive is that thread tearing down (the engines set it
+        from their except and then only clean up; start_task refuses while the thread lives, so no new task can be
+        behind it), so it settles too; the one later status write in that teardown (agent_engine's waiting_on reset)
+        re-reads the status under this lock, so it cannot put `error` back. Returns {"status": <status now>}."""
         with self.lock:
-            if self.meta.get("status") == "error" and not self.running():
+            if self.meta.get("status") == "error":
                 self.set_status("idle", note="")
             return {"status": self.meta.get("status") or "idle"}
 

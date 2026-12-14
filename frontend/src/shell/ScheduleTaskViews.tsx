@@ -197,7 +197,7 @@ import {
   prUrl,
 } from "./tasks-lib";
 import type {
-  DropAction,
+  RetryAction,
   PrRef,
   FilingIntent,
   LaneChoices,
@@ -2166,11 +2166,16 @@ async function performRun(
 }
 
 /**
- * THE RE-RUN, for every place that offers one: the Board's Blocked → In
- * Progress drop and the red chat's Retry above its composer (D1654). What is
- * sent again is `rerunAction`'s answer; this only sends it, and answers with
+ * WHAT A BLOCKED → IN PROGRESS DROP DOES, performed — and the same press for
+ * the red chat's Retry above its composer (D1654), so the two cannot drift.
+ * Which of the three it is was decided by `dropAction` (tasks-lib
+ * `stuckRetryAction` for the banner); this only performs it, and answers with
  * the server's note ("" for the ordinary case). Refusals THROW.
  *
+ *   * `run`: a message is already waiting on the task (the next occurrence,
+ *     a queued follow-up): it is FIRED now and its `due` is left alone, so
+ *     the thread reads as a run that happened early rather than a schedule
+ *     that was quietly rewritten. The Upcoming → In Progress drop is this too.
  *   * `resend`: the scheduled message whose run broke goes again as a NEW
  *     message in the same thread;
  *   * `resay`: a typed message has no entry to copy, so the words travel as a
@@ -2181,10 +2186,14 @@ async function performRun(
  *     wants exactly one of due/delay; `immediate` keeps it off the calendar
  *     (schedule-lib.taskChips) — nobody planned this for a time.
  */
-export async function performRerun(
+export async function performRetry(
   task: Pick<Task, "backend">,
-  action: Extract<DropAction, { kind: "resend" | "resay" }>,
+  action: RetryAction,
 ): Promise<string> {
+  if (action.kind === "run") {
+    await runScheduledNow(action.entryId);
+    return "";
+  }
   if (action.kind === "resend") {
     const said = await performRun({ kind: "resend", entryId: action.entryId });
     return said.note;
@@ -6531,11 +6540,14 @@ export function TaskBoard({
         // line is gone from every surface; the drop kind keeps its old name
         // only because the lane detector files queued cards under it.
         await performForceStart(task);
-      } else if (action.kind === "run") {
-        // Upcoming → In Progress. The message goes out NOW and its `due` is
-        // left alone, so the thread reads as a run that happened early rather
-        // than a schedule that was quietly rewritten.
-        await runScheduledNow(action.entryId);
+      } else if (action.kind === "run" || action.kind === "resend" || action.kind === "resay") {
+        // Upcoming or Blocked → In Progress: fire the waiting message, or (out
+        // of Blocked with nothing waiting) RE-RUN the one whose run broke
+        // (tasks-lib .rerunAction). `performRetry` is the one performer, and
+        // the red chat's Retry presses it too (D1654). The server's note rides
+        // along when the conversation was mid-turn and the message queued.
+        const said = await performRetry(task, action);
+        if (said) setNote(said);
       } else if (action.kind === "run-draft") {
         // Draft → In Progress, the one drop that creates work (design.md §4).
         // The stored form is submitted as a real task due immediately and the
@@ -6568,13 +6580,6 @@ export function TaskBoard({
           kind: "run-now",
           entryId: await runRowDraftNow(task, action),
         });
-      } else if (action.kind === "resend" || action.kind === "resay") {
-        // Blocked → In Progress, nothing pending: the RE-RUN (tasks-lib
-        // .rerunAction), the same one the chat's banner presses (D1654). The
-        // server's note rides along when the conversation was mid-turn and the
-        // message queued instead.
-        const said = await performRerun(task, action);
-        if (said) setNote(said);
       } else if (action.kind === "unarchive") {
         // Archive → anywhere else. ONE meaning whatever `lane` is: the filing is
         // dropped and the task lands in whatever lane it DERIVES to, which is

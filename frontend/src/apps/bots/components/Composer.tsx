@@ -12,11 +12,11 @@ import { screenContext } from "@platform/lib/screen-context";
 import { api, rawFileUrl, request, type Bot } from "../lib/api";
 import { canClear, commandFor, matchCommands, slashQuery, type Command } from "../lib/commands";
 import { jobNote } from "../lib/dictation";
-import { botStuck, runningStatusText } from "../lib/derive";
+import { botStuck, IGNORE_NOT_LANDED, runningStatusText } from "../lib/derive";
 import { fmtBytes, fmtSecs } from "../lib/format";
 import { isBotsPath } from "../routes";
 import { act, errMsg, eventsOf, markSeen, poll, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
-import { StuckBanner, type StuckAction } from "@platform/ui/StuckBanner";
+import { StuckBanner, StuckNotLanded, type StuckAction } from "@platform/ui/StuckBanner";
 
 export interface ReplyTo { seq: number; text: string }
 
@@ -371,6 +371,7 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
   // The status line beside Pause / Stop: what the bot is doing and how long since its last step, so a long wait (a
   // login that takes minutes, a slow page) reads as "working, quiet for 3 min" rather than as a hang. Re-renders on
   // the poll (the selector) and once a second meanwhile for the clock.
+  const stuckEvents = useBotsSelector(() => eventsOf(b?.status === "error" ? b.id : null));
   const lastStepTs = useBotsSelector(() => { const evs = b ? eventsOf(b.id) : []; for (let i = evs.length - 1; i >= 0; i--) if (evs[i].role !== "user" && evs[i].role !== "delivery") return evs[i].ts; return 0; });
   const [, tick] = useState(0);
   useEffect(() => { if (!running) return; const t = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(t); }, [running]);
@@ -384,10 +385,11 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
     : running ? "Add an instruction mid-task…" : `Message ${b.name}`;
   const ctl = (fn: (id: string) => Promise<unknown>) => () => { if (b) void act(() => fn(b.id)); };
 
-  // A RED BOT'S WAY OUT (D1655; lib/derive botStuck): Retry sends the failed task again, as this box's own send does;
-  // Ignore settles the error on the server, so every dot and list agrees, and marks the bot read. Both poll, so the row
-  // (and the banner) follow.
-  const stuck = botStuck(b);
+  // A RED BOT'S WAY OUT (D1655; lib/derive botStuck): Retry sends the failed task's typed text again, as this box's own
+  // send does (only when that text is known: never the task's label); Ignore settles the error on the server, so every
+  // dot and list agrees, and marks the bot read. Both poll, so the row (and the banner) follow. An Ignore answered with
+  // the status still `error` did not land: the banner stays and says so (StuckNotLanded).
+  const stuck = botStuck(b, stuckEvents);
   const stuckActions: StuckAction[] = !b || !stuck ? [] : [
     ...(stuck.retry ? [{
       label: "Retry", busyLabel: "Retrying…", title: "Send the task that failed again",
@@ -402,12 +404,17 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
     // Ignore is "mark as read" too (owner: "ignore them from inbox 'mark as read' equivalent"): an unread bot stays in
     // the left bar's inbox whatever its status, so the error read here must not keep it there.
     { label: "Ignore", busyLabel: "Ignoring…", title: "Stop showing this bot as failed; the error stays in the chat",
-      run: async () => { await api.ignore(b.id); markSeen(b.id, b.seq); await poll(); } },
+      run: async () => {
+        const out = await api.ignore(b.id);
+        if (out?.status === "error") throw new StuckNotLanded(IGNORE_NOT_LANDED);
+        markSeen(b.id, b.seq);
+        await poll();
+      } },
   ];
 
   return (
     <div className="composer">
-      {stuck && b ? <StuckBanner line={stuck.line} actions={stuckActions} stamp={`${b.id}|${b.status}|${b.updated || 0}`} /> : null}
+      {stuck && b ? <StuckBanner key={b.id} line={stuck.line} actions={stuckActions} stamp={`${b.id}|${b.status}|${b.updated || 0}`} /> : null}
       <div className="ctl">
         {stat ? <span className="stat" title={b?.title ? `${stat}\n${b.title}` : stat}><span className={`dot ${b?.status}`} />{stat}</span> : null}
         <button id="pause" disabled={!on || b?.status !== "running"} onClick={ctl(api.pause)}

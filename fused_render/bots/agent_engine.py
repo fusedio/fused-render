@@ -1117,8 +1117,11 @@ def run(bot, task: str, label: str | None = None) -> None:
         if bot.meta.get("waiting_on") is not None:
             # A wait that ended by Stop / error never reached its "running"
             # reset; a stale card seq on an idle bot would keep a card live.
+            # Read and write under the bot's lock: an "Ignore" (ignore_error) landing between them
+            # would otherwise be undone by re-writing the `error` read before it (D1655).
             try:
-                bot.set_status(bot.meta.get("status") or "idle", waiting_on=None)
+                with bot.lock:
+                    bot.set_status(bot.meta.get("status") or "idle", waiting_on=None)
             except Exception:  # noqa: BLE001
                 pass
         if isinstance(conv, dict) and sess is not None:

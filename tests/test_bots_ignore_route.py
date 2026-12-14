@@ -51,3 +51,47 @@ def test_ignore_needs_x_fused_and_a_known_bot(client, ws):
     assert store.read_meta(bid)["status"] == "error"
     st, _ = j(client.post("/api/bots/nope0000/ignore", {}))
     assert st == 404
+
+
+def test_ignore_settles_an_error_whose_thread_is_still_tearing_down(client, ws):
+    """The engines set `error` from inside the task thread and then keep cleaning up for a while (ending the
+    session, stopping the process, collecting artifacts). An Ignore in that window must still land, and the
+    teardown's one later status write (agent_engine's waiting_on reset, which re-writes the status it reads)
+    must not put `error` back. A live thread whose status is anything else (a running task) is never touched."""
+    import threading
+
+    bid = make(client)
+    b = registry.get(bid)
+    release = threading.Event()
+
+    def teardown():
+        release.wait(10)
+        # agent_engine's finally: the reset reads and writes the status under the bot's lock.
+        with b.lock:
+            b.set_status(b.meta.get("status") or "idle", waiting_on=None)
+
+    b.set_status("error", note="boom", waiting_on=7)
+    b.thread = threading.Thread(target=teardown, daemon=True)
+    b.thread.start()
+    try:
+        assert b.running()
+        assert j(client.post(f"/api/bots/{bid}/ignore", {})) == (200, {"ok": True, "status": "idle"})
+        assert _pulse_row(client, bid)["status"] == "idle"
+    finally:
+        release.set()
+        b.thread.join(10)
+    assert not b.thread.is_alive()
+    meta = store.read_meta(bid)
+    assert meta["status"] == "idle" and meta.get("waiting_on") is None
+
+    # A genuinely running task (a live thread that is not in error) is left as it is.
+    hold = threading.Event()
+    b.set_status("running")
+    b.thread = threading.Thread(target=hold.wait, args=(10,), daemon=True)
+    b.thread.start()
+    try:
+        assert j(client.post(f"/api/bots/{bid}/ignore", {})) == (200, {"ok": True, "status": "running"})
+        assert store.read_meta(bid)["status"] == "running"
+    finally:
+        hold.set()
+        b.thread.join(10)

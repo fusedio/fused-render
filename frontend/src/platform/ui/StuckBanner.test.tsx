@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
-const { StuckBanner } = await import("./StuckBanner");
+const { StuckBanner, StuckNotLanded } = await import("./StuckBanner");
 import type { StuckAction } from "./StuckBanner";
 
 function deferred() {
@@ -69,6 +69,28 @@ describe("StuckBanner", () => {
     // A new state is a new banner: the old refusal no longer applies.
     restamp("b");
     expect(line(r).props.children).toBe("This task stopped with an error.");
+  });
+
+  test("an answer that did not move the state is not landed: the banner stays and says it plainly", async () => {
+    const { r } = mount([
+      { label: "Ignore", busyLabel: "Ignoring…", run: async () => { throw new StuckNotLanded("The bot is still finishing. Try again in a moment."); } },
+    ]);
+    await act(async () => buttons(r)[0].props.onClick());
+    expect(r.toJSON()).not.toBeNull();
+    expect(line(r).props.children).toBe("The bot is still finishing. Try again in a moment.");
+    expect(buttons(r)[0].props.disabled).toBe(false);
+  });
+
+  test("keyed by its subject, a new bot or task starts with no press in flight", () => {
+    const d = deferred();
+    const el = (key: string) => createElement(StuckBanner, { key, line: "x", actions: [{ label: "Retry", busyLabel: "Retrying…", run: () => d.p }], stamp: "s" });
+    let r!: ReactTestRenderer;
+    act(() => { r = create(el("bot-a")); });
+    act(() => buttons(r)[0].props.onClick());
+    expect(words(r)).toEqual(["Retrying…"]);
+    act(() => r.update(el("bot-b")));
+    expect(words(r)).toEqual(["Retry"]);
+    expect(buttons(r)[0].props.disabled).toBe(false);
   });
 
   test("no action, no banner", () => {
