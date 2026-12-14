@@ -17,12 +17,6 @@ const CLOSE_PREFS = '.modal-overlay.deploy-overlay .modal-close';
 // bare `PREFS_FRAME` locator ambiguous: the left-bar scenarios, which open
 // the page once each, name the modal's.
 const PREFS_MODAL_FRAME = `.modal-overlay.deploy-overlay ${PREFS_FRAME}`;
-async function reopenFlags(browser: any) {
-  await browser.locator('nav#sidebar [aria-label="Preferences"]').click();
-  await browser.locator('.sidebar-prefs-menu [role="menuitem"]:has-text("Preferences")').click();
-  const page = browser.frameLocator(PREFS_MODAL_FRAME);
-  await page.getByRole('navigation', 'Preference groups').getByRole('button', /^Experimental flags/).click();
-}
 
 describe('Preferences', () => {
   // The Appearance choice lives in the browser's localStorage (theme.ts), so
@@ -91,7 +85,7 @@ describe('Preferences', () => {
 
     await expect(reader).toBeChecked();
     await expect(monitor).not.toBeChecked();
-    expect(await prefs.read()).toEqual({ reader: true, monitor: false, tasksLeft: false, tasksInbox: false, holiday: true });
+    expect(await prefs.read()).toEqual({ reader: true, monitor: false, holiday: true });
   });
 
   // Holiday decorations (D1683): on by default, shown Dec 1 – Jan 7 only, so
@@ -131,100 +125,19 @@ describe('Preferences', () => {
     expect((await prefs.read()).holiday).toBe(false);
   });
 
-  // Plain locators, no agent.act: nothing here needs a recording. The rail is
-  // the shell's `aside.claude-rail`; it moves into the left nav live.
-  test('turning Tasks on the left on moves the task rail into the left nav', async ({ app, browser, prefs }) => {
-    void prefs; // puts the switch back in its finally
-    const html = browser.locator('html');
-    const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
-    const rowRail = browser.locator('div.shell-main-row.ws-row > aside.claude-rail[aria-label="Claude"]');
-    const navRail = browser.locator('nav#sidebar div.sidebar-rail-seat aside.claude-rail[aria-label="Claude"]');
-    const expand = browser.locator('.ws-strip-ask');
-    const panel = browser.locator('[role="complementary"][aria-label="Side panel"]:not(.is-closed)');
-    const wsLeft = browser.locator('div.ws-left');
-    const x = async (l: typeof wsLeft) => (await l.boundingBox())!.x;
-
-    await app.open('/preferences?tab=features');
-    await toggle.waitFor();
-    await expect(rowRail).toBeVisible();
-    await expect(browser.locator('nav#sidebar aside.claude-rail')).toHaveCount(0);
-    await expect(toggle).not.toBeChecked();
-    const width = await browser.evaluate(() => window.innerWidth);
-    await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
-
-    await toggle.click();
-    await expect(toggle).toBeChecked();
-    await expect(browser).toHaveClass(html, /\btasks-left\b/);
-    await expect(navRail).toBeVisible();
-    await expect(browser.locator('aside.claude-rail')).toHaveCount(1);
-    await expect(rowRail).toHaveCount(0);
-    await expect(browser.locator('nav#sidebar button[data-rail-door="new-tab"]')).toBeVisible();
-    await expect.poll(async () => (await navRail.boundingBox())!.x).toBe(0);
-
-    // The bar has no New task door (D1624): the tab bar's Ask AI opens the
-    // panel, which keeps the window's right edge; the button stays (D1626).
-    await browser.locator(CLOSE_PREFS).click();
-    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
-    await expect(panel).toHaveCount(0);
-    await expand.click();
-    await panel.waitFor();
-    await expect(expand).toBeVisible();
-    // …greyed while the panel shows the new chat it opens (D1627).
-    await expect(expand).toBeDisabled();
-    await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
-
-    await reopenFlags(browser);
-    await toggle.waitFor();
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
-    await expect(browser).not.toHaveClass(html, /\btasks-left\b/);
-    await expect(rowRail).toBeVisible();
-    await expect(navRail).toHaveCount(0);
-    await expect.poll(async () => { const b = (await rowRail.boundingBox())!; return b.x + b.width; }).toBe(width);
-    await expect.poll(async () => (await x(panel)) > (await x(wsLeft))).toBe(true);
-  });
-
-  // Plain locators (D1632): "Inbox on the left bar" is its own switch under
-  // Experimental flags, off by default, kept by the server; the reload shows
-  // it still on.
-  test('turning Inbox on the left bar on is kept after a reload', async ({ app, browser, prefs }) => {
-    const page = browser.frameLocator(PREFS_MODAL_FRAME);
-    const inbox = page.getByRole('switch', /^Inbox on the left bar/);
-
-    await app.open('/preferences?tab=features');
-    await inbox.waitFor();
-    await expect(inbox).not.toBeChecked();
-    expect((await prefs.read()).tasksInbox).toBe(false);
-
-    await inbox.click();
-    await expect(inbox).toBeChecked();
-    await expect.poll(async () => (await prefs.read()).tasksInbox).toBe(true);
-
-    await browser.reload();
-    await app.open('/preferences?tab=features');
-    await expect(inbox).toBeChecked();
-    // Its own switch: "Tasks on the left" did not move with it.
-    expect((await prefs.read()).tasksLeft).toBe(false);
-  });
-
   // Plain locators (D1619, D1624): with the switch on the left bar's top is
   // the + alone — no Tasks door, no New task door, no Bots door (D1630:
   // "Open bots" is a row of the + menu); AI Models heads the Settings menu
   // as "AI models" (D1623) and Community is a row of the tab bar's + menu.
   test('with Tasks on the left on, the bar reads + at its top and Settings at its foot with no Bots door, and Bots, Models and Community are in the menus', async ({ app, browser, prefs }) => {
-    void prefs; // puts the switch back in its finally
-    const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
+    void prefs;
     const plus = browser.locator('nav#sidebar button[data-rail-door="new-tab"]');
     const settings = browser.locator('nav#sidebar [aria-label="Preferences"]');
     const y = async (l: typeof plus) => (await l.boundingBox())!.y;
 
-    await app.open('/preferences?tab=features');
-    await toggle.waitFor();
-    await toggle.click();
+    await app.open('/');
     await plus.waitFor();
     const order = [await y(plus), await y(settings)];
-    await browser.locator(CLOSE_PREFS).click();
-    await expect(browser.locator(PREFS_FRAME)).toHaveCount(0);
 
     await plus.click();
     // The bar's + is the Tasks list itself (D1629): the list's head rows, and
@@ -282,18 +195,14 @@ describe('Preferences', () => {
     const b = (await browser.locator(`${MENU} > [role="menuitem"]:has-text("${name}")`).boundingBox())!;
     await browser.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   }
+  // The bar is always on the left (D1686): open the app, wait for its +.
   async function leftBarOn(app: any, browser: any) {
-    const toggle = browser.frameLocator(PREFS_MODAL_FRAME).getByRole('switch', /^Tasks on the left/);
-    await app.open('/preferences?tab=features');
-    await toggle.waitFor();
-    await toggle.click();
+    await app.open('/');
     await browser.locator(PLUS).waitFor();
-    await browser.locator(CLOSE_PREFS).click();
-    await browser.locator(PREFS_FRAME).waitFor({ state: 'detached' });
   }
 
   test('with Tasks on the left on, the pointer resting on the + shows its caption, not its menu', async ({ app, browser, prefs }) => {
-    void prefs; // puts the switch back in its finally
+    void prefs;
     await leftBarOn(app, browser);
 
     await browser.locator(PLUS).hover();
@@ -489,12 +398,6 @@ describe('Preferences', () => {
     await browser.route({ method: 'GET', url: /\/api\/bots\/pulse(\?.*)?$/ }, async (route) => {
       await route.fulfill({ json: { bots, ts: 1 } });
     });
-    const res = await fetch(new URL('/api/prefs', app.baseUrl), {
-      method: 'PUT',
-      headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tasks_inbox_enabled: true }),
-    });
-    expect(res.status).toBe(200);
     await leftBarOn(app, browser);
     const BAR = 'nav#sidebar .claude-rail-chats';
     await browser.locator(`${BAR} [data-rail-more]`).waitFor();

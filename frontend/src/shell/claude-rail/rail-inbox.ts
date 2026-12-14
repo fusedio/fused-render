@@ -1,8 +1,8 @@
 // THE LEFT BAR'S LIST AS AN INBOX (D1632; Akshil, 2026-12-13: "the left side
 // below tasks, we show blocked, in progress and unread. And once you read
 // those they disappear. Like an inbox … same for bots … tasks and bots
-// together"). Behind the `tasks_inbox_enabled` flag (platform/lib/
-// tasks-inbox-flag), with "Tasks on the left".
+// together"). Always on since D1686 (platform/lib/
+// tasks-inbox-flag), with the rail on the left.
 //
 // What is in it:
 //   a task or a bot that CALLS FOR THE READER — blocked (a task needing

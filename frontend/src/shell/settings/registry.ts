@@ -503,25 +503,6 @@ const ENTRIES = [
     keywords: "read aloud speech tts listen accessibility pdf voice",
   },
   // ── Experimental flags ─────────────────────────────────────────────────────────────
-  // Tasks on the left is an experiment, not an appearance choice (Akshil,
-  // 2026-12-11): it sits here, on every platform, so this group is always drawn.
-  {
-    id: "tasks-left",
-    group: "features",
-    section: "Other",
-    label: "Tasks on the left",
-    description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
-    keywords: "tasks rail left panel layout sidebar chat experimental",
-  },
-  // The left bar's list as an inbox (D1632): only drawn with the flag above.
-  {
-    id: "tasks-inbox",
-    group: "features",
-    section: "Other",
-    label: "Inbox on the left bar",
-    description: "With Tasks on the left: the list under the + shows every task of the open tabs, plus unread and blocked tasks and bots from anywhere, pinned bots included. One click on a task opens its tab and its chat, on a bot its Bots tab; a tab's task, and a listed bot while a Bots tab is open, stays until the tab is closed.",
-    keywords: "inbox unread blocked in progress tasks bots left bar rail experimental",
-  },
   {
     id: "chromium-windows",
     group: "features",

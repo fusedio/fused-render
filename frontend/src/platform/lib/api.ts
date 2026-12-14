@@ -1667,13 +1667,10 @@ export interface Prefs {
   // older server answers without it, and the reader (live-previews-flag.ts)
   // treats absence as off.
   live_previews?: { enabled: boolean };
-  // Whether the task rail and the chat panel stand on the LEFT of the window
-  // (opt-in, default off — shell/prefs.py `tasks_left_enabled`). OPTIONAL: an
-  // older server answers without it; tasks-left-flag.ts reads absence as off.
+  // Legacy, read by nobody: "Tasks on the left" and "Inbox on the left bar"
+  // are always on since D1686 (platform/lib/tasks-left-flag,
+  // tasks-inbox-flag). The server still answers `true` for older readers.
   tasks_left_enabled?: boolean;
-  // Whether the left bar's list under its + is an INBOX (opt-in, default off
-  // — shell/prefs.py `tasks_inbox_enabled`, D1632). OPTIONAL: an older server
-  // answers without it; tasks-inbox-flag.ts reads absence as off.
   tasks_inbox_enabled?: boolean;
   // Whether the process Monitor is OFFERED (opt-in, default off —
   // shell/prefs.py `monitor_enabled`): the status bar's System chip and the
@@ -2253,14 +2250,6 @@ export function putAppSharingEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putLivePreviewsEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { live_previews_enabled: enabled });
-}
-
-export function putTasksLeftEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { tasks_left_enabled: enabled });
-}
-
-export function putTasksInboxEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { tasks_inbox_enabled: enabled });
 }
 
 export function putMonitorEnabled(enabled: boolean): Promise<Prefs> {
