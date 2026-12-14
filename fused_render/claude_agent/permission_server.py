@@ -1602,9 +1602,11 @@ _TERMINAL_HANDLERS = {
 
 # ------------------------------------------------------------- S3 files
 #
-# Two tools over fused-render's own /api/remote* routes, for the S3 files
-# fused-render can serve (every bucket indexed for the signed-in account): find paths in
-# the index, read an object whole or a byte range. Every byte goes through the
+# Two tools over fused-render's own /api/remote* routes: find paths in the
+# indexes the signed-in account has (s3_search), and read an object whole or
+# a byte range (s3_read) — in ANY bucket while signed in, so an address a UDF
+# printed reads even where nothing is indexed (the Fused server's signer
+# decides what the account may read). Every byte goes through the
 # server (`fused_render/remote_access.py` is the one module that knows how a
 # bucket is reached, and which buckets are served — another one is the
 # server's `unsupported_bucket`, relayed here), so these tools never name an
@@ -1655,13 +1657,18 @@ _S3_HINTS = {
     "index_not_ready": "Wait a few seconds and call the tool again.",
     "index_not_downloaded": "Calling again will not help: tell the user they can "
                             "download this bucket's index from the s3:// page.",
-    "unsupported_bucket": "fused-render does not serve that bucket; search with "
-                          "s3_search to see what is available.",
+    "unsupported_bucket": "That place has no index and Fused cannot list it, so it "
+                          "cannot be searched or browsed; s3_read still reads a "
+                          "file in it by its full s3:// address.",
     "signed_out": "The user is not signed in to Fused, so no bucket can be "
                   "listed; ask them to sign in (Preferences → Integrations).",
-    "not_found": "Check the path with s3_search (`path` lists a folder).",
+    "not_found": "Check the path: s3_search (`path` lists a folder) where the "
+                 "bucket is indexed, or the address you were given.",
     "range_not_satisfiable": "The offset is outside the object; check its size.",
     "network": "S3 could not be reached just now; try again shortly.",
+    "not_public": "Fused could not sign a link to that object (the account may "
+                  "not be allowed to read it); tell the user, and do not try to "
+                  "reach it another way.",
     "bad_url": "Use an s3://<bucket>/<key> address (for `path`, a folder), "
                "e.g. one s3_search returned.",
     "no_space": "This machine is short of free disk space; tell the user, or "
@@ -2203,11 +2210,18 @@ S3_SCHEMAS = [
     {
         "name": S3_SEARCH_TOOL,
         "description": (
-            "Find S3 files and folders available through fused-render: every "
-            "bucket indexed for the signed-in Fused account (public datasets "
-            "and the team's own buckets), from fused-render's index. The query "
-            "`s3://` lists those buckets; `<bucket>/<text>` searches one of "
-            "them. Pass exactly one of: `query` — search object "
+            "Find S3 files and folders available through fused-render. `query` "
+            "searches the buckets indexed for the signed-in Fused account "
+            "(public datasets and the team's own buckets), from fused-render's "
+            "index: the query `s3://` lists those buckets; `<bucket>/<text>` "
+            "searches one of them. `path` lists a folder in ANY bucket: from the "
+            "index where one covers it, else live from the Fused server (answer "
+            "has `live: true`; folders then have no size, `files` or `modified`, "
+            "`summary` is refused, and `capped: N` means the folder holds more "
+            "than the first N entries the listing keeps) — this is how to look "
+            "around an address a "
+            "UDF returned. `fd://<path>` (the team's Fused storage) is accepted "
+            "and answered with its s3:// address. Pass exactly one of: `query` — search object "
             "keys and folder names by substring and get the best-ranked folders "
             "and files (at most three hits per file name, and folders whose name "
             "starts with a dot are hidden, so a search never enumerates a "
@@ -2231,7 +2245,7 @@ S3_SCHEMAS = [
                 "query": {"type": "string",
                           "description": "Substring to search object keys and folder names for."},
                 "path": {"type": "string",
-                         "description": "s3://<bucket>/<prefix>/ — list this folder, one level."},
+                         "description": "s3://<bucket>/<prefix>/ or fd://<prefix>/ — list this folder, one level."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 200,
                           "description": "Most hits to return (default 20, max 200)."},
                 "cursor": {"type": "string",
@@ -2244,7 +2258,10 @@ S3_SCHEMAS = [
     {
         "name": S3_READ_TOOL,
         "description": (
-            "Read an S3 file available through fused-render (see s3_search). "
+            "Read an S3 file through fused-render: any `s3://<bucket>/<key>` the "
+            "signed-in Fused account can read, in an indexed bucket (find it "
+            "with s3_search) or not (an exact address, e.g. one a UDF returned), "
+            "or `fd://<key>` (the team's Fused storage). "
             "Without `offset`/`length` it downloads the WHOLE object into "
             "fused-render's local cache and returns its read-only local `path` "
             "(open it with your file tools); an object over 100 MiB that is not "
@@ -2275,7 +2292,7 @@ S3_SCHEMAS = [
             "type": "object",
             "properties": {
                 "url": {"type": "string",
-                        "description": "s3://<bucket>/<key> — one object, not a folder (e.g. a url s3_search returned)."},
+                        "description": "s3://<bucket>/<key> or fd://<key> — one object, not a folder (e.g. a url s3_search or a UDF returned)."},
                 "offset": {"type": "integer",
                            "description": "First byte to read; negative counts from the end (-65536 = last 64 KiB)."},
                 "length": {"type": "integer", "minimum": 1,

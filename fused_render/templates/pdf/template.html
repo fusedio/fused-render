@@ -32,18 +32,169 @@
     gap: 16px;
     padding: 16px;
   }
-  #pages canvas {
-    display: block;
+  .page {
+    position: relative;
     max-width: 100%;
-    height: auto;
     background: #fff;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
   }
+  .page canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  /* Selectable text: pdf.js's TextLayer lays transparent spans over the
+     canvas, sized by --scale-factor (kept in step with the page's on-screen
+     width, so a narrowed pane still lines the text up with the pixels). */
+  .textLayer {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    line-height: 1;
+    text-align: initial;
+    transform-origin: 0 0;
+    forced-color-adjust: none;
+    caret-color: CanvasText;
+    z-index: 0;
+  }
+  .textLayer :is(span, br) {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0 0;
+  }
+  .textLayer ::selection { background: rgba(45, 127, 249, 0.3); }
   #status {
     padding: 24px;
     color: #9aa0a6;
   }
   #status.error { color: #ff6b6b; }
+  /* Unlock card: centred in the pane (minus the sticky bar and #pages
+     padding), one column, the field and button full width. */
+  .unlock-wrap {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    min-height: calc(100vh - 34px - 32px);
+  }
+  #unlock {
+    display: flex;
+    flex-direction: column;
+    width: min(340px, 100%);
+    padding: 28px 24px 20px;
+    border: 1px solid #2a2d33;
+    border-radius: 12px;
+    background: #1b1d21;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+  #unlock .lock {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: 0 auto 14px;
+    border-radius: 50%;
+    background: rgba(138, 180, 248, 0.12);
+    color: #8ab4f8;
+  }
+  #unlock h1 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+  }
+  #unlock .file {
+    margin: 4px 0 0;
+    color: #9aa0a6;
+    text-align: center;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #unlock .field {
+    position: relative;
+    margin-top: 20px;
+  }
+  #unlock .field input {
+    width: 100%;
+    height: 36px;
+    padding: 0 38px 0 12px;
+    border: 1px solid #3a3e45;
+    border-radius: 8px;
+    background: #131417;
+    color: inherit;
+    font: inherit;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  #unlock .field input::placeholder { color: #6b7078; }
+  #unlock .field input:focus {
+    outline: none;
+    border-color: #8ab4f8;
+    box-shadow: 0 0 0 3px rgba(138, 180, 248, 0.18);
+  }
+  #unlock.wrong .field input { border-color: #ff6b6b; }
+  #unlock.wrong .field input:focus { box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.18); }
+  #unlock.wrong .field { animation: shake 0.28s ease-in-out; }
+  @keyframes shake {
+    25% { transform: translateX(-4px); }
+    75% { transform: translateX(4px); }
+  }
+  #unlock .reveal {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #9aa0a6;
+    cursor: pointer;
+  }
+  #unlock .reveal:hover { background: #26292f; color: #e8eaed; }
+  #unlock .msg {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: #9aa0a6;
+  }
+  #unlock .msg:empty { display: none; }
+  #unlock.wrong .msg { color: #ff6b6b; }
+  #unlock .submit {
+    height: 36px;
+    margin-top: 16px;
+    border: 0;
+    border-radius: 8px;
+    background: #8ab4f8;
+    color: #131417;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  #unlock .submit:hover { background: #a3c4fa; }
+  #unlock .submit:disabled { background: #2a2d33; color: #6b7078; cursor: default; }
+  #unlock .remember {
+    display: flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    margin-top: 12px;
+    color: #9aa0a6;
+    cursor: pointer;
+    user-select: none;
+  }
+  #unlock .remember input {
+    width: 14px;
+    height: 14px;
+    margin: 0;
+    accent-color: #8ab4f8;
+    cursor: pointer;
+  }
   /* Loading skeleton: page-shaped rectangles echoing the real canvas (same
      max-width, same drop shadow, roughly letter-page proportions) so the
      placeholder reads as "pages about to appear" rather than a bare spinner. */
@@ -82,9 +233,121 @@
     const bar = document.getElementById("bar");
     const pagesEl = document.getElementById("pages");
 
+    // A page narrower than its render width (max-width: 100% on a small pane)
+    // rescales its text layer so selection stays on top of the glyphs.
+    const resizer = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        const baseWidth = Number(target.dataset.baseWidth);
+        if (baseWidth && target.clientWidth) {
+          target.style.setProperty("--scale-factor", target.clientWidth / baseWidth);
+        }
+      }
+    });
+
     function fail(message) {
       pagesEl.innerHTML = `<div id="status" class="error"></div>`;
       pagesEl.firstChild.textContent = message; // textContent — err.message is untrusted
+    }
+
+    // Remembered passwords are owner-only files kept by ./passwords.py.
+    // `key: null`: a forget and the next get must not cancel each other.
+    async function passwords(action, extra = {}) {
+      const out = await fused.runPython("./passwords.py",
+        { action, file, ...extra }, { key: null });
+      if (out && out.error) throw new Error(`pdf password ${action}: ${out.error}`);
+      return out;
+    }
+
+    const svg = (body, size = 16) =>
+      `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    const ICON_LOCK = svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 20);
+    const ICON_EYE = svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
+    const ICON_EYE_OFF = svg('<path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>');
+
+    function askPassword(name, hintText, isError, submit) {
+      bar.textContent = name;
+      pagesEl.innerHTML = `
+        <div class="unlock-wrap">
+          <form id="unlock">
+            <div class="lock">${ICON_LOCK}</div>
+            <h1>Password protected</h1>
+            <p class="file"></p>
+            <div class="field">
+              <input class="pw" type="password" placeholder="Enter password" autocomplete="off" aria-label="Password" />
+              <button class="reveal" type="button" title="Show password" aria-label="Show password">${ICON_EYE}</button>
+            </div>
+            <p class="msg" role="status"></p>
+            <label class="remember"><input type="checkbox" /> Remember password</label>
+            <button class="submit" type="submit" disabled>Unlock</button>
+          </form>
+        </div>`;
+      const form = pagesEl.querySelector("#unlock");
+      const input = form.querySelector(".pw");
+      const reveal = form.querySelector(".reveal");
+      const submitBtn = form.querySelector(".submit");
+      const remember = form.querySelector('input[type="checkbox"]');
+      form.querySelector(".file").textContent = name; // textContent — name is untrusted
+      form.querySelector(".file").title = name;
+      form.querySelector(".msg").textContent = isError ? hintText : "";
+      form.classList.toggle("wrong", isError);
+      input.addEventListener("input", () => {
+        submitBtn.disabled = !input.value;
+        form.classList.remove("wrong");
+        form.querySelector(".msg").textContent = "";
+      });
+      reveal.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        reveal.innerHTML = show ? ICON_EYE_OFF : ICON_EYE;
+        reveal.title = reveal.ariaLabel = show ? "Hide password" : "Show password";
+        input.focus();
+      });
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!input.value) return;
+        bar.textContent = name;
+        pagesEl.innerHTML = `<div class="skel-page"></div><div class="skel-page"></div>`;
+        submit(input.value, remember.checked);
+      });
+      input.focus();
+    }
+
+    // Drives pdf.js's onPassword: try the remembered password once, then ask.
+    // Resolves nothing itself; `settle(ok)` is called after the document opens
+    // to save or forget the password that worked.
+    function passwordFlow(name) {
+      let triedSaved = false;
+      let pending = null; // { password, remember } last typed
+      const onPassword = async (updatePassword, reason) => {
+        const wrong = reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD;
+        if (!triedSaved) {
+          triedSaved = true;
+          const saved = await passwords("get").catch(() => null);
+          if (saved && typeof saved.password === "string") {
+            pending = null;
+            updatePassword(saved.password);
+            return;
+          }
+        }
+        let hint = "Enter the password to view it.";
+        if (wrong && pending) hint = "Incorrect password. Try again.";
+        else if (wrong) {
+          hint = "The remembered password no longer works. Enter it again.";
+          passwords("forget").catch(() => {});
+        }
+        askPassword(name, hint, wrong, (password, remember) => {
+          pending = { password, remember };
+          updatePassword(password);
+        });
+      };
+      const settle = () => {
+        if (!pending) return; // opened without a prompt (unprotected or remembered)
+        const req = pending.remember
+          ? passwords("put", { password: pending.password })
+          : passwords("forget");
+        req.catch((err) => console.warn("pdf password store:", err));
+      };
+      return { onPassword, settle };
     }
 
     async function load() {
@@ -99,7 +362,13 @@
         const resp = await fetch(fused.rawUrl(file));
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.arrayBuffer();
-        const pdf = await pdfjs.getDocument({ data }).promise;
+        const task = pdfjs.getDocument({ data });
+        // Encrypted PDFs: pdf.js calls onPassword instead of rejecting, and
+        // calls it again on a wrong password, so the same task retries.
+        const flow = passwordFlow(name);
+        task.onPassword = flow.onPassword;
+        const pdf = await task.promise;
+        flow.settle();
         const shown = Math.min(pdf.numPages, MAX_PAGES);
         bar.textContent =
           pdf.numPages > MAX_PAGES
@@ -113,18 +382,31 @@
           const cssWidth = Math.min(PAGE_CSS_WIDTH, base.width * 2);
           const scale = cssWidth / base.width;
           const vp = page.getViewport({ scale });
+          const wrap = document.createElement("div");
+          wrap.className = "page";
+          wrap.style.width = vp.width + "px";
+          wrap.style.setProperty("--scale-factor", scale);
           const canvas = document.createElement("canvas");
           // Stable per-page id: a deep-linkable address for each page.
           canvas.id = `__fr_page_${n}`;
           canvas.width = Math.floor(vp.width * dpr);
           canvas.height = Math.floor(vp.height * dpr);
-          canvas.style.width = vp.width + "px";
-          pagesEl.appendChild(canvas);
+          const textLayer = document.createElement("div");
+          textLayer.className = "textLayer";
+          wrap.append(canvas, textLayer);
+          pagesEl.appendChild(wrap);
+          resizer.observe(wrap);
+          wrap.dataset.baseWidth = base.width;
           await page.render({
             canvasContext: canvas.getContext("2d"),
             viewport: vp,
             transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
           }).promise;
+          await new pdfjs.TextLayer({
+            textContentSource: page.streamTextContent(),
+            container: textLayer,
+            viewport: vp,
+          }).render();
         }
       } catch (err) {
         fail(`Failed to render PDF: ${String(err && err.message ? err.message : err)}`);

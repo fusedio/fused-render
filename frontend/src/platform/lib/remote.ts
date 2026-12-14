@@ -1,7 +1,8 @@
 // Remote (S3) locations: typed wrappers over /api/remote/* and
 // /api/remote-index/*, plus the address helpers the explorer's location
-// plumbing shares. Every bucket the signed-in account has an index for can be
-// opened (`remoteBuckets` lists them); any other is `unsupported_bucket`. An `s3://bucket/key` string is an explorer LOCATION (the
+// plumbing shares. A folder opens in every bucket the signed-in account has
+// an index for (`remoteBuckets` lists them), any other is `unsupported_bucket`;
+// a file opens in any bucket while signed in (the Fused server signs it). An `s3://bucket/key` string is an explorer LOCATION (the
 // thing the address bar, tab title and history hold), never a filesystem
 // path — no local route (/api/fs/*, listing, index, git) may receive one.
 // Opening a remote file downloads it into the server's cache; the viewer then
@@ -186,6 +187,18 @@ export function parseRemoteLocation(loc: string): { bucket: string; key: string 
   const rest = loc.slice(5);
   const slash = rest.indexOf("/");
   return slash < 0 ? { bucket: rest, key: "" } : { bucket: rest.slice(0, slash), key: rest.slice(slash + 1) };
+}
+
+/** The folder one up from an S3 location (the crumb bar's Up): the prefix
+ *  above it (`s3://b/a/`), the S3 home above a bucket's root, and null at
+ *  the S3 home itself or for a non-S3 location. A file's is its folder. */
+export function remoteParent(loc: string): string | null {
+  const p = parseRemoteLocation(loc);
+  if (!p || !p.bucket) return null;
+  const segs = p.key.split("/").filter((s) => s.length > 0);
+  if (segs.length === 0) return REMOTE_HOME;
+  const up = segs.slice(0, -1);
+  return `s3://${p.bucket}/` + (up.length ? up.join("/") + "/" : "");
 }
 
 // -- Wire types --------------------------------------------------------------
@@ -374,11 +387,15 @@ export const REMOTE_EXISTS_MAX = 200;
 export interface RemoteExistsAnswer {
   exists: boolean;
   is_dir: boolean;
+  /** A file address no index covers: not checked, assumed to open (any
+   *  bucket's file does while signed in). */
+  assumed?: boolean;
 }
 
 /** Which addresses the signed-in account's LOCAL indexes hold — no S3 read,
- *  no Fused call. Keyed by the address as sent. Switch off, signed out, a
- *  malformed address or an unindexed bucket all answer `exists: false`. At
+ *  no Fused call. Keyed by the address as sent. A file address no index
+ *  covers answers `exists: true, assumed: true`. Switch off, signed out or a
+ *  malformed address answer `exists: false`. At
  *  most `REMOTE_EXISTS_MAX` per call. */
 export function remoteExists(urls: string[]): Promise<{ results: Record<string, RemoteExistsAnswer> }> {
   return wrap(postJson<{ results: Record<string, RemoteExistsAnswer> }>("/api/remote/exists", { urls }));

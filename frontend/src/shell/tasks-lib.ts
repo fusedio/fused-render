@@ -77,7 +77,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { usageLimitCaption } from "@platform/lib/usage-limit";
+import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -2478,6 +2478,46 @@ export function upcomingEditEntry(task: Task, held?: TaskMessage[]): string | nu
  */
 export function isFailedTask(task: Pick<Task, "status" | "kind" | "failed">): boolean {
   return taskColumn(task) === "blocked" || task.failed;
+}
+
+/**
+ * DOES THIS TASK'S CHAT OFFER THE WAY OUT ABOVE ITS COMPOSER? (D1668; owner,
+ * 2026-12-14: "task in red >> have retry or mark as archive when task is
+ * red".) Every task in the Blocked lane, the usage-limited one included
+ * (owner, 2026-12-14: "all blocked should have retry mark as archived
+ * banner"; its own Retry now in the chat stays as it is). A run parked on a
+ * card is `needs_attention` (the card is its way out), and a Done task whose
+ * ring is red (`failed`) has already been moved on from, and is not in the
+ * inbox.
+ */
+export function showsStuckBanner(task: Pick<Task, "status" | "kind" | "blocked_reason">): boolean {
+  return taskColumn(task) === "blocked";
+}
+
+/** The banner's line: the row carries no failure text of its own (the
+ *  transcript above shows the error), so one plain sentence. */
+export const STUCK_TASK_LINE = "This task stopped with an error.";
+
+/** The line for a task the plan's usage limit stopped: not an error. */
+export const STUCK_LIMIT_LINE = "This task hit the usage limit.";
+
+/** Which of the two lines a blocked task's banner reads. */
+export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reason">): string {
+  return isUsageLimited(task) ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+}
+
+/** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
+ *  message, or re-run the one whose run broke. */
+export type RetryAction = Extract<DropAction, { kind: "run" | "resend" | "resay" }>;
+
+/** THE RED CHAT'S RETRY IS THE BOARD'S BLOCKED → IN PROGRESS DROP (D1668):
+ *  exactly `dropAction(task, "in_progress")` — a message already waiting on the
+ *  task is fired (`run`, `runNowTarget`), else the broken one is sent again
+ *  (`rerunAction`) — offered exactly when that drop would be, and null (no
+ *  Retry) when it would not. */
+export function stuckRetryAction(task: Task): RetryAction | null {
+  const a = dropAction(task, "in_progress");
+  return a && (a.kind === "run" || a.kind === "resend" || a.kind === "resay") ? a : null;
 }
 
 /**

@@ -14592,6 +14592,11 @@ off side.
   bot's window, the count list, the + menu, the Settings menu) stands 4px
   off the bar, beside its icon, in its own four edges and a stronger border;
   no icon wears a tab, the count item's included.
+  AS OF D1668 and D1669: an inbox item that stays because it is red has its
+  way out above its chat's composer: a task whose run broke offers Retry and
+  Mark as archived, a bot in error Retry and Ignore (its status becomes idle
+  on the server). A task on a card, a usage-limited one and a waiting bot
+  offer nothing there: their card or the limit's own Retry now is the way.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.
