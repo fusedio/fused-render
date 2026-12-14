@@ -6074,5 +6074,6 @@ Amends D1632, D1640.
 - **Why.** Owner, 2026-12-14: the folder's "Workbench" mode is the canvas and the file's "Canvas" view is a preview; the kebab differed between modes and surfaces; "Open as Canvas" should always land in a canvas; a click on the bar's empty stretch kept opening the path field.
 ## D1646: Canvas folders read Canvas and Preview, one canvas menu everywhere, only the path box opens the path field (2026-12-14)
 ## D1647: Canvas folders read Canvas and Preview, one canvas menu everywhere, only the path box opens the path field (2026-12-14)
+## D1651: Canvas folders read Canvas and Preview, one canvas menu everywhere, only the path box opens the path field (2026-12-14)
 - **Decision.** A canvas folder's live mode shows as "Canvas" (canvas glyph), its canvas.toml view as "Preview"; keys unchanged. Every canvas menu lists Open as Canvas · Open in Workbench | Download canvas | Reveal in Finder · Send to bot…, then the surface's own groups; Canvas mode drops Open as Canvas. Open as Canvas stays in the tab and makes a live clone when needed (team/public → `<name>_copy`); a failure says so and opens the Preview. Only a click inside the path box opens the path field.
 - **Why.** Owner, 2026-12-14: modes were misnamed, menus differed by surface, and the bar's empty stretch kept opening the path field.

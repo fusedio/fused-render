@@ -132,7 +132,7 @@ function openInWorkbench(dir: string, known: string | null | undefined): void {
 // second copy.
 const opening = new Set<string>();
 
-// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1647):
+// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1651):
 //   a `user/<name>` clone or reference copy  its canvas page, which adopts a
 //                                            reference copy (PR #2882)
 //   a team/public reference copy             copied into the account as
@@ -171,7 +171,7 @@ async function openCanvasIn(dir: string): Promise<void> {
   const make = info.open;
   if (!make) {
     // An old local canvas with no environment folder (`canvas/<name>`): no
-    // live canvas can be made for it without losing its edits (D1647).
+    // live canvas can be made for it without losing its edits (D1651).
     notify({ title: `${name} can't open as a canvas`, detail: "It is an older local copy with no Fused environment — showing its Preview.", tone: "info" });
     return preview();
   }

@@ -2701,7 +2701,7 @@ def _uncloned_canvas_of(folder: str) -> dict | None:
     # A canvas with no env segment (`canvas/<name>`) is not offered: the
     # layout migration never moves one, so a clone would pull a fresh copy
     # beside it and leave its unpublished edits behind. Its Preview opens
-    # instead (D1647).
+    # instead (D1651).
     return None
 
 
