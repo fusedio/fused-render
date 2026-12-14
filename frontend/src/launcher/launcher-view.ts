@@ -9,15 +9,17 @@
 //
 // THREE RULES BOTH HOSTS GET:
 //   - A row opens only while it was answered for the text in the field: typed ahead of its reply, ↩, a digit or a
-//     click would open the OLD query's row, so they do nothing until the reply lands (+0, Home, always opens).
+//     click would open the OLD query's row, so they do nothing until the reply lands (+0, Home, always opens); a ↩
+//     typed ahead is queued and fires when the reply for the field's text lands (any typing cancels it).
 //   - The last empty-query list is kept (per document): an opening shows it at once — the field's own requests can
 //     wait behind a window's other connections — and the fresh reply replaces it. No empty-state copy is drawn
 //     before a reply has said there is nothing.
 //   - The field is a combobox over the list (`aria-controls`, `aria-activedescendant` on the selected option).
 //
 // TYPE FILTERS (both hosts): `:file ` typed first, or a chip, narrows the search to one type (`type=` on the request);
-// Backspace on the empty field, then Esc, takes it off. PALETTE MODE (`host.palette`, Cmd+K only): single-line rows with
-// the match marked, the recents under their heads when empty, the server's one mixed list when typed, no ⌥digits.
+// Backspace on the empty field (a held key stops at the token) or a click on the token takes it off.
+// PALETTE MODE (`host.palette`, Cmd+K only): single-line rows with the match marked,
+// the recents under their heads when empty, the server's one mixed list when typed, no ⌥digits.
 import { faceSvg } from "../dock/lib";
 import {
   canvasTile,
@@ -226,6 +228,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     rowsFor: null as string | null, // the text the rows were answered for …
     rowsFilter: null as FilterType | null, // … and the filter
     filter: null as FilterType | null, // the type filter in force (`:file ` or a chip)
+    queuedEnter: false, // a ↩ typed ahead of its reply: fired when the reply for the field's text lands
     pending: null as FilterType | null, // a filter word still being typed (`:fi`): the one choice left in the menu
     choices: null as FilterType[] | null, // the filter menu (the field is `:` + a word, no space), else null
     sections: new Map<number, string>(), // the palette's heads, by first-row index
@@ -509,6 +512,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     state.answered = true;
     state.sel = 0;
     render();
+    if (state.queuedEnter) {
+      state.queuedEnter = false;
+      if (current()) pick(state.shown[state.sel]);
+    }
   }
 
   // Newest query wins: a slow reply for an older query (or filter) is dropped.
@@ -549,6 +556,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   }
 
   function setFilter(f: FilterType | null) {
+    state.queuedEnter = false;
     state.filter = f;
     state.pending = null;
     state.choices = null;
@@ -557,6 +565,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
 
   // `:file ` typed at the start becomes the filter (and leaves the rest in the field).
   const onInput = () => {
+    state.queuedEnter = false; // any typing cancels a queued ↩
     const hadChoices = !!state.choices;
     // A filter the host does not offer (Canvases off; Tasks in Cmd+K) stays plain text, and a prefix is
     // resolved among the offered ones only.
@@ -591,22 +600,22 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     } else if (e.key === "Enter") {
       if (e.isComposing) return;
       e.preventDefault();
-      // Typed ahead of the reply: ignored (the reply selects its first row for the next ↩).
       if (state.choices) {
         const c = state.choices[state.sel];
         if (c) applyChoice(c);
       } else if (current()) pick(state.shown[state.sel]);
+      else state.queuedEnter = true; // typed ahead of the reply: opens its first row when it lands
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
+      state.queuedEnter = false;
       if (q.value) {
         q.value = "";
         state.pending = null;
         state.choices = null;
         queryChanged();
-      } else if (state.filter) setFilter(null);
-      else host.onClose();
-    } else if (e.key === "Backspace" && !q.value && state.filter && !e.isComposing) {
+      } else host.onClose();
+    } else if (e.key === "Backspace" && !q.value && state.filter && !e.isComposing && !e.repeat) {
       e.preventDefault();
       setFilter(null);
     } else if (!palette && rowModsHeld(e, ROW_MODS, host.mac) && e.code === "Digit0") {
@@ -640,6 +649,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     input: q,
     shown() {
       q.value = "";
+      state.queuedEnter = false;
       state.sel = 0;
       state.filter = null;
       state.pending = null;

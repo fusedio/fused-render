@@ -153,10 +153,12 @@ describe("the launcher view", () => {
     m.view.shown();
     expect(m.rows().length).toBe(0);
     expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("");
-    m.key("Enter");
+    m.key("Enter"); // typed ahead of the reply: queued, and fired when the reply lands
     expect(m.picks.length).toBe(0);
     m.net.waiting[0].land([A, B, HOME, BOTS]);
     await settle();
+    expect(m.picks).toEqual([A]);
+    m.picks.length = 0;
     expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Alpha", "Beta", "Fused Render", "Fused Bot"]);
     expect(m.rows()[0].querySelector(".lv-hint")!.textContent).toBe("↩");
     expect(m.rows()[1].querySelector(".lv-hint")!.textContent).toBe("⌥2");
@@ -184,8 +186,40 @@ describe("the launcher view", () => {
     expect(m.picks).toEqual([HOME]);
     m.net.waiting[1].land([B]);
     await settle();
+    expect(m.picks).toEqual([HOME, B]); // the queued ↩ fired when the reply landed
     m.key("Enter");
-    expect(m.picks).toEqual([HOME, B]);
+    expect(m.picks).toEqual([HOME, B, B]);
+  });
+
+  test("a fast ↩ is queued and opens the first row when its reply lands", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type("be");
+    m.key("Enter");
+    expect(m.picks).toEqual([]);
+    m.net.waiting[1].land([B, A]);
+    await settle();
+    expect(m.picks).toEqual([B]);
+  });
+
+  test("typing after a queued ↩ cancels it, whichever reply lands", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type("b");
+    m.key("Enter");
+    m.type("be");
+    m.net.waiting[1].land([A]); // the older reply is dropped
+    await settle();
+    expect(m.picks).toEqual([]);
+    m.net.waiting[2].land([B]); // the newer one lands without a pick
+    await settle();
+    expect(m.picks).toEqual([]);
+    m.key("Enter");
+    expect(m.picks).toEqual([B]);
   });
 
   test("the kept empty-query list shows at once on the next opening, and Esc clears then closes", async () => {
@@ -440,7 +474,7 @@ describe("the launcher view", () => {
     expect(m.panel.all("lv-chip").filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.textContent)).toEqual(["All"]);
   });
 
-  test("Backspace on the empty field takes the filter off, then Esc closes; Esc with text clears the text first", async () => {
+  test("Esc clears the text, then closes; Backspace on the empty field takes the filter off, but not when held", async () => {
     const m = mount();
     m.view.shown();
     m.net.waiting[0].land([A]);
@@ -450,14 +484,13 @@ describe("the launcher view", () => {
     m.key("Escape");
     expect(m.input.value).toBe("");
     expect(m.panel.all("lv-chip")[1].getAttribute("aria-pressed")).toBe("true"); // the filter stays
+    m.key("Backspace", { repeat: true }); // a held key stops at the token
+    expect(m.panel.all("lv-chip")[1].getAttribute("aria-pressed")).toBe("true");
     m.key("Backspace");
     expect(m.panel.all("lv-chip")[0].getAttribute("aria-pressed")).toBe("true");
     expect(m.closed()).toBe(0);
     m.type(":bot ");
-    m.key("Escape"); // empty field, filter on: Esc takes the filter off
-    expect(m.panel.all("lv-chip")[0].getAttribute("aria-pressed")).toBe("true");
-    expect(m.closed()).toBe(0);
-    m.key("Escape");
+    m.key("Escape"); // empty field, filter on: Esc closes (the filter is not a step)
     expect(m.closed()).toBe(1);
   });
 
