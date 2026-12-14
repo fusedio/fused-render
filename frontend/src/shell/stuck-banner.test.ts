@@ -1,6 +1,6 @@
 // The red task's banner above its composer (D1654): which rows offer it.
 import { describe, expect, it } from "bun:test";
-import { showsStuckBanner } from "./tasks-lib";
+import { showsStuckBanner, STUCK_LIMIT_LINE, STUCK_TASK_LINE, stuckTaskLine } from "./tasks-lib";
 
 describe("showsStuckBanner", () => {
   it("a run that broke (the Blocked lane) offers it", () => {
@@ -12,8 +12,10 @@ describe("showsStuckBanner", () => {
     expect(showsStuckBanner({ status: "needs_attention", blocked_reason: "permission" })).toBe(false);
     expect(showsStuckBanner({ status: "needs_attention", blocked_reason: "question" })).toBe(false);
   });
-  it("the plan's usage limit is not a failure: it comes back by itself", () => {
-    expect(showsStuckBanner({ status: "blocked", blocked_reason: "usage_limit" })).toBe(false);
+  it("a usage-limited task in the Blocked lane offers it too, in its own words", () => {
+    expect(showsStuckBanner({ status: "blocked", blocked_reason: "usage_limit" })).toBe(true);
+    expect(stuckTaskLine({ status: "blocked", blocked_reason: "usage_limit" })).toBe(STUCK_LIMIT_LINE);
+    expect(stuckTaskLine({ status: "blocked", blocked_reason: "failed" })).toBe(STUCK_TASK_LINE);
   });
   it("nothing else is red enough", () => {
     for (const status of ["upcoming", "queued", "in_progress", "done", "archived"] as const)

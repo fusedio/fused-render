@@ -15,7 +15,7 @@ import { archiveTask, type Task } from "@platform/lib/api";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
 import { StuckBanner, type StuckAction } from "@platform/ui/StuckBanner";
 import { performRetry } from "@shell/ScheduleTaskViews";
-import { showsStuckBanner, STUCK_TASK_LINE, stuckRetryAction } from "@shell/tasks-lib";
+import { showsStuckBanner, stuckRetryAction, stuckTaskLine } from "@shell/tasks-lib";
 
 export function TaskStuckBanner({ task }: { task: Task | null | undefined }) {
   if (!task || !showsStuckBanner(task)) return null;
@@ -46,7 +46,7 @@ export function TaskStuckBanner({ task }: { task: Task | null | undefined }) {
   return (
     <StuckBanner
       key={task.key}
-      line={STUCK_TASK_LINE}
+      line={stuckTaskLine(task)}
       actions={actions}
       stamp={`${task.key}|${task.status}|${task.happened_at || task.last_active || 0}`}
     />
