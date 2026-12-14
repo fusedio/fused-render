@@ -121,6 +121,87 @@ def test_seed_leaves_a_name_the_user_took(monkeypatch, tmp_path):
     assert len(store.all()) == 2
 
 
+def _shipped_copy(tmp_path, monkeypatch):
+    """A copy of the shipped experts this test may rewrite, as the next build would ship them."""
+    import shutil
+
+    from fused_render.claude_agent import agent_module
+    from fused_render.shell import prefs
+
+    copy = tmp_path / "shipped"
+    shutil.copytree(seed.SHIPPED, copy)
+    monkeypatch.setattr(seed, "SHIPPED", str(copy))
+    monkeypatch.setenv("FUSED_RENDER_CANVASES_DIR", str(tmp_path / "canvas"))
+    monkeypatch.setattr(prefs, "canvases_enabled", lambda: True)
+    monkeypatch.setattr(agent_module(), "_live_runs_in", lambda folder, idle=False: iter([]))
+    return copy
+
+
+def _next_build(copy):
+    """The next build's Data expert: a new about, subject, peeking skill, and one skill more."""
+    man = json.loads((copy / "data" / "expert.json").read_text())
+    (copy / "data" / "expert.json").write_text(json.dumps({**man, "about": "Newer about"}))
+    (copy / "data" / "subject.md").write_text("A newer subject.\n")
+    (copy / "data" / "skills" / "peeking-into-files.md").write_text("# Peeking\ntrigger: peek\nNewer body.\n")
+    (copy / "data" / "skills" / "brand-new.md").write_text("# Brand new\ntrigger: new\nNew skill.\n")
+
+
+def _data_text(data, skill):
+    return open(os.path.join(data.home, ".claude", "skills", skill, "SKILL.md")).read()
+
+
+@needs_git
+@pytest.mark.parametrize("legacy", [False, True])
+def test_a_newer_build_updates_only_what_the_user_left_untouched(tmp_path, monkeypatch, legacy):
+    """`legacy`: installed before the record existed — the home's first commit stands in for it."""
+    copy = _shipped_copy(tmp_path, monkeypatch)
+    seed.seed()
+    data = next(s for s in store.all() if s.name == "Data")
+    if legacy:
+        os.remove(os.path.join(paths.state_root(), "shipped.json"))
+    # The user (or a learning run) rewrites one skill; the others stay as shipped.
+    edited = os.path.join(data.home, ".claude", "skills", "finding-datasets", "SKILL.md")
+    open(edited, "w").write("mine\n")
+    (copy / "data" / "skills" / "finding-datasets.md").write_text("# Finding\ntrigger: find\nShipped again.\n")
+    _next_build(copy)
+    seed.seed()
+    data = store.get(data.id)
+    assert data.about == "Newer about"
+    charter = open(os.path.join(data.home, "CLAUDE.md")).read()
+    assert "Your subject: Newer about." in charter and charter.endswith("## Subject\nA newer subject.\n")
+    assert "Newer body." in _data_text(data, "peeking-into-files")
+    assert "New skill." in _data_text(data, "brand-new")
+    assert open(edited).read() == "mine\n"  # theirs stands
+    log = subprocess.run(["git", "-C", data.home, "log", "--format=%s"], capture_output=True, text=True).stdout
+    assert log.split("\n")[0] == "Shipped update"
+    # Still theirs on the build after that, and nothing else to do.
+    (copy / "data" / "skills" / "finding-datasets.md").write_text("# Finding\ntrigger: find\nThird.\n")
+    seed.seed()
+    assert open(edited).read() == "mine\n"
+
+
+@needs_git
+def test_updates_never_touch_the_users_own_expert_of_a_shipped_name(tmp_path, monkeypatch):
+    copy = _shipped_copy(tmp_path, monkeypatch)
+    mine = make_expert("Data", "my own data")
+    seed.seed()
+    _next_build(copy)
+    seed.seed()
+    assert store.get(mine.id).about == "my own data"
+    assert not os.path.exists(os.path.join(mine.home, ".claude", "skills", "brand-new"))
+
+
+@needs_git
+def test_a_deleted_shipped_expert_stays_deleted_through_updates(tmp_path, monkeypatch):
+    copy = _shipped_copy(tmp_path, monkeypatch)
+    seed.seed()
+    data = next(s for s in store.all() if s.name == "Data")
+    store.delete(data.id)
+    _next_build(copy)
+    seed.seed()
+    assert [s.name for s in store.all()] == ["Canvas"]
+
+
 def test_the_agent_is_claude_unless_set_and_only_the_ones_the_seams_serve():
     """`backend` (docs/experts.md §3): the manifest carries it, a manifest from before the field reads as
     Claude, and only Claude, Copilot and Cursor are accepted (agent.py folds the launch spec into those argvs)."""
