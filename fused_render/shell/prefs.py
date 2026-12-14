@@ -530,6 +530,7 @@ def task_summary_titles_enabled() -> bool:
 #: what it does not know, so a newer client's tab survives an older server.
 _TASKS_VIEW_TAB_RE = re.compile(r"^[a-z_]{1,24}$")
 MAX_TASKS_VIEW_TABS = 8
+# The old ``pinned_tasks`` pref is retired: starred tasks form the Favourites group (D1652).
 #: The workspace's shared pinned tabs (SPEC §56 WS-58): one list for every
 #: window, each a page's same-origin path+query.
 MAX_PINNED_TABS = 50

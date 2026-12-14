@@ -346,7 +346,7 @@ export function workspaceGroup(task: Task, facts: WorkspaceFacts, now: number): 
  *  with no time on it last). A non-archived starred task (`task.starred`, the
  *  global favourite) goes to "favourites", newest star first (`starred_at`, an
  *  unknown one last, ties keeping `rows`' order); archived tasks stay archived
- *  whether starred or not. */
+ *  whether starred or not (D1652: favourites replace the old pins). */
 export function groupTasks(
   rows: readonly Task[],
   facts: (task: Task) => WorkspaceFacts,
