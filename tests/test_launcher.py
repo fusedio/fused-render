@@ -960,11 +960,16 @@ def test_palette_fused_query_finds_no_shell_row_and_native_still_does(home, tmp_
     body = client.get("/api/launcher?q=fused&view=palette").json()
     assert "Fused Render" not in [x["name"] for x in body["apps"] + body["mixed"]]
     assert "Open the shell" not in json.dumps(body)
-    # The Bots row stays in Cmd+K as it was.
-    assert "Fused Bot" in [x["name"] for x in body["mixed"]]
+    # One row opens /bots in Cmd+K: the Bots page, not the "Fused Bot" bottom row.
+    names = [x["name"] for x in body["apps"] + body["mixed"]]
+    assert "Fused Bot" not in names
+    assert [x["url"] for x in body["mixed"]].count("/bots") <= 1
+    # The app's display name still finds Home, through the page row's keywords.
+    assert any(x["kind"] == "page" and x["url"] == "/home" for x in body["mixed"])
 
 
-def test_page_rows_cover_top_level_pages_groups_and_ai_tabs(home):
+def test_page_rows_cover_top_level_pages_groups_and_ai_tabs(home, monkeypatch):
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: True)
     rows = launcher.page_rows()
     by_url = {r["url"]: r for r in rows}
     assert all(r["kind"] == "page" and r["name"] and r["url"].startswith("/") for r in rows)
@@ -995,6 +1000,30 @@ def test_page_rows_follow_the_registry_and_the_ai_models_routes(home):
     assert tabs
     for t in tabs:
         assert f"/ai-models/{t}" in urls, f"AI Models tab {t!r} has no page row"
+
+
+def test_page_search_matches_the_url_path_and_home_keywords(home):
+    rows = launcher.page_rows()
+    assert launcher.search("claude-config", rows)[0]["url"] == "/claude-config"
+    assert launcher.search("ai-models/engines", rows)[0]["url"] == "/ai-models/engines"
+    assert launcher.search("claude-cli", rows)[0]["url"] == "/preferences?tab=claude-cli"
+    assert launcher.search("shell", rows)[0]["url"] == "/home"
+    names = [r["name"] for r in rows]
+    assert len(set(names)) == len(names)
+
+
+def test_page_keyword_ranks_under_the_name_tiers(home):
+    row = {"kind": "page", "name": "Zzz", "title": "Zzz", "path": "", "url": "/z", "keywords": ["settings"]}
+    word = {**row, "name": "Open settings"}
+    sub = {**row, "name": "Mysettingsx", "keywords": []}
+    assert launcher._score("sett", word) < launcher._score("sett", row) < launcher._score("sett", sub)
+
+
+def test_canvases_page_follows_the_canvases_flag(home, monkeypatch):
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: False)
+    assert "/canvases" not in {r["url"] for r in launcher.page_rows()}
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: True)
+    assert "/canvases" in {r["url"] for r in launcher.page_rows()}
 
 
 def test_monitor_page_follows_its_flag(home, monkeypatch):

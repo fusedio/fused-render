@@ -766,10 +766,10 @@ def _score(q: str, row: dict) -> int | None:
         score += penalty
         if best is None or score < best:
             best = score
-    # A page row's other words ("settings" for a Preferences group): a match there ranks just under a name's.
+    # A page row's other words ("settings" for a Preferences group): a match there ranks just under a name's (a prefix under its word-start tier, a substring under its substring tier).
     for word in row.get("keywords") or ():
         w = str(word).lower()
-        score = 6 if w.startswith(q) else 24 if q in w else None
+        score = 15 if w.startswith(q) else 25 if q in w else None
         if score is not None and (best is None or score < best):
             best = score
     return best
@@ -1042,7 +1042,7 @@ PAGE_MIXED_RESULTS = 5
 _TOP_PAGES = (
     ("/home", "Home"), ("/tasks", "Tasks"), ("/bots", "Bots"), ("/canvases", "Canvases"),
     ("/apps", "Apps"), ("/marketplace", "Community"), ("/marketplace/installed", "Installed apps"),
-    ("/skills", "Skills"), ("/claude-config", "Claude Code"), ("/templates", "Templates"),
+    ("/skills", "Skills"), ("/claude-config", "Claude Code config"), ("/templates", "Templates"),
     ("/preferences", "Preferences"),
 )
 _PREFERENCES_GROUPS = (
@@ -1078,13 +1078,23 @@ def page_rows() -> list[dict]:
         return {"kind": "page", "name": name, "title": name, "path": "", "url": url, "subtitle": subtitle,
                 "keywords": list(keywords), "pinned": False, "recent": False, "running": False, "icon": None}
 
-    top = list(_TOP_PAGES)
+    top = [(u, n) for u, n in _TOP_PAGES if u != "/canvases" or _canvases_offered()]
     if _monitor_offered():
         top.append(("/monitor", "Monitor"))
-    rows = [row(u, n, u, _PAGE_KEYWORDS.get(u, ())) for u, n in top]
-    rows += [row(f"/preferences?tab={g}", n, "Preferences", ("settings", "preferences"))
+    # The url's path is searchable too: "claude-config", "ai-models/engines", "claude-cli".
+    def path_words(url: str) -> tuple[str, ...]:
+        path, _, query = url.partition("?")
+        words = [path.strip("/")] + path.strip("/").split("/") + [query.partition("=")[2]]
+        return tuple(dict.fromkeys(w for w in words if w))
+
+    def home_words() -> tuple[str, ...]:
+        return (_flavor.display_name(), "shell")
+
+    rows = [row(u, n, u, _PAGE_KEYWORDS.get(u, ()) + path_words(u) + (home_words() if u == "/home" else ()))
+            for u, n in top]
+    rows += [row(f"/preferences?tab={g}", n, "Preferences", ("settings", "preferences") + path_words(f"/preferences?tab={g}"))
              for g, n in _PREFERENCES_GROUPS]
-    rows += [row(f"/ai-models/{t}", f"AI Models › {n}", f"/ai-models/{t}", ("ai", "models"))
+    rows += [row(f"/ai-models/{t}", f"AI Models › {n}", f"/ai-models/{t}", ("ai", "models") + path_words(f"/ai-models/{t}"))
              for t, n in _AI_MODELS_TABS]
     return rows
 

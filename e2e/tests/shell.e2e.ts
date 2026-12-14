@@ -112,6 +112,8 @@ describe('Tabs', () => {
     await field.waitFor();
     await field.fill('fused');
     await expect(browser.locator('input.lv-q')).toHaveValue('fused');
+    // Results have arrived once the Home page row (keyword "fused") is there; only then is the absence meaningful.
+    await expect(browser.locator('.lv-row').filter({ hasText: 'Home' }).first()).toBeVisible();
     await expect(browser.locator('.lv-row').filter({ hasText: 'Open the shell' })).toHaveCount(0);
 
     await browser.locator('input.lv-q').fill('');

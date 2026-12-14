@@ -174,8 +174,8 @@ _RECENT_KEY = {"app": "apps", "canvas": "canvases", "file": "files", "task": "ta
 
 def _no_shell_row(rows: list[dict]) -> list[dict]:
     """Cmd+K has no "Open the shell" row (D1663): the Home page is an ordinary
-    page row there. The Bots row stays."""
-    return [r for r in rows if r.get("kind") != "home"]
+    page row there. Nor a "Fused Bot" row: the Bots page is one too."""
+    return [r for r in rows if r.get("kind") not in ("home", "bots")]
 
 
 def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict:

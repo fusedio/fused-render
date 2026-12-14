@@ -14793,11 +14793,14 @@ has both.
   Home is a page result. A tab strip under the field, "All" and "Pages",
   switches by click, Tab / Shift+Tab, or the typed `:page ` / `:pages `
   prefix. The server holds the one page list (`launcher.page_rows`): Home,
-  Tasks, Bots, Canvases, Apps, Community, Installed apps, Skills, Claude Code,
-  Templates, Preferences (Monitor only when its flag is on), a row for every
+  Tasks, Bots, Canvases (only when canvases are offered), Apps, Community, Installed apps, Skills,
+  Claude Code config, Templates, Preferences (Monitor only when its flag is on), a row for every
   Preferences group in the settings registry, and every AI Models tab; a test
-  fails when a registry group has no row. Page rows are searched by name, path
-  and keywords ("settings"). On All an empty query lists no pages and a typed
+  fails when a registry group has no row. Page rows are searched by name, url
+  path (`claude-config`, `ai-models/engines`) and keywords ("settings"; Home also
+  answers to the app's name and "shell"), a keyword ranking just under a name's
+  tiers. The "Fused Bot" row is gone from Cmd+K too: the Bots page is the one
+  row that opens /bots. On All an empty query lists no pages and a typed
   one ranks at most five (substring and prefix matches only) into the one list,
   tagged "Page"; the Pages tab lists them all on an empty query and filters
   them as the user types. A pick opens a settings page (Preferences group,
