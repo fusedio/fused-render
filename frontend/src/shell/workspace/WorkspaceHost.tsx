@@ -749,14 +749,21 @@ export default function WorkspaceHost({
     if (loc) {
       const urls = st.order.map((x) => st.tabs.get(x)?.url ?? HOME_URL);
       const self = st.order.indexOf(id);
-      const hit = tabAlreadyOn(urls, self, loc);
+      const on = tabAlreadyOn(urls, self, loc);
+      // BACK / FORWARD INSIDE A TAB STAYS IN IT when the page it lands on may
+      // stand in two tabs (`canDuplicateTab`, D1656): a copy that walked into
+      // a subfolder goes Back to the page it was copied on, although its
+      // source still shows it — that step is the tab's own history. (It was
+      // handed to the other tab, and Forward then did nothing.) A page that
+      // is one tab by rule (a canvas, Tasks, …) still yields.
+      const hit = traversed && canDuplicateTab(loc) ? -1 : on;
       // A retired `_panel` pin that redirected onto a page another tab shows:
       // going back would restore the sentinel, which redirects again. The pin
       // migrates to the landing, this tab goes (a host close, no unpin), and
       // the tab already there takes the pin (`applyPins`; once the list is
       // read, if it is not yet).
-      if (hit !== -1 && t.pinned && panelPinLanding(t.url, loc)) {
-        const keep = st.order[hit];
+      if (on !== -1 && t.pinned && panelPinLanding(t.url, loc)) {
+        const keep = st.order[on];
         const wasActive = id === st.active;
         migratePanelPin(t.url, loc);
         close(id);
@@ -2991,6 +2998,7 @@ export default function WorkspaceHost({
         seat={tasksLeft ? railSeat : null}
         navTop={railTopSeat ? undefined : railPlus}
         place={railPlace}
+        placeCopyRight={rightTwin}
         newTask={railNewTask}
         activeSessionId={rightSession(view)}
         onOpenChat={doors.onOpenChat}

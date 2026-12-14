@@ -857,6 +857,7 @@ export function ClaudeRail({
   onCardPinned,
   panel,
   otherPlaces,
+  placeCopyRight = false,
   seat,
   navTop,
 }: {
@@ -899,6 +900,10 @@ export function ClaudeRail({
    *  (claude-rail-lib `railRows`). The caller hands a stable array while
    *  nothing changed: the seats derive from it. */
   otherPlaces: readonly RailPlace[];
+  /** A COPY OF THE PLACE'S TAB STANDS RIGHT OF THE SHOWN ONE (a duplicate,
+   *  D1656): a card's place chip is then a door to it (D1657) instead of
+   *  reading "here" — the workspace panel's chip does the same. */
+  placeCopyRight?: boolean;
   /** THE LEFT BAR'S SEAT ("Tasks on the left"; platform/lib/rail-seat): given,
    *  the rail's column is drawn inside it — a portal, so every prop, store
    *  and handler here is the same rail's — instead of on the row's right
@@ -1290,6 +1295,9 @@ export function ClaudeRail({
   // `heldThroughTab`): the chat is that place's, so its ring stands on the new
   // rail (a seat that is not there is pruned as ever).
   const root = placeRoot(place);
+  // What a card's place chip compares itself to: nothing while a copy of this
+  // place's tab stands further right, so the chip is a door to it (D1657).
+  const chipRoot = placeCopyRight ? null : root;
   const rootRef = useRef(root);
   useEffect(() => {
     if (rootRef.current === root) return;
@@ -4610,7 +4618,7 @@ export function ClaudeRail({
     railEl: railRef.current,
     place,
     here: hereOf,
-    pageRoot: root,
+    pageRoot: chipRoot,
     onReload: refreshListing,
     openChat,
   };
@@ -4638,7 +4646,7 @@ export function ClaudeRail({
           onNoRoom,
           onOpenChat: openChat,
           here: hereOf,
-          pageRoot: root,
+          pageRoot: chipRoot,
           onChipLeave,
           held: false,
           onHeld: pinNoop,
