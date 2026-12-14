@@ -703,6 +703,26 @@ def test_palette_recents_cap_order_and_opened_at(home, tmp_path, monkeypatch):
     assert _client(tmp_path).get("/api/launcher?view=palette").json()["recents"]["canvases"] == []
 
 
+def test_palette_recent_folder_is_a_folder_row(home, tmp_path, monkeypatch):
+    from fused_render.server.routers import apps as apps_router
+
+    from fused_render.shell import recents
+
+    monkeypatch.setattr(apps_router, "recent_apps", lambda limit: [])
+    # The store is files-only today (D22) and drops a folder at its own existence check;
+    # let it through so the row's kind is what is under test.
+    monkeypatch.setattr(recents, "_local_exists", os.path.exists)
+    d = tmp_path / "plain_dir"
+    d.mkdir()
+    f = tmp_path / "a.txt"
+    f.write_text("x")
+    entries = [{"url": view_url_path(str(p)), "openedAt": "2026-01-01T00:00:09+00:00"} for p in (d, f)]
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "recents.json").write_text(json.dumps({"entries": entries}))
+    files = launcher.palette_recents()["files"]
+    assert [(r["name"], r["kind"]) for r in files] == [("plain_dir", "folder"), ("a.txt", "file")]
+
+
 def test_palette_recents_survive_broken_stores(home, monkeypatch):
     from fused_render.shell import recents
 

@@ -1070,7 +1070,7 @@ def _recent_file_rows(limit: int) -> list[dict]:
                 continue
             if not recents._local_exists(path):  # noqa: SLF001
                 continue
-            row = _file_row(path, False)
+            row = _file_row(path, os.path.isdir(path))
             row["size"] = None
             row["opened_at"] = _opened_epoch(e.get("openedAt"))
             rows.append(row)
