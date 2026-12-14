@@ -756,8 +756,11 @@ export default function WorkspaceHost({
       // a subfolder goes Back to the page it was copied on, although its
       // source still shows it — that step is the tab's own history. (It was
       // handed to the other tab, and Forward then did nothing.) A page that
-      // is one tab by rule (a canvas, Tasks, …) still yields.
-      const hit = traversed && canDuplicateTab(loc) ? -1 : on;
+      // is one tab by rule (a canvas, Tasks, …) still yields. `replayed`,
+      // not `traversed` alone: a Back that comes as a whole-document load (a
+      // page that is not the SPA's, `/render`) is that same step (CodeRabbit
+      // on #2949).
+      const hit = replayed && canDuplicateTab(loc) ? -1 : on;
       // A retired `_panel` pin that redirected onto a page another tab shows:
       // going back would restore the sentinel, which redirects again. The pin
       // migrates to the landing, this tab goes (a host close, no unpin), and

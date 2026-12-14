@@ -169,6 +169,10 @@ describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () =
     // A bare entry page rendered in two tabs, whatever their query.
     const ENTRY = "/explorer/view/w/app/index.html";
     expect(planOpen(["/home", ENTRY, FOLDER, ENTRY], ENTRY)).toEqual({ kind: "activate", index: 3, navigate: false });
+    // …and the bare tab does not win over a copy further right whose page
+    // has written a query since: both render the entry page.
+    expect(planOpen(["/home", ENTRY, ENTRY + "?d=1"], ENTRY)).toEqual({ kind: "activate", index: 2, navigate: false });
+    expect(planOpen(["/home", ENTRY + "?d=1", ENTRY], ENTRY)).toEqual({ kind: "activate", index: 2, navigate: false });
   });
 
   const tabs = ["/home", FOLDER, "/tasks"];

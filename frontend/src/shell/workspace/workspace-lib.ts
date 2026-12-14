@@ -522,7 +522,12 @@ export function planOpen(urls: readonly string[], url: string): OpenPlan {
     const hit = lastIndexWhere(urls, (u) => sameTab(u, url));
     return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: showNavigates(urls[hit], url) };
   }
-  let hit = lastIndexWhere(urls, (u) => sameUrl(u, url));
+  // A bare entry open asks by PAGE from the start (below): the right-most
+  // tab rendering it, its bare tab or one whose page wrote a query since —
+  // an exact bare tab further left must not win over it (D1657; CodeRabbit
+  // on #2949).
+  const entry = isBareRenderedHtml(url);
+  let hit = entry ? -1 : lastIndexWhere(urls, (u) => sameUrl(u, url));
   // A BARE open of a page shown rendered (a quick link to an app: its entry
   // page, D1595) shows the tab already on that page even when the page has
   // written its own state into the address since (`?d=…`, a chat pane's
@@ -531,7 +536,7 @@ export function planOpen(urls: readonly string[], url: string): OpenPlan {
   // keeps the exact-address rule (a hash navigates the tab it lands on, which
   // would drop that tab's own query). Of several tabs on the page: the
   // right-most (D1657; it was the one on screen, else the newest).
-  if (hit === -1 && isBareRenderedHtml(url)) hit = lastIndexWhere(urls, (u) => sameRenderedPage(u, url));
+  if (entry) hit = lastIndexWhere(urls, (u) => sameRenderedPage(u, url));
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
 }
 
