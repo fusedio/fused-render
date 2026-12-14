@@ -1021,7 +1021,7 @@ test("TWO SECTIONS: the file's chats (five, then See more), then the folder's ot
   const folder = [chat("o1", { target: "/repo/y.py" }), chat("o2", { target: "/repo" })];
   const r = mount(<Lists file="/repo/x.py" recent={[...mine, ...folder]} split={SPLIT} artifacts={[]} onOpen={() => {}} />);
   const root = r.toJSON() as unknown as Json;
-  expect(all(root, "c-head").map((n) => text(n))).toEqual(["x.py", "repo"]);
+  expect(all(root, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py", "Recent chats · repo"]);
   expect(rowsOf(r).map((x) => x.key)).toEqual(["a", "b", "c", "d", "e", "o1", "o2"]);
   const more = all(root, "tasks-group-more");
   expect(more.map((n) => text(n))).toEqual(["See more"]);
@@ -1033,7 +1033,7 @@ test("TWO SECTIONS: the file's chats (five, then See more), then the folder's ot
 test("TWO SECTIONS: five or fewer file chats draw no See more; an empty section is not drawn", () => {
   const few = mount(<Lists file="/repo/x.py" recent={[chat("a"), chat("b")]} split={SPLIT} artifacts={[]} onOpen={() => {}} />);
   const fewRoot = few.toJSON() as unknown as Json;
-  expect(all(fewRoot, "c-head").map((n) => text(n))).toEqual(["x.py"]);
+  expect(all(fewRoot, "c-head").map((n) => text(n))).toEqual(["Recent chats · x.py"]);
   expect(all(fewRoot, "tasks-group-more")).toEqual([]);
   // No chat on the file: the folder's, as one list under Recent's heading.
   const none = mount(

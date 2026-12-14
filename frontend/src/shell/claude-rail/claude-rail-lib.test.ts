@@ -574,7 +574,7 @@ describe("homeSplit / splitHome (the panel home's two sections)", () => {
   it("a canvas with a node selected: the node's chats by name (stamped or by target), then the canvas's", () => {
     const place: RailPlace = { ...PLACE, file: "hex.py" };
     const split = homeSplit(place)!;
-    expect(split).toEqual({ narrow: place, wide: DIR, ours: "hex", rest: "Other nodes" });
+    expect(split).toEqual({ narrow: place, wide: DIR, ours: "hex", rest: DIR.slice(DIR.lastIndexOf("/") + 1) });
     const stamped = task({ key: "a", canvas: { env: "unstable", name: "demo", file: "hex.json" } } as Partial<Task> & { key: string });
     const byTarget = task({ key: "b", target: `${DIR}/hex.py` });
     const other = task({ key: "c", target: `${DIR}/grid.py` });

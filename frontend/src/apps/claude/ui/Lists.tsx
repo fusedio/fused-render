@@ -526,14 +526,15 @@ export function Lists({
         <RecentSkeleton />
       ) : sections && split ? (
         // THE TWO SECTIONS (D1672), each under its own heading as the lists
-        // stand under theirs, in the same frame of the same rows. "See more"
+        // stand under theirs — "Recent chats · <file or node>", then
+        // "Recent chats · <folder>" (Akshil, 2026-12-14), in the same frame of the same rows. "See more"
         // is the Tasks page's capped section's own last row
         // (`.tasks-group-more`); it shows the rest of the first section in
         // place.
         <>
           <div className="c-list-section">
             <div className="c-head">
-              <span>{split.ours}</span>
+              <span>{LIST_LABELS.recent} · {split.ours}</span>
             </div>
             <div className="tasks-list-frame">
               {rows.slice(0, oursShown).map((task, ix) => rowAt(task, ix))}
@@ -552,7 +553,7 @@ export function Lists({
           {rows.length > oursShown && (
             <div className="c-list-section">
               <div className="c-head">
-                <span>{split.rest}</span>
+                <span>{LIST_LABELS.recent} · {split.rest}</span>
               </div>
               <div className="tasks-list-frame">
                 {rows.slice(oursShown).map((task, i) => rowAt(task, oursShown + i))}

@@ -13788,7 +13788,7 @@ off side.
   tab never resizes the transcript above it. With no session on the active
   tab's own target, its Recent chats are the rail's two sections: the open
   file's chats (five, then "See more") then its folder's others, or the
-  selected node's then the canvas's ("Other nodes"); a folder, an app page
+  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
   and a whole canvas keep one list (D1672).
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became

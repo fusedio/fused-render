@@ -545,7 +545,8 @@ function widePlace(place: RailPlace): RailPlace {
  *  whose list (`taskInPane`) the second holds — the file's folder (the one
  *  it was opened in, else its parent), the canvas's clone. `ours` / `rest`:
  *  the two headings — the file's or the node's name; the folder's name, or
- *  "Other nodes". Null — one list, as before — for a folder, an app page, a
+ *  the canvas's folder name (Akshil, 2026-12-14: "recent chats 'folder
+ *  name' below and recent chats 'widget5'"). Null — one list, as before — for a folder, an app page, a
  *  canvas with no node selected or not cloned yet. */
 export interface HomeSplit {
   narrow: RailPlace;
@@ -568,7 +569,8 @@ export function homeSplit(place: RailPlace): HomeSplit | null {
     return { narrow: place, wide, ours: lastSegment(file), rest: lastSegment(wide) || wide };
   }
   if (place.kind === "canvas" && place.file && place.dir) {
-    return { narrow: place, wide: trimSlash(place.dir), ours: nodeName(place.file), rest: "Other nodes" };
+    const wide = trimSlash(place.dir);
+    return { narrow: place, wide, ours: nodeName(place.file), rest: lastSegment(wide) || wide };
   }
   return null;
 }
