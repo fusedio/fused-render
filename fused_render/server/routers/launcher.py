@@ -173,7 +173,7 @@ _RECENT_KEY = {"app": "apps", "canvas": "canvases", "file": "files", "task": "ta
 
 
 def _no_shell_row(rows: list[dict]) -> list[dict]:
-    """Cmd+K has no "Open the shell" row (D1663): the Home page is an ordinary
+    """Cmd+K has no "Open the shell" row (D1665): the Home page is an ordinary
     page row there. Nor a "Fused Bot" row: the Bots page is one too."""
     return [r for r in rows if r.get("kind") not in ("home", "bots")]
 
@@ -240,7 +240,7 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
     # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
-    # It searches tasks like the native page, and its empty state lists recent ones (D1662, which amends D1654).
+    # It searches tasks like the native page, and its empty state lists recent ones (D1664, which amends D1654).
     palette = view == "palette"
     type_ = type if type in launcher.FILTER_TYPES and (palette or type != "page") else ""
     pasted = launcher.path_row(q)

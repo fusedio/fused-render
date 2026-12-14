@@ -14787,7 +14787,7 @@ has both.
   tab, and the Bots row or a bot the Bots tab (WS-50); the keyboard goes to
   the tab shown. In a plain window it is that window's navigation (Home the
   front door, a bot `/bots/<id>`).
-- **IS-7 Pages (Cmd+K only, D1663).** The native panel keeps its rows, its
+- **IS-7 Pages (Cmd+K only, D1665).** The native panel keeps its rows, its
   Home row and ⌥0 as they are; none of this reaches it (`view=palette`,
   `host.palette`). Cmd+K has no shell row ("Fused Render" / "Open the shell"):
   Home is a page result. A tab strip under the field, "All" and "Pages",

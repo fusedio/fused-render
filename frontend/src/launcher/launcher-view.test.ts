@@ -416,7 +416,7 @@ describe("the launcher view", () => {
     }
   });
 
-  test("Cmd+K offers the Tasks chip and `:task ` like the native host (D1662)", async () => {
+  test("Cmd+K offers the Tasks chip and `:task ` like the native host (D1664)", async () => {
     for (const palette of [true, false]) {
       const m = mount({ palette });
       if (!palette) expect(m.panel.all("lv-chip").map((c) => c.textContent)).toContain("Tasks");

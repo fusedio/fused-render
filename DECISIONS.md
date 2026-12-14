@@ -6068,7 +6068,7 @@ Amended by D1654.
 
 ## D1654: Cmd+K does not search tasks; the native launcher still does (2026-12-14)
 Amends D1653.
-Amended by D1662.
+Amended by D1664.
 - **Decision.** `GET /api/launcher?view=palette` never runs the task search: `tasks` and `mixed` hold no task row, and `view=palette&type=task` answers empty (no 400). Without `view=palette` (the native ⌥Space page) `tasks`, `type=task` and the `:task` filter are unchanged. In palette mode the view offers no Tasks chip, and `:task `, `:ta` and `:t` are plain query text: `parseFilter` takes the filters the host offers, the same gate that already hides Canvases and S3 chips when canvases are off. Bots stay in both.
 - **Why.** Owner decision on the Cmd+K palette: it does not search tasks. The native page keeps them.
 
