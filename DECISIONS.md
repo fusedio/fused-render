@@ -6088,5 +6088,5 @@ Amends D1641.
 
 ## D1664: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
 Amends D1632, D1661.
-- **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (the same rule as any bot, a week's limit included). Its seat at the foot stays; both open the same card.
-- **Why.** Akshil, 2026-12-14: "i have x bot as fav so i open that window put some message … if i open it and it goes it doesn't show up on left side." A pinned bot was left out of the list so it was not drawn twice, which hid exactly the bots the reader uses most.
+- **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
+- **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".

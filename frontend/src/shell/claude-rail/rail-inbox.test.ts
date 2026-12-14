@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TaskPulseTask } from "@platform/lib/api";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
-import { inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, tabsAndUnread, unreadAnywhere } from "./rail-inbox";
+import { botsTabsOf, inboxBotKeep, inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere } from "./rail-inbox";
 
 const task = (over: Partial<TaskPulseTask>): TaskPulseTask =>
   ({ key: "k", status: "done", unread: 0, session_id: "s", ...over }) as TaskPulseTask;
@@ -154,5 +154,30 @@ describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
   test("a card can show any bot the reader can see", () => {
     const rows = [bot({ id: "a" }), bot({ id: "h", hidden: true }), bot({ id: "e", expert: true })];
     expect(inboxCardBots(rows).map((b) => b.id)).toEqual(["a"]);
+  });
+});
+
+describe("the Bots tabs keep the inbox's bots (D1664)", () => {
+  test("botsTabsOf reads the Bots page and the bot each tab names", () => {
+    expect(botsTabsOf(["/home", "/tasks"])).toEqual(NO_BOTS_TABS);
+    expect(botsTabsOf(["/home", "/bots"])).toEqual({ open: true, ids: [] });
+    expect(botsTabsOf(["/bots/b%202?x=1", "/bots/b1#top", "/bots/b1"])).toEqual({ open: true, ids: ["b 2", "b1"] });
+    expect(botsTabsOf(["/botsy", "/folder/bots/b1"])).toEqual(NO_BOTS_TABS);
+  });
+
+  const was = new Set(["read", "card"]);
+  const keep = (tabs: typeof NO_BOTS_TABS, card: string | null = null) => {
+    const o = inboxBotKeep(was, tabs, card, []);
+    return inboxKeep(["read", "card", "tab", "other"], (k) => k, () => false, { was, ...o });
+  };
+
+  test("while a Bots tab is open a listed bot stays, read or not; the tab's bot is listed", () => {
+    expect(keep({ open: true, ids: [] })).toEqual(["read", "card"]);
+    expect(keep({ open: true, ids: ["tab"] })).toEqual(["read", "card", "tab"]);
+  });
+
+  test("with no Bots tab the read ones go, bar the one whose card is open", () => {
+    expect(keep(NO_BOTS_TABS)).toEqual([]);
+    expect(keep(NO_BOTS_TABS, "card")).toEqual(["card"]);
   });
 });

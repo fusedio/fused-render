@@ -99,6 +99,55 @@ export function inboxKeep<T>(
   });
 }
 
+/** THE BOTS TABS (D1664): what the workspace's open tabs say of the Bots
+ *  page — whether one is open, and the bot each names (`/bots/<id>`). */
+export interface BotsTabs {
+  open: boolean;
+  ids: readonly string[];
+}
+
+export const NO_BOTS_TABS: BotsTabs = { open: false, ids: [] };
+
+/** The Bots tabs among the tabs' URLs (`/bots`, `/bots/<id>`, query and hash
+ *  aside). A sub-page's word (`/bots/apps`) is read as an id too: it names no
+ *  bot, so it keeps none. */
+export function botsTabsOf(urls: readonly string[]): BotsTabs {
+  let open = false;
+  const ids: string[] = [];
+  for (const url of urls) {
+    const path = url.split(/[?#]/, 1)[0] ?? "";
+    if (path !== "/bots" && !path.startsWith("/bots/")) continue;
+    open = true;
+    const seg = path.slice("/bots/".length).split("/", 1)[0] ?? "";
+    if (!seg) continue;
+    let id = seg;
+    try {
+      id = decodeURIComponent(seg);
+    } catch {
+      /* a malformed escape names no bot */
+    }
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return { open, ids };
+}
+
+/** THE INBOX'S BOTS STAY AS ITS TASKS DO (D1664; owner, 2026-12-14: "there
+ *  is no difference between bots and tasks in left side"): a bot listed
+ *  stays, read or not, while a Bots tab is open — as a task stays while its
+ *  tab is — and the bot a Bots tab shows is listed whatever it says, as a
+ *  tab's task is. Once no Bots tab is open the read ones go. With the bot
+ *  whose card is open, what `inboxKeep` reads as open and as always kept. */
+export function inboxBotKeep(
+  was: ReadonlySet<string>,
+  tabs: BotsTabs,
+  cardKey: string | null,
+  pinned: readonly string[],
+): { open: Set<string>; pinned: Set<string> } {
+  const open = new Set<string>(tabs.open ? was : []);
+  if (cardKey !== null) open.add(cardKey);
+  return { open, pinned: new Set([...pinned, ...tabs.ids]) };
+}
+
 /** One slot of the inbox's list: a task's ring, a bot's face, or the count
  *  item for what does not fit — tasks (`seats`) and bots (`bots`). */
 export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
