@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../styles/pane.css";
 import { statPath, type StatResult } from "@platform/lib/api";
 import { runAppEntry } from "../protocol/agent";
+import { forgetNoun, knownNoun, rememberNoun } from "./known-nouns";
 import type { ParamsStore } from "../params/store";
 import { LeftModePicker, leftBarShown } from "./LeftModePicker";
 import type { NarrowViewState } from "./useNarrowView";
@@ -158,6 +159,21 @@ export interface UsePaneStateOptions {
   watcher?: AppStateWatcher | null;
 }
 
+/** The state a target starts on: "resolving" unless there is no pane to
+ *  resolve; a chat-only target with the noun it was last seen with. */
+function startState(file: string | null, chatOnly: boolean): Omit<PaneState, "ready"> {
+  const noPaneTarget = chatOnly || !file;
+  const known = chatOnly && file ? knownNoun(file) : undefined;
+  return {
+    status: noPaneTarget ? "none" : "resolving",
+    decision: null,
+    error: null,
+    noPane: noPaneTarget,
+    noun: known?.noun ?? "",
+    paneNoun: known?.paneNoun ?? "preview",
+  };
+}
+
 export function usePaneState(opts: UsePaneStateOptions): PaneState {
   const { file, chatOnly } = opts;
   // "RESOLVING" IS A CLAIM, and for two targets it is a false one: CHAT_ONLY has
@@ -168,15 +184,7 @@ export function usePaneState(opts: UsePaneStateOptions): PaneState {
   // of a chat that never had one. The one thing still in flight for CHAT_ONLY is
   // the NOUN (the placeholder and the footnote name the target), and that fills
   // in below without ever moving the status off "none".
-  const noPaneTarget = chatOnly || !file;
-  const [state, setState] = useState<Omit<PaneState, "ready">>(() => ({
-    status: noPaneTarget ? "none" : "resolving",
-    decision: null,
-    error: null,
-    noPane: noPaneTarget,
-    noun: "",
-    paneNoun: "preview",
-  }));
+  const [state, setState] = useState<Omit<PaneState, "ready">>(() => startState(file, chatOnly));
 
   // One promise per target, resolved exactly once, never rejected.
   const gate = useRef<{ file: string | null; promise: Promise<void>; done: () => void } | null>(null);
@@ -224,14 +232,7 @@ export function usePaneState(opts: UsePaneStateOptions): PaneState {
     // target from entering no-pane at all — left set, a hop from a paneless
     // target to another paneless one would skip the five steps entirely.
     (opts.noPaneFlag ?? ownFlag).current = false;
-    setState({
-      status: noPaneTarget ? "none" : "resolving",
-      decision: null,
-      error: null,
-      noPane: noPaneTarget,
-      noun: "",
-      paneNoun: "preview",
-    });
+    setState(startState(file, chatOnly));
   }
 
   useEffect(() => {
@@ -275,6 +276,7 @@ export function usePaneState(opts: UsePaneStateOptions): PaneState {
         }
         const decision = decidePane({ file, chatOnly, stat, appEntry, leftMode: initialLeftMode, flags });
         if (cancelled) return;
+        rememberNoun(file, decision);
         watcher?.setEntry(decision.entry);
         if (decision.src === null) {
           goNoPane();
@@ -304,7 +306,11 @@ export function usePaneState(opts: UsePaneStateOptions): PaneState {
         // driving detached nodes (T:5865-5868).
         // `noPane` is the LATCH's answer, not a constant: a CHAT_ONLY mount has
         // already entered no-pane above and a failed stat does not give it one.
-        setState((prev) => ({ ...prev, status: "error", error: message, noPane: flag.current }));
+        // A remembered noun the mount started on is no longer the target's
+        // (its stat failed): the error shows with no noun, as it did before
+        // nouns were remembered, and the next mount starts blank.
+        if (file) forgetNoun(file);
+        setState((prev) => ({ ...prev, status: "error", error: message, noPane: flag.current, noun: "", paneNoun: "preview" }));
         live.current.watcher?.pushLog("error", "the left pane could not open the preview: " + message);
       } finally {
         if (!cancelled) settle();
