@@ -29,6 +29,13 @@ const NICE_NAMES: Record<string, string> = {
   canvas_widget: "Widget",
   canvas_note: "Note",
   canvas_udf: "UDF",
+  // A canvas, by what the user sees (owner, 2026-12-14). The keys stay, so
+  // old URLs (`?_mode=canvas`) and remembered modes keep working: a canvas
+  // folder's live mode (`workbench`, shell/CanvasFolder) is the canvas
+  // itself, and its canvas.toml's template view (`canvas`) is a preview of
+  // that canvas's layout.
+  workbench: "Canvas",
+  canvas: "Preview",
 };
 
 export function modeTitle(mode: string): string {
