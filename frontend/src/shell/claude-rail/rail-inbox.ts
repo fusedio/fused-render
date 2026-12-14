@@ -107,7 +107,8 @@ export type InboxItem = RailItem | { kind: "bot"; bot: BotPulseRow };
  *  see, not only the foot's pinned ones — an inbox bot's ring opens the same
  *  card (BotCardHost), and a bot read under its open card is still its bot
  *  (CodeRabbit on #2902: the host knew the foot's bots alone, so an inbox
- *  bot's press opened nothing). */
+ *  bot's press opened nothing). Also the bots the inbox's list may draw:
+ *  a pinned one included, beside its foot seat (D1664). */
 export function inboxCardBots<B extends Pick<BotPulseRow, "hidden" | "expert">>(rows: readonly B[]): B[] {
   return rows.filter((b) => !b.hidden && !b.expert);
 }

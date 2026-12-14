@@ -407,7 +407,7 @@ import RailMoreList, { CountIcon, type MoreListItem, type RingFacts } from "./Ra
 import { setRailWindowOpen, usePlusMenuHeld } from "./plus-menu-store";
 import { offerRailMenuTasks } from "./rail-menu-tasks";
 import { menuRank } from "./rail-menu-rows";
-import { inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, tabsAndUnread, unreadAnywhere, type InboxItem } from "./rail-inbox";
+import { inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, tabsAndUnread, unreadAnywhere, type InboxItem } from "./rail-inbox";
 import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { railTaskMenu, readFromMenu, starFromMenu } from "./rail-task-menu";
 
@@ -1088,14 +1088,15 @@ export function ClaudeRail({
     inboxWas.current = new Set((inboxTasks ?? []).map((t) => t.key));
   }, [inboxTasks]);
   // …AND ITS BOTS, among the tasks (owner, 2026-12-13: "same for bots …
-  // tasks and bots together"). A bot pinned to the foot keeps its seat there,
-  // dots and all, and is not drawn twice.
+  // tasks and bots together"). A bot pinned to the foot is listed here too
+  // while it calls for the reader (D1664: "if it goes it doesn't show up on
+  // left side"); its foot seat stays where it is.
   const inboxBotWas = useRef<ReadonlySet<string>>(new Set());
   const inboxBots = useMemo(
     () =>
       inbox && botsOffered
         ? inboxKeep(
-            botRows.filter((b) => b.pinned !== true && !b.hidden && !b.expert),
+            inboxCardBots(botRows),
             (b) => b.id,
             inboxWantsBot,
             {
