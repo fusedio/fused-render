@@ -1666,8 +1666,9 @@ _S3_HINTS = {
                  "bucket is indexed, or the address you were given.",
     "range_not_satisfiable": "The offset is outside the object; check its size.",
     "network": "S3 could not be reached just now; try again shortly.",
-    "not_public": "The signed-in Fused account cannot read that object; tell "
-                  "the user, and do not try to reach it another way.",
+    "not_public": "Fused could not sign a link to that object (the account may "
+                  "not be allowed to read it); tell the user, and do not try to "
+                  "reach it another way.",
     "bad_url": "Use an s3://<bucket>/<key> address (for `path`, a folder), "
                "e.g. one s3_search returned.",
     "no_space": "This machine is short of free disk space; tell the user, or "
