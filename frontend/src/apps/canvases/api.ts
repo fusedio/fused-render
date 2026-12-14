@@ -13,6 +13,12 @@
 // (its tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
 import { getJson, httpError, postJson } from "@platform/lib/api";
+import {
+  canvasWorkspacePath as sharedWorkspacePath,
+  cloneCanvas,
+  copyCanvas,
+  listCanvasRows,
+} from "@platform/lib/canvas-open";
 import { ownerFromError, type SyncLogEvent, type SyncOwner, type SyncState } from "./sync-state";
 
 export type { SyncLeg, SyncLogEvent, SyncOwner, SyncState } from "./sync-state";
@@ -536,8 +542,7 @@ export const takeoverTitle = (env: WorkbenchEnv, status?: Pick<CanvasesStatus, "
  *  disk (~/Fused/canvas/<env>/<name>). The one-segment `/canvases/<name>` is
  *  deliberately unrecognised (a 404, not a redirect: which env it meant is
  *  unknowable once both can be open). */
-export const canvasWorkspacePath = (env: WorkbenchEnv, name: string) =>
-  `/canvases/${env}/${encodeURIComponent(name)}`;
+export const canvasWorkspacePath: (env: WorkbenchEnv, name: string) => string = sharedWorkspacePath;
 
 /** `/canvases/<env>/<name>` → {env, name}, else null — App.tsx's route and
  *  the inverse of canvasWorkspacePath. The name alphabet is the CLI's own, so
@@ -761,12 +766,7 @@ export function loginOutcome(startedAt: number | null, now = Date.now()): string
  *  `stale: true` — the caller then asks again with `fresh` for the real one
  *  (a ~3s control-plane round trip on a large account). */
 export const listCanvases = (env: WorkbenchEnv, fresh = false, scope: CanvasScope = "self") =>
-  getJson<{ canvases: CanvasEntry[]; stale: boolean }>(
-    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}${
-      scope === "self" ? "" : `&scope=${scope}`
-    }`,
-    GUARD,
-  );
+  listCanvasRows<CanvasEntry>(env, fresh, scope);
 
 /** Presigned preview URLs for the given collection ids, signed in parallel
  *  server-side. A missing or null entry just means "no preview" — the card
@@ -812,12 +812,7 @@ export async function importCanvas(env: WorkbenchEnv, name: string, file: File) 
   return data as { ok: boolean; name: string };
 }
 
-/** Copy a team or public canvas (collection `id`) into the account as
- *  canvas `name` (POST /api/canvases/copy): exported fresh by id, then
- *  pushed like an upload. 409 when the name is taken. The caller clones and
- *  opens it, as after createCanvas. */
-export const copyCanvas = (env: WorkbenchEnv, id: string, name: string) =>
-  postJson<{ ok: boolean; name: string }>("/api/canvases/copy", { env, id, name });
+export { copyCanvas };
 
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI
@@ -845,8 +840,7 @@ export const renameCanvas = (env: WorkbenchEnv, name: string, newName: string) =
 export const logout = (env?: WorkbenchEnv | null) =>
   postJson<{ ok: boolean }>(env ? `/api/canvases/logout?env=${env}` : "/api/canvases/logout", {});
 
-export const cloneCanvas = (env: WorkbenchEnv, name: string) =>
-  postJson<{ ok: boolean; dir: string }>("/api/canvases/clone", { name, env });
+export { cloneCanvas };
 
 /** Embed v3: one workbench snapshot → the clone's canvas.toml
  *  (canvas_snapshot.py). Throws with `.status` 409 while a sync leg holds

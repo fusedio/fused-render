@@ -55,7 +55,6 @@ import { contractHome, useHome } from "@platform/lib/home-path";
 import { NewCanvasDialog } from "./NewCanvasDialog";
 import { sanitizeCanvasName, validateCanvasName } from "./canvas-name";
 import {
-  CanvasOwnedError,
   DEPLOYMENTS_PREFS_URL,
   canvasWorkspacePath,
   catalogPath,
@@ -71,7 +70,6 @@ import {
   listCanvases,
   loginOutcome,
   startLogin,
-  startSync,
   envInfo,
   isEnvSlug,
   isKnownEnv,
@@ -87,6 +85,7 @@ import {
   type CanvasesStatus,
   type WorkbenchEnv,
 } from "./api";
+import { copyBase, copyName, startSyncForOpen } from "@platform/lib/canvas-open";
 import { CanvasCard, CanvasCardSkeleton, canvasDisplayName } from "./CanvasCard";
 import { canvasHeroFor, cancelCanvasHero } from "./canvas-hero";
 import { DeploymentDialog } from "./DeploymentDialog";
@@ -100,18 +99,6 @@ import {
   DropdownMenuTrigger,
 } from "@platform/shadcn/ui/dropdown-menu";
 import { LayoutNotice, MirrorChip, useReferenceMirror } from "./MirrorStatus";
-
-/** sync/start before opening a canvas. Another process owning the clone
- *  (409 `owned`) is not a reason to stay on the list: the workspace shows
- *  who owns it and picks the canvas up when that process quits. */
-async function startSyncForOpen(env: WorkbenchEnv, name: string): Promise<void> {
-  try {
-    await startSync(env, name);
-  } catch (e) {
-    if (e instanceof CanvasOwnedError) return;
-    throw e;
-  }
-}
 
 /** The view-state key the picker's last pick is kept under: a route, not a
  *  folder, so it can never be a folder's sort entry. */
@@ -204,24 +191,6 @@ const TAB_LABELS: Record<CanvasScope, string> = {
   team: "Team",
   public: "Public",
 };
-
-// The server's canvas-name rule (`_NAME_RE`): a copy's name stays inside it.
-const NAME_MAX = 128;
-
-/** The hosted home's copy name: `<name>_copy`, else `<name>_copy_1`, `_2`, …
- *  — the first not in the account (`own`, lower-cased: the server refuses a
- *  near-miss in case too). */
-/** A hosted name outside that rule (a dash, a space) keeps its shape in it. */
-const copyBase = (name: string) => name.replace(/[^A-Za-z0-9_]/g, "_");
-
-function copyName(name: string, own: Set<string>): string {
-  const base = copyBase(name);
-  for (let i = 0; ; i++) {
-    const suffix = i === 0 ? "_copy" : `_copy_${i}`;
-    const candidate = base.slice(0, NAME_MAX - suffix.length) + suffix;
-    if (!own.has(candidate.toLowerCase())) return candidate;
-  }
-}
 
 /** A team or public card's identity across lists and the copy in flight. */
 const otherKey = (scope: OtherScope, c: CanvasEntry) => `${scope}:${c.id ?? c.name}`;

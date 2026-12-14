@@ -24,3 +24,8 @@ test("keys with a conventional casing keep it", () => {
   expect(modeTitle("geojson")).toBe("GeoJSON");
 });
 
+
+test("a canvas folder's live mode reads Canvas, its canvas.toml's view Preview", () => {
+  expect(modeTitle("workbench")).toBe("Canvas");
+  expect(modeTitle("canvas")).toBe("Preview");
+});
