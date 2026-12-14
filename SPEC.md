@@ -14676,8 +14676,8 @@ off side.
   greyed, and takes no click, while the open panel already shows that new
   chat (D1627). The tab bar's + menu and its lists keep over the tabs'
   column, off the right panel, unless the column is too narrow (D1681).
-  Preferences → Experimental flags, "Tasks on the left"
-  (`tasks_left_enabled`, on only when stored `true`). On, the task rail
+  "Tasks on the left" (`tasks_left_enabled`; always on since D1686, no
+  switch; before it, Preferences → Experimental flags). The task rail
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
