@@ -1145,7 +1145,7 @@ export default function WorkspaceHost({
     // does not, and the panel opened again there stays. Unsent words in its
     // chat still ask first (`openRightView`'s leave guard). The close lands
     // in the tab's own entry, so Back brings the last tab with its panel
-    // (D1648).
+    // (D1649).
     const path = new URL(url, location.href).pathname;
     const shuts = st.right !== null && (path === TASKS_PATH || isBotsPath(path));
     const shut = () => void (shuts && openRightView(null, "replace"));
