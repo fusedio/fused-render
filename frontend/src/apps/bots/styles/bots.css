@@ -721,6 +721,7 @@ div.bots-page.stage .preview > :is(.viewsw, .termwrap) { display: none; }
   color: color-mix(in srgb, var(--text) 82%, transparent); background: color-mix(in srgb, var(--text) 7%, transparent); }
 .bots-page .xp-ov-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .bots-page .xp-ov-pill.wait::before { background: #e6a83e; }
+.bots-page .xp-ov-pill.off::before { background: var(--muted); }
 .bots-page .xp-ov-pill.busy::before { background: var(--accent); animation: xp-ov-pulse 1.4s ease-in-out infinite; }
 @keyframes xp-ov-pulse { 50% { opacity: .35; } }
 .bots-page .xp-ov-line { margin: 2px 0 0; color: var(--text); font-size: 21px; font-weight: 650; line-height: 1.25; letter-spacing: -.012em; text-wrap: balance; }

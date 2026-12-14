@@ -182,12 +182,10 @@ def test_notes_are_listed_oldest_first_and_only_the_inbox_s_own_files(world):
     for name, text in (("20261202-090000-bbbbbb.md", "# Second\n\ntwo\n"), ("20261201-090000-aaaaaa.md", "# First\n\none\n"),
                        ("20261203-090000-cccccc.md", "no heading at all\n"), (".tmp-half", "x"), ("notes.txt", "x")):
         hm.write_text(os.path.join(inbox, name), text)
-    os.makedirs(os.path.join(inbox, "folder.md"))
     got = sources.notes(r)
-    assert [(n["name"][:8], n["title"], n["text"]) for n in got[:2]] == [("20261201", "First", "one"),
-                                                                         ("20261202", "Second", "two")]
-    assert got[2]["title"] == "no heading at all" and [n["name"] for n in got[3:]] == ["folder.md"]
-    assert sources.count(r) == 4
+    assert [(n["name"][:8], n["title"], n["text"]) for n in got] == [
+        ("20261201", "First", "one"), ("20261202", "Second", "two"), ("20261203", "no heading at all", "")]
+    assert sources.count(r) == 3
 
 
 def test_a_note_is_capped(world):

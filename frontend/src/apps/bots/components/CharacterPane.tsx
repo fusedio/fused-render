@@ -78,7 +78,7 @@ function Overview({ c }: { c: Character }) {
           <span className="xp-ov-face" aria-hidden="true"><Face b={{ id: c.id, name: c.name, face: c.face }} /></span>
           <span className="xp-ov-name">
             <b>{c.name}</b>
-            <span className={`xp-ov-pill${c.learning || c.running ? " busy" : c.enabled && c.waiting ? " wait" : ""}`}>{status}</span>
+            <span className={`xp-ov-pill${c.learning || c.running ? " busy" : !c.enabled ? " off" : c.waiting ? " wait" : ""}`}>{status}</span>
           </span>
         </div>
         <p className="xp-ov-line">{livesIn(c.residents)}</p>

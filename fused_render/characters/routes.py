@@ -114,7 +114,7 @@ def _last_learned(c: store.Character) -> float:
 
 
 def _sorted(rows: list) -> list:
-    return sorted(rows, key=lambda x: -x["updated"])
+    return sorted(rows, key=lambda x: (-x["updated"], x["id"]))
 
 
 # --------------------------------------------------------------- characters ---
@@ -185,6 +185,20 @@ def residents_session_tool(rid: str, server: str, body: dict = Body(...), x_fuse
 def residents_get(rid: str):
     c, r = _res(rid)
     return {"resident": resident_row(c, r)}
+
+
+@router.delete(P + "/residents/{rid}")
+@_handled
+def residents_delete(rid: str, x_fused: str | None = Header(default=None)):
+    """The bot leaves one canvas: its chat and that canvas's memory go to the trash folder (`.state/trash`).
+    What it learned across canvases stays. A later visit to the canvas starts a new resident."""
+    if guard := _require_fused(x_fused):
+        return guard
+    c, r = _res(rid)
+    if store.live_runs(r.home) or store.res_state(r).get("run"):
+        return _error("It is working in this canvas; try again when it is done.", 409)
+    store.delete_resident(c, r)
+    return {"ok": True}
 
 
 def _chat_view(r: store.Resident) -> dict:

@@ -176,7 +176,7 @@ PUT|DELETE /api/characters/{cid}/skills/{name}
 GET   /api/characters/{cid}/lessons           {lessons}
 GET   /api/characters/{cid}/changes[/{sha}]   the Learned feed; one change with its diff
 POST  /api/characters/{cid}/learn[/stop]
-GET   /api/characters/residents/{rid}         {resident}
+GET   /api/characters/residents/{rid}         {resident}        DELETE: the bot leaves this canvas (409 while working)
 GET   /api/characters/residents/{rid}/chat    {session_id, folded}      POST …/chat/clear
 GET|PUT /api/characters/residents/{rid}/memory
 GET   /api/characters/residents/{rid}/waiting {items: [{kind, title, at}]}
