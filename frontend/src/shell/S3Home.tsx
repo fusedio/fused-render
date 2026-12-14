@@ -407,6 +407,8 @@ function BucketTable({
 
 /** A search row's id: what the field's aria-activedescendant names. */
 const hitRowId = (i: number) => `s3-home-hit-${i}`;
+/** The hits' grid: what the search field controls (aria-controls). */
+const HITS_ID = "s3-home-hits";
 
 /** The search's answer as a folder search draws its own (Listing.tsx): one
  *  column headed by the scope switch ("All S3" selected, so no "Path in", as
@@ -475,8 +477,10 @@ function SearchTable({
       </>
     );
   } else body = status(settled ? "No matches" : "Searching…");
+  // A single-select grid (rows carry aria-selected) that the field drives
+  // through aria-activedescendant (CodeRabbit on #2946).
   return (
-    <table className="listing-table">
+    <table className="listing-table" id={HITS_ID} role="grid" aria-label="Search results" aria-multiselectable={false}>
       <thead>
         <tr>
           <th className="col-name col-search-base">
@@ -915,6 +919,7 @@ function S3HomeBody({ home }: { home: string }) {
       hasPin={spinner || pin.searchCount !== null || pin.searchCountDetail !== null}
       widePin={pin.widePin}
       activeDescendant={trimmed && current !== null ? hitRowId(current) : undefined}
+      controls={trimmed ? HITS_ID : undefined}
     >
       {/* In a workspace tab the `⋮` is the bar's last control, as a folder's
           is (Listing.tsx). */}

@@ -204,6 +204,9 @@ export interface SearchFieldProps {
   /** The id of the result row the keys stand on (the input's
    *  aria-activedescendant), for a host whose rows are not a folder's. */
   activeDescendant?: string;
+  /** The id of the result widget those rows stand in (the input's
+   *  aria-controls), given with `activeDescendant`. */
+  controls?: string;
   /**
    * Row-level chrome that sits AFTER the box, inside the same `.listing-search`
    * strip that stands the crumbs down and takes the whole width once
@@ -239,6 +242,7 @@ export function SearchField({
   hasPin,
   widePin,
   activeDescendant,
+  controls,
   children,
 }: SearchFieldProps) {
   const crumbsPath = crumbsFsPath ?? fsPath;
@@ -688,6 +692,7 @@ export function SearchField({
           className="listing-search-input"
           placeholder={pinnedOpen ? (boxWide ? HINT_LONG : HINT_SHORT) : ""}
           aria-activedescendant={activeDescendant}
+          aria-controls={controls}
           value={query}
           onMouseDown={() => {
             selectOnMouseUpRef.current =
