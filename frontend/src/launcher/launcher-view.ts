@@ -14,15 +14,29 @@
 //     wait behind a window's other connections — and the fresh reply replaces it. No empty-state copy is drawn
 //     before a reply has said there is nothing.
 //   - The field is a combobox over the list (`aria-controls`, `aria-activedescendant` on the selected option).
+//
+// TYPE FILTERS (both hosts): `:file ` typed first, or a chip, narrows the search to one type (`type=` on the request);
+// Backspace on the empty field, then Esc, takes it off. PALETTE MODE (`host.palette`, Cmd+K only): single-line rows with
+// the match marked, the recents under their heads when empty, the server's one mixed list when typed, no ⌥digits.
 import { faceSvg } from "../dock/lib";
 import {
   canvasTile,
   emptyCopy,
+  fileGlyphKind,
+  filterLabel,
+  FILTERS,
+  formatAge,
+  formatSize,
+  GLYPH_SVG,
+  highlightParts,
   homeIconScale,
   listIsEmpty,
+  matchTokens,
   monogramHue,
   monogramLetter,
   orderRows,
+  paletteRows,
+  parseFilter,
   rowGlyph,
   rowHint,
   rowModifierSymbol,
@@ -30,6 +44,8 @@ import {
   rowSection,
   rowSubtitle,
   SECTION_TITLE,
+  typeLabel,
+  type FilterType,
   type LauncherReply,
   type LauncherRow,
 } from "./launcher-lib";
@@ -56,6 +72,11 @@ export interface LauncherViewHost {
   home?: string | null;
   /** Whether the Bots row is offered (none: always). */
   showBots?: () => boolean;
+  /** Palette mode (the app's Cmd+K only): the compact look, recents sections when empty, one mixed ranked list when
+   *  typed, match highlight, no ⌥digit keys. The native page leaves it off and keeps its two-line rows. */
+  palette?: boolean;
+  /** Whether the Canvases and S3 type chips are offered (none: always; the native page cannot read the flag). */
+  showCanvases?: () => boolean;
   /** The fetch (a test seam). */
   fetch?: typeof fetch;
 }
@@ -73,29 +94,47 @@ export interface LauncherView {
 
 const HOME_ROW: LauncherRow = { home: true, kind: "home", path: "", url: "/" };
 
-// The last empty-query reply, per document (see the header).
-let lastEmpty: { rows: LauncherRow[]; filesReason: string } | null = null;
+type Got = {
+  rows: LauncherRow[];
+  filesReason: string;
+  /** The palette's section heads, by the index of the first row under each. */
+  sections: Map<number, string>;
+  filesTotal: number;
+  filesMore: boolean;
+};
 
-type Got = { rows: LauncherRow[]; filesReason: string };
+// The last empty-query reply, per document and per look (the palette's recents are not the native list).
+const lastEmpty: { palette: Got | null; plain: Got | null } = { palette: null, plain: null };
+const keptFor = (palette: boolean) => (palette ? lastEmpty.palette : lastEmpty.plain);
 
-function fetchRows(text: string, f: typeof fetch = fetch): Promise<Got | null> {
-  return f("/api/launcher?q=" + encodeURIComponent(text), { cache: "no-store" }).then(async (r) => {
+function fetchRows(text: string, filter: FilterType | null, palette: boolean, f: typeof fetch = fetch): Promise<Got | null> {
+  const url = "/api/launcher?q=" + encodeURIComponent(text) + (filter ? "&type=" + filter : "") + (palette ? "&view=palette" : "");
+  return f(url, { cache: "no-store" }).then(async (r) => {
     if (!r.ok) return null;
-    const o = orderRows((await r.json()) as LauncherReply, text);
-    const got = { rows: o.rows, filesReason: o.filesReason };
-    if (!text.trim()) lastEmpty = got;
+    const data = (await r.json()) as LauncherReply;
+    const filesReason = String(data.files_reason || "");
+    const o = palette || filter ? paletteRows(data, text, filter) : { rows: orderRows(data, text).rows, sections: new Map<number, string>() };
+    const got: Got = {
+      rows: o.rows,
+      filesReason,
+      sections: o.sections,
+      filesTotal: Number(data.files_total) || 0,
+      filesMore: !!data.files_more,
+    };
+    if (!text.trim() && !filter) lastEmpty[palette ? "palette" : "plain"] = got;
     return got;
   });
 }
 
 /** Read the empty-query list ahead of the first opening (the app reads it once its window has drawn). */
-export function prefetchLauncherRows(f?: typeof fetch): void {
-  if (!lastEmpty) fetchRows("", f).catch(() => undefined);
+export function prefetchLauncherRows(f?: typeof fetch, palette = false): void {
+  if (!keptFor(palette)) fetchRows("", null, palette, f).catch(() => undefined);
 }
 
 /** Tests only. */
 export function resetLauncherViewForTests(): void {
-  lastEmpty = null;
+  lastEmpty.palette = null;
+  lastEmpty.plain = null;
 }
 
 let mounts = 0;
@@ -113,7 +152,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const listId = "lv" + ++mounts + "-list";
   const optId = (i: number) => listId + "-opt-" + i;
 
-  const panel = el("div", "lv-panel");
+  const palette = !!host.palette;
+  const panel = el("div", "lv-panel" + (palette ? " lv-palette" : ""));
   const field = el("div", "lv-field");
   const q = el("input", "lv-q");
   q.type = "text";
@@ -121,8 +161,6 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   q.setAttribute("autocorrect", "off");
   q.setAttribute("autocapitalize", "off");
   q.spellcheck = false;
-  q.placeholder = "Search apps, tasks, bots and files…";
-  q.setAttribute("aria-label", "Search apps, tasks, bots and files");
   q.setAttribute("role", "combobox");
   q.setAttribute("aria-controls", listId);
   q.setAttribute("aria-autocomplete", "list");
@@ -131,6 +169,24 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   mark.setAttribute("aria-hidden", "true");
   mark.innerHTML = MARK_SVG;
   field.append(q, mark);
+  const filters = el("div", "lv-filters");
+  filters.setAttribute("role", "group");
+  filters.setAttribute("aria-label", "Filter by type");
+  const chips = new Map<FilterType | "all", HTMLElement>();
+  for (const c of [{ type: "all" as const, label: "All" }, ...FILTERS]) {
+    const b = el("button", "lv-chip");
+    b.type = "button";
+    b.tabIndex = -1;
+    b.setAttribute("tabindex", "-1");
+    b.setAttribute("aria-pressed", "false");
+    b.textContent = c.label;
+    b.addEventListener("click", () => {
+      setFilter(c.type === "all" || state.filter === c.type ? null : c.type);
+      q.focus();
+    });
+    chips.set(c.type, b);
+    filters.appendChild(b);
+  }
   const empty = el("div", "lv-empty");
   const list = el("ul", "lv-list");
   list.id = listId;
@@ -138,10 +194,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   list.setAttribute("aria-label", "Results");
   const foot = el("div", "lv-foot");
   const keys = el("div", "lv-keys");
-  keys.innerHTML = "<span><kbd>↑↓</kbd>select</span><span><kbd>↩</kbd>open</span>";
+  const count = el("span", "lv-count");
   host.shortcut.classList.add("lv-shortcut");
-  foot.append(keys, host.shortcut);
-  panel.append(field, empty, list, foot);
+  foot.append(keys, count, host.shortcut);
+  panel.append(field, filters, empty, list, foot);
   root.appendChild(panel);
 
   const state = {
@@ -152,10 +208,45 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     seq: 0,
     filesReason: "",
     answered: false, // has a reply landed for this opening's list (the kept one counts)?
-    rowsFor: null as string | null, // the text the rows were answered for
+    rowsFor: null as string | null, // the text the rows were answered for …
+    rowsFilter: null as FilterType | null, // … and the filter
+    filter: null as FilterType | null, // the type filter in force (`:file ` or a chip)
+    pending: null as FilterType | null, // a filter word still being typed (`:fi`)
+    sections: new Map<number, string>(), // the palette's heads, by first-row index
+    filesTotal: 0,
+    filesMore: false,
     live: true,
   };
-  const current = () => state.rowsFor === q.value;
+  const current = () => state.rowsFor === q.value && state.rowsFilter === state.filter;
+  const offersCanvases = () => (host.showCanvases ? host.showCanvases() : true);
+
+  function drawChrome() {
+    const f = state.filter;
+    const canv = offersCanvases();
+    for (const [type, b] of chips) {
+      b.setAttribute("aria-pressed", String(type === "all" ? !f : type === f));
+      b.classList.toggle("lv-pending", type !== "all" && type === state.pending && type !== f);
+      b.hidden = !canv && (type === "canvas" || type === "s3");
+    }
+    if (f) {
+      q.placeholder = `Search ${filterLabel(f).toLowerCase()}…`;
+      q.setAttribute("aria-label", `Search ${filterLabel(f).toLowerCase()}`);
+    } else if (palette) {
+      q.placeholder = "Search canvases, files, apps…";
+      q.setAttribute("aria-label", "Search canvases, files, apps");
+    } else {
+      q.placeholder = "Search apps, tasks, bots and files…";
+      q.setAttribute("aria-label", "Search apps, tasks, bots and files");
+    }
+    const hints = ["<span><kbd>↑↓</kbd>select</span>", "<span><kbd>↩</kbd>open</span>"];
+    if (f) hints.push("<span><kbd>⌫</kbd>clear filter</span>");
+    else if (palette) hints.push("<span><kbd>:</kbd>filter by type</span>");
+    keys.innerHTML = hints.join("");
+    const shown = state.shown.length;
+    count.textContent = palette && f === "file" && state.filesTotal > shown && shown
+      ? `Top ${shown} of ${state.filesMore ? state.filesTotal + "+" : state.filesTotal}`
+      : "";
+  }
   // The in-panel row keys: ⌥ (Alt off a Mac), fixed — the page's own keys, not a system-wide binding.
   const ROW_SYM = rowModifierSymbol(ROW_MODS, undefined, host.mac);
   const hintText = (i: number) => (i === state.sel ? "↩" : rowHint(state.shown, i, q.value, ROW_SYM));
@@ -186,6 +277,11 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       d.style.setProperty("--lv-tint", `var(--lv-tint-${t.tint})`);
       d.textContent = t.initials;
       icon.appendChild(d);
+    } else if (palette && (row.kind === "file" || row.kind === "folder")) {
+      const kind = fileGlyphKind(row.name || row.path, row.kind === "folder");
+      const g = el("div", "lv-glyph lv-glyph-" + kind);
+      g.innerHTML = GLYPH_SVG[kind];
+      icon.appendChild(g);
     } else if (rowGlyph(row)) {
       const g = el("div", "lv-glyph");
       g.innerHTML = rowGlyph(row)!;
@@ -208,9 +304,48 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     return icon;
   }
 
+  // Text with the query's words picked out as <mark>: text nodes only, never row data as markup.
+  function marked(into: HTMLElement, text: string, tokens: readonly string[]) {
+    for (const part of highlightParts(text, tokens)) {
+      if (part.hit) {
+        const m = el("mark", "lv-hl");
+        m.textContent = part.text;
+        into.appendChild(m);
+      } else into.appendChild(doc.createTextNode(part.text));
+    }
+  }
+
+  // The palette's meta column: how long ago (nothing typed), the row's type (typed), a file's size (`:file`).
+  function metaOf(row: LauncherRow, text: string): string {
+    if (state.filter) return state.filter === "file" && row.kind !== "folder" ? formatSize(row.size) : "";
+    if (!text) return row.kind === "canvas" ? row.env || "" : formatAge(row.opened_at, Date.now());
+    return typeLabel(row);
+  }
+
+  function paletteRow(li: HTMLElement, row: LauncherRow, text: string) {
+    const tokens = matchTokens(text);
+    const name = el("div", "lv-name");
+    marked(name, row.title || row.name || "", tokens);
+    const sub = el("div", "lv-sub");
+    const subText = rowSubtitle(row, host.home);
+    if (row.kind === "file" || row.kind === "folder" || row.kind === "s3") {
+      subText.split("/").forEach((seg, k) => {
+        if (k) {
+          const sep = el("span", "lv-sep");
+          sep.textContent = "/";
+          sub.appendChild(sep);
+        }
+        marked(sub, seg, tokens);
+      });
+    } else marked(sub, subText, tokens);
+    const meta = el("div", "lv-meta");
+    meta.textContent = metaOf(row, text);
+    li.append(iconFor(row), name, sub, meta);
+  }
+
   function render() {
     const offersBots = host.showBots ? host.showBots() : true;
-    state.shown = offersBots ? state.rows : state.rows.filter((r) => r.kind !== "bots");
+    state.shown = offersBots || palette ? state.rows : state.rows.filter((r) => r.kind !== "bots");
     if (state.sel >= state.shown.length) state.sel = 0;
     list.textContent = "";
     empty.textContent = "";
@@ -218,7 +353,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     const rows = state.shown;
     const text = q.value.trim();
     if (state.answered && listIsEmpty(rows, text)) {
-      const { line, tip } = emptyCopy(text, state.filesReason);
+      const { line, tip } = emptyCopy(text, state.filesReason, { filter: state.filter });
       empty.textContent = line;
       if (tip) {
         const span = el("span", "lv-tip");
@@ -229,10 +364,11 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     let sect = "";
     rows.forEach((row, i) => {
       const kind = rowSection(row);
-      if (kind && kind !== sect && SECTION_TITLE[kind]) {
+      const head = palette ? state.sections.get(i) : kind && kind !== sect ? SECTION_TITLE[kind] : "";
+      if (head) {
         const h = el("li", "lv-sect");
         h.setAttribute("aria-hidden", "true");
-        h.textContent = SECTION_TITLE[kind];
+        h.textContent = head;
         list.appendChild(h);
       }
       if (kind) sect = kind;
@@ -245,15 +381,18 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === state.sel));
       li.dataset.i = String(i);
-      const textEl = el("div", "lv-text");
-      const name = el("div", "lv-name");
-      name.textContent = row.title || row.name || "";
-      const sub = el("div", "lv-sub");
-      sub.textContent = rowSubtitle(row, host.home);
-      textEl.append(name, sub);
-      const hint = el("div", "lv-hint");
-      hint.textContent = hintText(i);
-      li.append(iconFor(row), textEl, hint);
+      if (palette) paletteRow(li, row, text);
+      else {
+        const textEl = el("div", "lv-text");
+        const name = el("div", "lv-name");
+        name.textContent = row.title || row.name || "";
+        const sub = el("div", "lv-sub");
+        sub.textContent = rowSubtitle(row, host.home);
+        textEl.append(name, sub);
+        const hint = el("div", "lv-hint");
+        hint.textContent = hintText(i);
+        li.append(iconFor(row), textEl, hint);
+      }
       li.addEventListener("pointermove", () => select(i));
       li.addEventListener("click", () => {
         if (current()) pick(row);
@@ -264,6 +403,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     q.setAttribute("aria-expanded", String(rows.length > 0));
     if (rows[state.sel]) q.setAttribute("aria-activedescendant", optId(state.sel));
     else q.removeAttribute("aria-activedescendant");
+    drawChrome();
     host.onRender?.();
   }
 
@@ -276,11 +416,11 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     if (was) {
       was.classList.remove("lv-sel");
       was.setAttribute("aria-selected", "false");
-      hintOf(was).textContent = hintText(prev);
+      if (!palette) hintOf(was).textContent = hintText(prev);
     }
     els[i].classList.add("lv-sel");
     els[i].setAttribute("aria-selected", "true");
-    hintOf(els[i]).textContent = "↩";
+    if (!palette) hintOf(els[i]).textContent = "↩";
     q.setAttribute("aria-activedescendant", optId(i));
     // The list scrolls only where a host lets it (the app's short window): keep the row in view there.
     if (list.scrollHeight > list.clientHeight) els[i].scrollIntoView({ block: "nearest" });
@@ -291,32 +431,62 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     host.onPick(row);
   }
 
-  function land(got: Got, text: string) {
+  function land(got: Got, text: string, filter: FilterType | null) {
     state.rows = got.rows;
     state.filesReason = got.filesReason;
+    state.sections = got.sections;
+    state.filesTotal = got.filesTotal;
+    state.filesMore = got.filesMore;
     state.rowsFor = text;
+    state.rowsFilter = filter;
     state.answered = true;
     state.sel = 0;
     render();
   }
 
-  // Newest query wins: a slow reply for an older query is dropped.
-  function query(text: string) {
+  // Newest query wins: a slow reply for an older query (or filter) is dropped.
+  function query(text: string, filter: FilterType | null) {
     const mine = ++state.seq;
-    fetchRows(text, host.fetch)
+    fetchRows(text, filter, palette, host.fetch)
       .then((got) => {
         if (!got || !state.live || mine !== state.seq) return;
-        land(got, text);
+        land(got, text, filter);
       })
       .catch((e) => console.warn("launcher query failed", e));
   }
 
-  // Back to an empty field: the kept list at once (the fresh reply still replaces it).
+  // The field or the filter changed. Back to an empty field: the kept list at once (the fresh reply still replaces
+  // it). A filter with nothing typed asks nothing: a hint to type.
   function queryChanged() {
     const text = q.value;
-    if (text === "" && lastEmpty) land(lastEmpty, "");
-    query(text);
+    drawChrome(); // the chips and the placeholder follow at once; the rows follow the reply
+    const f = state.filter;
+    if (f && !text.trim()) {
+      state.seq++;
+      land({ rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false }, text, f);
+      return;
+    }
+    const kept = keptFor(palette);
+    if (text === "" && !f && kept) land(kept, "", null);
+    query(text, f);
   }
+
+  function setFilter(f: FilterType | null) {
+    state.filter = f;
+    state.pending = null;
+    queryChanged();
+  }
+
+  // `:file ` typed at the start becomes the filter (and leaves the rest in the field).
+  const onInput = () => {
+    const p = parseFilter(q.value);
+    if (p.filter) {
+      state.filter = p.filter;
+      q.value = p.rest;
+    }
+    state.pending = p.pending;
+    queryChanged();
+  };
 
   const onKey = (ev: Event) => {
     const e = ev as KeyboardEvent;
@@ -337,12 +507,17 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       e.stopPropagation();
       if (q.value) {
         q.value = "";
+        state.pending = null;
         queryChanged();
-      } else host.onClose();
-    } else if (rowModsHeld(e, ROW_MODS, host.mac) && e.code === "Digit0") {
+      } else if (state.filter) setFilter(null);
+      else host.onClose();
+    } else if (e.key === "Backspace" && !q.value && state.filter && !e.isComposing) {
+      e.preventDefault();
+      setFilter(null);
+    } else if (!palette && rowModsHeld(e, ROW_MODS, host.mac) && e.code === "Digit0") {
       e.preventDefault();
       pick(state.shown.find((r) => r.home && r.kind === "home") ?? HOME_ROW);
-    } else if (rowModsHeld(e, ROW_MODS, host.mac) && /^Digit[1-9]$/.test(e.code)) {
+    } else if (!palette && rowModsHeld(e, ROW_MODS, host.mac) && /^Digit[1-9]$/.test(e.code)) {
       // ⌥1 arrives as e.key "¡": match the physical key, not the character.
       e.preventDefault();
       if (current()) pick(state.shown[Number(e.code.slice(5)) - 1]);
@@ -355,7 +530,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const target = host.keyTarget ?? root;
   target.addEventListener("keydown", onKey);
   target.addEventListener("pointerdown", onPointer);
-  q.addEventListener("input", queryChanged);
+  q.addEventListener("input", onInput);
+  drawChrome();
 
   return {
     panel,
@@ -363,23 +539,36 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     shown() {
       q.value = "";
       state.sel = 0;
+      state.filter = null;
+      state.pending = null;
       state.seq++; // a reply for the previous opening's text is no answer now
-      if (lastEmpty) {
-        state.rows = lastEmpty.rows;
-        state.filesReason = lastEmpty.filesReason;
+      const kept = keptFor(palette);
+      if (kept) {
+        state.rows = kept.rows;
+        state.filesReason = kept.filesReason;
+        state.sections = kept.sections;
+        state.filesTotal = 0;
+        state.filesMore = false;
         state.rowsFor = "";
+        state.rowsFilter = null;
         state.answered = true;
       } else {
         // Nothing to show yet: until the recents arrive, nothing to open and no empty-state copy.
         state.rows = [];
+        state.sections = new Map();
         state.rowsFor = null;
+        state.rowsFilter = null;
         state.answered = false;
       }
       render();
-      query("");
+      query("", null);
       q.focus();
     },
-    refresh: render,
+    refresh() {
+      // The Canvases chips went away under a filter that needs them: drop the filter.
+      if ((state.filter === "canvas" || state.filter === "s3") && !offersCanvases()) setFilter(null);
+      else render();
+    },
     focus() {
       q.focus();
     },
@@ -387,7 +576,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       state.live = false;
       target.removeEventListener("keydown", onKey);
       target.removeEventListener("pointerdown", onPointer);
-      q.removeEventListener("input", queryChanged);
+      q.removeEventListener("input", onInput);
       panel.remove();
     },
   };

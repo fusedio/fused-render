@@ -23,6 +23,8 @@ class FakeEl {
   src = "";
   draggable = true;
   title = "";
+  hidden = false;
+  tabIndex = 0;
   html = "";
   ownText = "";
   focused = false;
@@ -36,6 +38,10 @@ class FakeEl {
       add: (c: string) => { if (!parts().includes(c)) this.className = [...parts(), c].join(" "); },
       remove: (c: string) => { this.className = parts().filter((p) => p !== c).join(" "); },
       contains: (c: string) => parts().includes(c),
+      toggle: (c: string, on: boolean) => {
+        if (on) { if (!parts().includes(c)) this.className = [...parts(), c].join(" "); }
+        else this.className = parts().filter((p) => p !== c).join(" ");
+      },
     };
   }
   append(...n: FakeEl[]) { for (const c of n) this.appendChild(c); }
@@ -73,7 +79,10 @@ class FakeEl {
     return this.children.flatMap((c) => [...(c.classList.contains(cls) ? [c] : []), ...c.all(cls)]);
   }
 }
-const doc = { createElement: (t: string) => new FakeEl(t.toUpperCase(), doc) };
+const doc = {
+  createElement: (t: string) => new FakeEl(t.toUpperCase(), doc),
+  createTextNode: (t: string) => { const n = new FakeEl("#text", doc); n.ownText = t; return n; },
+};
 
 const row = (o: Partial<LauncherRow>): LauncherRow => ({ kind: "app", path: "/Users/me/x", name: "x", ...o });
 const HOME = row({ home: true, kind: "home", path: "", url: "/", name: "Fused Render" });
@@ -83,11 +92,16 @@ const B = row({ name: "Beta", path: "/Users/me/Fused/beta", url: "/apps/Users/me
 
 // A fetch whose replies the test lands, by query.
 function fakeFetch() {
-  const waiting: { text: string; land: (apps: LauncherRow[]) => void }[] = [];
+  const waiting: { text: string; url: string; land: (apps: LauncherRow[]) => void; reply: (body: object) => void }[] = [];
   const f = ((url: string) => {
-    const text = decodeURIComponent(String(url).split("q=")[1] ?? "");
+    const text = decodeURIComponent(String(url).split("q=")[1]?.split("&")[0] ?? "");
     return new Promise((resolve) => {
-      waiting.push({ text, land: (apps) => resolve({ ok: true, json: async () => ({ apps, files: [] }) }) });
+      waiting.push({
+        text,
+        url: String(url),
+        land: (apps) => resolve({ ok: true, json: async () => ({ apps, files: [] }) }),
+        reply: (body) => resolve({ ok: true, json: async () => body }),
+      });
     });
   }) as unknown as typeof fetch;
   return { f, waiting };
@@ -236,5 +250,155 @@ describe("the launcher view", () => {
     expect(m.rows()[1].querySelector(".lv-hint")!.textContent).toBe("Alt+2");
     m.key("2", { code: "Digit2", altKey: true });
     expect(m.picks).toEqual([B]);
+  });
+
+  test("the type chips: All and the six types; the Canvases and S3 chips follow the gate", () => {
+    let canvases = true;
+    const m = mount({ showCanvases: () => canvases });
+    const chips = m.panel.all("lv-chip");
+    expect(chips.map((c) => c.textContent)).toEqual(["All", "Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+    expect(chips[0].getAttribute("aria-pressed")).toBe("true");
+    expect(chips.every((c) => !c.hidden)).toBe(true);
+    canvases = false;
+    m.view.refresh();
+    expect(chips.filter((c) => c.hidden).map((c) => c.textContent)).toEqual(["Canvases", "S3"]);
+  });
+
+  test("`:file ` becomes the filter: the field empties, the chip is on, and nothing is asked until text follows", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":fi");
+    expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(true);
+    m.type(":file ");
+    expect(m.input.value).toBe("");
+    expect(m.panel.all("lv-chip")[3].getAttribute("aria-pressed")).toBe("true");
+    expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(false);
+    expect(m.input.placeholder).toBe("Search files…");
+    expect(m.net.waiting.length).toBe(2); // the opening's and the ":fi" text; the filter alone asked nothing
+    expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search files…");
+    expect(m.rows().length).toBe(0);
+    m.type("rep");
+    expect(m.net.waiting[2].url).toContain("type=file");
+    expect(m.net.waiting[2].text).toBe("rep");
+  });
+
+  test("Backspace on the empty field takes the filter off, then Esc closes; Esc with text clears the text first", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":app ");
+    m.type("al");
+    m.key("Escape");
+    expect(m.input.value).toBe("");
+    expect(m.panel.all("lv-chip")[1].getAttribute("aria-pressed")).toBe("true"); // the filter stays
+    m.key("Backspace");
+    expect(m.panel.all("lv-chip")[0].getAttribute("aria-pressed")).toBe("true");
+    expect(m.closed()).toBe(0);
+    m.type(":bot ");
+    m.key("Escape"); // empty field, filter on: Esc takes the filter off
+    expect(m.panel.all("lv-chip")[0].getAttribute("aria-pressed")).toBe("true");
+    expect(m.closed()).toBe(0);
+    m.key("Escape");
+    expect(m.closed()).toBe(1);
+  });
+
+  test("a chip click sets the filter, a second click clears it", () => {
+    const m = mount();
+    m.view.shown();
+    const chips = m.panel.all("lv-chip");
+    chips[3].fire("click");
+    expect(chips[3].getAttribute("aria-pressed")).toBe("true");
+    chips[3].fire("click");
+    expect(chips[0].getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("a row is inert while the reply for the current text AND filter is pending", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    expect(m.rows().length).toBe(1);
+    m.type(":app ");
+    m.type("al");
+    m.net.waiting[1].land([B]);
+    await settle();
+    m.key("Enter");
+    expect(m.picks).toEqual([B]);
+    m.key("Escape"); // the text goes, the filter stays
+    m.key("Backspace");
+    m.type("al");
+    m.key("Enter"); // the filter-less "al" is not answered yet
+    expect(m.picks).toEqual([B]);
+  });
+
+  test("the native look is unchanged without palette mode: heads, hints and ⌥digits", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A, B]);
+    await settle();
+    expect(m.panel.className).toBe("lv-panel");
+    expect(m.net.waiting[0].url).not.toContain("view=palette");
+    expect(m.rows()[1].querySelector(".lv-hint")!.textContent).toBe("⌥2");
+    m.key("2", { code: "Digit2", altKey: true });
+    expect(m.picks).toEqual([B]);
+  });
+
+  describe("palette mode", () => {
+    const FILE = row({ kind: "file", name: "report.parquet", path: "/Users/me/data/report.parquet", size: 4300000, opened_at: Date.now() / 1000 - 7200 });
+    const CANVAS = row({ kind: "canvas", name: "Sales", path: "c1", url: "/canvas/c1", env: "prod" });
+    const RECENTS = { recents: { canvases: [CANVAS], files: [FILE], apps: [A] } };
+
+    test("recents draw under their three heads, no hints, ages in the meta column, the panel wears lv-palette", async () => {
+      const m = mount({ palette: true });
+      expect(m.panel.className).toBe("lv-panel lv-palette");
+      m.view.shown();
+      expect(m.net.waiting[0].url).toContain("view=palette");
+      m.net.waiting[0].reply(RECENTS);
+      await settle();
+      expect(m.panel.all("lv-sect").map((h) => h.textContent)).toEqual(["Canvases", "Files", "Apps"]);
+      expect(m.rows().length).toBe(3);
+      expect(m.panel.all("lv-hint").length).toBe(0);
+      expect(m.rows()[0].querySelector(".lv-meta")!.textContent).toBe("prod");
+      expect(m.rows()[1].querySelector(".lv-meta")!.textContent).toBe("2h");
+      expect(m.panel.querySelector(".lv-keys")!.html).toContain("filter by type");
+      m.key("1", { code: "Digit1", altKey: true });
+      expect(m.picks).toEqual([]);
+    });
+
+    test("typed: one mixed list, the match marked in name and path, the type in the meta column", async () => {
+      const m = mount({ palette: true });
+      m.view.shown();
+      m.net.waiting[0].reply(RECENTS);
+      await settle();
+      m.type("rep");
+      m.net.waiting[1].reply({ mixed: [FILE, A] });
+      await settle();
+      expect(m.panel.all("lv-sect").length).toBe(0);
+      const hits = m.rows()[0].all("lv-hl");
+      expect(hits.map((h) => h.textContent)).toEqual(["rep"]);
+      expect(m.rows()[0].querySelector(".lv-meta")!.textContent).toBe("File");
+      expect(m.rows()[0].all("lv-sep").length).toBeGreaterThan(0);
+      expect(m.rows()[1].querySelector(".lv-meta")!.textContent).toBe("App");
+      m.key("Enter");
+      expect(m.picks).toEqual([FILE]);
+    });
+
+    test(":file shows sizes and the cut-off count in the foot", async () => {
+      const m = mount({ palette: true });
+      m.view.shown();
+      m.net.waiting[0].reply(RECENTS);
+      await settle();
+      m.type(":file ");
+      m.type("rep");
+      expect(m.net.waiting[1].url).toContain("type=file");
+      m.net.waiting[1].reply({ files: [FILE], files_total: 57, files_more: false });
+      await settle();
+      expect(m.rows()[0].querySelector(".lv-meta")!.textContent).toBe("4.1 MB");
+      expect(m.panel.querySelector(".lv-count")!.textContent).toBe("Top 1 of 57");
+      expect(m.panel.querySelector(".lv-keys")!.html).toContain("clear filter");
+    });
   });
 });
