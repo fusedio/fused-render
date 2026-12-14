@@ -25,17 +25,20 @@
   animation: modal-scrim-in var(--dur-med) var(--ease-out);
 }
 
-/* launcher.html's dev glass (`body.dev .lv-panel`), with the native panel's
-   NSVisualEffectView blur as a backdrop filter; no border, so the rows keep the
-   panel's 656px. */
+/* The Cmd+K palette: a solid card on the app's own tokens (the `--search-*`
+   glass is the native page's, and stays in tokens.css). The view's palette mode
+   (`.lv-palette`, styles/launcher-view.css) draws the rows. */
 .inapp-search {
-  --lv-fg: var(--search-fg);
-  --lv-fg-dim: var(--search-fg-dim);
-  --lv-fg-faint: var(--search-fg-faint);
-  --lv-sel-bg: var(--search-sel-bg);
-  --lv-sel-fg: var(--search-sel-fg);
-  --lv-line: var(--search-line);
+  --lv-fg: var(--fg);
+  --lv-fg-dim: var(--fg-muted);
+  --lv-fg-faint: var(--fg-faint);
+  --lv-sel-bg: var(--row-bg-active);
+  --lv-sel-fg: var(--fg);
+  --lv-line: var(--border);
   --lv-kbd-bg: var(--search-kbd-bg);
+  --lv-accent: var(--accent);
+  --lv-hl: color-mix(in srgb, var(--accent) 20%, transparent);
+  --lv-foot-bg: var(--bg-alt);
   --lv-mono-fg: var(--tile-fg);
   --lv-dot: var(--search-dot);
   --lv-dot-ring: var(--search-dot-ring);
@@ -58,11 +61,12 @@
   max-height: calc(100vh - 64px);
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
-  background: var(--search-panel);
-  -webkit-backdrop-filter: blur(30px) saturate(1.6);
-  backdrop-filter: blur(30px) saturate(1.6);
-  box-shadow: 0 12px 40px var(--search-shadow);
+  overflow: hidden;
+  border: 1px solid var(--nt-card-border-strong);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  box-shadow: 0 10px 32px var(--shadow-lg);
+  font-family: inherit;
   animation: modal-dialog-in var(--dur-med) var(--ease-out);
 }
 
@@ -72,9 +76,11 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  font-family: inherit;
 }
 
 .inapp-search .lv-field,
+.inapp-search .lv-filters,
 .inapp-search .lv-empty,
 .inapp-search .lv-foot,
 .inapp-search .lv-row,

@@ -97,9 +97,9 @@ describe('Tabs', () => {
     await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
   });
 
-  // Plain locators: the search's task rows are its own "Tasks" group, matched
-  // on the title (launcher.task_results).
-  test('the search finds a task by its title under a Tasks head', async ({ app, browser, tasks }) => {
+  // Plain locators: the search's task rows are matched on the title
+  // (launcher.task_results).
+  test('the search finds a task by its title as a Task row', async ({ app, browser, tasks }) => {
     await tasks.schedule('Quarterly zebra census');
     await app.open('/home');
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
@@ -109,8 +109,10 @@ describe('Tabs', () => {
     await field.waitFor();
     await field.fill('zebra');
 
-    await expect(browser.locator('.lv-sect').filter({ hasText: 'Tasks' })).toBeVisible();
-    await expect(browser.locator('.lv-row').filter({ hasText: 'Quarterly zebra census' })).toBeVisible();
+    // The Cmd+K palette ranks one mixed list (no group heads); a row's type is its meta column.
+    const hit = browser.locator('.lv-row').filter({ hasText: 'Quarterly zebra census' });
+    await expect(hit).toBeVisible();
+    await expect(hit.locator('.lv-meta').filter({ hasText: 'Task' })).toBeVisible();
   });
 });
 
