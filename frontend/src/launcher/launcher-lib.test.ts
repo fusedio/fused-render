@@ -182,6 +182,7 @@ describe("type filters", () => {
     }
     expect(parseFilter(":pa")).toEqual({ filter: null, rest: ":pa", pending: "page" });
     expect(filterChoices(":p")).toEqual(["page"]);
+    expect(filterChoices(":pages")).toEqual(["page"]);
     expect(filterLabel("page")).toBe("Pages");
     // A host that does not offer it (the native panel) reads it as text.
     const noPage = FILTERS.map((f) => f.type).filter((t) => t !== "page");
