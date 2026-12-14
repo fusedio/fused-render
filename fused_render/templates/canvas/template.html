@@ -529,11 +529,22 @@
 
   // ---- shell /view/ URL codec + navigation (mirrors router.ts) -----------
   // Clicking a node opens its file in place, like a link in a note:
-  // pushState + "fused:navigate" on the top window, in the prefix this
-  // session is in (SPEC §28 CV-6).
+  // pushState + "fused:navigate" on the SHELL window that hosts this view,
+  // in the prefix that window is in (SPEC §28 CV-6). That is the parent, not
+  // the top: in a workspace (tabs mode) the top document is the host, and
+  // navigating it moved the host's address while the tab stayed on
+  // canvas.toml (owner, 2026-12-14). The top only when there is no parent
+  // shell to reach.
+  function shellWindow() {
+    try {
+      var p = window.parent;
+      if (p && p !== window) { void p.location.href; return p; } // throws when cross-origin
+    } catch (e) { /* fall through */ }
+    return window.top;
+  }
   function shellPrefix() {
     try {
-      var p = window.top.location.pathname;
+      var p = shellWindow().location.pathname;
       if (p.indexOf("/explorer/embed/") === 0 || p === "/explorer/embed") return "/explorer/embed/";
     } catch (e) { /* cross-origin — assume the normal shell */ }
     return "/explorer/view/";
@@ -545,14 +556,14 @@
     return shellPrefix() + encoded;
   }
   function navigateShell(url) {
+    var shell = shellWindow();
     try {
-      var top = window.top;
-      void top.location.href; // throws when cross-origin
-      top.history.pushState(null, "", url);
-      top.dispatchEvent(new Event("fused:navigate"));
+      void shell.location.href; // throws when cross-origin
+      shell.history.pushState(null, "", url);
+      shell.dispatchEvent(new Event("fused:navigate"));
       return;
     } catch (e) { /* fall through */ }
-    try { window.top.location.href = url; } catch (e) { location.href = url; }
+    try { shell.location.href = url; } catch (e) { location.href = url; }
   }
   // A NEW TAB (SPEC §56 WS-51): in a workspace (tabs mode) the window's top
   // document is the host, and an in-app page opens as one of its tabs; it

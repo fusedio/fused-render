@@ -10,7 +10,7 @@ describe('Canvas folder', () => {
     });
   });
 
-  test('offers Workbench when opening a clone directly in Explorer', async ({ app, browser, seedFolder }) => {
+  test('offers the Canvas mode when opening a clone directly in Explorer', async ({ app, browser, seedFolder }) => {
     const root = seedFolder({ 'canvas/unstable/user/example/canvas.toml': '' });
     await browser.route({ method: 'GET', url: /\/api\/config$/ }, async route => {
       const config = await (await route.fetch()).json() as Record<string, unknown>;
@@ -23,10 +23,13 @@ describe('Canvas folder', () => {
 
     const page = browser.frameLocator(tabFrame('example'));
     await expect(page.getByRole('cell', 'canvas.toml')).toBeVisible();
-    await expect(page.getByRole('radio', 'Workbench')).toBeVisible();
+    await expect(page.getByRole('radio', 'Canvas')).toBeVisible();
     await page.getByRole('button', 'Folder actions').tap();
+    // The Canvas | Listing switch is the folder's "Open as Canvas" (owner,
+    // 2026-12-14): its kebab leads with Open in Workbench.
     await expect(page.getByText('Download canvas')).toBeVisible();
     await expect(page.getByText('Open as Canvas')).toHaveCount(0);
+    await expect(page.getByText('Open in Workbench')).toBeVisible();
   });
 
   const canvasTest = test.extend<{ canvas: string }>({
@@ -52,7 +55,7 @@ describe('Canvas folder', () => {
     },
   });
 
-  for (const mode of ['Workbench', 'Listing']) {
+  for (const mode of ['Canvas', 'Listing']) {
     test(`keeps ${mode} when browsing through the parent to a sibling canvas`, async ({ app, browser, seedFolder }) => {
       const root = seedFolder({
         'canvas/unstable/user/canvas_229/canvas.toml': '',
@@ -102,8 +105,8 @@ describe('Canvas folder', () => {
     const url = new URL(await browser.url());
     expect(url.pathname).toBe(canvas);
     for (const key of ['q', 'sort', 'order']) expect(url.searchParams.has(key)).toBe(false);
-    await page.getByRole('radio', 'Workbench').tap();
-    await expect(page.getByRole('radio', 'Workbench')).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', 'Canvas').tap();
+    await expect(page.getByRole('radio', 'Canvas')).toHaveAttribute('aria-checked', 'true');
   });
 
   for (const existing of [true, false]) {
@@ -135,13 +138,13 @@ describe('Canvas folder', () => {
     await expect(favorite).toBeVisible();
     await expect(page.getByRole('cell', 'canvas.toml')).toBeVisible();
     await expect(status).toBeVisible();
-    await page.getByRole('radio', 'Workbench').tap();
+    await page.getByRole('radio', 'Canvas').tap();
     await expect(page.getByRole('cell', 'canvas.toml')).toBeHidden();
     await page.getByRole('radio', 'Listing').tap();
     await page.getByRole('cell', 'notes').tap();
 
     const notes = browser.frameLocator(tabFrame('notes'));
     await expect(notes.getByRole('cell', 'example.md')).toBeVisible();
-    await expect(notes.getByRole('radio', 'Workbench')).toBeHidden();
+    await expect(notes.getByRole('radio', 'Canvas')).toBeHidden();
   });
 });

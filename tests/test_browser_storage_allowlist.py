@@ -60,7 +60,7 @@ ALLOWED = {
     "apps/ai_models/local/HubSearchScreen.tsx": "cache",
     "apps/bots/lib/layout.ts": "display",           # bots column layout (per viewer)
     "apps/bots/state/store.ts": "import",
-    "apps/canvases/CanvasWorkspace.tsx": "cache",   # last fused whoami handle per env
+    "platform/lib/canvas-open.ts": "cache",   # last fused whoami handle per env
     "apps/canvases/canvas-hero.tsx": "tab",         # last workbench frame insets, per tab (sessionStorage)
     "apps/canvases/feature-flag.ts": "cache",       # flag's last prefs answer, re-read (D1572)
     "apps/claude/ClaudeChat.tsx": "signal",
