@@ -298,8 +298,6 @@
    two more outlined pills inside that same box turned its footer into a row of
    competing buttons. The wash arrives on hover, which is where a reader is
    asking whether this is a control at all. */
-/* Scoped under the composer: the New app modal's `.deploy-body button`
-   (fields.css) paints a border, fill and padding on every button. */
 .home-composer .home-composer-pick {
   display: inline-flex;
   align-items: center;

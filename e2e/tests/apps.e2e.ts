@@ -19,9 +19,6 @@ const APPS_FRAME = 'iframe[title="Apps"]';
 const card = (tag: string, name: string) => `${name} ${tag}/${name} Share app`;
 
 describe('Apps page', () => {
-  // Locator only: the listing is the behaviour, and there is no flow to
-  // reach the page other than its URL (the New tab menu's Apps row is a
-  // submenu of the apps on the desk, not this page).
   test('a workspace app is listed on the Apps page', async ({ app, browser, apps }) => {
     const page = browser.frameLocator(APPS_FRAME);
     await apps.seed([{ tag: 'demos', name: 'Tide Clock' }]);
