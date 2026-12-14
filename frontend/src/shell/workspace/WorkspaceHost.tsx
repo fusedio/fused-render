@@ -69,7 +69,6 @@ import { AgentMark } from "@platform/ui/AgentMark";
 import { useAgentBackends } from "@platform/lib/agent-backends";
 import { ClaudeRail, type NewTaskSeed } from "@shell/claude-rail/ClaudeRail";
 import { returnToCatalog, showOnMode, takeModeSwitch as takeModeSwitchOf, type ModeSwitchHost } from "./mode-switch-host";
-import { NewAppModal } from "@shell/CurrentAppsSection";
 import NewTabMenu from "./NewTabMenu";
 import InAppSearch from "@shell/search/InAppSearch";
 import { closeSearch, isSearchOpen, openSearch } from "@shell/search/search-store";
@@ -1205,7 +1204,7 @@ export default function WorkspaceHost({
   // THE IN-APP SEARCH'S KEY (SPEC §57), from this document or any frame: it
   // toggles the one search this document draws over the whole window. Not
   // over a modal or an overlay (the asking document's, or this one's — a
-  // Tasks dialog, the New app composer); the + menu up gives way to it, as
+  // Tasks dialog); the + menu up gives way to it, as
   // its own Search row does, and leaves the keyboard to the search.
   const searchKey = (chord: SearchChord, blocked: boolean, from?: Element | null): boolean => {
     if (!chordMatches(chord, searchHotkey())) return false;
@@ -1216,7 +1215,7 @@ export default function WorkspaceHost({
     if (newMenu || railMenu) {
       // The menu goes either way; the search opens only where nothing else
       // is up — the same rule as below, minus the menu itself (a Tasks
-      // dialog a tab asked for meanwhile, the New app composer).
+      // dialog a tab asked for meanwhile).
       const hostOrigin = !from || from.ownerDocument === document;
       if ((!hostOrigin && blocked) || R.desk.current || modalUpIn(document, ".ws-newmenu")) {
         setNewMenu(false);
@@ -2232,10 +2231,6 @@ export default function WorkspaceHost({
   live.current = { modeHost, onPopState, open, close, requestClose, openHref, openInNewTab, openRightView, takeHop, takeModeSwitch, adoptArrival, publishPlace, tabArmed, pageArm, hostUrl, replaceMirror, askClaude, newTab, searchKey, openTabs, switchToTab, askTasksDialog, closeTasksDialog, onShared, reopenClosed, reopenTab };
   // The rail's + (and a new tab's new chat), set where its target is known.
   const openHomeRef = useRef<(overTab?: boolean) => void>(noop);
-  // A new tab's "+ New app" (WS-44): the sidebar's composer modal, drawn by
-  // THIS document so it covers the window as the sidebar's does — a tab's
-  // frame could only cover itself.
-  const [newApp, setNewApp] = useState(false);
   // The strip's + menu is up (NewTabMenu).
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
@@ -2254,20 +2249,6 @@ export default function WorkspaceHost({
   // The search's key closed the menu (`searchKey`): the keyboard is the
   // search's, not the +'s.
   const menuToSearch = useRef(false);
-  const newAppClosed = useRef<(() => void) | null>(null);
-  // After the modal is gone (its own focus restore has run by then, to the
-  // frame's element), the page that asked is told, so it can take the
-  // keyboard back onto its row.
-  useEffect(() => {
-    if (newApp) return;
-    const told = newAppClosed.current;
-    newAppClosed.current = null;
-    try {
-      told?.();
-    } catch {
-      /* its frame went away meanwhile */
-    }
-  }, [newApp]);
 
   const focusShownTab = () => {
     const id = S.current?.active;
@@ -2408,11 +2389,6 @@ export default function WorkspaceHost({
       openTabs: (from) => live.current.openTabs(from),
       switchToTab: (from, id) => live.current.switchToTab(from, String(id)),
       openClaudeHome: () => openHomeRef.current(),
-      openNewApp: (onClosed) => {
-        newAppClosed.current = onClosed ?? null;
-        setNewApp(true);
-        return true;
-      },
       railCardPinned: () => railCardPinned.current,
       panelChat: () => panelChatOf(parseRight(S.current?.right ?? null)),
       tasksDialog: (win, req) => live.current.askTasksDialog(win, req),
@@ -2844,10 +2820,6 @@ export default function WorkspaceHost({
           }
           openHomeRef.current(withTab);
         }}
-        onNewApp={() => {
-          menuReturn.current = null;
-          setNewApp(true);
-        }}
         onSearch={(seed) => {
           menuReturn.current = null;
           openSearch(undefined, seed);
@@ -3006,9 +2978,8 @@ export default function WorkspaceHost({
           frame's box above them (platform/lib/rail-seat `setRailTopSeat`),
           not in the rail's column, which starts under Tasks. */}
       {railPlus && railTopSeat && createPortal(railPlus, railTopSeat)}
-      {newApp && <NewAppModal onClose={() => setNewApp(false)} />}
       {/* THE WINDOW'S IN-APP SEARCH (SPEC §57): drawn here, over every tab,
-          as the New app composer is — a frame could only cover itself. A
+          since a frame could only cover itself. A
           pick, or a close, gives the keyboard to the tab on screen when what
           had it is gone. */}
       <InAppSearch home={config.home} onPick={openSearchRow} afterPick={focusShownTab} fallbackFocus={focusShownTab} />

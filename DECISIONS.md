@@ -5892,13 +5892,13 @@ Amended by D1624.
 
 ## D1621: With the task rail on the left, the + menu is four nested lists and the bar's + previews on hover (2026-12-11)
 Amends D1616, D1619.
-Amended by D1622, D1624, D1629.
+Amended by D1622, D1624, D1629, D1660 (no hover preview: a click only).
 - **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, Tasks, Canvases (with the feature), Local apps, Files. Each is a row with a list behind it (`NestMenu`): its head ("+ New task"; "+ Canvas"; "+ New app", Community; "Home", S3) stays in view, and under a hairline the list scrolls: the recent tasks, rowed as the rail's count item's list rows them (`rail-menu-tasks`, `MoreRowCells`; a pick opens the chat as there), recent canvases, recent apps (`newTabNestMenu`), the favourites, or an empty line. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. Flag off, the menu is unchanged.
 - **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent", then "second item tasks, nested dropdown, first item + new task, then a separator and the list of tasks, reuse the +9 dropdown menu … above the separator is not scrollable". The tasks list is the rail's own rows, not a lookalike.
 
 ## D1622: The bar's + is one window among the rail's: a preview leaves the keyboard alone, a held menu is not modal (2026-12-11)
 Amends D1621.
-Amended by D1623.
+Amended by D1623, D1660 (no hover preview: a click only).
 - **Decision.** With "Tasks on the left" on: the + menu's hover preview never takes the keyboard (focus the menu library puts in the popup goes straight back to the field that had it, inside its tab's frame; `keyboardHolder`); a click on a preview always holds it (decided as the press starts; focus leaving never closes the bar's copy); the bar's copy is not modal, so a press on another door closes it and opens that door; a held menu quiets the rail's hover previews and an open rail window stops the + previewing (`plus-menu-store`); Cmd/Ctrl+T over a preview holds it. The menu's Tasks list leaves archived tasks out; a task with no ring on this rail opens in the panel or on its page; "New task" keeps a New task card already up. A pin restore that comes late leaves the reader's own temp card. The Bots/Tasks doors' "current page" follows the address.
 - **Why.** A QA pass after D1621 (two browser testers, Chromium and WebKit, and a code review) found each: words typed in a composer were lost while the pointer rested on the +, and WebKit closed the menu the click had just held.
 
@@ -5957,6 +5957,7 @@ Amended by D1647 (when the chat's own mark counts a reply as finished).
 Amends D1624, D1630.
 Amended by D1640 (a week, five rings, the count list).
 Amended by D1648 (a chat in the right panel keeps no seat).
+Amended by D1661 (the open tabs' tasks and the unread; one click opens).
 - **Decision.** A new Experimental preference, "Inbox on the left bar" (`tasks_inbox_enabled`, off by default, acted on only with "Tasks on the left"). On, the list under the + is no longer the open tabs' tasks: it holds every task that is blocked (or needs attention), in progress or unread, and every bot that is waiting, in error, running or unread, in one list ordered as the + menu's (`rail-inbox`, `rail-menu-rows`). An item that is only unread leaves once it is read (D1631's rule); a blocked or running one stays until that ends, then leaves once read. An item whose card is open, or pinned, keeps its seat until the card closes, so it never vanishes under the pointer. Starred tasks keep their own section; a bot pinned to the foot stays there and is not repeated. The + menu is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side below tasks, we show blocked, in progress and unread. And once you read those they disappear. Like an inbox"; "same for bots … tasks and bots together"; "under flag". Asked which rule, he chose "stays while active". Rejected: dropping running items on read (work in flight would vanish).
 
@@ -5997,6 +5998,7 @@ Amends D1630.
 
 ## D1640: The inbox holds a week, draws five rings, and its count list rows the rest (2026-12-13)
 Amends D1632.
+Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed).
 - **Decision.** With "Inbox on the left bar" on: an unread or blocked task or bot nothing has moved on for seven days leaves the bar (one in progress always stays). The bar draws five rings at most, tasks and bots together; the rest are behind one count item whose list rows them and opens on "Mark all as read", which reads that list's items only. A list bot's hover card stands where window A does, at the list's top, not at the bar's foot. A bot's right-click offers Pin or Unpin. A task's window ⋮ and right-click offer "Mark as unread" with its chat on screen too: the mark is kept until that chat closes.
 - **Why.** Akshil, 2026-12-13: "left sidebar no more than a week"; "not more than 5 tasks shown +9 … mark all as read → only for the dropdown tasks"; "allow pin options … in right click"; "it should follow window A rule, not open in bottom"; "give option to make tasks unread in kebab menu". Asked, he chose "Unread and blocked" for the week and "Tasks and bots together" for the five.
 
@@ -6058,3 +6060,16 @@ Amends D1643.
 Amends the panel's home-follows-tab rule (2026-12-07).
 - **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
 - **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
+## D1652: The Detailed view's first group is Favourites, not Pinned (2026-12-14)
+- **Decision.** The Tasks page's Detailed view leads with a "Favourites" group: every non-archived task whose `task.starred` is true (the global star, `TaskStar`), newest star first by `starred_at` (an unknown one last, ties in row order). Archived tasks stay in Archived. Per-card pins, the `p` key and the `pinned_tasks` pref are removed. A stored `pinned_tasks` is ignored and not migrated to favourites. This supersedes the pins of D1436.
+- **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
+
+## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
+Amends D1621, D1622.
+- **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
+- **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
+
+## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
+Amends D1632, D1640.
+- **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
+- **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."

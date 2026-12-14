@@ -504,6 +504,15 @@ export interface SendOptions {
    * `sendMessage` — same words, same bubble — rather than giving up.
    */
   orStart?: boolean;
+  /**
+   * Called when an `orStart` follow-up has found no run and is about to open
+   * the turn itself (`sendMessage`), before that `start` is sent. The page
+   * shut its send latch only for a send it saw as a fresh turn, and opened it
+   * again at once for a follow-up into a live run; this turns it back into one,
+   * so a line typed while the `start` is in flight is parked rather than
+   * refused by the controller's `sending` gate (Bugbot, PR #2938).
+   */
+  onOpensTurn?: () => void;
 }
 
 /** One follow-up a stop handed back (`ChatControllerDeps.onStranded`). */

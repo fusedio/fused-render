@@ -14575,6 +14575,12 @@ off side.
   items only); a list bot's card stands at the list's top; a bot's
   right-click has Pin / Unpin; "Mark as unread" is offered with the chat on
   screen too and kept until it closes.
+  AS OF D1661, over the inbox above: the list is every task of the open
+  tabs (archived aside), read or not, until its tab closes, plus every
+  unread or blocked task from anywhere (the week's limit is theirs) and the
+  bots as before, by status and then recency; a task ring's one click shows
+  its place in the left tab and its chat in the right panel, and its hover
+  says its title.
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
@@ -14658,7 +14664,9 @@ off side.
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
-  its shortcut; D1621: a hover previews the menu, a click holds it (D1622:
+  its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
+  shows its caption "New tab", so what follows about its preview is history;
+  D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
