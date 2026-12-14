@@ -201,19 +201,19 @@ const NOTICE_REARM_MS = 1500;
 
 // One info notice for a multi-step open: shown now, retitled per step,
 // re-armed (notify's replaceId) until `done` takes it down. Only while it is
-// still the card on screen: one the user closed, or another notice that took
-// its place, is not fought over (a new step shows it again).
+// still the card on screen: once the user closed it, or another notice took
+// its place, it stays down — neither a re-arm nor a later step brings it back.
 function standingNotice(title: string): { step: (title: string) => void; done: () => void } {
-  let id: number | undefined;
   let current = title;
-  const show = () => {
-    id = notify({ title: current, tone: "info" }, id);
-  };
-  show();
-  const timer = setInterval(() => {
+  let id = notify({ title: current, tone: "info" });
+  const onScreen = () => {
     const live = getPopupNotification();
-    if (live && live.id === id && !live.leaving) show();
-  }, NOTICE_REARM_MS);
+    return !!live && live.id === id && !live.leaving;
+  };
+  const show = () => {
+    if (onScreen()) id = notify({ title: current, tone: "info" }, id);
+  };
+  const timer = setInterval(show, NOTICE_REARM_MS);
   return {
     step: (next) => {
       current = next;
@@ -221,7 +221,7 @@ function standingNotice(title: string): { step: (title: string) => void; done: (
     },
     done: () => {
       clearInterval(timer);
-      if (id !== undefined) dismissPopup(id);
+      dismissPopup(id);
     },
   };
 }
