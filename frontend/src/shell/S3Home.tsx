@@ -624,6 +624,20 @@ function S3HomeBody() {
   const searchRef = useRef<HTMLInputElement>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const open = (r: BucketFolderRow) => navigate(r.url, { isDir: true });
+  // THE DASHBOARD'S PRESSES ARE NOT THE LIST'S: Remove, Cancel and Sync unmount
+  // the very button pressed, which drops focus to the page — where the list
+  // owns Enter. A press inside the fold therefore takes the list's keys away
+  // (and its selection) until the reader comes back to it: an arrow key, or a
+  // press anywhere outside the fold.
+  const inDash = useRef(false);
+  const dashRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const out = (e: PointerEvent) => {
+      if (!dashRef.current?.contains(e.target as Node)) inDash.current = false;
+    };
+    document.addEventListener("pointerdown", out, true);
+    return () => document.removeEventListener("pointerdown", out, true);
+  }, []);
   const keysRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
   keysRef.current = (e) => {
     if (e.isComposing || e.defaultPrevented || isOverlayOpen()) return;
@@ -636,6 +650,7 @@ function S3HomeBody() {
     const at = sel === null ? -1 : navIds.indexOf(sel);
     const move = (i: number) => {
       e.preventDefault();
+      inDash.current = false;
       setSelected(navIds[Math.max(0, Math.min(navIds.length - 1, i))]);
     };
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !mod && navIds.length) {
@@ -643,8 +658,10 @@ function S3HomeBody() {
       move(at === -1 ? (down ? 0 : navIds.length - 1) : at + (down ? 1 : -1));
     } else if ((e.key === "Home" || e.key === "End") && !mod && !inSearch && navIds.length) {
       move(e.key === "Home" ? 0 : navIds.length - 1);
-    } else if (e.key === "Enter" && !mod && sel !== null) {
-      const row = folderRows.find((r) => r.id === sel);
+    } else if (e.key === "Enter" && !mod && !inDash.current && navIds.length) {
+      // With no row selected, Enter opens the FIRST one, as the explorer's
+      // listing does (useListingSelection).
+      const row = folderRows.find((r) => r.id === (sel ?? navIds[0]));
       if (!row) return;
       e.preventDefault();
       open(row);
@@ -827,7 +844,14 @@ function S3HomeBody() {
                     <DashboardHeader data={data} open={dashboardOpen} />
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    <div className="flex flex-col gap-6 px-4 pb-8 pt-4">
+                    <div
+                      ref={dashRef}
+                      className="flex flex-col gap-6 px-4 pb-8 pt-4"
+                      onClickCapture={() => {
+                        inDash.current = true;
+                        setSelected(null);
+                      }}
+                    >
                       <div className="flex flex-wrap items-center gap-4">
                         <p className="m-0 min-w-0 flex-[1_1_320px] text-sm text-muted-foreground">
                           {plural(n, "bucket", "buckets")} indexed for your account
