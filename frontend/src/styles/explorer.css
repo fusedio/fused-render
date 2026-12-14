@@ -3000,9 +3000,9 @@ table.listing-table td.mtime {
 .sync-publish-now {
   height: 20px;
   padding: 0 7px;
-  border: 1px solid rgba(200, 140, 30, 0.4);
+  border: 1px solid rgba(var(--warning-rgb), 0.4);
   border-radius: 4px;
-  background: rgba(200, 140, 30, 0.12);
+  background: rgba(var(--warning-rgb), 0.12);
   color: inherit;
   font: inherit;
   font-weight: 600;
@@ -3010,7 +3010,7 @@ table.listing-table td.mtime {
   cursor: pointer;
 }
 .sync-publish-now:hover:not(:disabled) {
-  background: rgba(200, 140, 30, 0.25);
+  background: rgba(var(--warning-rgb), 0.25);
 }
 .sync-publish-now:disabled {
   opacity: 0.65;
