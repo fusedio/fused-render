@@ -16,6 +16,7 @@ import { holdLauncherShortcuts, launcherHolderId } from "@platform/lib/launcher-
 import { useLauncherAvailable } from "@platform/lib/bots-available";
 import { isMac } from "@platform/lib/platform";
 import { useSearchKeyLabel } from "@platform/lib/search-key";
+import { useCanvasesFeature } from "@apps/canvases/feature-flag";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { popModal, pushModal } from "@platform/ui/modal/esc-stack";
 import type { LauncherRow } from "../../launcher/launcher-lib";
@@ -31,15 +32,15 @@ export default function InAppSearch(props: {
   /** The home folder (`config.home`): a subtitle's `~`. */
   home: string;
   /** Open a picked row: its `url` is a shell page (`/` for Home, `/bots…` for Bots and a bot). */
-  onPick: (row: LauncherRow) => void;
-  /** After a pick, once the search is gone: where the keyboard goes (a host: the tab on screen). */
+  onPick: (row: LauncherRow) => void | boolean;
+  /** After a pick, once the search is gone: where the keyboard goes (a host: the tab on screen). Skipped when `onPick` returned true (a modal holds it). */
   afterPick?: () => void;
   /** Closed with nothing picked and what had the keyboard is gone: where it goes instead. */
   fallbackFocus?: () => void;
 }) {
   const open = useSearchOpen();
   useEffect(() => {
-    const t = window.setTimeout(() => prefetchLauncherRows(), PREFETCH_MS);
+    const t = window.setTimeout(() => prefetchLauncherRows(undefined, true), PREFETCH_MS);
     return () => window.clearTimeout(t);
   }, []);
   if (!open) return null;
@@ -54,6 +55,10 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
   const launcherOn = useLauncherAvailable(true);
   const picks = useRef(onPick);
   picks.current = onPick;
+  // The Canvases and S3 chips follow the Canvases flag (the server's own gate drops those rows without it).
+  const canvasesOn = useCanvasesFeature();
+  const canvases = useRef(canvasesOn);
+  canvases.current = canvasesOn;
 
   // The view, mounted in this panel for the life of the opening.
   useLayoutEffect(() => {
@@ -65,7 +70,8 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
         // Home and Bots are shell pages too (the bottom rows carry no url of their own to the app's opener).
         if (!row.home && !row.url) return;
         closeSearch("pick");
-        picks.current(row);
+        // true: the pick put a modal up that holds the keyboard, so `afterPick` stays quiet.
+        pickedModal.current = picks.current(row) === true;
       },
       onClose: () => closeSearch(),
       images: { home: renderHomeImg, bots: botHomeImg },
@@ -75,6 +81,8 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       // The Bots row everywhere: the Bots page always opens (the experts
       // stand there even where the server runs no bots, docs/experts.md).
       showBots: () => true,
+      palette: true,
+      showCanvases: () => canvases.current,
     });
     view.current = v;
     v.shown();
@@ -92,12 +100,14 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       v.destroy();
     };
   }, [home]);
+  useEffect(() => view.current?.refresh(), [canvasesOn]);
   useEffect(() => {
     if (shortcutLabel.current) shortcutLabel.current.textContent = shortcut;
   }, [shortcut]);
 
   // Where the keyboard goes when it closes, however it closes (Esc, the scrim, the shortcut again, a pick): after
   // a pick, where the mount says; else back to what had it when it opened, still there and shown.
+  const pickedModal = useRef(false);
   const focusAfter = useRef({ afterPick, fallbackFocus });
   focusAfter.current = { afterPick, fallbackFocus };
   useLayoutEffect(() => {
@@ -110,7 +120,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       const back = takeSearchReturn();
       const { afterPick: after, fallbackFocus: fallback } = focusAfter.current;
       if (lastCloseWasPick()) {
-        if (after) requestAnimationFrame(after);
+        if (after && !pickedModal.current) requestAnimationFrame(after);
         return;
       }
       if (!back || !back.isConnected || back === document.body || !restoreFocus(back)) fallback?.();
