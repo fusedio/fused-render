@@ -564,7 +564,7 @@ export function leaveWouldAsk(): boolean {
 }
 
 /**
- * THE PANEL'S EMPTY CHAT HOLDS A DRAFT (D1651; Akshil, 2026-12-14: "i am in
+ * THE PANEL'S EMPTY CHAT HOLDS A DRAFT (D1652; Akshil, 2026-12-14: "i am in
  * folder a i attached some file photos comments or typed something and i
  * switch tabs then it shouldn't switch the folder a to folder b in sidebar
  * because i am still on draft"): its composer registers a live read of what

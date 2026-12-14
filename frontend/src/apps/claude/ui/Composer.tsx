@@ -594,7 +594,7 @@ export interface ComposerCardProps {
   /**
    * The panel's empty chat (ClaudeChat's Home in the host's panel, shown):
    * while the box holds words or files it tells the host's home-follows-tab
-   * to leave the panel on this folder (`registerDraftHold`, D1651).
+   * to leave the panel on this folder (`registerDraftHold`, D1652).
    */
   holdsPanelDraft?: boolean;
   // `focusRequest` IS GONE (Bugbot review of caef75eb1, LOW). It was the seat
@@ -1435,7 +1435,7 @@ export function ComposerCard({
       && (!!textRef.current.trim() || trayDraftRef.current.length > 0);
   }
 
-  // THE PANEL'S DRAFT KEEPS ITS FOLDER (D1651): words or files in this box —
+  // THE PANEL'S DRAFT KEEPS ITS FOLDER (D1652): words or files in this box —
   // a chip still uploading counts — keep the host's panel on this folder when
   // the active tab changes. Read live, so the switch sees the box as it is.
   const attachmentsRef = useRef(attachments);
