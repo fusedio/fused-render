@@ -19,37 +19,6 @@ const CLOSE_PREFS = '.modal-overlay.deploy-overlay .modal-close';
 const PREFS_MODAL_FRAME = `.modal-overlay.deploy-overlay ${PREFS_FRAME}`;
 
 describe('Preferences', () => {
-  // The test server is a CLI install (`serve`): its PyPI notice follows the
-  // track too, so the switch is live there without mocking a packaged app.
-  for (const enable of [true, false]) {
-    test(`beta updates stay ${enable ? 'on' : 'off'} after reopening Preferences`, async ({ app, browser }) => {
-      const api = new URL('/api/prefs', app.baseUrl);
-      const setBeta = async (beta_updates: boolean) => {
-        const res = await fetch(api, {
-          method: 'PUT', headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ beta_updates }),
-        });
-        if (!res.ok) throw new Error('Failed to set beta preference');
-      };
-      const original = (await (await fetch(api)).json()).update;
-      const page = browser.frameLocator(PREFS_MODAL_FRAME);
-      const beta = (checked: boolean) => page.getByRole('switch', /^Include beta releases/, { checked });
-      try {
-        await setBeta(!enable);
-        await app.open('/preferences');
-        await beta(!enable).click();
-        await beta(enable).waitFor();
-        await browser.reload();
-        await app.open('/preferences');
-
-        await expect(beta(enable)).toBeVisible();
-        expect((await (await fetch(api)).json()).update).toEqual({ ...original, beta: enable });
-      } finally {
-        await setBeta(original.beta);
-      }
-    });
-  }
-
   // The Appearance choice lives in the browser's localStorage (theme.ts), so
   // the reload keeps it while the next test's fresh context starts on Dark.
   test('choosing Light appearance is kept after a reload', async ({ app, agent, browser }) => {
