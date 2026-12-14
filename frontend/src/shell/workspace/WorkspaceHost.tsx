@@ -30,6 +30,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, use
 import { createPortal } from "react-dom";
 import {
   confirmLeave,
+  draftWouldHold,
   installNavSink,
   leaveWouldAsk,
   NAV_EVENT,
@@ -2664,9 +2665,9 @@ export default function WorkspaceHost({
   // "like canvas a and canvas b, if i switch, if right side is in new chat
   // switch it here as well"): keyed on the home only, so a chat's Back that
   // leaves another folder's home stays until the tab changes. A replace (Back
-  // takes the tab, not each re-point); unsent words keep under their file's
-  // draft key, and a chat holding notes or a round (a leave guard) stays put
-  // rather than ask on every switch. Not at load: the URL's panel is kept.
+  // takes the tab, not each re-point); a chat holding notes or a round (a
+  // leave guard) stays put rather than ask on every switch, and so does an
+  // empty chat whose box holds words or files (D1651). Not at load: the URL's panel is kept.
   // …ONLY ONCE THE HOME IS KNOWN: a canvas says no target until its clone
   // exists, and its `config.fused_dir` stand-in meanwhile is no home of its
   // own — following it re-pointed the chat twice (default folder, then the
@@ -2705,7 +2706,9 @@ export default function WorkspaceHost({
     homeSeen.current = homeOf;
     if (first) return;
     const next = homeFollowsTab(st.right, homeOf);
-    if (next && !leaveWouldAsk()) setRight(next, "replace");
+    // …and an empty chat holding a draft (words, files) stays on its folder
+    // too: the reader is still writing there (D1651).
+    if (next && !leaveWouldAsk() && !draftWouldHold(parseRight(st.right)?.file ?? "")) setRight(next, "replace");
   }, [homeOf, homeKnown]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close

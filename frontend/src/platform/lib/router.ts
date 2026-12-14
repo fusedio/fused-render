@@ -564,6 +564,41 @@ export function leaveWouldAsk(): boolean {
 }
 
 /**
+ * THE PANEL'S EMPTY CHAT HOLDS A DRAFT (D1651; Akshil, 2026-12-14: "i am in
+ * folder a i attached some file photos comments or typed something and i
+ * switch tabs then it shouldn't switch the folder a to folder b in sidebar
+ * because i am still on draft"): its composer registers a live read of what
+ * it holds — words or files — and the host's home-follows-tab asks it before
+ * it re-points the panel to the new tab's folder.
+ */
+interface DraftHold {
+  file: string;
+  held: () => boolean;
+}
+const draftHolds = new Set<DraftHold>();
+export function registerDraftHold(file: string, held: () => boolean): () => void {
+  const hold: DraftHold = { file, held };
+  draftHolds.add(hold);
+  return () => {
+    draftHolds.delete(hold);
+  };
+}
+/** Does the composer of `file`'s empty chat hold words or files right now?
+ *  Only that file's: a box of another chat (a mount mid-swap) never pins
+ *  this one. A read that throws holds nothing. */
+export function draftWouldHold(file: string): boolean {
+  for (const hold of draftHolds) {
+    if (hold.file !== file) continue;
+    try {
+      if (hold.held()) return true;
+    } catch {
+      // a broken read never pins the panel
+    }
+  }
+  return false;
+}
+
+/**
  * MAY THIS PAGE BE LEFT — for a call site that is not a `navigate`.
  *
  * Closing the Claude panel in the explorer's listing and switching the session

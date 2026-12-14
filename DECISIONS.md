@@ -6049,3 +6049,8 @@ Amends D1643.
 ## D1650: Opening the Tasks or Bots page closes the right panel (2026-12-14)
 - **Decision.** An open that lands on the Tasks page (`/tasks`) or a Bots page (`/bots`, `/bots/<id>`) closes the right panel: the + menu's Open tasks, Open bots and bot rows, the bar's Tasks and Bots doors and their Open, and links inside pages (Home's See all), all through the host's `open()`. The close is a replace after the tab's own push, so Back brings the last tab with its panel. It does not fire when the reader is already on that tab at that address, on a tab-strip switch, ⌘⇧T reopen, Back/Forward or reload: the panel opened again on those pages stays.
 - **Why.** Akshil, 2026-12-14: "The bots page or tasks page, or bots opened from + menu should close the sidebar … if we navigate to these pages, it should close the right sidebar."
+
+## D1651: The panel's new chat holding a draft keeps its folder when the tab changes (2026-12-14)
+Amends the panel's home-follows-tab rule (2026-12-07).
+- **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
+- **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
