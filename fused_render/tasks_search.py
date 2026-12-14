@@ -77,7 +77,10 @@ logger = logging.getLogger(__name__)
 
 _PREFIX = "tasks-search-"
 _SUFFIX = ".sqlite"
-_KEEP_OTHERS = 2
+#: Another stamp's index file is deleted only when nothing has written it for
+#: this long (`_prune`): it may be the live index of another build sharing the
+#: state dir (the installed app beside a dev server), and is never deleted for
+#: being one of many.
 _MAX_AGE_S = 14 * 86400
 
 #: A query shorter than this has no trigram to look up: FTS5's trigram
@@ -135,15 +138,21 @@ _pruned = False
 #: cold build (the next search or re-ask starts the pass again).
 _YIELD = threading.Event()
 _forgetting = 0  # forgets waiting or running (`_STATE`); `_YIELD` is set while > 0
-#: Index files `forget` could not finish scrubbing (a checkpoint blocked by a
-#: reader, a file Windows would not delete while it was open), one MARKER FILE
-#: PER ENTRY: `<index>.pending-<what>-<unique>`, `what` "checkpoint" or
-#: "unlink". Redone after a pass and at startup (`redo_pending`); on disk, so a
-#: restart in between still finishes it. One file each because every process
-#: sharing the state dir (the app, a dev server) marks and redoes them: a
-#: shared list rewritten by two of them at once loses entries, and a marker
-#: is only removed by the process that saw it and then did its work.
+#: What `forget` could not finish on this stamp's index (a checkpoint blocked
+#: by a reader, a file Windows would not delete while it was open), one MARKER
+#: FILE PER ENTRY: `<index>.pending-<what>-<unique>`, `what` "checkpoint" or
+#: "unlink". Redone after a pass and at startup (`redo_pending`), by a process
+#: of that stamp only; on disk, so a restart in between still finishes it. One
+#: file each, so processes sharing the stamp never lose each other's entries,
+#: and a marker is removed only by the process that saw it and did its work.
 _PENDING_TAG = ".pending-"
+#: AN ERASE, FOR EVERY OTHER BUILD'S INDEX: `tasks-search-forget-<unique>.json`
+#: holding the session id and transcript path (`forget`). Each process applies
+#: it to ITS OWN index at its next pass and at startup and records it there
+#: (`forgot`); none ever opens another stamp's file. Kept `_FORGET_KEEP_S`,
+#: longer than `_MAX_AGE_S`: an index idle that long is deleted anyway.
+_FORGET_PREFIX = "tasks-search-forget-"
+_FORGET_KEEP_S = 30 * 86400
 #: How long a scrub's checkpoint waits on readers before it is left pending:
 #: the connection's own 30 s busy timeout held the erase that long.
 _CHECKPOINT_WAIT_MS = 1000
@@ -175,26 +184,30 @@ def path() -> str:
 
 
 def _stale_others() -> list[str]:
-    """Other stamps' index files past the newest `_KEEP_OTHERS`, or older than
-    14 days: what `_prune` drops."""
+    """Other stamps' index files nothing has written for `_MAX_AGE_S` (the
+    file, its WAL or its SHM): what `_prune` drops. Age only, never rank: a
+    live index of another build is written by its passes and so never stale."""
     state = tasks_store.STATE_DIR
     current = os.path.basename(path())
-    others = []
+    cutoff = time.time() - _MAX_AGE_S
+    out = []
     for name in os.listdir(state):
-        if name.startswith(_PREFIX) and name.endswith(_SUFFIX) and name != current:
+        if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)) or name == current:
+            continue
+        newest = 0.0
+        for suffix in ("", "-wal", "-shm"):
             try:
-                others.append((os.stat(os.path.join(state, name)).st_mtime, name))
+                newest = max(newest, os.stat(os.path.join(state, name + suffix)).st_mtime)
             except OSError:
                 continue
-    others.sort(reverse=True)
-    cutoff = time.time() - _MAX_AGE_S
-    return [name for i, (mtime, name) in enumerate(others)
-            if not (i < _KEEP_OTHERS and mtime >= cutoff)]
+        if newest and newest < cutoff:
+            out.append(name)
+    return out
 
 
 def _prune() -> None:
-    """Once per process: drop other stamps' files beyond the newest
-    `_KEEP_OTHERS`, and any older than 14 days. Never raises."""
+    """Once per process: drop other stamps' files nothing has written for 14
+    days (`_stale_others`). Never raises."""
     global _pruned
     if _pruned:
         return
@@ -556,6 +569,7 @@ def sync() -> int:
         con = _connect()
         wrote = 0
         try:
+            _apply_forgets(con)
             known = {p: fid for fid, p in con.execute("SELECT id, path FROM files")}
             folds = _folds(con)
             pending = 0
@@ -670,59 +684,44 @@ def forget(session_id: str, transcript: str | None = None) -> None:
     """AN ERASED SESSION'S WORDS LEAVE THE INDEX before the erase answers
     (`routers/tasks.erase_task`; review, PR #2797). The index is a second copy
     of the conversation on disk, and a pass only drops a gone file's rows the
-    next time somebody searches — so every `tasks-search-*` file in the state
-    dir loses its rows for `<session_id>.jsonl` in every project dir, and
-    `transcript` itself. Never raises.
+    next time somebody searches — so this stamp's index loses its rows for
+    `<session_id>.jsonl` in every project dir, and `transcript` itself, now.
+    Never raises.
+
+    A PROCESS ONLY TOUCHES ITS OWN STAMP'S INDEX. Other builds sharing the
+    state dir (the installed app beside a dev server) may have theirs open and
+    mid-build, on a sqlite that cannot read this one's format: an erase here
+    writes a forget marker (`_FORGET_PREFIX`) and each of them applies it to
+    its own index at its next pass or startup (`_apply_forgets`).
 
     BETWEEN PASSES. It asks a running pass in this process to stop (`_YIELD`:
     the pass commits and ends between two files; held while any forget waits)
-    and takes the pass lock, so it never scrubs, checkpoints or deletes a file
-    a pass here is writing. Another process's pass writes under the file's
-    write lock: one that read the transcript before it went commits first and
-    this delete then takes its rows; one that starts after can no longer read
-    it.
+    and takes the pass lock. Another process of the same stamp writes under
+    the file's write lock: one that read the transcript before it went commits
+    first and this delete then takes its rows; one after can no longer read it.
 
-    NO COPY LEFT IN THE FILE. The rows are deleted with `secure_delete` on
-    (freed pages zeroed) and FTS5 `secure-delete` (this stamp's file has it
-    from its first connection, `_secure_delete`; another file gets one
-    `optimize` instead, which rewrites its segments without the deleted words
-    and keeps its format, so an older sqlite still reads it); a TRUNCATE
-    checkpoint drops the WAL frames that held them. A checkpoint a reader
-    blocks is not waited on (`_CHECKPOINT_WAIT_MS`): it is recorded and
-    retried (`redo_pending`).
-
-    OTHER STAMPS' FILES ARE SCRUBBED, NOT DELETED: the installed app and a dev
-    server share this dir with different stamps, and one's erase must not
-    delete the other's live index. Only a file `_prune` would drop anyway, or
-    one whose rows cannot be deleted (locked past the timeout, another schema,
-    corrupt) is deleted — a cache, rebuilt by the next search; one the OS will
-    not delete yet (Windows, while a connection holds it) is recorded and
-    deleted later."""
+    NO COPY LEFT IN THE FILE: FTS5 `secure-delete` (on from the file's first
+    connection, `_secure_delete`) takes the words out of the segments,
+    `secure_delete` zeroes freed pages and a TRUNCATE checkpoint drops the WAL
+    frames that held them. A checkpoint a reader blocks is not waited on
+    (`_CHECKPOINT_WAIT_MS`) but recorded and retried (`redo_pending`). An
+    index that cannot be edited (locked past the timeout, corrupt) is deleted:
+    a cache, rebuilt by the next search."""
     global _forgetting
-    name = f"{session_id}.jsonl"
-    state = tasks_store.STATE_DIR
-    try:
-        files = [n for n in os.listdir(state) if n.startswith(_PREFIX) and n.endswith(_SUFFIX)]
-        stale = set(_stale_others())
-    except OSError:
-        return
-    current = os.path.basename(path())
+    marker = _write_forget(session_id, transcript)
+    full = path()
     with _STATE:
         _forgetting += 1
         _YIELD.set()
     with _LOCK:
         try:
-            for fname in files:
-                full = os.path.join(state, fname)
-                if fname in stale:
-                    _unlink_or_mark(fname)
-                    continue
+            if os.path.exists(full):
                 try:
-                    _scrub(full, name, transcript, own=fname == current)
+                    _scrub(full, [(session_id, transcript)], [marker] if marker else [])
                 except Exception:  # noqa: BLE001 - the words must still go: drop the cache
-                    logger.warning("tasks search: could not forget %s in %s; removing it",
-                                   session_id, fname, exc_info=True)
-                    _unlink_or_mark(fname)
+                    logger.warning("tasks search: could not forget %s; removing the index",
+                                   session_id, exc_info=True)
+                    _unlink_or_mark(os.path.basename(full))
             _redo_pending()
         finally:
             # Inside the lock: a pass that takes it next sees the flag only
@@ -733,35 +732,98 @@ def forget(session_id: str, transcript: str | None = None) -> None:
                     _YIELD.clear()
 
 
-def _scrub(full: str, name: str, transcript: str | None, own: bool = True) -> None:
-    """Delete one transcript's rows from the index at `full`, scrubbed
-    (`forget`). `own`: this stamp's file (secure-delete switched on); another
-    stamp's is merged clean (`optimize`) without changing its format. Raises
-    when the rows could not be deleted; a checkpoint that readers block is
-    left pending instead."""
+def _write_forget(session_id: str, transcript: str | None) -> str | None:
+    """The forget marker for every other build's index; its name, or None."""
+    name = f"{_FORGET_PREFIX}{time.time_ns()}-{os.getpid()}-{threading.get_ident()}.json"
+    target = os.path.join(tasks_store.STATE_DIR, name)
+    try:
+        os.makedirs(tasks_store.STATE_DIR, exist_ok=True)
+        fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump({"session": session_id, "path": transcript or ""}, fh)
+        return name
+    except OSError:
+        logger.warning("tasks search: could not record an erase for other builds", exc_info=True)
+        return None
+
+
+def _forget_markers() -> list[tuple[str, str, str]]:
+    """`(marker, session id, path)` for every forget marker young enough to
+    keep; older ones are removed (any process may: no index that old is
+    kept)."""
+    state = tasks_store.STATE_DIR
+    out = []
+    try:
+        names = [n for n in os.listdir(state) if n.startswith(_FORGET_PREFIX) and n.endswith(".json")]
+    except OSError:
+        return out
+    cutoff = time.time() - _FORGET_KEEP_S
+    for n in names:
+        full = os.path.join(state, n)
+        try:
+            if os.stat(full).st_mtime < cutoff:
+                os.unlink(full)
+                continue
+            with open(full, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("session"), str) and data["session"]:
+            out.append((n, data["session"], data.get("path") if isinstance(data.get("path"), str) else ""))
+    return out
+
+
+def _apply_forgets(con: sqlite3.Connection) -> None:
+    """Every forget marker this index has not applied yet, applied (another
+    build's erase, or one of ours a failed scrub left): its rows deleted,
+    scrubbed, and the marker recorded in `forgot`. Called with the pass lock
+    held, before a pass and at startup."""
+    con.execute("CREATE TABLE IF NOT EXISTS forgot (marker TEXT PRIMARY KEY)")
+    done = {r[0] for r in con.execute("SELECT marker FROM forgot")}
+    todo = [m for m in _forget_markers() if m[0] not in done]
+    if not todo:
+        return
+    _scrub_with(con, [(sid, p) for _n, sid, p in todo], [n for n, _s, _p in todo])
+    if not _checkpoint(con):
+        _mark_pending(os.path.basename(path()), "checkpoint")
+
+
+def _scrub(full: str, sessions: list[tuple[str, str | None]], markers: list[str]) -> None:
+    """Delete these sessions' rows from this stamp's index at `full`, scrubbed,
+    recording `markers` as applied (`forget`). Raises when the rows could not
+    be deleted; a checkpoint that readers block is left pending instead."""
     con = sqlite3.connect(full, timeout=30.0, isolation_level=None)
     try:
-        con.execute("PRAGMA secure_delete=ON")
-        con.execute("BEGIN IMMEDIATE")
-        had = con.execute("SELECT v FROM docs_config WHERE k='secure-delete'").fetchone()
-        scrubbing = had is not None and had[0] == 1
-        if own and not scrubbing:
-            con.execute("INSERT INTO docs(docs, rank) VALUES('secure-delete', 1)")
-        dropped = False
-        for fid, p in con.execute("SELECT id, path FROM files").fetchall():
-            if p == transcript or os.path.basename(p) == name:
-                _drop_file(con, fid)
-                con.execute("DELETE FROM files WHERE id=?", (fid,))
-                dropped = True
-        if not scrubbing and (dropped or own):
-            # Deletes made without the option left the words in the segments
-            # behind markers: one merge rewrites them without.
-            con.execute("INSERT INTO docs(docs) VALUES('optimize')")
-        con.execute("COMMIT")
+        con.execute("CREATE TABLE IF NOT EXISTS forgot (marker TEXT PRIMARY KEY)")
+        _scrub_with(con, sessions, markers)
         if not _checkpoint(con):
             _mark_pending(os.path.basename(full), "checkpoint")
     finally:
         con.close()
+
+
+def _scrub_with(con: sqlite3.Connection, sessions: list[tuple[str, str | None]],
+                markers: list[str]) -> None:
+    names = {f"{sid}.jsonl" for sid, _p in sessions}
+    paths = {p for _sid, p in sessions if p}
+    con.execute("PRAGMA secure_delete=ON")
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        scrubbing = _secure_delete(con)
+        for fid, p in con.execute("SELECT id, path FROM files").fetchall():
+            if p in paths or os.path.basename(p) in names:
+                _drop_file(con, fid)
+                con.execute("DELETE FROM files WHERE id=?", (fid,))
+        if not scrubbing:
+            # A sqlite without secure-delete (< 3.44) leaves the words in the
+            # segments behind delete markers: one merge rewrites them without.
+            con.execute("INSERT INTO docs(docs) VALUES('optimize')")
+        con.executemany("INSERT OR IGNORE INTO forgot VALUES (?)", [(m,) for m in markers])
+        con.execute("COMMIT")
+    except BaseException:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
+        raise
 
 
 def _checkpoint(con: sqlite3.Connection) -> bool:
@@ -772,6 +834,8 @@ def _checkpoint(con: sqlite3.Connection) -> bool:
         busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
     except sqlite3.OperationalError:
         return False
+    finally:
+        con.execute("PRAGMA busy_timeout=30000")
     return not (busy and busy[0])
 
 
@@ -795,19 +859,20 @@ def _unlink_or_mark(fname: str) -> None:
 
 
 def _markers() -> list[tuple[str, str, str]]:
-    """`(marker file, index file, what)` for every pending entry on disk."""
+    """`(marker file, index file, what)` for every pending entry on THIS
+    stamp's index; another stamp's are its own processes' to redo."""
     out = []
     try:
         names = os.listdir(tasks_store.STATE_DIR)
     except OSError:
         return out
+    current = os.path.basename(path())
     for n in names:
-        if not n.startswith(_PREFIX) or _PENDING_TAG not in n:
+        if not n.startswith(current + _PENDING_TAG):
             continue
-        index, _, rest = n.partition(_PENDING_TAG)
-        what = rest.split("-", 1)[0]
-        if index.endswith(_SUFFIX) and what in ("checkpoint", "unlink"):
-            out.append((n, index, what))
+        what = n[len(current + _PENDING_TAG):].split("-", 1)[0]
+        if what in ("checkpoint", "unlink"):
+            out.append((n, current, what))
     return out
 
 
@@ -830,34 +895,31 @@ def _mark_pending(fname: str, what: str) -> None:
 
 
 def _redo_pending() -> None:
-    """Finish what an earlier `forget` (here or in another process) could not:
-    delete the files it could not delete, checkpoint the ones whose
-    checkpoint a reader blocked. Each marker is removed only after its own
-    work is done, so one written meanwhile stays. A file that cannot be
-    opened is left pending, never deleted: it may be another process's live
-    index. Run after every pass, every forget and at startup. Never raises."""
+    """Finish what an earlier `forget` could not on this stamp's index: delete
+    it where it could not be deleted, checkpoint it where a reader blocked the
+    checkpoint. Each marker is removed only after its own work is done, so one
+    written meanwhile stays; an index that cannot be opened stays pending.
+    Run after every pass, every forget and at startup. Never raises."""
     try:
-        markers = _markers()
         state = tasks_store.STATE_DIR
-        done: dict[tuple[str, str], bool] = {}
-        for marker, index, what in sorted(markers, key=lambda m: m[2] != "unlink"):
-            key = (index, what)
-            if key not in done:
+        done: dict[str, bool] = {}
+        for marker, index, what in sorted(_markers(), key=lambda m: m[2] != "unlink"):
+            if what not in done:
                 full = os.path.join(state, index)
                 if what == "unlink" or not os.path.exists(full):
-                    done[key] = _unlink(index)
-                elif done.get((index, "unlink")):
-                    done[key] = True  # deleted above
+                    done[what] = _unlink(index)
+                elif done.get("unlink"):
+                    done[what] = True  # deleted above
                 else:
                     try:
                         con = sqlite3.connect(full, timeout=1.0, isolation_level=None)
                         try:
-                            done[key] = _checkpoint(con)
+                            done[what] = _checkpoint(con)
                         finally:
                             con.close()
                     except sqlite3.Error:
-                        done[key] = False
-            if done[key]:
+                        done[what] = False
+            if done[what]:
                 try:
                     os.unlink(os.path.join(state, marker))
                 except OSError:
@@ -866,17 +928,37 @@ def _redo_pending() -> None:
         logger.debug("tasks search: pending scrub failed", exc_info=True)
 
 
-def redo_pending() -> None:
-    """At startup: finish a scrub a previous process left pending. Never waits
-    for a pass (the first listing must not): one running redoes it as it ends."""
-    if not _markers():
-        return
-    if not _LOCK.acquire(blocking=False):
-        return
+def _catch_up() -> None:
+    """At startup, on its own thread: apply other builds' erases to this
+    stamp's index (only one that exists: nothing is created here) and finish
+    what a previous process left pending. Waits for a pass, which would do
+    the same as it starts and ends."""
     try:
-        _redo_pending()
-    finally:
-        _LOCK.release()
+        with _LOCK:
+            if os.path.exists(path()):
+                con = _connect()
+                try:
+                    _apply_forgets(con)
+                finally:
+                    con.close()
+            _redo_pending()
+    except Exception:  # noqa: BLE001 - the next pass does it
+        logger.debug("tasks search: startup catch-up failed", exc_info=True)
+
+
+def redo_pending() -> threading.Thread | None:
+    """Startup (`routers/tasks.warm`): `_catch_up` on a daemon thread, so the
+    first listing never waits for it. None when there is nothing to do."""
+    try:
+        state = tasks_store.STATE_DIR
+        if not os.path.isdir(state) or not any(
+                n.startswith(_FORGET_PREFIX) or _PENDING_TAG in n for n in os.listdir(state)):
+            return None
+    except OSError:
+        return None
+    thread = threading.Thread(target=_catch_up, name="tasks-search-catch-up", daemon=True)
+    thread.start()
+    return thread
 
 
 # --------------------------------------------------------------------- query

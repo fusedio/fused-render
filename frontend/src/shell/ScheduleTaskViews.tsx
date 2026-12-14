@@ -2825,7 +2825,11 @@ export function TaskList({
   const preSearchKeys = useRef<Set<string> | null>(null);
   useLayoutEffect(() => {
     if (!groupBy || !groups) {
+      // A flat view keeps no baseline, so none may be restored later: a
+      // search made here and cleared on a grouped view starts fresh.
       heldKeys.current = null;
+      heldQuery.current = searchKey;
+      preSearchKeys.current = null;
       return;
     }
     if (heldQuery.current !== searchKey) {

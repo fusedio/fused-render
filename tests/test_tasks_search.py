@@ -354,7 +354,7 @@ def test_erase_takes_the_conversation_out_of_the_index(projects_dir, state_dir, 
     p = _write(projects_dir, "sess-a", [_user("romeo words"), _user("more romeo", i=1)])
     keep = _write(projects_dir, "sess-b", [_user("romeo elsewhere")])
     tasks_search.sync()
-    # Another stamp's cache holding the same conversation loses its rows too.
+    # Another build's index is never opened by this erase: it gets a marker.
     other = state_dir / "tasks-search-0000000000000000.sqlite"
     other.write_bytes(open(tasks_search.path(), "rb").read())
     client = TestClient(create_app(start_dir=str(tmp_path)))
@@ -372,9 +372,11 @@ def test_erase_takes_the_conversation_out_of_the_index(projects_dir, state_dir, 
     import sqlite3
     con = sqlite3.connect(str(other))
     try:
-        assert con.execute("SELECT COUNT(*) FROM msgs").fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM msgs").fetchone()[0] == 3
     finally:
         con.close()
+    [(_name, sid, path)] = tasks_search._forget_markers()
+    assert sid == "sess-a" and path == str(p)
 
 
 def test_forget_leaves_no_copy_of_the_words_on_disk(projects_dir, state_dir):
@@ -412,8 +414,8 @@ def test_forget_leaves_no_copy_of_the_words_on_disk(projects_dir, state_dir):
         held.close()
 
 
-def test_forget_drops_a_cache_it_cannot_edit(state_dir):
-    junk = state_dir / "tasks-search-ffffffffffffffff.sqlite"
+def test_forget_drops_its_own_index_when_it_cannot_edit_it(state_dir):
+    junk = state_dir / os.path.basename(tasks_search.path())
     junk.write_bytes(b"not a database")
     tasks_search.forget("sess-a")
     assert not junk.exists()
@@ -504,62 +506,84 @@ def test_a_blocked_checkpoint_is_retried_not_answered_by_deleting(projects_dir, 
     assert tasks_search._read_pending() == {os.path.basename(tasks_search.path()): "checkpoint"}
     assert {h["key"] for h in tasks_search.search("narwhal", _keys(keep))} == {"sess-b"}
     monkeypatch.setattr(tasks_search, "_checkpoint", real)
-    tasks_search.redo_pending()
+    tasks_search.redo_pending().join(5)
     assert tasks_search._read_pending() == {}
     assert not [n for n in os.listdir(state_dir) if ".pending-" in n]
 
 
-def _other_stamp(state_dir, name="tasks-search-1111111111111111.sqlite", strip_secure=True):
-    """A copy of this stamp's index under another stamp's name, as another
-    build (the installed app beside a dev server) would keep it — written
-    without secure-delete, like every build before it."""
-    import shutil
-    import sqlite3
-    con = sqlite3.connect(tasks_search.path())
-    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    con.close()
-    other = state_dir / name
-    shutil.copy(tasks_search.path(), other)
-    if strip_secure:
-        con = sqlite3.connect(str(other))
-        con.execute("DELETE FROM docs_config WHERE k='secure-delete'")
-        con.commit()
-        con.close()
-    return other
+def _as(monkeypatch, stamp):
+    """Run as the process of build `stamp`: every build sharing the state dir
+    has its own index file (the installed app beside a dev server)."""
+    monkeypatch.setattr(tasks_search, "_stamp", stamp * 16)
+    tasks_search.reset()
+    return tasks_search.path()
 
 
-def test_forget_scrubs_another_stamps_live_index_instead_of_deleting_it(projects_dir, state_dir):
-    # The app and a dev server share the state dir with different stamps: an
-    # erase in one must not delete the other's live index (review, #2797).
+def test_an_erase_never_opens_another_builds_index_and_it_catches_up(projects_dir, state_dir, monkeypatch):
+    # Two processes, two stamps, one state dir (review, #2924): A's erase only
+    # writes a marker; B applies it to ITS index at its next pass.
     import sqlite3
     word = b"zanzibarquokka"
     _write(projects_dir, "sess-a", [_user("the zanzibarquokka plan")])
     keep = _write(projects_dir, "sess-b", [_user("zanzibar other words")])
+    b_file = _as(monkeypatch, "b")
     tasks_search.sync()
-    other = _other_stamp(state_dir)
-    held = sqlite3.connect(str(other))  # the other process, reading its index
-    held.execute("SELECT COUNT(*) FROM files").fetchone()
+    a_file = _as(monkeypatch, "a")
+    tasks_search.sync()
+    opened = []
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(tasks_search.sqlite3, "connect",
+                        lambda target, *a, **k: (opened.append(str(target)), real_connect(target, *a, **k))[1])
+    (projects_dir / "-tmp-proj" / "sess-a.jsonl").unlink()
+    tasks_search.forget("sess-a", str(projects_dir / "-tmp-proj" / "sess-a.jsonl"))
+    assert opened and all(b_file not in o for o in opened)
+    assert word not in open(a_file, "rb").read()
+    monkeypatch.setattr(tasks_search.sqlite3, "connect", real_connect)
+    assert word in open(b_file, "rb").read() + (open(b_file + "-wal", "rb").read() if os.path.exists(b_file + "-wal") else b"")
+    _as(monkeypatch, "b")
+    tasks_search.sync()  # B's next pass
+    on_disk = open(b_file, "rb").read() + (open(b_file + "-wal", "rb").read() if os.path.exists(b_file + "-wal") else b"")
+    assert word not in on_disk
+    assert {h["key"] for h in tasks_search.search("zanzibar", _keys(keep))} == {"sess-b"}
+    con = real_connect(b_file)
     try:
-        (projects_dir / "-tmp-proj" / "sess-a.jsonl").unlink()
-        tasks_search.forget("sess-a")
-        assert other.exists()
-        assert [r[0] for r in held.execute("SELECT path FROM files")] == [str(keep)]
-        # Scrubbed by a merge, its format untouched (an older sqlite reads it).
-        assert held.execute("SELECT v FROM docs_config WHERE k='secure-delete'").fetchone() is None
-        assert word not in other.read_bytes()
-        assert not os.path.exists(str(other) + "-wal") or word not in open(str(other) + "-wal", "rb").read()
+        assert con.execute("SELECT COUNT(*) FROM forgot").fetchone()[0] == 1
     finally:
-        held.close()
+        con.close()
 
 
-def test_forget_deletes_the_files_prune_would_drop(projects_dir, state_dir):
+def test_another_builds_live_index_is_never_deleted_for_being_outranked(projects_dir, state_dir, monkeypatch):
     _write(projects_dir, "sess-a", [_user("yellow words")])
+    files = []
+    for stamp in "bcdefg":  # many builds, all written recently
+        files.append(_as(monkeypatch, stamp))
+        tasks_search.sync()
+    stale = _as(monkeypatch, "h")
     tasks_search.sync()
-    old = _other_stamp(state_dir, "tasks-search-2222222222222222.sqlite")
-    os.utime(old, (1, 1))  # past _MAX_AGE_S
-    fresh = _other_stamp(state_dir, "tasks-search-3333333333333333.sqlite")
-    tasks_search.forget("sess-z")
-    assert not old.exists() and fresh.exists()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(stale + suffix):
+            os.utime(stale + suffix, (1, 1))  # nothing wrote it for 14 days
+    _as(monkeypatch, "a")
+    monkeypatch.setattr(tasks_search, "_pruned", False)
+    tasks_search.sync()  # this build's first connection prunes
+    assert all(os.path.exists(f) for f in files)
+    assert not os.path.exists(stale)
+    tasks_search.forget("sess-z")  # an erase deletes nobody's file
+    assert all(os.path.exists(f) for f in files)
+
+
+def test_a_mark_from_a_failed_scrub_is_applied_at_the_next_pass(projects_dir, state_dir, monkeypatch):
+    word = b"cobaltheron"
+    _write(projects_dir, "sess-a", [_user("the cobaltheron note")])
+    tasks_search.sync()
+    con = tasks_search._connect()
+    con.execute("CREATE TABLE IF NOT EXISTS forgot (marker TEXT PRIMARY KEY)")
+    con.close()
+    tasks_search._write_forget("sess-a", None)  # as a scrub that never ran
+    (projects_dir / "-tmp-proj" / "sess-a.jsonl").unlink()
+    tasks_search.redo_pending().join(5)  # startup catch-up applies it
+    assert word not in open(tasks_search.path(), "rb").read()
+    assert _rows() == 0
 
 
 def test_parallel_forgets_keep_the_pass_stopped_until_the_last_one(projects_dir, state_dir, monkeypatch):
@@ -600,15 +624,17 @@ def test_parallel_forgets_keep_the_pass_stopped_until_the_last_one(projects_dir,
 
 
 def test_pending_marks_from_many_writers_are_all_kept(state_dir):
-    # Several processes share the state dir: no shared list to lose entries in.
+    # Processes of one stamp share its pending marks: none is lost.
     import threading
-    names = [f"tasks-search-{i:016d}.sqlite" for i in range(12)]
-    threads = [threading.Thread(target=tasks_search._mark_pending, args=(n, "checkpoint")) for n in names]
+    me = os.path.basename(tasks_search.path())
+    threads = [threading.Thread(target=tasks_search._mark_pending, args=(me, "checkpoint")) for _ in range(12)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert tasks_search._read_pending() == {n: "checkpoint" for n in names}
+    assert len([n for n in os.listdir(state_dir) if n.startswith(me + ".pending-")]) == 12
+    tasks_search._mark_pending("tasks-search-0000000000000000.sqlite", "unlink")
+    assert tasks_search._read_pending() == {me: "checkpoint"}  # another stamp's is not ours
 
 
 def test_a_mark_written_during_a_redo_stays(projects_dir, state_dir, monkeypatch):
@@ -628,55 +654,53 @@ def test_a_mark_written_during_a_redo_stays(projects_dir, state_dir, monkeypatch
 
 
 def test_a_redo_never_deletes_a_file_it_cannot_open(projects_dir, state_dir, monkeypatch):
-    # It may be another process's live index: left pending instead.
     import sqlite3
     _write(projects_dir, "sess-a", [_user("amber words")])
     tasks_search.sync()
-    other = _other_stamp(state_dir)
-    tasks_search._mark_pending(other.name, "checkpoint")
+    me = os.path.basename(tasks_search.path())
+    tasks_search._mark_pending(me, "checkpoint")
 
     def locked(*a, **k):
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(tasks_search.sqlite3, "connect", locked)
     tasks_search._redo_pending()
-    assert other.exists()
-    assert tasks_search._read_pending() == {other.name: "checkpoint"}
+    assert os.path.exists(tasks_search.path())
+    assert tasks_search._read_pending() == {me: "checkpoint"}
 
 
-def test_the_startup_redo_never_waits_for_a_pass(projects_dir, state_dir):
-    import threading
+def test_the_startup_catch_up_never_blocks_warm(projects_dir, state_dir):
     import time as _time
-    tasks_search._mark_pending("tasks-search-4444444444444444.sqlite", "unlink")
+    _write(projects_dir, "sess-a", [_user("ochre words")])
+    tasks_search.sync()
+    tasks_search._write_forget("sess-a", None)
     assert tasks_search._LOCK.acquire(timeout=5)  # a pass running
     try:
         t0 = _time.monotonic()
-        done = threading.Event()
-        threading.Thread(target=lambda: (tasks_search.redo_pending(), done.set())).start()
-        assert done.wait(2) and _time.monotonic() - t0 < 1
-        assert tasks_search._read_pending()  # left for the pass's own redo
+        thread = tasks_search.redo_pending()
+        assert thread is not None and _time.monotonic() - t0 < 0.5 and thread.is_alive()
     finally:
         tasks_search._LOCK.release()
-    tasks_search.redo_pending()
-    assert tasks_search._read_pending() == {}
+    thread.join(5)
+    assert _rows() == 0
 
 
 def test_a_file_the_os_will_not_delete_is_deleted_later(state_dir, monkeypatch):
-    old = state_dir / "tasks-search-0000000000000000.sqlite"
-    old.write_bytes(b"x")
+    own = state_dir / os.path.basename(tasks_search.path())
+    own.write_bytes(b"x")
     real = os.unlink
 
     def locked(p, *a, **k):
-        if str(p) == str(old):
+        if str(p) == str(own):
             raise PermissionError("in use")
         return real(p, *a, **k)
 
     monkeypatch.setattr(os, "unlink", locked)
     tasks_search.forget("sess-a")
-    assert old.exists() and tasks_search._read_pending() == {old.name: "unlink"}
+    assert own.exists() and tasks_search._read_pending() == {own.name: "unlink"}
     monkeypatch.setattr(os, "unlink", real)
-    tasks_search.redo_pending()
-    assert not old.exists() and tasks_search._read_pending() == {}
+    tasks_search.redo_pending().join(5)
+    assert not own.exists() and tasks_search._read_pending() == {}
 
 
 def test_a_re_ask_starts_a_pass_when_none_ever_ran(projects_dir, tmp_path, monkeypatch):

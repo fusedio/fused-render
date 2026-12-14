@@ -6447,8 +6447,9 @@ def warm() -> None:
     # that had queued behind the first build then ran a whole build of its
     # own, one after another: the log of a real launch shows the first listing
     # at 38 s and the next six at 2.7 s apiece behind it.
-    # A scrub an erase could not finish before the last process ended
-    # (`tasks_search.forget`): one exists check when there is none.
+    # Other builds' erases, and a scrub an erase could not finish, applied to
+    # this build's search index (`tasks_search.forget`) on a thread of its own:
+    # one directory read when there is none, and the listing never waits.
     try:
         tasks_search.redo_pending()
     except Exception:  # noqa: BLE001 - retried by the next search pass
