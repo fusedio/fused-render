@@ -39,14 +39,32 @@ export const INBOX_WEEK_S = 7 * 24 * 60 * 60;
 /** Has nothing moved on it for a week? A row with no time is not old. */
 const old = (at: number, nowMs: number): boolean => at > 0 && nowMs / 1000 - at > INBOX_WEEK_S;
 
-/** Does this task call for the reader? A row with no chat (no session) or an
- *  archived one never does. Unread is the server's count (`unread`), the same
- *  word every dot reads. An unread or blocked one that has not moved for a
- *  week has left the bar (D1640); one in progress never does. */
-export function inboxWantsTask(t: TaskPulseTask, nowMs: number = Date.now()): boolean {
+/** UNREAD, FROM ANYWHERE (D1661; owner, 2026-12-14: "we show all tasks, and
+ *  unread tasks from all tasks as well. unread independent of the tabs"): the
+ *  list is the open tabs' tasks again, and this is what joins them from every
+ *  other place — an unread task, or a blocked one (it waits on the reader, and
+ *  the favourites do not hold it while the flag is on). Not one merely in
+ *  progress: it comes when it has something to read. A row with no chat (no
+ *  session) or an archived one never does. Unread is the server's count
+ *  (`unread`), the same word every dot reads. One nothing has moved on for a
+ *  week has left the bar (D1640). */
+export function unreadAnywhere(t: TaskPulseTask, nowMs: number = Date.now()): boolean {
   if (t.status === "archived" || !t.session_id) return false;
-  if (taskColumn(t) === "in_progress") return true;
   return (isBlockedChat(t) || t.unread > 0) && !old(taskAt(t), nowMs);
+}
+
+/** THE LIST UNDER THE FLAG (D1661): every task of the open tabs (`tabs`, the
+ *  rail's own seats without the flag) bar the archived, then the unread from
+ *  anywhere (`unread`) that no tab seats already. */
+export function tabsAndUnread(tabs: readonly RailRow[], unread: readonly RailRow[]): RailRow[] {
+  const out = tabs.filter((s) => s.pulse.status !== "archived");
+  const seen = new Set(out.map((s) => s.pulse.key));
+  for (const s of unread) {
+    if (seen.has(s.pulse.key)) continue;
+    seen.add(s.pulse.key);
+    out.push(s);
+  }
+  return out;
 }
 
 /** Does this bot call for the reader? Hidden bots and experts never do. The
