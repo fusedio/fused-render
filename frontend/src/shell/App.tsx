@@ -475,7 +475,7 @@ function StatView({
               if (!listing) navigateUrl(workspace, { stay: true, replace: true });
             }} />
           </TopbarActions>
-          <Listing fsPath={fsPath} barChrome hasWorkbenchMode />
+          <Listing fsPath={fsPath} barChrome canvasModes />
         </>
       );
     } else if (s.is_dir && s.templates.length === 0) {
