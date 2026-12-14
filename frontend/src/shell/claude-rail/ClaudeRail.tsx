@@ -3579,7 +3579,14 @@ export function ClaudeRail({
           // A ring's caption rule: its window is its caption; where window A
           // shows no hover (beside the open panel, another window pinned) it
           // says its name in the rings' row.
-          {...doorHint(words, open || aHovers())}
+          // ON THE LEFT BAR IT OPENS ON A CLICK ONLY (D1661; owner,
+          // 2026-12-14: "single click on the + below tasks. on hover we show
+          // tooltip instead … in one window this hover + and on other window
+          // it is click. it should be click always now"): its list previewed
+          // on a hover only where window A hovers (`aHovers`: no panel open,
+          // no window pinned), the two behaviours the owner saw. Resting on
+          // it says its name; the rail on the right keeps its hover.
+          {...doorHint(words, open || (!plusPops && aHovers()))}
           aria-label={words}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -3587,7 +3594,9 @@ export function ClaudeRail({
           {...(open ? { "aria-controls": MORE_LIST_ID } : {})}
           onClick={(e) => pressMore(e, key)}
           onContextMenu={(e) => openMoreMenu(key, e)}
-          onPointerEnter={(e) => enterRing(key, e, intent)}
+          onPointerEnter={(e) => {
+            if (!plusPops) enterRing(key, e, intent);
+          }}
           onPointerLeave={() => intent.leaveRing("pointer")}
           onBlur={() => intent.leaveRing("focus")}
           onKeyDown={(e) => {

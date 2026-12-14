@@ -643,6 +643,28 @@ describe("the count item's list (owner, 2026-12-07: \"a small list like we have 
     expect(moreList(r)).not.toBeNull();
   });
 
+  test("on the left bar the count item opens on a click only: a hover says its name (D1661)", async () => {
+    const { setRailOnLeft } = await import("@platform/lib/rail-side");
+    setRailOnLeft(true);
+    try {
+      const r = await mount({ chats: MANY });
+      await act(async () => {
+        countItem(r).props.onPointerEnter({ pointerType: "mouse", buttons: 0, clientX: 30, clientY: 110, currentTarget: fakeEl() });
+        await tick(600);
+      });
+      expect(moreList(r)).toBeNull();
+      expect(countItem(r).props["data-hint"]).toBe(countItem(r).props["aria-label"]);
+      await press(countItem(r));
+      expect(moreRows(r)).toEqual(["h3", "h4", "h5"]);
+      // Its list is its caption while it stands.
+      expect(countItem(r).props["data-hint"]).toBe("");
+      await press(countItem(r));
+      expect(moreList(r)).toBeNull();
+    } finally {
+      setRailOnLeft(false);
+    }
+  });
+
   test("a row's press opens its chat in the panel — closed or open — and the list goes", async () => {
     const opened: string[] = [];
     const panel = { ...PANEL, openChat: (t: TaskPulseTask) => (opened.push(t.key), true) };

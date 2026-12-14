@@ -5997,6 +5997,7 @@ Amends D1630.
 
 ## D1640: The inbox holds a week, draws five rings, and its count list rows the rest (2026-12-13)
 Amends D1632.
+Amended by D1661 (the count item opens on a click only).
 - **Decision.** With "Inbox on the left bar" on: an unread or blocked task or bot nothing has moved on for seven days leaves the bar (one in progress always stays). The bar draws five rings at most, tasks and bots together; the rest are behind one count item whose list rows them and opens on "Mark all as read", which reads that list's items only. A list bot's hover card stands where window A does, at the list's top, not at the bar's foot. A bot's right-click offers Pin or Unpin. A task's window ⋮ and right-click offer "Mark as unread" with its chat on screen too: the mark is kept until that chat closes.
 - **Why.** Akshil, 2026-12-13: "left sidebar no more than a week"; "not more than 5 tasks shown +9 … mark all as read → only for the dropdown tasks"; "allow pin options … in right click"; "it should follow window A rule, not open in bottom"; "give option to make tasks unread in kebab menu". Asked, he chose "Unread and blocked" for the week and "Tasks and bots together" for the five.
 
@@ -6062,3 +6063,8 @@ Amends D1643.
 Amends D1621, D1622.
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
 - **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
+
+## D1661: The left bar's count item opens on a click only; a hover shows its caption (2026-12-14)
+Amends D1640.
+- **Decision.** With "Tasks on the left" on, the count item below the bar's task rings ("N +") no longer shows its list when the pointer rests on it. A click opens the list, as a click always did; resting on it shows its caption beside it. The list is unchanged (the unread tasks and bots behind the count, "Mark all as read"), and so are its rows' presses, its own press closing it, Escape and a press outside. The rail on the right keeps its hover.
+- **Why.** Akshil, 2026-12-14: "Single click on the + below tasks. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The list previewed only where the rail's windows hover (no panel open, no window pinned), so the same item opened on a hover in one window and on a click in another. D1660 answered this ask on the bar's top + (New tab); this is the item he meant.

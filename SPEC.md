@@ -14691,7 +14691,8 @@ off side.
   home; held, it wears the bar's one 28px highlight. A row of the count
   item's list ("N more tasks") opens that task's card too, where window A
   stands: the count item is the card's door (lit while it stands, Escape
-  returns to it, its press brings the list back). The bar's + is no door of
+  returns to it, its press brings the list back). AS OF D1661: on the left
+  bar the count item shows its list on a click only; a hover says its name. The bar's + is no door of
   the rail's windows: a press on it closes a temp card, as a press on the
   page does, and its menu opens alone. The panel's chat ring wears no tab. Every
   rule of the rail's windows is the same rule in a mirror: a card stands to
