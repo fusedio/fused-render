@@ -411,12 +411,15 @@ function SearchResults({
 
 // -- the folder view (D1653) ----------------------------------------------------
 
-/** Whether the dashboard was left open, kept across reloads. */
+/** Whether the dashboard was left open: this window's own memory
+ *  (sessionStorage, SPEC §52's "tab" kind — a fold's state, like the Tasks
+ *  list's group folds), so going into a bucket and back, or a reload, keeps
+ *  it; a new window starts closed. */
 const DASHBOARD_OPEN_KEY = "fused-render:s3-home-dashboard-open";
 
 function readDashboardOpen(): boolean {
   try {
-    return localStorage.getItem(DASHBOARD_OPEN_KEY) === "1";
+    return sessionStorage.getItem(DASHBOARD_OPEN_KEY) === "1";
   } catch {
     return false;
   }
@@ -424,8 +427,8 @@ function readDashboardOpen(): boolean {
 
 function writeDashboardOpen(open: boolean) {
   try {
-    if (open) localStorage.setItem(DASHBOARD_OPEN_KEY, "1");
-    else localStorage.removeItem(DASHBOARD_OPEN_KEY);
+    if (open) sessionStorage.setItem(DASHBOARD_OPEN_KEY, "1");
+    else sessionStorage.removeItem(DASHBOARD_OPEN_KEY);
   } catch {
     // Private mode / quota: the dashboard just starts closed next time.
   }
