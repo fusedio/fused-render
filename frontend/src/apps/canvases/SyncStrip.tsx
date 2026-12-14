@@ -126,7 +126,7 @@ export function SyncStrip({
   const sessionWait = !owned && merged.worst.leg === "disk_to_server" &&
     d2s.state === "pending" && d2s.waiting_on_session;
   const countdown = sessionWait && text.match(/\d+:\d{2}$/)?.[0];
-  const label = sessionWait ? `Waiting for Claude${countdown ? " · " + countdown : ""}` : text;
+  const label = sessionWait ? "Waiting for Claude" : text;
   // This page's own pull error first (it is the click the user just made),
   // else the server's reason for the failed pull leg.
   const pullErrorText = pulling
@@ -182,6 +182,11 @@ export function SyncStrip({
       >
         {label}
       </span>
+      {countdown && (
+        <span style={{ flex: "none", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+          {countdown}
+        </span>
+      )}
       {!owned && server && showPull && (
         // The server_to_disk segment: what changed, and the user's Pull —
         // for as long as the server-changed flag is up: stale, mid-pull
