@@ -4,7 +4,11 @@
 import { useMemo } from "react";
 import "../styles/home.css";
 import type { Task } from "@platform/lib/api";
+import { screenContext } from "@platform/lib/screen-context";
 import type { HomeSplit } from "@shell/claude-rail/claude-rail-lib";
+import { ResidentChat } from "../characters/ResidentChat";
+import { useCanvasBot } from "../characters/useCanvasBot";
+import { BotChatView, CanvasBotCard } from "./CanvasBotCard";
 import { HomeCard, type HomeCardProps } from "./HomeCard";
 import { Lists } from "./Lists";
 import { useLandingReads } from "./useLandingReads";
@@ -65,6 +69,20 @@ export function Home({
     recent,
     snapInvalidation,
   );
+  // THE CANVAS BOT (platform/lib/characters): inside a canvas, the bot that lives there has a card under the
+  // composer, and a press swaps this landing for its chat (one thread per canvas) until Back. Nothing for any
+  // other target, or where the bot is off or the server has none.
+  const bot = useCanvasBot(cardProps.file ?? null);
+  if (bot.chat) {
+    return (
+      <BotChatView character={bot.chat.character} canvas={bot.chat.resident.canvas.name} onBack={bot.close}>
+        <ResidentChat key={bot.chat.resident.id} resident={bot.chat.resident} model={bot.chat.character.model}
+          effort={bot.chat.character.effort} screenNote={screenContext} />
+      </BotChatView>
+    );
+  }
+  // A reload is bringing that chat back: neither view until the read answers, so the landing never flashes.
+  if (bot.restoring) return <div className="c-home" />;
 
   return (
     <div className="c-home">
@@ -82,6 +100,7 @@ export function Home({
             inside it (T:3245-3252). */}
         <div className="c-home-inner">
           <HomeCard {...cardProps} heldKey={heldKey ?? null} />
+          {bot.character ? <CanvasBotCard character={bot.character} resident={bot.resident} opening={bot.opening} onOpen={bot.open} /> : null}
           <Lists
             file={cardProps.file}
             recent={shown}

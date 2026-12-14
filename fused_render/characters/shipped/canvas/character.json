@@ -1,0 +1,10 @@
+{
+  "name": "Canvas Bot",
+  "about": "the bot that lives in each of your canvases, remembers what happened there, and learns how you work across all of them",
+  "scope": "canvas",
+  "face": {
+    "shape": "cloud",
+    "color": "#8a4fe0",
+    "icon": ""
+  }
+}

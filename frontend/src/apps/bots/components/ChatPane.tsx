@@ -15,15 +15,13 @@ import { act, clearContextOn, cur, eventsOf, onSelectChange, openDialog, useBots
 import { Composer, type ReplyTo } from "./Composer";
 import { Face } from "./Face";
 import { ReactionPicker, type ReactionReq } from "./ReactionPicker";
+import { CharacterMain } from "./CharacterMain";
 import { ExpertChat } from "./ExpertChat";
+import { CLEAR_ICON } from "./menuIcons";
 import { Thread } from "./Thread";
 import { Toast } from "./Toast";
 import { ThreadSearch } from "./ThreadSearch";
 import { ToBottom } from "./ToBottom";
-
-const CLEAR_ICON = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3a2.4 2.4 0 0 1 0-3.4l9.6-9.6a2.4 2.4 0 0 1 3.4 0l5.6 5.6a2.4 2.4 0 0 1 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" /></svg>
-);
 
 export function ChatPane() {
   useBots();
@@ -45,6 +43,8 @@ export function ChatPane() {
   // Something to clear (lib/commands canClear, shared with the composer's /clear): an idle bot whose newest shown
   // message is not already a Clear context marker.
   const clear = canClear(b, b ? eventsOf(b.id) : []), clearable = clear.ok;
+  // A character (Canvas Bot) has one chat per canvas: its column is the list of them, or the one that is open.
+  if (b?.character) return <CharacterMain key={b.id} c={b.character} />;
   return (
     <section className="chat">
       <header>

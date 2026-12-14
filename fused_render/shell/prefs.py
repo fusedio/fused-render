@@ -1540,6 +1540,14 @@ def _canvases_on_for_experts() -> None:
         scheduler.start()
     except Exception:  # noqa: BLE001
         logger.exception("experts: seeding after Canvases turned on failed")
+    try:  # the shipped characters (the Canvas Bot) wait for Canvases too
+        from fused_render.characters import scheduler as ch_scheduler
+        from fused_render.characters import seed as ch_seed
+
+        ch_seed.seed()
+        ch_scheduler.start()
+    except Exception:  # noqa: BLE001
+        logger.exception("characters: seeding after Canvases turned on failed")
 
 
 @router.get("/api/prefs")

@@ -3,6 +3,7 @@
 // (the store shows it in the banner) and logs anything slower than SLOW_MS. The store installs those hooks
 // (apiHooks) at load, so this module imports nothing from it.
 import type { Expert } from "@platform/lib/experts";
+import type { Character } from "@platform/lib/characters";
 
 // ------------------------------------------------------------------ wire types (§2) ----
 /** `note`: a muted harness line in the thread ("Already ran …", "Still waiting for Approve / Deny on …"); not a bubble, not reactable. */
@@ -209,9 +210,12 @@ export interface Bot {
   folders?: string[];
   /** "super": the one bot per Mac with Claude Code's own tools (docs §5 "Super Bot"); "expert": a row the page
    *  makes from /api/experts (docs/experts.md), not a bot the bots backend knows; absent for an ordinary bot. */
-  kind?: "bot" | "super" | "expert";
+  kind?: "bot" | "super" | "expert" | "character";
   /** Expert only: its row (state/store.ts expertBots). */
   expert?: Expert;
+  /** "character" only (a row the page makes from /api/characters: Canvas Bot, which lives in many canvases;
+   *  platform/lib/characters.ts): its row (state/store.ts characterBots). */
+  character?: Character;
   /** Super Bot's permission posture: ask before writes / edits / shell, or unattended (Claude's own judgement). */
   super_access?: "ask" | "full";
   face?: Face | null;

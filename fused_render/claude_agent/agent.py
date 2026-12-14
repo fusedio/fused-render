@@ -3027,6 +3027,59 @@ def _inside_experts_root(file: str) -> bool:
     return paths is not None and paths.is_inside_root(file)
 
 
+# Characters (docs/characters.md): a bot that lives in many canvases at once.
+# Its sessions (a resident's chat, a learning run) ride the same launch-spec
+# file an expert's do (`_EXPERT_SPEC_FILE`), from their own module: a start
+# key beginning `res-` or `char-` is theirs (an expert's id is 8 hex chars).
+# A task on a canvas gets what the canvas's bot knows instead
+# (`_CHARACTER_FILE`, characters/inject.py `task_context`), never both.
+_CHARACTER_FILE = "character.on"
+_CHARACTER_KEY_PREFIXES = ("res-", "char-")
+#: Claude Code only: the resident's grants (deny rules, plugin dirs) and a
+#: task's plugin are folded by `_claude_argv` alone.
+_CHARACTER_BACKENDS = ("claude",)
+#: The launch kinds only the server starts, with nobody watching: an
+#: expert's update, a character's two learning runs.
+_UNATTENDED_KINDS = ("update", "digest", "distill")
+#: The task tool that sends the canvas's bot a note, and the env var that
+#: makes the permission server list it.
+CHARACTER_NOTE_TOOL = "canvas_bot_note"
+_CHARACTER_ORIGIN_ENV = "FUSED_RENDER_CHARACTER_ORIGIN"
+
+
+def _character_key(key: str) -> bool:
+    return str(key or "").startswith(_CHARACTER_KEY_PREFIXES)
+
+
+def _launch_module(key: str):
+    """The module whose `spec` / `pinned` answer for start key `key`: the
+    characters' for one of theirs, else the experts'. None when not loaded."""
+    return sys.modules.get("fused_render.characters.launch" if _character_key(key)
+                           else "fused_render.experts.launch")
+
+
+def _inside_characters_root(file: str) -> bool:
+    """A string test against the server's loaded `paths` (False when none)."""
+    paths = sys.modules.get("fused_render.characters.paths")
+    return paths is not None and paths.is_inside_root(file)
+
+
+def _record_character(run_dir: str, file: str) -> None:
+    """A task whose target is in a canvas with a bot: record what the bot
+    hands it (its skills' plugin dir and the paragraph for the prompt),
+    decided once here in the server's process. Never raises."""
+    inject = sys.modules.get("fused_render.characters.inject")
+    if not (_origin() and inject is not None):
+        return
+    try:
+        ctx = inject.task_context(file)
+    except Exception:  # noqa: BLE001 — the bot is a convenience
+        ctx = None
+    if ctx:
+        with _private_open(os.path.join(run_dir, _CHARACTER_FILE)) as fh:
+            json.dump(ctx, fh)
+
+
 def _read_run_json(run_dir: str, name: str) -> "dict | None":
     try:
         with open(os.path.join(run_dir, name), encoding="utf-8") as fh:
@@ -5517,8 +5570,13 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     # expert tools instead (never both).
     spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
     task = None if spec or not _origin() else _read_run_json(run_dir, _EXPERTS_FILE)
+    # A task in a canvas that has a bot: the bot's skills and what it knows
+    # (`_record_character`). Never beside a launch spec.
+    char = None if spec or not _origin() else _read_run_json(run_dir, _CHARACTER_FILE)
+    task_env = {**({"FUSED_RENDER_EXPERT_ORIGIN": _origin()} if task else {}),
+                **({_CHARACTER_ORIGIN_ENV: _origin()} if char else {})}
     sp_mcp = ({"extra_servers": spec["mcp_servers"], "extra_env": spec["policy_env"]} if spec
-              else {"extra_env": {"FUSED_RENDER_EXPERT_ORIGIN": _origin()}} if task else {})
+              else {"extra_env": task_env} if task_env else {})
     cmd = [_claude_bin(), "-p", "--input-format", "stream-json",
            "--output-format", "stream-json",
            "--verbose", "--include-partial-messages",
@@ -5630,8 +5688,21 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
                     + ([f"mcp__{PERMISSION_SERVER}__{t}" for t in EXPERT_TOOLS[:2]]
                        + ["Read(//%s/*/%s)" % (_wire_path(d).lstrip("/"), tail)
                           for d in _both_spellings([task["root"]])
-                          for tail in ("memory.md", ".claude/skills/**")] if task else []))]
+                          for tail in ("memory.md", ".claude/skills/**")] if task else [])
+                    # A resident's canvas (characters/launch.py `read_dirs`):
+                    # it reads the clone it lives beside without a card. Read
+                    # rules, never `--add-dir`, as for the reference canvases.
+                    + ([_read_rule(d) for d in _both_spellings(
+                        [d for d in spec.get("read_dirs") or [] if isinstance(d, str)])]
+                       if spec else [])
+                    # A canvas task's note to the canvas's bot.
+                    + ([f"mcp__{PERMISSION_SERVER}__{CHARACTER_NOTE_TOOL}"] if char else []))]
     cmd += _plugin_argv(file, workbench=bool(spec and spec.get("workbench_skills")))
+    # A character's own skills (characters/plugin.py): a resident's chat
+    # names them in its launch spec, a canvas task in `character.on`.
+    for root in ((spec.get("plugin_dirs") or []) if spec else [char.get("plugin")] if char else []):
+        if isinstance(root, str) and root and os.path.isdir(root):
+            cmd += ["--plugin-dir", root]
     # BOTH targets get an --append-system-prompt here, and they get different
     # ones. A FILE target gets the scoping prompt. A DIRECTORY target that is an
     # APP FOLDER still does NOT get a scoping prompt — the session should be plain
@@ -5652,7 +5723,8 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     cmd += ["--append-system-prompt",
             _appended_prompt(file, pane, breakout=breakout, s3=s3)
             + (" " + spec["append"] if spec else "")
-            + (_experts_note(task) if task else "")]
+            + (_experts_note(task) if task else "")
+            + (str(char.get("note") or "") if char else "")]
     settings: dict = {}
     if breakout:
         # Forced, whatever the page asked for: `acceptEdits`/`auto`/`bypass`
@@ -5733,6 +5805,11 @@ def _claude_argv(run_dir: str, pane: bool, cli_mode: str | None,
     # above for a session in a live clone; alone for one started inside a
     # reference copy, which has no hooks and no wider read grant.
     denies = [_edit_rule(d) for d in _both_spellings(_canvas_readonly_dirs(file))]
+    if spec:
+        # A resident never edits its canvas (characters/launch.py
+        # `deny_dirs`): refused to every editing tool, in every mode.
+        denies += [_edit_rule(d) for d in _both_spellings(
+            [d for d in spec.get("deny_dirs") or [] if isinstance(d, str)])]
     if denies:
         deny = settings.setdefault("permissions", {}).setdefault("deny", [])
         deny += [rule for rule in denies if rule not in deny]
@@ -8018,9 +8095,14 @@ def _start(file: str, message: str, session_id: str, model: str,
         # An expert's main chat, breakout or update ("<id>:<kind>"): the
         # launch spec comes from the server. Its breakout passed the breakout
         # checks above, then runs as the expert, not research-only.
-        launch = sys.modules.get("fused_render.experts.launch")
+        # A character's key (`res-…`, `char-…`) is answered by its own
+        # module, and its sessions run on Claude Code only.
+        launch = _launch_module(expert)
         if launch is None:
             return {"error": "Experts are off", "reason": "experts_disabled"}
+        if _character_key(expert) and (backend not in _CHARACTER_BACKENDS or fork_at):
+            return {"error": "this bot's chat runs on Claude Code and cannot be forked",
+                    "reason": "unsupported", "backend": backend}
         if backend not in _EXPERT_BACKENDS or fork_at:
             return {"error": "an expert chat runs on Claude, Copilot or Cursor and cannot be forked",
                     "reason": "unsupported", "backend": backend}
@@ -8035,6 +8117,9 @@ def _start(file: str, message: str, session_id: str, model: str,
     elif _inside_experts_root(file):
         return {"error": "This folder is an expert's home; open it from the "
                          "Bots page.", "reason": "expert_home"}
+    elif _inside_characters_root(file):
+        return {"error": "This folder is a bot's own; open it from the "
+                         "Bots page.", "reason": "character_home"}
     if fork_at:
         if not session_id or backend != "claude":
             return {"error": "fork is only available for Claude chats",
@@ -8096,6 +8181,9 @@ def _start(file: str, message: str, session_id: str, model: str,
         # A task on an agent whose argv builder hands out the expert tools
         # (`_claude_argv`, `_copilot_argv`, `_cursor_argv`).
         _record_experts(run_dir, file)
+    if sp_spec is None and backend in _CHARACTER_BACKENDS and not breakout:
+        # A task in a canvas: what the canvas's bot knows (characters/inject.py).
+        _record_character(run_dir, file)
 
     # An unknown mode falls back to the strictest of the three rather than
     # erroring: a mangled param must not quietly buy more auto-approval than
@@ -8361,7 +8449,7 @@ def _start(file: str, message: str, session_id: str, model: str,
     # to say), not for every Claude session there is.
     # Not for an expert's update: it runs inside the main chat, whose pills
     # must keep the chat's own settings, not the update's.
-    if not (sp_spec and sp_spec["kind"] == "update"):
+    if not (sp_spec and sp_spec["kind"] in _UNATTENDED_KINDS):
         _record_settings(new_session_id or session_id, model, effort,
                          backend if backend in _SELF_MINTED_ID_BACKENDS else "",
                          named_permission)
@@ -9612,7 +9700,7 @@ def _send(run_id: str, message: str, read_dirs: str = "", model: str = "",
     sp_spec = _read_run_json(run_dir, _EXPERT_SPEC_FILE)
     pinned_effort = False
     if sp_spec and "model" in sp_spec:
-        launch = sys.modules.get("fused_render.experts.launch")
+        launch = _launch_module(sp_spec.get("key"))
         pin = (launch.pinned(sp_spec.get("key")) if launch is not None and sp_spec.get("key") else None) or sp_spec
         model, effort = str(pin.get("model") or ""), str(pin.get("effort") or "")
         # A pin of "" is the agent's own default, which IS a level, so a host
@@ -14478,6 +14566,15 @@ def _poll(run_id: str, file: str = "", app_reads: bool = False,
                         meta["file"], _run_chat_id(run_dir))
                 except Exception:  # noqa: BLE001
                     theirs = False
+                # Characters: a turn of a resident's chat or of a learning
+                # run commits in the bot's own home; a task's turn in a
+                # canvas is noted for that canvas's next learning run.
+                chist = sys.modules.get("fused_render.characters.history")
+                try:
+                    theirs = (chist is not None and chist.turn_ended(
+                        meta["file"], _run_chat_id(run_dir))) or theirs
+                except Exception:  # noqa: BLE001
+                    pass
                 if not theirs:
                     _commit_turn(meta["file"], meta.get("message", ""), backend)
             except OSError:
@@ -17329,7 +17426,7 @@ def main(action: str = "start", file: str = "", message: str = "",
                       typed=typed, breakout=breakout in ("1", "resume"),
                       breakout_resume=breakout == "resume",
                       # "<id>:main" / "<id>:breakout"; an update is started by the server only.
-                      expert="" if expert.endswith(":update") else expert)
+                      expert="" if expert.rpartition(":")[2] in _UNATTENDED_KINDS else expert)
     if action == "poll":
         # `file` rides along so the poll can refuse a run that is not about
         # this page's target (see _poll) — optional, because not every caller

@@ -207,11 +207,18 @@ def resolve_target(value, field: str = "target"):
 
 
 EXPERT_HOME = "This folder is an expert's home; open it from the Bots page."
+CHARACTER_HOME = "This folder is a bot's own; open it from the Bots page."
 
 
 def expert_home_refusal(resolved: str):
     """A 400 for a NEW TASK whose target is inside the experts root (agent._start refuses such a start with the
     same sentence; refusing here, before anything is stored, leaves no broken row). A pure string test."""
+    try:
+        from fused_render.characters import paths as ch_paths  # noqa: PLC0415
+        if ch_paths.is_inside_root(resolved):  # a character's folders are its own too (docs/characters.md)
+            return JSONResponse({"error": CHARACTER_HOME, "reason": "character_home"}, status_code=400)
+    except Exception:  # noqa: BLE001 — cannot tell: the start's own refusal still stands
+        pass
     try:
         from fused_render.experts import paths as sp_paths  # noqa: PLC0415
         if not sp_paths.is_inside_root(resolved):

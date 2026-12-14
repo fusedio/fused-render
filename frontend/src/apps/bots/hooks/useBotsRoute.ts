@@ -4,14 +4,14 @@
 //
 // Subscribed through a KEY, not a counter: `fused:urlchange` also fires for every fused.params write an embedded app
 // makes (the side app on a pan, a card on a toggle), and the whole page re-rendering at that rate would be new. The
-// snapshot is the route's identity (kind, id, folder, task); React re-renders only when that string changes.
+// snapshot is the route's identity (kind, id, session, folder, task); React re-renders only when that string changes.
 import { useMemo, useSyncExternalStore } from "react";
 import { NAV_EVENT } from "@platform/lib/router";
 import { parseBotsPath, type BotsRoute } from "../routes";
 
 const EVENTS = ["popstate", NAV_EVENT, "fused:urlchange"];
 const keyOf = (r: BotsRoute): string =>
-  r.kind === "bot" ? `bot|${r.id}` : r.kind === "tasks" ? `tasks|${r.task || ""}` : r.kind === "apps" ? `apps|${r.folder || ""}` : r.kind;
+  r.kind === "bot" ? `bot|${r.id}|${r.session || ""}` : r.kind === "tasks" ? `tasks|${r.task || ""}` : r.kind === "apps" ? `apps|${r.folder || ""}` : r.kind;
 const read = (): string => (typeof location === "undefined" ? "list" : keyOf(parseBotsPath(location.pathname, location.search)));
 function subscribe(l: () => void): () => void {
   for (const ev of EVENTS) window.addEventListener(ev, l);
