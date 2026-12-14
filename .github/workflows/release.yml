@@ -413,6 +413,10 @@ jobs:
           # would mask a release.
           aws s3 cp dist/macos-latest.json "s3://${S3_BUCKET}/${MACOS_PREFIX}/latest.json" \
             --cache-control no-cache
+          # Builds 0.9.13-0.9.18 with "Include beta releases" on poll beta.json
+          # (#2919, reverted). Mirror the stable manifest there so they update.
+          aws s3 cp dist/macos-latest.json "s3://${S3_BUCKET}/${MACOS_PREFIX}/beta.json" \
+            --cache-control no-cache
 
       - name: Update the rollback release index
         # releases.json beside latest.json: the last few releases, each the
@@ -631,6 +635,10 @@ jobs:
             dist/macos-x86_64-latest.json
           aws s3 cp dist/macos-x86_64-latest.json "s3://${S3_BUCKET}/${MACOS_PREFIX}/latest.json" \
             --cache-control no-cache
+          # Builds 0.9.13-0.9.18 with "Include beta releases" on poll beta.json
+          # (#2919, reverted). Mirror the stable manifest there so they update.
+          aws s3 cp dist/macos-x86_64-latest.json "s3://${S3_BUCKET}/${MACOS_PREFIX}/beta.json" \
+            --cache-control no-cache
 
       - name: Update the rollback release index
         # releases.json beside latest.json: the last few releases, each the
@@ -757,6 +765,10 @@ jobs:
           # no-cache: the updater polls this fixed name; a stale CDN copy
           # would mask a release.
           aws s3 cp dist/linux-latest.json "s3://${S3_BUCKET}/${LINUX_PREFIX}/latest.json" \
+            --cache-control no-cache
+          # Builds 0.9.13-0.9.18 with "Include beta releases" on poll beta.json
+          # (#2919, reverted). Mirror the stable manifest there so they update.
+          aws s3 cp dist/linux-latest.json "s3://${S3_BUCKET}/${LINUX_PREFIX}/beta.json" \
             --cache-control no-cache
 
       - name: Update the rollback release index
