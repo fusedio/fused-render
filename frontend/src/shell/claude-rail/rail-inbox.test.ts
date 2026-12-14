@@ -2,25 +2,38 @@
 import { describe, expect, test } from "bun:test";
 import type { TaskPulseTask } from "@platform/lib/api";
 import type { BotPulseRow } from "@platform/lib/botsPulse";
-import { inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, inboxWantsTask } from "./rail-inbox";
+import { inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, tabsAndUnread, unreadAnywhere } from "./rail-inbox";
 
 const task = (over: Partial<TaskPulseTask>): TaskPulseTask =>
   ({ key: "k", status: "done", unread: 0, session_id: "s", ...over }) as TaskPulseTask;
 const bot = (over: Partial<BotPulseRow>): BotPulseRow => ({ id: "b", status: "idle", seq: 3, ...over }) as BotPulseRow;
 const none = new Set<string>();
 
-describe("inboxWantsTask", () => {
-  test("blocked, needs attention, in progress and unread are wanted", () => {
-    expect(inboxWantsTask(task({ status: "blocked" }))).toBe(true);
-    expect(inboxWantsTask(task({ status: "needs_attention" }))).toBe(true);
-    expect(inboxWantsTask(task({ status: "in_progress" }))).toBe(true);
-    expect(inboxWantsTask(task({ status: "done", unread: 2 }))).toBe(true);
+describe("unreadAnywhere (D1661)", () => {
+  test("unread, blocked and needs attention join the list from anywhere", () => {
+    expect(unreadAnywhere(task({ status: "blocked" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "needs_attention" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "done", unread: 2 }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "in_progress", unread: 1 }))).toBe(true);
   });
 
-  test("a read, finished task is not; nor an archived one, nor a row with no chat", () => {
-    expect(inboxWantsTask(task({ status: "done", unread: 0 }))).toBe(false);
-    expect(inboxWantsTask(task({ status: "archived", unread: 3 }))).toBe(false);
-    expect(inboxWantsTask(task({ status: "in_progress", session_id: "" }))).toBe(false);
+  test("a read one does not, in progress or finished; nor an archived one, nor a row with no chat", () => {
+    expect(unreadAnywhere(task({ status: "in_progress" }))).toBe(false);
+    expect(unreadAnywhere(task({ status: "done", unread: 0 }))).toBe(false);
+    expect(unreadAnywhere(task({ status: "archived", unread: 3 }))).toBe(false);
+    expect(unreadAnywhere(task({ status: "done", unread: 2, session_id: "" }))).toBe(false);
+  });
+});
+
+describe("tabsAndUnread (D1661): the open tabs' tasks, then the unread from anywhere", () => {
+  const seat = (key: string, over: Partial<TaskPulseTask> = {}) => ({ pulse: task({ key, ...over }), row: null });
+  test("every tab task stays, read or not; an archived one does not; an unread one is seated once", () => {
+    const tabs = [seat("a"), seat("b", { unread: 1 }), seat("gone", { status: "archived" })];
+    const unread = [seat("b", { unread: 1 }), seat("far", { unread: 3 })];
+    expect(tabsAndUnread(tabs, unread).map((s) => s.pulse.key)).toEqual(["a", "b", "far"]);
+  });
+  test("no tab open on a task's place: the unread alone", () => {
+    expect(tabsAndUnread([], [seat("far", { unread: 1 })]).map((s) => s.pulse.key)).toEqual(["far"]);
   });
 });
 
@@ -31,15 +44,14 @@ describe("the week's limit", () => {
   const at = (daysAgo: number) => now / 1000 - daysAgo * 24 * 60 * 60;
 
   test("unread or blocked for more than a week: not wanted; within it: wanted", () => {
-    expect(inboxWantsTask(task({ status: "done", unread: 2, happened_at: at(8) }), now)).toBe(false);
-    expect(inboxWantsTask(task({ status: "blocked", happened_at: at(8) }), now)).toBe(false);
-    expect(inboxWantsTask(task({ status: "done", unread: 2, happened_at: at(6) }), now)).toBe(true);
-    expect(inboxWantsTask(task({ status: "blocked", last_active: at(6) }), now)).toBe(true);
+    expect(unreadAnywhere(task({ status: "done", unread: 2, happened_at: at(8) }), now)).toBe(false);
+    expect(unreadAnywhere(task({ status: "blocked", happened_at: at(8) }), now)).toBe(false);
+    expect(unreadAnywhere(task({ status: "done", unread: 2, happened_at: at(6) }), now)).toBe(true);
+    expect(unreadAnywhere(task({ status: "blocked", last_active: at(6) }), now)).toBe(true);
   });
 
-  test("in progress always stays; a row with no time is not old", () => {
-    expect(inboxWantsTask(task({ status: "in_progress", happened_at: at(30) }), now)).toBe(true);
-    expect(inboxWantsTask(task({ status: "done", unread: 1 }), now)).toBe(true);
+  test("a row with no time is not old", () => {
+    expect(unreadAnywhere(task({ status: "done", unread: 1 }), now)).toBe(true);
   });
 
   test("bots: the same rule", () => {
@@ -67,7 +79,7 @@ describe("inboxWantsBot", () => {
 
 describe("inboxKeep", () => {
   const rows = [task({ key: "a", unread: 1 }), task({ key: "b" }), task({ key: "c" })];
-  const keys = (o: Parameters<typeof inboxKeep>[3]) => inboxKeep(rows, (t) => t.key, inboxWantsTask, o).map((t) => t.key);
+  const keys = (o: Parameters<typeof inboxKeep>[3]) => inboxKeep(rows, (t) => t.key, unreadAnywhere, o).map((t) => t.key);
 
   test("only what calls for the reader", () => {
     expect(keys({ was: none, open: none })).toEqual(["a"]);
