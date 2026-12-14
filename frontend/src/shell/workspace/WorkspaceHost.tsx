@@ -2848,6 +2848,32 @@ export default function WorkspaceHost({
       />
   );
   const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
+  // A RIGHT-CLICK ON THE STRIP'S EMPTY SPACE (TabStrip `onEmptyMenu`) opens
+  // the strip's + menu, as ⌘T does (`newTab`). One callback for the memoed
+  // strip.
+  const openNewMenuFromStrip = useCallback(() => {
+    live.current.newTab();
+  }, []);
+  // …AND ON THE LEFT BAR'S EMPTY SPACE, the bar's + menu (D1616), held as a
+  // click on its door holds it. The bar is the shell's (GlobalSidebar) and
+  // the rail is drawn into it through a portal, so this listens on the
+  // document: a right-click inside #sidebar that nothing else took (a door's
+  // or a row's own menu prevents the default) and that is not on a control.
+  const railPlusShown = tasksLeft && !!(railTopSeat || railSeat);
+  useEffect(() => {
+    if (!railPlusShown) return;
+    const onMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (!at?.closest("#sidebar")) return;
+      if (at.closest("button, a, input, textarea, select, [role='button'], [role='menuitem'], [role='tab'], [role='link']")) return;
+      e.preventDefault();
+      setRailMenu(true);
+      setRailHold((n) => n + 1);
+    };
+    document.addEventListener("contextmenu", onMenu);
+    return () => document.removeEventListener("contextmenu", onMenu);
+  }, [railPlusShown]);
   const railPlus = useMemo(
     () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
     [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag, homeTabHref],
@@ -2928,6 +2954,7 @@ export default function WorkspaceHost({
           onPin={doors.onPin}
           onReorder={doors.onReorder}
           plus={plus}
+          onEmptyMenu={openNewMenuFromStrip}
           endGap={tasksLeft}
           tail={stripTail}
         />

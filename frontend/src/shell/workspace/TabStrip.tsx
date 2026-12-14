@@ -265,6 +265,7 @@ function TabStrip({
   onPin,
   onReorder,
   plus,
+  onEmptyMenu,
   endGap = false,
   tail = null,
 }: {
@@ -281,6 +282,9 @@ function TabStrip({
   onReorder?: (id: string, to: number) => void;
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
+  /** A right-click on the bar's empty space (not a tab, not a button): the
+   *  host opens the + menu, as the + does. */
+  onEmptyMenu?: () => void;
   /** THE BAR'S END (header, "THE END GAP"; D1624): keep `END_GAP` px clear
    *  between the + and the bar's right edge, and show the chevron — beside
    *  the + — only once the tabs reach it (D1626). */
@@ -614,7 +618,21 @@ function TabStrip({
   };
 
   return (
-    <div className={"ws-strip-bar" + (endGap ? " has-end" : "") + (full ? " is-full" : "")} onPointerLeave={() => setHold(null)}>
+    <div
+      className={"ws-strip-bar" + (endGap ? " has-end" : "") + (full ? " is-full" : "")}
+      onPointerLeave={() => setHold(null)}
+      // THE BAR'S EMPTY SPACE, RIGHT-CLICKED (owner, 2026-12-14: "on right
+      // clicking on the empty space in the top tab bar, we should show the
+      // dropdown … we do when we click on the new tab plus"): the + menu. A
+      // tab has its own menu (it stops the event); a button is left alone.
+      onContextMenu={(e) => {
+        if (!onEmptyMenu) return;
+        const at = e.target instanceof Element ? e.target : null;
+        if (at?.closest("button, a, input, [role='tab']")) return;
+        e.preventDefault();
+        onEmptyMenu();
+      }}
+    >
       {/* Its popup is a portal: the pointer moving onto it leaves the bar
           with no `pointerleave` here (a React child still), so its coming up
           lets go of the hold. */}
