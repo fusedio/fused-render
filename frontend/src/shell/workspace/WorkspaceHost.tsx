@@ -719,8 +719,17 @@ export default function WorkspaceHost({
     // that bypassed it (a plain anchor, a location.assign): open that page as
     // a tab, put the pinned one back where it stood.
     // Not on a traversal: Back / Forward within the tab is the reader's own
-    // history, wherever it was before the pin.
-    if (t.pinned && !traversed && loc && !samePinnedPage(t.url, loc) && !panelPinLanding(t.url, loc)) {
+    // history, wherever it was before the pin. Nor on a Back that comes as a
+    // whole-document load onto a page that may stand in two tabs (D1670): it
+    // is the same step (CodeRabbit on #2949).
+    if (
+      t.pinned &&
+      !traversed &&
+      !(replayed && loc && canDuplicateTab(loc)) &&
+      loc &&
+      !samePinnedPage(t.url, loc) &&
+      !panelPinLanding(t.url, loc)
+    ) {
       const back = isHomeUrl(t.url) ? HOME_URL : t.url;
       try {
         iframe.contentWindow?.location.replace(back);
