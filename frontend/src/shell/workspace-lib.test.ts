@@ -240,10 +240,8 @@ describe("workspaceKeyAction", () => {
     expect(press("k")).toBe("prev");
     expect(press("Enter")).toBe("open");
     expect(press("x")).toBe("close");
-    expect(press("p")).toBe("pin");
-    expect(press("p", { metaKey: true })).toBeNull();
-    expect(press("p", {}, { typing: true, paletteOpen: false })).toBeNull();
-    expect(press("p", {}, { typing: false, paletteOpen: true })).toBeNull();
+    // Pins are gone (Favourites replaced them): `p` is no longer bound.
+    expect(press("p")).toBeNull();
     expect(press("c")).toBe("new");
     expect(press("/")).toBe("search");
     expect(press("n")).toBe("needs");
@@ -392,7 +390,7 @@ describe("workspaceGroup / groupTasks", () => {
       task({ key: "never", started: 8, status: "upcoming" }),
       task({ key: "soon", started: 7, next_run: NOW + 60 }),
     ];
-    const grouped = groupTasks(rows, () => facts(), NOW, new Set());
+    const grouped = groupTasks(rows, () => facts(), NOW);
     expect(grouped.map((x) => [x.key, x.tasks.map((t) => t.key)])).toEqual([["upcoming", ["soon", "late", "never"]]]);
   });
   test("groups come in order, empty ones omitted, rows keep their order", () => {
@@ -406,7 +404,7 @@ describe("workspaceGroup / groupTasks", () => {
       task({ key: "g", next_run: NOW + 600 }),
       task({ key: "h", ...pr, ...idle }),
     ];
-    const grouped = groupTasks(rows, (t) => (t.key === "h" ? open : facts()), NOW, new Set());
+    const grouped = groupTasks(rows, (t) => (t.key === "h" ? open : facts()), NOW);
     expect(grouped.map((x) => [x.key, x.label, x.tasks.map((t) => t.key)])).toEqual([
       ["needs", "Needs you", ["b"]],
       ["working", "Working", ["f"]],
@@ -416,25 +414,27 @@ describe("workspaceGroup / groupTasks", () => {
       ["clear", "Safe to archive", ["a", "c"]],
       ["archived", "Archived", ["d"]],
     ]);
-    expect(groupTasks([rows[1], rows[3]], () => facts(), NOW, new Set()).map((x) => x.key)).toEqual(["needs", "archived"]);
+    expect(groupTasks([rows[1], rows[3]], () => facts(), NOW).map((x) => x.key)).toEqual(["needs", "archived"]);
   });
 });
 
-test("pinned tasks lead in their own group; archived ones stay archived; row order is kept", () => {
+test("starred tasks lead in Favourites, newest star first; archived ones stay archived; row order is kept otherwise", () => {
   const idle = { last_active: NOW - 25 * 3600 };
   const rows = [
     task({ key: "a", ...idle }),
-    task({ key: "b", status: "needs_attention" }),
-    task({ key: "c", status: "archived" }),
-    task({ key: "d", ...idle }),
+    task({ key: "b", status: "needs_attention", starred: true, starred_at: NOW - 100 }),
+    task({ key: "c", status: "archived", starred: true, starred_at: NOW - 5 }),
+    task({ key: "d", ...idle, starred: true, starred_at: NOW - 10 }),
+    task({ key: "e", ...idle, starred: true }),
+    task({ key: "f", ...idle, starred: true, starred_at: null }),
   ];
-  const grouped = groupTasks(rows, () => facts(), NOW, new Set(["d", "b", "c", "gone"]));
+  const grouped = groupTasks(rows, () => facts(), NOW);
   expect(grouped.map((x) => [x.key, x.label, x.tasks.map((t) => t.key)])).toEqual([
-    ["pinned", "Pinned", ["b", "d"]],
+    ["favourites", "Favourites", ["d", "b", "e", "f"]],
     ["clear", "Safe to archive", ["a"]],
     ["archived", "Archived", ["c"]],
   ]);
-  expect(groupCollapsed("pinned", {})).toBe(false);
+  expect(groupCollapsed("favourites", {})).toBe(false);
 });
 
 test("a group shows GROUP_CAP cards until expanded", () => {
@@ -497,9 +497,9 @@ describe("dirtyBadge", () => {
   });
 });
 
-test("a pinned idle task with no holds goes to Pinned; unpinned it is Safe to archive", () => {
-  const t = task({ key: "i", last_active: NOW - ARCHIVE_IDLE_SECONDS - 1 });
-  const keys = (pins: string[]) => groupTasks([t], () => facts(), NOW, new Set(pins)).map((x) => x.key);
-  expect(keys(["i"])).toEqual(["pinned"]);
-  expect(keys([])).toEqual(["clear"]);
+test("a starred idle task with no holds goes to Favourites; unstarred it is Safe to archive", () => {
+  const base = { key: "i", last_active: NOW - ARCHIVE_IDLE_SECONDS - 1 };
+  const keys = (starred: boolean) => groupTasks([task({ ...base, starred })], () => facts(), NOW).map((x) => x.key);
+  expect(keys(true)).toEqual(["favourites"]);
+  expect(keys(false)).toEqual(["clear"]);
 });
