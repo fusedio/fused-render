@@ -9,7 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject } from "react";
 import { enterIsNewline } from "@platform/lib/host";
 import { screenContext } from "@platform/lib/screen-context";
-import { api, rawFileUrl, request, type Bot } from "../lib/api";
+import { api, markBotSeen, rawFileUrl, request, type Bot } from "../lib/api";
 import { canClear, commandFor, matchCommands, slashQuery, type Command } from "../lib/commands";
 import { jobNote } from "../lib/dictation";
 import { botStuck, IGNORE_NOT_LANDED, runningStatusText } from "../lib/derive";
@@ -17,6 +17,7 @@ import { fmtBytes, fmtSecs } from "../lib/format";
 import { isBotsPath } from "../routes";
 import { act, errMsg, eventsOf, markSeen, poll, setBase, setScrollToEnd, showBanner, useBotsSelector } from "../state/store";
 import { StuckBanner, StuckNotLanded, type StuckAction } from "@platform/ui/StuckBanner";
+import { announceBotsChanged } from "@platform/lib/botsPulse";
 
 export interface ReplyTo { seq: number; text: string }
 
@@ -398,6 +399,7 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
         setBase(b.id, b.seq);
         markSeen(b.id, b.seq);
         await api.send(b.id, stuck.retry!);
+        announceBotsChanged();
         await poll();
       },
     }] : []),
@@ -408,6 +410,11 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
         const out = await api.ignore(b.id);
         if (out?.status === "error") throw new StuckNotLanded(IGNORE_NOT_LANDED);
         markSeen(b.id, b.seq);
+        // Every left-bar ring, here and in every other document (a second tab, the shell around this card), asks now —
+        // once the read mark is on the server too, so their answer is not still "unread" (markSeen's own POST is
+        // fire-and-forget; the server never lowers the mark, so a second one is harmless).
+        await markBotSeen(b.id, b.seq).catch(() => {});
+        announceBotsChanged();
         await poll();
       } },
   ];

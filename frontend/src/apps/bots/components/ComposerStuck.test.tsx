@@ -68,6 +68,17 @@ describe("the red bot's banner in Composer", () => {
     expect(stuckButtons(r).every((b) => !b.props.disabled)).toBe(true);
   });
 
+  test("a refused Retry says the server's words, not its JSON", async () => {
+    seed({ a: [ev(1, "user", "find a laptop"), ev(2, "error", "boom")] });
+    answer = (u) => Promise.resolve(u.endsWith("/send")
+      ? new Response('{"detail":"busy"}', { status: 409, statusText: "Conflict", headers: { "Content-Type": "application/json" } })
+      : json({ ok: true }));
+    const { r } = mount(bot({}));
+    await act(async () => { stuckButtons(r).find((b) => b.props.children === "Retry")!.props.onClick(); });
+    await act(async () => { await new Promise((ok) => setTimeout(ok, 0)); });
+    expect(line(r).props.children).toBe("Retry did not go through: busy");
+  });
+
   test("keyed by its bot: another bot in the same Composer never wears the last one's press", async () => {
     seed({ a: [], b: [] });
     let release!: () => void;

@@ -414,6 +414,16 @@ export class ApiError extends Error {
  *  holds the workspace claim. The page offers to take it over (POST /api/bots/workspace/take). */
 export function isWorkspaceBusy(e: unknown): e is ApiError { return e instanceof ApiError && e.status === 409 && e.body?.reason === "workspace_busy"; }
 
+/** A refusal's sentence for the reader: the server's `{error}`, else a route's plain `{detail}` (an HTTPException, e.g.
+ *  a 409 `"busy"`), else a plain-text body; never a body of raw JSON — that reads "HTTP 409", as the task banner's do. */
+export function apiErrorText(data: unknown, text: string, status: number, statusText = ""): string {
+  const o = data && typeof data === "object" ? (data as { error?: unknown; detail?: unknown }) : null;
+  for (const v of [o?.error, o?.detail, data]) if (typeof v === "string" && v.trim()) return v.trim();
+  const plain = text.trim();
+  if (plain && data === null && !/^[[{]/.test(plain)) return plain;
+  return `HTTP ${status}${statusText ? ` ${statusText}` : ""}`;
+}
+
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export async function request<T>(method: Method, url: string, body?: unknown, label?: string): Promise<T> {
   const t0 = performance.now(), name = label || url.replace(/^\/api\/(bots\/)?/, "").split("?")[0] || "status";
@@ -431,8 +441,7 @@ export async function request<T>(method: Method, url: string, body?: unknown, la
     let data: unknown = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!r.ok) {
-      const err = data && typeof data === "object" ? (data as { error?: unknown }).error : undefined;
-      const msg = (err ? String(err) : "") || text.trim() || `${r.status} ${r.statusText}`;
+      const msg = apiErrorText(data, text, r.status, r.statusText);
       throw new ApiError(msg, r.status, data && typeof data === "object" ? (data as Record<string, unknown>) : null);
     }
     return data as T;
