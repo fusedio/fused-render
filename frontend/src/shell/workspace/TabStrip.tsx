@@ -283,8 +283,8 @@ function TabStrip({
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
   /** A right-click on the bar's empty space (not a tab, not a button): the
-   *  host opens the + menu, as the + does. */
-  onEmptyMenu?: () => void;
+   *  host opens the + menu at that point. */
+  onEmptyMenu?: (at: { x: number; y: number }) => void;
   /** THE BAR'S END (header, "THE END GAP"; D1624): keep `END_GAP` px clear
    *  between the + and the bar's right edge, and show the chevron — beside
    *  the + — only once the tabs reach it (D1626). */
@@ -630,7 +630,7 @@ function TabStrip({
         const at = e.target instanceof Element ? e.target : null;
         if (at?.closest("button, a, input, [role='tab']")) return;
         e.preventDefault();
-        onEmptyMenu();
+        onEmptyMenu({ x: e.clientX, y: e.clientY });
       }}
     >
       {/* Its popup is a portal: the pointer moving onto it leaves the bar
