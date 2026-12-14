@@ -3020,7 +3020,7 @@ function ChatBody(props: ChatBodyProps) {
         // taken and cleared before this ran. A follow-up is the existing answer
         // to "something wants to send while a turn is live" (T:19250-19266).
         if (controller.getState().status === "idle") await sender.sendMessage(ask);
-        else await sender.sendFollowUp(ask);
+        else await sender.sendFollowUp(ask, { orStart: true });
         if (cancelled) return;
         markReady();
       } else if (sessionId || runId) {
@@ -4484,10 +4484,14 @@ function ChatBody(props: ChatBodyProps) {
             ...(optimisticKey ? { optimisticKey } : {}),
             ...(queueClaim ? { queueClaim } : {}),
             clientId,
-            // A drained line was typed to be said whatever the run does: if
-            // the run it waited behind has ended by now, it opens a fresh turn
-            // rather than coming back "no run to attach" (`orStart`).
-            ...(parked ? { orStart: true } : {}),
+            // Every line was typed to be said whatever the run does: if the
+            // run it was routed to (or parked behind) has ended by now, it
+            // opens a fresh turn rather than coming back "no run to attach"
+            // (`orStart`). A direct follow-up needs it as much as a parked
+            // one: the status the composer routed on is a render old, and
+            // the queue check and `beginSend` above are awaits the turn can
+            // end inside.
+            ...(parked || followUp ? { orStart: true } : {}),
           };
           let ok = true;
           try {
