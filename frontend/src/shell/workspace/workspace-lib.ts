@@ -170,6 +170,23 @@ export function isHomeUrl(url: string): boolean {
   return path === HOME_URL || path === "/" || path === "";
 }
 
+/** Is `url` a whole `_tabs` list read as one item — the host's comma-joined
+ *  list re-encoded by a query round trip (`,` → `%2C`) and decoded whole:
+ *  `/home,/explorer/view/…,.`. Home is every strip's tab 0, so such a list
+ *  starts with Home — its own query and all (`/home?x=1,/explorer/…,.`) —
+ *  and every item after it is one the list writes: a path, or `.` for the
+ *  page itself, either marked active (`!`). No page's own url reads so:
+ *  `/home,…` is no route, and a comma in Home's own query (`/home?q=a,b`) is
+ *  followed by a word, not by a path. */
+export function isTabsListUrl(url: string): boolean {
+  const items = url.split(",");
+  if (items.length < 2 || !isHomeUrl(items[0])) return false;
+  return items.slice(1).every((item) => {
+    const body = item.startsWith(EXPLICIT_ACTIVE) ? item.slice(EXPLICIT_ACTIVE.length) : item;
+    return body === "." || body.startsWith("/");
+  });
+}
+
 // Segment by segment, as the router reads a path (`fsPathFromLocation`):
 // `decodeURI` leaves `%3B`, `%2C`, `%23` … encoded, so `a%3Bb.html` and
 // `a;b.html` — one file — read as two pages. A segment that does not decode
@@ -834,6 +851,8 @@ export function parseHostUrl(url: string): ParsedHost {
       // Same-origin paths only: an item becomes an iframe src, so a
       // hand-edited `https://…` or `javascript:` must not become a tab.
       if (!isPlainPath(decoded)) continue;
+      // A mangled list read as one item is no tab (`isTabsListUrl`).
+      if (isTabsListUrl(decoded)) continue;
       if (explicit && active === -1) active = tabs.length;
       tabs.push(stripHash(decoded));
     }
@@ -2158,9 +2177,13 @@ export const MAX_SHARED_PINS = 50;
 export const MAX_PIN_URL = 8 * 1024;
 
 /** May `url` stand in the shared pin list: a plain same-origin path
- *  (`isPlainPath`), not Home, no longer than the server keeps. */
+ *  (`isPlainPath`), not Home, not a mangled `_tabs` list (`isTabsListUrl`:
+ *  one stored before the fix is dropped on load), no longer than the server
+ *  keeps. */
 export function isPinnableUrl(url: unknown): url is string {
-  return typeof url === "string" && url.length <= MAX_PIN_URL && isPlainPath(url) && !isHomeUrl(url);
+  return (
+    typeof url === "string" && url.length <= MAX_PIN_URL && isPlainPath(url) && !isHomeUrl(url) && !isTabsListUrl(url)
+  );
 }
 
 /** A change of the shared pins, as the server applies it (shell/prefs.py

@@ -246,10 +246,33 @@ test("the Claude Config panel path and the old /claude-code path land on the Cla
   expect(rewriteLegacyUrl("/preferences?tab=claude")).toBe("/claude-config");
   expect(rewriteLegacyUrl("/preferences?tab=claude-mcp")).toBe("/claude-config?tab=mcp");
   expect(rewriteLegacyUrl("/preferences?tab=claude-settings")).toBe("/preferences?tab=claude-cli");
-  expect(rewriteLegacyUrl("/preferences?s=claude-pref:model")).toBe("/preferences?s=claude-pref%3Amodel&tab=claude-cli");
+  expect(rewriteLegacyUrl("/preferences?s=claude-pref:model")).toBe("/preferences?s=claude-pref:model&tab=claude-cli");
   expect(rewriteLegacyUrl("/preferences?tab=claude-settings&s=claude-catalog")).toBe("/preferences?tab=claude-cli");
   expect(rewriteLegacyUrl("/preferences?tab=claude-cli")).toBe("/preferences?tab=claude-cli");
   expect(rewriteLegacyUrl("/preferences?tab=ai")).toBe("/preferences?tab=ai");
+});
+
+// A workspace host sits on its active tab's url with the strip appended:
+// `_tabs` is comma-joined `encodeURIComponent`-ed items, so a rewrite that
+// re-encoded the query (`,` → `%2C`) turned the list into one tab.
+test("a legacy rewrite keeps a workspace host's own params byte for byte", () => {
+  const strip =
+    "_tabs=%2Fhome,%2Fexplorer%2Fview%2Fws%2FFav%2520folder,%2Fexplorer%2Fview%2Fws%2Fa%252Cb.txt,." +
+    "&_pinned=3&_right=claude%3Asession_id%3Dabc%26x%3Dy";
+  // Nothing to rewrite: the url comes back as it was.
+  const plugins = "/claude-config?tab=plugins&" + strip;
+  expect(rewriteLegacyUrl(plugins)).toBe(plugins);
+  expect(rewriteLegacyUrl("/claude-config?" + strip)).toBe("/claude-config?" + strip);
+  // A rule that does rewrite edits its own params only.
+  expect(rewriteLegacyUrl("/claude-md?cctab=marketplaces&" + strip)).toBe("/claude-config?" + strip + "&tab=plugins");
+  expect(rewriteLegacyUrl("/claude-code?tab=memory&" + strip)).toBe("/claude-config?tab=memory&" + strip);
+  expect(rewriteLegacyUrl("/claude-config?tab=skills&" + strip)).toBe("/skills?" + strip);
+  expect(rewriteLegacyUrl("/claude-config?cctab=statusline&" + strip)).toBe("/preferences?" + strip + "&tab=claude-cli");
+  expect(rewriteLegacyUrl("/preferences?tab=claude-mcp&" + strip)).toBe("/claude-config?" + strip + "&tab=mcp");
+  expect(rewriteLegacyUrl("/bots?bot=b1&" + strip + "#h")).toBe("/bots/b1?" + strip + "#h");
+  // Values are still read decoded, as before.
+  expect(rewriteLegacyUrl("/claude-config?cctab=%70lugins")).toBe("/claude-config?tab=plugins");
+  expect(rewriteLegacyUrl("/bots?bot=a%20b")).toBe("/bots/a%20b");
 });
 
 test("legacy settings sentinels map to their plain routes", () => {
