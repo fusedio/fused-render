@@ -178,13 +178,17 @@
 /* ITS MARK ALONE WHILE THE CHEVRON STANDS (`.is-full`; D1670, Akshil,
    2026-12-14: "when chevron comes up we show claude icon only, and hide 'ask
    ai' so it is much cleaner"): a 24px square, its mark centred, as the + and
-   the chevron are; its name stays the button's (`aria-label`). */
-.ws-strip-bar.is-full .ws-strip-ask {
+   the chevron are; its name stays the button's (`aria-label`). …and while the
+   chevron stays for its open list (`.is-open`, below), so the two never
+   stand side by side with the words. */
+.ws-strip-bar.is-full .ws-strip-ask,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask {
   width: 24px;
   justify-content: center;
   padding: 0;
 }
-.ws-strip-bar.is-full .ws-strip-ask-label {
+.ws-strip-bar.is-full .ws-strip-ask-label,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask-label {
   display: none;
 }
 /* THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`.is-full`; D1670,
