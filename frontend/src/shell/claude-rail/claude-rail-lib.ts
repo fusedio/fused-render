@@ -89,6 +89,10 @@ export type RailPlace =
       /** What the card calls the whole of it: "App" on the app page,
        *  "Folder" (the default) in the explorer. */
       word?: string;
+      /** The one file selected in the folder's listing (its full path), or
+       *  null/absent. The rail still lists the folder as a whole; the right
+       *  panel's home lists that file's chats first (`homeSplit`, D1682). */
+      file?: string | null;
       sessionless?: boolean;
     }
   | {
@@ -131,6 +135,13 @@ function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): bo
 export function onRail(t: TaskPulseTask, place: RailPlace): boolean {
   if (!t.session_id && !place.sessionless) return false;
   if (taskColumn(t) === "archived") return false;
+  return inScope(t, place);
+}
+
+/** Is the row in this place AS NARROWED: in it (`inPlace`) and, on a canvas
+ *  with a node selected, that node's — `onRail` with the session and the
+ *  archive left out (the panel home's two sections, `splitHome`). */
+export function inScope(t: Pick<TaskPulseTask, "canvas" | "target" | "project">, place: RailPlace): boolean {
   if (!inPlace(t, place)) return false;
   if (place.kind !== "canvas" || !place.file) return true;
   const named = !!t.canvas && t.canvas.env === place.env && t.canvas.name === place.name;
@@ -521,6 +532,59 @@ function widePlace(place: RailPlace): RailPlace {
   if (place.kind === "canvas") return { ...place, file: null };
   if (place.kind === "file" && place.dir) return { kind: "folder", dir: place.dir, sessionless: place.sessionless };
   return place;
+}
+
+/** THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
+ *  associated first with a limit, and see more... and below it we show it of
+ *  that folder … except the chats included in section above"; "canvas when
+ *  we select a node … other nodes"; "the behaviour should be consistent in
+ *  APP as well, py files and html files"): the rail's own narrowing
+ *  (`railRows`: the open file in its folder, the selected node on its
+ *  canvas), for the right panel's Recent chats on the active tab's home.
+ *  `narrow`: the place the first section is (`inScope`); `wide`: the folder
+ *  whose list (`taskInPane`) the second holds — the file's folder (the one
+ *  it was opened in, else its parent), the canvas's clone. `ours` / `rest`:
+ *  the two headings — the file's or the node's name; the folder's name, or
+ *  the canvas's folder name (Akshil, 2026-12-14: "recent chats 'folder
+ *  name' below and recent chats 'widget5'"). Null — one list, as before — for a folder, an app page, a
+ *  canvas with no node selected or not cloned yet. */
+export interface HomeSplit {
+  narrow: RailPlace;
+  wide: string;
+  ours: string;
+  rest: string;
+}
+
+export function homeSplit(place: RailPlace): HomeSplit | null {
+  // A file selected in a folder's listing (Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the file's chats, then
+  // the rest of this folder's — the file page's split, on the folder.
+  if (place.kind === "folder" && place.file) {
+    return homeSplit({ kind: "file", file: place.file, dir: place.dir });
+  }
+  if (place.kind === "file") {
+    const file = trimSlash(place.file);
+    const wide = trimSlash(place.dir || file.slice(0, file.lastIndexOf("/")));
+    if (!wide || wide === file) return null;
+    return { narrow: place, wide, ours: lastSegment(file), rest: lastSegment(wide) || wide };
+  }
+  if (place.kind === "canvas" && place.file && place.dir) {
+    const wide = trimSlash(place.dir);
+    return { narrow: place, wide, ours: nodeName(place.file), rest: lastSegment(wide) || wide };
+  }
+  return null;
+}
+
+/** The rows cut into the split's two sections, each in the order given (the
+ *  List's): the narrow place's first, every other row after. */
+export function splitHome<T extends Pick<TaskPulseTask, "canvas" | "target" | "project">>(
+  rows: readonly T[],
+  split: HomeSplit,
+): { ours: T[]; rest: T[] } {
+  const ours: T[] = [];
+  const rest: T[] = [];
+  for (const t of rows) (inScope(t, split.narrow) ? ours : rest).push(t);
+  return { ours, rest };
 }
 
 /** One place's seats, in the List's order, and its narrow place (the node,

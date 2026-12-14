@@ -8,6 +8,7 @@ import {
   AutoUpdateControl,
   BetaUpdatesControl,
   ChromiumWindowsControl,
+  HolidayDecorationsControl,
   LauncherHotkeyControl,
   SearchHotkeyControl,
   NativeWindowsControl,
@@ -77,6 +78,7 @@ import { RollbackControl } from "./rollback";
 export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   appearance: AppearanceControl,
   theme: ThemeControl,
+  "holiday-decorations": HolidayDecorationsControl,
   "native-windows": NativeWindowsControl,
   "spotlight-apps": SpotlightAppsControl,
   "search-hotkey": SearchHotkeyControl,

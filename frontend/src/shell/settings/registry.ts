@@ -183,6 +183,15 @@ const ENTRIES = [
     keywords: "theme palette contrast high-contrast midnight color accessibility",
   },
   {
+    // D1683: on by default; the decorations show only Dec 1 – Jan 7.
+    id: "holiday-decorations",
+    group: "general",
+    section: "Appearance",
+    label: "Holiday decorations",
+    description: "Snow and a Santa hat, Dec 1 – Jan 7.",
+    keywords: "holiday christmas xmas snow santa hat festive season decorations winter",
+  },
+  {
     id: "native-windows",
     needs: "native_windows",
     group: "general",

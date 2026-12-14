@@ -31,6 +31,7 @@ ALLOWED = {
     "platform/lib/bots-available.ts": "cache",     # last "server offers Bots" answer, re-read on boot
     "platform/lib/botsPulse.ts": "cache",          # pinned bot rows until the next poll lands
     "platform/lib/claude-defaults.ts": "signal",
+    "platform/lib/holiday-flag.ts": "cache",      # last "Holiday decorations" answer, re-read on boot; its storage event tells the window's other documents (D1683)
     "platform/lib/last-chat.ts": "tab",            # last chat picked, per window (sessionStorage)
     "platform/lib/peek-session.ts": "tab",         # chats mounted in this window's panes (sessionStorage)
     "platform/lib/pending-claude-ask.ts": "tab",

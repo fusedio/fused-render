@@ -13796,7 +13796,11 @@ off side.
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
   the keyboard in it or not (D1558) — so switching tasks or clicking into a
-  tab never resizes the transcript above it.
+  tab never resizes the transcript above it. With no session on the active
+  tab's own target, its Recent chats are the rail's two sections: the open
+  file's chats (five, then "See more") then its folder's others, or the
+  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
+  and a whole canvas keep one list (D1682).
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
@@ -14684,12 +14688,15 @@ off side.
   and "S3 Buckets" (s3://), each an icon, a name and a path, as the
   favourites under them. The tab bar ends in a box never narrower than 80px,
   so its + stops 80px from the panel's seam or the window's edge. The
-  chevron (tab search) is not drawn while every tab fits; once the tabs
-  reach that box it stands between the last tab and the + (D1626), and it
-  stays while its list is open. The box holds "Ask AI" under the default
-  agent's mark (D1625), panel open or closed (D1626), which opens the panel
-  on the shown tab's new chat; it is greyed, and takes no click, while the
-  open panel already shows that new chat (D1627).
+  chevron (tab search) is not drawn while the tabs have room; once the bar
+  has shrunk them to 120px each or less (D1680; at that box until then,
+  D1626) it stands between the last tab and the +, and it stays while its
+  list is open. The box holds "Ask AI" under the default agent's mark
+  (D1625), its mark alone while the chevron stands (D1680), panel open or
+  closed (D1626), which opens the panel on the shown tab's new chat; it is
+  greyed, and takes no click, while the open panel already shows that new
+  chat (D1627). The tab bar's + menu and its lists keep over the tabs'
+  column, off the right panel, unless the column is too narrow (D1681).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which

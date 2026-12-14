@@ -485,6 +485,14 @@ def project_queue_enabled() -> bool:
     return read_prefs().get("project_queue_enabled") is True
 
 
+def holiday_decorations_enabled() -> bool:
+    """Whether the window wears its holiday decorations — a Santa hat on the
+    left rail's Fused mark and light snow across the header band — from Dec 1
+    to Jan 7 (D1683). Default ON: only a stored `false` is off. The season is
+    the page's to decide (local date); this is only the reader's switch."""
+    return read_prefs().get("holiday_decorations_enabled") is not False
+
+
 def chat_recap_enabled() -> bool:
     """Whether the in-chat recap fold ("while you were away" and on open, in the
     chat and the Tasks peek) is shown (default ON — only a stored `false` is
@@ -1318,6 +1326,8 @@ def _prefs_response() -> dict:
         # Whether the in-chat recap fold is shown (default on,
         # `chat_recap_enabled`). Does not touch Tasks titles.
         "chat_recap": {"enabled": chat_recap_enabled()},
+        # The Santa hat and header snow, Dec 1 – Jan 7 (default on, D1683).
+        "holiday_decorations": {"enabled": holiday_decorations_enabled()},
         # The slow in-canvas screenshot fallback on a Mac
         # (`canvas_shot_slow_fallback_enabled`; off by default).
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
@@ -1707,6 +1717,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["chat_recap_enabled"] = value
             changed = True
+        if "holiday_decorations_enabled" in body:
+            value = body.get("holiday_decorations_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'holiday_decorations_enabled' must be a boolean"},
+                                    status_code=400)
+            prefs["holiday_decorations_enabled"] = value
+            changed = True
         if "canvas_shot_slow_fallback_enabled" in body:
             value = body.get("canvas_shot_slow_fallback_enabled")
             if not isinstance(value, bool):
@@ -2082,6 +2099,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'task_notify_terminal_sessions', "
                           "'project_queue_enabled', "
                           "'chat_recap_enabled', "
+                          "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'task_summary_titles_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "

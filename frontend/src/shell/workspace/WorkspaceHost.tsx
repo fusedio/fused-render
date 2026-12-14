@@ -81,7 +81,7 @@ import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
-import { primePaneNoun, type AnnPage } from "@apps/claude";
+import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
 import { useHomeFollow } from "./home-follow";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatDoor, taskChatTarget, taskHref } from "@shell/tasks-lib";
@@ -2976,17 +2976,30 @@ export default function WorkspaceHost({
           type="button"
           className="ws-strip-ask"
           data-ws-ask=""
+          // Its name, also while the bar is full and it is its mark alone
+          // (D1680, workspace.css `.is-full`).
+          aria-label="Ask AI"
           title={`New task in ${newTaskTag}`}
           disabled={askStands}
           onClick={() => openHomeRef.current()}
         >
           <AgentMark backend={askAgent} />
-          <span>Ask AI</span>
+          <span className="ws-strip-ask-label">Ask AI</span>
         </button>
       ) : null,
     [tasksLeft, newTaskTag, askAgent, askStands],
   );
 
+  // THE ACTIVE TAB'S HOME, SAID TO THE PANEL (D1682): its new chat's target
+  // and the tab's place, so the panel's home on that target lists the rail's
+  // two sections — the open file's chats then its folder's, the selected
+  // node's then the canvas's (apps/claude `PanelHomeContext`). Keyed by the
+  // place's JSON: a page republishing the same place moves nothing.
+  const railPlaceJson = JSON.stringify(railPlace);
+  const panelHome = useMemo(
+    (): PanelHome => ({ home: homeOf, place: JSON.parse(railPlaceJson) as RailPlace }),
+    [homeOf, railPlaceJson],
+  );
   // Closed, it draws nothing (WorkspacePanel).
   const rightPanel = (
     <WorkspacePanel
@@ -3064,7 +3077,7 @@ export default function WorkspaceHost({
           })}
         </div>
       </div>
-      {rightPanel}
+      <PanelHomeContext.Provider value={panelHome}>{rightPanel}</PanelHomeContext.Provider>
       {/* THE WINDOW'S ONE RAIL (WS-20): fed by what the active tab's page
           published, its clicks the panel's (`panel`). No Git door (WS-21):
           Git is a page mode in the tab. */}

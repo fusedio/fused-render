@@ -214,6 +214,7 @@ function KindMenu({
   onLive,
   finalFocus,
   onPick,
+  bound,
 }: {
   kind: NewTabMenuKind;
   /** The whole menu is up. */
@@ -223,6 +224,8 @@ function KindMenu({
   onLive: (open: boolean) => void;
   finalFocus: () => boolean | HTMLElement;
   onPick: (r: NewTabRow) => void;
+  /** The box the list keeps to (the menu's `bound`, D1681). */
+  bound?: Element;
 }) {
   const [query, setQuery] = useState("");
   const rows = filterNewTabRows(kind.rows, query);
@@ -301,6 +304,7 @@ function KindMenu({
       <DropdownMenuSubContent
         finalFocus={finalFocus}
         sideOffset={6}
+        collisionBoundary={bound}
         aria-label={kind.title}
         className={className + " ws-newmenu-searchable"}
         style={heldWidth === null ? undefined : { width: heldWidth }}
@@ -440,6 +444,7 @@ function NestMenu({
   className,
   onLive,
   finalFocus,
+  bound,
 }: {
   label: string;
   glyph: ReactNode;
@@ -456,6 +461,8 @@ function NestMenu({
   className: string;
   onLive: (open: boolean) => void;
   finalFocus: () => boolean | HTMLElement;
+  /** The box the list keeps to (the menu's `bound`, D1681). */
+  bound?: Element;
 }) {
   const actions = useRef<MenuRootActions | null>(null);
   return (
@@ -470,6 +477,7 @@ function NestMenu({
       <DropdownMenuSubContent
         finalFocus={finalFocus}
         sideOffset={6}
+        collisionBoundary={bound}
         aria-label={label}
         className={className + " ws-newmenu-nest"}
         onKeyDown={(e) => {
@@ -602,6 +610,14 @@ export default function NewTabMenu({
   // (The left bar's copy has no Search: D1631.)
   const leftBar = useTasksLeft();
   const hasRootField = !(leftBar && rail);
+  // THE BOX THE TAB BAR'S MENU STAYS IN (D1681; Akshil, 2026-12-14: "the
+  // dropdown … shouldn't overlap with right panel … it opens only in left
+  // tab … unless there is width issue"): the tabs' column (`.ws-left`), so
+  // the menu slides left and its lists open to the left rather than over the
+  // right panel; only a column too narrow for them lets one spill over. The
+  // left bar's copy (`rail`) keeps to the window, as every menu.
+  const [plusEl, setPlusEl] = useState<HTMLButtonElement | null>(null);
+  const bound = (!rail && plusEl?.closest(".ws-left")) || undefined;
   useEffect(() => {
     if (!open || !hasRootField) return;
     let raf = 0;
@@ -1033,6 +1049,7 @@ export default function NewTabMenu({
           ) : (
             // A pointer target like the arrows; the keyboard has ⌘T.
             <button
+              ref={setPlusEl}
               type="button"
               className={"ws-strip-new" + (open ? " is-open" : "")}
               tabIndex={-1}
@@ -1047,6 +1064,7 @@ export default function NewTabMenu({
       <DropdownMenuContent
         side={at ? "bottom" : rail ? railOpensTo() : "bottom"}
         align="start"
+        collisionBoundary={bound}
         // The bar's copy: clear of the bar (its edge is 10px past the door)
         // by the 8px the rail's cards keep from it. On the left bar, the
         // 4px its windows keep (10px, its 1px line, `LEFT_BAR_GAP`; D1645).
@@ -1133,6 +1151,7 @@ export default function NewTabMenu({
           <>
             {nest.canvases && (
               <NestMenu
+                bound={bound}
                 label="Canvases"
                 glyph={KIND_GLYPH.canvases}
                 className={subClass("canvases")}
@@ -1157,6 +1176,7 @@ export default function NewTabMenu({
               </NestMenu>
             )}
             <NestMenu
+              bound={bound}
               label="Local apps"
               glyph={KIND_GLYPH.projects}
               className={subClass("projects")}
@@ -1197,6 +1217,7 @@ export default function NewTabMenu({
               {nest.apps.map(rowOf)}
             </NestMenu>
             <NestMenu
+              bound={bound}
               label="Files"
               glyph={<FolderOpen {...LUCIDE} />}
               className={subClass("files")}
@@ -1266,6 +1287,7 @@ export default function NewTabMenu({
                 </DropdownMenuItem>
               ) : (
                 <KindMenu
+                  bound={bound}
                   key={k.id}
                   kind={k}
                   menuOpen={open}
