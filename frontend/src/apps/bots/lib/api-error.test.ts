@@ -1,4 +1,4 @@
-// A refused bots call says a sentence, never raw JSON (the red banner's "Retry did not go through: …", D1655).
+// A refused bots call says a sentence, never raw JSON (the red banner's "Retry did not go through: …", D1669).
 import { describe, expect, test } from "bun:test";
 import { apiErrorText } from "./api";
 

@@ -767,7 +767,7 @@ _WS_OPS = frozenset({"takeover", "giveback", "popout", "wake", "clear", "ignore"
 def bot_control(bid: str, op: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None),
                 x_fused_page: str | None = Header(default=None)):
     """pause | resume | stop | takeover | giveback | popout | dock | wake | clear (Clear context) | ignore (an error
-    the reader dismissed, D1655) | open (the user clicked the bot open: Super Bot's
+    the reader dismissed, D1669) | open (the user clicked the bot open: Super Bot's
     first task, docs §5), and the rest of the
     one-segment POSTs (goto, nav, tab, attach, react, flag, settings,
     profile, clone, routines, skills, reveal, tool, seen)."""

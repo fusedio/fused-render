@@ -1666,7 +1666,7 @@ describe("dropLanes", () => {
   });
 });
 
-describe("stuckRetryAction (D1654: the red chat's Retry is the Blocked → In Progress drop)", () => {
+describe("stuckRetryAction (D1668: the red chat's Retry is the Blocked → In Progress drop)", () => {
   it("fires the message already waiting on the task, as the drop does", () => {
     const waiting = upcoming([T9], { status: FAILED });
     expect(stuckRetryAction(waiting)).toEqual({ kind: "run", entryId: "e1", messageId: "MSG-001" });

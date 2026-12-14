@@ -2481,7 +2481,7 @@ export function isFailedTask(task: Pick<Task, "status" | "kind" | "failed">): bo
 }
 
 /**
- * DOES THIS TASK'S CHAT OFFER THE WAY OUT ABOVE ITS COMPOSER? (D1654; owner,
+ * DOES THIS TASK'S CHAT OFFER THE WAY OUT ABOVE ITS COMPOSER? (D1668; owner,
  * 2026-12-14: "task in red >> have retry or mark as archive when task is
  * red".) Every task in the Blocked lane, the usage-limited one included
  * (owner, 2026-12-14: "all blocked should have retry mark as archived
@@ -2510,7 +2510,7 @@ export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reas
  *  message, or re-run the one whose run broke. */
 export type RetryAction = Extract<DropAction, { kind: "run" | "resend" | "resay" }>;
 
-/** THE RED CHAT'S RETRY IS THE BOARD'S BLOCKED → IN PROGRESS DROP (D1654):
+/** THE RED CHAT'S RETRY IS THE BOARD'S BLOCKED → IN PROGRESS DROP (D1668):
  *  exactly `dropAction(task, "in_progress")` — a message already waiting on the
  *  task is fired (`run`, `runNowTarget`), else the broken one is sent again
  *  (`rerunAction`) — offered exactly when that drop would be, and null (no

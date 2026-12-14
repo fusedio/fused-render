@@ -2437,7 +2437,7 @@ select.c-pill {
   color: var(--c-fg);
 }
 
-/* THE RED TASK'S BANNER (platform/ui StuckBanner, D1654) in this seat: the
+/* THE RED TASK'S BANNER (platform/ui StuckBanner, D1668) in this seat: the
    waiting bar's measure below, so it lines up with the card under it, and
    the chat's zoom. */
 .chat-root .stuck-banner {

@@ -349,7 +349,7 @@ async function poll() {
 // ---- "a bot just changed" ----------------------------------------------------
 //
 // THE SAME DOCUMENT AND EVERY OTHER ONE. A change a reader makes to a bot's
-// status in one document — Ignore on a red bot (D1655), in the rail's bot
+// status in one document — Ignore on a red bot (D1669), in the rail's bot
 // window, the Bots page or another tab — must reach every left-bar ring now,
 // not on the next idle tick (30 s). The pulse has no server feed to wake it,
 // so the press throws a signal over the wall, as the chat's CHAT_ACTIVITY_KEY

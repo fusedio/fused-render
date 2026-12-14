@@ -2167,7 +2167,7 @@ async function performRun(
 
 /**
  * WHAT A BLOCKED → IN PROGRESS DROP DOES, performed — and the same press for
- * the red chat's Retry above its composer (D1654), so the two cannot drift.
+ * the red chat's Retry above its composer (D1668), so the two cannot drift.
  * Which of the three it is was decided by `dropAction` (tasks-lib
  * `stuckRetryAction` for the banner); this only performs it, and answers with
  * the server's note ("" for the ordinary case). Refusals THROW.
@@ -6544,7 +6544,7 @@ export function TaskBoard({
         // Upcoming or Blocked → In Progress: fire the waiting message, or (out
         // of Blocked with nothing waiting) RE-RUN the one whose run broke
         // (tasks-lib .rerunAction). `performRetry` is the one performer, and
-        // the red chat's Retry presses it too (D1654). The server's note rides
+        // the red chat's Retry presses it too (D1668). The server's note rides
         // along when the conversation was mid-turn and the message queued.
         const said = await performRetry(task, action);
         if (said) setNote(said);

@@ -1,5 +1,5 @@
-/* THE RED CHAT'S BANNER, directly above the composer (StuckBanner.tsx; D1654,
-   D1655). The fork notice's skin (apps/claude/styles/composer.css
+/* THE RED CHAT'S BANNER, directly above the composer (StuckBanner.tsx; D1668,
+   D1669). The fork notice's skin (apps/claude/styles/composer.css
    `.fork-notice`): one muted line and quiet outlined buttons, in a bordered
    strip. Here, in platform, because the Bots page's composer wears it too and
    does not load the chat's sheet; the shell's own tokens, so both pages draw

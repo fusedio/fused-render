@@ -386,7 +386,7 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
     : running ? "Add an instruction mid-task…" : `Message ${b.name}`;
   const ctl = (fn: (id: string) => Promise<unknown>) => () => { if (b) void act(() => fn(b.id)); };
 
-  // A RED BOT'S WAY OUT (D1655; lib/derive botStuck): Retry sends the failed task's typed text again, as this box's own
+  // A RED BOT'S WAY OUT (D1669; lib/derive botStuck): Retry sends the failed task's typed text again, as this box's own
   // send does (only when that text is known: never the task's label); Ignore settles the error on the server, so every
   // dot and list agrees, and marks the bot read. Both poll, so the row (and the banner) follow. An Ignore answered with
   // the status still `error` did not land: the banner stays and says so (StuckNotLanded).

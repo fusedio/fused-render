@@ -523,7 +523,7 @@ export const api = {
   pause: (id: string) => post<Ok>(`${bid(id)}/pause`, {}, "pause"),
   resume: (id: string) => post<Ok>(`${bid(id)}/resume`, {}, "resume"),
   stop: (id: string) => post<Ok>(`${bid(id)}/stop`, {}, "stop"),
-  /** Ignore an error (D1655): the bot's `error` status goes to `idle`, on the server, so every dot and list agrees. */
+  /** Ignore an error (D1669): the bot's `error` status goes to `idle`, on the server, so every dot and list agrees. */
   ignore: (id: string) => post<Ok & { status: BotStatus }>(`${bid(id)}/ignore`, {}, "ignore"),
   /** Clear context: the next turn starts a fresh model session that sees nothing before the marker this writes
    *  (a `note` with source "clear"); the thread folds what came before. Refused while a task runs or you hold the browser. */

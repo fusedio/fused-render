@@ -14592,7 +14592,7 @@ off side.
   bot's window, the count list, the + menu, the Settings menu) stands 4px
   off the bar, beside its icon, in its own four edges and a stronger border;
   no icon wears a tab, the count item's included.
-  AS OF D1654 and D1655: an inbox item that stays because it is red has its
+  AS OF D1668 and D1669: an inbox item that stays because it is red has its
   way out above its chat's composer: a task whose run broke offers Retry and
   Mark as archived, a bot in error Retry and Ignore (its status becomes idle
   on the server). A task on a card, a usage-limited one and a waiting bot

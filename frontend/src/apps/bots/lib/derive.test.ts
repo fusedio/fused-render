@@ -52,7 +52,7 @@ describe("runningStatusText", () => {
   });
 });
 
-describe("botStuck (D1655)", () => {
+describe("botStuck (D1669)", () => {
   const ev = (seq: number, role: BotEvent["role"], text: string, more: Partial<BotEvent> = {}): BotEvent => ({ seq, ts: seq, role, text, ...more });
   const typed = [ev(1, "user", "find a laptop"), ev(2, "thought", "looking"), ev(3, "error", "boom")];
   test("only an error shows the banner", () => {

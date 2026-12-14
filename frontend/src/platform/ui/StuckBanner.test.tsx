@@ -1,4 +1,4 @@
-// The red chat's banner (D1654, D1655): a press shows progress and holds every
+// The red chat's banner (D1668, D1669): a press shows progress and holds every
 // button until it lands; a refusal is said in the banner; a landed press hides
 // it until the state it was about changes.
 import { installDomShim } from "@platform/lib/testDomShim";

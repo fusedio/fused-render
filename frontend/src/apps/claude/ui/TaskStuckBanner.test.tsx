@@ -1,4 +1,4 @@
-// A red task's banner (D1654) belongs to its task: a chat that swaps tasks under
+// A red task's banner (D1668) belongs to its task: a chat that swaps tasks under
 // one composer never shows the last task's press in flight. And Retry is offered
 // exactly when the Board's Blocked → In Progress drop is.
 import { installDomShim } from "@platform/lib/testDomShim";

@@ -1,4 +1,4 @@
-"""`POST /api/bots/{bid}/ignore` (D1655): the reader's "Ignore" on a bot that ended its last task in an error. The
+"""`POST /api/bots/{bid}/ignore` (D1669): the reader's "Ignore" on a bot that ended its last task in an error. The
 status goes to the settled `idle`, on disk, so every reader of it (the pulse, the page's rows) agrees at once and a
 reload keeps it; a newer state (a new error, a running task) is never overwritten."""
 from _bots_conftest import *  # noqa: F401,F403 — FusedBot's conftest fixtures (app_home, client, …)

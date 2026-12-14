@@ -102,9 +102,9 @@ export const lastBotMsg = (evs: BotEvent[]): string => {
   return "";
 };
 
-/** A RED BOT'S BANNER ABOVE ITS COMPOSER (D1655; owner, 2026-12-14: "bots in red >> have retry & ignore when bot is
+/** A RED BOT'S BANNER ABOVE ITS COMPOSER (D1669; owner, 2026-12-14: "bots in red >> have retry & ignore when bot is
  *  red"), or null for none. Only `error`: a `waiting` bot is blocked on a card in its chat — the card, and the composer
- *  under it, are its answer, and Stop ends it — so, as a task parked on a card (D1654), it gets no banner. `line` is the
+ *  under it, are its answer, and Stop ends it — so, as a task parked on a card (D1668), it gets no banner. `line` is the
  *  error's own words (`note`, the engine's exception) when the bot kept them. `retry` is the exact text to send again,
  *  or null (then the banner offers Ignore alone): `task` is only the task's display label (start_task's `label` — a
  *  routine's, a setup's "Sign in to …", the first of several queued messages), so it is never sent by itself. Retry is

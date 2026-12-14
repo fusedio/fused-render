@@ -1,4 +1,4 @@
-// A red bot's banner in its composer (D1655): Retry only for a plain typed task whose words are known, an Ignore the
+// A red bot's banner in its composer (D1669): Retry only for a plain typed task whose words are known, an Ignore the
 // server answered with the bot still in `error` is not landed (the banner stays and says why), and the banner belongs
 // to its bot — a chat that swaps bots under one Composer never shows the last bot's press.
 import { installDomShim } from "@platform/lib/testDomShim";

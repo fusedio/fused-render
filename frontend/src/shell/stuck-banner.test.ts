@@ -1,4 +1,4 @@
-// The red task's banner above its composer (D1654): which rows offer it.
+// The red task's banner above its composer (D1668): which rows offer it.
 import { describe, expect, it } from "bun:test";
 import { showsStuckBanner, STUCK_LIMIT_LINE, STUCK_TASK_LINE, stuckTaskLine } from "./tasks-lib";
 

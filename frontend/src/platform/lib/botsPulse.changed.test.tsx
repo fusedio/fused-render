@@ -1,4 +1,4 @@
-// "A bot just changed" (D1655): an Ignore in one document reaches every left-bar
+// "A bot just changed" (D1669): an Ignore in one document reaches every left-bar
 // ring now — this document by a window event, every other one (a second tab, the
 // shell around an embedded page) by the localStorage stamp's `storage` event —
 // instead of waiting out the pulse's idle tick (30 s).

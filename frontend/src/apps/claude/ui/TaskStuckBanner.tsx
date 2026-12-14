@@ -1,4 +1,4 @@
-// A RED TASK'S WAY OUT, above its chat's composer (D1654; platform/ui
+// A RED TASK'S WAY OUT, above its chat's composer (D1668; platform/ui
 // StuckBanner says why). Drawn by ClaudeChat, the one chat every task host
 // mounts (the rail's windows, a pinned window, the Tasks page's side peek, the
 // right panel, the full chat page), so each of them shows it alike.

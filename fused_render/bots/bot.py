@@ -2681,7 +2681,7 @@ class Bot:
                 self.emit("system", "Resumed")
 
     def ignore_error(self):
-        """The reader's "Ignore" on a bot that ended its last task in an error (D1655): the status goes to the settled
+        """The reader's "Ignore" on a bot that ended its last task in an error (D1669): the status goes to the settled
         `idle`, so every reader of the status (its dot, the left bar's inbox, the Bots page, Home, the rail) stops
         showing it red at once, and it stays so across reloads. The error itself stays in the chat; a new task, error
         or message moves the status again. Anything but `error` is newer than what the reader ignored and is answered
