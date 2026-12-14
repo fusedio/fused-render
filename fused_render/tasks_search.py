@@ -34,7 +34,8 @@ search rebuilds it in the background.
 
 EACH BUILD TOUCHES ONLY ITS OWN FILE. An erase (`forget`) scrubs this stamp's
 index and leaves a forget marker that every other build applies to its own at
-its next pass or startup. Another stamp's file is deleted only when it is not
+its next pass or startup; until then that build's answers leave the session
+out (`_unapplied`). Another stamp's file is deleted only when it is not
 open and nothing wrote it for 14 days (`_prune`). Markers are kept 30 days, so
 this stamp's own index, if nothing wrote it for that long, is deleted and
 rebuilt before it is used: erases from while it sat unused may have expired.
@@ -239,14 +240,19 @@ def _own_stale() -> bool:
 
 
 def _drop_stale_own() -> None:
-    """Once per process, before this stamp's index is first used."""
+    """Once per process, before this stamp's index is first used. A stale
+    index that cannot be deleted RAISES and stays unchecked (review, #2924):
+    it is never opened while it is there, and the next use tries again — a
+    failed pass is retried by a later search, the reader refuses it too
+    (`_reader`)."""
     global _own_checked
     if _own_checked:
         return
-    _own_checked = True
     if _own_stale():
         logger.info("tasks search: index unused for %d days, rebuilding", _FORGET_KEEP_S // 86400)
-        _unlink(os.path.basename(path()))
+        if not _unlink(os.path.basename(path())):
+            raise OSError("tasks search: a stale index could not be deleted")
+    _own_checked = True
 
 
 def _prune() -> None:
@@ -361,8 +367,8 @@ def _reader() -> sqlite3.Connection | None:
     writes: no pragma, no CREATE, no prune, no write lock — a search must not
     contend with the pass filling the file, nor create it."""
     p = path()
-    if not os.path.exists(p):
-        return None
+    if not os.path.exists(p) or (not _own_checked and _own_stale()):
+        return None  # absent, or stale until a pass drops it (`_drop_stale_own`)
     # `as_uri` spells the path the way SQLite's URI parser reads it on every
     # platform (`file:///C:/…` on Windows; a quoted drive colon is not).
     con = sqlite3.connect(f"{Path(os.path.abspath(p)).as_uri()}?mode=ro", uri=True,
@@ -620,6 +626,10 @@ def sync() -> int:
         paths = tasks_store.transcripts()
         with _STATE:
             _progress = (0, len(paths))
+        # What an erase left pending first: an index it could not delete may
+        # be one `_connect` cannot open either, and the retry after the pass
+        # would then never run (review, #2924).
+        _redo_pending()
         con = _connect()
         try:
             _apply_forgets(con)
@@ -686,7 +696,12 @@ def sync() -> int:
 
 
 def _run() -> None:
-    global _thread, _failed, _last_pass
+    global _thread, _failed, _last_pass, _unfinished
+    # This pass is the resumed one: a stop during it sets the flag again, and
+    # a pass that raises leaves it clear, so the retry waits for a search
+    # (`ensure_fresh`'s cooldown) instead of restarting at once (review, #2924).
+    with _STATE:
+        _unfinished = False
     try:
         sync()
     except Exception:  # noqa: BLE001 - a failed pass is retried by a later search
@@ -710,9 +725,11 @@ def _resume_locked() -> None:
         _thread.start()
 
 
-def ensure_fresh() -> None:
+def ensure_fresh(missing: bool = False) -> None:
     """Start a background pass unless one is running or the last one is
-    younger than `FRESH_AFTER_SEC`. Never waits.
+    younger than `FRESH_AFTER_SEC`. Never waits. `missing`: the index file is
+    gone, so a pass is started inside that window too — unless the last one
+    failed, whose cooldown still holds (review, #2924).
 
     A RETRY CLEARS THE LAST FAILURE as it starts (review, PR #2797): left set,
     the answers read during the retry said `error` beside `refreshing`, the
@@ -722,7 +739,8 @@ def ensure_fresh() -> None:
     with _STATE:
         if _thread is not None:
             return
-        if (_built or _failed) and time.monotonic() - _last_pass < FRESH_AFTER_SEC:
+        if (_built or _failed) and time.monotonic() - _last_pass < FRESH_AFTER_SEC \
+                and not (missing and not _failed):
             return
         _failed = False
         _thread = threading.Thread(target=_run, name="tasks-search", daemon=True)
@@ -739,8 +757,12 @@ def ensure_started() -> None:
     with _STATE:
         idle = _thread is None
         unbuilt = not (_built or _failed)
-    if idle and (unbuilt or not os.path.exists(path())):
+    if not idle:
+        return
+    if unbuilt:
         ensure_fresh()
+    elif not os.path.exists(path()):
+        ensure_fresh(missing=True)
 
 
 def status() -> dict:
@@ -825,10 +847,10 @@ def _write_forget(session_id: str, transcript: str | None) -> str | None:
         return None
 
 
-def _forget_markers() -> list[tuple[str, str, str]]:
+def _forget_markers(drop_old: bool = True) -> list[tuple[str, str, str]]:
     """`(marker, session id, path)` for every forget marker young enough to
     keep; older ones are removed (any process may: no index that old is
-    kept)."""
+    kept) unless `drop_old` is False (the query path only reads)."""
     state = tasks_store.STATE_DIR
     out = []
     try:
@@ -840,15 +862,28 @@ def _forget_markers() -> list[tuple[str, str, str]]:
         full = os.path.join(state, n)
         try:
             if os.stat(full).st_mtime < cutoff:
-                os.unlink(full)
+                if drop_old:
+                    os.unlink(full)
+                    _MARKER_CACHE.pop(n, None)
                 continue
-            with open(full, encoding="utf-8") as fh:
-                data = json.load(fh)
+            # A marker is written once and never changed: parsed once per
+            # process (the query path asks on every search).
+            got = _MARKER_CACHE.get(n)
+            if got is None:
+                with open(full, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if not (isinstance(data, dict) and isinstance(data.get("session"), str) and data["session"]):
+                    continue
+                got = (data["session"], data.get("path") if isinstance(data.get("path"), str) else "")
+                _MARKER_CACHE[n] = got
         except (OSError, ValueError):
             continue
-        if isinstance(data, dict) and isinstance(data.get("session"), str) and data["session"]:
-            out.append((n, data["session"], data.get("path") if isinstance(data.get("path"), str) else ""))
+        out.append((n, *got))
     return out
+
+
+#: marker name -> (session id, path): `_forget_markers`' parsed reads.
+_MARKER_CACHE: dict[str, tuple[str, str]] = {}
 
 
 def _apply_forgets(con: sqlite3.Connection) -> None:
@@ -868,6 +903,30 @@ def _apply_forgets(con: sqlite3.Connection) -> None:
     _scrub_with(con, [(sid, p) for _n, sid, p in todo], [n for n, _s, _p in todo])
     if not _checkpoint(con):
         _mark_pending(os.path.basename(path()), "checkpoint")
+
+
+def _unapplied(con: sqlite3.Connection) -> tuple[set[str], set[str]]:
+    """The transcript paths and `<session>.jsonl` names of every forget marker
+    this index has not applied yet: AN ERASE IS HONOURED BEFORE IT IS APPLIED
+    (review, #2924). Another build's erase only leaves a marker, applied at
+    this build's next pass; until then a query must not answer from those
+    rows. Read-only (`_reader`'s connection: a missing `forgot` is none)."""
+    try:
+        done = {r[0] for r in con.execute("SELECT marker FROM forgot")}
+    except sqlite3.OperationalError:
+        done = set()
+    paths: set[str] = set()
+    names: set[str] = set()
+    for n, sid, p in _forget_markers(drop_old=False):
+        if n not in done:
+            names.add(f"{sid}.jsonl")
+            if p:
+                paths.add(p)
+    return paths, names
+
+
+def _erased(p: str, gone: tuple[set[str], set[str]]) -> bool:
+    return p in gone[0] or os.path.basename(p) in gone[1]
 
 
 def _scrub(full: str, sessions: list[tuple[str, str | None]], markers: list[str]) -> None:
@@ -1017,6 +1076,7 @@ def _catch_up() -> None:
     the same as it starts and ends."""
     try:
         with _LOCK:
+            _redo_pending()  # before the open: a pending unlink may be unreadable
             _drop_stale_own()
             if os.path.exists(path()):
                 con = _connect()
@@ -1187,7 +1247,11 @@ def query(q: str, keys_by_path: dict[str, str],
     hold ALL of those (when they never meet in one message, how many hold
     any: what `task_messages` lists), `snippet` from
     the newest such message, else the newest holding any. Ordered by tokens
-    held, then newest, so `limit` cuts the weakest. `ready` is
+    held, then newest; every such task is returned, and only the first
+    `limit` carry a snippet (the rest: `snippet` "", no role/at/anchor), so a
+    cap never hides a match from the page's AND (review, #2924). Tasks a
+    forget marker names that this index has not applied yet answer nothing
+    (`_unapplied`). `ready` is
     False when the file cannot be read yet (absent, schema not there); `error`
     when the query itself failed.
 
@@ -1227,7 +1291,8 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     """Aggregated in SQLite, never row by row in Python: a common token ("the")
     matches most messages, and walking those rows here cost 0.3 to 0.9 s per
     query on the owner's machine; grouped by file it is one row per task."""
-    paths = dict(con.execute("SELECT id, path FROM files"))
+    gone = _unapplied(con)
+    paths = {f: p for f, p in con.execute("SELECT id, path FROM files") if not _erased(p, gone)}
     phrases = [_phrase(t) for t in tokens]
     # Which tokens each task's conversation holds, and its newest message
     # holding any (the order key, and the snippet's fallback).
@@ -1275,11 +1340,16 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
     # Most tokens held first (a task whose conversation holds every token is
     # the likeliest answer, and `limit` must never cut it for one holding a
     # single common word), then newest.
-    order = sorted(held, key=lambda f: (-len(held[f]), -newest[f]))[:limit]
+    order = sorted(held, key=lambda f: (-len(held[f]), -newest[f]))
+    # EVERY TASK HOLDING A TOKEN IS ANSWERED (review, #2924): the page ANDs
+    # tokens over this answer, so a task left out would read as a non-match
+    # and be hidden. `limit` cuts only the snippets, the costly part: a hit
+    # past it carries its tokens and count, and no line.
+    lined = order[:limit]
     # Plain bodies, marked here (`_mark_first`): FTS5's `highlight()` re-reads
     # each body through the tokenizer and was 80% of a busy query's time.
     rows: dict[int, tuple[str, str, float, str]] = {}
-    ids = [best[f] for f in order]
+    ids = [best[f] for f in lined]
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         marks = ",".join("?" * len(part))
@@ -1287,10 +1357,10 @@ def _query(con: sqlite3.Connection, tokens: list[str], keys_by_path: dict[str, s
                 f"SELECT rowid, body, raw, role, at, anchor FROM docs WHERE rowid IN ({marks})", part):
             rows[rowid] = (raw or body, role or "", float(when or 0), anchor or "")
     out = []
-    for f in order:
-        body, role, when, anchor = rows.get(best[f], ("", "", 0.0, ""))
+    for n, f in enumerate(order):
+        body, role, when, anchor = rows.get(best[f], ("", "", 0.0, "")) if n < limit else ("", "", 0.0, "")
         out.append({"key": keys_by_path[paths[f]],
-                    "snippet": snippet(_mark_first(plain(body), [tokens[i] for i in held[f]])),
+                    "snippet": snippet(_mark_first(plain(body), [tokens[i] for i in held[f]])) if body else "",
                     "count": count.get(f, 0),
                     "tokens": held[f],
                     # Who said the snippet's message, when, and the turn the
@@ -1317,7 +1387,7 @@ def task_messages(q: str, path: str, limit: int = 200) -> tuple[list[dict], int,
             con.execute("BEGIN")
             tokens = lookup_tokens(q)
             found = con.execute("SELECT id FROM files WHERE path=?", (path,)).fetchone()
-            if found is None:
+            if found is None or _erased(path, _unapplied(con)):
                 return [], 0, True, False
             held: dict[int, list[int]] = {}
             looked: dict[str, list[tuple[int]]] = {}  # one lookup per distinct token
@@ -1373,3 +1443,4 @@ def reset() -> None:
         _pruned = False
         _own_checked = False
         _unfinished = False
+    _MARKER_CACHE.clear()
