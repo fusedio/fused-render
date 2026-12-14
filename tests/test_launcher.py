@@ -735,10 +735,6 @@ def test_palette_recents_survive_broken_stores(home, monkeypatch):
     monkeypatch.setattr(recents, "_read", boom)
     monkeypatch.setattr(launcher, "recent_rows", boom)
     monkeypatch.setattr(launcher, "_canvases_offered", lambda: False)
-    monkeypatch.setattr(launcher, "desk_rows", boom)
-    monkeypatch.setattr(launcher, "registry", boom)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("USERPROFILE", str(home))
     assert launcher.palette_recents() == {"canvases": [], "files": [], "apps": [], "tasks": []}
 
 
@@ -750,47 +746,6 @@ def _fake_home(tmp_path, monkeypatch, *names):
     monkeypatch.setenv("HOME", str(h))
     monkeypatch.setenv("USERPROFILE", str(h))
     return h
-
-
-def test_palette_recents_top_up_apps_from_desk_then_registry(home, tmp_path, monkeypatch):
-    from fused_render.server.routers import apps as apps_router
-
-    _fake_home(tmp_path, monkeypatch)
-    monkeypatch.setattr(apps_router, "recent_apps", lambda limit: [
-        {"path": str(tmp_path / "r0"), "name": "r0", "opened_at": 5.0}])
-    monkeypatch.setattr(launcher, "recent_rows", lambda limit, with_opened_at=False: [
-        {**_row("app", "r0"), "opened_at": 5.0}])
-    monkeypatch.setattr(launcher, "desk_rows", lambda: [
-        _row("canvas", "deskcanvas"), _row("app", "d1"), _row("app", "r0")])
-    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [
-        _row("app", "d1"), _row("canvas", "regcanvas"), _row("appfile", "g1"),
-        _row("app", "g2"), _row("app", "g3")])
-    apps = launcher.palette_recents()["apps"]
-    # History first, then the desk's apps, then the registry's; canvases and repeats are skipped.
-    assert [r["name"] for r in apps] == ["r0", "d1", "g1", "g2"]
-    assert [r["opened_at"] for r in apps] == [5.0, None, None, None]
-    assert [r["name"] for r in launcher.palette_recents(limit=2)["apps"]] == ["r0", "d1"]
-
-
-def test_palette_recents_top_up_files_with_home_folders(home, tmp_path, monkeypatch):
-    from fused_render.shell import recents
-
-    h = _fake_home(tmp_path, monkeypatch, "Downloads", "Desktop")  # no Documents
-    monkeypatch.setattr(launcher, "recent_rows", lambda limit, with_opened_at=False: [])
-    monkeypatch.setattr(launcher, "desk_rows", lambda: [])
-    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [])
-    monkeypatch.setattr(recents, "_read", lambda: {"entries": []})
-    files = launcher.palette_recents()["files"]
-    assert [(r["name"], r["kind"], r["size"], r["opened_at"]) for r in files] == [
-        ("Desktop", "folder", None, None), ("Downloads", "folder", None, None)]
-    assert files[0]["path"] == launcher._file_row(str(h / "Desktop"), True)["path"]
-    # A recent file leads; a home folder that is already a recent is not repeated.
-    entry = {"url": view_url_path(str(h / "Desktop")), "openedAt": "2026-01-01T00:00:09+00:00"}
-    monkeypatch.setattr(recents, "_local_exists", os.path.exists)
-    monkeypatch.setattr(recents, "_read", lambda: {"entries": [entry]})
-    files = launcher.palette_recents()["files"]
-    assert [r["name"] for r in files] == ["Desktop", "Downloads"]
-    assert isinstance(files[0]["opened_at"], float) and files[1]["opened_at"] is None
 
 
 def test_palette_recents_tasks_pass_through_capped(home, tmp_path, monkeypatch):

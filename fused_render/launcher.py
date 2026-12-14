@@ -1145,70 +1145,18 @@ def _recent_canvas_rows(limit: int) -> list[dict]:
         return []
 
 
-def _top_up_apps(rows: list[dict], limit: int) -> list[dict]:
-    """``rows`` (the recently opened apps) filled up to ``limit`` from the
-    desk, then the registry's app rows, de-duplicated by ``path``; the added
-    rows are not open history, so ``opened_at`` is None. Never raises."""
-    seen = {r.get("path") for r in rows}
-    for source in (desk_rows, lambda: registry()):
-        if len(rows) >= limit:
-            break
-        try:
-            found = source()
-        except Exception:  # noqa: BLE001 — a source that fails adds nothing
-            logger.debug("palette apps top-up failed", exc_info=True)
-            continue
-        for r in found:
-            if len(rows) >= limit:
-                break
-            if r.get("kind") not in ("app", "appfile") or r.get("path") in seen:
-                continue
-            seen.add(r.get("path"))
-            rows.append({**r, "opened_at": None})
-    return rows
-
-
-def _top_up_files(rows: list[dict], limit: int) -> list[dict]:
-    """``rows`` (the recently opened files) filled up to ``limit`` with the
-    standard home folders that exist (Desktop, Documents, Downloads),
-    de-duplicated by ``path``. Never raises."""
-    seen = {r.get("path") for r in rows}
-    try:
-        home = os.path.expanduser("~")
-        for name in ("Desktop", "Documents", "Downloads"):
-            if len(rows) >= limit:
-                break
-            path = os.path.join(home, name)
-            if not os.path.isdir(path):
-                continue
-            row = _file_row(path, True)
-            if row["path"] in seen:
-                continue
-            seen.add(row["path"])
-            row["size"] = None
-            row["opened_at"] = None
-            rows.append(row)
-    except Exception:  # noqa: BLE001
-        logger.debug("palette files top-up failed", exc_info=True)
-    return rows
-
-
 def palette_recents(limit: int = PALETTE_RECENTS, tasks: list[dict] | None = None) -> dict:
     """The Cmd+K palette's empty state: ``{"canvases", "files", "apps",
-    "tasks"}``, each at most ``limit`` rows, every row with ``opened_at``
-    (epoch seconds or None; None on a row that tops a section up rather than
-    coming from open history). Apps and files are topped up (desk and
-    registry apps; Desktop, Documents, Downloads) so a profile with no history
-    is not blank. ``tasks`` are the caller's launcher task rows, newest
-    first. Never raises."""
+    "tasks"}``, each at most ``limit`` rows, newest first, every row with
+    ``opened_at`` (epoch seconds or None). A section with no history is empty
+    (the view hides it); nothing is added to fill one. ``tasks`` are the
+    caller's launcher task rows, newest first. Never raises."""
     try:
         apps = recent_rows(limit, with_opened_at=True)[:limit]
     except Exception:  # noqa: BLE001 — recent_rows never raises; belt and braces
         apps = []
-    return {"canvases": _recent_canvas_rows(limit),
-            "files": _top_up_files(_recent_file_rows(limit), limit),
-            "apps": _top_up_apps(apps, limit),
-            "tasks": list(tasks or [])[:limit]}
+    return {"canvases": _recent_canvas_rows(limit), "files": _recent_file_rows(limit),
+            "apps": apps, "tasks": list(tasks or [])[:limit]}
 
 
 def _name_score(q: str, name: str) -> int:
