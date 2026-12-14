@@ -290,6 +290,31 @@ describe("the launcher view", () => {
     }
   });
 
+  test("Cmd+K has no Tasks chip and `:task ` stays plain text; the native host keeps both", async () => {
+    const pal = mount({ palette: true });
+    expect(pal.panel.all("lv-chip").map((c) => c.textContent)).toEqual(["All", "Apps", "Canvases", "Files", "Bots", "S3"]);
+    pal.view.shown();
+    pal.net.waiting[0].reply({ recents: {} });
+    await settle();
+    pal.type(":task foo");
+    expect(pal.input.value).toBe(":task foo");
+    expect(pal.net.waiting[1].url).not.toContain("type=");
+    pal.type(":ta");
+    expect(pal.panel.all("lv-chip").some((c) => c.classList.contains("lv-pending"))).toBe(false);
+    pal.type(":t");
+    expect(pal.panel.all("lv-chip").some((c) => c.classList.contains("lv-pending"))).toBe(false);
+    expect(pal.net.waiting.some((w) => w.url.includes("type=task"))).toBe(false);
+
+    const nat = mount();
+    expect(nat.panel.all("lv-chip").map((c) => c.textContent)).toContain("Tasks");
+    nat.view.shown();
+    nat.net.waiting[0].land([A]);
+    await settle();
+    nat.type(":task foo");
+    expect(nat.input.value).toBe("foo");
+    expect(nat.net.waiting[1].url).toContain("type=task");
+  });
+
   test("canvases off: a typed `:canvas ` / `:s3 ` stays plain text, no filter", async () => {
     const m = mount({ showCanvases: () => false });
     m.view.shown();

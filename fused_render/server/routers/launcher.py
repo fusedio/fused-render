@@ -185,6 +185,9 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     threadpool. A query that is a path on disk (`launcher.path_row`) is not
     searched: its one row, to open it.
 
+    ``view=palette`` never searches tasks: ``tasks`` and ``mixed`` hold none and
+    ``type=task`` answers empty.
+
     ``type`` (file/app/canvas/task/bot/s3; anything else is ignored) searches
     that one group only, more deeply, the others empty; with no query nothing
     is searched. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
@@ -192,6 +195,11 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
     palette = view == "palette"
     type_ = type if type in launcher.FILTER_TYPES else ""
+    if palette and type_ == "task":
+        # Cmd+K does not search tasks (D1652 follow-on): the type is a filter
+        # it does not offer, so it answers with nothing, never a 400.
+        return {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
+                "files_reason": "", "remote": [], "mixed": []}
     pasted = launcher.path_row(q)
     if type_:
         return _typed_reply(q, type_, pasted, palette)
@@ -204,7 +212,8 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
         return reply
     typed = bool(q.strip())
     remote = _remote_pool.submit(launcher.remote_results, q) if typed else None
-    tasks = _remote_pool.submit(_task_rows, q) if typed else None
+    # The palette never searches tasks (only the native launcher does).
+    tasks = _remote_pool.submit(_task_rows, q) if typed and not palette else None
     apps = launcher.results(q, _running())
     bots = launcher.bot_results(q)
     # The palette's one mixed list takes up to 20 files; the rest ride along.

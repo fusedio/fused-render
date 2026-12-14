@@ -738,9 +738,34 @@ def test_palette_recents_survive_broken_stores(home, monkeypatch):
 def test_palette_typed_reply_carries_the_mixed_list(groups):
     body = groups.get("/api/launcher?q=cat&view=palette").json()
     assert len(body["mixed"]) <= launcher.MAX_RESULTS
-    assert {"app", "file", "bot", "s3", "task"} <= {r["kind"] for r in body["mixed"]}
+    assert {"app", "file", "bot", "s3"} <= {r["kind"] for r in body["mixed"]}
+    assert "task" not in {r["kind"] for r in body["mixed"]}
     assert all("size" in r for r in body["mixed"] if r["kind"] in ("file", "folder"))
     assert "mixed" not in groups.get("/api/launcher?q=cat").json()
+
+
+def test_palette_never_searches_tasks(groups, monkeypatch):
+    from fused_render.server.routers import tasks as tasks_router
+
+    def boom(*a, **k):
+        raise AssertionError("task search ran for a palette request")
+
+    monkeypatch.setattr(launcher, "task_results", boom)
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+    body = groups.get("/api/launcher?q=cat&view=palette").json()
+    assert body["tasks"] == []
+    assert "task" not in {r["kind"] for r in body["mixed"]}
+    typed = groups.get("/api/launcher?q=cat&view=palette&type=task")
+    assert typed.status_code == 200
+    body = typed.json()
+    assert body["tasks"] == [] and body["mixed"] == []
+
+
+def test_task_type_without_palette_still_returns_the_task(groups):
+    body = groups.get("/api/launcher?q=cat&type=task").json()
+    assert [r["kind"] for r in body["tasks"]] == ["task"]
+    body = groups.get("/api/launcher?q=cat").json()
+    assert [r["kind"] for r in body["tasks"]] == ["task"]
 
 
 def test_mixed_rank_orders_by_score_group_and_recency():

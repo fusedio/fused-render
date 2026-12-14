@@ -97,9 +97,9 @@ describe('Tabs', () => {
     await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
   });
 
-  // Plain locators: the search's task rows are matched on the title
-  // (launcher.task_results).
-  test('the search finds a task by its title as a Task row', async ({ app, browser, tasks }) => {
+  // Plain locators: Cmd+K does not search tasks (the server's palette view
+  // skips them), so a task's title finds nothing there.
+  test('the search does not list a task by its title', async ({ app, browser, tasks }) => {
     await tasks.schedule('Quarterly zebra census');
     await app.open('/home');
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
@@ -109,10 +109,10 @@ describe('Tabs', () => {
     await field.waitFor();
     await field.fill('zebra');
 
-    // The Cmd+K palette ranks one mixed list (no group heads); a row's type is its meta column.
-    const hit = browser.locator('.lv-row').filter({ hasText: 'Quarterly zebra census' });
-    await expect(hit).toBeVisible();
-    await expect(hit.locator('.lv-meta').filter({ hasText: 'Task' })).toBeVisible();
+    // The palette answers with its no-matches line; nothing is labelled "Task".
+    await expect(browser.locator('.lv-empty').filter({ hasText: 'No matches for' })).toBeVisible();
+    await expect(browser.locator('.lv-row').filter({ hasText: 'Quarterly zebra census' })).toHaveCount(0);
+    await expect(browser.locator('.lv-row .lv-meta').filter({ hasText: 'Task' })).toHaveCount(0);
   });
 });
 

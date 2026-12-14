@@ -154,6 +154,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const optId = (i: number) => listId + "-opt-" + i;
 
   const palette = !!host.palette;
+  const offersCanvases = () => (host.showCanvases ? host.showCanvases() : true);
+  // The type filters this host offers: Cmd+K never searches tasks; Canvases off hides canvas and S3.
+  const offers = (f: FilterType) => (f === "task" ? !palette : f === "canvas" || f === "s3" ? offersCanvases() : true);
   const panel = el("div", "lv-panel" + (palette ? " lv-palette" : ""));
   const field = el("div", "lv-field");
   const q = el("input", "lv-q");
@@ -174,7 +177,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   filters.setAttribute("role", "group");
   filters.setAttribute("aria-label", "Filter by type");
   const chips = new Map<FilterType | "all", HTMLElement>();
-  for (const c of [{ type: "all" as const, label: "All" }, ...FILTERS]) {
+  for (const c of [{ type: "all" as const, label: "All" }, ...FILTERS.filter((f) => f.type !== "task" || offers("task"))]) {
     const b = el("button", "lv-chip");
     b.type = "button";
     b.tabIndex = -1;
@@ -219,15 +222,13 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     live: true,
   };
   const current = () => state.rowsFor === q.value && state.rowsFilter === state.filter;
-  const offersCanvases = () => (host.showCanvases ? host.showCanvases() : true);
 
   function drawChrome() {
     const f = state.filter;
-    const canv = offersCanvases();
     for (const [type, b] of chips) {
       b.setAttribute("aria-pressed", String(type === "all" ? !f : type === f));
       b.classList.toggle("lv-pending", type !== "all" && type === state.pending && type !== f);
-      b.hidden = !canv && (type === "canvas" || type === "s3");
+      b.hidden = type !== "all" && !offers(type);
     }
     if (f) {
       q.placeholder = `Search ${filterLabel(f).toLowerCase()}…`;
@@ -482,10 +483,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
 
   // `:file ` typed at the start becomes the filter (and leaves the rest in the field).
   const onInput = () => {
-    let p = parseFilter(q.value);
-    // Canvases off: their chips are hidden, so `:canvas ` / `:s3 ` stay plain text.
-    const hidden = (f: FilterType | null) => (f === "canvas" || f === "s3") && !offersCanvases();
-    if (hidden(p.filter) || hidden(p.pending)) p = { filter: null, rest: q.value, pending: null };
+    // A filter the host does not offer (Canvases off; Tasks in Cmd+K) stays plain text, and a prefix is
+    // resolved among the offered ones only.
+    const p = parseFilter(q.value, FILTERS.map((f) => f.type).filter(offers));
     if (p.filter) {
       state.filter = p.filter;
       q.value = p.rest;
@@ -572,7 +572,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     },
     refresh() {
       // The Canvases chips went away under a filter that needs them: drop the filter.
-      if ((state.filter === "canvas" || state.filter === "s3") && !offersCanvases()) setFilter(null);
+      if (state.filter && !offers(state.filter)) setFilter(null);
       else render();
     },
     focus() {

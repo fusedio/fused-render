@@ -175,6 +175,13 @@ describe("type filters", () => {
     expect(parseFilter(":FILE *.parquet").rest).toBe("*.parquet");
     expect(parseFilter(":file ")).toEqual({ filter: "file", rest: "", pending: null });
   });
+  test("a host's offered list decides what a word names: no tasks means `:task` and `:t` are text", () => {
+    const noTask = FILTERS.map((f) => f.type).filter((t) => t !== "task");
+    for (const t of [":task foo", ":ta", ":t", ":t foo"]) {
+      expect(parseFilter(t, noTask)).toEqual({ filter: null, rest: t, pending: null });
+    }
+    expect(parseFilter(":b foo", noTask).filter).toBe("bot");
+  });
   test("a word still being typed is pending, not consumed", () => {
     expect(parseFilter(":fi")).toEqual({ filter: null, rest: ":fi", pending: "file" });
     expect(parseFilter(":c")).toEqual({ filter: null, rest: ":c", pending: "canvas" });

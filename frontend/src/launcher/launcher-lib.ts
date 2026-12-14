@@ -75,22 +75,23 @@ export const FILTERS: readonly { type: FilterType; label: string }[] = [
 const SINGULAR: Record<FilterType, string> = { app: "app", canvas: "canvas", file: "file", task: "task", bot: "bot", s3: "S3" };
 export const filterLabel = (f: FilterType): string => FILTERS.find((x) => x.type === f)!.label;
 
-/** The one type a word names: exactly a type, or a prefix of exactly one. */
-function filterOf(word: string): FilterType | null {
+/** The one type a word names among the filters a host offers (none: all): exactly a type, or a prefix of exactly one. */
+function filterOf(word: string, offered: readonly FilterType[] = FILTERS.map((f) => f.type)): FilterType | null {
   const w = word.toLowerCase();
   if (!w) return null;
-  const exact = FILTERS.find((f) => f.type === w);
-  if (exact) return exact.type;
-  const hits = FILTERS.filter((f) => f.type.startsWith(w));
-  return hits.length === 1 ? hits[0].type : null;
+  const types = FILTERS.map((f) => f.type).filter((t) => offered.includes(t));
+  const exact = types.find((t) => t === w);
+  if (exact) return exact;
+  const hits = types.filter((t) => t.startsWith(w));
+  return hits.length === 1 ? hits[0] : null;
 }
 
 /** `:file foo` → the file filter and "foo". While the word is still being typed (`:fi`, no space yet) the filter is
- *  only `pending` (the chip shows it). A `:` + an unknown word is plain text. */
-export function parseFilter(text: string): { filter: FilterType | null; rest: string; pending: FilterType | null } {
+ *  only `pending` (the chip shows it). A `:` + an unknown word, or a type the host does not `offered`, is plain text. */
+export function parseFilter(text: string, offered?: readonly FilterType[]): { filter: FilterType | null; rest: string; pending: FilterType | null } {
   const m = /^:([A-Za-z0-9]+)(\s|$)([\s\S]*)$/.exec(text);
   if (!m) return { filter: null, rest: text, pending: null };
-  const f = filterOf(m[1]);
+  const f = filterOf(m[1], offered);
   if (!f) return { filter: null, rest: text, pending: null };
   if (m[2] === "") return { filter: null, rest: text, pending: f };
   return { filter: f, rest: m[3], pending: null };
@@ -348,7 +349,9 @@ export function emptyCopy(
   }
   const line = text ? (opts.palette ? `No matches for “${text}”` : `No app, task, bot or file matches “${text}”`) : "Nothing opened yet";
   let tip = "";
-  if (!text) tip = "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home"
+  if (!text) tip = (opts.palette
+    ? "Type to search every app in your workspace, your bots and experts, and the files and folders in your home"
+    : "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home")
     + " (and your canvases and indexed S3 buckets, with Canvases on).";
   else if (filesReason === "scanning") tip = "The file index is still scanning — files appear once it has covered your home folder.";
   else if (filesReason) tip = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
