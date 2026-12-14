@@ -9,6 +9,7 @@ installDomShim();
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { dropSharedPrefsRead, resetPrefsChannelForTests } from "@platform/lib/api";
 import { rereadPrefsNow } from "@platform/lib/prefs-reread";
+import { setRailOnLeft } from "@platform/lib/rail-side";
 
 type Mod = typeof import("@platform/lib/tasks-left-flag");
 type Deferred = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -60,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetPrefsChannelForTests(); // each case's module subscribed at import
+  setRailOnLeft(false); // every module copy adopts into the one shared rail-side
   g.window = saved.window;
   g.document = saved.document;
   g.localStorage = saved.localStorage;
