@@ -1516,6 +1516,19 @@ export function readFrameLoc(frame: { contentWindow: Window | null } | null | un
   }
 }
 
+/** A tab frame's live `#fragment` ("" when none, not loaded, cross-origin or
+ *  gone). Kept apart from `readFrameLoc`, whose hashless address every match
+ *  and the persisted strip read; only a Duplicate (D1670) carries it. */
+export function readFrameHash(frame: { contentWindow: Window | null } | null | undefined): string {
+  try {
+    const loc = frame?.contentWindow?.location;
+    if (!loc || loc.href === "about:blank") return "";
+    return loc.hash;
+  } catch {
+    return "";
+  }
+}
+
 // ---- the right panel (SPEC §56 WS-14…) -------------------------------------
 
 /** What the right panel shows — the host URL's `_right`, decoded. Claude's

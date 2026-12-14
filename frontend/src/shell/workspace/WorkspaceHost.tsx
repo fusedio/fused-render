@@ -154,6 +154,7 @@ import {
   hopStaysInTab,
   showNavigates,
   type HopHint,
+  readFrameHash,
   readFrameLoc,
   annotatePageOf,
   findTabByPageKey,
@@ -1210,9 +1211,13 @@ export default function WorkspaceHost({
   const duplicate = (id: string) => {
     const t = st.tabs.get(id);
     if (!t || st.order.indexOf(id) <= 0) return;
-    const url = splitArrival(readFrameLoc(frames.get(id)) ?? t.url).keep;
+    const frame = frames.get(id);
+    const url = splitArrival(readFrameLoc(frame) ?? t.url).keep;
     if (!canDuplicateTab(url)) return;
-    const copy = makeTab(url, undefined, t.docTitle, t.place, false);
+    // The frame's `#fragment` comes along (a section it scrolled to): it
+    // rides the copy's `src` only, `makeTab` keeping its `url` hashless as
+    // every match and the persisted strip read it.
+    const copy = makeTab(url + readFrameHash(frame), undefined, t.docTitle, t.place, false);
     copy.icon = t.icon;
     st.tabs.set(copy.id, copy);
     st.order = [...st.order, copy.id];

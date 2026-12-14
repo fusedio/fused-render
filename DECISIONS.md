@@ -5789,7 +5789,7 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 
 ## D1596: A bare open of a rendered `.html` page shows the tab already on it, whatever its query (2026-12-07)
 Amends D1585 (an exception to its exact-address rule).
-Amended by D1671 (of several, the right-most, not the shown one).
+Amended by D1671 (with the shown tab not among them, the right-most, not the newest).
 - **Decision.** In `planOpen`, an open of an `.html` explorer view with no query and no hash shows a tab already rendering that page (no `_mode` or `_render`), whatever its query; the shown tab wins, else the newest. Opens with a query or hash keep the exact rule; code/Git/chat views never match. Uninstall goes to the hub when the page on screen is under the app's folder.
 - **Why.** After D1595 quick links send a bare entry URL, but apps write state into their address (pin-remake's `?d=01-tokyo`), so every Recent click opened a new tab. A hash navigates the tab it lands on and would drop that tab's query.
 
@@ -6171,7 +6171,7 @@ Amends D1673.
 - **Why.** Akshil, 2026-12-14: "the bots should show up here as well if bots page is open right? … i think when tab is open we show all tasks, so by that logic we should show all bots based on status and recency".
 
 ## D1670: Every tab's menu has Duplicate, except on pages that are one tab by rule (2026-12-14)
-- **Decision.** A tab's right-click menu (and its keyboard menu) reads Pin / Unpin, Duplicate, Close. Duplicate adds a new tab on the address the tab stands on now (query and mode included) at the strip's right end, beside the +, and shows it: one history step. The source tab keeps its place, pin and scroll; the copy is never pinned; the right panel is unchanged. Duplicates are ordinary tabs: own id and frame, kept by reload and Back / Forward, closed and pinned one at a time. Back / Forward inside a tab stays in it when the page it lands on may be duplicated; a one-tab page still yields (WS-46). On Home, Tasks, Bots, a canvas, the settings pages, AI Models and the Community the row is greyed with "This page opens in one tab only".
+- **Decision.** A tab's right-click menu (and its keyboard menu) reads Pin / Unpin, Duplicate, Close. Duplicate adds a new tab on the address the tab stands on now (query and mode included) at the strip's right end, beside the +, and shows it: one history step. The source tab keeps its place, pin and scroll; the copy is never pinned; the right panel is unchanged. Duplicates are ordinary tabs: own id and frame, kept by reload and Back / Forward, closed and pinned one at a time. Back / Forward inside a tab stays in it when the page it lands on may be duplicated; a one-tab page still yields (WS-46). Home has no tab menu. On Tasks, Bots, a canvas, the settings pages, AI Models and the Community the row is greyed and reads "One tab only" (tooltip: "This page opens in one tab only").
 - **Why.** Owner, 2026-12-14: "every tab should have duplicate tab in right click … NOTHING else should change". The one-tab pages stay one tab (D1585): a second one would never be found by an open, and two frames on one canvas would both write its clone (WS-46).
 
 ## D1671: Of several tabs an open matches, the one on screen stays, else the right-most is shown (2026-12-14)

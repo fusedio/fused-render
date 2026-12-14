@@ -200,6 +200,10 @@ export interface StripTab {
 
 /** Why a tab's Duplicate is greyed (D1670), its row's tooltip. */
 export const NO_DUPLICATE_HINT = "This page opens in one tab only";
+/** …and its short form, written on the row itself: the arrows skip a greyed
+ *  row, so a menu opened from the keyboard never shows its tooltip. Hidden
+ *  from assistive tech, which reads the tooltip as the row's description. */
+export const NO_DUPLICATE_SHORT = "One tab only";
 
 /** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
 export function notesPhrase(n: number): string {
@@ -778,7 +782,9 @@ function TabStrip({
               label: "Duplicate",
               icon: MenuIcons.duplicate,
               disabled: !menu.tab.duplicable,
-              ...(menu.tab.duplicable ? {} : { title: NO_DUPLICATE_HINT }),
+              ...(menu.tab.duplicable
+                ? {}
+                : { title: NO_DUPLICATE_HINT, trailing: <span aria-hidden="true">{NO_DUPLICATE_SHORT}</span> }),
               onClick: () => onDuplicate?.(menu.tab.id),
             },
             {
