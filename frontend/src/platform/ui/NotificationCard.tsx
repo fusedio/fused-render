@@ -84,10 +84,12 @@ export interface NotificationCardProps {
   className?: string;
   /** `.dl-title`. The only required part. */
   title: ReactNode;
-  /** `'wrap'` (default): two-line clamp, wraps anywhere — a prompt. `'id'`
-   *  (`.dl-title-id`): one line, ellipsis, never wraps mid-token — a model
-   *  or engine id. */
-  titleMode?: "wrap" | "id";
+  /** `'wrap'` (default): the head line's one line with an ellipsis (D1316).
+   *  `'id'` (`.dl-title-id`): the same, never broken mid-token — a model or
+   *  engine id. `'full'` (`.dl-title-full`): the whole text, wrapped over as
+   *  many lines as it takes — a message's reason, which is the point of it
+   *  (the pop-up of a failed New Folder). */
+  titleMode?: "wrap" | "id" | "full";
   titleTooltip?: string;
   /** `.dl-pct`/`.dl-amount` on the head line — a percentage, a size, a count. */
   trailing?: ReactNode;
@@ -243,7 +245,7 @@ export default function NotificationCard({
       )}
       <div className="dl-row-head">
         <span
-          className={"dl-title" + (titleMode === "id" ? " dl-title-id" : "")}
+          className={"dl-title" + (titleMode === "id" ? " dl-title-id" : titleMode === "full" ? " dl-title-full" : "")}
           title={titleTooltip}
         >
           {title}

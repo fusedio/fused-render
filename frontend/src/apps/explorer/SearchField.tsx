@@ -1003,6 +1003,10 @@ export function SearchField({
             type="button"
             className="listing-search-clear"
             aria-label="Clear search"
+            // Out of the tab order: it acts on a press (not a click) and
+            // unmounts when the field blurs, so a Tab onto it dropped focus on
+            // <body>. One Tab from the field reaches the next real control.
+            tabIndex={-1}
             onMouseDown={(e) => {
               e.preventDefault();
               clearSearchQuery();

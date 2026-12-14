@@ -95,3 +95,24 @@ test("dismissible: false drops the ✕; the default (and true) keeps it", async 
     _resetNotificationsForTest();
   }
 });
+
+// A failed action's reason is the title ("Couldn't create "x" — something with
+// that name already exists."): the pop-up draws it whole, not on one line with
+// an ellipsis.
+test("the pop-up's title is the full-text mode", async () => {
+  _resetNotificationsForTest();
+  try {
+    notify({ title: 'Couldn\'t create "x" — something with that name already exists.', tone: "error" });
+    let renderer: ReturnType<typeof create> | null = null;
+    await act(async () => {
+      renderer = create(<MessagePopupCard />);
+    });
+    const tree = renderer!.toJSON() as ReactTestRendererJSON;
+    expect(findAll(tree, "dl-title-full")).toHaveLength(1);
+    await act(async () => {
+      renderer!.unmount();
+    });
+  } finally {
+    _resetNotificationsForTest();
+  }
+});
