@@ -63,11 +63,34 @@ export function iconFor(info: Pick<PillInfo, "icon">): { kind: "app" | "home"; s
 /** Most icons the pill stacks; past this the last slot is a "+N" chip. */
 export const MAX_ICONS = 3;
 
-/** Which recordings get an icon. `infos` is newest-last (as the panel sends it); `shown` is newest-first. */
-export function visibleApps(infos: PillInfo[]): { shown: PillInfo[]; extra: number } {
-  const newestFirst = infos.slice().reverse();
-  if (infos.length <= MAX_ICONS) return { shown: newestFirst, extra: 0 };
-  return { shown: newestFirst.slice(0, MAX_ICONS - 1), extra: infos.length - (MAX_ICONS - 1) };
+/** One icon's worth of captures: every capture of one app (or a lone capture with no app). */
+export interface PillGroup {
+  /** The app folder path, or the capture id when the capture has no app (those never merge). */
+  key: string;
+  /** Member capture ids, newest first. */
+  ids: string[];
+  /** The newest capture: supplies the artwork and name. */
+  info: PillInfo;
+}
+
+/** Group captures by app, newest group first. `infos` is newest-last (as the panel sends it). */
+export function groupByApp(infos: PillInfo[]): PillGroup[] {
+  const byKey = new Map<string, PillGroup>();
+  for (let k = infos.length - 1; k >= 0; k--) {
+    const i = infos[k];
+    const key = i.app || i.id;
+    const g = byKey.get(key);
+    if (g) g.ids.push(i.id);
+    else byKey.set(key, { key, ids: [i.id], info: i });
+  }
+  return Array.from(byKey.values());
+}
+
+/** Which groups get an icon; `groups` is newest-first (groupByApp); `hidden` are the ones folded into the +N chip. */
+export function visibleApps(groups: PillGroup[]): { shown: PillGroup[]; hidden: PillGroup[]; extra: number } {
+  if (groups.length <= MAX_ICONS) return { shown: groups, hidden: [], extra: 0 };
+  const hidden = groups.slice(MAX_ICONS - 1);
+  return { shown: groups.slice(0, MAX_ICONS - 1), hidden, extra: hidden.length };
 }
 
 /** One meter for all recordings: the loudest non-paused level; paused only when every current recording has a polled state and all are paused. A recording not polled yet counts as live. */
