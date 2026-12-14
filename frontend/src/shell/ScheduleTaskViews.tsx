@@ -197,6 +197,7 @@ import {
   prUrl,
 } from "./tasks-lib";
 import type {
+  DropAction,
   PrRef,
   FilingIntent,
   LaneChoices,
@@ -2162,6 +2163,44 @@ async function performRun(
     };
   }
   return { note: "", queued: null };
+}
+
+/**
+ * THE RE-RUN, for every place that offers one: the Board's Blocked → In
+ * Progress drop and the red chat's Retry above its composer (D1654). What is
+ * sent again is `rerunAction`'s answer; this only sends it, and answers with
+ * the server's note ("" for the ordinary case). Refusals THROW.
+ *
+ *   * `resend`: the scheduled message whose run broke goes again as a NEW
+ *     message in the same thread;
+ *   * `resay`: a typed message has no entry to copy, so the words travel as a
+ *     message into the session — created, then FIRED (Akshil, 2026-09-11: "it
+ *     shouldn't schedule it, it should rerun instantly"). run-now spawns before
+ *     it answers, the same road `resend` takes, so a reload right after already
+ *     finds the task In progress. `delay_seconds: 1` only because the endpoint
+ *     wants exactly one of due/delay; `immediate` keeps it off the calendar
+ *     (schedule-lib.taskChips) — nobody planned this for a time.
+ */
+export async function performRerun(
+  task: Pick<Task, "backend">,
+  action: Extract<DropAction, { kind: "resend" | "resay" }>,
+): Promise<string> {
+  if (action.kind === "resend") {
+    const said = await performRun({ kind: "resend", entryId: action.entryId });
+    return said.note;
+  }
+  const made = await scheduleMessage({
+    target: action.target,
+    message: action.body,
+    session_id: action.sessionId,
+    // The thread's own agent (D2): a create naming none is pinned to the
+    // current default.
+    ...(task.backend ? { backend: task.backend } : {}),
+    delay_seconds: 1,
+    immediate: true,
+  });
+  await performRun({ kind: "run-now", entryId: made.entry.id });
+  return "";
 }
 
 /** What a run attempt actually did: a sentence to show ("" for the ordinary
@@ -6529,33 +6568,13 @@ export function TaskBoard({
           kind: "run-now",
           entryId: await runRowDraftNow(task, action),
         });
-      } else if (action.kind === "resend") {
-        // Blocked → In Progress, nothing pending: the scheduled message whose
-        // run broke goes again as a NEW message in the same thread
-        // (tasks-lib.rerunAction). The server's note rides along when the
-        // conversation was mid-turn and the message queued instead.
-        const said = await performRun({ kind: "resend", entryId: action.entryId });
-        if (said.note) setNote(said.note);
-      } else if (action.kind === "resay") {
-        // Same drop, typed message: no entry to copy, so the words travel as a
-        // message into the session — created, then FIRED (Akshil, 2026-09-11:
-        // "it shouldn't schedule it, it should rerun instantly"). run-now
-        // spawns before it answers, the same road `resend` takes, so the
-        // reload below already finds the task In progress. `delay_seconds: 1`
-        // only because the endpoint wants exactly one of due/delay; `immediate`
-        // keeps it off the calendar (schedule-lib.taskChips) — nobody planned
-        // this for a time.
-        const made = await scheduleMessage({
-          target: action.target,
-          message: action.body,
-          session_id: action.sessionId,
-          // The thread's own agent (D2): a create naming none is pinned to
-          // the current default.
-          ...(task.backend ? { backend: task.backend } : {}),
-          delay_seconds: 1,
-          immediate: true,
-        });
-        await performRun({ kind: "run-now", entryId: made.entry.id });
+      } else if (action.kind === "resend" || action.kind === "resay") {
+        // Blocked → In Progress, nothing pending: the RE-RUN (tasks-lib
+        // .rerunAction), the same one the chat's banner presses (D1654). The
+        // server's note rides along when the conversation was mid-turn and the
+        // message queued instead.
+        const said = await performRerun(task, action);
+        if (said) setNote(said);
       } else if (action.kind === "unarchive") {
         // Archive → anywhere else. ONE meaning whatever `lane` is: the filing is
         // dropped and the task lands in whatever lane it DERIVES to, which is

@@ -101,3 +101,16 @@ export const lastBotMsg = (evs: BotEvent[]): string => {
     if (BOT_ROLES.includes(evs[i].role) && evs[i].text) return previewLine(evs[i].text);
   return "";
 };
+
+/** A RED BOT'S BANNER ABOVE ITS COMPOSER (D1655; owner, 2026-12-14: "bots in red >> have retry & ignore when bot is
+ *  red"), or null for none. Only `error`: a `waiting` bot is blocked on a card in its chat — the card, and the composer
+ *  under it, are its answer, and Stop ends it — so, as a task parked on a card (D1654), it gets no banner. `line` is the
+ *  error's own words (`note`, the engine's exception) when the bot kept them; `retry` is the failed task's text (`task`,
+ *  what the thread showed as asked), sent again as a message — null when the bot does not know it, and then the banner
+ *  offers Ignore alone. */
+export function botStuck(b: Pick<Bot, "status" | "note" | "task"> | undefined): { line: string; retry: string | null } | null {
+  if (!b || b.status !== "error") return null;
+  const note = (b.note || "").replace(/\s+/g, " ").trim();
+  const retry = (b.task || "").trim();
+  return { line: note ? `Stopped with an error: ${note}` : "This bot stopped with an error.", retry: retry || null };
+}

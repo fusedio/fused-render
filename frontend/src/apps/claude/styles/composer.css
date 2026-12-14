@@ -2437,6 +2437,18 @@ select.c-pill {
   color: var(--c-fg);
 }
 
+/* THE RED TASK'S BANNER (platform/ui StuckBanner, D1654) in this seat: the
+   waiting bar's measure below, so it lines up with the card under it, and
+   the chat's zoom. */
+.chat-root .stuck-banner {
+  box-sizing: border-box;
+  width: calc(100% - 40px);
+  max-width: 680px;
+  margin: 0 auto 6px;
+  font-size: calc(12px * var(--c-zoom, 1));
+  line-height: calc(16px * var(--c-zoom, 1));
+}
+
 /* ── the waiting bar: a jump back to an open card that is off screen ──────
    It sits ABOVE the composer and never replaces it (D1583): the composer and
    its Stop stay while a card is open. The fork notice's skin, like every other

@@ -343,6 +343,7 @@ GET    /api/bots/usage                -> the usage summary
 GET    /api/bots/imessage             -> the bridge state
 POST   /api/bots/<id>/send            {text, reply_to?, screen?}            -> {ok}      (also answers approvals/questions/offers; `screen`: see §6 USER'S SCREEN)
 POST   /api/bots/<id>/pause | resume | stop | takeover | giveback | popout | dock | wake  -> {ok}   (dock keeps your take-over; giveback docks and hands back)
+POST   /api/bots/<id>/ignore    -> {ok, status}   (D1655: an `error` with no task behind it becomes `idle`; any other status stays)
 POST   /api/bots/<id>/goto            {url}                                 -> {ok, url}
 POST   /api/bots/<id>/nav             {op: back|forward|reload}             -> {ok, url}
 POST   /api/bots/<id>/tab             {tab: new|switch|close, url?, index?} -> {ok, url, tabs}

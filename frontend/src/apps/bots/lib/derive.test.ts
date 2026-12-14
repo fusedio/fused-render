@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Bot, BotEvent } from "./api";
-import { BOT_ROLES, lastTs, runningStatusText, statusLabel } from "./derive";
+import { BOT_ROLES, botStuck, lastTs, runningStatusText, statusLabel } from "./derive";
 
 const bot = (p: Partial<Bot>): Bot => ({ id: "b", name: "b", model: "sonnet", effort: "low", status: "idle", seq: 0, events: [], ...p });
 
@@ -49,5 +49,22 @@ describe("runningStatusText", () => {
   test("waiting and idle keep their own text", () => {
     expect(runningStatusText(bot({ status: "waiting", doing: "thinking" }), 0, now)).toBe("Waiting for you · answer, sign in or approve above");
     expect(runningStatusText(bot({ status: "idle" }), 0, now)).toBe("");
+  });
+});
+
+describe("botStuck (D1655)", () => {
+  test("only an error shows the banner", () => {
+    for (const status of ["idle", "running", "waiting", "paused"] as const) expect(botStuck(bot({ status, note: "x", task: "y" }))).toBeNull();
+    expect(botStuck(undefined)).toBeNull();
+  });
+  test("the error's own words when the bot kept them, one line", () => {
+    expect(botStuck(bot({ status: "error", note: "TimeoutError:\n  page never loaded", task: "find a laptop" }))).toEqual({
+      line: "Stopped with an error: TimeoutError: page never loaded", retry: "find a laptop",
+    });
+    expect(botStuck(bot({ status: "error", note: "  ", task: "find a laptop" }))?.line).toBe("This bot stopped with an error.");
+  });
+  test("no task text, no Retry", () => {
+    expect(botStuck(bot({ status: "error", note: "boom" }))?.retry).toBeNull();
+    expect(botStuck(bot({ status: "error", note: "boom", task: "  " }))?.retry).toBeNull();
   });
 });

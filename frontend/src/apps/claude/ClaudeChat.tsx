@@ -209,6 +209,7 @@ import { hasWhereTag, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } 
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
+import { TaskStuckBanner } from "./ui/TaskStuckBanner";
 import { stripTasksFor } from "./protocol/exchanges";
 import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
@@ -7152,6 +7153,15 @@ function ChatBody(props: ChatBodyProps) {
     inChat && !showHead && props.headGitHost ? (state.sessionId ?? null) : null,
     file,
   );
+  // …AND THE ROW THE RED-TASK BANNER READS (D1654), wherever the composer is
+  // drawn: the head's row when there is one, else its own (the same shared
+  // feed, narrowed to this session). A compact tile has no composer and asks
+  // for nothing.
+  const ownRow = useSessionTask(
+    inChat && !compact && !showHead && !props.headGitHost ? (state.sessionId ?? null) : null,
+    file,
+  );
+  const stuckRow = state.sessionId ? (head.task ?? hostHead.task ?? ownRow.task) : null;
   breakoutTitle.current = head.task?.title || undefined;
   // "New chat" until the chat has a session; then its task's title; nothing
   // (no destination shown) for a session whose title is not read yet.
@@ -8058,6 +8068,9 @@ function ChatBody(props: ChatBodyProps) {
                 onJump={() => jumpToCard.current?.()}
               />
             ) : null}
+            {/* A RED TASK'S WAY OUT (D1654): Retry or Mark as archived,
+                directly above the box, never over a turn that is running. */}
+            {!compact && !running ? <TaskStuckBanner task={stuckRow} /> : null}
             {!compact ? (
               <Composer
                 {...card}

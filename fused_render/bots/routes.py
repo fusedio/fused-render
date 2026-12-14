@@ -754,19 +754,20 @@ def bot_package_write(bid: str, body: dict = Body(default=None), x_fused: str | 
 
 _CONTROL = {"pause": "pause", "resume": "resume", "stop": "stop", "takeover": "takeover",
             "giveback": "giveback", "popout": "popout", "dock": "dock", "wake": "wake_browser", "open": "opened",
-            "clear": "clear_context"}
+            "clear": "clear_context", "ignore": "ignore_error"}
 # The control ops that save the bot or append to its chat with no task thread behind them (`_ws`). pause / resume /
 # stop (and the app door's app_stop) act only on a live task thread, none of which runs without the claim; `dock`
 # and `open` stay open by design. The `_POSTS` helpers gate themselves, so the phone's door (which calls them
 # directly) is gated too.
-_WS_OPS = frozenset({"takeover", "giveback", "popout", "wake", "clear"})
+_WS_OPS = frozenset({"takeover", "giveback", "popout", "wake", "clear", "ignore"})
 
 
 @router.post("/api/bots/{bid}/{op}")
 @_handled
 def bot_control(bid: str, op: str, body: dict = Body(default=None), x_fused: str | None = Header(default=None),
                 x_fused_page: str | None = Header(default=None)):
-    """pause | resume | stop | takeover | giveback | popout | dock | wake | clear (Clear context) | open (the user clicked the bot open: Super Bot's
+    """pause | resume | stop | takeover | giveback | popout | dock | wake | clear (Clear context) | ignore (an error
+    the reader dismissed, D1655) | open (the user clicked the bot open: Super Bot's
     first task, docs §5), and the rest of the
     one-segment POSTs (goto, nav, tab, attach, react, flag, settings,
     profile, clone, routines, skills, reveal, tool, seen)."""

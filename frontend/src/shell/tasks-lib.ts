@@ -77,7 +77,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { usageLimitCaption } from "@platform/lib/usage-limit";
+import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -2479,6 +2479,23 @@ export function upcomingEditEntry(task: Task, held?: TaskMessage[]): string | nu
 export function isFailedTask(task: Pick<Task, "status" | "kind" | "failed">): boolean {
   return taskColumn(task) === "blocked" || task.failed;
 }
+
+/**
+ * DOES THIS TASK'S CHAT OFFER THE WAY OUT ABOVE ITS COMPOSER? (D1654; owner,
+ * 2026-12-14: "task in red >> have retry or mark as archive when task is
+ * red".) The Blocked lane's broken run, and nothing else red: a run parked on
+ * a card is `needs_attention` (the card is its way out), and a session the
+ * plan's usage limit stopped comes back by itself and has its own Retry now
+ * (platform/lib/usage-limit). A Done task whose ring is red (`failed`) has
+ * already been moved on from, and is not in the inbox.
+ */
+export function showsStuckBanner(task: Pick<Task, "status" | "kind" | "blocked_reason">): boolean {
+  return taskColumn(task) === "blocked" && !isUsageLimited(task);
+}
+
+/** The banner's line: the row carries no failure text of its own (the
+ *  transcript above shows the error), so one plain sentence. */
+export const STUCK_TASK_LINE = "This task stopped with an error.";
 
 /**
  * Whether this task is waiting on the READER — a permission or question card
