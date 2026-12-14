@@ -65,8 +65,26 @@ describe('Tabs', () => {
     await appItem.click();
 
     const apps = browser.frameLocator('iframe[title="Apps"]');
-    await expect(apps.getByRole('textbox', 'What do you want to build?')).toBeVisible();
+    await expect(apps.getByRole('heading', 'Local apps')).toBeVisible();
+    const dialog = apps.getByRole('dialog', 'New app');
+    const prompt = dialog.getByRole('textbox', 'What do you want to build?');
+    await expect(dialog).toBeHidden();
+    await apps.getByRole('button', 'New app').click();
+    await expect(dialog).toBeVisible();
+    await expect(prompt).toBeVisible();
     await expect(apps.getByRole('button', 'Build it')).toBeDisabled();
+    const name = dialog.getByRole('textbox', 'App name (optional)');
+    await name.fill('Reading Log');
+    await expect(dialog.getByRole('button', 'Build it')).toBeDisabled();
+    await prompt.fill('Track reading time');
+    await dialog.getByRole('button', 'Close').click();
+    await expect(dialog).toBeHidden();
+    await apps.getByRole('button', 'New app').click();
+    await expect(name).toHaveValue('Reading Log');
+    await expect(prompt).toHaveValue('Track reading time');
+    await browser.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(apps.getByRole('button', 'New app')).toBeVisible();
   });
 
   // Plain locators (D1636): the menu's first row is a Search field; what is

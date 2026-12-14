@@ -134,9 +134,13 @@ export function cardBlockGate(app: AppInfo): CardBlockGate {
   return block.confirmed ? null : "ask";
 }
 
+export function projectHref(app: AppInfo): string {
+  return "/apps/" + encodeFsPathSegments(app.path);
+}
+
 /** The app page's address for a card the block list gates, else null. */
 export function blockedCardHref(app: AppInfo): string | null {
-  return cardBlockGate(app) ? "/apps/" + encodeFsPathSegments(app.path) : null;
+  return cardBlockGate(app) ? projectHref(app) : null;
 }
 
 // An app clicked inside the shell lands on its entry page in the explorer, in

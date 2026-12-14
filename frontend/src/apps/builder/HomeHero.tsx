@@ -1,4 +1,4 @@
-// The Home hero — wordmark, headline, and the prompt-first composer that
+// The prompt-first composer that
 // names (app-name.ts: haiku via /api/ai, else the prompt's words), scaffolds (POST /api/apps/new), and lands in the
 // new app's agent chat. Shared by Home ("/") and the /apps hub, which is why
 // it lives in the builder app rather than the shell.
@@ -8,6 +8,7 @@
 // on, else the one that is on — so Claude switched off in Preferences with
 // Copilot on still builds apps (owner, 2026-10-19; this reverses the earlier
 // "building an app is Claude's" line that closed the composer).
+import { Modal } from "@platform/ui/modal/Modal";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createApp,
@@ -46,8 +47,6 @@ import { effortLabel, modelDescription } from "@platform/lib/model-vocab";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { startersFor } from "./starterPrompts";
 import { suggestAppName, type ClaudeGap } from "./app-name";
-import logoMarkDark from "@assets/logo-black-bg-transparent.png";
-import logoMarkLight from "@assets/logo-white-bg-transparent.png";
 import { TextArea, TextInput } from "@platform/ui/field/fields";
 import { type AppAnnotation } from "@platform/lib/appAnnotation";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
@@ -313,11 +312,11 @@ function ComposerPick<T extends string>({
 // The hero's prompt box — "What do you want to build?"
 export function HeroComposer({
   onCreated,
-  autoFocus = false,
+  dialog,
 }: {
   onCreated: () => void;
-  /** Focus the prompt on mount (onboarding: the focus ring IS the step's cue). */
-  autoFocus?: boolean;
+  /** The gallery unmounts just the modal, keeping the draft and uploads here. */
+  dialog?: { open: boolean; onClose: () => void };
 }) {
   const [prompt, setPrompt] = useState("");
   // The chip above the box — set by the Playground's "Build an app with this
@@ -428,6 +427,8 @@ export function HeroComposer({
   const [nameDraft, setNameDraft] = useState("");
   // Why it is asking (NAME_WHY) — set on the way into "askName".
   const [nameWhy, setNameWhy] = useState<ClaudeGap | "none">("none");
+  const [givenName, setGivenName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Claude would not start for an app that WAS created — see the submit path.
@@ -466,7 +467,7 @@ export function HeroComposer({
   // a starter chip's brief (the longest text that lands in here, and it never
   // goes through onChange) open at its full height rather than three lines with
   // the rest scrolled away.
-  const { ref: inputRef } = useAutoGrow(prompt);
+  const { ref: inputRef } = useAutoGrow(prompt, undefined, dialog?.open);
 
   // A `?annot=` in the URL pre-fills the chip — the Playground's "Build an
   // app with this AI" hands its model + tuned settings through here as a
@@ -488,10 +489,6 @@ export function HeroComposer({
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
-
-  useEffect(() => {
-    if (autoFocus) requestAnimationFrame(() => inputRef.current?.focus());
-  }, [autoFocus]);
 
   const busy = phase !== "idle";
   const canSubmit = prompt.trim().length > 0 && !busy;
@@ -576,7 +573,14 @@ export function HeroComposer({
   // On failure, return to the step that supplied the name. The ask row
   // preserves the user's exact choice so they can correct a conflict.
   // Automatically suggested names can take a suffix if already in use.
-  const createNamed = async (name: string, back: "idle" | "askName") => {
+  const promptForName = (message: string) => {
+    setNameError(message);
+    setPhase("idle");
+    requestAnimationFrame(() => nameRef.current?.select());
+  };
+
+  const createNamed = async (name: string, source: "auto" | "heading" | "askName") => {
+    const back = source === "askName" ? "askName" : "idle";
     setError(null);
     setSessionError(null);
     setPhase("creating");
@@ -592,7 +596,7 @@ export function HeroComposer({
         return;
       }
       const images = imagesRef.current.map((i) => i.path).filter(Boolean);
-      const res = back === "askName"
+      const res = source !== "auto"
         ? await createApp(name, fullPrompt(), model, effort, images, agent)
         : await createAppUnderFreeName(
             name,
@@ -635,6 +639,10 @@ export function HeroComposer({
       }
     } catch (e) {
       if (alive.current) {
+        if (source === "heading" && (e as { status?: number }).status === 409) {
+          promptForName((e as Error).message);
+          return;
+        }
         setError((e as Error).message);
         setPhase(back);
         // The row remounts on the way back; put the caret where it was so
@@ -650,14 +658,23 @@ export function HeroComposer({
     if (!canSubmit) return;
     setError(null);
     setSessionError(null);
+    setNameError(null);
+    if (dialog && givenName.trim()) {
+      await createNamed(givenName.trim(), "heading");
+      return;
+    }
     setPhase("naming");
     const named = await suggestAppName(prompt.trim());
     if (!alive.current) return;
     if (named.name) {
-      await createNamed(named.name, "idle");
+      await createNamed(named.name, "auto");
       return;
     }
     const why = named.claude ?? "none";
+    if (dialog) {
+      promptForName(`${NAME_WHY[why]} — type a name above.`);
+      return;
+    }
     // Offer the prompt's own subject words when there are any (Claude Code
     // unavailable), else "my-app-<n>".
     const offered = named.suggestion || (await genericAppName());
@@ -680,7 +697,8 @@ export function HeroComposer({
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
-  return (
+  if (dialog && !dialog.open) return null;
+  const content = (
     <div className="home-composer-wrap">
       <div
         className={
@@ -829,6 +847,7 @@ export function HeroComposer({
                     confirmName();
                   } else if (e.key === "Escape") {
                     e.preventDefault();
+                    e.stopPropagation();
                     cancelName();
                   }
                 }}
@@ -960,6 +979,7 @@ export function HeroComposer({
           </svg>
         </button>
       </div>
+      {nameError && <ErrorBanner>{nameError}</ErrorBanner>}
       {error && <ErrorBanner>{error}</ErrorBanner>}
       {/* THE OTHER PLACE A USER REACHES FOR AN AGENT, and the one where being
           told to install it matters most: they typed what to build. The app
@@ -981,38 +1001,38 @@ export function HeroComposer({
       )}
     </div>
   );
-}
-
-// The hero card itself — wordmark, headline, and the prompt composer.
-// Exported so /apps can show the exact same hero above its grid; `onCreated`
-// lets each page refresh its own app list once the folder exists.
-export function HomeHero({ onCreated }: { onCreated: () => void }) {
+  if (!dialog) return content;
   return (
-    <header className="home-hero">
-      {/* Fused mark + headline. The "App" wordmark that used to sit between
-          them is gone — the sidebar entry that got you here already names the
-          page — so the mark stands alone beside the tagline. Both theme
-          renders are in the DOM; CSS shows the one matching data-theme. */}
-      <h1 className="home-hero-brand">
-        <img
-          className="home-hero-logo home-hero-logo-dark"
-          src={logoMarkDark}
-          alt=""
-          aria-hidden="true"
+    <Modal
+      ariaLabel="New app"
+      title={
+        <input
+          ref={nameRef}
+          className="apps-new-name"
+          aria-label="App name (optional)"
+          aria-invalid={!!nameError}
+          placeholder="Untitled (optional)"
+          value={givenName}
+          disabled={busy}
+          onChange={(e) => {
+            setGivenName(e.target.value);
+            setNameError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void submit();
+          }}
         />
-        <img
-          className="home-hero-logo home-hero-logo-light"
-          src={logoMarkLight}
-          alt=""
-          aria-hidden="true"
-        />
-        <span className="home-hero-tagline">
-          Build your next <span className="home-hero-accent">local app</span>
-        </span>
-      </h1>
-      {/* The hero's only verb, prompt-first: describe the app right here
-          and a named, scaffolded folder + claude session comes back. */}
-      <HeroComposer onCreated={onCreated} />
-    </header>
+      }
+      dialogClassName="apps-new-dialog"
+      width="min(640px, 100%)"
+      plainBody
+      initialFocus={nameError ? nameRef : inputRef}
+      busy={phase === "naming" || phase === "creating"}
+      onClose={dialog.onClose}
+    >
+      {content}
+    </Modal>
   );
 }

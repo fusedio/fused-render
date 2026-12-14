@@ -92,6 +92,7 @@ export function AppPreviewCard({
   app,
   onContextMenu,
   badge,
+  showEdited = false,
   href,
 }: {
   app: AppInfo;
@@ -101,6 +102,7 @@ export function AppPreviewCard({
   // Extra word in the meta row (e.g. "cloned" on a showcase app the user has
   // copied into Fused/local). Decoration only — the card behaves the same.
   badge?: string;
+  showEdited?: boolean;
   // Overrides where the card LANDS — an entry-page URL that carries a query
   // string (the Playground's model handoff, D442). hrefFor deliberately
   // carries none, so a caller with params to hand over supplies the whole
@@ -113,11 +115,7 @@ export function AppPreviewCard({
   const iconUrl = app.icon ? appIconUrl(app.icon, app.icon_mtime) : null;
   const iconSrc = useThemedIconSrc(iconUrl);
   const title = app.title || app.name;
-  // The same timestamp the grid SORTS by (last opened, modified standing in) —
-  // a card ranked first for being opened just now must not label itself with a
-  // stale modified time. appRecency's 0-for-neither is falsy, so timeAgo still
-  // returns null and the label hides.
-  const ago = timeAgo(appRecency(app));
+  const ago = timeAgo(showEdited ? (app.updated_at ?? 0) : appRecency(app));
   // Set when the authored thumbnail fails to decode — see the fallback chain in
   // the module comment. One-way: a retry would loop on a file that is broken.
   const [shotFailed, setShotFailed] = useState(false);
