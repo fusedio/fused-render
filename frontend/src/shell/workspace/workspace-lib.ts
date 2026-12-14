@@ -173,11 +173,18 @@ export function isHomeUrl(url: string): boolean {
 /** Is `url` a whole `_tabs` list read as one item — the host's comma-joined
  *  list re-encoded by a query round trip (`,` → `%2C`) and decoded whole:
  *  `/home,/explorer/view/…,.`. Home is every strip's tab 0, so such a list
- *  starts with Home and a comma; no page's own url does (`/home,…` is no
- *  route, and a comma after `/home?` is in Home's own query). */
+ *  starts with Home — its own query and all (`/home?x=1,/explorer/…,.`) —
+ *  and every item after it is one the list writes: a path, or `.` for the
+ *  page itself, either marked active (`!`). No page's own url reads so:
+ *  `/home,…` is no route, and a comma in Home's own query (`/home?q=a,b`) is
+ *  followed by a word, not by a path. */
 export function isTabsListUrl(url: string): boolean {
-  const comma = url.indexOf(",");
-  return comma > 0 && isHomeUrl(url.slice(0, comma)) && !url.slice(0, comma).includes("?");
+  const items = url.split(",");
+  if (items.length < 2 || !isHomeUrl(items[0])) return false;
+  return items.slice(1).every((item) => {
+    const body = item.startsWith(EXPLICIT_ACTIVE) ? item.slice(EXPLICIT_ACTIVE.length) : item;
+    return body === "." || body.startsWith("/");
+  });
 }
 
 // Segment by segment, as the router reads a path (`fsPathFromLocation`):

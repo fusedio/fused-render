@@ -1369,6 +1369,12 @@ describe("a mangled `_tabs` list is no tab and no pin", () => {
     expect(isTabsListUrl("/tasks?q=a,b")).toBe(false);
     expect(isTabsListUrl("/homework,x")).toBe(false);
     expect(isTabsListUrl("/home?q=a,b")).toBe(false);
+    // Home with a query of its own heads a list as plain Home does (review
+    // on #2926): the items after it are still the list's.
+    expect(isTabsListUrl("/home?x=1,/explorer/view/a,.")).toBe(true);
+    expect(isTabsListUrl("/home?x=1,!/explorer/view/a")).toBe(true);
+    expect(isTabsListUrl("/home?x=1")).toBe(false);
+    expect(isTabsListUrl("/home,notes")).toBe(false);
   });
   test("parseHostUrl drops it instead of opening it as a tab", () => {
     const parsed = parseHostUrl(mangled);
