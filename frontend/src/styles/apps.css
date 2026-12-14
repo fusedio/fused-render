@@ -44,19 +44,9 @@
   position: absolute;
   right: 5px;
   bottom: 25px;
-  display: grid;
-  place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
 }
-.apps-star:hover { background: var(--bg); color: var(--fg); }
-.apps-star[aria-pressed="true"] { color: var(--accent); }
-.apps-star[aria-pressed="true"] svg { fill: currentColor; }
 @media (max-width: 520px) {
   .apps-page .canvases-bar { flex-wrap: wrap; }
   .apps-page .canvases-search { order: -1; width: 100%; margin: 0; }

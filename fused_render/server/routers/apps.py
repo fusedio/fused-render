@@ -68,7 +68,8 @@ from fastapi.responses import JSONResponse
 
 from fused_render import _platform, app_hidden, app_listing, fused_api_version, schedule
 from fused_render.server.common import _error, _require_fused
-from fused_render.shell import storage
+from fused_render._view_url_codec import app_page_path, explorer_view_path
+from fused_render.shell import bookmarks
 from fused_render.shell.prefs import VALID_DEFAULT_MODELS
 from fused_render.shell.seed import fused_dir
 
@@ -181,35 +182,6 @@ def _matches(row: dict, tag: str | None, category: str | None, q: str) -> bool:
     return True
 
 
-_stars_lock = threading.Lock()
-
-
-def _stars_file() -> str:
-    return os.path.join(storage.home_dir(), "starred_apps.json")
-
-
-def _starred_apps() -> set[str]:
-    paths = storage.read_json(_stars_file())
-    return {p for p in paths if isinstance(p, str)} if isinstance(paths, list) else set()
-
-
-@router.post("/api/apps/star")
-def api_app_star(path: str = Body(...), starred: bool = Body(...),
-                 x_fused: str | None = Header(default=None)):
-    guard = _require_fused(x_fused)
-    if guard:
-        return guard
-    # Store the catalog identity only. Never open or modify the target folder.
-    with _stars_lock:
-        paths = _starred_apps()
-        if starred:
-            paths.add(path)
-        else:
-            paths.discard(path)
-        storage.write_json(_stars_file(), sorted(paths))
-    return {"starred": starred}
-
-
 AppSort = Literal["recent", "edited", "name", "oldest"]
 
 
@@ -217,10 +189,17 @@ def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
                 q: str, fresh: bool, sort: AppSort = "recent", starred: bool = False) -> dict:
     """Filter and sort the entire snapshot before slicing. Only hydrate the page."""
     rows = _discovery_rows(fresh)
-    stars = _starred_apps()
     q = q.strip().lower()
-    shown = [r for r in rows if (not starred or r["path"] in stars)
-             and _matches(r, tag, category, q)]
+    shown = [r for r in rows if _matches(r, tag, category, q)]
+    if starred:
+        # Match the entry opened by the card and the project's own page.
+        # A saved view with extra parameters remains a separate bookmark.
+        urls = bookmarks.bookmark_urls()
+        shown = [
+            r for r in shown
+            if explorer_view_path(r.get("entry") or r.get("entry_html") or r["path"]) in urls
+            or app_page_path(r["path"]) in urls
+        ]
 
     def order(row):
         if sort == "recent":
@@ -235,8 +214,6 @@ def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
     # Copy, then hydrate: the snapshot's rows are shared between requests and
     # `hydrate_app` fills its row in place.
     page = [app_listing.hydrate_app(dict(r)) for r in shown[offset:offset + limit]]
-    for app in page:
-        app["starred"] = app["path"] in stars
     _with_contrib(page)
     return {
         "apps": page,

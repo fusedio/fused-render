@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getAppsPage, getBackgroundAppsRunning, setAppStar } from "@platform/lib/api";
+import { getAppsPage, getBackgroundAppsRunning } from "@platform/lib/api";
 import type { AppInfo, AppsPage, Config, GallerySort } from "@platform/lib/api";
 import { useCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { appCardMenu } from "@platform/lib/appCardMenu";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { AppPreviewCard } from "@platform/ui/AppPreviewCard";
-import { ChevronDown, Plus, Search, Star, X } from "lucide-react";
-import { useNavEpoch } from "@platform/lib/hooks";
-import { navigateUrl } from "@platform/lib/router";
+import { ChevronDown, Plus, Search, X } from "lucide-react";
+import { addBookmark, allBookmarks, bookmarksHydrated, deleteBookmark } from "@platform/lib/bookmarks";
+import { blockedCardHref, openTargetFor, projectHref } from "@platform/lib/appEntry";
+import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
+import { notifyBookmarksChanged, useBookmarksVersion, useNavEpoch } from "@platform/lib/hooks";
+import { navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
 import { HeroComposer } from "./HomeHero";
 import { SkeletonLines } from "@platform/ui/Skeleton";
 import { FdaStrip } from "@platform/ui/FdaStrip";
@@ -65,7 +68,9 @@ export default function Apps({ config }: { config: Config }) {
     () => new URLSearchParams(location.search).has("annot") ? "open" : "unused",
   );
   const creating = composer === "open";
-  const [starRevision, setStarRevision] = useState(0);
+  const bookmarkVersion = useBookmarksVersion();
+  const saved = useMemo(() => new Map(allBookmarks().map(b => [b.url, b.id])), [bookmarkVersion]);
+  const favouritesVersion = starred ? bookmarkVersion : 0;
   const [saving, setSaving] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -95,24 +100,13 @@ export default function Apps({ config }: { config: Config }) {
     navigateUrl(location.pathname + (params.size ? "?" + params : ""));
   }
 
-  async function toggleStar(app: AppInfo) {
+  async function toggleStar(app: AppInfo, url: string, id?: string) {
     setSaving(true);
     try {
-      const result = await setAppStar(app.path, !app.starred);
-      // Keep the loaded grid intact, including cards beyond the server's
-      // 200-row limit. Only Starred changes membership and paging offsets.
-      const current = firstPages.get(filterKey);
-      firstPages.clear();
-      if (current && !starred) {
-        const updated = {
-          ...current,
-          apps: current.apps.map(row => row.path === app.path ? { ...row, starred: result.starred } : row),
-        };
-        firstPages.set(filterKey, updated);
-        setLoaded(l => l.key === filterKey ? { key: filterKey, page: updated } : l);
-      } else {
-        setStarRevision(n => n + 1);
-      }
+      if (id) await deleteBookmark(id);
+      else await addBookmark(app.title || app.name, blockedCardHref(app) ?? url);
+      setError(null);
+      notifyBookmarksChanged();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -240,7 +234,7 @@ export default function Apps({ config }: { config: Config }) {
     );
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tag/category/q are inside filterKey
-  }, [filterKey, nonce, starRevision]);
+  }, [filterKey, nonce, favouritesVersion]);
 
   // The next page, appended. One in flight at a time, guarded by the REF
   // (`moreCtl`), not by `loadingMore` state: the sentinel's observer calls
@@ -347,7 +341,7 @@ export default function Apps({ config }: { config: Config }) {
         <div className="canvases-bar has-tabs" ref={toolbarRef}>
           <div className="canvases-tabs" role="group" aria-label="Show apps">
             <button className="canvases-tab" aria-pressed={!starred} onClick={() => setStarred(false)}>Your apps</button>
-            <button className="canvases-tab" aria-pressed={starred} onClick={() => setStarred(true)}>Starred</button>
+            <button className="canvases-tab" aria-pressed={starred} onClick={() => setStarred(true)}>Favourites</button>
           </div>
           <label className="canvases-search">
             <Search className="canvases-search-icon" aria-hidden />
@@ -380,27 +374,38 @@ export default function Apps({ config }: { config: Config }) {
             {page.apps.length === 0 ? (
               <div className="home-empty">
                 {q || tag || category ? "No apps match your search or filter."
-                  : starred ? "Star an app in Your apps to see it here."
+                  : starred ? "Star an app to add it to Favourites."
                   : "Choose New app to build your first local app."}
               </div>
             ) : (
               <>
                 <div className="canvases-grid">
-                  {page.apps.map((app) => (
-                    <div className="apps-tile" key={app.path}>
-                      <AppPreviewCard
-                        app={app}
-                        showEdited
-                        onContextMenu={openCardMenu}
-                        badge={runningPaths.has(app.path) ? "running" : undefined}
-                      />
-                      <button type="button" className="apps-star" aria-pressed={!!app.starred}
-                        aria-label={`Star ${app.title || app.name}`}
-                        disabled={saving} onClick={() => void toggleStar(app)}>
-                        <Star size={16} aria-hidden />
-                      </button>
-                    </div>
-                  ))}
+                  {page.apps.map((app) => {
+                    const url = viewUrlForFsPath(openTargetFor(app).path);
+                    const id = saved.get(url) ?? saved.get(projectHref(app));
+                    const action = id ? "Remove from favourites" : "Add to favourites";
+                    return (
+                      <div className="apps-tile" key={app.path}>
+                        <AppPreviewCard
+                          app={app}
+                          showEdited
+                          onContextMenu={openCardMenu}
+                          badge={runningPaths.has(app.path) ? "running" : undefined}
+                        />
+                        <button
+                          type="button"
+                          className={"bookmark-star-btn apps-star" + (id ? " active" : "")}
+                          aria-pressed={!!id}
+                          title={action}
+                          aria-label={`${action} — ${app.title || app.name}`}
+                          disabled={saving || !bookmarksHydrated()}
+                          onClick={() => void toggleStar(app, url, id)}
+                        >
+                          <BookmarkStarIcon filled={!!id} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
                 {hasMore && (
                   <>

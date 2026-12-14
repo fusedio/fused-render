@@ -1,5 +1,5 @@
 // The Apps page (/apps): the grid of the workspace's apps, its search box and
-// Starred view, and opening an app.
+// Favourites view, and opening an app.
 //
 // The page renders in the shell's tab iframe titled "Apps" (`page` below). An
 // app is a workspace folder whose page carries `<meta name="fused-app">`; the
@@ -47,23 +47,42 @@ describe('Apps page', () => {
     await expect(bean).toBeHidden();
   });
 
-  test('Starred remembers an app after reopening and removes it when unstarred', async ({ app, browser, apps }) => {
+  test('the gallery and Favourites share the same app bookmark', async ({ app, browser, apps }) => {
     const page = browser.frameLocator(APPS_FRAME);
-    const star = page.getByRole('button', 'Star Unit Mixer');
+    const url = new URL('/api/bookmarks', app.baseUrl);
+    const read = async () => (await (await fetch(url)).json()).bookmarks;
+    const before = await read();
     await apps.seed([
       { tag: 'demos', name: 'Moon Phase' },
       { tag: 'tools', name: 'Unit Mixer' },
     ]);
-    await app.open('/apps');
-    await star.click();
-    await expect(star).toHaveAttribute('aria-pressed', 'true');
+    try {
+      await app.open('/apps');
+      const mixer = page.getByRole('link', card('tools', 'Unit Mixer'));
+      const href = await mixer.getAttribute('href');
+      await page.getByRole('button', 'Add to favourites — Unit Mixer').click();
+      const remove = page.getByRole('button', 'Remove from favourites — Unit Mixer');
+      await expect(remove).toHaveAttribute('aria-pressed', 'true');
+      const [saved, ...others] = await read();
+      expect(saved.name).toBe('Unit Mixer');
+      expect(saved.url).toBe(href);
+      expect(others).toEqual(before);
 
-    await app.open('/apps');
-    await page.getByRole('button', 'Starred').click();
-    await expect(page.getByRole('link', card('tools', 'Unit Mixer'))).toBeVisible();
-    await expect(page.getByRole('link', card('demos', 'Moon Phase'))).toBeHidden();
-    await star.click();
-    await expect(page.getByText('Star an app in Your apps to see it here.')).toBeVisible();
+      await app.open('/apps');
+      await page.getByRole('button', /^Favourites$/).click();
+      await expect(mixer).toBeVisible();
+      await expect(page.getByRole('link', card('demos', 'Moon Phase'))).toBeHidden();
+      await remove.click();
+      await expect(mixer).toBeHidden();
+      await expect(page.getByRole('button', /^Favourites$/)).toHaveAttribute('aria-pressed', 'true');
+      expect(await read()).toEqual(before);
+    } finally {
+      await fetch(url, {
+        method: 'PUT',
+        headers: { 'X-Fused': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify(before),
+      });
+    }
   });
 
   // A plain click, not a goal: the app opens on its explorer URL, which holds

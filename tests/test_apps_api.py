@@ -1516,13 +1516,15 @@ def test_gallery_orders_and_filters_before_paging(client, workspace):
     assert page(sort="name")[0]["name"] == "Apple"
     assert page(sort="oldest")[0]["name"] == "Zebra"
     assert page(sort="edited", offset=1)[0]["name"] == "Apple"
-    body = {"path": str(paths[0]), "starred": True}
-    assert client.post("/api/apps/star", json=body).status_code == 403
+    from fused_render._view_url_codec import explorer_view_path
+    url = explorer_view_path(str(paths[0] / "index.html"))
     headers = {"X-Fused": "1"}
-    assert client.post("/api/apps/star", headers=headers, json=body).is_success
-    star = page(starred=True, sort="edited")[0]
-    assert star["name"] == "Zebra" and star["starred"]
+    tree = [{"type": "folder", "name": "Work", "children": [
+        {"id": "a", "name": "Zebra", "url": url},
+        {"id": "b", "name": "Dashboard", "url": "/tasks"},
+    ]}]
+    assert client.put("/api/bookmarks", headers=headers, json=tree).is_success
+    assert page(starred=True, sort="edited")[0]["name"] == "Zebra"
     assert page(starred=True, q="birch") == []
-    body["starred"] = False
-    assert client.post("/api/apps/star", headers=headers, json=body).is_success
+    assert client.put("/api/bookmarks", headers=headers, json=[]).is_success
     assert page(starred=True) == []
