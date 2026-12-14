@@ -336,7 +336,7 @@ def _entry(agent, proc, tmp_path, name, argv, ready=True):
     if ready:
         (d / "ready").write_text("")
     return {"proc": proc, "argv": argv, "dir": str(d), "born": time.monotonic(),
-            "timer": threading.Timer(120, lambda: None)}
+            "mounted": False, "timer": threading.Timer(120, lambda: None)}
 
 
 @pytest.fixture()
@@ -654,3 +654,46 @@ def test_a_prewarm_failure_never_changes_what_defaults_answers(agent, tmp_path, 
 
     monkeypatch.setattr(agent, "_prewarm_cursor", _boom)
     assert agent._defaults(folder, backend="cursor")["backend"] == "cursor"
+
+
+def test_a_spare_started_from_the_mount_is_closed_once_the_stable_runtime_is_ready(
+        agent, tmp_path, sleepers, clean_registry, monkeypatch):
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    argv = ["/x/cursor-agent", "acp"]
+    key = os.path.realpath(cwd)
+    proc = sleepers()
+    entry = _entry(agent, proc, tmp_path, "m", argv)
+    entry["mounted"] = True
+    agent._CURSOR_SPARES[key] = entry
+    monkeypatch.setattr(agent, "_host_runtime", lambda: None)
+    assert agent._claim_cursor_spare(str(cwd), argv) is proc
+    entry = _entry(agent, sleepers(), tmp_path, "m2", argv)
+    entry["mounted"] = True
+    agent._CURSOR_SPARES[key] = entry
+    closed = []
+    monkeypatch.setattr(agent, "_close_cursor_spare", closed.append)
+    monkeypatch.setattr(agent, "_host_runtime", lambda: ("/i/python", "/c"))
+    assert agent._claim_cursor_spare(str(cwd), argv) is None
+    assert closed == [entry]
+    assert key not in agent._CURSOR_SPARES
+
+
+def test_a_spare_started_from_the_stable_runtime_is_claimed(
+        agent, tmp_path, sleepers, clean_registry, monkeypatch):
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    argv = ["/x/cursor-agent", "acp"]
+    proc = sleepers()
+    entry = _entry(agent, proc, tmp_path, "s", argv)
+    entry["mounted"] = False
+    agent._CURSOR_SPARES[os.path.realpath(cwd)] = entry
+    monkeypatch.setattr(agent, "_host_runtime", lambda: ("/i/python", "/c"))
+    assert agent._claim_cursor_spare(str(cwd), argv) is proc
+
+
+def test_prewarm_records_whether_the_spare_runs_from_the_mount(prewarm, tmp_path, monkeypatch):
+    agent, binary = prewarm
+    folder = _folder(tmp_path, "proj")
+    agent._prewarm_cursor(folder)
+    assert agent._CURSOR_SPARES[os.path.realpath(folder)]["mounted"] is True

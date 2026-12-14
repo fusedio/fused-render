@@ -5400,7 +5400,8 @@ def _prewarm_cursor(file: str) -> None:
             finally:
                 os.close(host_err)
             entry = {"proc": proc, "argv": argv, "dir": spare_dir,
-                     "born": time.monotonic(), "timer": None}
+                     "born": time.monotonic(), "timer": None,
+                     "mounted": host_argv[0] == sys.executable}
             timer = threading.Timer(_CURSOR_SPARE_TTL_SECONDS,
                                     _retire_cursor_spare, args=(key, entry))
             timer.daemon = True
@@ -5434,8 +5435,11 @@ def _prewarm_cursor(file: str) -> None:
 def _claim_cursor_spare(cwd: str, argv: list):
     """The ready spare for `cwd` running exactly `argv`, popped from the
     registry (so it serves one chat), or None. A spare still warming up
-    stays registered for the next chat; a dead one is dropped."""
+    stays registered for the next chat; a dead one is dropped. A spare that
+    runs from the app's own (vanishing) path is closed, not claimed, once the
+    stable runtime is ready, so the chat gets a host that survives the mount."""
     key = os.path.realpath(cwd)
+    stable_ready = _host_runtime() is not None
     with _CURSOR_SPARES_LOCK:
         entry = _CURSOR_SPARES.get(key)
         if entry is None:
@@ -5447,6 +5451,10 @@ def _claim_cursor_spare(cwd: str, argv: list):
                 os.path.join(entry["dir"], "ready")):
             return None
         del _CURSOR_SPARES[key]
+        mounted = entry["mounted"] and stable_ready
+    if mounted:
+        _close_cursor_spare(entry)
+        return None
     entry["timer"].cancel()
     return entry["proc"]
 
