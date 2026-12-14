@@ -1302,7 +1302,7 @@ def mixed_rank(query: str, groups: dict, now: float | None = None) -> list[dict]
     `PAGE_MIXED_RESULTS`), in that order, which is also the tiebreak between groups). Lower scores lead:
     `_score` for the first three groups (25 for a row it rejects but its own
     group matched, e.g. a task found by number), `_name_score` for files and
-    objects; then -5 for apps, app files and canvases, -3 for a recent or
+    objects; then -5 for apps, app files, canvases and pages, -3 for a recent or
     recently opened row (48h). A "new canvas" row always leads. At most
     `MAX_RESULTS`; the sort is stable, so a group keeps its own order."""
     q = str(query or "").strip().lower()
@@ -1317,7 +1317,7 @@ def mixed_rank(query: str, groups: dict, now: float | None = None) -> list[dict]
                 score = _score(q, row)
                 if score is None:
                     score = 25
-            if row.get("kind") in ("app", "appfile", "canvas"):
+            if row.get("kind") in ("app", "appfile", "canvas", "page"):
                 score -= 5
             opened = row.get("opened_at")
             if row.get("recent") or (isinstance(opened, (int, float))

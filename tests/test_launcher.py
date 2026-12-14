@@ -1029,6 +1029,13 @@ def test_mixed_rank_takes_a_pages_group_last_on_ties_and_caps_it(home):
     assert launcher.mixed_rank("settings", {"apps": [app], "pages": pages})[0] is app
 
 
+def test_mixed_rank_a_page_beats_same_named_files(home):
+    page = {"kind": "page", "name": "Preferences", "url": "/preferences"}
+    files = [{"kind": "file", "name": n, "path": f"/x/{i}/{n}"}
+             for i, n in enumerate(["Preferences", "preferences.md", "Preferences", "preferences.md"])]
+    assert launcher.mixed_rank("preferences", {"files": files, "pages": [page]})[0] is page
+
+
 def test_palette_typed_reply_ranks_pages_into_the_mixed_list(home, tmp_path):
     client = _client(tmp_path)
     mixed = client.get("/api/launcher?q=preferences&view=palette").json()["mixed"]
