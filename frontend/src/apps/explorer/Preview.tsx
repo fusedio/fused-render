@@ -37,7 +37,6 @@ import {
   appOpenSearch,
   canRenameBase,
   canvasCloneOf,
-  canvasTopSlot,
   crumbMenu,
   entryMenu,
   revealRow,
@@ -1546,7 +1545,7 @@ function TemplatePreview({
     !remoteUrl &&
     !stat.is_dir &&
     basename(fsPath) === CANVAS_ENTRY &&
-    (canvasCloneOf(parentDir, fusedDir) || canvasTopSlot(parentDir, fusedDir))
+    canvasCloneOf(parentDir, fusedDir)
       ? parentDir
       : null;
   const buildFileMenu = (): MenuEntry[] => {

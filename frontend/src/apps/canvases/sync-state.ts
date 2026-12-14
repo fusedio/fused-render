@@ -13,6 +13,8 @@
 // `state` message on WS /api/canvases/sync/events); `mergeEmbedLeg` folds the
 // host's leg in before anything renders it or posts it to the frame.
 
+import { ownedConflict } from "@platform/lib/canvas-owned";
+
 export type LegName = "embed_to_disk" | "disk_to_embed" | "disk_to_server" | "server_to_disk";
 
 /** Local-first: the order legs are reported in and tie-broken by. */
@@ -395,16 +397,7 @@ export function stripText(state: MergedSyncState, now: number): string {
  *  code — only `fix: "fused-login"`, which FixButton reads). Read flat (`{error, code, owner}`, the server's `_error` shape) and
  *  tolerated under FastAPI's `detail`. */
 export function ownerFromError(e: unknown): SyncOwner | null {
-  if (!e || typeof e !== "object") return null;
-  const { status, body } = e as { status?: unknown; body?: unknown };
-  if (status !== 409 || !body || typeof body !== "object") return null;
-  const flat = body as { code?: unknown; owner?: unknown; detail?: unknown };
-  const src =
-    flat.code === "owned"
-      ? flat
-      : flat.detail && typeof flat.detail === "object" && (flat.detail as { code?: unknown }).code === "owned"
-        ? (flat.detail as { owner?: unknown })
-        : null;
+  const src = ownedConflict(e);
   if (!src) return null;
   const o = (src.owner ?? {}) as { pid?: unknown; port?: unknown; since?: unknown };
   return {
