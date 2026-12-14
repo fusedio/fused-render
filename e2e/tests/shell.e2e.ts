@@ -101,6 +101,28 @@ describe('Tabs', () => {
     await expect(hit).toBeVisible();
     await expect(hit.locator('.lv-meta').filter({ hasText: 'Task' })).toBeVisible();
   });
+
+  // Plain locators throughout: an agent.act must not end on Preferences' File index group (real-HOME data).
+  test('the search has no shell row, and its Pages tab opens a Preferences group', async ({ app, browser }) => {
+    await app.open('/home');
+    await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
+
+    await browser.locator('.ws-strip-new').click();
+    const field = browser.locator('.ws-newmenu input[placeholder="Search"]');
+    await field.waitFor();
+    await field.fill('fused');
+    await expect(browser.locator('input.lv-q')).toHaveValue('fused');
+    await expect(browser.locator('.lv-row').filter({ hasText: 'Open the shell' })).toHaveCount(0);
+
+    await browser.locator('input.lv-q').fill('');
+    await browser.locator('.lv-tab').filter({ hasText: 'Pages' }).click();
+    await browser.locator('input.lv-q').fill('file index');
+    const hit = browser.locator('.lv-row').filter({ hasText: 'File index' });
+    await expect(hit).toBeVisible();
+    await hit.click();
+
+    await expect(browser.locator('iframe[title="Preferences"]')).toBeVisible();
+  });
 });
 
 describe('Terminal drawer', () => {
