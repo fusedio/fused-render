@@ -398,7 +398,10 @@ export function Composer({ b, reply, setReply, threadRef, floating = false }: Co
         askScrollToEnd(threadRef);
         setBase(b.id, b.seq);
         markSeen(b.id, b.seq);
-        await api.send(b.id, stuck.retry!);
+        // The page behind a floating chat, as this box's own send says it ("" on the Bots page clears the last note):
+        // left out, the bot would keep whatever page the last message named.
+        const screen = floating && !isBotsPath(location.pathname) ? screenContext() : "";
+        await api.send(b.id, stuck.retry!, null, undefined, undefined, screen);
         announceBotsChanged();
         await poll();
       },
