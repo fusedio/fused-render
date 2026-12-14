@@ -193,7 +193,7 @@ export function searchTasks(tasks: readonly Task[], query: string): Task[] {
   return [...open, ...closed];
 }
 
-export type WorkspaceAction = "next" | "prev" | "open" | "close" | "check" | "pin" | "new" | "search" | "needs" | "escape";
+export type WorkspaceAction = "next" | "prev" | "open" | "close" | "check" | "new" | "search" | "needs" | "escape";
 
 export interface KeyLike {
   key: string;
@@ -221,8 +221,6 @@ export function workspaceKeyAction(
       return "close";
     case " ":
       return "check";
-    case "p":
-      return "pin";
     case "c":
       return "new";
     case "/":
@@ -291,10 +289,10 @@ export function pickBranch(
   return head ? { name: head, more: 0, also: [] } : null;
 }
 
-export type WorkspaceGroupKey = "pinned" | "needs" | "working" | "upcoming" | "pr" | "turn" | "clear" | "archived";
+export type WorkspaceGroupKey = "favourites" | "needs" | "working" | "upcoming" | "pr" | "turn" | "clear" | "archived";
 
 export const WORKSPACE_GROUPS: readonly { key: WorkspaceGroupKey; label: string }[] = [
-  { key: "pinned", label: "Pinned" },
+  { key: "favourites", label: "Favourites" },
   { key: "needs", label: "Needs you" },
   { key: "working", label: "Working" },
   { key: "upcoming", label: "Upcoming" },
@@ -345,24 +343,29 @@ export function workspaceGroup(task: Task, facts: WorkspaceFacts, now: number): 
 
 /** `rows` split into the groups above, in that order, empty groups left out;
  *  each keeps `rows`' order except Upcoming, which reads soonest first (a run
- *  with no time on it last). A non-archived task whose key is in `pinned` goes
- *  to "pinned"; archived tasks stay archived whether pinned or not. */
+ *  with no time on it last). A non-archived starred task (`task.starred`, the
+ *  global favourite) goes to "favourites", newest star first (`starred_at`, an
+ *  unknown one last, ties keeping `rows`' order); archived tasks stay archived
+ *  whether starred or not (D1652: favourites replace the old pins). */
 export function groupTasks(
   rows: readonly Task[],
   facts: (task: Task) => WorkspaceFacts,
   now: number,
-  pinned: ReadonlySet<string>,
 ): { key: WorkspaceGroupKey; label: string; tasks: Task[] }[] {
   const by = new Map<WorkspaceGroupKey, Task[]>();
   for (const t of rows) {
-    const k = t.status !== "archived" && pinned.has(t.key) ? "pinned" : workspaceGroup(t, facts(t), now);
+    const k = t.status !== "archived" && t.starred ? "favourites" : workspaceGroup(t, facts(t), now);
     by.set(k, [...(by.get(k) ?? []), t]);
   }
   const soon = (t: Task): number => ((t.next_run ?? 0) > 0 ? t.next_run! : Number.POSITIVE_INFINITY);
-  return WORKSPACE_GROUPS.filter((g) => by.has(g.key)).map((g) => ({
-    ...g,
-    tasks: g.key === "upcoming" ? [...by.get(g.key)!].sort((a, b) => soon(a) - soon(b)) : by.get(g.key)!,
-  }));
+  const starAt = (t: Task): number => t.starred_at ?? Number.NEGATIVE_INFINITY;
+  const order = (key: WorkspaceGroupKey, list: Task[]): Task[] =>
+    key === "upcoming"
+      ? [...list].sort((a, b) => soon(a) - soon(b))
+      : key === "favourites"
+        ? [...list].sort((a, b) => (starAt(a) === starAt(b) ? 0 : starAt(a) > starAt(b) ? -1 : 1))
+        : list;
+  return WORKSPACE_GROUPS.filter((g) => by.has(g.key)).map((g) => ({ ...g, tasks: order(g.key, by.get(g.key)!) }));
 }
 
 /** A group shows this many cards until its "Show N more" is pressed. */

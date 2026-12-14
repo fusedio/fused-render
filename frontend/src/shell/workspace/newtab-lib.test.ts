@@ -84,10 +84,10 @@ describe("newTabSections", () => {
     ]);
   });
 
-  test("the + rows: New app is the composer (no page), Canvas the catalog; the other kinds have none", () => {
+  test("the + rows: New app is the Apps page, Canvas the catalog; the other kinds have none", () => {
     const s = newTabSections(input({ favourites: [fav("1")], recents: [{ url: "/explorer/view/Users/me/n.md", fsPath: HOME + "/n.md", openedAt: "x" }] }));
     expect(s.map((x) => x.add)).toEqual([
-      { key: addRowKey("projects"), label: "New app", href: null },
+      { key: addRowKey("projects"), label: "New app", href: "/apps" },
       { key: addRowKey("canvases"), label: "Canvas", href: "/canvases" },
       null,
       null,
@@ -323,10 +323,10 @@ describe("the + menu", () => {
     expect(kinds[3].rows.map((r) => r.name)).toEqual(["f1"]);
   });
 
-  test("the + rows stand at the top level — New app (the composer), then Canvas (the catalog) — and in no kind", () => {
+  test("the + rows stand at the top level — App (the Apps page), then Canvas (the catalog) — and in no kind", () => {
     const menu = newTabMenu(input());
     expect(menu.adds).toEqual([
-      { key: addRowKey("projects"), label: "New app", href: null },
+      { key: addRowKey("projects"), label: "App", href: "/apps" },
       { key: addRowKey("canvases"), label: "Canvas", href: "/canvases" },
     ]);
     for (const k of menu.kinds) expect(Object.keys(k).sort()).toEqual(["id", "rows", "search", "title"]);
@@ -334,7 +334,7 @@ describe("the + menu", () => {
 
   test("canvases off: no + Canvas row and no Canvases kind; an empty kind keeps its place", () => {
     const off = newTabMenu(input({ canvasesOn: false }));
-    expect(off.adds.map((a) => a.label)).toEqual(["New app"]);
+    expect(off.adds.map((a) => a.label)).toEqual(["App"]);
     expect(off.kinds.map((k) => [k.id, k.rows.length])).toEqual([
       ["projects", 0],
       ["recent", 0],
@@ -358,7 +358,7 @@ describe("the + menu", () => {
   test("no pages and no Settings: only the + rows and the four kinds", () => {
     const menu = newTabMenu(input());
     const names = [...menu.adds.map((a) => a.label), ...menu.kinds.map((k) => k.title)];
-    expect(names).toEqual(["New app", "Canvas", "Apps", "Canvases", "Recent files", "Favourites"]);
+    expect(names).toEqual(["App", "Canvas", "Apps", "Canvases", "Recent files", "Favourites"]);
     for (const gone of ["Home", "Tasks", "Bots", "AI Models", "Community", "Settings", "Projects"]) expect(names).not.toContain(gone);
   });
 });
