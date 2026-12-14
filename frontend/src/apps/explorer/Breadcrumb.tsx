@@ -485,7 +485,7 @@ function onBarContextMenu(e: React.MouseEvent): void {
   e.preventDefault();
 }
 
-// ONLY THE PATH BOX opens the path field (owner, 2026-12-14; D1646): a click inside
+// ONLY THE PATH BOX opens the path field (owner, 2026-12-14; D1647): a click inside
 // the `.crumbs` strip — its whitespace, the "/" separators, the current
 // folder's own (unlinked) crumb, the strip's full-height padding — enters edit
 // mode; a click anywhere outside it, the bar's empty stretch included, does

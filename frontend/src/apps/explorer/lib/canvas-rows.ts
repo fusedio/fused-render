@@ -132,7 +132,7 @@ function openInWorkbench(dir: string, known: string | null | undefined): void {
 // second copy.
 const opening = new Set<string>();
 
-// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1646):
+// "OPEN AS CANVAS" — always the canvas, in THIS tab (owner, 2026-12-14; D1647):
 //   a `user/<name>` clone or reference copy  its canvas page, which adopts a
 //                                            reference copy (PR #2882)
 //   a team/public reference copy             copied into the account as
@@ -169,7 +169,12 @@ async function openCanvasIn(dir: string): Promise<void> {
     return preview();
   }
   const make = info.open;
-  if (!make) return preview();
+  if (!make) {
+    // An old local canvas with no environment folder (`canvas/<name>`): no
+    // live canvas can be made for it without losing its edits (D1647).
+    notify({ title: `${name} can't open as a canvas`, detail: "It is an older local copy with no Fused environment — showing its Preview.", tone: "info" });
+    return preview();
+  }
   if (!info.signed_in) {
     notify({ title: `Sign in to Fused to open ${name} as a canvas`, tone: "error" });
     return preview();
@@ -192,7 +197,6 @@ async function openCanvasIn(dir: string): Promise<void> {
 // the first free copy name (Canvases.tsx runCopy's rule; a 409 — the name was
 // taken after all — picks again from a fresh list, once).
 async function copyIntoAccount(env: string, id: string, name: string): Promise<string> {
-  notify({ title: `Copying ${name} into your canvases…`, tone: "info" });
   // The name a first copy gets (copyName truncates long names), so a copy
   // made earlier is found again rather than copied a second time.
   const first = copyName(name, new Set()).toLowerCase();
@@ -200,7 +204,11 @@ async function copyIntoAccount(env: string, id: string, name: string): Promise<s
   const lower = (list: { name: string }[]) => new Set(list.map((c) => c.name.toLowerCase()));
   let own = (await listCanvasRows(env)).canvases;
   const had = existing(own);
-  if (had) return had;
+  if (had) {
+    notify({ title: `Opening ${had}…`, tone: "info" });
+    return had;
+  }
+  notify({ title: `Copying ${name} into your canvases…`, tone: "info" });
   let target = copyName(name, lower(own));
   try {
     await copyCanvas(env, id, target);
@@ -219,6 +227,13 @@ async function copyIntoAccount(env: string, id: string, name: string): Promise<s
 // `.../canvas/<env>/<team|public>/<name>` read from the path alone, for a
 // menu built before <fused_dir> is known (Listing and the rail never mount
 // useFusedDir).
+// `.../canvas/<name>`: an old canvas with no environment folder — no hosted
+// page can be named for it.
+function envlessCanvas(dir: string): boolean {
+  const parts = dir.replace(/\/+$/, "").split("/");
+  return parts[parts.length - 2] === "canvas";
+}
+
 function referenceScopeOf(dir: string): "team" | "public" | null {
   const parts = dir.replace(/\/+$/, "").split("/");
   const scope = parts[parts.length - 2];
@@ -252,7 +267,7 @@ export function canvasMenuRows(
   // else the URL can be known, so the row stays; a click that still finds
   // none (never signed in) says so.
   const scope = canvasScopeOf(dir, cachedFusedDir) ?? referenceScopeOf(dir);
-  const web = scope === "team" || scope === "public" ? [] : [
+  const web = scope === "team" || scope === "public" || envlessCanvas(dir) ? [] : [
     {
       label: "Open in Workbench",
       icon: createElement(FusedMark, { size: 16 }),
