@@ -536,3 +536,22 @@
   padding: 0 8px;
 }
 
+
+/* The footer's ":" hint is a button: it opens the filter menu. */
+.lv-foot .lv-hint-btn {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.lv-foot .lv-hint-btn:hover {
+  color: var(--lv-fg);
+}
+
+.lv-palette .lv-foot .lv-hint-btn:hover kbd {
+  border-color: color-mix(in srgb, var(--lv-fg) 35%, var(--lv-line));
+}

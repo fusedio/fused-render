@@ -204,6 +204,43 @@ describe("the launcher view", () => {
     expect(m.picks).toEqual([B]);
   });
 
+  test("palette: the foot's ':' hint opens the filter menu; Files brings the typed text back; Esc drops it", async () => {
+    const m = mount({ palette: true });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    const keysEl = m.panel.querySelector(".lv-keys")!;
+    expect(keysEl.html).toContain('class="lv-hint-btn"');
+    const clickHint = () => {
+      const btn = new FakeEl("BUTTON", doc);
+      btn.className = "lv-hint-btn";
+      btn.parent = keysEl;
+      btn.fire("click");
+    };
+    m.type("disk");
+    clickHint();
+    expect(m.input.value).toBe(":");
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toContain("Files");
+    m.key("ArrowDown");
+    m.key("ArrowDown");
+    m.key("Enter");
+    expect(m.panel.all("lv-token")[0].textContent).toBe("Files");
+    expect(m.input.value).toBe("disk");
+    expect(m.net.waiting[m.net.waiting.length - 1].url).toContain("q=disk");
+    // Esc in the menu drops the stash: a later menu choice leaves the field empty.
+    m.type("");
+    m.key("Backspace"); // the empty field takes the token off
+    m.type("zz");
+    clickHint();
+    m.key("Escape");
+    expect(m.input.value).toBe("");
+    m.type(":");
+    m.key("ArrowDown");
+    m.key("ArrowDown");
+    m.key("Enter");
+    expect(m.input.value).toBe("");
+  });
+
   test("a fast ↩ is queued and opens the first row when its reply lands", async () => {
     const m = mount();
     m.view.shown();

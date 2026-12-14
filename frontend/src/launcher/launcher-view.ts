@@ -230,6 +230,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     rowsFor: null as string | null, // the text the rows were answered for …
     rowsFilter: null as FilterType | null, // … and the filter
     filter: null as FilterType | null, // the type filter in force (`:file `, the menu or a chip)
+    stash: null as string | null, // the field's text while the footer's ":" hint has the filter menu open
     queuedEnter: false, // a ↩ typed ahead of its reply: fired when the reply for the field's text lands
     pending: null as FilterType | null, // a filter word still being typed (`:fi`): the one choice left in the menu
     choices: null as FilterType[] | null, // the filter menu (the field is `:` + a word, no space), else null
@@ -263,7 +264,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     }
     const hints = ["<span><kbd>↑↓</kbd>select</span>", state.choices ? "<span><kbd>⇥</kbd>apply filter</span>" : "<span><kbd>↩</kbd>open</span>"];
     if (f) hints.push("<span><kbd>⌫</kbd>clear filter</span>");
-    else if (palette) hints.push("<span><kbd>:</kbd>filter by type</span>");
+    else if (palette) hints.push('<button type="button" class="lv-hint-btn" tabindex="-1"><kbd>:</kbd>filter by type</button>');
     keys.innerHTML = hints.join("");
     const shown = state.shown.length;
     count.textContent = palette && f === "file" && state.filesTotal > shown && shown
@@ -408,7 +409,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   }
 
   function applyChoice(type: FilterType) {
-    q.value = "";
+    q.value = state.stash ?? "";
+    state.stash = null;
     setFilter(type);
     q.focus();
   }
@@ -499,6 +501,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   }
 
   function pick(row: LauncherRow | undefined) {
+    state.stash = null;
     state.queuedEnter = false; // any pick settles the ↩: a late reply must not open a second one
     if (!row || (!row.home && !row.url && !row.path)) return;
     host.onPick(row);
@@ -590,6 +593,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     }
     state.choices = filterChoices(q.value, FILTERS.map((f) => f.type).filter(offers));
     state.pending = state.choices?.length === 1 ? state.choices[0] : null;
+    if (!state.choices) state.stash = null; // an edit that left the menu forgets the text kept for it
     if (hadChoices && !state.choices) {
       // Left the filter menu: its rows must not stay clickable while the next reply is in flight.
       state.rows = [];
@@ -623,6 +627,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       e.preventDefault();
       e.stopPropagation();
       state.queuedEnter = false;
+      state.stash = null;
       if (q.value) {
         q.value = "";
         state.pending = null;
@@ -655,6 +660,15 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const onPointer = (ev: Event) => {
     if (!(ev.target as Element | null)?.closest?.(".lv-shortcut")) setTimeout(() => q.focus(), 0);
   };
+  // The footer's ":" hint: the discoverable way into the filter menu. The foot is re-rendered, so the click is
+  // delegated; the field's text waits in `stash` and comes back when a filter is chosen.
+  keys.addEventListener("click", (ev) => {
+    if (!(ev.target as Element | null)?.closest?.(".lv-hint-btn")) return;
+    state.stash = q.value;
+    q.value = ":";
+    q.focus();
+    onInput();
+  });
   const target = host.keyTarget ?? root;
   target.addEventListener("keydown", onKey);
   target.addEventListener("pointerdown", onPointer);
@@ -666,6 +680,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     input: q,
     shown() {
       q.value = "";
+      state.stash = null;
       state.queuedEnter = false;
       state.sel = 0;
       state.filter = null;
