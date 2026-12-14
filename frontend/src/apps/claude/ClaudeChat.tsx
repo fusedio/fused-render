@@ -8151,6 +8151,7 @@ function ChatBody(props: ChatBodyProps) {
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
+            holdsPanelDraft={foreign && !seatHidden}
           />
         )}
         {/* THE NOTE COMPOSER'S IDLE HOME (T:7291): ONE node, parked in the chat
