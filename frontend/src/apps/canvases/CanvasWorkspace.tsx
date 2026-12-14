@@ -260,6 +260,7 @@ import {
 import { findHostAiModel, hostAiModels } from "./host-ai";
 import { SyncDrawer } from "./SyncDrawer";
 import { notify } from "@platform/lib/notifications";
+import { forgetHandle, rememberedHandle, rememberHandle, workbenchWebUrl } from "@platform/lib/canvas-open";
 import { fileDeletedRemovals, keptEditNotice, namedNotice, noticeOpensIn, removalNotice, type Removal } from "./sync-notices";
 import { activeElementIsEditable, canvasHostFocused } from "./canvas-tab-focus";
 import { RenameCanvasDialog } from "./RenameCanvasDialog";
@@ -501,32 +502,6 @@ function mirrorNodeToUrl(node: NodeSel | null): void {
   url.searchParams.delete("node_tab");
   if (url.href !== window.location.href) {
     window.history.replaceState(window.history.state, "", url);
-  }
-}
-
-// The last `fused whoami` handle per env (localStorage): see the whoami
-// step in the boot effect. A bare string, no JSON — nothing to parse wrong.
-const HANDLE_KEY = "canvases:handle:";
-function rememberedHandle(env: string): string | null {
-  try {
-    const v = localStorage.getItem(HANDLE_KEY + env);
-    return v && v.trim() ? v : null;
-  } catch {
-    return null;
-  }
-}
-function forgetHandle(env: string): void {
-  try {
-    localStorage.removeItem(HANDLE_KEY + env);
-  } catch {
-    // nothing to forget
-  }
-}
-function rememberHandle(env: string, handle: string): void {
-  try {
-    localStorage.setItem(HANDLE_KEY + env, handle);
-  } catch {
-    // private mode / quota: the next open just asks whoami again.
   }
 }
 
@@ -2580,10 +2555,7 @@ export default function CanvasWorkspace({
   }, [seedToken, sendSelect, sendOpenComment, sendHostFocus, sendCodePanelState, sendAiModels, relaySnapshot, relayBody, relayAi, relayAiToolResult, abortAi, relayDelta, enqueueRelay, chainRelay, env, name, settleShot]);
 
   // The hosted editor's URL, for the sync strip's workbench link.
-  const workbenchUrl =
-    workbenchBase && handle
-      ? `${workbenchBase}/workbench/${encodeURIComponent(handle)}/${encodeURIComponent(name)}`
-      : null;
+  const workbenchUrl = workbenchBase && handle ? workbenchWebUrl(workbenchBase, handle, name) : null;
 
   // Mirror the node onto this page's URL so a reload lands on it.
   useEffect(() => mirrorNodeToUrl(node), [node]);

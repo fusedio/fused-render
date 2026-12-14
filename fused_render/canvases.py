@@ -2605,26 +2605,120 @@ def api_canvases_node(path: str = ""):
 
 @router.get("/api/canvases/clone-of")
 def api_canvases_clone_of(path: str = ""):
-    """`{canvas: {env, name}}` when `path` IS a canvas folder under a known
-    environment's `user/` (`current_apps.clone_folder_of`), else `{canvas:
-    null}`: the explorer's "Open as Canvas" asks this before it opens the
-    canvas page (/canvases/<env>/<name>), falling back to the folder's
-    canvas.toml view. A reference copy left at `user/<name>` is included on
-    purpose: that page adopts it as a clone, as opening the canvas from the
-    Canvases list does, and the user asked for the canvas, not its file.
-    Null for team/public copies, a removed environment's clone, and while
-    the `canvases_enabled` preference is off (no canvas page then). A cheap
-    local read: no X-Fused guard, nothing written, no CLI run."""
+    """What the explorer's canvas menu needs to know about the canvas folder
+    `path` (owner, 2026-12-14): `{canvas, open, web, signed_in}`.
+
+    `canvas`: `{env, name}` when `path` IS a canvas folder under a known
+    environment's `user/` (`current_apps.clone_folder_of`), else null:
+    "Open as Canvas" opens its canvas page (/canvases/<env>/<name>). A
+    reference copy left at `user/<name>` is included on purpose: that page
+    adopts it as a clone, as opening the canvas from the Canvases list does,
+    and the user asked for the canvas, not its file.
+
+    `open`: for a canvas folder that has no canvas page yet, how "Open as
+    Canvas" makes one (`_uncloned_canvas_of`): `{how: "copy", env, name, id}`
+    for a team/public reference copy (copied into the account, as its card
+    on the Canvases page does), `{how: "clone", env, name}` for a clone left
+    at an old layout's path (cloned into its environment's `user/`, read from
+    the path or, before the env segment, the marker's base_url; `_clone`
+    moves a pre-D1476 one first). Null otherwise.
+
+    `web`: `{base, name, handle}` for the hosted workbench's own page of the
+    canvas (`<base>/workbench/<handle>/<name>`, "Open in Workbench"), or
+    null for a team/public copy, whose owner's handle the marker does not
+    carry. `handle` is the marker's owner, else this process's cached
+    whoami answer, else null (the page fills it from the handle it
+    remembers). `signed_in`: the canvas's environment has a `fused login`.
+
+    All null for anything else, and while the `canvases_enabled` preference
+    is off (no canvas page then). A cheap local read: no X-Fused guard,
+    nothing written, no CLI run."""
     from fused_render._view_url_codec import canonical_fs_path
     from fused_render.current_apps import clone_folder_of
     from fused_render.shell import prefs
 
     if not isinstance(path, str) or not os.path.isabs(os.path.expanduser(path)):
         return _error("'path' must be an absolute path")
+    none = {"canvas": None, "open": None, "web": None, "signed_in": False}
     if not prefs.canvases_enabled():
-        return {"canvas": None}
-    found = clone_folder_of(canonical_fs_path(os.path.expanduser(path)))
-    return {"canvas": {"env": found[0], "name": found[1]} if found else None}
+        return none
+    folder = canonical_fs_path(os.path.expanduser(path))
+    found = clone_folder_of(folder)
+    if found:
+        env, name, clone_dir = found
+        return {"canvas": {"env": env, "name": name}, "open": None,
+                "web": _canvas_web(env, name, clone_dir), "signed_in": _logged_in(env)}
+    make = _uncloned_canvas_of(folder)
+    if make is None:
+        return none
+    web = _canvas_web(make["env"], make["name"], folder) if make["how"] == "clone" else None
+    return {"canvas": None, "open": make, "web": web, "signed_in": _logged_in(make["env"])}
+
+
+def _canvas_web(env: str, name: str, folder: str) -> dict:
+    """The hosted workbench page's parts for the account's own canvas
+    (`api_canvases_clone_of`'s `web`): the env's web origin, the name, and
+    the handle — a user-scope marker's owner (a reference copy of the
+    account's canvas names it), else the cached whoami answer, else None."""
+    marker = canvas_marker.read(folder)
+    owner = marker.owner if marker is not None and marker.scope == _CLONES_SCOPE else None
+    return {"base": workbench_base_url(env), "name": name,
+            "handle": owner or _cached_handle(env)}
+
+
+def _uncloned_canvas_of(folder: str) -> dict | None:
+    """How "Open as Canvas" makes the canvas folder `folder` a live clone
+    (see `api_canvases_clone_of`'s `open`), or None. By the path's shape under
+    the canvas base, then a `canvas.toml` in it:
+      `<env>/team/<name>`, `<env>/public/<name>`  a reference copy: copied,
+                                                  by its marker's collection id
+      `<env>/<name>`                              a pre-D1476 clone: cloned
+      `<name>`                                    an older clone, before the
+                                                  env segment: cloned into the
+                                                  env its marker's base_url
+                                                  names (none known: None)
+    Never raises; no CLI run."""
+    folder = os.path.normpath(folder)
+    base = canvases_base()
+    rel = None
+    for root in {os.path.normpath(base), os.path.realpath(base)}:
+        if is_within(folder, root, strict=True):
+            rel = folder[len(root) + 1:]
+            break
+    if rel is None:
+        return None
+    parts = rel.split(os.sep)
+    if not os.path.isfile(os.path.join(folder, "canvas.toml")):
+        return None
+    envs = workbench_env_choices()
+    if len(parts) == 3 and parts[0] in envs and parts[1] in SCOPE_DIRS and parts[1] != _CLONES_SCOPE:
+        marker = canvas_marker.read(folder)
+        if marker is None or not marker.id:
+            return None
+        return {"how": "copy", "env": parts[0], "name": marker.name or parts[2], "id": marker.id}
+    if len(parts) == 2 and parts[0] in envs and parts[1] not in SCOPE_DIRS and _NAME_RE.match(parts[1]):
+        return {"how": "clone", "env": parts[0], "name": parts[1]}
+    if len(parts) == 1 and parts[0] not in envs and _NAME_RE.match(parts[0]):
+        # No env segment, and `_ensure_layout` never moves these: the env is
+        # only known from the Fused the marker says it was pulled from. Not
+        # guessed from the default env — that would clone a different canvas
+        # of the same name.
+        marker = canvas_marker.read(folder)
+        env = _env_of_api_url(marker.base_url) if marker is not None and marker.base_url else None
+        return {"how": "clone", "env": env, "name": parts[0]} if env else None
+    return None
+
+
+def _env_of_api_url(url: str) -> str | None:
+    """The canvas environment whose API base_url is `url` (a marker's
+    `base_url`), else None: a named deployment by its table, a hosted env by
+    `<web origin>/server/v1`."""
+    url = url.rstrip("/")
+    for env in workbench_env_choices():
+        api = _env_api_url(env) or (_ENV_WEB_URLS[env] + "/server/v1" if env in _ENV_WEB_URLS else "")
+        if api and _same_api_url(url, api.rstrip("/")):
+            return env
+    return None
 
 
 @router.post("/api/canvases/layout-shot")

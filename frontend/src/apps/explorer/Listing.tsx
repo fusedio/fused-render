@@ -134,8 +134,8 @@ export default function Listing({
   fsPath,
   provisional = false,
   barChrome = false,
-  hasWorkbenchMode = false,
   localQuery,
+  onOpenCanvas,
 }: {
   fsPath: string;
   // `provisional`: this Listing is rendering inside the pre-stat loading
@@ -154,10 +154,12 @@ export default function Listing({
   // row instead of at the far end of the bar. False for every other host: the
   // learn variant has no crumb bar to claim.
   barChrome?: boolean;
-  /** The mode switch already opens this folder as a canvas. */
-  hasWorkbenchMode?: boolean;
   /** The host owns the URL. Seed its committed search and keep listing state local. */
   localQuery?: string;
+  /** This folder is the canvas page shown (its Listing mode): "Open as
+   *  Canvas" on the folder's own menus switches that page to its Canvas
+   *  mode, since the canvas's URL is this page's own. */
+  onOpenCanvas?: () => void;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
   // The resolution itself lives in useSnapshotForFolder (listing/), extracted
@@ -775,6 +777,10 @@ export default function Listing({
 
   // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
   const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
+  // The folder's own canvas rows (its kebab, background, crumb bar and its
+  // canvas.toml's row), which act on the page shown when it is the canvas's.
+  const ownCanvasRows = (): Pick<RowKind, "open" | "share"> =>
+    canvasMenuRows(normDir(fsPath), home, { openHere: onOpenCanvas });
   // A canvas folder: by its shape, or — one level under canvas/, where an
   // environment folder sits too — by the canvas.toml this listing shows.
   const folderCanvas =
@@ -807,8 +813,11 @@ export default function Listing({
       clipboard: own.clipboard,
     };
     if (folderCanvas) {
-      const { open, share } = canvasRows(normDir(fsPath));
-      return entryMenu("canvas", { ...rows, open: hasWorkbenchMode ? [] : open, share });
+      // The full canvas list, its open rows included: the mode switch's
+      // Canvas mode is a view of this folder, not these rows (owner,
+      // 2026-12-14 — one canvas list on every surface).
+      const { open, share } = ownCanvasRows();
+      return entryMenu("canvas", { ...rows, open, share });
     }
     return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
@@ -856,7 +865,7 @@ export default function Listing({
       // (as an app's index.html wears the app's).
       if (folderCanvas && row.path === join(normDir(fsPath), CANVAS_ENTRY)) {
         const own = folderGroups();
-        return { kind: "canvasFile", ...canvasRows(normDir(fsPath)), app: { reveal: own.reveal, bot: own.bot } };
+        return { kind: "canvasFile", ...ownCanvasRows(), app: { reveal: own.reveal, bot: own.bot } };
       }
       if (!appRows.isEntry || row.path !== entryFsPath) return undefined;
       const own = folderGroups({ app: true });

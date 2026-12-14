@@ -617,9 +617,66 @@ def test_clone_of_is_null_for_no_user_canvas_folder(client, base, clone, tmp_pat
         assert _clone_of(client, p) is None, p
 
 
+def _clone_of_all(client, path):
+    res = client.get("/api/canvases/clone-of", params={"path": str(path)})
+    assert res.status_code == 200
+    return res.json()
+
+
+def test_clone_of_says_how_to_make_a_team_copy_live(client, base):
+    """A team/public reference copy is copied in by its collection id, and
+    has no workbench address (its marker names no owner)."""
+    team = _canvas(base / ENV / "team" / "shared")
+    (team / canvas_marker.MARKER_NAME).write_text(
+        json.dumps({"version": 1, "name": "Shared", "sync": "mirror", "scope": "team",
+                    "id": "11111111-2222-3333-4444-555555555555"}),
+        encoding="utf-8")
+    got = _clone_of_all(client, team)
+    assert got["canvas"] is None
+    assert got["open"] == {"how": "copy", "env": ENV, "name": "Shared",
+                           "id": "11111111-2222-3333-4444-555555555555"}
+    assert got["web"] is None
+    assert got["signed_in"] is False
+
+
+def test_clone_of_a_team_copy_without_an_id_is_not_openable(client, base):
+    assert _clone_of_all(client, _canvas(base / ENV / "team" / "demo"))["open"] is None
+
+
+def test_clone_of_says_to_clone_an_old_layout_canvas(client, base):
+    pre_env = _canvas(base / "old_one")
+    # No env segment and no marker: the env is unknown, so no clone (the
+    # page falls back to the canvas.toml's Preview).
+    assert _clone_of_all(client, pre_env)["open"] is None
+    # Its marker's base_url names the env.
+    (pre_env / canvas_marker.MARKER_NAME).write_text(
+        json.dumps({"version": 1, "name": "old_one", "sync": "live", "scope": "user",
+                    "base_url": "https://unstable.fused.io/server/v1"}),
+        encoding="utf-8")
+    got = _clone_of_all(client, pre_env)
+    assert got["canvas"] is None
+    assert got["open"] == {"how": "clone", "env": "unstable", "name": "old_one"}
+    assert got["web"]["name"] == "old_one"
+    pre_scope = _canvas(base / ENV / "older")
+    assert _clone_of_all(client, pre_scope)["open"] == {"how": "clone", "env": ENV, "name": "older"}
+    # An environment folder is no canvas.
+    assert _clone_of_all(client, base / ENV)["open"] is None
+
+
+def test_clone_of_web_names_the_owner_of_a_user_canvas(client, base, clone):
+    got = _clone_of_all(client, clone)
+    assert got["web"] == {"base": canvases_mod.workbench_base_url(ENV), "name": "demo", "handle": None}
+    mirror = _canvas(base / ENV / "user" / "mine")
+    (mirror / canvas_marker.MARKER_NAME).write_text(
+        json.dumps({"version": 1, "name": "mine", "sync": "mirror", "scope": "user",
+                    "owner": "someone", "id": "11111111-2222-3333-4444-555555555555"}),
+        encoding="utf-8")
+    assert _clone_of_all(client, mirror)["web"]["handle"] == "someone"
+
+
 def test_clone_of_with_the_preference_off(client, clone):
     _set_pref(False)
-    assert _clone_of(client, clone) is None
+    assert _clone_of_all(client, clone) == {"canvas": None, "open": None, "web": None, "signed_in": False}
 
 
 def test_clone_of_refuses_a_relative_path(client):
