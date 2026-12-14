@@ -5892,13 +5892,13 @@ Amended by D1624.
 
 ## D1621: With the task rail on the left, the + menu is four nested lists and the bar's + previews on hover (2026-12-11)
 Amends D1616, D1619.
-Amended by D1622, D1624, D1629.
+Amended by D1622, D1624, D1629, D1660 (no hover preview: a click only).
 - **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, Tasks, Canvases (with the feature), Local apps, Files. Each is a row with a list behind it (`NestMenu`): its head ("+ New task"; "+ Canvas"; "+ New app", Community; "Home", S3) stays in view, and under a hairline the list scrolls: the recent tasks, rowed as the rail's count item's list rows them (`rail-menu-tasks`, `MoreRowCells`; a pick opens the chat as there), recent canvases, recent apps (`newTabNestMenu`), the favourites, or an empty line. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. Flag off, the menu is unchanged.
 - **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent", then "second item tasks, nested dropdown, first item + new task, then a separator and the list of tasks, reuse the +9 dropdown menu … above the separator is not scrollable". The tasks list is the rail's own rows, not a lookalike.
 
 ## D1622: The bar's + is one window among the rail's: a preview leaves the keyboard alone, a held menu is not modal (2026-12-11)
 Amends D1621.
-Amended by D1623.
+Amended by D1623, D1660 (no hover preview: a click only).
 - **Decision.** With "Tasks on the left" on: the + menu's hover preview never takes the keyboard (focus the menu library puts in the popup goes straight back to the field that had it, inside its tab's frame; `keyboardHolder`); a click on a preview always holds it (decided as the press starts; focus leaving never closes the bar's copy); the bar's copy is not modal, so a press on another door closes it and opens that door; a held menu quiets the rail's hover previews and an open rail window stops the + previewing (`plus-menu-store`); Cmd/Ctrl+T over a preview holds it. The menu's Tasks list leaves archived tasks out; a task with no ring on this rail opens in the panel or on its page; "New task" keeps a New task card already up. A pin restore that comes late leaves the reader's own temp card. The Bots/Tasks doors' "current page" follows the address.
 - **Why.** A QA pass after D1621 (two browser testers, Chromium and WebKit, and a code review) found each: words typed in a composer were lost while the pointer rested on the +, and WebKit closed the menu the click had just held.
 
@@ -6057,3 +6057,8 @@ Amends D1643.
 ## D1652: The Detailed view's first group is Favourites, not Pinned (2026-12-14)
 - **Decision.** The Tasks page's Detailed view leads with a "Favourites" group: every non-archived task whose `task.starred` is true (the global star, `TaskStar`), newest star first by `starred_at` (an unknown one last, ties in row order). Archived tasks stay in Archived. Per-card pins, the `p` key and the `pinned_tasks` pref are removed. A stored `pinned_tasks` is ignored and not migrated to favourites. This supersedes the pins of D1436.
 - **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
+
+## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
+Amends D1621, D1622.
+- **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
+- **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
