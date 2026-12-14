@@ -1236,7 +1236,7 @@ export default function WorkspaceHost({
   // A picked row opens as a NEW TAB by the open rules (a page already in a
   // tab is switched to: Home is the Home tab, and the Bots page, a bot
   // included, the Bots tab, WS-50).
-  const openSearchRow = (row: LauncherRow) => {
+  const openSearchRow = (row: LauncherRow): boolean => {
     // A TASK opens as the left +'s Tasks list opens it — its chat in the
     // panel (rail-menu-tasks) — when that list holds it; else as a press in
     // the Tasks tab does (WS-49): its chat door into the panel, which asks
@@ -1247,7 +1247,7 @@ export default function WorkspaceHost({
       const rail = railMenuTasks();
       if (rail && rail.items().some((it) => it.key === row.path)) {
         rail.pick(row.path);
-        return;
+        return false;
       }
       const t = row.task;
       const door = t
@@ -1255,17 +1255,17 @@ export default function WorkspaceHost({
         : null;
       const url = (door && (taskChatDoor(door) ?? taskHref(door) ?? folderHref(door))) || row.url;
       if (url && !openInNewTab(url)) open(url, { newTab: true });
-      return;
+      return false;
     }
     // A PAGE row (Cmd+K's Pages) that is a settings page (Preferences group,
     // Skills, Claude Code, Templates) opens the settings modal on it, as the
     // settings menu does, never a blank tab.
     if (row.kind === "page" && row.url && isSettingsModalHref(row.url)) {
-      openSettingsModal(row.url);
-      return;
+      if (openSettingsModal(row.url)) return true;
     }
     const url = row.home ? (row.kind === "bots" ? "/bots" : "/home") : row.url;
     if (url) open(url, { newTab: true });
+    return false;
   };
 
   // What a new tab's page lists to switch to: every other tab, plain data.
