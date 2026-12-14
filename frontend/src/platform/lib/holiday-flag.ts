@@ -7,7 +7,7 @@
 // shared/christmas-decorations.tsx `isHolidaySeason`), so both apps dress up
 // and undress on the same days.
 //
-// Same shape as tasks-left-flag.ts, smaller — ONE FETCH, NOT A POLL, through
+// Same shape tasks-left-flag.ts had before D1686 — ONE FETCH, NOT A POLL, through
 // the single-flight `getPrefsShared`, a `generation` counter so a publish
 // made while a read is in flight wins, and a localStorage memo ("1" / "0") so
 // a reader who turned it off does not see the hat flash in on every reload
@@ -82,7 +82,7 @@ function take(p: Prefs): void {
 /** Reads already taken in: prefs-reread hands the same in-flight GET to every
  *  window return made while it is out. */
 const registered = new WeakSet<Promise<Prefs>>();
-/** Reads landed here, and the memo as the last one left it (tasks-left-flag's
+/** Reads landed here, and the memo as the last one left it (the old tasks-left-flag.ts's
  *  rule, #2856): a memo that is not what this read should find was written by
  *  another document whose `storage` event is still queued — where it says the
  *  other side, that write is newer and the read must not land over it. */

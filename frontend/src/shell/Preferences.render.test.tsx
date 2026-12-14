@@ -144,12 +144,12 @@ describe("prefs written in another window", () => {
     if (typeof BroadcastChannel !== "function") return; // no channel here: nothing to follow
     const { resetPrefsChannelForTests } = await import("@platform/lib/api");
     const { RowSwitch } = await import("./settings/SettingRow");
-    (globalThis.location as unknown as { search: string }).search = "?tab=features";
+    (globalThis.location as unknown as { search: string }).search = "?tab=general";
     // The first answer is `emptyPrefs` with two real fields, and notes every
     // corner the page reads. What comes over the channel has to be a plain
     // object (a Proxy cannot be posted), so it is given those same corners.
     const corners = new Set<string>();
-    const first = new Proxy({ revision: 10, tasks_left_enabled: false } as Record<string, unknown>, {
+    const first = new Proxy({ revision: 10, holiday_decorations: { enabled: false } } as Record<string, unknown>, {
       get: (t, k) => {
         if (k === "then" || typeof k === "symbol") return undefined;
         corners.add(k);
@@ -175,21 +175,21 @@ describe("prefs written in another window", () => {
     let box: ReactTestRenderer | null = null;
     try {
       const page = (box = await mount());
-      const row = () => page.root.findAllByType(RowSwitch).find((n) => n.props.id === "tasks-left")!.props;
+      const row = () => page.root.findAllByType(RowSwitch).find((n) => n.props.id === "holiday-decorations")!.props;
       expect(row().checked).toBe(false);
 
       await act(async () => {
         row().onChange(true); // this page's PUT leaves (it will be revision 11)…
       });
-      tell(plain({ revision: 12, tasks_left_enabled: false })); // …and another window's later write is heard first
+      tell(plain({ revision: 12, holiday_decorations: { enabled: false } })); // …and another window's later write is heard first
       for (let i = 0; i < 10; i++) await wait();
       await act(async () => {
-        answerPut(plain({ revision: 11, tasks_left_enabled: true }));
+        answerPut(plain({ revision: 11, holiday_decorations: { enabled: true } }));
       });
       await wait();
       expect(row().checked).toBe(false); // the older answer does not come back over the newer one
 
-      tell(plain({ revision: 13, tasks_left_enabled: true }));
+      tell(plain({ revision: 13, holiday_decorations: { enabled: true } }));
       for (let i = 0; i < 20 && !row().checked; i++) await wait();
       expect(row().checked).toBe(true); // the page follows the other window
     } finally {

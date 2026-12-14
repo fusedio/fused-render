@@ -28,12 +28,11 @@ offered at all — opt-in, default off; see ``canvases_enabled``),
 Export action — opt-in, default off; see ``app_sharing_enabled``),
 **live_previews_enabled** (whether card thumbnails may render the live app
 in a scaled iframe — opt-in, default off; see ``live_previews_enabled``),
-**tasks_left_enabled** (whether the task rail and the chat panel stand on the
-left of the window and the left bar's recent apps leave it — opt-in, default
-off; see ``tasks_left_enabled``),
-**tasks_inbox_enabled** (whether the left bar's list under its + is an inbox:
-only the blocked, in-progress and unread tasks and bots — opt-in, default
-off; see ``tasks_inbox_enabled``),
+**tasks_left_enabled** and **tasks_inbox_enabled** (legacy, no longer read:
+the task rail on the left and its inbox were Experimental switches until
+2026-12-14 and are always on now, D1686 — ``tasks_left_enabled()`` and
+``tasks_inbox_enabled()`` answer ``True``; a stored key is left alone and
+ignored),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
 **spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
@@ -374,25 +373,21 @@ def live_previews_enabled() -> bool:
 
 
 def tasks_left_enabled() -> bool:
-    """Whether the task rail and the chat panel stand on the LEFT of the window
-    (default off — opt-in). The left bar's recent apps leave it while this is on.
-
-    Same idiom as `live_previews_enabled`: only a stored `true` turns it on, so
-    a preference file that predates this setting, or holds anything else, reads
-    as off. A client-side layout switch — not consulted by any server route.
+    """Whether the task rail stands on the LEFT of the window: ALWAYS, since
+    2026-12-14 (D1686). It was an Experimental switch (`tasks_left_enabled` in
+    prefs.json, D1614); the getter stays for readers of the payload's key, and a
+    stored key is ignored. Not consulted by any server route.
     """
-    return read_prefs().get("tasks_left_enabled") is True
+    return True
 
 
 def tasks_inbox_enabled() -> bool:
-    """Whether the left bar's list under its + is an INBOX (default off — opt-in,
-    D1632): only the tasks and bots that are blocked, in progress or unread,
-    each leaving once it is read. Only drawn with `tasks_left_enabled` on.
-
-    Same idiom as `tasks_left_enabled`: only a stored `true` turns it on. A
-    client-side layout switch — not consulted by any server route.
+    """Whether the left bar's list under its + is an INBOX: ALWAYS, since
+    2026-12-14 (D1686). It was an Experimental switch (`tasks_inbox_enabled` in
+    prefs.json, D1632); the getter stays for readers of the payload's key, and a
+    stored key is ignored. Not consulted by any server route.
     """
-    return read_prefs().get("tasks_inbox_enabled") is True
+    return True
 
 
 def monitor_enabled() -> bool:
@@ -1277,10 +1272,9 @@ def _prefs_response() -> dict:
         # (opt-in, default off). Off, every thumbnail is a still or a
         # placeholder mark; see `live_previews_enabled`.
         "live_previews": {"enabled": live_previews_enabled()},
-        # Whether the task rail and chat panel stand on the left of the window
-        # (opt-in, default off); see `tasks_left_enabled`.
+        # The task rail on the left and its inbox are always on (D1686); the
+        # keys stay in the payload for readers that still ask.
         "tasks_left_enabled": tasks_left_enabled(),
-        # Whether the left bar's list is an inbox (opt-in, default off; D1632).
         "tasks_inbox_enabled": tasks_inbox_enabled(),
         # Whether the process Monitor (status-bar System chip + /monitor page)
         # is offered (opt-in, default off). Not an API guard; see
@@ -1615,18 +1609,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
             if not isinstance(value, bool):
                 return JSONResponse({"error": "'live_previews_enabled' must be a boolean"}, status_code=400)
             prefs["live_previews_enabled"] = value
-            changed = True
-        if "tasks_left_enabled" in body:
-            value = body.get("tasks_left_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'tasks_left_enabled' must be a boolean"}, status_code=400)
-            prefs["tasks_left_enabled"] = value
-            changed = True
-        if "tasks_inbox_enabled" in body:
-            value = body.get("tasks_inbox_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'tasks_inbox_enabled' must be a boolean"}, status_code=400)
-            prefs["tasks_inbox_enabled"] = value
             changed = True
         if "monitor_enabled" in body:
             value = body.get("monitor_enabled")
@@ -2093,7 +2075,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         if not changed:
             return JSONResponse(
                 {"error": "no known preference in request (expected 'engine', "
-                          "'engines', 'model_engines', 'reader_enabled', 'canvases_enabled', 'app_sharing_enabled', 'live_previews_enabled', 'tasks_left_enabled', 'tasks_inbox_enabled', 'monitor_enabled', 'marketplace_enabled', "
+                          "'engines', 'model_engines', 'reader_enabled', 'canvases_enabled', 'app_sharing_enabled', 'live_previews_enabled', 'monitor_enabled', 'marketplace_enabled', "
                           "'contrib_enabled', 'contrib_remix_enabled', "
                           "'native_windows_enabled', 'chromium_windows_enabled', "
                           "'task_notify_terminal_sessions', "
