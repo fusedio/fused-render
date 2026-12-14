@@ -3601,6 +3601,16 @@ describe("filters", () => {
     expect(taskTextMatches(tasks[1]!, "words deep")).toBe(false);
   });
 
+  it("a token the server did not look up is unknown, never a non-match (review, #2924)", () => {
+    const said = { get: (k: string) => (k === "b" ? new Set(["thread"]) : undefined), answered: new Set(["thread"]) };
+    const only = (search: string) => filterTasks(tasks, { ...EMPTY_FILTERS, search }, said).map((t) => t.key);
+    // "zzqqxx" was past the server's cap: b still answers on "thread".
+    expect(only("thread zzqqxx")).toEqual(["b"]);
+    // A token the server DID look up and b lacks still rules it out.
+    const looked = { ...said, answered: new Set(["thread", "zzqqxx"]) };
+    expect(filterTasks(tasks, { ...EMPTY_FILTERS, search: "thread zzqqxx" }, looked)).toEqual([]);
+  });
+
   it("keeps the server's order — filtering never re-sorts", () => {
     const out = filterTasks(tasks, EMPTY_FILTERS);
     expect(out.map((t) => t.task_id)).toEqual(["TASK-003", "TASK-001", "TASK-002"]);

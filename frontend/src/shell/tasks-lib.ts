@@ -3617,8 +3617,13 @@ export function projectMatches(path: string, query: string): boolean {
 
 
 /** The transcript search's answer: task key → the token texts its
- *  conversation holds (`useTranscriptSearch`). */
-export type TranscriptHits = { get(key: string): ReadonlySet<string> | undefined };
+ *  conversation holds (`useTranscriptSearch`). `answered`: the token texts
+ *  the server LOOKED UP (it caps how many); null when it did not say (an
+ *  older server: every one asked). */
+export type TranscriptHits = {
+  get(key: string): ReadonlySet<string> | undefined;
+  answered?: ReadonlySet<string> | null;
+};
 
 // TODO: follow the Explorer's search ORDERING here too — a title match and a
 // path-only match rank the same today, and the Explorer ranks the name first.
@@ -3653,9 +3658,14 @@ export function taskMatches(
   const q = parsedSearch(filters.search);
   if (q.tokens.length === 0) return true;
   const said = transcriptHits?.get(task.key);
+  // A token the server did NOT look up (past its cap: `MAX_TOKENS`) is
+  // unknown, never a non-match: it may be deep in the conversation, which
+  // only the server reads (review, #2924).
+  const answered = transcriptHits?.answered;
+  const unknown = (t: SearchToken) => !!answered && !answered.has(t.text);
   // Only a token the index was ASKED can be satisfied by its answer: a PR
   // token shares its text with a quoted twin that was (review, PR #2797).
-  return q.tokens.every((t) => tokenOnTask(task, t) || (asksServer(t) && !!said?.has(t.text)));
+  return q.tokens.every((t) => tokenOnTask(task, t) || (asksServer(t) && (!!said?.has(t.text) || unknown(t))));
 }
 
 /** `parseSearch`, remembered for the last string: the filter asks it once per

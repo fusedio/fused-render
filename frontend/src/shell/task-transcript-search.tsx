@@ -78,6 +78,9 @@ export interface TranscriptSearch {
   query: string;
   /** Task key → its answer, or null when nothing was asked or answered. */
   hits: ReadonlyMap<string, TranscriptHit> | null;
+  /** The token texts the server looked up (it caps how many), or null when
+   *  it did not say: every one asked. */
+  answered?: ReadonlySet<string> | null;
   /** The index's first pass has not finished: hits may be partial. */
   building: boolean;
   /** A request is on the wire right now (not the debounce before it). */
@@ -89,7 +92,7 @@ const NONE: TranscriptSearch = { query: "", hits: null, building: false, inFligh
 /** The per-token view `taskMatches` reads. */
 export function transcriptTokens(search: TranscriptSearch): TranscriptHits | null {
   const hits = search.hits;
-  return hits ? { get: (key) => hits.get(key)?.tokens } : null;
+  return hits ? { get: (key) => hits.get(key)?.tokens, answered: search.answered ?? null } : null;
 }
 
 function sameHit(v: TranscriptHit, w: TranscriptHit | undefined): boolean {
@@ -175,10 +178,11 @@ export function useTranscriptSearch(q: SearchQuery): TranscriptSearch {
         });
       }
       const building = res.building && !res.error;
+      const answered = echoed ? new Set(echoed) : null;
       setState((cur) =>
         cur.query === query && cur.building === building && !cur.inFlight && sameHits(cur.hits, hits)
           ? cur
-          : { query, hits, building, inFlight: false },
+          : { query, hits, answered, building, inFlight: false },
       );
       const within = Date.now() - started < BUILDING_POLL_CAP_MS;
       if (building && within) {
@@ -650,7 +654,10 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend, fallback }: 
       queuedMatchFetch(() => searchTaskMessages(taskKey, sent, ctrl.signal, limit, !again), ctrl.signal)
         .then((r) => {
           if (ctrl.signal.aborted) return;
-          const answer = { messages: r.messages, total: r.total, building: !!r.building, error: !!r.error };
+          // An ERROR ends the catch-up (review, #2924): the server may say
+          // `building` beside it (an unreadable index), and the loaded rows
+          // would sit under "Searching…" for good; none loaded shows the error.
+          const answer = { messages: r.messages, total: r.total, building: !!r.building && !r.error, error: !!r.error };
           // A page "Show more" landed while this was out is kept.
           setGot((g) => (g && g.messages.length > answer.messages.length ? { ...answer, messages: g.messages } : answer));
           const catchingUp = (answer.building || !!r.refreshing) && !answer.error;

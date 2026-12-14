@@ -2755,6 +2755,16 @@ export function TaskList({
     () => ({ query: "", closed: new Set(), capped: new Set() }),
   );
   const searchGroupsNow = searchGroups.query === searchKey ? searchGroups : null;
+  // …DROPPED AT EVERY QUERY CHANGE, the box emptying included (review, #2924):
+  // kept, "alpha" → clear → "alpha" brought the closes made for the first
+  // search back. The stored folds are not touched.
+  useEffect(() => {
+    setSearchGroups((cur) =>
+      cur.query === searchKey && cur.closed.size === 0 && cur.capped.size === 0
+        ? cur
+        : { query: searchKey, closed: EMPTY_KEYS, capped: EMPTY_KEYS },
+    );
+  }, [searchKey]);
   const shownCollapsed: ReadonlySet<string> = searching ? (searchGroupsNow?.closed ?? EMPTY_KEYS) : collapsedGroups;
   const allGroupKeys = useMemo(() => (groups && groupBy ? groupFoldKeys(groups, groupBy) : []), [groups, groupBy]);
   const shownExpanded = useMemo<ReadonlySet<string>>(
@@ -2826,30 +2836,46 @@ export function TaskList({
   // (`UNSEARCHED_KEYS`) as the baseline it never held (Bugbot, #2924).
   const heldQuery = useRef("");
   const preSearchKeys = useRef<Set<string> | null>(null);
+  // When the search began (ms): a task the cleared list did not hold before it,
+  // with activity since then, ARRIVED during it — the freshness window is
+  // measured from there, not from the moment it clears (review, #2924).
+  const searchFrom = useRef(0);
   useLayoutEffect(() => {
+    // The number is per FOLDER (`Task.task_id`: "numbered per project"), so
+    // it names a task only beside its folder (CodeRabbit, #1855).
+    const nameOf = (t: Task) => (t.task_id ? `${t.project}\u0000${t.task_id}` : t.key);
     if (!groupBy || !groups) {
       // A flat view keeps no baseline, so none may be restored later: a
       // search made here and cleared on a grouped view starts fresh.
       heldKeys.current = null;
       heldQuery.current = "";
       preSearchKeys.current = null;
+      // …and its unsearched rows — every task, so more than any grouped view
+      // holds — are every view's baseline now (review, #2924): one kept from
+      // an earlier visit would count the tasks made since as arrivals.
+      if (!searching && rows.length > 0) {
+        const all = new Set(rows.map(nameOf));
+        for (const g of UNSEARCHED_KEYS.keys()) UNSEARCHED_KEYS.set(g, all);
+      }
       return;
     }
+    let windowFrom = Date.now();
     if (heldQuery.current !== searchKey) {
       const was = heldQuery.current;
       heldQuery.current = searchKey;
       // a search starts
-      if (!was) preSearchKeys.current = heldKeys.current ?? UNSEARCHED_KEYS.get(groupBy) ?? null;
+      if (!was) {
+        preSearchKeys.current = heldKeys.current ?? UNSEARCHED_KEYS.get(groupBy) ?? null;
+        searchFrom.current = Date.now();
+      }
       if (searchKey) {
         heldKeys.current = null;
       } else {
         heldKeys.current = preSearchKeys.current; // the search cleared
         preSearchKeys.current = null;
+        windowFrom = Math.min(windowFrom, searchFrom.current || windowFrom);
       }
     }
-    // The number is per FOLDER (`Task.task_id`: "numbered per project"), so
-    // it names a task only beside its folder (CodeRabbit, #1855).
-    const nameOf = (t: Task) => (t.task_id ? `${t.project}\u0000${t.task_id}` : t.key);
     const keys = new Set(rows.map(nameOf));
     if (!searching && keys.size > 0) UNSEARCHED_KEYS.set(groupBy, keys);
     const before = heldKeys.current;
@@ -2859,7 +2885,7 @@ export function TaskList({
     }
     heldKeys.current = keys;
     if (searching) return; // every section is open while searching
-    const since = Date.now() / 1000 - NEW_TASK_WINDOW_SEC;
+    const since = windowFrom / 1000 - NEW_TASK_WINDOW_SEC;
     const fresh = new Set(
       rows.filter((t) => !before.has(nameOf(t)) && activityAt(t) >= since).map((t) => t.key),
     );
@@ -6677,6 +6703,13 @@ export function TaskBoard({
   const [searchLanes, setSearchLanes] = useState<{ query: string; closed: Readonly<Partial<Record<BoardLane, boolean>>> }>(
     () => ({ query: "", closed: {} }),
   );
+  // Dropped at every query change, clearing included (review, #2924): the
+  // same query typed again starts with every lane open again.
+  useEffect(() => {
+    setSearchLanes((cur) => (cur.query === boardSearchKey && Object.keys(cur.closed).length === 0
+      ? cur
+      : { query: boardSearchKey, closed: {} }));
+  }, [boardSearchKey]);
   const openCard = (task: Task, intent: OpenThreadIntent) => {
     performOpen(
       task,

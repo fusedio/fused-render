@@ -553,6 +553,13 @@ export function TaskWorkspace({
     () => ({ query: "", folds: {} }),
   );
   const searchFolds = searchFoldsAt.query === pageKey ? searchFoldsAt.folds : NO_FOLDS;
+  // Dropped at every query change, clearing included (review, #2924): the
+  // same query typed again opens every group again.
+  useEffect(() => {
+    setSearchFoldsAt((cur) => (cur.query === pageKey && Object.keys(cur.folds).length === 0
+      ? cur
+      : { query: pageKey, folds: NO_FOLDS }));
+  }, [pageKey]);
   const pageKeyRef = useRef(pageKey);
   pageKeyRef.current = pageKey;
   const setSearchFolds = useCallback((edit: (f: Readonly<Record<string, boolean>>) => Record<string, boolean>) => {
