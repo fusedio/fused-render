@@ -65,6 +65,18 @@ describe("SidebarFrame", () => {
     expect(root.root.findAll((n) => n.props.className === "sidebar-rail-tip")).toHaveLength(0);
   });
 
+  test("an icon holding its own menu up says nothing; it names itself again when the menu goes", () => {
+    const find = (root: ReactTestRenderer) => root.root.find((n) => n.type === "a" && n.props["aria-label"] === "Gear");
+    const gear = (menuOpen: boolean): Item => ({ key: "gear", label: "Gear", icon: null, href: "/gear", menuOpen });
+    act(() => {
+      r = create(<SidebarFrame rail={[gear(true)]} railHead={head} />, { createNodeMock: () => ({ clientHeight: 500, closest: () => null }) });
+    });
+    expect(find(r!).props["data-hint"]).toBe("");
+    expect("data-menu-open" in find(r!).props).toBe(true);
+    act(() => r!.update(<SidebarFrame rail={[gear(false)]} railHead={head} />));
+    expect(find(r!).props["data-hint"]).toBe("Gear");
+  });
+
   test("the item column's content height reaches the owner before paint, padding left out", () => {
     const prevStyle = g.getComputedStyle;
     g.getComputedStyle = () => ({ paddingTop: "8px", paddingBottom: "3px" });

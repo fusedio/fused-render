@@ -30,6 +30,8 @@
 // a component and a piece of state per mark is a lot of machinery to say a file
 // path.
 
+import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
+
 /** How far the panel sits from the cursor's hotspot. Below and right, like the
  *  platform's own tooltips, so the panel never covers the thing being pointed
  *  at — a caption you have to move the pointer off to read is worse than none. */
@@ -77,14 +79,17 @@ function hintOf(target: EventTarget | null): Element | null {
  *  on one of the part's controls (`data-hint-grab-not`, a selector): anywhere
  *  else in the box this hint is not there, and the walk goes on as if the box
  *  had none. */
-function grabMiss(el: Element, node: Element): boolean {
+export function grabVerdict(el: Element, node: Element): "hit" | "control" | "away" {
   const part = el.getAttribute("data-hint-grab");
-  if (!part) return false;
+  if (!part) return "hit";
   const grab = node.closest(part);
-  if (!grab || !el.contains(grab)) return true;
+  if (!grab || !el.contains(grab)) return "away";
   const not = el.getAttribute("data-hint-grab-not");
   const ctl = not ? node.closest(not) : null;
-  return !!ctl && grab.contains(ctl);
+  return ctl && grab.contains(ctl) ? "control" : "hit";
+}
+function grabMiss(el: Element, node: Element): boolean {
+  return grabVerdict(el, node) !== "hit";
 }
 
 /** The hinted element under a POINT, piercing overlays.
@@ -121,7 +126,14 @@ function hintAt(x: number, y: number, target: EventTarget | null): Element | nul
   if (typeof document.elementsFromPoint !== "function") return hintOf(target);
   for (const node of document.elementsFromPoint(x, y)) {
     const el = node.closest("[data-hint]");
-    if (el && !grabMiss(el, node)) return (el.getAttribute("data-hint") || "").trim() ? el : null;
+    if (el) {
+      const verdict = grabVerdict(el, node);
+      // A control of the grab part says nothing of its own here (its own hint
+      // would have been the nearest `[data-hint]`): the head row beneath it in
+      // the stack is not the caption's place either (D1641).
+      if (verdict === "control") return null;
+      if (verdict === "hit") return (el.getAttribute("data-hint") || "").trim() ? el : null;
+    }
     if (node.closest(".modal-overlay, [data-hint-stop]")) return null;
   }
   return null;
@@ -205,9 +217,17 @@ function placeBeside(el: Element): void {
   // was: beside itself.
   const col = p.classList.contains("is-row") ? el.closest("[data-hint-edge]") : null;
   const farEdge = col ? col.getBoundingClientRect().right : r.right;
-  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, farEdge + 8) : left;
+  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, besideRight(el, farEdge)) : left;
   p.style.left = `${Math.round(x)}px`;
   p.style.top = `${Math.round(top)}px`;
+}
+
+/** WHERE A HINT OPENING TO THE RIGHT STANDS (D1645): an item of the left bar
+ *  (the bar carries the tasks) stands LEFT_BAR_GAP off the BAR's edge, as every
+ *  window the bar opens does; anywhere else, 8px off `farEdge`. */
+export function besideRight(el: Element, farEdge: number): number {
+  const bar = railOnLeft() ? el.closest("#sidebar") : null;
+  return bar ? bar.getBoundingClientRect().right + LEFT_BAR_GAP : farEdge + 8;
 }
 
 function place(x: number, y: number): void {
@@ -627,6 +647,31 @@ function onFocus(e: FocusEvent): void {
   show(el, r.left + r.width / 2 - OFFSET_X, r.bottom - OFFSET_Y + 6);
 }
 
+/** THE WORD A FRAME SAYS UP: its reader pressed Escape. The host (and each
+ *  frame between) keeps its own caption panel, and the keyboard is in only one
+ *  document — a tab's page holding the focus swallows the press the host's
+ *  Home or Settings hint needs to hear. Said on the parent window, as the
+ *  workspace's other cross-frame words are (`SEARCH_REREAD_EVENT`). */
+const HIDE_UP_EVENT = "fused-render:hide-hint";
+
+/** Put this document's caption away, then ask the parent's to go too. */
+function hideUp(): void {
+  hideHint();
+  try {
+    const up = window.parent;
+    if (up && up !== window) up.dispatchEvent(new (up as Window & typeof globalThis).Event(HIDE_UP_EVENT));
+  } catch {
+    /* a parent we may not reach has no panel of ours */
+  }
+}
+
+/** Escape puts the caption away, from the pointer or from focus alike. The
+ *  listener only listens: it neither stops the event nor prevents it, so a
+ *  menu or a window still gets its Escape. */
+export function onKey(e: Pick<KeyboardEvent, "key">): void {
+  if (e.key === "Escape") hideUp();
+}
+
 /** Install the one listener set. Idempotent, so a re-render or a second caller
  *  cannot end up with two panels or a doubled listener set. */
 export function installHints(): void {
@@ -643,6 +688,8 @@ export function installHints(): void {
   // A press means the reader has decided; the caption has nothing left to add,
   // and on a control that navigates it would otherwise outlive the page.
   document.addEventListener("pointerdown", hideHint, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener(HIDE_UP_EVENT, hideUp);
   // Anything that moves the page out from under a fixed panel: the panel is
   // anchored to viewport coordinates the scroll has just invalidated.
   window.addEventListener("scroll", hideHint, true);
