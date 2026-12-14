@@ -2643,7 +2643,7 @@ export default function WorkspaceHost({
   // leaves another folder's home stays until the tab changes. A replace (Back
   // takes the tab, not each re-point); a chat holding notes or a round (a
   // leave guard) stays put rather than ask on every switch, and so does an
-  // empty chat whose box holds words or files (D1652). Not at load: the URL's panel is kept.
+  // empty chat whose box holds words or files (D1663). Not at load: the URL's panel is kept.
   // …ONLY ONCE THE HOME IS KNOWN: a canvas says no target until its clone
   // exists, and its `config.fused_dir` stand-in meanwhile is no home of its
   // own — following it re-pointed the chat twice (default folder, then the
@@ -2690,7 +2690,7 @@ export default function WorkspaceHost({
     if (first) return;
     const next = homeFollowsTab(st.right, homeOf);
     // …and an empty chat holding a draft (words, files) stays on its folder
-    // too: the reader is still writing there (D1652).
+    // too: the reader is still writing there (D1663).
     followOwed.current = !!next && (leaveWouldAsk() || draftWouldHold(parseRight(st.right)?.file ?? ""));
     if (next && !followOwed.current) setRight(next, "replace");
   }, [homeOf, homeKnown, activeTab]);
