@@ -37,6 +37,17 @@ import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
  *  at — a caption you have to move the pointer off to read is worse than none. */
 const OFFSET_X = 12;
 const OFFSET_Y = 18;
+/** …AND FROM A HAND (D1652; owner, 2026-12-14: "the tooltip was quite far off
+ *  from the cursor for the drag to pin thing make it closer"). Those offsets
+ *  clear the ARROW, which hangs below and right of its hotspot. Over a part
+ *  that grabs (`data-hint-grab`) the cursor is the open hand, drawn AROUND its
+ *  hotspot, so the same offsets leave a gap under it. */
+const GRAB_OFFSET_X = 8;
+const GRAB_OFFSET_Y = 12;
+/** How far from the pointer `el`'s caption stands: [right, down]. */
+export function pointerOffset(el: Element | null): [number, number] {
+  return el !== null && el.getAttribute("data-hint-grab") ? [GRAB_OFFSET_X, GRAB_OFFSET_Y] : [OFFSET_X, OFFSET_Y];
+}
 /** Keep the panel this far inside the viewport before flipping it. */
 const EDGE = 8;
 
@@ -248,12 +259,13 @@ function place(x: number, y: number): void {
   // depends on the width.
   const w = shownW;
   const h = shownH;
-  let left = x + OFFSET_X;
-  let top = y + OFFSET_Y;
+  const [dx, dy] = pointerOffset(host);
+  let left = x + dx;
+  let top = y + dy;
   // Flip rather than clamp when the panel would leave the viewport: a clamped
   // panel sits under the cursor and covers what the reader is pointing at.
-  if (left + w > window.innerWidth - EDGE) left = Math.max(EDGE, x - OFFSET_X - w);
-  if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, y - OFFSET_Y - h);
+  if (left + w > window.innerWidth - EDGE) left = Math.max(EDGE, x - dx - w);
+  if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, y - dy - h);
   p.style.left = `${Math.round(left)}px`;
   p.style.top = `${Math.round(top)}px`;
 }
