@@ -468,12 +468,21 @@ export function useListingSearch(
   }, [fsPath, pinned, lifecycle, rankedPref]);
   // A new folder or an adopted generation, on the other hand, drops the answer
   // outright: those rows are about something else.
+  // …BUT A SCOPE SWITCH KEEPS THE COMMIT (D1642; Bugbot on #2909, QA
+  // 2026-12-13): "This Mac | <folder>" moves `fsPath` under the same folder
+  // and the same query. Closing the gate there asked for Enter again on a
+  // path-style query the reader had already committed, and its "Press Enter
+  // to open …" row came back up over the switch itself, which then could not
+  // be pressed. Only a new folder or generation closes it.
+  const gateFor = useRef({ folderPath, pinned });
   useEffect(() => {
     setAnswer(null);
     answered.current = false;
     setFailure("");
-    committedGate.current = null;
-  }, [fsPath, pinned]);
+    const was = gateFor.current;
+    if (was.folderPath !== folderPath || was.pinned !== pinned) committedGate.current = null;
+    gateFor.current = { folderPath, pinned };
+  }, [fsPath, pinned, folderPath]);
   useEffect(() => () => inflight.current?.abort(), []);
 
   // What to do with an answer: render it, ask for a scan, or poll. The

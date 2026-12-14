@@ -14,10 +14,16 @@
 //
 // A press on the other still opens it: a held menu goes on any press outside
 // it, the door's card comes up on that same press.
+//
+//   * `settingsOpen` — the bar's Settings menu is up (GlobalSidebar; a click
+//     took it, as a held + menu): a window open to BOTH. Without it the + went
+//     on previewing over it — two menus of one bar up at once (QA,
+//     2026-12-13) — and so did the rings.
 import { useSyncExternalStore } from "react";
 
 let menuHeld = false;
 let railOpen = false;
+let settingsOpen = false;
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
   listeners.add(fn);
@@ -35,15 +41,23 @@ export function setRailWindowOpen(on: boolean): void {
   railOpen = on;
   emit();
 }
-/** Is the bar's + menu held open? (For the rail.) */
-export function usePlusMenuHeld(): boolean {
-  return useSyncExternalStore(subscribe, () => menuHeld, () => false);
+export function setSettingsMenuOpen(on: boolean): void {
+  if (settingsOpen === on) return;
+  settingsOpen = on;
+  emit();
 }
-/** Has the rail a window open — pinned or clicked? (For the + door.) */
+/** Is one of the bar's own menus — the + held, or Settings — up? (For the
+ *  rail.) */
+export function usePlusMenuHeld(): boolean {
+  return useSyncExternalStore(subscribe, () => menuHeld || settingsOpen, () => false);
+}
+/** Has the rail a window open — pinned or clicked — or the bar its Settings
+ *  menu? (For the + door.) */
 export function useRailWindowOpen(): boolean {
-  return useSyncExternalStore(subscribe, () => railOpen, () => false);
+  return useSyncExternalStore(subscribe, () => railOpen || settingsOpen, () => false);
 }
 export function resetPlusMenuStoreForTests(): void {
   menuHeld = false;
   railOpen = false;
+  settingsOpen = false;
 }

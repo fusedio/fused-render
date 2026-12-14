@@ -67,6 +67,7 @@ import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
 import { EnvCornerChip } from "@apps/canvases/EnvChip";
 import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
+import { setSettingsMenuOpen } from "@shell/claude-rail/plus-menu-store";
 
 /** Where the Settings menu stands. `docked`: beside the gear, off the bar
  *  that carries the tasks (D1645), not over the bar above it. */
@@ -454,6 +455,19 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // Which trigger opened it — the popover's outside-click check must not
   // treat a re-click on this element as "outside" (see PreferencesPopover).
   const prefsTriggerRef = useRef<HTMLElement | null>(null);
+  // ONE OF THE BAR'S WINDOWS WHILE IT IS UP (plus-menu-store): the + beside
+  // it does not preview its menu over this one, nor a ring its card.
+  const prefsOpen = prefsPos !== null;
+  useEffect(() => {
+    setSettingsMenuOpen(prefsOpen);
+    return () => setSettingsMenuOpen(false);
+  }, [prefsOpen]);
+  // PLACED ONCE, FOR THE BAR IT OPENED ON: when the tasks move onto or off
+  // the bar under an open menu (the flag flipped in another tab), the place
+  // is the other layout's, so the menu closes instead of standing there.
+  useEffect(() => {
+    setPrefsPos(null);
+  }, [railRides]);
   const togglePrefsMenu = (el: HTMLElement) => {
     if (prefsPos) {
       setPrefsPos(null);
