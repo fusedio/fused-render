@@ -97,6 +97,16 @@ export function parseFilter(text: string, offered?: readonly FilterType[]): { fi
   return { filter: f, rest: m[3], pending: null };
 }
 
+/** The filter menu: while the field is `:` + letters/digits with no space, the offered types that word starts
+ *  (bare `:` lists all), in FILTERS order. null when the text is anything else or no offered type matches. */
+export function filterChoices(text: string, offered: readonly FilterType[] = FILTERS.map((f) => f.type)): FilterType[] | null {
+  const m = /^:([A-Za-z0-9]*)$/.exec(text);
+  if (!m) return null;
+  const w = m[1].toLowerCase();
+  const hits = FILTERS.map((f) => f.type).filter((t) => offered.includes(t) && t.startsWith(w));
+  return hits.length ? hits : null;
+}
+
 /** The words a query asks for, lowercased: split on whitespace and `*` (so `*.parquet` is `.parquet`). */
 export function matchTokens(query: string): string[] {
   return query.toLowerCase().split(/[\s*]+/).filter(Boolean);
@@ -334,9 +344,6 @@ export const SECTION_TITLE: Record<RowSection, string> = {
 export function listIsEmpty(rows: readonly LauncherRow[], query: string): boolean {
   return query.trim() ? rows.length === 0 : !rows.some((a) => !a.home);
 }
-
-/** The hint while the field holds a partial `:fi` — nothing is asked until the Space. */
-export const pendingCopy = (f: FilterType): string => `Press Space to search ${filterLabel(f).toLowerCase()}`;
 
 const SCANNING_TIP = "The file index is still scanning — files appear once it has covered your home folder.";
 const UNINDEXED_TIP = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";

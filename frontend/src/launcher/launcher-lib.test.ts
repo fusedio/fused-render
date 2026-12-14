@@ -5,7 +5,7 @@ import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 import {
   canvasTile,
   emptyCopy,
-  pendingCopy,
+  filterChoices,
   fileGlyphKind,
   FILTERS,
   formatAge,
@@ -291,10 +291,6 @@ describe("emptyCopy with a filter", () => {
     expect(emptyCopy("zz", "", { filter: "canvas" }).line).toBe("No canvas matches “zz”");
     expect(emptyCopy("zz", "scanning", { filter: "s3" })).toEqual({ line: "No S3 matches “zz”", tip: "" });
   });
-  test("a partial prefix: press Space, by the plural label", () => {
-    expect(pendingCopy("file")).toBe("Press Space to search files");
-    expect(pendingCopy("s3")).toBe("Press Space to search s3");
-  });
   test("palette, no filter: no match names no type; the plain copy and the filtered copy are unchanged", () => {
     expect(emptyCopy("zz", "", { palette: true }).line).toBe("No matches for “zz”");
     expect(emptyCopy("zz", "", {}).line).toBe("No app, task, bot or file matches “zz”");
@@ -303,5 +299,26 @@ describe("emptyCopy with a filter", () => {
   test("no filter: unchanged", () => {
     expect(emptyCopy("", "", {}).line).toBe("Nothing opened yet");
     expect(emptyCopy("", "", { palette: true })).toEqual({ line: "Nothing opened yet", tip: "" });
+  });
+});
+
+describe("filterChoices", () => {
+  const noTask = ["app", "canvas", "file", "bot", "s3"] as const;
+  test("a bare `:` lists every offered type, in order", () => {
+    expect(filterChoices(":")).toEqual(["app", "canvas", "file", "task", "bot", "s3"]);
+    expect(filterChoices(":", noTask)).toEqual(["app", "canvas", "file", "bot", "s3"]);
+  });
+  test("a word narrows by prefix, case-insensitively", () => {
+    expect(filterChoices(":f")).toEqual(["file"]);
+    expect(filterChoices(":A")).toEqual(["app"]);
+    expect(filterChoices(":t")).toEqual(["task"]);
+    expect(filterChoices(":t", noTask)).toBeNull();
+  });
+  test("anything else is plain text", () => {
+    expect(filterChoices(":zzz")).toBeNull();
+    expect(filterChoices(":task", noTask)).toBeNull();
+    expect(filterChoices(":fi ")).toBeNull();
+    expect(filterChoices("foo")).toBeNull();
+    expect(filterChoices(" :f")).toBeNull();
   });
 });

@@ -22,7 +22,7 @@ import { faceSvg } from "../dock/lib";
 import {
   canvasTile,
   emptyCopy,
-  pendingCopy,
+  filterChoices,
   fileGlyphKind,
   filterLabel,
   FILTERS,
@@ -217,7 +217,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     rowsFor: null as string | null, // the text the rows were answered for …
     rowsFilter: null as FilterType | null, // … and the filter
     filter: null as FilterType | null, // the type filter in force (`:file ` or a chip)
-    pending: null as FilterType | null, // a filter word still being typed (`:fi`)
+    pending: null as FilterType | null, // a filter word still being typed (`:fi`): the one choice left in the menu
+    choices: null as FilterType[] | null, // the filter menu (the field is `:` + a word, no space), else null
     sections: new Map<number, string>(), // the palette's heads, by first-row index
     filesTotal: 0,
     filesMore: false,
@@ -242,7 +243,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       q.placeholder = "Search apps, tasks, bots and files…";
       q.setAttribute("aria-label", "Search apps, tasks, bots and files");
     }
-    const hints = ["<span><kbd>↑↓</kbd>select</span>", "<span><kbd>↩</kbd>open</span>"];
+    const hints = ["<span><kbd>↑↓</kbd>select</span>", `<span><kbd>↩</kbd>${state.choices ? "apply filter" : "open"}</span>`];
     if (f) hints.push("<span><kbd>⌫</kbd>clear filter</span>");
     else if (palette) hints.push("<span><kbd>:</kbd>filter by type</span>");
     keys.innerHTML = hints.join("");
@@ -347,7 +348,53 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     li.append(iconFor(row), name, sub, meta);
   }
 
+  // The filter menu: one row per matching filter, drawn like the result rows.
+  function renderChoices(choices: FilterType[]) {
+    list.textContent = "";
+    empty.textContent = "";
+    state.shown = [];
+    state.els = [];
+    if (state.sel >= choices.length) state.sel = 0;
+    choices.forEach((type, i) => {
+      const li = el("li", "lv-row" + (i === state.sel ? " lv-sel" : ""));
+      li.id = optId(i);
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === state.sel));
+      li.dataset.i = String(i);
+      const name = el("div", "lv-name");
+      name.textContent = filterLabel(type);
+      const sub = el("div", "lv-sub");
+      sub.textContent = ":" + type;
+      if (palette) {
+        const meta = el("div", "lv-meta");
+        meta.textContent = "Filter";
+        li.append(name, sub, meta);
+      } else {
+        const textEl = el("div", "lv-text");
+        textEl.append(name, sub);
+        const hint = el("div", "lv-hint");
+        hint.textContent = i === state.sel ? "↩" : "Filter";
+        li.append(textEl, hint);
+      }
+      li.addEventListener("pointermove", () => select(i));
+      li.addEventListener("click", () => applyChoice(type));
+      list.appendChild(li);
+      state.els.push(li);
+    });
+    q.setAttribute("aria-expanded", "true");
+    q.setAttribute("aria-activedescendant", optId(state.sel));
+    drawChrome();
+    host.onRender?.();
+  }
+
+  function applyChoice(type: FilterType) {
+    q.value = "";
+    setFilter(type);
+    q.focus();
+  }
+
   function render() {
+    if (state.choices) return renderChoices(state.choices);
     const offersBots = host.showBots ? host.showBots() : true;
     state.shown = offersBots || palette ? state.rows : state.rows.filter((r) => r.kind !== "bots");
     if (state.sel >= state.shown.length) state.sel = 0;
@@ -357,9 +404,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     const rows = state.shown;
     const text = q.value.trim();
     if (state.answered && listIsEmpty(rows, text)) {
-      const { line, tip } = state.pending
-        ? { line: pendingCopy(state.pending), tip: "" }
-        : emptyCopy(text, state.filesReason, { filter: state.filter, palette });
+      const { line, tip } = emptyCopy(text, state.filesReason, { filter: state.filter, palette });
       empty.textContent = line;
       if (tip) {
         const span = el("span", "lv-tip");
@@ -413,8 +458,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     host.onRender?.();
   }
 
+  const listLen = () => (state.choices ? state.choices.length : state.shown.length);
   function select(i: number) {
-    if (i === state.sel || i < 0 || i >= state.shown.length) return;
+    if (i === state.sel || i < 0 || i >= listLen()) return;
     const els = state.els;
     const was = els[state.sel];
     const prev = state.sel;
@@ -422,7 +468,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     if (was) {
       was.classList.remove("lv-sel");
       was.setAttribute("aria-selected", "false");
-      if (!palette) hintOf(was).textContent = hintText(prev);
+      if (!palette) hintOf(was).textContent = state.choices ? "Filter" : hintText(prev);
     }
     els[i].classList.add("lv-sel");
     els[i].setAttribute("aria-selected", "true");
@@ -467,7 +513,13 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     const text = q.value;
     drawChrome(); // the chips and the placeholder follow at once; the rows follow the reply
     const f = state.filter;
-    if (state.pending || (f && !text.trim())) { // a partial `:fi` asks nothing either: a hint to press Space
+    if (state.choices) { // the filter menu asks nothing; a reply for earlier text is dropped
+      state.seq++;
+      state.sel = 0;
+      render();
+      return;
+    }
+    if (f && !text.trim()) {
       state.seq++;
       land({ rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false }, text, f);
       return;
@@ -480,6 +532,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   function setFilter(f: FilterType | null) {
     state.filter = f;
     state.pending = null;
+    state.choices = null;
     queryChanged();
   }
 
@@ -492,13 +545,14 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       state.filter = p.filter;
       q.value = p.rest;
     }
-    state.pending = p.pending;
+    state.choices = filterChoices(q.value, FILTERS.map((f) => f.type).filter(offers));
+    state.pending = state.choices?.length === 1 ? state.choices[0] : null;
     queryChanged();
   };
 
   const onKey = (ev: Event) => {
     const e = ev as KeyboardEvent;
-    const n = state.shown.length;
+    const n = listLen();
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (n) select(Math.min(state.sel + 1, n - 1));
@@ -509,13 +563,17 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       if (e.isComposing) return;
       e.preventDefault();
       // Typed ahead of the reply: ignored (the reply selects its first row for the next ↩).
-      if (current()) pick(state.shown[state.sel]);
+      if (state.choices) {
+        const c = state.choices[state.sel];
+        if (c) applyChoice(c);
+      } else if (current()) pick(state.shown[state.sel]);
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
       if (q.value) {
         q.value = "";
         state.pending = null;
+        state.choices = null;
         queryChanged();
       } else if (state.filter) setFilter(null);
       else host.onClose();
@@ -549,6 +607,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       state.sel = 0;
       state.filter = null;
       state.pending = null;
+      state.choices = null;
       state.seq++; // a reply for the previous opening's text is no answer now
       const kept = keptFor(palette);
       if (kept) {

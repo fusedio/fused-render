@@ -264,17 +264,55 @@ describe("the launcher view", () => {
     expect(chips.filter((c) => c.hidden).map((c) => c.textContent)).toEqual(["Canvases", "S3"]);
   });
 
-  test("a partial `:fi` asks nothing and hints Space, in both hosts", async () => {
+  test("`:` lists the filters to pick: no request, no Tasks in Cmd+K, Enter applies", async () => {
     for (const palette of [false, true]) {
       const m = mount({ palette });
       m.view.shown();
       m.net.waiting[0].land([A]);
       await settle();
+      const before = m.net.waiting.length;
+      m.type(":");
+      expect(m.net.waiting.length).toBe(before);
+      const names = () => m.rows().map((r) => r.querySelector(".lv-name")!.textContent);
+      expect(names()).toEqual(palette ? ["Apps", "Canvases", "Files", "Bots", "S3"] : ["Apps", "Canvases", "Files", "Tasks", "Bots", "S3"]);
+      expect(m.rows()[0].querySelector(".lv-sub")!.textContent).toBe(":app");
+      expect(m.panel.all("lv-sect").length).toBe(0);
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("");
       m.type(":fi");
-      expect(m.net.waiting.some((w) => w.url.includes("q=%3Afi"))).toBe(false);
-      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Press Space to search files");
+      expect(m.net.waiting.length).toBe(before);
+      expect(names()).toEqual(["Files"]);
       expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(true);
+      m.type(":");
+      m.key("ArrowDown");
+      m.key("ArrowDown");
+      m.key("Enter");
+      expect(m.input.value).toBe("");
+      expect(m.panel.all("lv-chip")[3].getAttribute("aria-pressed")).toBe("true");
+      expect(m.picks.length).toBe(0);
     }
+  });
+
+  test("`:zzz` and an unoffered `:task` stay plain text and search", async () => {
+    const m = mount({ palette: true });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":zzz");
+    expect(m.net.waiting.some((w) => w.url.includes("q=%3Azzz"))).toBe(true);
+    m.type(":task");
+    expect(m.net.waiting.some((w) => w.url.includes("q=%3Atask"))).toBe(true);
+  });
+
+  test("a reply in flight for earlier text does not overwrite the menu", async () => {
+    const m = mount({ palette: true });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type("al");
+    m.type(":");
+    m.net.waiting[1].land([B]);
+    await settle();
+    expect(m.rows().map((r) => r.querySelector(".lv-name")!.textContent)).toEqual(["Apps", "Canvases", "Files", "Bots", "S3"]);
   });
 
   test("palette: the empty line names no type; the plain host keeps its copy", async () => {
