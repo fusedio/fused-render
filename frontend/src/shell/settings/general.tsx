@@ -6,7 +6,6 @@ import {
   getPrefs,
   postLauncherSuspend,
   putAutoDownloadUpdates,
-  putBetaUpdates,
   putChromiumWindowsEnabled,
   putHolidayDecorationsEnabled,
   putLauncherHotkey,
@@ -492,18 +491,6 @@ export function AutoUpdateControl({ prefs, onChange }: PrefControlProps) {
       put={putAutoDownloadUpdates}
       disabled={!hasUpdater}
       status={line}
-      onChange={onChange}
-    />
-  );
-}
-
-export function BetaUpdatesControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="beta-updates"
-      checked={prefs.update?.beta === true}
-      disabled={prefs.update?.beta === undefined}
-      put={putBetaUpdates}
       onChange={onChange}
     />
   );

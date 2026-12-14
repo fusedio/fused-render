@@ -6,7 +6,6 @@ import type { PrefControlProps } from "./SettingRow";
 import {
   AppearanceControl,
   AutoUpdateControl,
-  BetaUpdatesControl,
   ChromiumWindowsControl,
   HolidayDecorationsControl,
   LauncherHotkeyControl,
@@ -84,7 +83,6 @@ export const CONTROLS: Record<SettingId, ComponentType<PrefControlProps>> = {
   "search-hotkey": SearchHotkeyControl,
   "launcher-hotkey": LauncherHotkeyControl,
   "auto-update": AutoUpdateControl,
-  "beta-updates": BetaUpdatesControl,
   rollback: RollbackControl,
   "agent-claude": ClaudeAgentControl,
   "agent-copilot": CopilotAgentControl,
