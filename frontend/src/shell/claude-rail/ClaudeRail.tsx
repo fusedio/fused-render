@@ -1464,8 +1464,8 @@ export function ClaudeRail({
   }, [canvasName, canvasEnv, placeDir, placePath, placeWord, pageNode]);
   useLayoutEffect(() => {
     const el = railRef.current;
-    if (el) setRailPage(el, { root, node: pageNode, place: screenPlace });
-  }, [root, pageNode, screenPlace]);
+    if (el) setRailPage(el, { root, node: pageNode, place: screenPlace, copyRight: placeCopyRight });
+  }, [root, pageNode, screenPlace, placeCopyRight]);
   // ONE CHAT, ONE MOUNT: this rail's card lets go of the chat the
   // favourite's card is taking — on a favourite ring's press
   // (`openFavourite`), when this card's own star is pressed on (`onStarred`,
