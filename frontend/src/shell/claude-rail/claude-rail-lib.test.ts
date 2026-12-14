@@ -584,6 +584,11 @@ describe("homeSplit / splitHome (the panel home's two sections)", () => {
     expect(cut.rest.map((t) => t.key)).toEqual(["c", "d"]);
   });
 
+  it("a file selected in a folder's listing: that file's chats, then the folder's", () => {
+    const split = homeSplit({ kind: "folder", dir: APP, file: `${APP}/app.py` })!;
+    expect(split).toEqual({ narrow: { kind: "file", file: `${APP}/app.py`, dir: APP }, wide: APP, ours: "app.py", rest: "weather" });
+  });
+
   it("one list, as before: a folder, an app page, a canvas with no node or no clone yet", () => {
     expect(homeSplit({ kind: "folder", dir: APP })).toBeNull();
     expect(homeSplit({ kind: "folder", dir: APP, word: "App" })).toBeNull();

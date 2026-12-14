@@ -1726,7 +1726,7 @@ export function asRailPlace(x: unknown): RailPlace | null {
   const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
   const optStr = (v: unknown) => v === undefined || v === null || typeof v === "string";
   if (p.kind === "folder" && str(p.dir)) {
-    return { kind: "folder", dir: p.dir, ...(str(p.word) ? { word: p.word } : {}) };
+    return { kind: "folder", dir: p.dir, ...(str(p.word) ? { word: p.word } : {}), ...(str(p.file) ? { file: p.file } : {}) };
   }
   if (p.kind === "file" && str(p.file) && optStr(p.dir)) {
     return { kind: "file", file: p.file, dir: (p.dir as string | null | undefined) ?? null };

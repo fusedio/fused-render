@@ -89,6 +89,10 @@ export type RailPlace =
       /** What the card calls the whole of it: "App" on the app page,
        *  "Folder" (the default) in the explorer. */
       word?: string;
+      /** The one file selected in the folder's listing (its full path), or
+       *  null/absent. The rail still lists the folder as a whole; the right
+       *  panel's home lists that file's chats first (`homeSplit`, D1672). */
+      file?: string | null;
       sessionless?: boolean;
     }
   | {
@@ -551,6 +555,12 @@ export interface HomeSplit {
 }
 
 export function homeSplit(place: RailPlace): HomeSplit | null {
+  // A file selected in a folder's listing (Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the file's chats, then
+  // the rest of this folder's — the file page's split, on the folder.
+  if (place.kind === "folder" && place.file) {
+    return homeSplit({ kind: "file", file: place.file, dir: place.dir });
+  }
   if (place.kind === "file") {
     const file = trimSlash(place.file);
     const wide = trimSlash(place.dir || file.slice(0, file.lastIndexOf("/")));
