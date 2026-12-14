@@ -25,8 +25,12 @@
 // S3_BUCKETS_CHANGED_EVENT) and `refreshS3Buckets`. A row's sync state is
 // platform/lib/remote-sync.ts. Search asks every bucket at once (useRemoteHits,
 // apps/explorer/RemoteHitsGroup.tsx) and draws the hits as a folder search
-// draws its own (Listing.tsx). The `⋮` and the bar's right-click hold a
-// bucket's folder menu: Open in New Tab, Copy path, Refresh (every bucket).
+// draws its own (Listing.tsx), under the scope switch with "All S3" selected.
+// A bucket's "All S3" lands here with its query (`?q=`) and itself as `?sel=`
+// (search-scope.ts allS3Hop), which adds that folder's chip to lead back, as a
+// local folder's chip does from "This Mac". The `⋮` and the bar's right-click
+// hold a bucket's folder menu: Open in New Tab, Copy path, Refresh (every
+// bucket).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
@@ -36,7 +40,7 @@ import { iconForEntry } from "@platform/ui/FileIcons";
 import { acquireOverlay, isOverlayOpen, releaseOverlay } from "@platform/lib/ui-overlay";
 import { formatMtime, formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
 import { useDocumentTitle } from "@platform/lib/hooks";
-import { IS_WS_FRAME, navigate, navigateUrl, spaLinkProps, urlForFsPath } from "@platform/lib/router";
+import { IS_WS_FRAME, navigate, navigateUrl, replaceSearch, spaLinkProps, urlForFsPath } from "@platform/lib/router";
 import { openInNewTab } from "@platform/lib/workspace-bridge";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { MenuIcons } from "@platform/ui/MenuIcons";
@@ -51,9 +55,10 @@ import { InBarActionsLast } from "@apps/explorer/Listing";
 import { entryMenu } from "@apps/explorer/lib/bar-menus";
 import { copyToClipboard } from "@apps/explorer/lib/fs-actions";
 import { publishTopbarMenu } from "@apps/explorer/topbar-menu";
-import { renderHighlightPath } from "@apps/explorer/listing/bits";
+import { renderHighlightPath, ScopeSwitch } from "@apps/explorer/listing/bits";
+import { globalScopeLabel, s3HomeOrigin } from "@apps/explorer/listing/search-scope";
 import { statusLine } from "@apps/explorer/listing/status-line";
-import { SEARCH_RESULT_CAP } from "@apps/explorer/listing/types";
+import { SEARCH_RESULT_CAP, URL_SYNC_MS } from "@apps/explorer/listing/types";
 import { RemoteErrorBody } from "@apps/explorer/RemoteView";
 import { SearchField } from "@apps/explorer/SearchField";
 import { claimFolderChrome } from "@apps/explorer/listing/folder-chrome";
@@ -400,10 +405,15 @@ function BucketTable({
 
 // -- search -------------------------------------------------------------------
 
+/** A search row's id: what the field's aria-activedescendant names. */
+const hitRowId = (i: number) => `s3-home-hit-${i}`;
+
 /** The search's answer as a folder search draws its own (Listing.tsx): one
- *  "Path in s3://" column, a row per hit (`bucket / path / name`, the match
+ *  column headed by the scope switch ("All S3" selected, so no "Path in", as
+ *  under "This Mac"), a row per hit (`bucket / path / name`, the match
  *  marked), and the waits and misses as the table's own status rows. A click
- *  opens a hit. */
+ *  opens a hit. `origin`: the folder an "All S3" press came from, whose chip
+ *  goes back to it. */
 function SearchTable({
   query,
   settled,
@@ -411,6 +421,8 @@ function SearchTable({
   cappedAway,
   current,
   onOpen,
+  origin,
+  onOrigin,
 }: {
   query: string;
   settled: boolean;
@@ -418,6 +430,8 @@ function SearchTable({
   cappedAway: number;
   current: number | null;
   onOpen: (row: RemoteHitRow) => void;
+  origin: string | null;
+  onOrigin: () => void;
 }) {
   const status = (text: ReactNode) => (
     <tr>
@@ -425,6 +439,9 @@ function SearchTable({
     </tr>
   );
   let body: ReactNode;
+  // Each path is a real link (spaLinkProps): a plain click stays in the app,
+  // Cmd/Ctrl-click, a middle click and the link menu open a new tab. The row
+  // around it opens on a click anywhere else.
   if (query.length < MIN_QUERY_CHARS) body = status(`Type at least ${MIN_QUERY_CHARS} characters to search.`);
   else if (rows.length) {
     body = (
@@ -432,19 +449,24 @@ function SearchTable({
         {rows.map((r, i) => (
           <tr
             key={r.url}
+            id={hitRowId(i)}
             data-hit-row={i}
+            aria-selected={i === current}
             // The pointer, not the listing's drag `grab`: nothing drags here.
             className={"row !cursor-pointer" + (i === current ? " selected lead" : "")}
             title={r.url}
             onClick={(e) => {
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              // The link's own click has already gone (defaultPrevented).
+              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               onOpen(r);
             }}
           >
             <td className="name">
               <span className="row-handle">
                 <span className="icon">{iconForEntry(r.name, r.isDir)}</span>
-                <span className="search-path">{renderHighlightPath(r.rel, r.positions)}</span>
+                <a className="search-path text-inherit no-underline" {...spaLinkProps(r.url, { isDir: r.isDir })}>
+                  {renderHighlightPath(r.rel, r.positions)}
+                </a>
               </span>
             </td>
           </tr>
@@ -457,8 +479,15 @@ function SearchTable({
     <table className="listing-table">
       <thead>
         <tr>
-          <th className="col-name col-search-base" title={`Path in ${REMOTE_HOME}`}>
-            Path in <span className="col-search-base-path">{REMOTE_HOME}</span>
+          <th className="col-name col-search-base">
+            <ScopeSwitch
+              globalLabel={globalScopeLabel(false, true)}
+              folder={origin}
+              global
+              onPick={(global) => {
+                if (!global) onOrigin();
+              }}
+            />
           </th>
         </tr>
       </thead>
@@ -598,7 +627,26 @@ function S3HomeBody({ home }: { home: string }) {
   const envChoice = useEnvChoice();
   const { data, error, retry } = useS3Buckets();
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState("");
+  // The query a hop brought (`?q=`, a bucket's "All S3"), kept in the URL as
+  // a folder's is (useListingSearch), so Back finds it.
+  const [query, setQueryState] = useState(() => new URLSearchParams(location.search).get("q") || "");
+  const urlTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (urlTimer.current !== null) clearTimeout(urlTimer.current);
+  }, []);
+  const setQuery = (value: string) => {
+    setQueryState(value);
+    if (urlTimer.current !== null) clearTimeout(urlTimer.current);
+    urlTimer.current = setTimeout(() => {
+      const params = new URLSearchParams(location.search);
+      if (value) params.set("q", value);
+      else params.delete("q");
+      const qs = params.toString();
+      replaceSearch(location.pathname + (qs ? "?" + qs : ""));
+    }, URL_SYNC_MS);
+  };
+  // The folder a bucket's "All S3" came from (`?sel=`): its chip leads back.
+  const [origin] = useState(() => s3HomeOrigin(new URLSearchParams(location.search).get("sel")));
   const [highlight, setHighlight] = useState<number | null>(null);
   const ranked = useRankedSearchEnabled();
   // THE BAR'S BOX (D1653): the crumb bar's merged search field, as over a
@@ -866,6 +914,7 @@ function S3HomeBody({ home }: { home: string }) {
       searchCountDetail={pin.searchCountDetail}
       hasPin={spinner || pin.searchCount !== null || pin.searchCountDetail !== null}
       widePin={pin.widePin}
+      activeDescendant={trimmed && current !== null ? hitRowId(current) : undefined}
     >
       {/* In a workspace tab the `⋮` is the bar's last control, as a folder's
           is (Listing.tsx). */}
@@ -986,6 +1035,8 @@ function S3HomeBody({ home }: { home: string }) {
                 cappedAway={hitRows.length - rows}
                 current={current}
                 onOpen={(r) => navigate(r.url, { isDir: r.isDir })}
+                origin={origin?.label ?? null}
+                onOrigin={() => origin && navigate(origin.url, { isDir: true, q: query })}
               />
             ) : (
               <>
