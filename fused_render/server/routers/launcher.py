@@ -200,6 +200,9 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
         return reply
     if type_ in ("file", "") and pasted is not None:
         reply["files"] = [pasted]
+        if type_ == "file":
+            reply["files_total"] = 1  # the one row, nothing more
+            reply["files_more"] = False
     elif type_ == "file":
         found = launcher.file_results(q, limit=launcher.FILE_FILTER_RESULTS, exclude=(),
                                       total=True, sizes=True)

@@ -618,7 +618,7 @@ def test_canvas_type_is_empty_with_canvases_off_and_new_canvas_leads(groups, mon
     assert groups.get("/api/launcher?q=cat&type=canvas").json()["apps"] == []
 
 
-def _fake_rank(monkeypatch, n, *, base="/h"):
+def _fake_rank(monkeypatch, n, *, base="/h", truncated=None):
     from fused_render.index import config as index_config
     from fused_render.server.routers import index as index_router
 
@@ -626,8 +626,9 @@ def _fake_rank(monkeypatch, n, *, base="/h"):
 
     def rank_body(cfg, root, q, limit=0, **kw):
         seen["limit"] = limit
-        return {"base": base, "hits": [{"rel": f"f{i}.txt", "is_dir": False, "size": 1000 + i}
-                                       for i in range(min(n, limit))]}
+        return {"base": base, "truncated": (n > limit) if truncated is None else truncated,
+                "hits": [{"rel": f"f{i}.txt", "is_dir": False, "size": 1000 + i}
+                         for i in range(min(n, limit))]}
 
     monkeypatch.setattr(index_config, "load_config", lambda: None)
     monkeypatch.setattr(index_router, "_rank_body", rank_body)
@@ -646,6 +647,12 @@ def test_file_results_total_caps_rows_and_counts_the_fetch(monkeypatch):
     _fake_rank(monkeypatch, 7)
     out = launcher.file_results("f", limit=20, total=True)
     assert (len(out["files"]), out["total"], out["more"]) == (7, 7, False)
+    # `more` is the index's truncation flag, not "the fetch filled up".
+    _fake_rank(monkeypatch, launcher.RANK_FETCH, truncated=False)
+    out = launcher.file_results("f", limit=20, total=True)
+    assert out["total"] == launcher.RANK_FETCH and out["more"] is False
+    _fake_rank(monkeypatch, launcher.RANK_FETCH, truncated=True)
+    assert launcher.file_results("f", limit=20, total=True)["more"] is True
     # Without `total` the reply is what it always was.
     assert set(launcher.file_results("f")) == {"files", "reason"}
 
@@ -654,6 +661,14 @@ def test_file_type_reply_reports_the_count(home, tmp_path, monkeypatch):
     _fake_rank(monkeypatch, 500)
     body = _client(tmp_path).get("/api/launcher?q=f&type=file").json()
     assert len(body["files"]) == 20 and body["files_total"] == 200 and body["files_more"] is True
+
+
+def test_file_type_reply_for_a_pasted_path_counts_one(home, tmp_path):
+    f = tmp_path / "pasted.txt"
+    f.write_text("x")
+    body = _client(tmp_path).get("/api/launcher", params={"q": str(f), "type": "file"}).json()
+    assert [r["path"] for r in body["files"]] == [str(f)]
+    assert body["files_total"] == 1 and body["files_more"] is False
 
 
 def _clone(root, env, name, mtime):
@@ -785,14 +800,13 @@ def test_palette_chip_with_empty_query_lists_that_types_recents(groups, monkeypa
     assert len(rec["tasks"]) == launcher.PALETTE_FILTER_RECENTS == 9
     assert rec["apps"] == rec["files"] == rec["canvases"] == []
 
-    def boom():
-        raise AssertionError("tasks must not be read for an app chip")
-
-    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+    calls = []
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", lambda: calls.append(1) or [])
     body = groups.get("/api/launcher?view=palette&type=app").json()
     assert set(body["recents"]) == {"apps", "canvases", "files", "tasks"}
     assert body["recents"]["tasks"] == body["recents"]["files"] == body["recents"]["canvases"] == []
     assert body["apps"] == []
+    assert calls == []  # tasks are not read for an app chip
 
 
 def test_palette_bot_chip_with_empty_query_lists_bots(groups, monkeypatch):

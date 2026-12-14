@@ -893,7 +893,7 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=(), total: bool 
     because file search did. ``exclude`` holds paths already shown as app
     rows, so an app folder is not listed twice. ``total`` fetches
     `RANK_FETCH` hits and adds ``total`` (how many came back) and ``more``
-    (the fetch hit its cap) to the reply, still keeping only ``limit`` rows;
+    (the index says it cut the matches off) to the reply, still keeping only ``limit`` rows;
     ``sizes`` puts each hit's ``size`` (bytes or None) on its row."""
     q = str(query or "").strip()
     if not q:
@@ -935,7 +935,7 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=(), total: bool 
     if total:
         n = len(out.get("hits") or [])
         reply["total"] = n
-        reply["more"] = n >= RANK_FETCH
+        reply["more"] = bool(out.get("truncated"))  # the index's own flag: exactly-RANK_FETCH matches are not "more"
     return reply
 
 
