@@ -1,6 +1,6 @@
 // THE LAUNCHER'S VIEW — one implementation for its two hosts (SPEC §57): the native ⌥Space panel's page
 // (launcher.ts, hosted in a WKWebView by launcher_panel.py) and the app window's in-app search
-// (shell/search/InAppSearch.tsx). It builds the panel (the field, the list with its Files / S3 heads, the rows, the
+// (shell/search/InAppSearch.tsx). It builds the panel (the field, the list with its Bots / Tasks / Files / S3 heads, the rows, the
 // empty state, the foot), asks GET /api/launcher (newest query wins), draws the replies, and owns selection, the
 // pointer and the keys: ↑/↓, ↩, Esc (clears a query, then closes), ⌥1…9 (the Nth row) and ⌥0 (Home) — Alt off a
 // Mac, the view's own keys, never system-wide — Tab held in the field. A host only says what a pick, Home and a close DO, fills the foot's shortcut
@@ -29,6 +29,7 @@ import {
   rowModsHeld,
   rowSection,
   rowSubtitle,
+  SECTION_TITLE,
   type LauncherReply,
   type LauncherRow,
 } from "./launcher-lib";
@@ -36,7 +37,7 @@ import {
 const ROW_MODS = ["alt"];
 
 export interface LauncherViewHost {
-  /** A row was picked: an app, a bot, a file, a canvas, an S3 row — or a bottom row (`home: true`, kind "home" or
+  /** A row was picked: an app, a bot, a task, a file, a canvas, an S3 row — or a bottom row (`home: true`, kind "home" or
    *  "bots"; `+0` hands the Home row, the reply's or a stand-in). */
   onPick(row: LauncherRow): void;
   /** Esc on an empty field. */
@@ -120,8 +121,8 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   q.setAttribute("autocorrect", "off");
   q.setAttribute("autocapitalize", "off");
   q.spellcheck = false;
-  q.placeholder = "Search apps, bots and files…";
-  q.setAttribute("aria-label", "Search apps, bots and files");
+  q.placeholder = "Search apps, tasks, bots and files…";
+  q.setAttribute("aria-label", "Search apps, tasks, bots and files");
   q.setAttribute("role", "combobox");
   q.setAttribute("aria-controls", listId);
   q.setAttribute("aria-autocomplete", "list");
@@ -228,16 +229,16 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     let sect = "";
     rows.forEach((row, i) => {
       const kind = rowSection(row);
-      if (kind && kind !== sect && (kind === "files" || kind === "remote")) {
+      if (kind && kind !== sect && SECTION_TITLE[kind]) {
         const h = el("li", "lv-sect");
         h.setAttribute("aria-hidden", "true");
-        h.textContent = kind === "remote" ? "S3" : "Files";
+        h.textContent = SECTION_TITLE[kind];
         list.appendChild(h);
       }
       if (kind) sect = kind;
       const li = el(
         "li",
-        "lv-row" + (i === state.sel ? " lv-sel" : "") + (kind === "files" || kind === "remote" ? " lv-file" : "")
+        "lv-row" + (i === state.sel ? " lv-sel" : "") + (kind === "files" || kind === "remote" || kind === "tasks" ? " lv-file" : "")
           + (row.kind === "bot" ? " lv-bot" : ""),
       );
       li.id = optId(i);

@@ -81,7 +81,9 @@ import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import type { AnnPage } from "@apps/claude";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
-import { taskChatTarget } from "@shell/tasks-lib";
+import { taskChatTarget, taskHref } from "@shell/tasks-lib";
+import { folderHref } from "@shell/schedule-lib";
+import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { railSeatCount, useRailSeat, useRailTopSeat } from "@platform/lib/rail-seat";
@@ -1213,6 +1215,24 @@ export default function WorkspaceHost({
   // tab is switched to: Home is the Home tab, and the Bots page, a bot
   // included, the Bots tab, WS-50).
   const openSearchRow = (row: LauncherRow) => {
+    // A TASK opens as the left +'s Tasks list opens it — its chat in the
+    // panel (rail-menu-tasks) — when that list holds it; else where every
+    // other task door goes (tasks-lib `taskHref`, the folder when it has no
+    // chat yet: the notification's rule), else the Tasks page on its chat.
+    if (row.kind === "task") {
+      const rail = railMenuTasks();
+      if (rail && rail.items().some((it) => it.key === row.path)) {
+        rail.pick(row.path);
+        return;
+      }
+      const t = row.task;
+      const door = t
+        ? { ...t, session_id: t.session_id || "", target: t.target || "", project: t.project || "" }
+        : null;
+      const url = (door && (taskHref(door) ?? folderHref(door))) || row.url;
+      if (url) open(url, { newTab: true });
+      return;
+    }
     const url = row.home ? (row.kind === "bots" ? "/bots" : "/home") : row.url;
     if (url) open(url, { newTab: true });
   };

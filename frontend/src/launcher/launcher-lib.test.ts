@@ -14,6 +14,8 @@ import {
   rowModsHeld,
   rowSection,
   rowSubtitle,
+  SECTION_TITLE,
+  taskStatusWord,
   tildePath,
   type LauncherRow,
 } from "./launcher-lib";
@@ -23,6 +25,8 @@ const home: LauncherRow = { home: true, kind: "home", path: "", url: "/", name: 
 const bots: LauncherRow = { home: true, kind: "bots", path: "", url: "/bots", name: "Fused Bot" };
 const file: LauncherRow = { kind: "file", path: "/Users/me/notes/a.md", name: "a.md" };
 const s3: LauncherRow = { kind: "s3", path: "s3://bucket/dir/x.parquet", name: "x.parquet" };
+const bot: LauncherRow = { kind: "bot", path: "b1", id: "b1", name: "Data bot" };
+const task: LauncherRow = { kind: "task", path: "k1", id: "TASK-007", name: "Fix it", status: "in_progress", url: "/tasks?peek=k1" };
 
 describe("orderRows", () => {
   test("empty query: apps, then files, then the bottom rows last", () => {
@@ -33,6 +37,10 @@ describe("orderRows", () => {
     const o = orderRows({ apps: [app("a"), home], files: [file], remote: [s3], files_reason: "scanning" }, "fu");
     expect(o.rows.map((r) => r.name)).toEqual(["a", "Fused Render", "a.md", "x.parquet"]);
     expect(o.filesReason).toBe("scanning");
+  });
+  test("typed query: the bots and the tasks sit between the apps and the files", () => {
+    const o = orderRows({ apps: [app("a")], bots: [bot], tasks: [task], files: [file], remote: [s3] }, "fu");
+    expect(o.rows.map((r) => r.name)).toEqual(["a", "Data bot", "Fix it", "a.md", "x.parquet"]);
   });
   test("a malformed reply is no rows", () => {
     expect(orderRows({ apps: null as unknown as LauncherRow[] }, "x").rows).toEqual([]);
@@ -63,6 +71,9 @@ describe("rowSubtitle", () => {
     expect(rowSubtitle({ kind: "canvas", path: "/x", env: "prod" })).toBe("Fused prod canvas");
     expect(rowSubtitle({ kind: "bot", path: "b1", status: "idle" })).toBe("");
     expect(rowSubtitle({ kind: "bot", path: "b1", status: "working" })).toBe("working");
+    expect(rowSubtitle({ kind: "bot", path: "e1", status: "idle", expert: true })).toBe("Expert");
+    expect(rowSubtitle(task)).toBe("TASK-007 · Running");
+    expect(rowSubtitle({ kind: "task", path: "k2", status: "archived" })).toBe("Archived");
     expect(rowSubtitle(file)).toBe("~/notes");
     expect(rowSubtitle({ kind: "file", path: "C:/Users/me/notes/a.md" }, "C:\\Users\\me")).toBe("~/notes");
     expect(rowSubtitle(s3)).toBe("s3://bucket/dir/");
@@ -90,7 +101,10 @@ describe("rowHint", () => {
 
 describe("sections, glyphs and the empty list", () => {
   test("rowSection", () => {
-    expect([home, app("a"), file, s3, { kind: "folder", path: "/x" } as LauncherRow].map(rowSection)).toEqual(["", "apps", "files", "remote", "files"]);
+    expect([home, app("a"), file, s3, { kind: "folder", path: "/x" } as LauncherRow, bot, task].map(rowSection))
+      .toEqual(["", "apps", "files", "remote", "files", "bots", "tasks"]);
+    expect([SECTION_TITLE.apps, SECTION_TITLE.bots, SECTION_TITLE.tasks]).toEqual(["", "Bots", "Tasks"]);
+    expect([taskStatusWord("needs_attention"), taskStatusWord("done"), taskStatusWord(undefined)]).toEqual(["Needs attention", "Done", ""]);
   });
   test("rowGlyph: files, folders and S3 draw a glyph; apps, bots and canvases do not", () => {
     expect(rowGlyph(file)).toContain("M14 3H7");
@@ -100,6 +114,7 @@ describe("sections, glyphs and the empty list", () => {
     expect(rowGlyph({ kind: "new-canvas", path: "prod/x" })).toContain("M12 5v14");
     expect(rowGlyph(app("a"))).toBeNull();
     expect(rowGlyph({ kind: "bot", path: "b" })).toBeNull();
+    expect(rowGlyph(task)).toContain("M21 12a8");
   });
   test("canvasTile: a canvas wears CanvasTile's initials and tint, from its name", () => {
     const t = canvasTile({ kind: "canvas", path: "/c", name: "sentinel_mosaic" });

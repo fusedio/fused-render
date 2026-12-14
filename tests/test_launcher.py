@@ -187,7 +187,7 @@ def test_launcher_search_route(home, tmp_path):
     body = client.get("/api/launcher?q=bot").json()
     assert [x["name"] for x in body["apps"]] == ["Fused Bot"]
     body = client.get("/api/launcher?q=qqqq").json()
-    assert body["apps"] == []
+    assert body["apps"] == [] and body["bots"] == [] and body["tasks"] == []
     # The page is a Vite entry (shell-dist/launcher.html): served when built,
     # an explicit 503 when the frontend has not been built in this checkout.
     page = client.get("/launcher")
@@ -407,6 +407,61 @@ def test_bot_registry_orders_pinned_then_recent_and_is_search_only(home, monkeyp
     assert new["face"] == {"emoji": "x"} and new["status"] == "busy" and new["running"] is True
 
 
+def test_bot_results_are_their_own_group_with_the_experts(home, monkeypatch):
+    """Bots and experts are the reply's `bots`, typed only, and never take
+    an app's place in `results`."""
+    from types import SimpleNamespace
+
+    from fused_render import dock
+    from fused_render.experts import store as experts_store
+
+    monkeypatch.setattr(dock, "_bot_rows", lambda: [_bot("b1", "Data bot")])
+    monkeypatch.setattr(experts_store, "all", lambda: [
+        SimpleNamespace(id="e1", name="Data", face=None)])
+    assert launcher.bot_results("") == []
+    got = launcher.bot_results("data")
+    assert [(r["id"], r.get("expert", False)) for r in got] == [("b1", False), ("e1", True)]
+    assert got[1]["url"] == "/bots/e1" and got[1]["face"] == {} and got[1]["kind"] == "bot"
+    assert not any(r.get("kind") == "bot" for r in launcher.results("data"))
+
+
+# ---- task rows ---------------------------------------------------------------
+
+
+def _task(key, title, *, tid="", status="done", at=0.0, kind=None):
+    row = {"key": key, "title": title, "task_id": tid, "status": status, "last_active": at,
+           "session_id": "s-" + key, "target": "/t", "project": "/p", "entry": "", "canvas": None}
+    if kind:
+        row["kind"] = kind
+    return row
+
+
+def test_task_results_match_title_and_number_open_first():
+    rows = [
+        _task("a", "Fix the launcher search", tid="TASK-001", at=1),
+        _task("b", "Launcher: add tasks", tid="TASK-002", status="archived", at=9),
+        _task("c", "Unrelated", tid="TASK-003", at=5),
+        _task("d", "launcher draft", kind="draft"),
+        _task("e", "Search launcher rows", tid="TASK-004", at=3),
+    ]
+    assert launcher.task_results("", rows) == []
+    # Open before closed; then match quality (prefix 0 < word 10); then newest.
+    assert [r["path"] for r in launcher.task_results("launcher", rows)] == ["e", "a", "b"]
+    # The number finds it; a letters-in-order match does not ("lnchr" is only a subsequence).
+    assert [r["path"] for r in launcher.task_results("task-003", rows)] == ["c"]
+    assert launcher.task_results("lnchr", rows) == []
+    row = launcher.task_results("unrelated", rows)[0]
+    assert row["kind"] == "task" and row["id"] == "TASK-003" and row["url"] == "/tasks?peek=c"
+    assert row["name"] == row["title"] == "Unrelated" and row["status"] == "done"
+    assert row["task"]["session_id"] == "s-c" and row["task"]["key"] == "c"
+    assert len(launcher.task_results("t", [_task(str(i), "t") for i in range(9)])) == launcher.TASK_RESULTS
+
+
+def test_task_page_for():
+    assert launcher.task_page_for("pending:a/b") == "/tasks?peek=pending%3Aa%2Fb"
+    assert launcher.task_page_for("") is None
+
+
 def test_launcher_shown_route(home, tmp_path):
     """GET /api/launcher/shown: the rail's Search door's open state. False
     with no panel, the hook's answer with one, false if the hook raises."""
@@ -470,3 +525,19 @@ def test_beside_frame_stands_like_window_a():
     assert launcher.beside_frame(1870, 60, 680, 700, vis) == (1182, 0)
     # A door above the visible frame (a second screen's numbers): the top clamps.
     assert launcher.beside_frame(1870, 2000, 680, 74, vis) == (1182, 1055 - 74)
+
+
+def test_launcher_route_answers_tasks_and_survives_a_broken_listing(home, tmp_path, monkeypatch):
+    from fused_render.server.routers import tasks as tasks_router
+
+    client = _client(tmp_path)
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", lambda: [_task("k1", "Zebra stripes", tid="TASK-009")])
+    body = client.get("/api/launcher?q=zebra").json()
+    assert [(t["kind"], t["path"]) for t in body["tasks"]] == [("task", "k1")]
+    assert client.get("/api/launcher").json()["tasks"] == []
+
+    def boom():
+        raise RuntimeError("listing gone")
+
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+    assert client.get("/api/launcher?q=zebra").json()["tasks"] == []

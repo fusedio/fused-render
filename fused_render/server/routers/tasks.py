@@ -6734,6 +6734,13 @@ def _listing(at_least: int | None = None) -> tuple[list[dict], int]:
     return snap.rows, snap.generation
 
 
+def launcher_task_rows() -> list[dict]:
+    """The listing rows for the launcher and the in-app search's Tasks group
+    (`launcher.task_results`): whatever snapshot is held, not waited on to
+    catch up — a keystroke's answer may be a moment stale, never slow."""
+    return _listing(0)[0]
+
+
 def _narrowed(only: frozenset | set, at_least: int | None = None) -> tuple[list[dict], int]:
     """The rows under the `only` keys, and the generation they stand for.
 

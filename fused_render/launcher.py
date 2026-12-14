@@ -9,14 +9,17 @@ first) filling any gap below them; typing searches every app this machine
 knows — those, every app in the workspace (``app_listing.workspace_apps``,
 which covers the ``showcase`` and ``local`` tags), the linked folders
 (``registered_apps``). The same set the /apps hub shows — a ``.fused`` file
-is an installer, not an app (AF-14), and is not listed — and, by typing only,
-every bot (`_bot_registry`, ``kind: "bot"``, opened on the Bots page as the
-Dock opens one) and, with Canvases on, every canvas of the account, cloned
-or not (``kind: "canvas"``, opened in its editor) — and for "new canvas
+is an installer, not an app (AF-14), and is not listed — and, with Canvases
+on, every canvas of the account, cloned or not (``kind: "canvas"``, opened
+in its editor) — and for "new canvas
 <name>" a "Create canvas <name>" row at the top (`new_canvas_row`,
 ``kind: "new-canvas"``), which makes it in the Canvases catalog and opens it. Under the app rows, a non-empty query also lists files
 and folders from the file index (``file_results``): the home search box's
-engine, a handful of rows, opened in the explorer — and, with Canvases on,
+engine, a handful of rows, opened in the explorer — its own groups of BOTS
+(``bot_results``: every bot and every expert, ``kind: "bot"``, opened on the
+Bots page as the Dock opens one) and TASKS (``task_results``: the Tasks
+listing matched on title and number, ``kind: "task"``), so neither competes
+with the apps for their nine rows — and, with Canvases on,
 a few objects from the indexed S3 buckets (``remote_results``,
 ``kind: "s3"``: the Home search's "Fused assets" group), opened in the
 explorer at their ``s3://`` address. The bottom rows
@@ -507,7 +510,8 @@ def desk_rows() -> list[dict]:
 def _bot_registry() -> list[dict]:
     """The bot rows: every listed bot (``dock._bot_rows``, the one bot.json
     reader the Dock uses too), pinned first by name (casefold, the Dock's
-    order), then the rest most recently updated first. Neither ``recent``
+    order), then the rest most recently updated first, then every expert
+    (`_expert_rows`). Neither ``recent``
     nor ``pinned`` is set: bots are found by TYPING only — the empty list,
     and so the nine global digit shortcuts, stay the recently opened apps.
     ``path`` is the bot id:
@@ -529,7 +533,103 @@ def _bot_registry() -> list[dict]:
                 "status": b["status"], "running": b["running"],
                 "pinned": False, "recent": False}
 
-    return [row(b) for b in pinned + rest]
+    return [row(b) for b in pinned + rest] + _expert_rows()
+
+
+def _expert_rows() -> list[dict]:
+    """Every expert (`experts.store.all`, by name) as a bot row: the Bots page
+    lists them beside the bots and opens one at the same ``/bots/<id>``
+    (the left + menu rows them as bots too, D1638). Their working state is
+    the experts routes' business, not read here: idle. Never raises."""
+    from fused_render import dock
+    from fused_render.experts import store as experts_store
+
+    try:
+        specs = experts_store.all()
+    except Exception:  # noqa: BLE001 — an experts root that cannot be read is zero rows
+        logger.debug("expert rows failed", exc_info=True)
+        return []
+    return [{"kind": "bot", "id": s.id, "path": s.id, "url": dock.bot_view_path(s.id),
+             "name": s.name, "title": s.name, "icon": None, "face": s.face or {},
+             "status": "idle", "running": False, "expert": True,
+             "pinned": False, "recent": False} for s in specs]
+
+
+#: Bot rows shown for a non-empty query: their own group (``bots`` in the
+#: reply), under the apps — so a query that matches nine apps still finds them.
+BOT_RESULTS = 4
+
+
+def bot_results(query: str, limit: int = BOT_RESULTS) -> list[dict]:
+    """The bots and experts a typed query matches (`search`'s ranking); none
+    for an empty one — the empty list stays the recently opened apps."""
+    if not str(query or "").strip():
+        return []
+    return search(query, _bot_registry(), limit)
+
+
+# ---- tasks -----------------------------------------------------------------------------
+
+#: Task rows shown for a non-empty query (``tasks`` in the reply).
+TASK_RESULTS = 5
+
+#: What a task row carries for the in-app search's door (tasks-lib `taskHref`,
+#: the shell's one rule for where a task opens): the listing row's own fields.
+_TASK_DOOR_FIELDS = ("key", "session_id", "target", "project", "entry", "entry_origin",
+                     "canvas", "status")
+
+
+def task_page_for(key: str) -> str | None:
+    """The shell URL PATH a task row opens at where only a path will do (the
+    native panel, app.py ``_open_from_launcher``): the Tasks page with that
+    task's chat in its side panel (``/tasks?peek=<key>``, the "Open in Tasks"
+    deep link)."""
+    if not isinstance(key, str) or not key:
+        return None
+    return "/tasks?peek=" + urllib.parse.quote(key, safe="")
+
+
+def task_results(query: str, rows: list[dict], limit: int = TASK_RESULTS) -> list[dict]:
+    """The tasks a typed query matches among the Tasks listing's ``rows``
+    (routers/tasks.py `launcher_task_rows`): by title — a name that starts
+    with it, a word that does, the text inside it; no letters-in-order match,
+    which a long title answers for almost any query — or by number
+    (``TASK-012``). Open tasks before closed (archived) ones, then the better
+    match, then the most recently active. Drafts are not tasks here. None for
+    an empty query. Pure."""
+    q = str(query or "").strip().lower()
+    if not q:
+        return []
+    scored = []
+    for r in rows:
+        if not isinstance(r, dict) or r.get("kind") == "draft" or not r.get("key"):
+            continue
+        title = str(r.get("title") or "").strip()
+        tid = str(r.get("task_id") or "")
+        score = _score(q, {"name": title})
+        if score is not None and score >= 30:
+            score = None
+        if tid and q in tid.lower() and (score is None or score > 5):
+            score = 5
+        if score is None:
+            continue
+        closed = r.get("status") == "archived"
+        try:
+            at = float(r.get("last_active") or r.get("started") or 0)
+        except (TypeError, ValueError):
+            at = 0.0
+        scored.append((closed, score, -at, len(scored), r))
+    scored.sort(key=lambda t: t[:4])
+    out = []
+    for _c, _s, _a, _i, r in scored[:limit]:
+        key = str(r["key"])
+        title = str(r.get("title") or "").strip() or str(r.get("task_id") or "") or "Untitled task"
+        out.append({"kind": "task", "id": str(r.get("task_id") or ""), "path": key,
+                    "url": task_page_for(key), "name": title, "title": title,
+                    "status": str(r.get("status") or ""), "icon": None, "running": False,
+                    "pinned": False, "recent": False,
+                    "task": {f: r.get(f) for f in _TASK_DOOR_FIELDS}})
+    return out
 
 
 def _registry_uncached() -> list[dict]:
@@ -591,9 +691,7 @@ def _registry_uncached() -> list[dict]:
                 continue
             seen.add(k)
             rows.append(_canvas_row(env, name, clone_dir, pinned=False))
-    # Bots last, search-only (`_bot_registry`): a bot id is not a path, so it
-    # is not run through the realpath dedupe above.
-    rows.extend(_bot_registry())
+    # Bots are not here: they are their own group (`bot_results`).
     return rows
 
 
@@ -609,9 +707,6 @@ def registry(running=frozenset()) -> list[dict]:
     never-opened one with the same match.
 
     Rows: ``{path, url, name, title, kind, pinned, recent, running, icon}``.
-    Bot rows (`_bot_registry`) add ``id``, ``face``, ``status``; their
-    ``running`` is the bot's own status, not a window, so ``running``
-    (window paths) is not applied to them.
     """
     global _cache
     now = time.monotonic()
@@ -622,8 +717,7 @@ def registry(running=frozenset()) -> list[dict]:
             rows = _registry_uncached()
             _cache = (now, rows)
     running_abs = {os.path.realpath(p) for p in running}
-    return [r if r.get("kind") == "bot"
-            else {**r, "running": os.path.realpath(r["path"]) in running_abs} for r in rows]
+    return [{**r, "running": os.path.realpath(r["path"]) in running_abs} for r in rows]
 
 
 def invalidate() -> None:
