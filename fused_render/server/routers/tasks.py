@@ -10056,7 +10056,7 @@ def erase_task(key: str, task: dict) -> dict:
         tasks_store.forget_session(session_id)
         # …and the conversation search's copy of its words (D1608): the
         # index is a second copy of the transcript on disk, so it goes before
-        # this answers, whether or not the search is switched on.
+        # this answers.
         tasks_search.forget(session_id, task["path"])
         # Nothing about this session survives an erase, and unsent text is
         # emphatically something about it — there is no conversation left for

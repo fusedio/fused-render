@@ -2815,18 +2815,29 @@ export function TaskList({
   // has held: the first non-empty listing is the baseline, not a page of new
   // tasks (the seed's own folds must stand on first load).
   const heldKeys = useRef<Set<string> | null>(null);
-  // A SEARCH IS NOT AN ARRIVAL: its rows, and the whole list coming back as
-  // it clears, are rows let back in, never new tasks — they must not unfold
-  // (and write) the reader's sections. Each query starts its own baseline.
+  // A SEARCH IS NOT AN ARRIVAL: its results, and the whole list coming back
+  // as it clears, are rows let back in, never new tasks — they must not
+  // unfold (and write) the reader's sections. Each query compares against
+  // its own results; the list from before the search is kept aside and is
+  // the baseline again when it clears, so a task made DURING the search
+  // still opens its section then.
   const heldQuery = useRef(searchKey);
+  const preSearchKeys = useRef<Set<string> | null>(null);
   useLayoutEffect(() => {
     if (!groupBy || !groups) {
       heldKeys.current = null;
       return;
     }
     if (heldQuery.current !== searchKey) {
+      const was = heldQuery.current;
       heldQuery.current = searchKey;
-      heldKeys.current = null;
+      if (!was) preSearchKeys.current = heldKeys.current; // a search starts
+      if (searchKey) {
+        heldKeys.current = null;
+      } else {
+        heldKeys.current = preSearchKeys.current; // the search cleared
+        preSearchKeys.current = null;
+      }
     }
     // The number is per FOLDER (`Task.task_id`: "numbered per project"), so
     // it names a task only beside its folder (CodeRabbit, #1855).
