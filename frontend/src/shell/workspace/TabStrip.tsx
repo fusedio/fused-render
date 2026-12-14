@@ -628,7 +628,11 @@ function TabStrip({
       onContextMenu={(e) => {
         if (!onEmptyMenu) return;
         const at = e.target instanceof Element ? e.target : null;
-        if (at?.closest("button, a, input, [role='tab']")) return;
+        // In the bar's own DOM only: React bubbles a portal's events through
+        // its owner, so a right-click in the tab search's list, a tab's menu
+        // or the + menu itself would land here too (Bugbot on #2957).
+        if (!at || !e.currentTarget.contains(at)) return;
+        if (at.closest("button, a, input, [role='tab']")) return;
         e.preventDefault();
         onEmptyMenu({ x: e.clientX, y: e.clientY });
       }}
