@@ -67,6 +67,13 @@ function appEl(g: PillGroup): HTMLElement {
   if (art.kind === "app") img.onerror = () => {
     const fb = appEl({ ...g, info: { ...i, icon: null } });
     fb.dataset.key = artKey(i); // keep the key so a reconcile does not retry the broken icon
+    // Carry over what was synced onto el while the icon loaded; the closure's g is stale.
+    fb.dataset.ids = el.dataset.ids;
+    fb.dataset.newest = el.dataset.newest;
+    fb.dataset.app = el.dataset.app;
+    fb.title = el.title;
+    const fbBadge = fb.querySelector<HTMLElement>(".badge"), elBadge = el.querySelector<HTMLElement>(".badge");
+    if (fbBadge && elBadge) fbBadge.title = elBadge.title;
     el.replaceWith(fb);
     applyPaused();
   };
