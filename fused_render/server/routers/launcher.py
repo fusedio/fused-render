@@ -169,12 +169,25 @@ def _sized(rows: list[dict]) -> list[dict]:
     return rows
 
 
+_RECENT_KEY = {"app": "apps", "canvas": "canvases", "file": "files", "task": "tasks"}
+
+
 def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict:
     """One group on its own (``type`` = file/app/canvas/task/bot/s3); the rest
     empty. Nothing typed → nothing searched."""
     reply: dict = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
                    "files_reason": "", "remote": []}
     if not q.strip():
+        key = _RECENT_KEY.get(type_)
+        if palette and key:
+            # A chip with nothing typed lists that type's recents (only that list is read).
+            reply["recents"] = launcher.palette_recents(
+                launcher.PALETTE_FILTER_RECENTS, only=key,
+                tasks=_recent_task_rows(launcher.PALETTE_FILTER_RECENTS) if key == "tasks" else None)
+            if not reply["recents"][key]:
+                reply["recents"][key] = launcher.filter_fallback(key)
+        elif palette and type_ == "bot":
+            reply["bots"] = launcher.filter_fallback("bots")
         return reply
     if type_ in ("file", "") and pasted is not None:
         reply["files"] = [pasted]

@@ -509,7 +509,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   }
 
   // The field or the filter changed. Back to an empty field: the kept list at once (the fresh reply still replaces
-  // it). A filter with nothing typed asks nothing: a hint to type.
+  // it). A filter with nothing typed: the palette asks for that type's recents, the native panel nothing (a hint to type).
   function queryChanged() {
     const text = q.value;
     drawChrome(); // the chips and the placeholder follow at once; the rows follow the reply
@@ -521,8 +521,12 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       return;
     }
     if (f && !text.trim()) {
+      // A chip with nothing typed asks the palette for that type's recents (the hint stays when it has none, and
+      // always for S3, which has none); the native panel asks nothing.
+      const empty: Got = { rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false };
       state.seq++;
-      land({ rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false }, text, f);
+      land(empty, text, f);
+      if (palette && f !== "s3") query(text, f);
       return;
     }
     const kept = keptFor(palette);

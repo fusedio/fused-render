@@ -1017,6 +1017,10 @@ FILTER_TYPES = ("file", "app", "canvas", "task", "bot", "s3")
 
 #: Rows per group in the palette's empty-state recents.
 PALETTE_RECENTS = 4
+# A type chip on with nothing typed lists that one type's recents, a longer page than a section.
+PALETTE_FILTER_RECENTS = 9
+# ...and when that type has no recents, its first few items instead (never mixed with recents).
+PALETTE_FILTER_FALLBACK = 6
 
 #: A row opened within this many seconds takes the recency lift in `mixed_rank`.
 _RECENT_WINDOW_S = 48 * 3600.0
@@ -1145,18 +1149,64 @@ def _recent_canvas_rows(limit: int) -> list[dict]:
         return []
 
 
-def palette_recents(limit: int = PALETTE_RECENTS, tasks: list[dict] | None = None) -> dict:
+def palette_recents(limit: int = PALETTE_RECENTS, tasks: list[dict] | None = None,
+                    only: str | None = None) -> dict:
     """The Cmd+K palette's empty state: ``{"canvases", "files", "apps",
     "tasks"}``, each at most ``limit`` rows, newest first, every row with
     ``opened_at`` (epoch seconds or None). A section with no history is empty
     (the view hides it); nothing is added to fill one. ``tasks`` are the
-    caller's launcher task rows, newest first. Never raises."""
+    caller's launcher task rows, newest first. ``only`` (one of those keys)
+    fills that list alone and leaves the others empty without reading them.
+    Never raises."""
+    def want(k: str) -> bool:
+        return only is None or only == k
+
+    apps: list[dict] = []
+    if want("apps"):
+        try:
+            apps = recent_rows(limit, with_opened_at=True)[:limit]
+        except Exception:  # noqa: BLE001 — recent_rows never raises; belt and braces
+            apps = []
+    return {"canvases": _recent_canvas_rows(limit) if want("canvases") else [],
+            "files": _recent_file_rows(limit) if want("files") else [],
+            "apps": apps, "tasks": list(tasks or [])[:limit] if want("tasks") else []}
+
+
+def filter_fallback(key: str) -> list[dict]:
+    """What a type chip lists with nothing typed and no recents of that type
+    (``key`` as `palette_recents` names it): ``apps`` — the desk's apps, then
+    the registry's app/appfile rows, de-duplicated by path; ``files`` — the
+    existing Desktop, Documents and Downloads folders; ``bots`` — the first
+    bots in `_bot_registry` order. At most ``PALETTE_FILTER_FALLBACK``; none
+    for any other key. Never raises."""
+    n = PALETTE_FILTER_FALLBACK
     try:
-        apps = recent_rows(limit, with_opened_at=True)[:limit]
-    except Exception:  # noqa: BLE001 — recent_rows never raises; belt and braces
-        apps = []
-    return {"canvases": _recent_canvas_rows(limit), "files": _recent_file_rows(limit),
-            "apps": apps, "tasks": list(tasks or [])[:limit]}
+        if key == "apps":
+            seen: set[str] = set()
+            out: list[dict] = []
+            reg = [r for r in registry() if r.get("kind") in ("app", "appfile")]
+            for r in [r for r in desk_rows() if r.get("kind") != "canvas"] + reg:
+                if r.get("kind") == "canvas" or r.get("path") in seen:
+                    continue
+                seen.add(r.get("path"))
+                out.append({**r, "opened_at": None})
+            return out[:n]
+        if key == "files":
+            home = os.path.expanduser("~")
+            rows = []
+            for d in ("Desktop", "Documents", "Downloads"):
+                path = os.path.join(home, d)
+                if os.path.isdir(path):
+                    row = _file_row(path, True)
+                    row["size"] = None
+                    row["opened_at"] = None
+                    rows.append(row)
+            return rows[:n]
+        if key == "bots":
+            return _bot_registry()[:n]
+    except Exception:  # noqa: BLE001 — a fallback that fails is no fallback
+        logger.debug("filter fallback failed", exc_info=True)
+    return []
 
 
 def _name_score(q: str, name: str) -> int:

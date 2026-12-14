@@ -229,6 +229,12 @@ export function paletteRows(data: LauncherReply, text: string, filter: FilterTyp
 } {
   const list = (v: LauncherRow[] | undefined) => (Array.isArray(v) ? v : []);
   const sections = new Map<number, string>();
+  if (filter && !text.trim()) {
+    // A chip with nothing typed: that type's recents (the server's `recents`), no section head — the chip names it.
+    const rk: "apps" | "canvases" | "files" | "tasks" | undefined =
+      ({ app: "apps", canvas: "canvases", file: "files", task: "tasks" } as const)[filter as "app" | "canvas" | "file" | "task"];
+    return { rows: rk ? list((data.recents || {})[rk]) : list(filter === "bot" ? data.bots : data.remote), sections };
+  }
   if (filter) {
     const key = { app: "apps", canvas: "apps", file: "files", task: "tasks", bot: "bots", s3: "remote" }[filter] as
       "apps" | "files" | "tasks" | "bots" | "remote";

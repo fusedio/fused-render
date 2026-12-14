@@ -481,6 +481,49 @@ describe("the launcher view", () => {
       expect(m.picks).toEqual([]);
     });
 
+    test("a chip with nothing typed asks for that type's recents: rows, no section head; no rows keeps the hint", async () => {
+      const m = mount({ palette: true });
+      m.view.shown();
+      m.net.waiting[0].reply(RECENTS);
+      await settle();
+      m.type(":app ");
+      expect(m.net.waiting.length).toBe(2);
+      expect(m.net.waiting[1].url).toContain("type=app");
+      expect(m.net.waiting[1].url).toContain("view=palette");
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search apps…");
+      m.net.waiting[1].reply({ recents: { apps: [A], canvases: [], files: [], tasks: [] } });
+      await settle();
+      expect(m.rows().length).toBe(1);
+      expect(m.panel.all("lv-sect").length).toBe(0);
+      m.key("Enter");
+      expect(m.picks).toEqual([A]);
+      // A type with nothing to list keeps the hint; the unfiltered list is not what it landed.
+      m.key("Backspace");
+      m.type(":task ");
+      m.net.waiting[m.net.waiting.length - 1].reply({ recents: { apps: [], canvases: [], files: [], tasks: [] } });
+      await settle();
+      expect(m.rows().length).toBe(0);
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search tasks…");
+    });
+
+    test("the Bots chip asks too (its rows come in `bots`); S3 and the native panel ask nothing", async () => {
+      const m = mount({ palette: true });
+      m.view.shown();
+      m.net.waiting[0].reply(RECENTS);
+      await settle();
+      m.type(":bot ");
+      expect(m.net.waiting[1].url).toContain("type=bot");
+      const b = row({ kind: "bot", name: "Helper", path: "b1", url: "/bots/b1" });
+      m.net.waiting[1].reply({ bots: [b] });
+      await settle();
+      expect(m.rows().length).toBe(1);
+      m.key("Backspace");
+      const n = m.net.waiting.length;
+      m.type(":s3 ");
+      expect(m.net.waiting.length).toBe(n);
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search s3…");
+    });
+
     test("recent tasks draw under a Tasks head after Apps, with the task glyph and status", async () => {
       const m = mount({ palette: true });
       m.view.shown();
@@ -520,8 +563,8 @@ describe("the launcher view", () => {
       await settle();
       m.type(":file ");
       m.type("rep");
-      expect(m.net.waiting[1].url).toContain("type=file");
-      m.net.waiting[1].reply({ files: [FILE], files_total: 57, files_more: false });
+      expect(m.net.waiting[2].url).toContain("type=file");
+      m.net.waiting[2].reply({ files: [FILE], files_total: 57, files_more: false });
       await settle();
       expect(m.rows()[0].querySelector(".lv-meta")!.textContent).toBe("4.1 MB");
       expect(m.panel.querySelector(".lv-count")!.textContent).toBe("Top 1 of 57");

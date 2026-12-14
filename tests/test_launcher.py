@@ -775,6 +775,62 @@ def test_palette_empty_reply_lists_recent_tasks_newest_first(groups, monkeypatch
     assert groups.get("/api/launcher?view=palette").json()["recents"]["tasks"] == []
 
 
+def test_palette_chip_with_empty_query_lists_that_types_recents(groups, monkeypatch):
+    from fused_render.server.routers import tasks as tasks_router
+
+    listing = [_task(f"k{i}", f"task {i}", tid=f"TASK-0{i:02d}", at=float(i * 10)) for i in range(12)]
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", lambda: listing)
+    rec = groups.get("/api/launcher?view=palette&type=task").json()["recents"]
+    assert [r["name"] for r in rec["tasks"]] == [f"task {i}" for i in range(11, 2, -1)]
+    assert len(rec["tasks"]) == launcher.PALETTE_FILTER_RECENTS == 9
+    assert rec["apps"] == rec["files"] == rec["canvases"] == []
+
+    def boom():
+        raise AssertionError("tasks must not be read for an app chip")
+
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
+    body = groups.get("/api/launcher?view=palette&type=app").json()
+    assert set(body["recents"]) == {"apps", "canvases", "files", "tasks"}
+    assert body["recents"]["tasks"] == body["recents"]["files"] == body["recents"]["canvases"] == []
+    assert body["apps"] == []
+
+
+def test_palette_bot_chip_with_empty_query_lists_bots(groups, monkeypatch):
+    monkeypatch.setattr(launcher, "_bot_registry", lambda: [_row("bot", f"B{i}") for i in range(8)])
+    body = groups.get("/api/launcher?view=palette&type=bot").json()
+    assert [r["name"] for r in body["bots"]] == [f"B{i}" for i in range(6)]
+    assert "recents" not in body
+    assert groups.get("/api/launcher?type=bot").json()["bots"] == []  # not the palette
+    assert groups.get("/api/launcher?view=palette&type=s3").json()["remote"] == []
+
+
+def test_palette_app_chip_falls_back_only_without_recents(groups, monkeypatch):
+    monkeypatch.setattr(launcher, "recent_rows", lambda limit=9, with_opened_at=False: [])
+    monkeypatch.setattr(launcher, "desk_rows", lambda: [
+        _row("app", "d1", path="/p/d1"), _row("canvas", "dc", path="/p/dc"), _row("app", "cat-app", path="/p/cat-app")])
+    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [
+        _row("app", "cat-app", path="/p/cat-app"), _row("appfile", "af", path="/p/af"),
+        _row("canvas", "c", path="/p/c")] + [_row("app", f"x{i}", path=f"/p/x{i}") for i in range(8)])
+    apps = groups.get("/api/launcher?view=palette&type=app").json()["recents"]["apps"]
+    assert [r["name"] for r in apps] == ["d1", "cat-app", "af", "x0", "x1", "x2"]
+    assert all(r["opened_at"] is None for r in apps)
+    monkeypatch.setattr(launcher, "recent_rows", lambda limit=9, with_opened_at=False: [_row("app", "rec")])
+    apps = groups.get("/api/launcher?view=palette&type=app").json()["recents"]["apps"]
+    assert [r["name"] for r in apps] == ["rec"]
+    # The unfiltered empty state stays history-only.
+    monkeypatch.setattr(launcher, "recent_rows", lambda limit=9, with_opened_at=False: [])
+    assert groups.get("/api/launcher?view=palette").json()["recents"]["apps"] == []
+
+
+def test_palette_file_chip_falls_back_to_existing_home_folders(groups, tmp_path, monkeypatch):
+    h = _fake_home(tmp_path, monkeypatch, "Documents")
+    monkeypatch.setattr(launcher, "_recent_file_rows", lambda limit: [])
+    files = groups.get("/api/launcher?view=palette&type=file").json()["recents"]["files"]
+    names = [r["name"] for r in files]
+    assert names == [n for n in ("Desktop", "Documents", "Downloads") if (h / n).is_dir()]
+    assert "Documents" in names and all(r["kind"] == "folder" and r["opened_at"] is None for r in files)
+
+
 def test_palette_typed_reply_carries_the_mixed_list(groups):
     body = groups.get("/api/launcher?q=cat&view=palette").json()
     assert len(body["mixed"]) <= launcher.MAX_RESULTS
