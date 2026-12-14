@@ -5,6 +5,7 @@ import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 import {
   canvasTile,
   emptyCopy,
+  pendingCopy,
   fileGlyphKind,
   FILTERS,
   formatAge,
@@ -218,6 +219,9 @@ describe("palette formatting", () => {
     expect(formatAge(now / 1000 - 3 * 3600, now)).toBe("3h");
     expect(formatAge(now / 1000 - 2 * 86400, now)).toBe("2d");
     expect(formatAge(null, now)).toBe("");
+    for (const [secs, want] of [[3599, "59m"], [3600, "1h"], [86399, "23h"], [86400, "1d"]] as const) {
+      expect(formatAge(now / 1000 - secs, now)).toBe(want);
+    }
   });
   test("typeLabel", () => {
     const k = (kind: LauncherRow["kind"], extra: Partial<LauncherRow> = {}) => typeLabel({ kind, path: "x", ...extra });
@@ -272,6 +276,15 @@ describe("emptyCopy with a filter", () => {
     expect(emptyCopy("", "", { filter: "file" })).toEqual({ line: "Type to search files…", tip: "" });
     expect(emptyCopy("zz", "", { filter: "canvas" }).line).toBe("No canvas matches “zz”");
     expect(emptyCopy("zz", "scanning", { filter: "s3" })).toEqual({ line: "No S3 matches “zz”", tip: "" });
+  });
+  test("a partial prefix: press Space, by the plural label", () => {
+    expect(pendingCopy("file")).toBe("Press Space to search files");
+    expect(pendingCopy("s3")).toBe("Press Space to search s3");
+  });
+  test("palette, no filter: no match names no type; the plain copy and the filtered copy are unchanged", () => {
+    expect(emptyCopy("zz", "", { palette: true }).line).toBe("No matches for “zz”");
+    expect(emptyCopy("zz", "", {}).line).toBe("No app, task, bot or file matches “zz”");
+    expect(emptyCopy("zz", "", { palette: true, filter: "app" }).line).toBe("No app matches “zz”");
   });
   test("no filter: unchanged", () => {
     expect(emptyCopy("", "", {}).line).toBe("Nothing opened yet");

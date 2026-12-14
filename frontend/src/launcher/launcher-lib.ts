@@ -146,9 +146,9 @@ export function formatSize(bytes: number | null | undefined): string {
 export function formatAge(epochSeconds: number | null | undefined, nowMs: number): string {
   if (typeof epochSeconds !== "number" || !Number.isFinite(epochSeconds)) return "";
   const s = Math.max(0, nowMs / 1000 - epochSeconds);
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m`;
-  if (s < 86400) return `${Math.round(s / 3600)}h`;
-  return `${Math.round(s / 86400)}d`;
+  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
 }
 
 /** The word the palette's meta column says for a row in a mixed list. */
@@ -334,16 +334,19 @@ export function listIsEmpty(rows: readonly LauncherRow[], query: string): boolea
   return query.trim() ? rows.length === 0 : !rows.some((a) => !a.home);
 }
 
+/** The hint while the field holds a partial `:fi` — nothing is asked until the Space. */
+export const pendingCopy = (f: FilterType): string => `Press Space to search ${filterLabel(f).toLowerCase()}`;
+
 export function emptyCopy(
   text: string,
   filesReason: string,
-  opts: { filter?: FilterType | null } = {},
+  opts: { filter?: FilterType | null; palette?: boolean } = {},
 ): { line: string; tip: string } {
   if (opts.filter) {
     const f = opts.filter;
     return { line: text ? `No ${SINGULAR[f]} matches “${text}”` : `Type to search ${filterLabel(f).toLowerCase()}…`, tip: "" };
   }
-  const line = text ? `No app, task, bot or file matches “${text}”` : "Nothing opened yet";
+  const line = text ? (opts.palette ? `No matches for “${text}”` : `No app, task, bot or file matches “${text}”`) : "Nothing opened yet";
   let tip = "";
   if (!text) tip = "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home"
     + " (and your canvases and indexed S3 buckets, with Canvases on).";

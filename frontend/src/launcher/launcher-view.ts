@@ -22,6 +22,7 @@ import { faceSvg } from "../dock/lib";
 import {
   canvasTile,
   emptyCopy,
+  pendingCopy,
   fileGlyphKind,
   filterLabel,
   FILTERS,
@@ -353,7 +354,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     const rows = state.shown;
     const text = q.value.trim();
     if (state.answered && listIsEmpty(rows, text)) {
-      const { line, tip } = emptyCopy(text, state.filesReason, { filter: state.filter });
+      const { line, tip } = state.pending
+        ? { line: pendingCopy(state.pending), tip: "" }
+        : emptyCopy(text, state.filesReason, { filter: state.filter, palette });
       empty.textContent = line;
       if (tip) {
         const span = el("span", "lv-tip");
@@ -461,7 +464,7 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
     const text = q.value;
     drawChrome(); // the chips and the placeholder follow at once; the rows follow the reply
     const f = state.filter;
-    if (f && !text.trim()) {
+    if (state.pending || (f && !text.trim())) { // a partial `:fi` asks nothing either: a hint to press Space
       state.seq++;
       land({ rows: [], filesReason: "", sections: new Map(), filesTotal: 0, filesMore: false }, text, f);
       return;
@@ -479,7 +482,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
 
   // `:file ` typed at the start becomes the filter (and leaves the rest in the field).
   const onInput = () => {
-    const p = parseFilter(q.value);
+    let p = parseFilter(q.value);
+    // Canvases off: their chips are hidden, so `:canvas ` / `:s3 ` stay plain text.
+    const hidden = (f: FilterType | null) => (f === "canvas" || f === "s3") && !offersCanvases();
+    if (hidden(p.filter) || hidden(p.pending)) p = { filter: null, rest: q.value, pending: null };
     if (p.filter) {
       state.filter = p.filter;
       q.value = p.rest;

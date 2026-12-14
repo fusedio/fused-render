@@ -264,6 +264,45 @@ describe("the launcher view", () => {
     expect(chips.filter((c) => c.hidden).map((c) => c.textContent)).toEqual(["Canvases", "S3"]);
   });
 
+  test("a partial `:fi` asks nothing and hints Space, in both hosts", async () => {
+    for (const palette of [false, true]) {
+      const m = mount({ palette });
+      m.view.shown();
+      m.net.waiting[0].land([A]);
+      await settle();
+      m.type(":fi");
+      expect(m.net.waiting.some((w) => w.url.includes("q=%3Afi"))).toBe(false);
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Press Space to search files");
+      expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(true);
+    }
+  });
+
+  test("palette: the empty line names no type; the plain host keeps its copy", async () => {
+    for (const [palette, want] of [[true, "No matches for “zz”"], [false, "No app, task, bot or file matches “zz”"]] as const) {
+      const m = mount({ palette });
+      m.view.shown();
+      m.net.waiting[0].land([A]);
+      await settle();
+      m.type("zz");
+      m.net.waiting[1].reply({ apps: [], files: [] });
+      await settle();
+      expect(m.panel.querySelector(".lv-empty")!.textContent).toContain(want);
+    }
+  });
+
+  test("canvases off: a typed `:canvas ` / `:s3 ` stays plain text, no filter", async () => {
+    const m = mount({ showCanvases: () => false });
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type(":canvas foo");
+    expect(m.input.value).toBe(":canvas foo");
+    expect(m.panel.all("lv-chip").filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.textContent)).toEqual(["All"]);
+    expect(m.net.waiting[1].url).not.toContain("type=");
+    m.type(":s3");
+    expect(m.panel.all("lv-chip").some((c) => c.classList.contains("lv-pending"))).toBe(false);
+  });
+
   test("`:file ` becomes the filter: the field empties, the chip is on, and nothing is asked until text follows", async () => {
     const m = mount();
     m.view.shown();
@@ -276,12 +315,12 @@ describe("the launcher view", () => {
     expect(m.panel.all("lv-chip")[3].getAttribute("aria-pressed")).toBe("true");
     expect(m.panel.all("lv-chip")[3].classList.contains("lv-pending")).toBe(false);
     expect(m.input.placeholder).toBe("Search files…");
-    expect(m.net.waiting.length).toBe(2); // the opening's and the ":fi" text; the filter alone asked nothing
+    expect(m.net.waiting.length).toBe(1); // the opening's; neither ":fi" nor the filter alone asked anything
     expect(m.panel.querySelector(".lv-empty")!.textContent).toBe("Type to search files…");
     expect(m.rows().length).toBe(0);
     m.type("rep");
-    expect(m.net.waiting[2].url).toContain("type=file");
-    expect(m.net.waiting[2].text).toBe("rep");
+    expect(m.net.waiting[1].url).toContain("type=file");
+    expect(m.net.waiting[1].text).toBe("rep");
   });
 
   test("Backspace on the empty field takes the filter off, then Esc closes; Esc with text clears the text first", async () => {
