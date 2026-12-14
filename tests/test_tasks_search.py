@@ -51,16 +51,6 @@ def _clean(monkeypatch):
     tasks_store._HEAD_CACHE.clear()
 
 
-_REAL_TASK_SEARCH_ENABLED = tasks_mod.shell_prefs.task_search_enabled
-
-
-@pytest.fixture(autouse=True)
-def search_on(monkeypatch):
-    # The endpoints answer only behind `task_search_enabled` (default off);
-    # every test here but the gate's own runs with it on.
-    monkeypatch.setattr(tasks_mod.shell_prefs, "task_search_enabled", lambda: True)
-
-
 @pytest.fixture(autouse=True)
 def no_real_wake(monkeypatch):
     from fused_render import schedule_wake
@@ -364,7 +354,7 @@ def test_erase_takes_the_conversation_out_of_the_index(projects_dir, state_dir, 
     p = _write(projects_dir, "sess-a", [_user("romeo words"), _user("more romeo", i=1)])
     keep = _write(projects_dir, "sess-b", [_user("romeo elsewhere")])
     tasks_search.sync()
-    # Another stamp's cache holding the same conversation goes too.
+    # Another build's index is never opened by this erase: it gets a marker.
     other = state_dir / "tasks-search-0000000000000000.sqlite"
     other.write_bytes(open(tasks_search.path(), "rb").read())
     client = TestClient(create_app(start_dir=str(tmp_path)))
@@ -382,9 +372,11 @@ def test_erase_takes_the_conversation_out_of_the_index(projects_dir, state_dir, 
     import sqlite3
     con = sqlite3.connect(str(other))
     try:
-        assert con.execute("SELECT COUNT(*) FROM msgs").fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM msgs").fetchone()[0] == 3
     finally:
         con.close()
+    [(_name, sid, path)] = tasks_search._forget_markers()
+    assert sid == "sess-a" and path == str(p)
 
 
 def test_forget_leaves_no_copy_of_the_words_on_disk(projects_dir, state_dir):
@@ -422,11 +414,419 @@ def test_forget_leaves_no_copy_of_the_words_on_disk(projects_dir, state_dir):
         held.close()
 
 
-def test_forget_drops_a_cache_it_cannot_edit(state_dir):
-    junk = state_dir / "tasks-search-ffffffffffffffff.sqlite"
+def test_forget_drops_its_own_index_when_it_cannot_edit_it(state_dir):
+    junk = state_dir / os.path.basename(tasks_search.path())
     junk.write_bytes(b"not a database")
     tasks_search.forget("sess-a")
     assert not junk.exists()
+
+
+def test_secure_delete_is_on_from_the_first_connection(projects_dir, state_dir):
+    # A rewritten transcript's old words leave the segments at the next pass,
+    # not only after the first erase switched the option on (review, #2797).
+    import sqlite3
+    if sqlite3.sqlite_version_info < (3, 44):
+        pytest.skip("FTS5 secure-delete needs sqlite 3.44")
+    word = b"gossamerquokka"
+    p = _write(projects_dir, "sess-a", [_user("the gossamerquokka plan")])
+    tasks_search.sync()
+    con = tasks_search._connect()
+    try:
+        assert con.execute("SELECT v FROM docs_config WHERE k='secure-delete'").fetchone()[0] == 1
+    finally:
+        con.close()
+    p.write_text(_line(_user("something else entirely")))  # shorter: re-indexed whole
+    tasks_search.sync()
+    con = sqlite3.connect(tasks_search.path())
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.close()
+    assert word not in open(tasks_search.path(), "rb").read()
+
+
+def test_the_fingerprint_names_the_sqlite_library(monkeypatch):
+    import sqlite3
+    before = tasks_search.path()
+    monkeypatch.setattr(tasks_search, "_stamp", None)
+    monkeypatch.setattr(sqlite3, "sqlite_version", "3.0.0")
+    assert tasks_search.path() != before
+
+
+def test_forget_waits_for_a_running_pass(projects_dir, state_dir, monkeypatch):
+    # A forget during a pass stops it between two files and runs after it:
+    # never deleting the live file, never a stall on the pass's lock.
+    import threading
+    for i in range(6):
+        _write(projects_dir, f"sess-{i}", [_user(f"walrus number {i}")])
+    tasks_search.sync()  # the file exists; the next pass re-reads appended files
+    for i in range(6):
+        with open(projects_dir / "-tmp-proj" / f"sess-{i}.jsonl", "a") as fh:
+            fh.write(_line(_user("walrus again", i=1)))
+    entered, release = threading.Event(), threading.Event()
+    real = tasks_search._index_one
+    order = []
+
+    def slow(*a, **k):
+        order.append("index")
+        entered.set()
+        release.wait(5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(tasks_search, "_index_one", slow)
+    real_scrub = tasks_search._scrub
+    # Recorded inside the lock: the stopped pass resumes after the forget
+    # (`_resume_locked`) and indexes again.
+    monkeypatch.setattr(tasks_search, "_scrub",
+                        lambda *a, **k: (order.append("forget"), real_scrub(*a, **k))[1])
+    pass_thread = threading.Thread(target=tasks_search.sync)
+    pass_thread.start()
+    assert entered.wait(5)
+    gone = projects_dir / "-tmp-proj" / "sess-0.jsonl"
+    gone.unlink()
+    forgot = threading.Thread(target=tasks_search.forget, args=("sess-0", str(gone)))
+    forgot.start()
+    for _ in range(100):  # forget asks the pass to stop
+        if tasks_search._YIELD.is_set():
+            break
+        threading.Event().wait(0.01)
+    release.set()
+    pass_thread.join(5)
+    forgot.join(5)
+    # The pass stopped after the file it was on, then the forget ran.
+    assert order[:2] == ["index", "forget"]
+    tasks_search.reset()  # the resumed pass, done
+    assert os.path.exists(tasks_search.path())  # the live file is kept
+    keys = _keys(*[projects_dir / "-tmp-proj" / f"sess-{i}.jsonl" for i in range(6)])
+    assert {h["key"] for h in tasks_search.search("walrus", keys)} == {f"sess-{i}" for i in range(1, 6)}
+
+
+def test_a_pass_an_erase_stopped_runs_again_after_it(projects_dir, state_dir, monkeypatch):
+    # Bugbot, #2924: a re-ask never starts a pass, so the stopped one must
+    # resume by itself, or the files it had not reached stay stale.
+    import threading
+    for i in range(4):
+        _write(projects_dir, f"sess-{i}", [_user(f"heron number {i}")])
+    tasks_search.sync()
+    for i in range(4):
+        with open(projects_dir / "-tmp-proj" / f"sess-{i}.jsonl", "a") as fh:
+            fh.write(_line(_user("heron appended", i=1)))
+    entered, release = threading.Event(), threading.Event()
+    real = tasks_search._index_one
+    first = []
+
+    def slow(*a, **k):
+        if not first:
+            first.append(1)
+            entered.set()
+            release.wait(5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(tasks_search, "_index_one", slow)
+    monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 0.0)
+    tasks_search.ensure_fresh()
+    assert entered.wait(5)
+    monkeypatch.setattr(tasks_search, "FRESH_AFTER_SEC", 1e9)  # no search starts one
+    forgot = threading.Thread(target=tasks_search.forget, args=("sess-x",))
+    forgot.start()
+    for _ in range(200):
+        if tasks_search._YIELD.is_set():
+            break
+        threading.Event().wait(0.01)
+    release.set()
+    forgot.join(5)
+    for _ in range(500):  # the resumed pass, on its own
+        with tasks_search._STATE:
+            idle = tasks_search._thread is None
+        if idle and not tasks_search._unfinished:
+            break
+        threading.Event().wait(0.01)
+    keys = _keys(*[projects_dir / "-tmp-proj" / f"sess-{i}.jsonl" for i in range(4)])
+    assert {h["key"] for h in tasks_search.search("appended", keys)} == {f"sess-{i}" for i in range(4)}
+
+
+def test_a_blocked_checkpoint_is_retried_not_answered_by_deleting(projects_dir, state_dir, monkeypatch):
+    _write(projects_dir, "sess-a", [_user("narwhal words")])
+    keep = _write(projects_dir, "sess-b", [_user("narwhal too")])
+    tasks_search.sync()
+    real = tasks_search._checkpoint
+    monkeypatch.setattr(tasks_search, "_checkpoint", lambda con: False)
+    (projects_dir / "-tmp-proj" / "sess-a.jsonl").unlink()
+    tasks_search.forget("sess-a")
+    assert os.path.exists(tasks_search.path())
+    assert tasks_search._read_pending() == {os.path.basename(tasks_search.path()): "checkpoint"}
+    assert {h["key"] for h in tasks_search.search("narwhal", _keys(keep))} == {"sess-b"}
+    monkeypatch.setattr(tasks_search, "_checkpoint", real)
+    tasks_search.redo_pending().join(5)
+    assert tasks_search._read_pending() == {}
+    assert not [n for n in os.listdir(state_dir) if ".pending-" in n]
+
+
+def _as(monkeypatch, stamp):
+    """Run as the process of build `stamp`: every build sharing the state dir
+    has its own index file (the installed app beside a dev server)."""
+    monkeypatch.setattr(tasks_search, "_stamp", stamp * 16)
+    tasks_search.reset()
+    return tasks_search.path()
+
+
+def test_an_erase_never_opens_another_builds_index_and_it_catches_up(projects_dir, state_dir, monkeypatch):
+    # Two processes, two stamps, one state dir (review, #2924): A's erase only
+    # writes a marker; B applies it to ITS index at its next pass.
+    import sqlite3
+    word = b"zanzibarquokka"
+    _write(projects_dir, "sess-a", [_user("the zanzibarquokka plan")])
+    keep = _write(projects_dir, "sess-b", [_user("zanzibar other words")])
+    b_file = _as(monkeypatch, "b")
+    tasks_search.sync()
+    a_file = _as(monkeypatch, "a")
+    tasks_search.sync()
+    opened = []
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(tasks_search.sqlite3, "connect",
+                        lambda target, *a, **k: (opened.append(str(target)), real_connect(target, *a, **k))[1])
+    (projects_dir / "-tmp-proj" / "sess-a.jsonl").unlink()
+    tasks_search.forget("sess-a", str(projects_dir / "-tmp-proj" / "sess-a.jsonl"))
+    assert opened and all(b_file not in o for o in opened)
+    assert word not in open(a_file, "rb").read()
+    monkeypatch.setattr(tasks_search.sqlite3, "connect", real_connect)
+    assert word in open(b_file, "rb").read() + (open(b_file + "-wal", "rb").read() if os.path.exists(b_file + "-wal") else b"")
+    _as(monkeypatch, "b")
+    tasks_search.sync()  # B's next pass
+    on_disk = open(b_file, "rb").read() + (open(b_file + "-wal", "rb").read() if os.path.exists(b_file + "-wal") else b"")
+    assert word not in on_disk
+    assert {h["key"] for h in tasks_search.search("zanzibar", _keys(keep))} == {"sess-b"}
+    con = real_connect(b_file)
+    try:
+        assert con.execute("SELECT COUNT(*) FROM forgot").fetchone()[0] == 1
+    finally:
+        con.close()
+
+
+def test_another_builds_live_index_is_never_deleted_for_being_outranked(projects_dir, state_dir, monkeypatch):
+    _write(projects_dir, "sess-a", [_user("yellow words")])
+    files = []
+    for stamp in "bcdefg":  # many builds, all written recently
+        files.append(_as(monkeypatch, stamp))
+        tasks_search.sync()
+    stale = _as(monkeypatch, "h")
+    tasks_search.sync()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(stale + suffix):
+            os.utime(stale + suffix, (1, 1))  # nothing wrote it for 14 days
+    _as(monkeypatch, "a")
+    monkeypatch.setattr(tasks_search, "_pruned", False)
+    tasks_search.sync()  # this build's first connection prunes
+    assert all(os.path.exists(f) for f in files)
+    assert not os.path.exists(stale)
+    tasks_search.forget("sess-z")  # an erase deletes nobody's file
+    assert all(os.path.exists(f) for f in files)
+
+
+def test_prune_takes_a_deleted_builds_pending_marks_with_it(projects_dir, state_dir, monkeypatch):
+    _write(projects_dir, "sess-a", [_user("teal words")])
+    stale = _as(monkeypatch, "h")
+    tasks_search.sync()
+    tasks_search._mark_pending(os.path.basename(stale), "checkpoint")
+    os.utime(stale, (1, 1))
+    _as(monkeypatch, "a")
+    # Another build's marks alone never start this build's catch-up.
+    assert tasks_search.redo_pending() is None
+    monkeypatch.setattr(tasks_search, "_pruned", False)
+    tasks_search.sync()
+    assert not os.path.exists(stale)
+    assert not [n for n in os.listdir(state_dir) if ".pending-" in n]
+
+
+def test_an_open_index_is_never_pruned_however_old(projects_dir, state_dir, monkeypatch):
+    # sqlite drops the SHM on a clean close: one there means a connection
+    # holds the file — maybe a build whose passes found nothing for weeks.
+    import sqlite3
+    _write(projects_dir, "sess-a", [_user("plum words")])
+    other = _as(monkeypatch, "h")
+    tasks_search.sync()
+    held = sqlite3.connect(other)
+    held.execute("SELECT COUNT(*) FROM files").fetchone()
+    try:
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(other + suffix):
+                os.utime(other + suffix, (1, 1))
+        assert os.path.exists(other + "-shm")
+        _as(monkeypatch, "a")
+        monkeypatch.setattr(tasks_search, "_pruned", False)
+        tasks_search.sync()
+        assert os.path.exists(other)
+    finally:
+        held.close()
+
+
+def test_an_index_unused_past_the_markers_life_is_rebuilt(projects_dir, state_dir, monkeypatch):
+    # An erase whose marker expired while this index sat unused must not
+    # come back from it: rebuilt before it is used.
+    word = b"saffronkestrel"
+    p = _write(projects_dir, "sess-a", [_user("the saffronkestrel note")])
+    tasks_search.sync()
+    p.unlink()  # erased elsewhere; its marker long gone
+    full = tasks_search.path()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(full + suffix):
+            os.utime(full + suffix, (1, 1))
+    tasks_search.reset()
+    thread = tasks_search.redo_pending()  # the startup catch-up drops it
+    assert thread is not None
+    thread.join(5)
+    assert not os.path.exists(full)
+    # …and a process that searches first drops it before reading it, too.
+    p2 = _write(projects_dir, "sess-b", [_user("the saffronkestrel again")])
+    tasks_search.sync()
+    p2.unlink()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(full + suffix):
+            os.utime(full + suffix, (1, 1))
+    tasks_search.reset()
+    tasks_search._connect().close()
+    assert word not in open(full, "rb").read() and _rows() == 0
+
+
+def test_a_mark_from_a_failed_scrub_is_applied_at_the_next_pass(projects_dir, state_dir, monkeypatch):
+    word = b"cobaltheron"
+    _write(projects_dir, "sess-a", [_user("the cobaltheron note")])
+    tasks_search.sync()
+    con = tasks_search._connect()
+    con.execute("CREATE TABLE IF NOT EXISTS forgot (marker TEXT PRIMARY KEY)")
+    con.close()
+    tasks_search._write_forget("sess-a", None)  # as a scrub that never ran
+    (projects_dir / "-tmp-proj" / "sess-a.jsonl").unlink()
+    tasks_search.redo_pending().join(5)  # startup catch-up applies it
+    assert word not in open(tasks_search.path(), "rb").read()
+    assert _rows() == 0
+
+
+def test_parallel_forgets_keep_the_pass_stopped_until_the_last_one(projects_dir, state_dir, monkeypatch):
+    # One forget ending must not clear the stop another is still waiting on.
+    import threading
+    _write(projects_dir, "sess-a", [_user("violet words")])
+    tasks_search.sync()
+    gates = [threading.Event(), threading.Event()]
+    inside = [threading.Event(), threading.Event()]
+    calls = []
+    real = tasks_search._scrub
+
+    def slow(*a, **k):
+        n = len(calls)
+        calls.append(n)
+        inside[n].set()
+        gates[n].wait(5)
+        return real(*a, **k)
+
+    monkeypatch.setattr(tasks_search, "_scrub", slow)
+    a = threading.Thread(target=tasks_search.forget, args=("sess-x",))
+    a.start()
+    assert inside[0].wait(5)
+    b = threading.Thread(target=tasks_search.forget, args=("sess-y",))
+    b.start()
+    for _ in range(200):
+        if tasks_search._forgetting == 2:
+            break
+        threading.Event().wait(0.01)
+    assert tasks_search._forgetting == 2
+    gates[0].set()
+    a.join(5)
+    assert tasks_search._YIELD.is_set()  # B is still waiting: a pass must keep stopping
+    assert inside[1].wait(5)
+    gates[1].set()
+    b.join(5)
+    assert not tasks_search._YIELD.is_set() and tasks_search._forgetting == 0
+
+
+def test_pending_marks_from_many_writers_are_all_kept(state_dir):
+    # Processes of one stamp share its pending marks: none is lost.
+    import threading
+    me = os.path.basename(tasks_search.path())
+    threads = [threading.Thread(target=tasks_search._mark_pending, args=(me, "checkpoint")) for _ in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len([n for n in os.listdir(state_dir) if n.startswith(me + ".pending-")]) == 12
+    tasks_search._mark_pending("tasks-search-0000000000000000.sqlite", "unlink")
+    assert tasks_search._read_pending() == {me: "checkpoint"}  # another stamp's is not ours
+
+
+def test_a_mark_written_during_a_redo_stays(projects_dir, state_dir, monkeypatch):
+    _write(projects_dir, "sess-a", [_user("indigo words")])
+    tasks_search.sync()
+    me = os.path.basename(tasks_search.path())
+    tasks_search._mark_pending(me, "checkpoint")
+    real = tasks_search._checkpoint
+
+    def and_another(con):
+        tasks_search._mark_pending(me, "checkpoint")  # another process, meanwhile
+        return real(con)
+
+    monkeypatch.setattr(tasks_search, "_checkpoint", and_another)
+    tasks_search._redo_pending()
+    assert len([n for n in os.listdir(state_dir) if ".pending-" in n]) == 1
+
+
+def test_a_redo_never_deletes_a_file_it_cannot_open(projects_dir, state_dir, monkeypatch):
+    import sqlite3
+    _write(projects_dir, "sess-a", [_user("amber words")])
+    tasks_search.sync()
+    me = os.path.basename(tasks_search.path())
+    tasks_search._mark_pending(me, "checkpoint")
+
+    def locked(*a, **k):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(tasks_search.sqlite3, "connect", locked)
+    tasks_search._redo_pending()
+    assert os.path.exists(tasks_search.path())
+    assert tasks_search._read_pending() == {me: "checkpoint"}
+
+
+def test_the_startup_catch_up_never_blocks_warm(projects_dir, state_dir):
+    import time as _time
+    _write(projects_dir, "sess-a", [_user("ochre words")])
+    tasks_search.sync()
+    tasks_search._write_forget("sess-a", None)
+    assert tasks_search._LOCK.acquire(timeout=5)  # a pass running
+    try:
+        t0 = _time.monotonic()
+        thread = tasks_search.redo_pending()
+        assert thread is not None and _time.monotonic() - t0 < 0.5 and thread.is_alive()
+    finally:
+        tasks_search._LOCK.release()
+    thread.join(5)
+    assert _rows() == 0
+
+
+def test_a_file_the_os_will_not_delete_is_deleted_later(state_dir, monkeypatch):
+    own = state_dir / os.path.basename(tasks_search.path())
+    own.write_bytes(b"x")
+    real = os.unlink
+
+    def locked(p, *a, **k):
+        if str(p) == str(own):
+            raise PermissionError("in use")
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(os, "unlink", locked)
+    tasks_search.forget("sess-a")
+    assert own.exists() and tasks_search._read_pending() == {own.name: "unlink"}
+    monkeypatch.setattr(os, "unlink", real)
+    tasks_search.redo_pending().join(5)
+    assert not own.exists() and tasks_search._read_pending() == {}
+
+
+def test_a_re_ask_starts_a_pass_when_none_ever_ran(projects_dir, tmp_path, monkeypatch):
+    # A page still polling (`refresh=0`) a process that never built the index
+    # (restarted, or the file deleted) must not read "building" forever.
+    _write(projects_dir, "sess-a", [_user("oscar words")])
+    client = TestClient(create_app(start_dir=str(tmp_path)))
+    started = []
+    monkeypatch.setattr(tasks_search, "ensure_fresh", lambda: started.append(1))
+    r = client.get("/api/tasks/search", params={"q": "oscar", "refresh": "0"})
+    assert r.status_code == 200 and r.json()["building"] is True
+    assert started == [1]
 
 
 def test_each_token_is_answered_anywhere_in_the_thread(projects_dir):
@@ -463,8 +863,12 @@ def test_limit_keeps_the_tasks_holding_every_token(projects_dir):
     old = _write(projects_dir, "old", [_user("the rare zebra")])
     newer = [_write(projects_dir, f"n{i}", [_user(f"the common {i}")]) for i in range(5)]
     tasks_search.sync()
-    [hit] = tasks_search.search("the zebra", _keys(old, *newer), limit=1)
-    assert hit["key"] == "old" and hit["tokens"] == [0, 1]
+    hits = tasks_search.search("the zebra", _keys(old, *newer), limit=1)
+    assert hits[0]["key"] == "old" and hits[0]["tokens"] == [0, 1] and hits[0]["snippet"]
+    # …and the limit cuts only the snippets: every task holding a token is
+    # still answered, so the page's AND never hides one (review, #2924).
+    assert {h["key"] for h in hits} == {"old", *(f"n{i}" for i in range(5))}
+    assert all(h["snippet"] == "" and h["tokens"] == [0] for h in hits[1:])
 
 
 def test_a_quoted_phrase_is_exact_and_accents_fold(projects_dir):
@@ -628,27 +1032,6 @@ def test_a_snippet_is_marked_on_the_plain_words(projects_dir):
     assert hit["snippet"].startswith("OpenVPN now") and "**" not in hit["snippet"] and "|" not in hit["snippet"]
 
 
-def test_endpoints_answer_disabled_and_never_build_while_the_pref_is_off(
-        projects_dir, tmp_path, monkeypatch):
-    # THE GATE (D1608): with `task_search_enabled` off (its default) neither
-    # endpoint starts, opens or queries the index — the page filters as before.
-    monkeypatch.setattr(tasks_mod.shell_prefs, "task_search_enabled", _REAL_TASK_SEARCH_ENABLED)
-    _write(projects_dir, "sess-a", [_user("lima in the thread")])
-    touched = []
-    for name in ("ensure_fresh", "status", "query", "task_messages", "sync"):
-        monkeypatch.setattr(tasks_search, name, lambda *a, _n=name, **k: touched.append(_n))
-    client = TestClient(create_app(start_dir=str(tmp_path)))
-
-    body = client.get("/api/tasks/search", params={"q": "lima"}).json()
-    assert body == {"disabled": True, "building": False, "refreshing": False, "error": False,
-                    "tokens": [], "hits": [], "indexed": 0, "total": 0}
-    one = client.get("/api/tasks/sess-a/search", params={"q": "lima"})
-    assert one.status_code == 200
-    assert one.json() == {"disabled": True, "building": False, "refreshing": False,
-                          "error": False, "messages": [], "total": 0}
-    assert touched == []
-
-
 def test_a_key_map_refresh_reads_as_refreshing():
     # A task the expired map does not name yet answers nothing until the
     # refresh lands: the page re-asks only while something says so.
@@ -658,3 +1041,111 @@ def test_a_key_map_refresh_reads_as_refreshing():
         assert tasks_mod._search_status()["refreshing"] is True
     finally:
         tasks_mod._SEARCH_KEYS_REFRESHING.clear()
+
+
+def test_a_stale_own_index_that_will_not_delete_is_never_read(projects_dir, state_dir, monkeypatch):
+    # Review, #2924: the age check is not "done" until the file is gone.
+    p = _write(projects_dir, "sess-a", [_user("the umberlynx note")])
+    tasks_search.sync()
+    full = tasks_search.path()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(full + suffix):
+            os.utime(full + suffix, (1, 1))
+    tasks_search.reset()
+    real = os.unlink
+
+    def locked(target, *a, **k):
+        if str(target).startswith(full):
+            raise PermissionError("in use")
+        return real(target, *a, **k)
+
+    monkeypatch.setattr(os, "unlink", locked)
+    with pytest.raises(OSError):
+        tasks_search._connect()
+    assert not tasks_search._own_checked
+    assert tasks_search.search("umberlynx", _keys(p)) == []
+    monkeypatch.setattr(os, "unlink", real)
+    tasks_search.sync()  # the next use deletes it and rebuilds
+    assert tasks_search._own_checked
+    assert [h["key"] for h in tasks_search.search("umberlynx", _keys(p))] == ["sess-a"]
+
+
+def test_a_resumed_pass_that_fails_is_not_restarted_at_once(monkeypatch):
+    # Review, #2924: the resume flag is cleared as the resumed pass starts.
+    import threading
+    calls = []
+
+    def boom():
+        calls.append(1)
+        raise RuntimeError("cannot open")
+
+    monkeypatch.setattr(tasks_search, "sync", boom)
+    with tasks_search._STATE:
+        tasks_search._unfinished = True
+        tasks_search._resume_locked()
+    for _ in range(300):
+        with tasks_search._STATE:
+            if tasks_search._thread is None:
+                break
+        threading.Event().wait(0.01)
+    threading.Event().wait(0.1)
+    assert calls == [1] and not tasks_search._unfinished
+    assert tasks_search.status()["error"] is True
+
+
+def test_an_erase_is_honoured_by_another_build_before_its_next_pass(projects_dir, state_dir, monkeypatch):
+    # Review, #2924: B's index still holds A's erased session until B's next
+    # pass; B's answers leave it out meanwhile.
+    gone = _write(projects_dir, "sess-a", [_user("the larkspurvole plan")])
+    keep = _write(projects_dir, "sess-b", [_user("larkspurvole elsewhere")])
+    _as(monkeypatch, "b")
+    tasks_search.sync()
+    keys = _keys(gone, keep)
+    assert {h["key"] for h in tasks_search.search("larkspurvole", keys)} == {"sess-a", "sess-b"}
+    _as(monkeypatch, "a")
+    tasks_search.forget("sess-a", str(gone))
+    _as(monkeypatch, "b")
+    with tasks_search._STATE:
+        tasks_search._built = True  # B already built; no pass runs here
+    assert {h["key"] for h in tasks_search.search("larkspurvole", keys)} == {"sess-b"}
+    assert tasks_search.task_messages("larkspurvole", str(gone))[:2] == ([], 0)
+    assert tasks_search.task_messages("larkspurvole", str(keep))[1] == 1
+
+
+def test_a_pending_unlink_of_an_unreadable_index_never_blocks_a_pass(projects_dir, state_dir):
+    # Review, #2924: the pending delete runs before the index is opened.
+    p = _write(projects_dir, "sess-a", [_user("the quillmarten note")])
+    own = state_dir / os.path.basename(tasks_search.path())
+    own.write_bytes(b"not a database")
+    tasks_search._mark_pending(own.name, "unlink")
+    tasks_search.sync()
+    assert tasks_search._read_pending() == {}
+    assert [h["key"] for h in tasks_search.search("quillmarten", _keys(p))] == ["sess-a"]
+    own.write_bytes(b"not a database")
+    tasks_search._mark_pending(own.name, "unlink")
+    tasks_search.reset()
+    tasks_search.redo_pending().join(5)  # the startup catch-up too
+    assert not own.exists() and tasks_search._read_pending() == {}
+
+
+def test_a_re_ask_rebuilds_a_vanished_index_inside_the_cooldown(projects_dir, monkeypatch):
+    # Review, #2924: a missing file with no pass running is not "building"
+    # for the rest of the freshness window; a failed pass keeps its cooldown.
+    import time as _time
+    started = []
+    monkeypatch.setattr(tasks_search, "sync", lambda: started.append(1))
+    with tasks_search._STATE:
+        tasks_search._built = True
+        tasks_search._last_pass = _time.monotonic()
+    tasks_search.ensure_started()
+    for _ in range(300):
+        with tasks_search._STATE:
+            if tasks_search._thread is None:
+                break
+        _time.sleep(0.01)
+    assert started == [1]
+    with tasks_search._STATE:
+        tasks_search._failed = True
+        tasks_search._last_pass = _time.monotonic()
+    tasks_search.ensure_started()
+    assert started == [1]

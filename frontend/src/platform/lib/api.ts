@@ -1716,9 +1716,6 @@ export interface Prefs {
   // (`task_row_place_end_enabled`, shell/prefs.py; Experimental, off by
   // default). Optional: absent reads as off.
   task_row_place_end?: { enabled: boolean };
-  // Search conversations on the Tasks page (`task_search_enabled`, shell/prefs.py;
-  // off by default, D1608). Optional: absent reads as off.
-  task_search?: { enabled: boolean };
   // Lean Claude sessions (`claude_strict_mcp_enabled`, shell/prefs.py; OFF by
   // default). Optional: absent (older server) reads as off.
   claude_strict_mcp?: { enabled: boolean };
@@ -2296,10 +2293,6 @@ export function putTaskSummaryTitlesEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putTaskRowPlaceEndEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { task_row_place_end_enabled: enabled });
-}
-
-export function putTaskSearchEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { task_search_enabled: enabled });
 }
 
 export function putClaudeDefaultPermission(mode: string): Promise<Prefs> {

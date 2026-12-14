@@ -6447,6 +6447,13 @@ def warm() -> None:
     # that had queued behind the first build then ran a whole build of its
     # own, one after another: the log of a real launch shows the first listing
     # at 38 s and the next six at 2.7 s apiece behind it.
+    # Other builds' erases, and a scrub an erase could not finish, applied to
+    # this build's search index (`tasks_search.forget`) on a thread of its own:
+    # one directory read when there is none, and the listing never waits.
+    try:
+        tasks_search.redo_pending()
+    except Exception:  # noqa: BLE001 - retried by the next search pass
+        logger.debug("tasks search: startup scrub failed", exc_info=True)
     serving = False
     if tasks_watch.running():
         with _SNAP_COND:
@@ -7981,11 +7988,6 @@ def _collect_for_holds() -> dict[str, dict]:
     return tasks
 
 
-#: What both search endpoints answer while `task_search_enabled` is off: no
-#: hits, nothing building, so the page never polls.
-_SEARCH_DISABLED: dict = {"disabled": True, "building": False, "refreshing": False, "error": False}
-
-
 @router.get("/api/tasks/search")
 async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=5000),
                            refresh: bool = Query(True)):
@@ -8007,16 +8009,14 @@ async def api_tasks_search(q: str = Query(""), limit: int = Query(500, ge=1, le=
     it. `error` is a failed pass or query; `building` is then false, so nobody
     polls forever. `refresh=0` (the page's re-asks) only READS: no pass and no
     key-map refresh is started for it, so polling waits out the one the first
-    ask found or started instead of starting the next.
-
-    THE GATE (`task_search_enabled`, default off, D1608): off, the answer is
-    `disabled` and empty, and the index is never built or opened."""
-    if not shell_prefs.task_search_enabled():
-        return _SEARCH_DISABLED | {"tokens": [], "hits": [], "indexed": 0, "total": 0}
+    ask found or started instead of starting the next — unless no pass runs and
+    the index was never built (`tasks_search.ensure_started`) (D1608)."""
 
     def work() -> dict:
         if refresh:
             tasks_search.ensure_fresh()
+        else:
+            tasks_search.ensure_started()  # never "building" with nothing running
         query = q.strip()[:tasks_search.MAX_QUERY]
         tokens = tasks_search.lookup_tokens(query)
         if not tokens:
@@ -8043,15 +8043,14 @@ async def api_task_search(key: str, q: str = Query(""), limit: int = Query(200, 
     newest. The
     Tasks page's search accordion fetches it when a result row is expanded;
     `anchor` is the turn its chat lands on (`msg=`). 404 for a key the listing
-    does not file on a transcript (D1608). Off (`task_search_enabled`), an
-    empty `disabled` answer, the index untouched. `refresh=0`: as
+    does not file on a transcript (D1608). `refresh=0`: as
     `api_tasks_search`'s."""
-    if not shell_prefs.task_search_enabled():
-        return _SEARCH_DISABLED | {"messages": [], "total": 0}
 
     def work():
         if refresh:
             tasks_search.ensure_fresh()
+        else:
+            tasks_search.ensure_started()  # never "building" with nothing running
         keys = _search_keys(refresh)
         status = _search_status()
         path = next((p for p, k in keys.items() if k == key), None)
@@ -10058,7 +10057,7 @@ def erase_task(key: str, task: dict) -> dict:
         tasks_store.forget_session(session_id)
         # …and the conversation search's copy of its words (D1608): the
         # index is a second copy of the transcript on disk, so it goes before
-        # this answers, whether or not the search is switched on.
+        # this answers.
         tasks_search.forget(session_id, task["path"])
         # Nothing about this session survives an erase, and unsent text is
         # emphatically something about it — there is no conversation left for
