@@ -6085,3 +6085,8 @@ Amends D1632, D1640.
 Amends D1654.
 - **Decision.** Reversed at the owner's request: `GET /api/launcher?view=palette` searches tasks again. `tasks` and `mixed` hold matching task rows, `view=palette&type=task` returns them, and the view offers the Tasks chip, `:task ` and the `:` menu entry. The empty state gains a Tasks section after Apps: the four most recently active tasks, by `last_active`, as the router's `_recent_task_rows` builds them and passes them to `palette_recents`. A section with no history is hidden (no head), and "Nothing opened yet" shows only when all four are empty. Nothing is added to fill a section: no desk, registry or home-folder rows.
 - **Why.** The owner wants tasks reachable from Cmd+K and a task list on open, but no filler rows that are not the user's own history.
+
+## D1663: Cmd+K drops the shell row and searches every page, with a Pages tab (2026-12-14)
+Amends D1653.
+- **Decision.** In Cmd+K only (`view=palette`), the "Fused Render" / "Open the shell" row is gone, empty query and typed, and there is no 0 shortcut; the native panel keeps it. The server's page list (`launcher.page_rows`: the top-level pages, every Preferences group, every AI Models tab, Monitor behind its flag) is searchable: typed matches join the one ranked list as "Page" rows (at most five, no fuzzy matches), and a tab strip "All" / "Pages" (Tab / Shift+Tab, or `:pages `) lists them all. Picking a settings page opens the settings modal on that group.
+- **Why.** The shell row is noise in an in-app search: the user is already in the shell and Home is a page. Settings and other pages should be reachable from the one search instead of only through menus.
