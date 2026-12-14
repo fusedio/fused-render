@@ -1,8 +1,10 @@
 // The S3 home: the explorer's bare `s3://` location (platform/lib/remote.ts
-// REMOTE_HOME, URL `/explorer/view/s3%3A`). One row per S3 index attached to
-// the signed-in account — which bucket (or prefix of one), who can read it,
-// its counts, and how its local copy stands against the server's — with a
-// search over every bucket and "Refresh all".
+// REMOTE_HOME, URL `/explorer/view/s3%3A`). A folder view (D1653): each S3
+// index attached to the signed-in account is a folder row in the explorer's
+// own row markup (s3-home-lib.ts decides name, order and whether it opens),
+// with "Search all buckets" above the rows. After the rows, one fold holds the
+// dashboard: which bucket (or prefix of one), who can read it, its counts,
+// how its local copy stands against the server's, and "Refresh all".
 //
 // Which indexes this computer keeps is a selection (picked in the setup
 // wizard's index step; prefs `remote_index_selected`). "Refresh all" and a
@@ -22,11 +24,14 @@
 // S3_BUCKETS_CHANGED_EVENT) and `refreshS3Buckets`. A row's sync state is
 // platform/lib/remote-sync.ts. Search is the Home search's bucket group
 // (apps/explorer/RemoteHitsGroup.tsx) on its own.
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowRight, Search } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowRight, ChevronDown, ChevronRight, Search } from "lucide-react";
 import { Button, buttonVariants } from "@platform/shadcn/ui/button";
 import { Badge } from "@platform/shadcn/ui/badge";
-import { formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@platform/shadcn/ui/collapsible";
+import { iconForEntry } from "@platform/ui/FileIcons";
+import { isOverlayOpen } from "@platform/lib/ui-overlay";
+import { formatMtime, formatMtimeFull, formatSize, timeAgo } from "@platform/lib/format";
 import { useDocumentTitle } from "@platform/lib/hooks";
 import { navigate, navigateUrl, spaLinkProps } from "@platform/lib/router";
 import { notify } from "@platform/lib/notifications";
@@ -43,6 +48,7 @@ import { envInfo } from "@apps/canvases/api";
 import { useWorkbenchEnvs } from "@apps/canvases/EnvChip";
 import { refreshS3Buckets, removeS3Index, useS3Buckets } from "./home/data";
 import { DEFAULT_ENV_PREFS_URL, hasEnvChoice } from "./settings/registry";
+import { bucketFolderRows, dashboardStartsOpen, dashboardSummary, type BucketFolderRow } from "./s3-home-lib";
 
 /** Where signing in to Fused happens (the Canvases page; the Home Canvases
  *  tile's "Sign in to Fused" link goes there too). */
@@ -403,6 +409,125 @@ function SearchResults({
   );
 }
 
+// -- the folder view (D1653) ----------------------------------------------------
+
+/** Whether the dashboard was left open, kept across reloads. */
+const DASHBOARD_OPEN_KEY = "fused-render:s3-home-dashboard-open";
+
+function readDashboardOpen(): boolean {
+  try {
+    return localStorage.getItem(DASHBOARD_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDashboardOpen(open: boolean) {
+  try {
+    if (open) localStorage.setItem(DASHBOARD_OPEN_KEY, "1");
+    else localStorage.removeItem(DASHBOARD_OPEN_KEY);
+  } catch {
+    // Private mode / quota: the dashboard just starts closed next time.
+  }
+}
+
+/** The linked buckets as the explorer's own folder rows (Listing.tsx's
+ *  `listing-table` and `tr.row` markup): a click or Enter opens one, Up/Down
+ *  move through them. No file operation at this level: no drag, no menu, no
+ *  multi-select. A bucket that cannot open yet is a dimmed row with its state
+ *  in words and, as its tooltip, how to get it. */
+function BucketFolders({
+  rows,
+  selected,
+  onOpen,
+}: {
+  rows: BucketFolderRow[];
+  selected: string | null;
+  onOpen: (row: BucketFolderRow) => void;
+}) {
+  return (
+    <table className="listing-table">
+      <thead>
+        <tr>
+          <th className="col-name">
+            <span className="col-label">Name</span>
+          </th>
+          <th className="col-size">
+            <span className="col-label">Size</span>
+          </th>
+          <th className="col-mtime">
+            <span className="col-label">Modified</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr
+            key={r.id}
+            data-bucket-row={r.id}
+            // `row` only on a row that opens: it is what gives the pointer,
+            // the hover wash and the underlined name. The selected row keeps
+            // the pointer, not the listing's drag `grab` (nothing drags here).
+            className={
+              r.open ? "row !cursor-pointer" + (r.id === selected ? " selected lead" : "") : undefined
+            }
+            title={r.open ? r.url : r.hint}
+            aria-disabled={r.open ? undefined : true}
+            onClick={(e) => {
+              if (!r.open || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              onOpen(r);
+            }}
+          >
+            <td className="name">
+              {/* Dimmed by its content, not the row: the row's rule stays whole. */}
+              <span className={"inline-flex min-w-0 items-center gap-2" + (r.open ? "" : " opacity-50")}>
+                <span className="icon">{iconForEntry(r.name, true)}</span>
+                <span className="name-text">{r.name}</span>
+              </span>
+              {r.label && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <SyncMark kind={r.kind} />
+                  {r.label}
+                </span>
+              )}
+            </td>
+            <td className="size">{formatSize(r.bytes)}</td>
+            <td className="mtime" title={formatMtimeFull(r.newest) || undefined}>
+              {formatMtime(r.newest)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The dashboard's closed header: what it holds at a glance, and a mark when
+ *  a bucket needs a look. */
+function DashboardHeader({ data, open }: { data: RemoteBucketsResult; open: boolean }) {
+  const sum = dashboardSummary(data);
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <>
+      <Chevron className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="shrink-0 font-medium">Remote data</span>
+      <span className="min-w-0 truncate text-muted-foreground">{sum.text}</span>
+      {sum.attention > 0 && (
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <SyncMark kind="behind" />
+          {sum.attention === 1 ? "1 needs attention" : `${sum.attention.toLocaleString()} need attention`}
+        </span>
+      )}
+      {sum.syncing && (
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-muted-foreground">
+          <SyncMark kind="syncing" />
+          Syncing
+        </span>
+      )}
+    </>
+  );
+}
+
 // -- the page -----------------------------------------------------------------
 
 function S3HomeBody() {
@@ -479,7 +604,78 @@ function S3HomeBody() {
     );
   };
 
+  // THE FOLDER ROWS (D1653). The keyboard is the listing's own
+  // (useListingSelection): Up/Down/Home/End move the selected row, Enter opens
+  // it, Escape drops it, a printable key starts a search. Bound to the
+  // document, from the search box or with nothing focused, so a focused
+  // control (a crumb, the dashboard's buttons) keeps its own keys. Only rows
+  // that open take part.
+  // A row whose Sync was just pressed reads as syncing here too, as it does
+  // in the dashboard's table (BucketTable).
+  const folderRows = data
+    ? bucketFolderRows(data.buckets.map((b) => (acting.get(b.id) === "sync" ? { ...b, selected: true, syncing: true } : b)))
+    : [];
+  const navIds = folderRows.filter((r) => r.open).map((r) => r.id);
+  const [selected, setSelected] = useState<string | null>(null);
+  const sel = selected !== null && navIds.includes(selected) ? selected : null;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const open = (r: BucketFolderRow) => navigate(r.url, { isDir: true });
+  const keysRef = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
+  keysRef.current = (e) => {
+    if (e.isComposing || e.defaultPrevented || isOverlayOpen()) return;
+    const el = document.activeElement as HTMLElement | null;
+    const inSearch = !!el && el === searchRef.current;
+    if (!(inSearch || !el || el === document.body || el === document.documentElement)) return;
+    // A typed query owns the keys (the search box's own handler, below).
+    if (trimmed) return;
+    const mod = e.metaKey || e.ctrlKey || e.altKey;
+    const at = sel === null ? -1 : navIds.indexOf(sel);
+    const move = (i: number) => {
+      e.preventDefault();
+      setSelected(navIds[Math.max(0, Math.min(navIds.length - 1, i))]);
+    };
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !mod && navIds.length) {
+      const down = e.key === "ArrowDown";
+      move(at === -1 ? (down ? 0 : navIds.length - 1) : at + (down ? 1 : -1));
+    } else if ((e.key === "Home" || e.key === "End") && !mod && !inSearch && navIds.length) {
+      move(e.key === "Home" ? 0 : navIds.length - 1);
+    } else if (e.key === "Enter" && !mod && sel !== null) {
+      const row = folderRows.find((r) => r.id === sel);
+      if (!row) return;
+      e.preventDefault();
+      open(row);
+    } else if (e.key === "Escape" && !inSearch && sel !== null) {
+      e.preventDefault();
+      setSelected(null);
+    } else if (!inSearch && e.key.length === 1 && !mod) {
+      searchRef.current?.focus(); // the keystroke falls through into the box
+    }
+  };
+  useEffect(() => {
+    const h = (e: globalThis.KeyboardEvent) => keysRef.current(e);
+    document.addEventListener("keydown", h);
+    return () => document.removeEventListener("keydown", h);
+  }, []);
+  useEffect(() => {
+    if (sel === null) return;
+    tableRef.current?.querySelector(`tr[data-bucket-row="${CSS.escape(sel)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  // THE DASHBOARD's fold: closed at first, as the reader last left it after
+  // that, and open whenever no bucket opens (its Sync is the way in).
+  // Decided once, on the first list: a bucket that becomes openable later (its
+  // Sync, pressed in the dashboard) must not fold the dashboard shut under the
+  // reader's pointer.
+  const [dashOpen, setDashOpen] = useState<boolean | null>(null);
+  const dashboardOpen = dashOpen ?? (data ? dashboardStartsOpen(data.buckets, readDashboardOpen()) : false);
+  const hasBuckets = !!data?.buckets.length;
+  useEffect(() => {
+    if (dashOpen === null && hasBuckets) setDashOpen(dashboardOpen);
+  }, [dashOpen, hasBuckets, dashboardOpen]);
+
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!trimmed) return; // the folder rows' keys (above)
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!rows) return;
       e.preventDefault();
@@ -501,17 +697,21 @@ function S3HomeBody() {
   // first read lands, so the off card waits for the list to fail too — a page
   // opened with the switch on never flashes it.
   if (error && !data) {
-    return on ? (
-      <Card title="Could not read your S3 buckets">
-        <p className="m-0 pt-1 text-sm text-muted-foreground">{error}</p>
-        <div className="flex gap-2 pt-3">
-          <Button size="sm" variant="outline" onClick={retry}>
-            Retry
-          </Button>
-        </div>
-      </Card>
-    ) : (
-      <RemoteErrorBody error={new RemoteApiError("disabled", "")} />
+    return (
+      <Centered>
+        {on ? (
+          <Card title="Could not read your S3 buckets">
+            <p className="m-0 pt-1 text-sm text-muted-foreground">{error}</p>
+            <div className="flex gap-2 pt-3">
+              <Button size="sm" variant="outline" onClick={retry}>
+                Retry
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <RemoteErrorBody error={new RemoteApiError("disabled", "")} />
+        )}
+      </Centered>
     );
   }
   if (!data) {
@@ -526,131 +726,177 @@ function S3HomeBody() {
   }
   if (!data.signed_in) {
     return (
-      <Card title="Sign in to Fused to browse S3">
-        <p className="m-0 pt-1 text-sm text-muted-foreground">
-          The buckets your Fused account can read are indexed here once you are signed in.
-        </p>
-        <div className="flex gap-2 pt-3">
-          <Button size="sm" variant="outline" onClick={() => void navigateUrl(SIGN_IN_URL)}>
-            Sign in to Fused
-          </Button>
-        </div>
-      </Card>
+      <Centered>
+        <Card title="Sign in to Fused to browse S3">
+          <p className="m-0 pt-1 text-sm text-muted-foreground">
+            The buckets your Fused account can read are indexed here once you are signed in.
+          </p>
+          <div className="flex gap-2 pt-3">
+            <Button size="sm" variant="outline" onClick={() => void navigateUrl(SIGN_IN_URL)}>
+              Sign in to Fused
+            </Button>
+          </div>
+        </Card>
+      </Centered>
     );
   }
   if (!data.buckets.length) {
-    return data.error ? (
-      <Card title="Could not read your S3 buckets">
-        <p className="m-0 pt-1 text-sm text-muted-foreground">{data.error}</p>
-        <div className="flex gap-2 pt-3">
-          <Button size="sm" variant="outline" disabled={busy} onClick={refreshAll}>
-            Retry
-          </Button>
-        </div>
-      </Card>
-    ) : (
-      <Card title="No S3 buckets are indexed for you yet">
-        <p className="m-0 pt-1 text-sm text-muted-foreground">
-          Buckets are added by a Fused admin. Checked every 15 minutes.
-        </p>
-        <div className="flex gap-2 pt-3">
-          <Button size="sm" variant="outline" disabled={busy} onClick={refreshAll}>
-            {busy ? "Checking…" : "Check now"}
-          </Button>
-        </div>
-      </Card>
+    return (
+      <Centered>
+        {data.error ? (
+          <Card title="Could not read your S3 buckets">
+            <p className="m-0 pt-1 text-sm text-muted-foreground">{data.error}</p>
+            <div className="flex gap-2 pt-3">
+              <Button size="sm" variant="outline" disabled={busy} onClick={refreshAll}>
+                Retry
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <Card title="No S3 buckets are indexed for you yet">
+            <p className="m-0 pt-1 text-sm text-muted-foreground">
+              Buckets are added by a Fused admin. Checked every 15 minutes.
+            </p>
+            <div className="flex gap-2 pt-3">
+              <Button size="sm" variant="outline" disabled={busy} onClick={refreshAll}>
+                {busy ? "Checking…" : "Check now"}
+              </Button>
+            </div>
+          </Card>
+        )}
+      </Centered>
     );
   }
 
   const env = envLabel(data.env);
   const n = data.buckets.length;
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center gap-4">
-        <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
-          <h1 className="m-0 text-2xl font-semibold tracking-tight">Remote data</h1>
-          <p className="m-0 text-sm text-muted-foreground">
-            {plural(n, "bucket", "buckets")} indexed for your account
-            {env && (
+    // The explorer's folder frame (Listing.tsx: .listing > .listing-split >
+    // .listing-main > .listing-scroll), so the rows sit where a bucket's own
+    // rows do and going in and out reads as one file browser (D1653).
+    <div className="listing">
+      <div className="listing-split">
+        <div className="listing-main">
+          {/* Search is navigation, not dashboard: it stays above the rows. */}
+          <div className="flex items-center gap-3 border-b border-border px-4 py-2">
+            <div className="files-search min-w-0 flex-[1_1_280px] sm:max-w-[360px]">
+              <span className="files-search-icon">
+                <Search size={16} />
+              </span>
+              <input
+                ref={searchRef}
+                type="search"
+                className="files-search-input"
+                placeholder="Search all buckets"
+                aria-label="Search all buckets"
+                role="combobox"
+                aria-expanded={rows > 0}
+                aria-controls={LIST_ID}
+                aria-activedescendant={current !== null ? "fh-row-" + current : undefined}
+                autoComplete="off"
+                spellCheck={false}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHighlight(null);
+                }}
+                onKeyDown={onKeyDown}
+              />
+            </div>
+          </div>
+          <div className="listing-scroll" ref={tableRef}>
+            {trimmed ? (
+              <div className="px-4 py-4">
+                <SearchResults query={query} remote={remote} current={current} onHover={setHighlight} />
+              </div>
+            ) : (
               <>
-                {" on "}
-                {envChoice ? (
-                  // The default environment, chosen in Preferences: the name
-                  // leads to that row, in the subtitle's own text style.
-                  <a
-                    href={DEFAULT_ENV_PREFS_URL}
-                    className="text-inherit no-underline hover:underline"
-                    title="Change the default environment in Preferences"
-                    onClick={(e) => {
-                      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                      e.preventDefault();
-                      navigateUrl(DEFAULT_ENV_PREFS_URL);
-                    }}
-                  >
-                    {env}
-                  </a>
-                ) : (
-                  env
-                )}
+                <BucketFolders rows={folderRows} selected={sel} onOpen={open} />
+                {/* The dashboard, folded at the end of the list. */}
+                <Collapsible
+                  open={dashboardOpen}
+                  onOpenChange={(o) => {
+                    setDashOpen(o);
+                    writeDashboardOpen(o);
+                  }}
+                >
+                  <CollapsibleTrigger className="flex w-full min-w-0 cursor-pointer items-center gap-2 border-0 border-b border-solid border-border bg-transparent px-4 py-2.5 text-left text-sm text-foreground hover:bg-[var(--bg-alt)]">
+                    <DashboardHeader data={data} open={dashboardOpen} />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <div className="flex flex-col gap-6 px-4 pb-8 pt-4">
+                      <div className="flex flex-wrap items-center gap-4">
+                        <p className="m-0 min-w-0 flex-[1_1_320px] text-sm text-muted-foreground">
+                          {plural(n, "bucket", "buckets")} indexed for your account
+                          {env && (
+                            <>
+                              {" on "}
+                              {envChoice ? (
+                                // The default environment, chosen in Preferences: the name
+                                // leads to that row, in the subtitle's own text style.
+                                <a
+                                  href={DEFAULT_ENV_PREFS_URL}
+                                  className="text-inherit no-underline hover:underline"
+                                  title="Change the default environment in Preferences"
+                                  onClick={(e) => {
+                                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                                    e.preventDefault();
+                                    navigateUrl(DEFAULT_ENV_PREFS_URL);
+                                  }}
+                                >
+                                  {env}
+                                </a>
+                              ) : (
+                                env
+                              )}
+                            </>
+                          )}
+                        </p>
+                        <Button size="lg" variant="outline" disabled={busy} onClick={refreshAll}>
+                          {busy ? "Refreshing…" : "Refresh all"}
+                        </Button>
+                      </div>
+
+                      {/* A check that failed for no one bucket (a bucket's own failure is
+                          already on its row). */}
+                      {data.error && !data.buckets.some((b) => b.error === data.error) && (
+                        <p className="m-0 text-sm text-muted-foreground" role="status">
+                          {`The last check did not finish: ${data.error}`}
+                        </p>
+                      )}
+
+                      <Totals data={data} />
+                      <BucketTable
+                        buckets={data.buckets}
+                        busy={busy}
+                        onRetry={refreshAll}
+                        acting={acting}
+                        errors={rowErrors}
+                        onSync={(id) => act(id, "sync")}
+                        onRemove={(id) => act(id, "remove")}
+                      />
+                      <p className="m-0 text-[13px] text-muted-foreground">
+                        Buckets are added by a Fused admin. Checked every 15 minutes.
+                      </p>
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
               </>
             )}
-          </p>
+          </div>
+          {/* The count strip a folder has under its rows (Listing.tsx). */}
+          {!trimmed && <footer className="listing-status">{plural(n, "bucket", "buckets")}</footer>}
         </div>
-        <div className="files-search min-w-0 flex-[1_1_280px] sm:max-w-[360px]">
-          <span className="files-search-icon">
-            <Search size={16} />
-          </span>
-          <input
-            type="search"
-            className="files-search-input"
-            placeholder="Search all buckets"
-            aria-label="Search all buckets"
-            role="combobox"
-            aria-expanded={rows > 0}
-            aria-controls={LIST_ID}
-            aria-activedescendant={current !== null ? "fh-row-" + current : undefined}
-            autoComplete="off"
-            spellCheck={false}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setHighlight(null);
-            }}
-            onKeyDown={onKeyDown}
-          />
-        </div>
-        <Button size="lg" variant="outline" disabled={busy} onClick={refreshAll}>
-          {busy ? "Refreshing…" : "Refresh all"}
-        </Button>
-      </header>
+      </div>
+    </div>
+  );
+}
 
-      {/* A check that failed for no one bucket (a bucket's own failure is
-          already on its row). */}
-      {data.error && !data.buckets.some((b) => b.error === data.error) && (
-        <p className="m-0 text-sm text-muted-foreground" role="status">
-          {`The last check did not finish: ${data.error}`}
-        </p>
-      )}
-
-      {trimmed ? (
-        <SearchResults query={query} remote={remote} current={current} onHover={setHighlight} />
-      ) : (
-        <>
-          <Totals data={data} />
-          <BucketTable
-            buckets={data.buckets}
-            busy={busy}
-            onRetry={refreshAll}
-            acting={acting}
-            errors={rowErrors}
-            onSync={(id) => act(id, "sync")}
-            onRemove={(id) => act(id, "remove")}
-          />
-          <p className="m-0 text-[13px] text-muted-foreground">
-            Buckets are added by a Fused admin. Checked every 15 minutes.
-          </p>
-        </>
-      )}
+/** A card state (loading aside), in the page's centred column. */
+function Centered({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-[min(1050px,calc(100%-48px))] py-8">{children}</div>
     </div>
   );
 }
@@ -662,11 +908,7 @@ export function S3Home({ home }: { home: string }) {
       <div className="stat-main">
         <BreadcrumbBar fsPath={REMOTE_HOME} home={home} renderedTitle="S3" />
         <div id="content">
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-[min(1050px,calc(100%-48px))] py-8">
-              <S3HomeBody />
-            </div>
-          </div>
+          <S3HomeBody />
         </div>
       </div>
     </div>
