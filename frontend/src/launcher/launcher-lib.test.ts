@@ -302,5 +302,6 @@ describe("emptyCopy with a filter", () => {
   });
   test("no filter: unchanged", () => {
     expect(emptyCopy("", "", {}).line).toBe("Nothing opened yet");
+    expect(emptyCopy("", "", { palette: true })).toEqual({ line: "Nothing opened yet", tip: "" });
   });
 });

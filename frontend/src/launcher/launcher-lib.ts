@@ -353,10 +353,7 @@ export function emptyCopy(
   }
   const line = text ? (opts.palette ? `No matches for “${text}”` : `No app, task, bot or file matches “${text}”`) : "Nothing opened yet";
   let tip = "";
-  if (!text) tip = (opts.palette
-    ? "Type to search every app in your workspace, your bots and experts, and the files and folders in your home"
-    : "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home")
-    + " (and your canvases and indexed S3 buckets, with Canvases on).";
+  if (!text) tip = opts.palette ? "" : "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home (and your canvases and indexed S3 buckets, with Canvases on).";
   else if (filesReason === "scanning") tip = SCANNING_TIP;
   else if (filesReason) tip = UNINDEXED_TIP;
   return { line, tip };
