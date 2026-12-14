@@ -38,7 +38,8 @@ import {
 import { DeploymentDialog } from "@apps/canvases/DeploymentDialog";
 import { EnvChip } from "@apps/canvases/EnvChip";
 import { SignInPageLinks } from "@apps/canvases/SignInPageLinks";
-import { putWorkbenchEnvsEnabled } from "@platform/lib/api";
+import { putCanvasesEnabled, putWorkbenchEnvsEnabled } from "@platform/lib/api";
+import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { deploymentSetupOf, SETTINGS_OPEN_EVENT } from "@platform/lib/settings-modal";
 import { cn } from "@platform/lib/utils";
 import {
@@ -549,7 +550,17 @@ export function SignInStep() {
           initialSetup={deploymentDialog.setup}
           status={status}
           onClose={() => setDeploymentDialog(null)}
-          onSaved={() => void onDeploymentChanged()}
+          onSaved={() => {
+            // Adding one is asking for Fused Workbench, as in Preferences: the
+            // switch may be off (a wizard reopened after it was turned off).
+            if (!deploymentDialog.key) {
+              void putCanvasesEnabled(true).then(
+                (saved) => publishCanvasesEnabled(saved.canvases.enabled),
+                () => undefined,
+              );
+            }
+            void onDeploymentChanged();
+          }}
           onRemoved={() => void onDeploymentChanged()}
         />
       )}

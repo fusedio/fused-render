@@ -1270,6 +1270,19 @@ def _watch_login(login: _ActiveLogin) -> None:
             logger.warning("canvas mirror kick after login failed", exc_info=True)
 
 
+def _login_error_for(env: str | None, login: _ActiveLogin | None) -> str | None:
+    """The status `login_error` for `env`'s store: none while a sign-in is out,
+    and dropped once the store is signed in by any route (a terminal, another
+    app), so a later sign-out does not bring an old failure back."""
+    if login is not None:
+        return None
+    store = credentials_file(env)
+    if _logged_in(env):
+        _last_login_error.pop(store, None)
+        return None
+    return _last_login_error.get(store)
+
+
 def _login_env() -> str | None:
     login = _reap_login()
     return login.env if login is not None else None
@@ -1415,7 +1428,7 @@ def api_canvases_status(env: str = ""):
         # Why this store's last sign-in ended without signing in, in the
         # driver's words (a port held, the tenant refusing the callback, a
         # proxy breaking the token exchange); null when it did not say.
-        "login_error": None if login is not None else _last_login_error.get(credentials_file(auth_env)),
+        "login_error": _login_error_for(auth_env, login),
         # The DEFAULT environment (the catalog's initial pick), and whether
         # FUSED_RENDER_WORKBENCH_ENV pins it — the catalog then disables its
         # environment picker, since `_require_env` refuses the other env.
@@ -2108,12 +2121,16 @@ def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None =
     setup = setup_from_text(text)
     if setup is not None:
         return {"deployments": [setup]}
-    if text.strip().startswith("{") or _looks_like_setup_link(text):
-        return _code_error("that setup link or JSON could not be read; copy it again "
-                           "from the workbench", "invalid_setup")
+    # Text that names a setup link but did not decode may still be settings
+    # whose address or label holds `deployment=`: read as TOML first, and
+    # only call it a broken link when it is not settings either.
+    link_like = text.strip().startswith("{") or _looks_like_setup_link(text)
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
+        if link_like:
+            return _code_error("that setup link or JSON could not be read; copy it again "
+                               "from the workbench", "invalid_setup")
         return _code_error(_toml_problem(str(exc)), "invalid_toml")
     tables = data.get("envs") if isinstance(data.get("envs"), dict) else None
     if tables is None:

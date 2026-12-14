@@ -1860,6 +1860,17 @@ def test_status_says_why_the_last_sign_in_ended(harness):
     canvases_mod._last_login_error.clear()
 
 
+def test_a_sign_in_error_is_dropped_once_the_store_is_signed_in(harness, tmp_path, monkeypatch):
+    """A failure kept for the page goes once the store signs in by any route,
+    so signing out later does not show it again."""
+    store = canvases_mod.credentials_file(ENV)
+    canvases_mod._last_login_error[store] = "Port 3000 is in use by another program."
+    assert harness.client.get(f"/api/canvases/status?env={ENV}").json()["login_error"]
+    monkeypatch.setattr(canvases_mod, "_logged_in", lambda env=None: True)
+    assert harness.client.get(f"/api/canvases/status?env={ENV}").json()["login_error"] is None
+    assert store not in canvases_mod._last_login_error
+
+
 def test_cancel_answers_once_the_sign_in_is_gone(harness):
     """Cancel waits for the child to exit, so the very next status read says
     no sign-in is out (a page reading it in between re-adopted the one just
@@ -3861,6 +3872,17 @@ def test_parse_reads_a_setup_link_a_gateway_rewrote_or_wrapped(harness):
         assert res.status_code == 200, (text, res.text)
         (d,) = res.json()["deployments"]
         assert (d["label"], d["url"]) == ("Acme", setup["base_url"]), text
+
+
+def test_parse_reads_settings_that_mention_deployment_eq(harness):
+    """Settings whose address holds `deployment=` are settings, not a broken
+    setup link."""
+    text = ('[envs.acme]\nlabel = "Acme"\n'
+            'base_url = "https://fused.acme.example.com/server/v1?deployment=main"\n')
+    res = harness.client.post("/api/canvases/deployments/parse", json={"text": text}, headers=GUARD)
+    assert res.status_code == 200, res.text
+    (d,) = res.json()["deployments"]
+    assert (d["key"], d["label"]) == ("acme", "Acme")
 
 
 def test_check_reports_a_gated_workbench(harness, monkeypatch):

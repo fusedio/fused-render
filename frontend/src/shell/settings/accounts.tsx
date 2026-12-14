@@ -254,6 +254,10 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const [handle, setHandle] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
+  // `loggingIn` for `refresh`, which must not re-adopt a sign-in this line
+  // already watches.
+  const loggingInRef = useRef(false);
+  loggingInRef.current = loggingIn;
   // The raw poll tick's sign-in address (the "browser did not open?" link).
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -294,7 +298,9 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
       setHandle(null);
     }
     setStatus(s);
-    if (!s.logged_in && s.login_in_flight && !locked) {
+    // Not while this line already watches it (its own Sign in): that one
+    // knows when it began, which tells a timeout from an early end.
+    if (!s.logged_in && s.login_in_flight && !locked && !loggingInRef.current) {
       // THIS env's browser sign-in is out, started somewhere that is not
       // this line: the Add deployment dialog's "Add and sign in", another
       // window, the Canvases page. Watch it as our own (the Canvases page
@@ -425,6 +431,9 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const onCancel = () =>
     act(async () => {
       setLoggingIn(false);
+      // A read already on the wire may still say the sign-in is out: it must
+      // not adopt the one being cancelled (and then call it a failure).
+      refreshGenRef.current += 1;
       await cancelLogin();
       void reloadWorkbenchShared(true);
     });
