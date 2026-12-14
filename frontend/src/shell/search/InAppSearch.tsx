@@ -32,8 +32,8 @@ export default function InAppSearch(props: {
   /** The home folder (`config.home`): a subtitle's `~`. */
   home: string;
   /** Open a picked row: its `url` is a shell page (`/` for Home, `/bots…` for Bots and a bot). */
-  onPick: (row: LauncherRow) => void;
-  /** After a pick, once the search is gone: where the keyboard goes (a host: the tab on screen). */
+  onPick: (row: LauncherRow) => void | boolean;
+  /** After a pick, once the search is gone: where the keyboard goes (a host: the tab on screen). Skipped when `onPick` returned true (a modal holds it). */
   afterPick?: () => void;
   /** Closed with nothing picked and what had the keyboard is gone: where it goes instead. */
   fallbackFocus?: () => void;
@@ -70,7 +70,8 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
         // Home and Bots are shell pages too (the bottom rows carry no url of their own to the app's opener).
         if (!row.home && !row.url) return;
         closeSearch("pick");
-        picks.current(row);
+        // true: the pick put a modal up that holds the keyboard, so `afterPick` stays quiet.
+        pickedModal.current = picks.current(row) === true;
       },
       onClose: () => closeSearch(),
       images: { home: renderHomeImg, bots: botHomeImg },
@@ -106,6 +107,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
 
   // Where the keyboard goes when it closes, however it closes (Esc, the scrim, the shortcut again, a pick): after
   // a pick, where the mount says; else back to what had it when it opened, still there and shown.
+  const pickedModal = useRef(false);
   const focusAfter = useRef({ afterPick, fallbackFocus });
   focusAfter.current = { afterPick, fallbackFocus };
   useLayoutEffect(() => {
@@ -118,7 +120,7 @@ function SearchPanel({ home, onPick, afterPick, fallbackFocus }: Parameters<type
       const back = takeSearchReturn();
       const { afterPick: after, fallbackFocus: fallback } = focusAfter.current;
       if (lastCloseWasPick()) {
-        if (after) requestAnimationFrame(after);
+        if (after && !pickedModal.current) requestAnimationFrame(after);
         return;
       }
       if (!back || !back.isConnected || back === document.body || !restoreFocus(back)) fallback?.();

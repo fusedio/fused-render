@@ -108,7 +108,8 @@ export function parseFilter(text: string, offered?: readonly FilterType[]): { fi
 export function filterChoices(text: string, offered: readonly FilterType[] = FILTERS.map((f) => f.type)): FilterType[] | null {
   const m = /^:([A-Za-z0-9]*)$/.exec(text);
   if (!m) return null;
-  const w = m[1].toLowerCase();
+  const raw = m[1].toLowerCase();
+  const w = raw === "pages" ? "page" : raw;
   const hits = FILTERS.map((f) => f.type).filter((t) => offered.includes(t) && t.startsWith(w));
   return hits.length ? hits : null;
 }
