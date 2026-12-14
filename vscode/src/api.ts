@@ -28,6 +28,58 @@ export interface CanvasesStatus {
   locked: boolean;
   enabled_envs?: string[];
   envs: Record<string, EnvStatus>;
+  /** Absolute path of the canvas.toml view's page (templates/canvas/); its
+   *  `reader.py` sits beside it. */
+  layout_view?: string;
+}
+
+/** One UDF, widget, html or note node as the canvas.toml view's reader
+ *  (templates/canvas/reader.py) gives it. */
+export interface CanvasLayoutNode {
+  udfName: string;
+  kind: string;
+  title: string;
+  description: string;
+  visible: boolean;
+  type: string;
+  /** Position as the row writes it: relative to its folder when it has one. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Index into `folders`, or null. */
+  parent: number | null;
+  [key: string]: unknown;
+}
+
+export interface CanvasLayoutFolder {
+  udfName: string;
+  folderName: string;
+  folderColor: string;
+  childUdfOrder: string[];
+  isLocked: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  [key: string]: unknown;
+}
+
+export interface CanvasLayout {
+  name: string | null;
+  version: unknown;
+  nodes: CanvasLayoutNode[];
+  folders: CanvasLayoutFolder[];
+  edges: [string, string][];
+  /** udfName → the source file extensions present beside canvas.toml. */
+  siblings: Record<string, string[]>;
+}
+
+/** POST /api/run's answer (the page runtime's `runPython`). */
+export interface RunResult<T> {
+  ok: boolean;
+  result?: T;
+  error?: { type?: string; message?: string; traceback?: string } | null;
 }
 
 export interface CanvasEntry {
@@ -232,6 +284,23 @@ export class FusedApi {
 
   layoutShot(path: string, focus?: string): Promise<LayoutShot> {
     return this.request("POST", "/api/canvases/layout-shot", focus ? { path, focus } : { path }, 120_000);
+  }
+
+  /** Runs a page's Python file the way a page's `runPython` does: `py` is
+   *  absolute or relative to `html`. A failure inside the script is
+   *  `ok: false` on a 200, not an ApiError. */
+  runPython<T>(py: string, html: string | undefined, params: Record<string, unknown>): Promise<RunResult<T>> {
+    return this.request("POST", "/api/run", { py, html, params });
+  }
+
+  /** canvas.toml read by the canvas view's own reader: the parse the layout
+   *  picture and the canvas page use, so nothing here re-implements TOML. */
+  async canvasLayout(tomlPath: string, env?: string): Promise<RunResult<CanvasLayout>> {
+    const view = (await this.status(env)).layout_view;
+    if (!view) {
+      throw new ApiError(404, "this Fused Render is too old to read canvas.toml for the canvas tools; update it", null);
+    }
+    return this.runPython<CanvasLayout>("./reader.py", view, { file: tomlPath });
   }
 
   /** The Fused Render page for one canvas; `embed` drops the app's own chrome. */
