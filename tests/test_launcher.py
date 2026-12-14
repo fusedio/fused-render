@@ -549,3 +549,210 @@ def test_launcher_route_answers_tasks_and_survives_a_broken_listing(home, tmp_pa
 
     monkeypatch.setattr(tasks_router, "launcher_task_rows", boom)
     assert client.get("/api/launcher?q=zebra").json()["tasks"] == []
+
+
+# ---- type filters and the palette --------------------------------------------
+
+
+def _row(kind, name, **extra):
+    return {"kind": kind, "name": name, "title": name, "path": "/p/" + name, "url": "/u",
+            "pinned": False, "recent": False, "running": False, "icon": None, **extra}
+
+
+def test_default_reply_is_unchanged_by_the_new_params(home, tmp_path):
+    client = _client(tmp_path)
+    for url in ("/api/launcher", "/api/launcher?q=zet", "/api/launcher?q=zet&type=nope"):
+        body = client.get(url).json()
+        assert set(body) == {"query", "apps", "bots", "tasks", "files", "files_reason", "remote"}
+    # An empty query with a valid type searches nothing at all.
+    body = client.get("/api/launcher?type=file").json()
+    assert body["apps"] == body["files"] == body["bots"] == body["tasks"] == body["remote"] == []
+
+
+@pytest.fixture
+def groups(home, tmp_path, monkeypatch):
+    """Every group answers with one recognisable row, so a `type` shows which ran."""
+    from fused_render.server.routers import tasks as tasks_router
+
+    monkeypatch.setattr(launcher, "results", lambda q, running=frozenset(): [
+        _row("app", "A"), _row("appfile", "AF"), _row("canvas", "C"), _row("new-canvas", "N"),
+        _row("home", "H", home=True)])
+    monkeypatch.setattr(launcher, "registry", lambda running=frozenset(): [
+        _row("app", "cat-app"), _row("canvas", "cat-one"), _row("canvas", "cat-two")])
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: True)
+    monkeypatch.setattr(launcher, "bot_results", lambda q, limit=4: [_row("bot", "B")])
+    monkeypatch.setattr(launcher, "file_results", lambda q, limit=6, exclude=(), total=False,
+                        sizes=False: {"files": [_row("file", "F")], "reason": ""})
+    monkeypatch.setattr(launcher, "remote_results", lambda q, limit=4: [_row("s3", "S")])
+    monkeypatch.setattr(tasks_router, "launcher_task_rows", lambda: [_task("k1", "cat task")])
+    return _client(tmp_path)
+
+
+def _kinds(body):
+    return {k: [r["kind"] for r in body[k]] for k in ("apps", "bots", "tasks", "files", "remote")}
+
+
+def test_each_type_runs_only_its_group(groups):
+    only = lambda **kw: {**{k: [] for k in ("apps", "bots", "tasks", "files", "remote")}, **kw}  # noqa: E731
+    got = _kinds(groups.get("/api/launcher?q=cat&type=app").json())
+    assert got == only(apps=["app", "appfile", "home"])  # no canvas, no new-canvas
+    got = _kinds(groups.get("/api/launcher?q=cat&type=canvas").json())
+    assert got == only(apps=["canvas", "canvas"])  # from the canvas-only registry
+    assert _kinds(groups.get("/api/launcher?q=cat&type=task").json()) == only(tasks=["task"])
+    assert _kinds(groups.get("/api/launcher?q=cat&type=bot").json()) == only(bots=["bot"])
+    assert _kinds(groups.get("/api/launcher?q=cat&type=s3").json()) == only(remote=["s3"])
+    body = groups.get("/api/launcher?q=cat&type=file").json()
+    assert _kinds(body) == only(files=["file"])
+    # An unknown type is no type: every group answers.
+    got = _kinds(groups.get("/api/launcher?q=cat&type=zzz").json())
+    assert got["bots"] == ["bot"] and got["remote"] == ["s3"] and got["files"] == ["file"]
+
+
+def test_canvas_type_is_empty_with_canvases_off_and_new_canvas_leads(groups, monkeypatch):
+    monkeypatch.setattr(launcher, "new_canvas_row", lambda q: _row("new-canvas", "Create"))
+    got = groups.get("/api/launcher?q=cat&type=canvas").json()["apps"]
+    assert [r["kind"] for r in got] == ["new-canvas", "canvas", "canvas"]
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: False)
+    assert groups.get("/api/launcher?q=cat&type=canvas").json()["apps"] == []
+
+
+def _fake_rank(monkeypatch, n, *, base="/h"):
+    from fused_render.index import config as index_config
+    from fused_render.server.routers import index as index_router
+
+    seen = {}
+
+    def rank_body(cfg, root, q, limit=0, **kw):
+        seen["limit"] = limit
+        return {"base": base, "hits": [{"rel": f"f{i}.txt", "is_dir": False, "size": 1000 + i}
+                                       for i in range(min(n, limit))]}
+
+    monkeypatch.setattr(index_config, "load_config", lambda: None)
+    monkeypatch.setattr(index_router, "_rank_body", rank_body)
+    return seen
+
+
+def test_file_results_total_caps_rows_and_counts_the_fetch(monkeypatch):
+    seen = _fake_rank(monkeypatch, 500)
+    out = launcher.file_results("f", limit=launcher.FILE_FILTER_RESULTS, total=True, sizes=True)
+    assert seen["limit"] == launcher.RANK_FETCH == 200
+    assert len(out["files"]) == launcher.FILE_FILTER_RESULTS == 20
+    assert out["total"] == 200 and out["more"] is True
+    assert out["files"][0]["size"] == 1000
+    out = launcher.file_results("f", limit=20, total=True)
+    assert "size" not in out["files"][0]
+    _fake_rank(monkeypatch, 7)
+    out = launcher.file_results("f", limit=20, total=True)
+    assert (len(out["files"]), out["total"], out["more"]) == (7, 7, False)
+    # Without `total` the reply is what it always was.
+    assert set(launcher.file_results("f")) == {"files", "reason"}
+
+
+def test_file_type_reply_reports_the_count(home, tmp_path, monkeypatch):
+    _fake_rank(monkeypatch, 500)
+    body = _client(tmp_path).get("/api/launcher?q=f&type=file").json()
+    assert len(body["files"]) == 20 and body["files_total"] == 200 and body["files_more"] is True
+
+
+def _clone(root, env, name, mtime):
+    d = root / env / name
+    d.mkdir(parents=True)
+    os.utime(d, (mtime, mtime))
+    return (env, name, str(d))
+
+
+def test_palette_recents_cap_order_and_opened_at(home, tmp_path, monkeypatch):
+    from fused_render import canvases
+    from fused_render.server.routers import apps as apps_router
+
+    apps = []
+    for i in range(6):
+        d = tmp_path / f"app{i}"
+        d.mkdir()
+        apps.append({"path": str(d), "name": f"app{i}", "opened_at": 1000.0 - i})
+    monkeypatch.setattr(apps_router, "recent_apps", lambda limit: apps[:limit])
+    files = []
+    for i in range(6):
+        f = tmp_path / f"f{i}.txt"
+        f.write_text("x")
+        files.append(f)
+    gone = tmp_path / "gone.txt"
+    entries = [{"url": view_url_path(str(gone)), "openedAt": "2026-01-01T00:00:09+00:00"}]
+    entries += [{"url": view_url_path(str(f)), "openedAt": f"2026-01-01T00:00:0{5 - i}+00:00"}
+                for i, f in enumerate(files)]
+    (home).mkdir(parents=True, exist_ok=True)
+    (home / "recents.json").write_text(json.dumps({"entries": entries}))
+    clones = [_clone(tmp_path / "cl", "prod", f"c{i}", 100 + i) for i in range(6)]
+    monkeypatch.setattr(canvases, "cloned_canvases", lambda: clones)
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: True)
+
+    body = _client(tmp_path).get("/api/launcher?view=palette").json()
+    rec = body["recents"]
+    assert [r["name"] for r in rec["apps"]] == ["app0", "app1", "app2", "app3"]
+    assert [r["opened_at"] for r in rec["apps"]] == [1000.0, 999.0, 998.0, 997.0]
+    # The vanished file is skipped; the rest keep the store's newest-first order.
+    assert [r["name"] for r in rec["files"]] == ["f0.txt", "f1.txt", "f2.txt", "f3.txt"]
+    assert all(isinstance(r["opened_at"], float) for r in rec["files"])
+    assert rec["files"][0]["opened_at"] > rec["files"][1]["opened_at"]
+    assert [r["name"] for r in rec["canvases"]] == ["c5", "c4", "c3", "c2"]
+    assert all(r["opened_at"] is None for r in rec["canvases"])
+    # Without view=palette the reply has no recents.
+    assert "recents" not in _client(tmp_path).get("/api/launcher").json()
+
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: False)
+    assert _client(tmp_path).get("/api/launcher?view=palette").json()["recents"]["canvases"] == []
+
+
+def test_palette_recents_survive_broken_stores(home, monkeypatch):
+    from fused_render.shell import recents
+
+    def boom(*a, **k):
+        raise RuntimeError("store gone")
+
+    monkeypatch.setattr(recents, "_read", boom)
+    monkeypatch.setattr(launcher, "recent_rows", boom)
+    monkeypatch.setattr(launcher, "_canvases_offered", lambda: False)
+    assert launcher.palette_recents() == {"canvases": [], "files": [], "apps": []}
+
+
+def test_palette_typed_reply_carries_the_mixed_list(groups):
+    body = groups.get("/api/launcher?q=cat&view=palette").json()
+    assert len(body["mixed"]) <= launcher.MAX_RESULTS
+    assert {"app", "file", "bot", "s3", "task"} <= {r["kind"] for r in body["mixed"]}
+    assert all("size" in r for r in body["mixed"] if r["kind"] in ("file", "folder"))
+    assert "mixed" not in groups.get("/api/launcher?q=cat").json()
+
+
+def test_mixed_rank_orders_by_score_group_and_recency():
+    now = 1_000_000.0
+    app = _row("app", "report")
+    f_name = _row("file", "report.txt")
+    f_path = _row("file", "notes.txt", path="/reports/notes.txt")
+    # Equal prefix match: the app (-5) beats the file; a path-only file match is last.
+    got = launcher.mixed_rank("report", {"apps": [app], "files": [f_path, f_name]}, now=now)
+    assert [r["name"] for r in got] == ["report", "report.txt", "notes.txt"]
+    # A name match beats a path-only match even if the index listed the path hit first.
+    assert launcher.mixed_rank("report", {"files": [f_path, f_name]}, now=now)[0] is f_name
+    # Recency lifts 3 points: a substring file opened an hour ago passes a word-start file.
+    a = _row("file", "my-report.txt")      # word start -> 10
+    b = _row("file", "xreport.txt", opened_at=now - 3600)  # substring 20 - 3 = 17
+    c = _row("file", "xxreport.txt", opened_at=now - 3 * 86400)  # 20
+    assert launcher.mixed_rank("report", {"files": [c, b, a]}, now=now) == [a, b, c]
+    r = _row("bot", "zzreport", recent=True)
+    plain = _row("bot", "yyreport")
+    assert launcher.mixed_rank("report", {"bots": [plain, r]}, now=now) == [r, plain]
+    # A group's own match that _score rejects (a task found by number) scores 25.
+    task = _row("task", "Unrelated")
+    far = _row("file", "elsewhere")  # 40
+    assert launcher.mixed_rank("task-1", {"tasks": [task], "files": [far]}, now=now) == [task, far]
+
+
+def test_mixed_rank_caps_at_nine_and_new_canvas_leads():
+    files = [_row("file", f"report{i}.txt") for i in range(15)]
+    new = _row("new-canvas", "Create canvas x")
+    app = _row("app", "report")
+    got = launcher.mixed_rank("report", {"apps": [app, new], "files": files}, now=0.0)
+    assert len(got) == launcher.MAX_RESULTS == 9
+    assert got[0] is new and got[1] is app
+    # The index's order is kept inside the files group.
+    assert [r["name"] for r in got[2:]] == [f"report{i}.txt" for i in range(7)]

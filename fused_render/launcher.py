@@ -443,11 +443,12 @@ def new_canvas_row(query: str) -> dict | None:
             "pinned": False, "recent": False, "running": False, "icon": None}
 
 
-def recent_rows(limit: int = MAX_RESULTS) -> list[dict]:
+def recent_rows(limit: int = MAX_RESULTS, *, with_opened_at: bool = False) -> list[dict]:
     """The recently opened apps, newest open first — Home's definition
     (`routers.apps.recent_apps`), so the panel and the Home strip never
     disagree about what was opened last. Folders carry the page's title the
     way desk rows do; ``pinned`` says whether the row is also on the desk.
+    ``with_opened_at`` adds each row's ``opened_at`` (the palette's recents).
     Never raises: a store that cannot be read is zero rows, and the desk
     still fills the empty query."""
     from fused_render import app_listing, current_apps
@@ -468,12 +469,16 @@ def recent_rows(limit: int = MAX_RESULTS) -> list[dict]:
     rows = []
     for a in apps:
         if a.get("kind") == "appfile":
-            rows.append(_appfile_row(a, recent=True))
-            continue
-        entry = a.get("entry")
-        title = app_listing.entry_title(entry) if entry else None
-        pinned = os.path.realpath(a["path"]) in desk
-        rows.append(_folder_row({**a, "title": title}, pinned=pinned, recent=True))
+            row = _appfile_row(a, recent=True)
+        else:
+            entry = a.get("entry")
+            title = app_listing.entry_title(entry) if entry else None
+            pinned = os.path.realpath(a["path"]) in desk
+            row = _folder_row({**a, "title": title}, pinned=pinned, recent=True)
+        if with_opened_at:
+            opened = a.get("opened_at")
+            row["opened_at"] = float(opened) if isinstance(opened, (int, float)) else None
+        rows.append(row)
     return rows
 
 
@@ -854,7 +859,15 @@ def path_row(query: str) -> dict | None:
     return None
 
 
-def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
+#: The type filter's file list (``type=file``): a screenful, with the count of
+#: what else matched (`RANK_FETCH` hits are fetched to say it).
+FILE_FILTER_RESULTS = 20
+#: Home's `RANK_FETCH_LIMIT`: how many hits a counted file search fetches.
+RANK_FETCH = 200
+
+
+def file_results(query: str, limit: int = FILE_RESULTS, exclude=(), total: bool = False,
+                 sizes: bool = False) -> dict:
     """Files and folders under ``~`` matching ``query``, from the file index
     — the ranked engine behind the shell's home search (`_rank_body`, so
     ``~``/``/`` bases, whitespace wildcards and the mount guard all behave
@@ -867,7 +880,10 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
     empty query, a missing index, a closed engine, an import failure on a
     build without duckdb all read as zero rows. App search must not fail
     because file search did. ``exclude`` holds paths already shown as app
-    rows, so an app folder is not listed twice."""
+    rows, so an app folder is not listed twice. ``total`` fetches
+    `RANK_FETCH` hits and adds ``total`` (how many came back) and ``more``
+    (the fetch hit its cap) to the reply, still keeping only ``limit`` rows;
+    ``sizes`` puts each hit's ``size`` (bytes or None) on its row."""
     q = str(query or "").strip()
     if not q:
         return {"files": [], "reason": ""}
@@ -878,7 +894,8 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
         cfg = load_config()
         root = os.path.expanduser(FILE_SEARCH_ROOT)
         # A few over the cap: the app-row overlap is dropped below.
-        out = _rank_body(cfg, root, q, limit=limit + len(exclude) + 4)
+        out = _rank_body(cfg, root, q,
+                         limit=RANK_FETCH if total else limit + len(exclude) + 4)
         base = str(out.get("base") or root)
         if not out.get("hits"):
             # `_rank_body` only ever says `uncovered`/`package`; "a scan is
@@ -896,10 +913,19 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
         path = os.path.join(base, rel) if rel else base
         if os.path.realpath(path) in skip:
             continue
-        rows.append(_file_row(path, bool(hit.get("is_dir"))))
+        row = _file_row(path, bool(hit.get("is_dir")))
+        if sizes:
+            size = hit.get("size")
+            row["size"] = size if isinstance(size, int) else None
+        rows.append(row)
         if len(rows) >= limit:
             break
-    return {"files": rows, "reason": str(out.get("reason") or "")}
+    reply = {"files": rows, "reason": str(out.get("reason") or "")}
+    if total:
+        n = len(out.get("hits") or [])
+        reply["total"] = n
+        reply["more"] = n >= RANK_FETCH
+    return reply
 
 
 # ---- indexed S3 buckets ------------------------------------------------------------
@@ -977,6 +1003,168 @@ def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
 
     hits = [h for h in (out.get("hits") or []) if addressable(str(h.get("key") or ""))]
     return [_remote_row(h) for h in hits[:limit]]
+
+
+# ---- type filters and the Cmd+K palette -------------------------------------------
+
+#: The `type` values of GET /api/launcher: one group, searched on its own.
+FILTER_TYPES = ("file", "app", "canvas", "task", "bot", "s3")
+
+#: Rows per group in the palette's empty-state recents.
+PALETTE_RECENTS = 4
+
+#: A row opened within this many seconds takes the recency lift in `mixed_rank`.
+_RECENT_WINDOW_S = 48 * 3600.0
+
+
+def filtered_apps(query: str, kind: str, running=frozenset()) -> list[dict]:
+    """The ``app`` or ``canvas`` type filter's rows. ``app``: `results`
+    narrowed to app folders, app files and the home rows. ``canvas``: the
+    canvas rows (and the "new canvas" row, which leads) — searched in a
+    registry cut down to canvases first, so the nine-row cap is not spent on
+    apps. Empty when canvases are off."""
+    if kind == "app":
+        return [r for r in results(query, running)
+                if r.get("kind") in ("app", "appfile") or r.get("home")]
+    if kind == "canvas":
+        if not _canvases_offered():
+            return []
+        pool = [r for r in registry(running) if r.get("kind") == "canvas"]
+        rows = search(query, pool)
+        create = new_canvas_row(query)
+        return ([create] + rows)[:MAX_RESULTS] if create is not None else rows
+    return []
+
+
+def _opened_epoch(iso) -> float | None:
+    from datetime import datetime, timezone
+
+    try:
+        d = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.timestamp()
+
+
+def _recent_file_rows(limit: int) -> list[dict]:
+    """The file recents (`shell/recents`), newest first, each row's
+    ``opened_at`` the entry's open time. App entry pages and files that are
+    gone are skipped; the existence checks stop at the store's own
+    ``CHECK_BUDGET_S``. Never raises."""
+    try:
+        from fused_render.shell import recents
+
+        entries = recents._read()["entries"]  # noqa: SLF001
+        deadline = time.monotonic() + recents.CHECK_BUDGET_S
+        rows: list[dict] = []
+        for e in entries:
+            if len(rows) >= limit or time.monotonic() > deadline:
+                break
+            url = e.get("url")
+            if not isinstance(url, str):
+                continue
+            path = recents._decoded_fs_path(url)  # noqa: SLF001
+            if path is None or recents._is_app_entry(path):  # noqa: SLF001
+                continue
+            if not recents._local_exists(path):  # noqa: SLF001
+                continue
+            row = _file_row(path, False)
+            row["size"] = None
+            row["opened_at"] = _opened_epoch(e.get("openedAt"))
+            rows.append(row)
+        return rows
+    except Exception:  # noqa: BLE001 — an unreadable store is no recents
+        logger.debug("recent files failed", exc_info=True)
+        return []
+
+
+def _recent_canvas_rows(limit: int) -> list[dict]:
+    """No canvas-open history exists: the clones on this machine, the most
+    recently touched clone dir first (``opened_at`` is None — it is not an
+    open time). Empty when canvases are off. Never raises."""
+    if not _canvases_offered():
+        return []
+    try:
+        from fused_render import canvases as canvases_mod
+
+        def mtime(c: tuple[str, str, str]) -> float:
+            try:
+                return os.stat(c[2]).st_mtime
+            except OSError:
+                return 0.0
+
+        clones = sorted(canvases_mod.cloned_canvases(), key=mtime, reverse=True)[:limit]
+        rows = []
+        for env, name, clone_dir in clones:
+            row = _canvas_row(env, name, clone_dir, pinned=False)
+            row["opened_at"] = None
+            rows.append(row)
+        return rows
+    except Exception:  # noqa: BLE001
+        logger.debug("recent canvases failed", exc_info=True)
+        return []
+
+
+def palette_recents(limit: int = PALETTE_RECENTS) -> dict:
+    """The Cmd+K palette's empty state: ``{"canvases", "files", "apps"}``, each
+    at most ``limit`` rows, newest first, every row with ``opened_at``
+    (epoch seconds or None). Never raises."""
+    try:
+        apps = recent_rows(limit, with_opened_at=True)[:limit]
+    except Exception:  # noqa: BLE001 — recent_rows never raises; belt and braces
+        apps = []
+    return {"canvases": _recent_canvas_rows(limit), "files": _recent_file_rows(limit),
+            "apps": apps}
+
+
+def _name_score(q: str, name: str) -> int:
+    """The row-name ladder for files and objects: 0 prefix, 10 word start, 20
+    substring; 40 when the name does not hold the whole query (a path match,
+    a glob, a multi-word query)."""
+    s = name.lower()
+    if not s or not q:
+        return 40
+    if s.startswith(q):
+        return 0
+    if any(w.startswith(q) for w in re.split(r"[\s\-_.]+", s) if w):
+        return 10
+    if q in s:
+        return 20
+    return 40
+
+
+def mixed_rank(query: str, groups: dict, now: float | None = None) -> list[dict]:
+    """ONE ranked list from the palette's groups (``apps`` — app, canvas, home
+    and new-canvas rows —, ``bots``, ``tasks``, ``files``, ``remote``, in that
+    order, which is also the tiebreak between groups). Lower scores lead:
+    `_score` for the first three groups (25 for a row it rejects but its own
+    group matched, e.g. a task found by number), `_name_score` for files and
+    objects; then -5 for apps, app files and canvases, -3 for a recent or
+    recently opened row (48h). A "new canvas" row always leads. At most
+    `MAX_RESULTS`; the sort is stable, so a group keeps its own order."""
+    q = str(query or "").strip().lower()
+    now = time.time() if now is None else now
+    scored = []
+    for gi, key in enumerate(("apps", "bots", "tasks", "files", "remote")):
+        for i, row in enumerate(groups.get(key) or []):
+            if key in ("files", "remote"):
+                score = _name_score(q, row.get("name") or "")
+            else:
+                score = _score(q, row)
+                if score is None:
+                    score = 25
+            if row.get("kind") in ("app", "appfile", "canvas"):
+                score -= 5
+            opened = row.get("opened_at")
+            if row.get("recent") or (isinstance(opened, (int, float))
+                                     and 0 <= now - opened <= _RECENT_WINDOW_S):
+                score -= 3
+            lead = 0 if row.get("kind") == "new-canvas" else 1
+            scored.append(((lead, score, gi, i), row))
+    scored.sort(key=lambda t: t[0])
+    return [r for _k, r in scored[:MAX_RESULTS]]
 
 
 # ---- the panel beside the Claude rail ---------------------------------------------

@@ -123,37 +123,94 @@ def api_launcher_shown():
 _remote_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="launcher-remote")
 
 
-def _task_rows(q: str) -> list[dict]:
+def _task_rows(q: str, limit: int | None = None) -> list[dict]:
     """The Tasks group (`launcher.task_results`) over the Tasks listing. A
     listing that cannot be read is no tasks, never a failed search."""
     try:
         from fused_render.server.routers import tasks as tasks_router
 
-        return launcher.task_results(q, tasks_router.launcher_task_rows())
+        rows = tasks_router.launcher_task_rows()
+        return (launcher.task_results(q, rows) if limit is None
+                else launcher.task_results(q, rows, limit))
     except Exception:  # noqa: BLE001 — see docstring
         logger.debug("launcher task rows failed", exc_info=True)
         return []
 
 
+def _sized(rows: list[dict]) -> list[dict]:
+    """Every file/folder row says its ``size`` (None where the source has none)."""
+    for r in rows:
+        if r.get("kind") in ("file", "folder"):
+            r.setdefault("size", None)
+    return rows
+
+
+def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict:
+    """One group on its own (``type`` = file/app/canvas/task/bot/s3); the rest
+    empty. Nothing typed → nothing searched."""
+    reply: dict = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
+                   "files_reason": "", "remote": []}
+    if not q.strip():
+        return reply
+    if type_ in ("file", "") and pasted is not None:
+        reply["files"] = [pasted]
+    elif type_ == "file":
+        found = launcher.file_results(q, limit=launcher.FILE_FILTER_RESULTS, exclude=(),
+                                      total=True, sizes=True)
+        reply["files"] = found["files"]
+        reply["files_reason"] = found["reason"]
+        reply["files_total"] = found.get("total", len(found["files"]))
+        reply["files_more"] = bool(found.get("more", False))
+    elif type_ in ("app", "canvas"):
+        reply["apps"] = launcher.filtered_apps(q, type_, _running())
+    elif type_ == "task":
+        reply["tasks"] = _task_rows(q, 20)
+    elif type_ == "bot":
+        reply["bots"] = launcher.bot_results(q, limit=20)
+    elif type_ == "s3":
+        reply["remote"] = launcher.remote_results(q, limit=20)
+    if palette:
+        _sized(reply["files"])
+    return reply
+
+
 @router.get("/api/launcher")
-def api_launcher(q: str = Query(default="")):
+def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
+                 view: str = Query(default="")):
     """``apps`` as before; for a non-empty query ``bots`` (bots and experts,
     `launcher.bot_results`), ``tasks`` (`launcher.task_results`), ``files``
     (and the index's coverage ``reason`` when it had none to give) and
     ``remote`` (S3 bucket rows, `launcher.remote_results`). Sync on purpose:
     the index queries block, and FastAPI runs a plain ``def`` in its
     threadpool. A query that is a path on disk (`launcher.path_row`) is not
-    searched: its one row, to open it."""
+    searched: its one row, to open it.
+
+    ``type`` (file/app/canvas/task/bot/s3; anything else is ignored) searches
+    that one group only, more deeply, the others empty; with no query nothing
+    is searched. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
+    query (`launcher.palette_recents`) and ``mixed`` — one ranked list
+    (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
+    palette = view == "palette"
+    type_ = type if type in launcher.FILTER_TYPES else ""
     pasted = launcher.path_row(q)
+    if type_:
+        return _typed_reply(q, type_, pasted, palette)
     if pasted is not None:
-        return {"query": q, "apps": [], "bots": [], "tasks": [], "files": [pasted],
-                "files_reason": "", "remote": []}
+        reply = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [pasted],
+                 "files_reason": "", "remote": []}
+        if palette:
+            _sized(reply["files"])
+            reply["mixed"] = [pasted]
+        return reply
     typed = bool(q.strip())
     remote = _remote_pool.submit(launcher.remote_results, q) if typed else None
     tasks = _remote_pool.submit(_task_rows, q) if typed else None
     apps = launcher.results(q, _running())
     bots = launcher.bot_results(q)
-    files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")])
+    # The palette's one mixed list takes up to 20 files; the rest ride along.
+    files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")],
+                                  **({"limit": launcher.FILE_FILTER_RESULTS, "sizes": True}
+                                     if palette else {}))
     try:
         remote_rows = remote.result() if remote is not None else []
     except Exception:  # noqa: BLE001 — remote_results never raises; belt and braces
@@ -162,5 +219,14 @@ def api_launcher(q: str = Query(default="")):
         task_rows = tasks.result() if tasks is not None else []
     except Exception:  # noqa: BLE001 — _task_rows never raises; belt and braces
         task_rows = []
-    return {"query": q, "apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
-            "files_reason": files["reason"], "remote": remote_rows}
+    reply = {"query": q, "apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
+             "files_reason": files["reason"], "remote": remote_rows}
+    if palette:
+        if typed:
+            reply["mixed"] = launcher.mixed_rank(
+                q, {"apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
+                    "remote": remote_rows})
+            _sized(reply["mixed"])
+        else:
+            reply["recents"] = launcher.palette_recents()
+    return reply
