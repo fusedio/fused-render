@@ -316,7 +316,8 @@
   padding: 10px 10px 0;
 }
 
-.lv-chip {
+.lv-chip,
+.lv-token {
   box-sizing: border-box;
   height: 24px;
   margin: 0;
@@ -333,7 +334,12 @@
   -webkit-user-select: none;
 }
 
-.lv-chip[hidden] {
+.lv-token {
+  flex: none;
+}
+
+.lv-chip[hidden],
+.lv-token[hidden] {
   display: none;
 }
 
@@ -341,7 +347,8 @@
   background: var(--lv-kbd-bg);
 }
 
-.lv-chip[aria-pressed="true"] {
+.lv-chip[aria-pressed="true"],
+.lv-token {
   border-color: transparent;
   background: var(--lv-sel-bg);
   color: var(--lv-fg);
@@ -529,7 +536,8 @@
   margin: 0 5px 0 0;
 }
 
-.lv-palette .lv-chip {
+.lv-palette .lv-chip,
+.lv-palette .lv-token {
   border-color: transparent;
   padding: 0 8px;
 }

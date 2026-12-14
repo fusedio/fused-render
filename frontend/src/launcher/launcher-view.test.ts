@@ -424,6 +424,22 @@ describe("the launcher view", () => {
     expect(m.net.waiting[1].text).toBe("rep");
   });
 
+  test("the active filter shows as a token inside the field; clicking it clears the filter", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    const token = m.panel.all("lv-token")[0];
+    expect(token.hidden).toBe(true);
+    m.type(":file ");
+    expect(token.hidden).toBe(false);
+    expect(token.textContent).toBe("Files");
+    expect(m.input.value).toBe("");
+    token.fire("click");
+    expect(token.hidden).toBe(true);
+    expect(m.panel.all("lv-chip").filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.textContent)).toEqual(["All"]);
+  });
+
   test("Backspace on the empty field takes the filter off, then Esc closes; Esc with text clears the text first", async () => {
     const m = mount();
     m.view.shown();

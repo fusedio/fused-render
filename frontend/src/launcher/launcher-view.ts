@@ -173,7 +173,17 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   const mark = el("div", "lv-mark");
   mark.setAttribute("aria-hidden", "true");
   mark.innerHTML = MARK_SVG;
-  field.append(q, mark);
+  // The filter in force, shown inside the field so it stays in view after `:file ` is consumed; a click takes it off.
+  const token = el("button", "lv-token");
+  token.type = "button";
+  token.tabIndex = -1;
+  token.setAttribute("tabindex", "-1");
+  token.hidden = true;
+  token.addEventListener("click", () => {
+    setFilter(null);
+    q.focus();
+  });
+  field.append(token, q, mark);
   const filters = el("div", "lv-filters");
   filters.setAttribute("role", "group");
   filters.setAttribute("aria-label", "Filter by type");
@@ -232,6 +242,10 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
       b.classList.toggle("lv-pending", type !== "all" && type === state.pending && type !== f);
       b.hidden = type !== "all" && !offers(type);
     }
+    token.hidden = !f;
+    token.textContent = f ? filterLabel(f) : "";
+    if (f) token.setAttribute("aria-label", `${filterLabel(f)} filter, click to clear`);
+    else token.removeAttribute("aria-label");
     if (f) {
       q.placeholder = `Search ${filterLabel(f).toLowerCase()}…`;
       q.setAttribute("aria-label", `Search ${filterLabel(f).toLowerCase()}`);
