@@ -5960,6 +5960,7 @@ Amends D1624, D1630.
 Amended by D1640 (a week, five rings, the count list).
 Amended by D1648 (a chat in the right panel keeps no seat).
 Amended by D1661 (the open tabs' tasks and the unread; one click opens).
+Amended by D1673 (a pinned bot that calls for the reader is listed too).
 - **Decision.** A new Experimental preference, "Inbox on the left bar" (`tasks_inbox_enabled`, off by default, acted on only with "Tasks on the left"). On, the list under the + is no longer the open tabs' tasks: it holds every task that is blocked (or needs attention), in progress or unread, and every bot that is waiting, in error, running or unread, in one list ordered as the + menu's (`rail-inbox`, `rail-menu-rows`). An item that is only unread leaves once it is read (D1631's rule); a blocked or running one stays until that ends, then leaves once read. An item whose card is open, or pinned, keeps its seat until the card closes, so it never vanishes under the pointer. Starred tasks keep their own section; a bot pinned to the foot stays there and is not repeated. The + menu is unchanged.
 - **Why.** Akshil, 2026-12-13: "the left side below tasks, we show blocked, in progress and unread. And once you read those they disappear. Like an inbox"; "same for bots … tasks and bots together"; "under flag". Asked which rule, he chose "stays while active". Rejected: dropping running items on read (work in flight would vanish).
 
@@ -6083,6 +6084,7 @@ Amends D1621, D1622.
 
 ## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
 Amends D1632, D1640.
+Amended by D1673.
 - **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
 - **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
 
@@ -6133,6 +6135,11 @@ Amends D1666.
 Amends D1642.
 - **Decision.** The bare `s3://` page lists each linked bucket index as an explorer folder row (the listing's look and keys). A prefix index reads `bucket/prefix` and opens its prefix; one that cannot open yet is dimmed, its state in words, its remedy as tooltip. The old dashboard (totals, bucket table with Sync / Remove / Retry / Open, Refresh all) sits in one fold after the rows, closed unless no bucket opens. Search is the crumb bar's own field, as in a bucket (owner: "search should be like explorer"); matches replace the rows. In S3, D1642's scope switch reads "All S3 | <folder>": "All S3" opens this page on the query, with "All S3" selected and the folder's chip leading back. The bar has Up (disabled) and `⋮` (Open in New Tab, Copy path, Refresh all). No file operations on its rows.
 - **Why.** Owner: "s3:// is like a dashboard. what i want is a explorer view where folders are the s3 buckets … so i can easily navigate in and out of the main s3 'home'." The rows reuse the listing's markup, not the real Listing, which assumes a real folder (selection, drag, menus, in-folder search).
+
+## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
+Amends D1632, D1661.
+- **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
+- **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".
 
 ## D1670: Every tab's menu has Duplicate, except on pages that are one tab by rule (2026-12-14)
 - **Decision.** A tab's right-click menu (and its keyboard menu) reads Pin / Unpin, Duplicate, Close. Duplicate adds a new tab on the address the tab stands on now (query and mode included) at the strip's right end, beside the +, and shows it: one history step. The source tab keeps its place, pin and scroll; the copy is never pinned; the right panel is unchanged. Duplicates are ordinary tabs: own id and frame, kept by reload and Back / Forward, closed and pinned one at a time. Back / Forward inside a tab stays in it when the page it lands on may be duplicated; a one-tab page still yields (WS-46). On Home, Tasks, Bots, a canvas, the settings pages, AI Models and the Community the row is greyed with "This page opens in one tab only".

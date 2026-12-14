@@ -80,6 +80,7 @@ import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shel
 import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { placeCopyRight } from "@shell/claude-rail/place-tab";
+import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { primePaneNoun, type AnnPage } from "@apps/claude";
 import { useHomeFollow } from "./home-follow";
@@ -2638,6 +2639,11 @@ export default function WorkspaceHost({
       chipHref,
     ) !== null;
   const chipRoot = rightTwin ? null : railRoot;
+  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673): every tab's URL, the
+  // active one's included — while one shows the Bots page the inbox's bots
+  // stay, as a tab's tasks do.
+  const botsTabsJson = JSON.stringify(botsTabsOf(st.order.map((id) => st.tabs.get(id)?.url ?? "")));
+  const botsTabs = useMemo(() => JSON.parse(botsTabsJson) as BotsTabs, [botsTabsJson]);
   const otherPlaces = useMemo(() => {
     const roots = new Set([railRoot]);
     const out: RailPlace[] = [];
@@ -3092,6 +3098,7 @@ export default function WorkspaceHost({
         {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
+        botsTabs={botsTabs}
       />}
       {/* THE BAR'S + STANDS OVER THE BAR'S OWN ICONS (D1619; Akshil,
           2026-12-11: the bar reads +, Bots, Tasks, New task): drawn in the
