@@ -3,14 +3,14 @@
 // kind of app, workspace or linked, and the canvas clones (a row's `canvas`
 // stamp). Read here for the sidebar rail's Recent (GlobalSidebar) and the
 // workspace host's + menu (shell/workspace/newtab-rows), with the verbs they
-// share: a Recent icon's right-click menu, a canvas's door, and the New-app composer.
+// share: a Recent icon's right-click menu and a canvas's door.
 //
 // The ORDER is the server's: `apps` arrives BY RECENCY — newest task activity
 // under each folder first, a row with no tasks by when it was added — and is
 // handed on as it arrives (current-apps-lib.ts, current_apps.py `list_apps`).
 // Nothing here numbers, sorts, drags or remembers an order of its own (owner,
 // 2026-10-23: "only by recency, no user order, no dragging").
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getCurrentApps,
   readCurrentAppTasks,
@@ -23,8 +23,6 @@ import { notify } from "@platform/lib/notifications";
 import { fsPathFromLocation, navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openShareBot } from "@platform/lib/share-bot";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
-import { Modal } from "@platform/ui/modal/Modal";
-import { HeroComposer } from "@apps/builder/HomeHero";
 import { pokeTasks } from "@shell/tasksPulse";
 import { announceCurrentAppsChanged, CURRENT_APPS_CHANGED_EVENT } from "@platform/lib/tasksChanged";
 import {
@@ -289,86 +287,4 @@ export function canvasRowHref(app: CurrentApp): string | null {
   const c = app.canvas;
   if (!c || !canvasEnvOpenable(c.env)) return null;
   return canvasPagePath(c.env, c.name);
-}
-
-/** The New-app composer's two parts — the optional name field and the
- *  composer — with the state between them, for the modal (`NewAppModal`). */
-function useNewAppCompose(onCreated: () => void): { nameInput: React.ReactNode; composer: React.ReactNode } {
-  const [name, setName] = useState("");
-  const [nameNeeded, setNameNeeded] = useState(false);
-  const nameRef = useRef<HTMLInputElement>(null);
-  // Enter in the name field is Build: the composer fills this with its own
-  // submit, so a name typed after onNameNeeded resumes the create from the
-  // keyboard, as the ask row it replaces did.
-  const submitRef = useRef<(() => void) | null>(null);
-  return {
-    nameInput: (
-      <input
-        ref={nameRef}
-        className="current-apps-compose-name"
-        aria-label="App name (optional)"
-        aria-invalid={nameNeeded || undefined}
-        placeholder={nameNeeded ? "Type a name" : "Untitled (optional)"}
-        value={name}
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(e) => {
-          setName(e.target.value);
-          setNameNeeded(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          submitRef.current?.();
-        }}
-      />
-    ),
-    composer: (
-      <HeroComposer
-        onCreated={onCreated}
-        givenName={name}
-        submitRef={submitRef}
-        onNameNeeded={() => {
-          setNameNeeded(true);
-          requestAnimationFrame(() => nameRef.current?.focus());
-        }}
-      />
-    ),
-  };
-}
-
-/** The "New app" composer, in a modal. Opened by the workspace host's
- *  New app entries (shell/workspace WorkspaceHost, NewTab). */
-export function NewAppModal({ onClose }: { onClose: () => void }) {
-  // The SAME composer /apps and /home show (apps/builder/HomeHero.tsx):
-  // it names, scaffolds and navigates into the new app's chat itself.
-  // `onCreated` closes it for the case where the composer stays put (no
-  // chat run started).
-  //
-  // The heading IS the optional name field: a muted "Untitled (optional)"
-  // placeholder says it is an input, and whatever is typed there becomes the
-  // folder name, verbatim — any name the server takes, spaces and capitals
-  // included — with the AI naming step skipped. Left alone, the composer
-  // names the app as it does everywhere else; when it cannot (haiku refused,
-  // or the typed name is taken) it calls `onNameNeeded` and THIS field goes
-  // red and takes focus — the composer's own ask row never unfolds here, so
-  // the dialog has one name input, not two. Typing clears the red. The
-  // dialog's accessible name stays "New app" (`ariaLabel`), since an input
-  // cannot be the heading it is labelled by.
-  const { nameInput, composer } = useNewAppCompose(onClose);
-  return (
-    <Modal
-      title={nameInput}
-      ariaLabel="New app"
-      onClose={onClose}
-      width={640}
-      dialogClassName="current-apps-compose"
-      // The composer arrives with its own skin (chips, pickers, the round
-      // send button); the chassis' form vocabulary would re-style every
-      // button in it. Owner: "we should not be redesigning anything".
-      plainBody
-    >
-      {composer}
-    </Modal>
-  );
 }
