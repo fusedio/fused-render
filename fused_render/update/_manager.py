@@ -139,7 +139,12 @@ class UpdateManager:
         # RLock: the early-return paths in check()/install() read status()
         # while already holding the lock.
         self._lock = threading.RLock()
-        self._manifest_url = manifest_url
+        from fused_render.shell import prefs
+
+        self._manifest_url = manifest_url  # rollback always uses the stable index
+        self._beta = prefs.beta_updates_enabled()
+        self._track_generation = 0
+        self._discard_download = False
         self._bundle = bundle
         self._method = method  # resolved lazily: detection can cost a subprocess
         # See DEV_MANAGER_ENV: a manager that may look but never swap.
@@ -253,6 +258,39 @@ class UpdateManager:
 
     # -- checking -------------------------------------------------------------
 
+    def refresh_track(self) -> None:
+        """Apply the persisted choice immediately, including during a slow check."""
+        from fused_render.shell import prefs
+
+        with self._lock:
+            beta = prefs.beta_updates_enabled()
+            if beta == self._beta:
+                return
+            self._beta = beta
+            self._track_generation += 1
+            if self._rollback is not None or self._state == "installed":
+                return  # preserve the hold / pending restart
+            if self._state == "installing":
+                # Once the swap starts, the new choice applies after restart.
+                # If the swap itself fails, don't offer the old feed's retry.
+                self._discard_download = True
+                return
+            self._reset_offer()
+        self._check_new_track()
+
+    def _reset_offer(self) -> None:
+        self._state = "idle"
+        self._latest = None
+        self._error = self._check_error = None
+        self._last_check_at = None
+
+    def _check_new_track(self) -> None:
+        def refresh():
+            self.check(force=True)
+            self.maybe_auto_install()
+
+        threading.Thread(target=refresh, daemon=True, name="fused-render-update-track").start()
+
     def start_auto_checks(self) -> None:
         """Background check loop (startup delay, then every five minutes —
         common.CHECK_INTERVAL_S).
@@ -363,16 +401,24 @@ class UpdateManager:
             # that starts mid-fetch is left alone exactly as before.
             during = "checking" if self._state == "idle" else self._state
             self._state = during
+            generation = self._track_generation
         try:
             manifest = self._fetch_latest()
             newer = self._is_newer(manifest["version"])
             # After a rollback, releases up to the one the user left are not
             # offered; the first release past it ends the hold.
-            if newer and rollback.held(manifest["version"]):
-                newer = False
+            with self._lock:
+                # held() can clear a rollback hold. A stale reply from the
+                # other feed must not change that persistent state either.
+                if generation != self._track_generation:
+                    return self.status()
+                if newer and rollback.held(manifest["version"]):
+                    newer = False
         except Exception as error:  # noqa: BLE001 - network/manifest failures are routine
             logger.info("update check failed: %s", error)
             with self._lock:
+                if generation != self._track_generation:
+                    return self.status()
                 self._check_error = str(error) or error.__class__.__name__
                 # A failure arms the SHORT floor, not the full minute (see
                 # FAILED_CHECK_GAP_S): a fetch that failed is not the load the
@@ -388,7 +434,7 @@ class UpdateManager:
             # must not resurface the install button.
             disk = self._disk_version()
             with self._lock:
-                if self._state == during:
+                if generation == self._track_generation and self._state == during:
                     self._error = None
                     if self._latest and disk is not None and not common.is_newer(
                             self._latest["version"], disk):
@@ -410,6 +456,8 @@ class UpdateManager:
                 logger.exception("update notice failed")
         disk = self._disk_version()
         with self._lock:
+            if generation != self._track_generation:
+                return self.status()
             self._check_error = None
             # Untouched if anything else moved the state while the fetch was
             # out — an install that began from "available" (the one case that
@@ -431,7 +479,12 @@ class UpdateManager:
     def _fetch_latest(self) -> dict:
         """The newest release's descriptor (at least `{"version": ...}`).
         Default: the signed manifest. The CLI/PyPI manager overrides it."""
-        return common.fetch_manifest(self._manifest_url)
+        url = self._manifest_url
+        if self._beta:
+            from urllib.parse import urljoin
+
+            url = urljoin(url, "beta.json")
+        return common.fetch_manifest(url)
 
     def _is_newer(self, version: str) -> bool:
         """Is `version` newer than the running process. Overridable so a
@@ -581,6 +634,17 @@ class UpdateManager:
         thread.start()
         return self.status()
 
+    def _finish_unsuccessful_install(self, error: str | None) -> None:
+        with self._lock:
+            self._progress = self._progress_total = None
+            if not self._discard_download:
+                self._state = "error" if error is not None else "available"
+                self._error = error
+                return
+            self._discard_download = False
+            self._reset_offer()
+        self._check_new_track()
+
     def _install(self, manifest: dict) -> None:
         if manifest.get("rollback"):
             self._install_rollback(manifest)
@@ -604,18 +668,12 @@ class UpdateManager:
             cancelled_message = self._const("CANCELLED_MESSAGE")
             self._job_report(state="cancelled", detail=cancelled_message,
                              message=cancelled_message, cancellable=False)
-            with self._lock:
-                self._state = "available"
-                self._error = None
-                self._progress = None
-                self._progress_total = None
+            self._finish_unsuccessful_install(None)
             return
         except Exception as error:  # noqa: BLE001 - reported through state, never raised
             logger.exception("update install failed")
             self._job_report(state="error", message=str(error), cancellable=False)
-            with self._lock:
-                self._state = "error"
-                self._error = str(error)
+            self._finish_unsuccessful_install(str(error))
             return
         # NO ROW AT ALL ON SUCCESS (Akshil, 2026-09-19). A finished install
         # used to write a terminal row — "Installed — restart to finish", on
@@ -653,6 +711,7 @@ class UpdateManager:
         # line after the last one.
         self._job_forget()
         with self._lock:
+            self._discard_download = False
             self._state = "installed"
             self._progress = None
             self._progress_total = None
@@ -940,7 +999,16 @@ class UpdateManager:
 
     def _cancel_requested(self) -> bool:
         with self._lock:
-            return self._cancel
+            return self._cancel or self._discard_download
+
+    def _begin_swap(self, path: str) -> None:
+        # Opt-out and the final cancellation check must be atomic with
+        # leaving the cancellable download phase.
+        with self._lock:
+            if self._cancel_requested():
+                common.discard(path)
+                raise common.UpdateCancelled("cancelled after download")
+            self._phase = "installing"
 
     # -- shared download-dir housekeeping ---------------------------------------
 

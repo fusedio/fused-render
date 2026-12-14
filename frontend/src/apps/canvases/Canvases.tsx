@@ -80,6 +80,7 @@ import {
   orderedEnvs,
   sameLoginStore,
   signingInText,
+  takeoverTitle,
   setCanvasFavourite,
   type CanvasEntry,
   type CanvasScope,
@@ -90,6 +91,7 @@ import { CanvasCard, CanvasCardSkeleton, canvasDisplayName } from "./CanvasCard"
 import { canvasHeroFor, cancelCanvasHero } from "./canvas-hero";
 import { DeploymentDialog } from "./DeploymentDialog";
 import { EnvChip } from "./EnvChip";
+import { SignInPageLinks } from "./SignInPageLinks";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -741,7 +743,7 @@ export default function Canvases() {
           void refresh();
         } else if (!s.login_in_flight) {
           setLoggingIn(false);
-          setError(loginOutcome(loginStartedRef.current));
+          setError(s.login_error || loginOutcome(loginStartedRef.current));
         }
       });
     }, LOGIN_POLL_MS);
@@ -1478,15 +1480,7 @@ export default function Canvases() {
             </h2>
             {loggingIn && status.login_url && (
               <p className="canvases-signin-text">
-                {(
-                  <>
-                    No window?{" "}
-                    <a href={status.login_url} target="_blank" rel="noreferrer">
-                      Open the sign-in page
-                    </a>
-                    .
-                  </>
-                )}
+                No window, or the wrong browser? <SignInPageLinks url={status.login_url} />
               </p>
             )}
             <div className="canvases-signin-actions">
@@ -1495,9 +1489,14 @@ export default function Canvases() {
                 Cancel
               </button>
             ) : loginWaitsOn ? (
-              <button className="btn btn-primary" disabled title="One sign-in at a time">
-                {signingInText(loginWaitsOn, status)}
-              </button>
+              // Another env's sign-in waits in the browser: said, and this
+              // one can still start (the press stops that one).
+              <>
+                <span className="canvases-signin-text">{signingInText(loginWaitsOn, status)}</span>
+                <button className="btn btn-primary" title={takeoverTitle(loginWaitsOn, status)} onClick={onLogin}>
+                  {!envName || envName.kind === "hosted" ? "Sign in to Fused" : `Sign in to ${envName.label}`}
+                </button>
+              </>
             ) : (
               <button className="btn btn-primary" onClick={onLogin}>
                 {!envName || envName.kind === "hosted" ? "Sign in to Fused" : `Sign in to ${envName.label}`}

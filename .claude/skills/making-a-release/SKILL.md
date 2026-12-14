@@ -1,13 +1,15 @@
 ---
 name: making-a-release
-description: Use when cutting a new fused-render release, bumping the version, or creating a release tag — bumps __version__, lands it on protected main via a bump PR, then tags vX.Y.Z and pushes the tag to trigger the release workflow (DMG/AppImage builds, GitHub Release, PyPI upload). Also when a release run is held because its test gate (verify) failed.
+description: Cut a fused-render beta (vX.Y.Z), promote a tested build to stable (stable-vX.Y.Z), or recover a failed release workflow.
 ---
 
 # Making a Release
 
-## Overview
+**Beta** runs the test gate, builds the signed desktop packages and wheel, creates a GitHub prerelease and advances the three beta feeds. The wheel stays on the prerelease: pip installs that opt into beta are told to install it from there (`update/pypi.py` reads the Linux `beta.json`), so it must be uploaded before `publish-feeds`. Use steps 1–9 for a new version.
 
-A release is: bump `__version__`, land that bump on `main` **through a PR**, then tag the merged commit `vX.Y.Z` and push the tag. Pushing the tag is what triggers `.github/workflows/release.yml`: build → sign → notarize → publish DMG + GitHub Release, and in parallel `build-pypi` → `publish-pypi`, which uploads the wheel to https://pypi.org/p/fused-render through trusted publishing.
+**Stable** reuses a completed beta. If the user asks to promote an existing version, go straight to [Promote to stable](#promote-to-stable). Only promotion updates the public download page, installer alias, stable feeds, rollback history, GitHub Latest, Homebrew and PyPI.
+
+For the first rollout, publish a beta with the new workflow, verify it, then promote that same version. Existing installs get the switch through their usual stable update. Older tags lack the promotion workflow and build record.
 
 **`main` is a protected branch.** Direct pushes are rejected (`GH006: Changes must be made through a pull request`), so the bump PR is not optional — it is the only path. Do not try `git push origin main` first.
 
@@ -15,7 +17,7 @@ A release is: bump `__version__`, land that bump on `main` **through a PR**, the
 
 **The invariant that matters:** the git tag name must equal `__version__`. Tag `v0.3.5` ⟺ `__version__ = "0.3.5"`. A mismatch ships the wrong version silently.
 
-## Steps
+## Cut a beta
 
 1. **Start clean and on the latest `main`.** Always pull first — tagging a stale
    commit ships an old build. Use `--ff-only` so a diverged local branch errors
@@ -32,7 +34,7 @@ A release is: bump `__version__`, land that bump on `main` **through a PR**, the
 2. **Pick the new version.** Read the current value and the latest tag; choose the next semver:
    ```bash
    grep __version__ fused_render/__init__.py
-   git tag --sort=-creatordate | head -1
+   git tag -l 'v[0-9]*' --sort=-v:refname | head -1
    ```
 
 3. **Branch, then bump.** Work on a branch from the start — `main` is protected:
@@ -83,12 +85,24 @@ A release is: bump `__version__`, land that bump on `main` **through a PR**, the
    gh run list --workflow=release.yml --limit 3
    git branch -d bump-X.Y.Z && git push origin --delete bump-X.Y.Z
    ```
-   Once the run finishes, confirm PyPI has the version:
-   ```bash
-   curl -s https://pypi.org/pypi/fused-render/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])'
-   ```
-   If `publish-pypi` failed, rerun just that job (`gh run rerun <run-id> --failed`);
-   `build-pypi` refusing a tag/version mismatch means the tag is wrong, not the job.
+   Verify that `publish-feeds` succeeded and `gh release view vX.Y.Z --json isPrerelease` returns true. The prerelease is created before builds finish, so its existence alone is insufficient.
+
+## Promote to stable
+
+Use the requested, tested beta even if a newer one exists. Verify its beta run succeeded, then tag its exact commit from any checkout. Replace X.Y.Z throughout.
+
+```bash
+git fetch origin tag vX.Y.Z
+git tag -a stable-vX.Y.Z 'vX.Y.Z^{commit}' -m "Promote vX.Y.Z to stable"
+git push origin stable-vX.Y.Z
+gh run list --workflow=release.yml --limit 3
+```
+
+Wait for the stable run. Builds and the beta test gate are skipped. Check `publish-feeds`, `publish-download-page`, `publish-pypi` and `bump-homebrew`. The original GitHub release becomes Latest. Check `gh release view vX.Y.Z --json isPrerelease` returns false and verify the PyPI version.
+
+- A broken beta needs no cleanup. Skip it and promote a later fix.
+- CI rejects missing assets, mismatched commits, changed bytes and older stable versions. For a transient promotion failure, rerun the full promotion using `gh run rerun <run-id>` to repeat the checks. Never move either tag.
+- An already published bad stable needs a higher patch version. Cut and promote the fix.
 
 ## Slack
 
@@ -102,7 +116,7 @@ a change against a past run without posting:
 
 ## When the test gate fails
 
-The first job in `release.yml`, `verify`, runs the full test workflow on the
+The beta gate in `release.yml`, `verify`, runs the full test workflow on the
 tagged commit; nothing is built or published until it passes. When it fails the
 run stops there and nothing has shipped yet. Work down this list:
 
@@ -111,9 +125,9 @@ run stops there and nothing has shipped yet. Work down this list:
    needs no override.
 2. **A real failure: fix forward.** Fix it in a PR, then cut the next patch
    version (steps 1–9). The default answer.
-3. **Ship anyway: only when the user explicitly asks.** This publishes a build
-   with failing tests to PyPI, the DMGs and Homebrew, and a PyPI version can
-   never be re-uploaded. So confirm with the user first, naming the failing tests.
+3. **Ship anyway: only when the user explicitly asks.** This publishes a beta
+   despite failing tests. Name the failures and confirm the override. A stable
+   promotion is a separate action and will reuse the same build.
    Then dispatch the release workflow **from the tag** with the override on:
    ```bash
    gh workflow run release.yml --ref vX.Y.Z \
@@ -129,10 +143,7 @@ run stops there and nothing has shipped yet. Work down this list:
      landed (v0.8.80 and earlier) have no `ignore_test_failures` input, and `gh`
      rejects it as an unexpected input. For those, the only choices are the
      rerun in step 1 or a new patch version.
-   - Leave the original failed run as it is. The dispatch is a separate run.
-     If that one later turns green on a rerun, `prepare-release` reuses the
-     existing GitHub Release. `publish-pypi` then fails because the version
-     already exists on PyPI, which is expected and harmless.
+   - Rerun failed jobs for a transient build failure. A platform-only dispatch can fill missing assets, but publication needs all platforms. If a partial upload left conflicting files, cut a fresh patch version.
 
 ## Quick Reference
 
@@ -140,8 +151,8 @@ run stops there and nothing has shipped yet. Work down this list:
 |-------|-------|
 | Version source | `fused_render/__init__.py` → `__version__` |
 | Tag format | `vX.Y.Z` (must match `__version__`) |
-| Release trigger | pushing a `v*` tag → `.github/workflows/release.yml` |
-| PyPI | `publish-pypi` job in the same run; wheel only, trusted publishing, environment `pypi` |
+| Release trigger | `vX.Y.Z` for beta, `stable-vX.Y.Z` for promotion via `.github/workflows/release.yml` |
+| PyPI | `publish-pypi` job on promotion; wheel only, trusted publishing, environment `pypi` |
 | Commit message | `Bump version to X.Y.Z` |
 | How the bump lands | bump PR into protected `main`, squash-merged (never a direct push) |
 | What gets tagged | the squash-merge commit on `main`, after `git pull` |

@@ -254,6 +254,10 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const [handle, setHandle] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loggingIn, setLoggingIn] = useState(false);
+  // `loggingIn` for `refresh`, which must not re-adopt a sign-in this line
+  // already watches.
+  const loggingInRef = useRef(false);
+  loggingInRef.current = loggingIn;
   // The raw poll tick's sign-in address (the "browser did not open?" link).
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -294,6 +298,25 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
       setHandle(null);
     }
     setStatus(s);
+    // Not while this line already watches it (its own Sign in): that one
+    // knows when it began, which tells a timeout from an early end.
+    if (!s.logged_in && s.login_in_flight && !locked && !loggingInRef.current) {
+      // THIS env's browser sign-in is out, started somewhere that is not
+      // this line: the Add deployment dialog's "Add and sign in", another
+      // window, the Canvases page. Watch it as our own (the Canvases page
+      // does the same): before, the line said "Not signed in" while the
+      // browser waited, with no Cancel and no link to the sign-in page, and
+      // every other line sat on "Signing in to …" until it timed out.
+      // When it began is unknown, so an early end is not called a timeout.
+      loginStampRef.current = s.creds_stamp;
+      loginStartedRef.current = null;
+      setLoginUrl(s.login_url ?? null);
+      setLoggingIn(true);
+    } else if (!s.logged_in && s.login_error && !locked) {
+      // The last sign-in for this store ended without one, and said why
+      // (started by the Add dialog and failed before any line watched it).
+      setError(s.login_error);
+    }
     // The whoami above is what settles whether this is a Fused employee's
     // sign-in: the shared status is re-read so the internal rows follow it.
     if (env === "prod") void reloadWorkbenchShared(true);
@@ -356,7 +379,7 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
               });
           } else if (!s.login_in_flight) {
             setLoggingIn(false);
-            setError(loginOutcome(loginStartedRef.current));
+            setError(s.login_error || loginOutcome(loginStartedRef.current));
             void reloadWorkbenchShared(true);
           }
         })
@@ -408,6 +431,9 @@ export function useWorkbenchSignIn(env: WorkbenchEnv | null, locked: boolean) {
   const onCancel = () =>
     act(async () => {
       setLoggingIn(false);
+      // A read already on the wire may still say the sign-in is out: it must
+      // not adopt the one being cancelled (and then call it a failure).
+      refreshGenRef.current += 1;
       await cancelLogin();
       void reloadWorkbenchShared(true);
     });

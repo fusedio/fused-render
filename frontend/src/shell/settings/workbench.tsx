@@ -34,13 +34,16 @@ import {
   orderedEnvs,
   removeDeployment,
   signingInText,
+  takeoverTitle,
   type CanvasesStatus,
   type WorkbenchEnv,
 } from "@apps/canvases/api";
 import { DeploymentDialog } from "@apps/canvases/DeploymentDialog";
 import { EnvChip } from "@apps/canvases/EnvChip";
 import { FusedSettingsModal } from "@apps/canvases/FusedSettingsModal";
-import { getPrefs, putWorkbenchEnv } from "@platform/lib/api";
+import { SignInPageLinks } from "@apps/canvases/SignInPageLinks";
+import { getPrefs, putCanvasesEnabled, putWorkbenchEnv } from "@platform/lib/api";
+import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { frameHoldsEscape } from "@platform/lib/settings-modal";
 import { cn } from "@platform/lib/utils";
 import { anyModalOpen } from "@platform/ui/modal/esc-stack";
@@ -277,6 +280,8 @@ function CardSignIn({ env, locked }: { env: WorkbenchEnv; locked: boolean }) {
   if (si.loggingIn) {
     return (
       <>
+        {/* The sign-in page's links are on the environment's page (the card
+            opens it): in the card's foot they were cut to an ellipsis. */}
         <span className="wb-card-status">Finish in your browser…</span>
         <Button variant="outline" size="sm" disabled={si.busy} onClick={() => void si.onCancel()}>
           Cancel
@@ -291,15 +296,25 @@ function CardSignIn({ env, locked }: { env: WorkbenchEnv; locked: boolean }) {
       </span>
     );
   }
-  if (si.waitingOn) {
-    return <span className="wb-card-status settings-dot settings-dot-warn">{signingInText(si.waitingOn, si.shared)}</span>;
-  }
+  // Another env's sign-in waits in the browser: said, and Sign in stays
+  // pressable — pressing it stops that one (`startLogin` takes over), so a
+  // sign-in someone walked away from never holds this card.
   return (
     <>
-      <span className="wb-card-status settings-dot settings-dot-idle" title={si.error ?? undefined}>
-        {si.error ? "Sign-in failed" : "Not signed in"}
-      </span>
-      <Button variant="accent" size="sm" disabled={si.busy || locked} onClick={() => void si.onLogin()}>
+      {si.waitingOn ? (
+        <span className="wb-card-status settings-dot settings-dot-warn">{signingInText(si.waitingOn, si.shared)}</span>
+      ) : (
+        <span className="wb-card-status settings-dot settings-dot-idle" title={si.error ?? undefined}>
+          {si.error ? "Sign-in failed" : "Not signed in"}
+        </span>
+      )}
+      <Button
+        variant={si.waitingOn ? "outline" : "accent"}
+        size="sm"
+        disabled={si.busy || locked}
+        title={si.waitingOn ? takeoverTitle(si.waitingOn, si.shared) : undefined}
+        onClick={() => void si.onLogin()}
+      >
         Sign in
       </Button>
     </>
@@ -374,6 +389,17 @@ export function WorkbenchPageView({
           initialSetup={page.setup}
           onClose={onBack}
           onSaved={async (key) => {
+            // Adding a company's deployment is asking for Fused Workbench:
+            // the master switch comes on with it (2026-12-14: a setup link
+            // added and signed in a deployment on an install whose switch was
+            // off, and no Canvases page appeared).
+            if (!prefs.canvases.enabled) {
+              try {
+                publishCanvasesEnabled((await putCanvasesEnabled(true)).canvases.enabled);
+              } catch {
+                // The switch stays where it was; the row below still says so.
+              }
+            }
             // After the status names it, or the page's gone-check sends it
             // straight back to the grid.
             await afterDeploymentChange(onChange);
@@ -632,11 +658,8 @@ function SignInRow({ env, locked }: { env: WorkbenchEnv; locked: boolean }) {
         Finish signing in in the browser window that just opened.
         {si.loginUrl && (
           <>
-            {" "}No window?{" "}
-            <a href={si.loginUrl} target="_blank" rel="noreferrer">
-              Open the sign-in page
-            </a>
-            .
+            {" "}No window, or the wrong browser?{" "}
+            <SignInPageLinks url={si.loginUrl} />
           </>
         )}
       </>
@@ -669,8 +692,14 @@ function SignInRow({ env, locked }: { env: WorkbenchEnv; locked: boolean }) {
       <Button
         variant={locked || si.waitingOn ? "outline" : "accent"}
         size="sm"
-        disabled={si.busy || locked || !!si.waitingOn}
-        title={locked ? "Fix the deployment's settings first" : si.waitingOn ? "One sign-in at a time" : undefined}
+        disabled={si.busy || locked}
+        title={
+          locked
+            ? "Fix the deployment's settings first"
+            : si.waitingOn
+              ? takeoverTitle(si.waitingOn, si.shared)
+              : undefined
+        }
         onClick={() => void si.onLogin()}
       >
         Sign in

@@ -156,10 +156,20 @@ interface Card extends FormState {
   known: boolean;
 }
 
-/** Text that is more than an address: a setup link, its JSON, or settings. */
+/** Text that is more than an address: a setup link, its JSON, or settings.
+ *  The link is looked for ANYWHERE, encoded or not: a company's gateway
+ *  hands it on inside its own address (`https://<gateway>/fused-render://…`,
+ *  `…?u=fused-render%3A%2F%2F…`), which must not read as that gateway's
+ *  host. The server unwraps it (`canvases.setup_from_text`). */
 const looksLikeSetup = (text: string) => {
   const t = text.trim();
-  return /\n/.test(t) || /^fused-render:/i.test(t) || /^[[{]/.test(t) || /\bbase_url\b/.test(t);
+  return (
+    /\n/.test(t) ||
+    /fused-render(:|%3a|%253a)/i.test(t) ||
+    /deployment(=|%3d|%253d)/i.test(t) ||
+    /^[[{]/.test(t) ||
+    /\bbase_url\b/.test(t)
+  );
 };
 
 const cardFromAddress = (url: string, existing: readonly string[]): Card => ({
@@ -378,7 +388,11 @@ export function DeploymentDialog({
         first ||= r.key || c.key;
       }
       // Adding one ends in the browser's sign-in; several sign in from their
-      // rows. A sign-in already in flight is not an error here.
+      // rows. The sign-in takes over one left waiting for another env
+      // (`startLogin`), and the deployment's own lines pick this one up as
+      // theirs (`useWorkbenchSignIn` adopts a sign-in in flight), with its
+      // Cancel and its sign-in page link. One that cannot start (its callback
+      // port held) says why on the line's own Sign in.
       if (!editing && cards.length === 1) await startLogin(first).catch(() => undefined);
       onSaved(first);
     } catch (e) {
