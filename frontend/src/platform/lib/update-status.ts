@@ -8,7 +8,7 @@
 // ServerStatusBanner's 5s one — see UpdateBadge.tsx's header for why.
 import { useSyncExternalStore } from "react";
 
-import { getConfig, updateCheck, updateInstall, type UpdateStatus } from "@platform/lib/api";
+import { getConfig, onPrefsWrittenElsewhere, updateCheck, updateInstall, type UpdateStatus } from "@platform/lib/api";
 import { pauseWhileHidden } from "@platform/lib/pause-while-hidden";
 import { restartInFlight, type RestartStage } from "@platform/lib/restart-flow";
 
@@ -22,7 +22,11 @@ const POLL_WARM_MS = 15_000;
 const POLL_HOT_MS = 2_000;
 const HOT_WINDOW_MS = 20_000;
 const WARM_WINDOW_MS = 120_000;
-const startedAt = Date.now();
+// When the HOT/WARM windows below start: page start, and again when the
+// update track changes. The server answers a track switch on a background
+// thread, so the poke after it can still read "idle"; the hot ticks catch
+// the new feed's answer instead of the 60s idle tick.
+let warmFrom = Date.now();
 // Check-on-return (Akshil, 2026-09-09). The server's own loop checks every five
 // minutes (common.CHECK_INTERVAL_S), which is the floor under a session left
 // open — but a user who comes back to the app should learn about a release in
@@ -37,6 +41,7 @@ const RETURN_CHECK_GAP_MS = 30 * 60_000;
 let current: UpdateStatus | null = null;
 const listeners = new Set<() => void>();
 let started = false;
+let unsubscribePrefs: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 // When a check was last TRIGGERED from here — bumped only by the return
 // trigger below. The 60s poll does not touch it: that poll only reads
@@ -128,7 +133,7 @@ function arm(next: UpdateStatus | null): void {
 // after that left the badge up to a minute late); the slow idle tick otherwise
 // — including for an unpackaged dev run, where `update` is absent and there is
 // nothing to be quick about.
-export function pollDelay(status: UpdateStatus | null, sinceStartMs = Date.now() - startedAt): number {
+export function pollDelay(status: UpdateStatus | null, sinceStartMs = Date.now() - warmFrom): number {
   if (status?.state === "installing") return POLL_BUSY_MS;
   // "checking" IS busy, at any age (bugbot, PR #1097): a manifest fetch lasts
   // seconds (FETCH_TIMEOUT_S bounds it at 15), and the server's own tick starts
@@ -258,6 +263,16 @@ async function onReturn(): Promise<void> {
 function ensureStarted(): void {
   if (started) return;
   started = true;
+  // Preferences runs in its own frame. Refresh open update surfaces as soon
+  // as the server changes feeds, instead of leaving the old offer up for 60s.
+  let beta: boolean | undefined;
+  unsubscribePrefs = onPrefsWrittenElsewhere((prefs) => {
+    const next = prefs.update?.beta;
+    if (next === undefined || next === beta) return;
+    beta = next;
+    warmFrom = Date.now();
+    pokeUpdateStatus();
+  });
   // Registered once for the life of the page, alongside the one shared poll:
   // three surfaces subscribe to this store and none of them should own a
   // listener. `focus` catches the app being brought forward, and
@@ -280,6 +295,8 @@ export function resetUpdateStatusForTests(): void {
   generation += 1;
   current = null;
   started = false;
+  unsubscribePrefs?.();
+  unsubscribePrefs = undefined;
   listeners.clear();
 }
 

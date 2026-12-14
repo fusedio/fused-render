@@ -1996,8 +1996,9 @@ def test_update_unavailable_off_windows_names_pip(everything_present, monkeypatc
 
     monkeypatch.setattr(update, "manager", lambda: None)
     monkeypatch.setattr(update, "supported", lambda: False)
-    reason = prefs_mod._unavailable_features()["update"]
-    assert "pip install -U fused-render" in reason
+    out = prefs_mod._unavailable_features()
+    assert "pip install -U fused-render" in out["update"]
+    assert "fused-render serve" in out["update_track"]
 
 
 def test_update_unavailable_with_check_only_pypi_manager(everything_present,
@@ -2014,8 +2015,10 @@ def test_update_unavailable_with_check_only_pypi_manager(everything_present,
     monkeypatch.setattr(update, "manager", lambda: pypi.manager())
     monkeypatch.setattr(update, "supported", lambda: False)
     assert update.manager() is inst
-    reason = prefs_mod._unavailable_features()["update"]
-    assert "pip install -U fused-render" in reason
+    out = prefs_mod._unavailable_features()
+    assert "pip install -U fused-render" in out["update"]
+    # The notice follows the beta track, so that switch stays live.
+    assert "update_track" not in out
 
 
 def test_update_is_available_when_supported_but_not_started(everything_present,
@@ -2037,6 +2040,7 @@ def test_windows_reasons(everything_present, monkeypatch):
                         lambda: {"enabled": True, "available": False})
     out = prefs_mod._unavailable_features()
     assert out["update"] == "Not available on Windows"
+    assert out["update_track"] == "Not available on Windows"
     assert out["native_windows"] == "Not available on Windows"
 
 
@@ -2094,3 +2098,31 @@ def test_update_supported_follows_start_rules(monkeypatch):
     assert update.supported() is False
     monkeypatch.setenv(DEV_MANAGER_ENV, "1")
     assert update.supported() is True
+
+
+def test_beta_updates_persist_and_immediately_check_the_selected_feed(tmp_path, monkeypatch):
+    import threading
+    from fused_render.update import common, mac
+
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["update"]["beta"] is False
+    assert client.put("/api/prefs", json={"beta_updates": 1}, headers=FUSED).status_code == 400
+    manager = mac.UpdateManager(method="dmg", check_only=True)
+    monkeypatch.setattr(mac, "_manager", manager)
+    urls = []
+    done = threading.Event()
+
+    def fetch(url):
+        urls.append(url)
+        return {"version": "99.0.0" if url.endswith("beta.json") else "0.0.1"}
+
+    monkeypatch.setattr(common, "fetch_manifest", fetch)
+    monkeypatch.setattr(manager, "maybe_auto_install", done.set)
+    for enabled, feed in [(True, "/beta.json"), (False, "/latest.json")]:
+        done.clear()
+        result = client.put("/api/prefs", json={"beta_updates": enabled}, headers=FUSED)
+        assert result.json()["update"] == {"beta": enabled, "auto_download": False}
+        assert json.loads((home / "prefs.json").read_text())["beta_updates"] is enabled
+        assert done.wait(5)
+        assert urls[-1].endswith(feed)
+        assert manager.status()["latest_version"] == ("99.0.0" if enabled else None)

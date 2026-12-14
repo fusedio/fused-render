@@ -351,7 +351,8 @@ describe("device capability gates", () => {
       index: ["indexing", "ranked-search", "low-impact", "skipped-folders", "rebuild-index", "index-query"],
       hf: ["huggingface"],
       fused: ["workbench-hosted", "workbench-prod", "workbench-deployments", "workbench-unstable", "workbench-staging", "workbench-default", "canvases", "share-sheet"],
-      update: ["auto-update"],
+      update: ["auto-update", "rollback"],
+      update_track: ["beta-updates"],
       native_windows: ["native-windows"],
       terminal: ["notify-terminal"],
     };

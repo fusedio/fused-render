@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-13T04:08:06.327Z",
+  "createdAt": "2026-12-13T17:41:09.957Z",
   "payload": {
     "actions": [
       {
@@ -9,7 +9,7 @@
         "target": {
           "role": "searchbox",
           "name": "Search settings",
-          "placeholder": "Search 66 settings",
+          "placeholder": "Search 68 settings",
           "within": "Preferences"
         },
         "value": "reader"
@@ -27,14 +27,14 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. The results show \"1 setting matches “reader”\": the Reader switch under General › Tools. Every other group count dropped to 0.",
+    "summary": "Typed \"reader\" into the Preferences \"Search settings\" box. The results heading reads \"1 setting matches “reader”\". The only match is the Reader switch, listed under General › Tools. The General group count dropped from 9 to 1 and every other group shows 0.",
     "startPath": "/home",
     "endPath": "/home",
     "endAnchors": [
       {
         "role": "searchbox",
         "name": "Search settings",
-        "placeholder": "Search 66 settings",
+        "placeholder": "Search 68 settings",
         "value": "reader"
       },
       {
@@ -70,7 +70,7 @@
       {
         "role": "searchbox",
         "name": "Search settings",
-        "placeholder": "Search 66 settings"
+        "placeholder": "Search 68 settings"
       },
       {
         "role": "heading",
@@ -101,7 +101,7 @@
         "text": "Default"
       }
     ],
-    "endWaitMs": 12409,
+    "endWaitMs": 14133,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

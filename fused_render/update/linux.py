@@ -217,16 +217,12 @@ class UpdateManager(_base.UpdateManager):
         # complete but the AppImage is untouched, which is still the point
         # where cancelling costs nothing.
         self._job_report()
-        if self._cancel_requested():
-            common.discard(downloaded)
-            raise common.UpdateCancelled("cancelled after download")
+        self._begin_swap(downloaded)
         # Downloading is over: from here on the AppImage is being replaced,
         # and there is no point between chmod and os.replace() where
         # stopping would leave anything better than finishing does — so the
         # row drops its Cancel and its numbers and says what it is doing
         # instead.
-        with self._lock:
-            self._phase = "installing"
         self._job_report(detail=PHASE_INSTALLING, message="", done=None,
                          total=None, cancellable=False)
         # …and it has to keep saying it: the swap itself reports no progress,
