@@ -529,7 +529,7 @@ describe('Preferences', () => {
     await expect(head(browser, 'Local apps', 'Community')).toBeVisible();
 
     await appItem.click();
-    await expect(browser.frameLocator('iframe[title="Apps"]').getByRole('textbox', 'What do you want to build?')).toBeVisible();
+    await expect(browser.frameLocator('iframe[title="Apps"]').getByRole('heading', 'Local apps')).toBeVisible();
   });
 
   test('with Tasks on the left on, the tab bar\'s + menu\'s Files row opens a list headed by the user directory and S3 Buckets', async ({ app, browser, prefs }) => {
