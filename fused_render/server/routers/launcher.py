@@ -193,10 +193,11 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     is searched. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
+    # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
     palette = view == "palette"
     type_ = type if type in launcher.FILTER_TYPES else ""
     if palette and type_ == "task":
-        # Cmd+K does not search tasks (D1652 follow-on): the type is a filter
+        # Cmd+K does not search tasks (D1654): the type is a filter
         # it does not offer, so it answers with nothing, never a 400.
         return {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
                 "files_reason": "", "remote": [], "mixed": []}

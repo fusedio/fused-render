@@ -55,31 +55,18 @@ describe('Tabs', () => {
     await expect(tabs.getByRole('tab', 'Home')).toHaveAttribute('aria-selected', 'false');
   });
 
-  test('New app in the New tab menu opens the New app dialog', async ({ app, agent, browser, screen }) => {
-    const dialog = screen.getByRole('dialog', 'New app');
-    // The dialog's idea chips are a Math.random shuffle (starterPrompts.tsx),
-    // and the recording checks the chips on its end screen: seed the shuffle
-    // so it replays. A seeded generator, not a constant, so nothing that
-    // draws several ids in a row gets the same one twice.
-    await browser.addInitScript((seed: number) => {
-      let state = seed;
-      Math.random = () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    }, 2026);
+  test('App in the New tab menu opens the Apps page', async ({ app, browser }) => {
     await app.open('/home');
-    // The Home page, not just the strip: a recording made while the shell
-    // was still loading needed extra taps to keep the menu open.
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
 
-    await agent.act('open the New tab menu and choose New app');
+    await browser.locator('.ws-strip-new').click();
+    const appItem = browser.locator('.ws-newmenu-add:has-text("App")');
+    await expect(appItem).toHaveText(/^\+\s*App$/);
+    await appItem.click();
 
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('textbox', 'What do you want to build?')).toBeVisible();
-    await expect(dialog.getByRole('button', 'Build it')).toBeDisabled();
+    const apps = browser.frameLocator('iframe[title="Apps"]');
+    await expect(apps.getByRole('textbox', 'What do you want to build?')).toBeVisible();
+    await expect(apps.getByRole('button', 'Build it')).toBeDisabled();
   });
 
   // Plain locators (D1636): the menu's first row is a Search field; what is

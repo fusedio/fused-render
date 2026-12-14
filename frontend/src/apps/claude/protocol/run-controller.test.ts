@@ -574,7 +574,14 @@ describe("start → poll → done", () => {
       poll: () => poll({ done: true, text: "ok", segments: [text("ok")] }),
     });
     const key = controller.postOptimisticUser("parked line", "queued");
-    await controller.sendFollowUp("parked line", { optimisticKey: key, orStart: true });
+    // The page hears it before the `start` goes, so it can shut its send latch.
+    const opened: number[] = [];
+    await controller.sendFollowUp("parked line", {
+      optimisticKey: key,
+      orStart: true,
+      onOpensTurn: () => opened.push(agent.of("start").length),
+    });
+    expect(opened).toEqual([0]);
     expect(agent.of("start")).toHaveLength(1);
     expect(agent.of("start")[0]!.fields).toMatchObject({ message: "parked line" });
     expect(users(controller).map((t) => t.text)).toEqual(["parked line"]);
@@ -622,6 +629,50 @@ describe("start → poll → done", () => {
     expect(users(controller).map((t) => t.text)).toEqual(["A", "B"]);
     expect(returned).toEqual([]);
     expect(stranded).toEqual([]);
+  });
+
+  test("an `orStart` follow-up behind a SLOW start keeps waiting, then follows it in", async () => {
+    // A cold CLI spawn outlasts the old fixed 3 s (15 laps × 200 ms): the
+    // second line gave up and came back "no run to attach" while the turn it
+    // was waiting for was still coming up. It waits as long as the gate is held.
+    let openStart!: () => void;
+    const held = new Promise<void>((resolve) => {
+      openStart = resolve;
+    });
+    let laps = 0;
+    const agent = fakeAgent({
+      start: async () => {
+        await held;
+        return { run_id: "r2", session_id: "s2" };
+      },
+      send: () => ({ sent: true as const }),
+      // Live until B has been sent into it, so the run cannot end before the
+      // waiting line sees it.
+      poll: () =>
+        agent.of("send").length
+          ? poll({ done: true, text: "ok", segments: [text("ok")] })
+          : poll({ segments: [text("ok")] }),
+    });
+    const controller = createChatController({
+      file: "/proj/app.py",
+      params: createMemoryParamsStore(),
+      run: agent.run,
+      // Forty sleeps: both lines' first 15-lap waits (30), then ten more of B's
+      // alone, past where the old road gave up. The start answers then.
+      sleep: () => {
+        if (++laps === 40) openStart();
+        return Promise.resolve();
+      },
+      now: () => 1_000,
+      wallClock: () => 1_000,
+      hasPane: () => true,
+    });
+    const a = controller.sendFollowUp("A", { orStart: true });
+    const b = controller.sendFollowUp("B", { orStart: true });
+    await Promise.all([a, b]);
+    expect(agent.of("start").map((c) => c.fields.message)).toEqual(["A"]);
+    expect(agent.of("send").map((c) => c.fields.message)).toEqual(["B"]);
+    expect(controller.getState().trouble).toBeNull();
   });
 
   test("a dead host, a refusal or a respawn all fall through to `start`", async () => {
