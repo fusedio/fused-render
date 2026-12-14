@@ -125,7 +125,9 @@ export function canSkipRegrow(
  *  CSS `field-sizing: content` would delete this hook outright. Deliberately
  *  not used: it is Chromium-only, and these sheets are not Chromium-only
  *  sheets. Revisit when Safari and Firefox ship it. */
-export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
+// A persistent draft may outlive its textarea. Refit and reattach the
+// observer when a dialog mounts a fresh element with the same value.
+export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES, mounted = true) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const fitRef = useRef<GrowFit | null>(null);
   const grow = useCallback(() => {
@@ -187,7 +189,7 @@ export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
   }, [maxLines]);
   // Layout effect, not effect: this runs between React writing the value and
   // the browser painting, so the box is never on screen at the wrong height.
-  useLayoutEffect(grow, [grow, value]);
+  useLayoutEffect(grow, [grow, value, mounted]);
   // THE WIDTH COMES FROM THE ENTRY, not from `box.clientWidth`: a read in the
   // callback is a forced layout whenever anything earlier in the frame wrote,
   // and dragging a panel's edge delivers one of these per pointer move. The
@@ -239,7 +241,7 @@ export function useAutoGrow(value: string, maxLines = COMPOSER_MAX_LINES) {
       observer.disconnect();
       fonts?.removeEventListener?.("loadingdone", forget);
     };
-  }, [grow]);
+  }, [grow, mounted]);
   // The chat text zoom changes the box's line height without touching its
   // width, so the observer above never hears it: re-fit on the zoom's event.
   useEffect(() => {

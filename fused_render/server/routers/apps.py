@@ -68,6 +68,8 @@ from fastapi.responses import JSONResponse
 
 from fused_render import _platform, app_hidden, app_listing, fused_api_version, schedule
 from fused_render.server.common import _error, _require_fused
+from fused_render._view_url_codec import app_page_path, explorer_view_path
+from fused_render.shell import bookmarks
 from fused_render.shell.prefs import VALID_DEFAULT_MODELS
 from fused_render.shell.seed import fused_dir
 
@@ -180,18 +182,35 @@ def _matches(row: dict, tag: str | None, category: str | None, q: str) -> bool:
     return True
 
 
+AppSort = Literal["recent", "edited", "name", "oldest"]
+
+
 def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
-                q: str, fresh: bool) -> dict:
-    """One page of the hub: filter, sort and slice the discovery rows, then
-    hydrate only the slice. The order is the SERVER's (recency descending,
-    then name case-folded) and the client appends pages as they come, so the
-    tiebreak is fixed here rather than re-sorted per page on the client.
-    `tags` and `categories` are the chip rows for the WHOLE catalog — a chip
-    row derived from one page would lose options as the rest arrived."""
+                q: str, fresh: bool, sort: AppSort = "recent", starred: bool = False) -> dict:
+    """Filter and sort the entire snapshot before slicing. Only hydrate the page."""
     rows = _discovery_rows(fresh)
     q = q.strip().lower()
     shown = [r for r in rows if _matches(r, tag, category, q)]
-    shown.sort(key=lambda a: (-_app_recency(a), a["name"].casefold()))
+    if starred:
+        # Match the entry opened by the card and the project's own page.
+        # A saved view with extra parameters remains a separate bookmark.
+        urls = bookmarks.bookmark_urls()
+        shown = [
+            r for r in shown
+            if explorer_view_path(r.get("entry") or r.get("entry_html") or r["path"]) in urls
+            or app_page_path(r["path"]) in urls
+        ]
+
+    def order(row):
+        if sort == "recent":
+            return (-_app_recency(row), row["name"].casefold())
+        name = (row.get("title") or row["name"]).casefold()
+        if sort == "name":
+            return (name, row["path"])
+        edited = row.get("updated_at") or 0
+        return (not edited, -edited if sort == "edited" else edited, name, row["path"])
+
+    shown.sort(key=order)
     # Copy, then hydrate: the snapshot's rows are shared between requests and
     # `hydrate_app` fills its row in place.
     page = [app_listing.hydrate_app(dict(r)) for r in shown[offset:offset + limit]]
@@ -211,7 +230,8 @@ def _paged_apps(offset: int, limit: int, tag: str | None, category: str | None,
 
 @router.get("/api/apps")
 def api_apps(offset: int = 0, limit: int | None = None, tag: str | None = None,
-             category: str | None = None, q: str = "", fresh: int = 0):
+             category: str | None = None, q: str = "", fresh: int = 0,
+             sort: AppSort = "recent", starred: bool = False):
     """The hub's catalog. With `limit`, one PAGE of it (`_paged_apps`):
     `{apps, offset, limit, total, total_all, tags, categories}`, filtered and
     sorted server-side from the discovery snapshot. Without `limit`, the
@@ -219,7 +239,7 @@ def api_apps(offset: int = 0, limit: int | None = None, tag: str | None = None,
     share and the onboarding step read that and are unchanged by paging."""
     if limit is not None:
         return _paged_apps(
-            max(0, offset), max(1, min(limit, 200)), tag, category, q, bool(fresh)
+            max(0, offset), max(1, min(limit, 200)), tag, category, q, bool(fresh), sort, starred
         )
     from fused_render import registered_apps
 

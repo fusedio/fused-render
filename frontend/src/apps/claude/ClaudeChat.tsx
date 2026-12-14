@@ -23,6 +23,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1223,7 +1224,11 @@ function ChatBody(props: ChatBodyProps) {
   // no look at it, no page signal handled. Its target is
   // told there is no page (ChatView), and the hand-over below releases it.
   const foreignHidden = foreign && !!props.seatHidden;
-  useEffect(() => {
+  // THE FIRST LOOK BEFORE THE FIRST PAINT (owner, 2026-12-14: "header of
+  // sidebar … flashes"): a layout effect, so a chat mounted as its tab comes
+  // on screen (the panel's home following the tab) paints its tools as the
+  // page has them — not disabled for a frame or two, then lit.
+  useLayoutEffect(() => {
     if (!foreign || foreignHidden) {
       if (!foreign) {
         foreignLast.current = { page: null, since: null };
@@ -1249,7 +1254,9 @@ function ChatBody(props: ChatBodyProps) {
     annRef.current?.target.poll();
   }, [foreign, foreignHidden]);
   const pageSignal = props.pageSignal;
-  useEffect(() => {
+  // …and a switch under a chat that stays: the tools change in the frame
+  // that shows the new tab, with the head's tags (same reason).
+  useLayoutEffect(() => {
     if (!foreign || foreignHidden || pageSignal === undefined) return;
     // THE ANNOTATION TARGET TOO, AT ONCE. It finds a moved frame on its own
     // 750 ms poll, and the tools wait on its answer (`ann.capable`): without
@@ -8121,6 +8128,7 @@ function ChatBody(props: ChatBodyProps) {
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
+            holdsPanelDraft={foreign && !seatHidden}
           />
         )}
         {/* THE NOTE COMPOSER'S IDLE HOME (T:7291): ONE node, parked in the chat

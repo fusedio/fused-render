@@ -1,4 +1,4 @@
-// The S3 home's folder rows and its dashboard's one-line summary (D1653),
+// The S3 home's folder rows and its dashboard's one-line summary (D1669),
 // pure so the naming, order and "can it open" rules are pinned by a test.
 // shell/S3Home.tsx draws them. Also its search's rows and count pin, in the
 // folder search's own terms (Listing.tsx).

@@ -1,5 +1,5 @@
 // The S3 home: the explorer's bare `s3://` location (platform/lib/remote.ts
-// REMOTE_HOME, URL `/explorer/view/s3%3A`). A folder view (D1653): each S3
+// REMOTE_HOME, URL `/explorer/view/s3%3A`). A folder view (D1669): each S3
 // index attached to the signed-in account is a folder row in the explorer's
 // own row markup (s3-home-lib.ts decides name, order and whether it opens),
 // searched from the crumb bar's own box, as a bucket's folder is (the
@@ -496,7 +496,7 @@ function SearchTable({
   );
 }
 
-// -- the folder view (D1653) ----------------------------------------------------
+// -- the folder view (D1669) ----------------------------------------------------
 
 /** Whether the dashboard was left open: this window's own memory
  *  (sessionStorage, SPEC §52's "tab" kind — a fold's state, like the Tasks
@@ -649,7 +649,7 @@ function S3HomeBody({ home }: { home: string }) {
   const [origin] = useState(() => s3HomeOrigin(new URLSearchParams(location.search).get("sel")));
   const [highlight, setHighlight] = useState<number | null>(null);
   const ranked = useRankedSearchEnabled();
-  // THE BAR'S BOX (D1653): the crumb bar's merged search field, as over a
+  // THE BAR'S BOX (D1669): the crumb bar's merged search field, as over a
   // bucket's own folder. Focused, it holds the page's own address (`s3://`)
   // until something is typed; that untouched text is no search. A local path
   // (`~/…`, `/…`) is an address, opened by Enter as in any folder; anything
@@ -734,7 +734,7 @@ function S3HomeBody({ home }: { home: string }) {
     );
   };
 
-  // THE FOLDER ROWS (D1653). The keyboard is the listing's own
+  // THE FOLDER ROWS (D1669). The keyboard is the listing's own
   // (useListingSelection): Up/Down/Home/End move the selected row, Enter opens
   // it, Escape drops it, a printable key starts a search. Bound to the
   // document, from the search box or with nothing focused, so a focused
@@ -1020,7 +1020,7 @@ function S3HomeBody({ home }: { home: string }) {
   return wrap(
     // The explorer's folder frame (Listing.tsx: .listing > .listing-split >
     // .listing-main > .listing-scroll), so the rows sit where a bucket's own
-    // rows do and going in and out reads as one file browser (D1653).
+    // rows do and going in and out reads as one file browser (D1669).
     <div className="listing">
       <div className="listing-split">
         <div className="listing-main">

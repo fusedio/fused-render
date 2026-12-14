@@ -3492,7 +3492,11 @@ export interface AppsPage {
   categories: string[];
 }
 
+export type GallerySort = "edited" | "name" | "oldest";
+
 export interface AppsPageParams {
+  sort?: GallerySort;
+  starred?: boolean;
   offset: number;
   limit: number;
   tag?: string | null;
@@ -3511,6 +3515,8 @@ export function getAppsPage(p: AppsPageParams, signal?: AbortSignal): Promise<Ap
   if (p.tag) params.set("tag", p.tag);
   if (p.category) params.set("category", p.category);
   if (p.q) params.set("q", p.q);
+  if (p.sort) params.set("sort", p.sort);
+  if (p.starred) params.set("starred", "1");
   if (p.fresh) params.set("fresh", "1");
   return getJson<AppsPage>(`/api/apps?${params.toString()}`, { signal });
 }
