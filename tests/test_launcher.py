@@ -424,6 +424,12 @@ def test_bot_results_are_their_own_group_with_the_experts(home, monkeypatch):
     assert got[1]["url"] == "/bots/e1" and got[1]["face"] == {} and got[1]["kind"] == "bot"
     assert not any(r.get("kind") == "bot" for r in launcher.results("data"))
 
+    def boom():
+        raise RuntimeError("bots store gone")
+
+    monkeypatch.setattr(dock, "_bot_rows", boom)
+    assert [r["id"] for r in launcher.bot_results("data")] == ["e1"]
+
 
 # ---- task rows ---------------------------------------------------------------
 
@@ -450,6 +456,8 @@ def test_task_results_match_title_and_number_open_first():
     # The number finds it; a letters-in-order match does not ("lnchr" is only a subsequence).
     assert [r["path"] for r in launcher.task_results("task-003", rows)] == ["c"]
     assert launcher.task_results("lnchr", rows) == []
+    # Letters alone never match by number: every id reads "TASK-…".
+    assert launcher.task_results("sk-", rows) == []
     row = launcher.task_results("unrelated", rows)[0]
     assert row["kind"] == "task" and row["id"] == "TASK-003" and row["url"] == "/tasks?peek=c"
     assert row["name"] == row["title"] == "Unrelated" and row["status"] == "done"

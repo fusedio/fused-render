@@ -523,7 +523,7 @@ def _bot_registry() -> list[dict]:
         bots = dock._bot_rows()  # noqa: SLF001 — the Dock's reader, deliberately shared
     except Exception:  # noqa: BLE001 — see docstring
         logger.debug("bot rows failed", exc_info=True)
-        return []
+        return _expert_rows()  # the experts are their own store: still listed
     pinned = sorted((b for b in bots if b["pinned"]), key=lambda b: (b["name"].casefold(), b["id"]))
     rest = sorted((b for b in bots if not b["pinned"]), key=lambda b: -b["updated"])
 
@@ -609,7 +609,9 @@ def task_results(query: str, rows: list[dict], limit: int = TASK_RESULTS) -> lis
         score = _score(q, {"name": title})
         if score is not None and score >= 30:
             score = None
-        if tid and q in tid.lower() and (score is None or score > 5):
+        # By number only when the query has a digit: every id reads "TASK-…",
+        # so "t" or "task" alone would match them all.
+        if tid and any(c.isdigit() for c in q) and q in tid.lower() and (score is None or score > 5):
             score = 5
         if score is None:
             continue
