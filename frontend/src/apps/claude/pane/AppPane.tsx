@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../styles/pane.css";
 import { statPath, type StatResult } from "@platform/lib/api";
 import { runAppEntry } from "../protocol/agent";
-import { knownNoun, rememberNoun } from "./known-nouns";
+import { forgetNoun, knownNoun, rememberNoun } from "./known-nouns";
 import type { ParamsStore } from "../params/store";
 import { LeftModePicker, leftBarShown } from "./LeftModePicker";
 import type { NarrowViewState } from "./useNarrowView";
@@ -306,7 +306,11 @@ export function usePaneState(opts: UsePaneStateOptions): PaneState {
         // driving detached nodes (T:5865-5868).
         // `noPane` is the LATCH's answer, not a constant: a CHAT_ONLY mount has
         // already entered no-pane above and a failed stat does not give it one.
-        setState((prev) => ({ ...prev, status: "error", error: message, noPane: flag.current }));
+        // A remembered noun the mount started on is no longer the target's
+        // (its stat failed): the error shows with no noun, as it did before
+        // nouns were remembered, and the next mount starts blank.
+        if (file) forgetNoun(file);
+        setState((prev) => ({ ...prev, status: "error", error: message, noPane: flag.current, noun: "", paneNoun: "preview" }));
         live.current.watcher?.pushLog("error", "the left pane could not open the preview: " + message);
       } finally {
         if (!cancelled) settle();

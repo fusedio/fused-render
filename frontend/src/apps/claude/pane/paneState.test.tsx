@@ -223,6 +223,29 @@ test("a primed target starts even its first mount on its noun", async () => {
   expect(m.nouns[0]).toBe("file");
 });
 
+test("a remembered target whose stat now fails loses its noun, and its next mount starts blank", async () => {
+  const pending = heldFetch();
+  const first = mountChatOnly("/w/gone.md");
+  await act(async () => {
+    pending.find((p) => p.path === "/w/gone.md")!.send();
+    await Promise.resolve();
+  });
+  expect(last(first.nouns)).toBe("file");
+  first.unmount();
+
+  // The file is deleted: the next mount starts on the remembered noun, its
+  // stat fails, and the noun goes with it.
+  globalThis.fetch = (() => Promise.resolve(new Response("gone", { status: 404 }))) as unknown as typeof fetch;
+  const again = mountChatOnly("/w/gone.md");
+  expect(again.nouns[0]).toBe("file");
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(last(again.nouns)).toBe("");
+  again.unmount();
+  expect(mountChatOnly("/w/gone.md").nouns[0]).toBe("");
+});
+
 test("a target never statted still starts blank, and a pane target always does", async () => {
   const pending = heldFetch();
   expect(mountChatOnly("/w/new.md").nouns[0]).toBe("");

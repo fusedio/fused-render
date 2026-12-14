@@ -27,6 +27,12 @@ export function rememberNoun(file: string, nouns: Nouns): void {
   known.set(file, { noun: nouns.noun, paneNoun: nouns.paneNoun });
 }
 
+/** Forget what `file` statted to: its stat just failed (deleted, moved), so
+ *  the next mount must not start on a noun the target no longer has. */
+export function forgetNoun(file: string): void {
+  known.delete(file);
+}
+
 /** Stat a chat-only target ahead of its mount, so even its FIRST mount starts
  *  on its noun (the workspace panel asks this for each open tab's home while
  *  it shows a home, before a switch can bring one). Once per target; a failed
