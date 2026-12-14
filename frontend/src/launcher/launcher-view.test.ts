@@ -254,6 +254,19 @@ describe("the launcher view", () => {
     expect(m.picks).toEqual([B]);
   });
 
+  test("cancelQueued drops a typed-ahead ↩: the late reply opens nothing", async () => {
+    const m = mount();
+    m.view.shown();
+    m.net.waiting[0].land([A]);
+    await settle();
+    m.type("be");
+    m.key("Enter");
+    m.view.cancelQueued();
+    m.net.waiting[1].land([B, A]);
+    await settle();
+    expect(m.picks).toEqual([]);
+  });
+
   test("typing after a queued ↩ cancels it, whichever reply lands", async () => {
     const m = mount();
     m.view.shown();

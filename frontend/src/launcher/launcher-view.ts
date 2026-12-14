@@ -90,6 +90,8 @@ export interface LauncherView {
   readonly input: HTMLInputElement;
   /** An opening: the field emptied and focused, the kept list shown, the recents asked for. */
   shown(): void;
+  /** The panel went away: a ↩ typed ahead of its reply must not open anything when the reply lands. */
+  cancelQueued(): void;
   /** Draw again (the Bots gate changed). */
   refresh(): void;
   focus(): void;
@@ -678,6 +680,9 @@ export function mountLauncherView(root: HTMLElement, host: LauncherViewHost): La
   return {
     panel,
     input: q,
+    cancelQueued() {
+      state.queuedEnter = false;
+    },
     shown() {
       q.value = "";
       state.stash = null;
