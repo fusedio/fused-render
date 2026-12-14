@@ -17,7 +17,7 @@ const realLocation = (globalThis as { location?: unknown }).location;
 afterAll(() => {
   (globalThis as { location?: unknown }).location = realLocation;
 });
-const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasTopSlot, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
+const { crumbMenu, entryMenu, openInRow, canvasCloneOf, canvasScopeOf, appSettingsUrl, canRenameBase, appOpenSearch } = await import(
   "@apps/explorer/lib/bar-menus"
 );
 
@@ -180,17 +180,11 @@ test("app folder relabels keep the row's own action", () => {
   expect(called).toEqual(["rename", "dup"]);
 });
 
-test("canvas: Open as Canvas | Download canvas | Reveal · Send to bot, then the surface's groups", () => {
-  const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
-  const head = ["Open as Canvas", "—", "Download canvas", "Reveal in Finder", "Send to bot…"];
-  expect(labels(entryMenu("canvas", bar))).toEqual([
-    "Open as Canvas",
-    "—",
-    "Download canvas",
-    "Reveal in Finder",
-    "—",
-    "Send to bot…",
-  ]);
+test("canvas: Open as Canvas · Open in Workbench | Download canvas | Reveal · Send to bot, then the surface's groups", () => {
+  const bar = { ...appBar(), open: rows("Open as Canvas", "Open in Workbench"), share: rows("Download canvas") };
+  const head = ["Open as Canvas", "Open in Workbench", "—", "Download canvas", "—", "Reveal in Finder", "Send to bot…"];
+  // One list on every surface (owner, 2026-12-14): the bar's has no other groups.
+  expect(labels(entryMenu("canvas", bar))).toEqual(head);
   expect(
     labels(entryMenu("canvas", { ...bar, create: rows("New Folder…", "New File…"), clipboard: rows("Paste") })),
   ).toEqual([...head, "—", "New Folder…", "New File…", "Paste"]);
@@ -204,10 +198,12 @@ test("canvas: Open as Canvas | Download canvas | Reveal · Send to bot, then the
       }),
     ),
   ).toEqual([...head, "—", "Cut", "Copy", "Paste", "Compress", "—", "Delete"]);
+  // On the canvas itself there is no Open as Canvas: Open in Workbench leads.
+  expect(labels(entryMenu("canvas", { ...bar, open: rows("Open in Workbench") }))[0]).toBe("Open in Workbench");
 });
 
 test("canvas.toml wears its canvas's menu, as index.html wears the app's", () => {
-  const bar = { ...appBar(), open: rows("Open as Canvas"), share: rows("Download canvas") };
+  const bar = { ...appBar(), open: rows("Open as Canvas", "Open in Workbench"), share: rows("Download canvas") };
   expect(labels(entryMenu("canvasFile", bar))).toEqual(labels(entryMenu("canvas", bar)));
   expect(labels(entryMenu("canvasFile", bar))).not.toContain("App settings");
 });
@@ -313,12 +309,17 @@ test("canvasCloneOf knows a clone by its path's shape only", () => {
   expect(canvasCloneOf("/Users/x/Fused/canvas/prod/user/alpha", undefined)).toBeNull();
 });
 
-test("canvasTopSlot: one level under canvas/, a canvas.toml decides", () => {
+test("canvasScopeOf names a canvas folder's scope", () => {
   const fused = "/Users/x/Fused";
-  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", fused)).toBe(true);
-  expect(canvasTopSlot("/Users/x/Fused/canvas/prod/user", fused)).toBe(false);
-  expect(canvasTopSlot("/Users/x/Fused/canvas", fused)).toBe(false);
-  expect(canvasTopSlot("/Users/x/Fused/canvas/old_canvas", undefined)).toBe(false);
+  expect(canvasScopeOf("/Users/x/Fused/canvas/prod/user/alpha", fused)).toBe("user");
+  expect(canvasScopeOf("/Users/x/Fused/canvas/prod/team/alpha/", fused)).toBe("team");
+  expect(canvasScopeOf("/Users/x/Fused/canvas/prod/public/alpha", fused)).toBe("public");
+  expect(canvasScopeOf("/Users/x/Fused/canvas/old_canvas", fused)).toBeNull();
+  expect(canvasScopeOf("/Users/x/Fused/canvas/prod/team/alpha", undefined)).toBeNull();
+});
+
+test("an old canvas straight under canvas/ is a plain folder", () => {
+  expect(canvasCloneOf("/Users/x/Fused/canvas/old_canvas", "/Users/x/Fused")).toBeNull();
 });
 
 // -- appSettingsUrl ------------------------------------------------------------

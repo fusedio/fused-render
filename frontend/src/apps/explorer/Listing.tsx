@@ -44,7 +44,7 @@ import {
 } from "@platform/lib/router";
 import { dirname, join, normDir } from "@apps/explorer/lib/fs-actions";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { getAppEntry, statPath } from "@platform/lib/api";
+import { getAppEntry } from "@platform/lib/api";
 import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
@@ -57,7 +57,7 @@ import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { useClipboard } from "@apps/explorer/lib/fs-clipboard";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { OverflowMenu } from "@apps/explorer/BarMenu";
-import { canvasCloneOf, canvasTopSlot, entryMenu } from "@apps/explorer/lib/bar-menus";
+import { canvasCloneOf, entryMenu } from "@apps/explorer/lib/bar-menus";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { PromptDialog, ConfirmDialog } from "@apps/explorer/FsDialogs";
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
@@ -92,7 +92,7 @@ import { gitRowClass } from "@apps/explorer/listing/git-mark";
 import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
+import { CANVAS_ENTRY, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
@@ -134,8 +134,8 @@ export default function Listing({
   fsPath,
   provisional = false,
   barChrome = false,
-  hasWorkbenchMode = false,
   localQuery,
+  canvasModes = false,
 }: {
   fsPath: string;
   // `provisional`: this Listing is rendering inside the pre-stat loading
@@ -154,10 +154,11 @@ export default function Listing({
   // row instead of at the far end of the bar. False for every other host: the
   // learn variant has no crumb bar to claim.
   barChrome?: boolean;
-  /** The mode switch already opens this folder as a canvas. */
-  hasWorkbenchMode?: boolean;
   /** The host owns the URL. Seed its committed search and keep listing state local. */
   localQuery?: string;
+  /** The bar shows this canvas folder's Canvas | Listing switch: the
+   *  folder's own menus leave out "Open as Canvas" (the switch is it). */
+  canvasModes?: boolean;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
   // The resolution itself lives in useSnapshotForFolder (listing/), extracted
@@ -775,15 +776,8 @@ export default function Listing({
 
   // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
   const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
-  // A canvas folder: by its shape, or — one level under canvas/, where an
-  // environment folder sits too — by the canvas.toml this listing shows.
-  const folderCanvas =
-    !remote &&
-    appRowsEnabled &&
-    (!!canvasCloneOf(fsPath, fusedDir) ||
-      (canvasTopSlot(fsPath, fusedDir) &&
-        state.status === "ok" &&
-        state.entries.some((e) => e.name === CANVAS_ENTRY && !e.is_dir)));
+  // A canvas folder, by its shape.
+  const folderCanvas = !remote && appRowsEnabled && !!canvasCloneOf(fsPath, fusedDir);
 
   // THE FOLDER MENU — one list, three surfaces (the kebab, the background
   // right-click, the crumb bar's right-click through `folderMenuRef`), and the
@@ -807,8 +801,13 @@ export default function Listing({
       clipboard: own.clipboard,
     };
     if (folderCanvas) {
-      const { open, share } = canvasRows(normDir(fsPath));
-      return entryMenu("canvas", { ...rows, open: hasWorkbenchMode ? [] : open, share });
+      // The full canvas list, its open rows included: the mode switch's
+      // Canvas mode is a view of this folder, not these rows (owner,
+      // 2026-12-14 — one canvas list on every surface).
+      // Where the bar shows the Canvas | Listing switch, the switch is "Open
+      // as Canvas" (owner, 2026-12-14).
+      const { open, share } = canvasMenuRows(normDir(fsPath), home, { here: canvasModes });
+      return entryMenu("canvas", { ...rows, open, share });
     }
     return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
@@ -822,26 +821,12 @@ export default function Listing({
   // late answer upgrading the open menu); the entry page of THIS folder is
   // known already (`appEntryPath`) and gets the folder's own app rows.
   // `needsEntry`: the rows whose kind waits on that answer.
-  // One level under canvas/ the question is "does it hold a canvas.toml?"
-  // (an old-layout canvas, or an environment folder) — answered CANVAS_MARK;
-  // without one it is asked the app question, as its own folder view asks.
-  const fusedDirRef = useRef(fusedDir);
-  fusedDirRef.current = fusedDir;
-  const entryCacheRef = useRef(
-    makeEntryCache((path) => {
-      const appEntry = () => getAppEntry(path).then((r) => r.entry);
-      return canvasTopSlot(path, fusedDirRef.current)
-        ? statPath(join(path, CANVAS_ENTRY)).then((s) => (s.is_dir ? appEntry() : CANVAS_MARK), appEntry)
-        : appEntry();
-    }),
-  );
+  const entryCacheRef = useRef(makeEntryCache((path) => getAppEntry(path).then((r) => r.entry)));
   // A folder's app-ness is only as fresh as the listing that shows it: a new
   // listing (navigation, refresh, a dir-watch update) asks again.
   // An answer asked of an OLD listing (`listingGen` moved since the press)
   // is not trusted: the menu opens as a plain folder's, and a late upgrade is
   // dropped — the folder may have changed since. The menu itself still opens.
-  // `fusedDir` landing changes which question a row is asked (canvasTopSlot),
-  // so an answer cached before it is dropped too.
   const listingGen = useRef(0);
   useEffect(() => {
     entryCacheRef.current.clear();
@@ -875,7 +860,7 @@ export default function Listing({
         app: { rename: own.rename, duplicate: own.duplicate, reveal: own.reveal, bot: own.bot },
       };
     }
-    if (canvasCloneOf(row.path, fusedDir) || entry === CANVAS_MARK) return { kind: "canvas", ...canvasRows(row.path) };
+    if (canvasCloneOf(row.path, fusedDir)) return { kind: "canvas", ...canvasRows(row.path) };
     if (!entry) return undefined;
     return { kind: "app", ...appMenuRows({ dir: row.path, name: row.name, entry, sharing: appSharing }) };
   };

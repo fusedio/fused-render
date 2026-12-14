@@ -153,9 +153,9 @@ html.ws-framed #breadcrumb {
    is pinned into view from JS on every path change. */
 /* Shrink-to-fit, not grow-to-fill: the strip stops at the width of the path it
    holds, so the folder's search row can pin itself to the bar's right end. The
-   leftover room becomes bar background — which is click-to-edit exactly like the
-   strip itself (Breadcrumb's document-level click handler covers the whole bar),
-   so owning those pixels no longer buys the strip anything.
+   leftover room becomes bar background, which opens nothing: only a click inside
+   this strip opens the path field (Breadcrumb's clickInPathBox; owner,
+   2026-12-14).
 
    FULL BAR HEIGHT, and that is what makes the crumb hitboxes below possible:
    this is a scroll container, and a scroll container clips its children in BOTH
