@@ -2886,6 +2886,13 @@ def main() -> None:
                     page = launcher_mod.remote_page_for(key)
                     if page is not None:
                         _open_page_native(page, as_tab=False)
+                elif kind == "task":
+                    # A task row (launcher.task_results, key = the task's
+                    # key): the Tasks page with its chat in the side panel.
+                    # Never `_open_app_native`, which reads its key as a path.
+                    page = launcher_mod.task_page_for(key)
+                    if page is not None:
+                        _open_page_native(page, as_tab=False)
                 else:
                     _open_app_native(key, as_tab=False)
 

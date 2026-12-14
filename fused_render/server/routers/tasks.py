@@ -6734,6 +6734,20 @@ def _listing(at_least: int | None = None) -> tuple[list[dict], int]:
     return snap.rows, snap.generation
 
 
+def launcher_task_rows() -> list[dict]:
+    """The listing rows for the launcher and the in-app search's Tasks group
+    (`launcher.task_results`): whatever snapshot is held, never waited on —
+    a keystroke's answer may be a moment stale, never slow. While the first
+    build runs there are none yet; with no builder (tests, a server that
+    could not start it) the caller's own build, as `_listing` does."""
+    rows = snapshot_rows()
+    if rows is not None:
+        return rows
+    with _SNAP_COND:
+        serving = _builder_on
+    return [] if serving else _listing(0)[0]
+
+
 def _narrowed(only: frozenset | set, at_least: int | None = None) -> tuple[list[dict], int]:
     """The rows under the `only` keys, and the generation they stand for.
 

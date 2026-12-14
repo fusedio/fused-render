@@ -6,7 +6,7 @@ import type { DockFace } from "../dock/lib";
 import { initialsOf, tintIndex } from "../platform/ui/appstore/icon-tint";
 
 export interface LauncherRow {
-  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3";
+  kind?: "app" | "appfile" | "file" | "folder" | "bot" | "home" | "bots" | "canvas" | "new-canvas" | "s3" | "task";
   /** An `s3` row (launcher.py `_remote_row`): a folder in the bucket rather than an object. */
   is_dir?: boolean;
   home?: boolean;
@@ -22,19 +22,44 @@ export interface LauncherRow {
   face?: DockFace | null;
   status?: string;
   running?: boolean;
+  /** A bot row that is an expert (launcher.py `_expert_rows`). */
+  expert?: boolean;
+  /** A task row's own listing fields (launcher.py `task_results`): what the shell's task door (tasks-lib
+   *  `taskHref`) reads, so the in-app search opens a task where every other door does. `url` is the Tasks page
+   *  with its chat beside it, for a host that can only open a path (the native panel). */
+  task?: TaskDoorFields;
 }
-export interface LauncherReply { apps?: LauncherRow[]; files?: LauncherRow[]; files_reason?: string; remote?: LauncherRow[] }
+export interface TaskDoorFields {
+  key: string;
+  session_id?: string | null;
+  target?: string;
+  project?: string;
+  entry?: string;
+  entry_origin?: string;
+  canvas?: { env: string; name: string; file: string } | null;
+  status?: string;
+}
+export interface LauncherReply {
+  apps?: LauncherRow[];
+  bots?: LauncherRow[];
+  tasks?: LauncherRow[];
+  files?: LauncherRow[];
+  files_reason?: string;
+  remote?: LauncherRow[];
+}
 
 /** The reply as one list to select from. Empty query: apps, then files, then the bottom rows — last, so
  *  <modifier>+0 and the footer read the same. Typed query: the server already ranked the bottom rows among the
- *  apps, so its order stands, then files, then the S3 bucket rows (only ever sent for a typed query). */
+ *  apps, so its order stands, then the bots, the tasks, the files, then the S3 bucket rows (bots, tasks and S3
+ *  rows are only ever sent for a typed query). */
 export function orderRows(data: LauncherReply, text: string): {
   apps: LauncherRow[]; files: LauncherRow[]; remote: LauncherRow[]; filesReason: string; rows: LauncherRow[];
 } {
-  const apps = Array.isArray(data.apps) ? data.apps : [];
-  const files = Array.isArray(data.files) ? data.files : [];
-  const remote = Array.isArray(data.remote) ? data.remote : [];
-  const all = files.concat(remote);
+  const list = (v: LauncherRow[] | undefined) => (Array.isArray(v) ? v : []);
+  const apps = list(data.apps);
+  const files = list(data.files);
+  const remote = list(data.remote);
+  const all = list(data.bots).concat(list(data.tasks), files, remote);
   const rows = text.trim()
     ? apps.concat(all)
     : apps.filter((a) => !a.home).concat(all, apps.filter((a) => a.home));
@@ -78,8 +103,11 @@ export function rowSubtitle(app: LauncherRow, home?: string | null): string {
   if (app.kind === "canvas") return (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
   // "Create canvas <name>" (launcher.py `new_canvas_row`): where it will be made.
   if (app.kind === "new-canvas") return "New " + (ENV_LABELS[app.env || ""] || app.env || "") + " canvas";
-  // A bot has no path to show: its status when it is not idle (the Dock bubble's rule, dock/lib bubbleText).
-  if (app.kind === "bot") return app.status && app.status !== "idle" ? app.status : "";
+  // A bot has no path to show: its status when it is not idle (the Dock bubble's rule, dock/lib bubbleText); an
+  // expert says so.
+  if (app.kind === "bot") return app.status && app.status !== "idle" ? app.status : app.expert ? "Expert" : "";
+  // A task: its number and where it stands.
+  if (app.kind === "task") return [app.id, taskStatusWord(app.status)].filter(Boolean).join(" · ");
   // A file row names its folder: the name is already the title.
   if (app.kind === "file" || app.kind === "folder") return tildePath(parentPath(app.path), home);
   // A bucket row names the folder it sits in, as an address: the bucket's own row reads as the bucket.
@@ -100,13 +128,36 @@ export function rowHint(rows: readonly LauncherRow[], i: number, query: string, 
   return i < 9 ? sym + (i + 1) : "";
 }
 
-/** Which group a row is drawn in: "" for a bottom row, else apps (apps, bots, canvases), files, or the S3 rows.
- *  A "Files" / "S3" header goes above the first row of its group. */
-export function rowSection(app: LauncherRow): "" | "apps" | "files" | "remote" {
+/** A task status as a word (the Workspace's `statusWord`, without the facts only the full listing has). */
+export function taskStatusWord(status: string | undefined): string {
+  switch (status) {
+    case "upcoming": return "Upcoming";
+    case "queued": return "Queued";
+    case "in_progress": return "Running";
+    case "needs_attention": return "Needs attention";
+    case "blocked": return "Blocked";
+    case "archived": return "Archived";
+    case undefined: case "": return "";
+    default: return "Done";
+  }
+}
+
+export type RowSection = "" | "apps" | "bots" | "tasks" | "files" | "remote";
+
+/** Which group a row is drawn in: "" for a bottom row, else apps (apps, canvases), bots, tasks, files, or the S3
+ *  rows. Every group but the apps gets a header (`SECTION_TITLE`) above its first row. */
+export function rowSection(app: LauncherRow): RowSection {
   if (app.home) return "";
   if (app.kind === "s3") return "remote";
+  if (app.kind === "bot") return "bots";
+  if (app.kind === "task") return "tasks";
   return app.kind === "file" || app.kind === "folder" ? "files" : "apps";
 }
+
+/** A group's header, or "" for one drawn without (the apps, the bottom rows). */
+export const SECTION_TITLE: Record<RowSection, string> = {
+  "": "", apps: "", bots: "Bots", tasks: "Tasks", files: "Files", remote: "S3",
+};
 
 /** Is there nothing to show? Under an empty query the bottom rows are always there, so "nothing" is nothing but
  *  them; under a typed query they are ranked results like any other, so only a bare list is empty. */
@@ -115,9 +166,9 @@ export function listIsEmpty(rows: readonly LauncherRow[], query: string): boolea
 }
 
 export function emptyCopy(text: string, filesReason: string): { line: string; tip: string } {
-  const line = text ? `No app, bot or file matches “${text}”` : "Nothing opened yet";
+  const line = text ? `No app, task, bot or file matches “${text}”` : "Nothing opened yet";
   let tip = "";
-  if (!text) tip = "Type to search every app in your workspace, your bots, and the files and folders in your home"
+  if (!text) tip = "Type to search every app in your workspace, your tasks, bots and experts, and the files and folders in your home"
     + " (and your canvases and indexed S3 buckets, with Canvases on).";
   else if (filesReason === "scanning") tip = "The file index is still scanning — files appear once it has covered your home folder.";
   else if (filesReason) tip = "Files are searched from the index; your home folder is not indexed yet (Preferences → Index).";
@@ -136,14 +187,18 @@ export const FILE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
   + '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
 export const FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
   + '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+// A task: a speech bubble, the chat it is.
+export const TASK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+  + '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.8A8 8 0 1 1 21 12z"/></svg>';
 // "Create canvas <name>": a plus.
 export const NEW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
   + '<path d="M12 5v14M5 12h14"/></svg>';
 
-/** The line-drawn glyph a file, folder, S3 or "Create canvas" row wears; null for a row that wears an icon, a face
- *  or a tile instead (a canvas wears `canvasTile`). */
+/** The line-drawn glyph a file, folder, S3, task or "Create canvas" row wears; null for a row that wears an icon,
+ *  a face or a tile instead (a canvas wears `canvasTile`). */
 export function rowGlyph(app: LauncherRow): string | null {
   if (app.kind === "new-canvas") return NEW_SVG;
+  if (app.kind === "task") return TASK_SVG;
   const sect = rowSection(app);
   if (sect !== "files" && sect !== "remote") return null;
   return app.kind === "folder" || (app.kind === "s3" && app.is_dir) ? FOLDER_SVG : FILE_SVG;

@@ -1828,9 +1828,13 @@ class WindowManager:
         # one) in the front host window (SPEC §56 WS-52).
         if as_tab and self.send_to_host(None, url):
             return
+        # A path with a query (a launcher task row's `/tasks?peek=<key>`) is
+        # that page AS ASKED: a window on the same path showing something else
+        # is not it.
+        want = urllib.parse.urlsplit(path)
         for w in reversed(self._windows):
-            current = w.current_url() or ""
-            if urllib.parse.urlsplit(current).path == path:
+            current = urllib.parse.urlsplit(w.current_url() or "")
+            if current.path == want.path and (not want.query or current.query == want.query):
                 w.show()
                 return
         self.open(url)
