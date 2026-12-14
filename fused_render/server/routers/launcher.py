@@ -183,7 +183,7 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
     empty. Nothing typed → nothing searched."""
     reply: dict = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
                    "files_reason": "", "remote": []}
-    if type_ == "page":  # the Pages tab: every page for no text (the list's own order), else ranked
+    if type_ == "page":  # the Pages filter: every page for no text (the list's own order), else ranked
         reply["pages"] = launcher.page_results(q, limit=len(launcher.page_rows()))
         return reply
     if not q.strip():
@@ -235,7 +235,7 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
 
     ``type`` (file/app/canvas/task/bot/s3; anything else is ignored) searches
     that one group only, more deeply, the others empty; with no query nothing
-    is searched. ``type=page`` (``view=palette`` only) is Cmd+K's Pages tab:
+    is searched. ``type=page`` (``view=palette`` only) is Cmd+K's Pages filter:
     ``pages``, every page for no query, else the matching ones best first. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""

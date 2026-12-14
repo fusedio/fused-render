@@ -120,8 +120,8 @@ describe('Tabs', () => {
     await expect(hit.locator('.lv-meta').filter({ hasText: 'Task' })).toBeVisible();
   });
 
-  // Plain locators throughout: an agent.act must not end on Preferences' File index group (real-HOME data).
-  test('the search has no shell row, and its Pages tab opens a Preferences group', async ({ app, browser }) => {
+  // Plain locators throughout: no agent.act (real-HOME data).
+  test('the search has no shell row, and the Pages filter opens Preferences', async ({ app, browser }) => {
     await app.open('/home');
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
 
@@ -135,9 +135,10 @@ describe('Tabs', () => {
     await expect(browser.locator('.lv-row').filter({ hasText: 'Open the shell' })).toHaveCount(0);
 
     await browser.locator('input.lv-q').fill('');
-    await browser.locator('.lv-tab').filter({ hasText: 'Pages' }).click();
-    await browser.locator('input.lv-q').fill('file index');
-    const hit = browser.locator('.lv-row').filter({ hasText: 'File index' });
+    await browser.locator('input.lv-q').fill(':pages ');
+    await expect(browser.locator('.lv-token')).toHaveText('Pages');
+    await browser.locator('input.lv-q').fill('preferences');
+    const hit = browser.locator('.lv-row').filter({ hasText: 'Preferences' });
     await expect(hit).toBeVisible();
     await hit.click();
 

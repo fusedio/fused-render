@@ -6062,6 +6062,7 @@ Amends D1643.
 - **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
 
 ## D1653: Cmd+K becomes a palette; both search hosts get type filters (2026-12-14)
+Amended by D1665.
 Amended by D1654.
 - **Decision.** `GET /api/launcher` takes `type` (file, app, canvas, task, bot, s3; anything else is ignored) and `view=palette`. A `type` reply holds only that group (`:file` adds `files_total` and `files_more`, a 200-hit fetch cut to 20 rows). `view=palette` with no text adds `recents` (canvases, files, apps; at most 4 each); with text it adds `mixed`, one list ranked by `mixed_rank` (text score, then a bonus for apps, canvases and recents; the new-canvas row first; capped at 9). The default reply is unchanged. In the view, type filters (`:file ` typed first, or a chip; Backspace on an empty field, then Esc, takes it off) work in BOTH hosts. Palette mode (the compact look, recents heads, the mixed list, match marks, no ⌥digits or hints) is the app's Cmd+K ONLY (`host.palette`); the native ⌥Space page keeps its two-line rows.
 - **Why.** Cmd+K was a launcher list with heads and ⌥digit hints; as the one place to find canvases and files it needed to be one ranked list with recents and a way to narrow by type. The native page is a separate window with its own look, so it gets only the filters.
@@ -6102,5 +6103,11 @@ Amends D1654.
 
 ## D1665: Cmd+K drops the shell row and searches every page, with a Pages tab (2026-12-14)
 Amends D1653.
+Amended by D1666.
 - **Decision.** In Cmd+K only (`view=palette`), the "Fused Render" / "Open the shell" row is gone, empty query and typed, and there is no 0 shortcut; the native panel keeps it. The server's page list (`launcher.page_rows`: the top-level pages, every Preferences group, every AI Models tab, Monitor behind its flag) is searchable: typed matches join the one ranked list as "Page" rows (at most five, no fuzzy matches), and a tab strip "All" / "Pages" (Tab / Shift+Tab, or `:pages `) lists them all. Picking a settings page opens the settings modal on that group. The "Fused Bot" bottom row goes with the shell row (the Bots page row opens /bots), and Home answers to the app's name and "shell".
 - **Why.** The shell row is noise in an in-app search: the user is already in the shell and Home is a page. Settings and other pages should be reachable from the one search instead of only through menus.
+
+## D1666: Cmd+K drops the All/Pages tab strip; Pages is a type filter, top-level pages only (2026-12-14)
+Amends D1665.
+- **Decision.** There is no tab row under the Cmd+K field. Pages are reached by typing (they join the All list as "Page" rows) or by the `:pages ` / `:page ` filter, shown as the in-field token like every other filter; Tab no longer toggles to Pages and stays inert unless it completes a filter being typed. The page list is top-level pages only (`launcher.page_rows`): one "Preferences" row and one "AI Models" row, with "settings"/"preferences" and "ai"/"models" kept as keywords; no per-Preferences-group rows and no per-AI-Models-tab rows.
+- **Why.** The user removed the chip row from Cmd+K and wants no row of buttons under the field: one way to filter. Sub-groups of a settings page are noise in a page list.

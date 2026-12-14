@@ -58,7 +58,7 @@ export interface LauncherReply {
   recents?: { canvases?: LauncherRow[]; files?: LauncherRow[]; apps?: LauncherRow[]; tasks?: LauncherRow[] };
   /** `view=palette`, typed query: one ranked list (launcher.py `mixed_rank`). */
   mixed?: LauncherRow[];
-  /** `type=page` (Cmd+K's Pages tab): every page, or the ones the text matches (launcher.py `page_results`). */
+  /** `type=page` (Cmd+K's Pages filter): every page, or the ones the text matches (launcher.py `page_results`). */
   pages?: LauncherRow[];
   /** `type=file`: how many hits the server fetched, and whether that hit its cap. */
   files_total?: number;
@@ -67,7 +67,7 @@ export interface LauncherReply {
 
 // ---- type filters ---------------------------------------------------------------------------
 
-/** `page` is Cmd+K's Pages tab only: the native panel does not offer it. */
+/** `page` is Cmd+K's Pages filter only: the native panel does not offer it. */
 export type FilterType = "app" | "canvas" | "file" | "task" | "bot" | "s3" | "page";
 export const FILTERS: readonly { type: FilterType; label: string }[] = [
   { type: "app", label: "Apps" },

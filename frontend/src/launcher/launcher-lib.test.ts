@@ -119,11 +119,11 @@ describe("sections, glyphs and the empty list", () => {
     expect([taskStatusWord("needs_attention"), taskStatusWord("done"), taskStatusWord(undefined)]).toEqual(["Needs attention", "Done", ""]);
   });
   test("a page row: its own section and head, its subtitle (the path, or Preferences), a glyph", () => {
-    const page = { kind: "page", name: "File index", path: "", url: "/preferences?tab=indexing", subtitle: "Preferences" } as LauncherRow;
+    const page = { kind: "page", name: "Preferences", path: "", url: "/preferences", subtitle: "Preferences" } as LauncherRow;
     expect(rowSection(page)).toBe("pages");
     expect(SECTION_TITLE.pages).toBe("Pages");
     expect(rowSubtitle(page)).toBe("Preferences");
-    expect(rowSubtitle({ ...page, subtitle: undefined })).toBe("/preferences?tab=indexing");
+    expect(rowSubtitle({ ...page, subtitle: undefined })).toBe("/preferences");
     expect(rowGlyph(page)).toContain("<svg");
   });
   test("rowGlyph: files, folders and S3 draw a glyph; apps, bots and canvases do not", () => {
@@ -176,7 +176,7 @@ describe("type filters", () => {
     expect(FILTERS.map((f) => f.type)).toEqual(["app", "canvas", "file", "task", "bot", "s3", "page"]);
     expect(FILTERS.map((f) => f.label)).toEqual(["Apps", "Canvases", "Files", "Tasks", "Bots", "S3", "Pages"]);
   });
-  test("`:page` and `:pages` name the Pages filter (Cmd+K's tab), `:p` is its prefix", () => {
+  test("`:page` and `:pages` name the Pages filter (Cmd+K's filter), `:p` is its prefix", () => {
     for (const w of ["page", "pages", "Pages", "p", "pa"]) {
       expect(parseFilter(`:${w} foo`)).toEqual({ filter: "page", rest: "foo", pending: null });
     }
