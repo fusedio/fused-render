@@ -29,7 +29,7 @@ import {
   startSyncForOpen,
   workbenchWebUrl,
 } from "@platform/lib/canvas-open";
-import { dismissPopup, notify } from "@platform/lib/notifications";
+import { dismissPopup, getPopupNotification, notify } from "@platform/lib/notifications";
 import { canonFsPath } from "@platform/lib/path-url";
 import { navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openShareBot } from "@platform/lib/share-bot";
@@ -200,7 +200,9 @@ async function openCanvasIn(dir: string): Promise<void> {
 const NOTICE_REARM_MS = 1500;
 
 // One info notice for a multi-step open: shown now, retitled per step,
-// re-armed (notify's replaceId) until `done` takes it down.
+// re-armed (notify's replaceId) until `done` takes it down. Only while it is
+// still the card on screen: one the user closed, or another notice that took
+// its place, is not fought over (a new step shows it again).
 function standingNotice(title: string): { step: (title: string) => void; done: () => void } {
   let id: number | undefined;
   let current = title;
@@ -208,7 +210,10 @@ function standingNotice(title: string): { step: (title: string) => void; done: (
     id = notify({ title: current, tone: "info" }, id);
   };
   show();
-  const timer = setInterval(show, NOTICE_REARM_MS);
+  const timer = setInterval(() => {
+    const live = getPopupNotification();
+    if (live && live.id === id && !live.leaving) show();
+  }, NOTICE_REARM_MS);
   return {
     step: (next) => {
       current = next;
