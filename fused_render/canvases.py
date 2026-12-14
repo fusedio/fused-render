@@ -1185,10 +1185,21 @@ class _ActiveLogin:
     # child's own `webbrowser.open` opens nothing (WSL, ssh, a container).
     # None for an external CLI, whose login never prints one.
     url: str | None = None
+    # Why it ended without signing in, as the driver said it
+    # (`_fused_login.ERROR_LINE_PREFIX`); None while it waits, and for an
+    # external CLI.
+    error: str | None = None
+    # Set once its stdout is read to EOF: a dead child is reported gone only
+    # after that, so its last words (`error`) are in before a page asks why.
+    drained: threading.Event = dataclasses.field(default_factory=threading.Event)
 
 
 _LOGIN_LOCK = threading.Lock()
 _active_login: _ActiveLogin | None = None
+# The last sign-in's reason for ending without one, per credentials store,
+# kept after its child is gone so the page can say it (status `login_error`);
+# dropped when the next sign-in for that store starts or is cancelled.
+_last_login_error: dict[str, str] = {}
 
 
 def _login_for(store: str) -> _ActiveLogin | None:
@@ -1203,11 +1214,14 @@ def _reap_login() -> _ActiveLogin | None:
     with _LOGIN_LOCK:
         login = _active_login
         if login is not None and login.proc.poll() is not None:
+            if login.proc.stdout is not None:
+                login.drained.wait(1.0)
             _active_login = login = None
         return login
 
 
 _LOGIN_URL_PREFIX = b"FUSED_LOGIN_URL "  # _fused_login.URL_LINE_PREFIX
+_LOGIN_ERROR_PREFIX = b"FUSED_LOGIN_ERROR "  # _fused_login.ERROR_LINE_PREFIX
 
 
 def _drain_login(login: _ActiveLogin) -> None:
@@ -1222,6 +1236,11 @@ def _drain_login(login: _ActiveLogin) -> None:
                 url = raw[len(_LOGIN_URL_PREFIX):].decode("utf-8", "replace").strip()
                 if url.startswith(("https://", "http://")):
                     login.url = url
+            elif raw.startswith(_LOGIN_ERROR_PREFIX):
+                message = raw[len(_LOGIN_ERROR_PREFIX):].decode("utf-8", "replace").strip()
+                if message:
+                    login.error = message[:500]
+                    _last_login_error[login.store] = login.error
     except (OSError, ValueError):
         pass  # a killed child closes the pipe under us
     finally:
@@ -1229,6 +1248,7 @@ def _drain_login(login: _ActiveLogin) -> None:
             stream.close()
         except OSError:
             pass
+        login.drained.set()
 
 
 def _watch_login(login: _ActiveLogin) -> None:
@@ -1248,6 +1268,19 @@ def _watch_login(login: _ActiveLogin) -> None:
             canvas_mirror.signed_in(login.store)
         except Exception:  # noqa: BLE001 — never out of a helper thread
             logger.warning("canvas mirror kick after login failed", exc_info=True)
+
+
+def _login_error_for(env: str | None, login: _ActiveLogin | None) -> str | None:
+    """The status `login_error` for `env`'s store: none while a sign-in is out,
+    and dropped once the store is signed in by any route (a terminal, another
+    app), so a later sign-out does not bring an old failure back."""
+    if login is not None:
+        return None
+    store = credentials_file(env)
+    if _logged_in(env):
+        _last_login_error.pop(store, None)
+        return None
+    return _last_login_error.get(store)
 
 
 def _login_env() -> str | None:
@@ -1392,6 +1425,10 @@ def api_canvases_status(env: str = ""):
         # The sign-in page's address while that login waits, for the page's
         # "browser did not open?" link; null until the child has printed it.
         "login_url": login.url if login is not None else None,
+        # Why this store's last sign-in ended without signing in, in the
+        # driver's words (a port held, the tenant refusing the callback, a
+        # proxy breaking the token exchange); null when it did not say.
+        "login_error": _login_error_for(auth_env, login),
         # The DEFAULT environment (the catalog's initial pick), and whether
         # FUSED_RENDER_WORKBENCH_ENV pins it — the catalog then disables its
         # environment picker, since `_require_env` refuses the other env.
@@ -1929,23 +1966,67 @@ def _flavor_scheme() -> str:
 _SETUP_MAX = 16 * 1024
 
 
-def setup_from_text(text: str) -> dict | None:
-    """A deployment draft from a setup link or its JSON, else None."""
+_SETUP_PAYLOAD = re.compile(r"deployment=([A-Za-z0-9_\-=]+)")
+
+
+def _setup_link_payload(raw: str) -> dict | None:
+    """The JSON a setup link carries, found anywhere in ``raw``.
+
+    Tolerant on purpose (2026-12-14): a company's mail or web gateway hands
+    the link on rewritten, wrapped in its own address
+    (``https://<gateway>/fused-render://open?deployment=…``,
+    ``…/v3/__fused-render://…__;!!…``), percent-encoded once or twice, or
+    broken across lines by a chat or mail client. The payload is base64url,
+    which holds no whitespace, so every space is dropped, the text is
+    decoded until it stops changing, and the run after ``deployment=`` is
+    read — trimmed of a wrapper's trailing ``_`` / ``=`` when the whole run
+    does not decode."""
     import base64
 
+    match = _SETUP_PAYLOAD.search(_unwrapped(raw))
+    if match is None:
+        return None
+    payload = match.group(1)
+    trimmed = payload.rstrip("_=")
+    for candidate in (payload.rstrip("="), trimmed, trimmed[:-1], trimmed[:-2]):
+        if not candidate:
+            continue
+        try:
+            padded = candidate + "=" * (-len(candidate) % 4)
+            obj = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            continue
+        if isinstance(obj, dict):
+            return obj
+    return None
+
+
+def _unwrapped(raw: str) -> str:
+    """``raw`` without whitespace, percent-decoded until it stops changing
+    (at most three times: a gateway that encodes an encoded link)."""
+    text = "".join(raw.split())
+    for _ in range(3):
+        decoded = urllib.parse.unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    return text
+
+
+def _looks_like_setup_link(text: str) -> bool:
+    """Does ``text`` hold a setup link anywhere, plain or percent-encoded?"""
+    folded = _unwrapped(text).lower()
+    return f"{_flavor_scheme()}:" in folded or "deployment=" in folded
+
+
+def setup_from_text(text: str) -> dict | None:
+    """A deployment draft from a setup link or its JSON, else None."""
     raw = (text or "").strip()
     if not raw or len(raw) > _SETUP_MAX:
         return None
     obj = None
-    marker = "deployment="
-    if raw.lower().startswith(f"{_flavor_scheme()}:") and marker in raw:
-        payload = raw.split(marker, 1)[1].split("&", 1)[0]
-        payload = urllib.parse.unquote(payload)
-        try:
-            padded = payload + "=" * (-len(payload) % 4)
-            obj = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-        except (ValueError, UnicodeError):
-            return None
+    if _looks_like_setup_link(raw):
+        obj = _setup_link_payload(raw)
     elif raw.startswith("{"):
         try:
             obj = json.loads(raw)
@@ -2040,12 +2121,16 @@ def api_canvases_deployments_parse(body: dict = Body(...), x_fused: str | None =
     setup = setup_from_text(text)
     if setup is not None:
         return {"deployments": [setup]}
-    if text.strip().startswith(("{", f"{_flavor_scheme()}:")):
-        return _code_error("that setup link or JSON could not be read; copy it again "
-                           "from the workbench", "invalid_setup")
+    # Text that names a setup link but did not decode may still be settings
+    # whose address or label holds `deployment=`: read as TOML first, and
+    # only call it a broken link when it is not settings either.
+    link_like = text.strip().startswith("{") or _looks_like_setup_link(text)
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
+        if link_like:
+            return _code_error("that setup link or JSON could not be read; copy it again "
+                               "from the workbench", "invalid_setup")
         return _code_error(_toml_problem(str(exc)), "invalid_toml")
     tables = data.get("envs") if isinstance(data.get("envs"), dict) else None
     if tables is None:
@@ -2520,26 +2605,90 @@ def api_canvases_node(path: str = ""):
 
 @router.get("/api/canvases/clone-of")
 def api_canvases_clone_of(path: str = ""):
-    """`{canvas: {env, name}}` when `path` IS a canvas folder under a known
-    environment's `user/` (`current_apps.clone_folder_of`), else `{canvas:
-    null}`: the explorer's "Open as Canvas" asks this before it opens the
-    canvas page (/canvases/<env>/<name>), falling back to the folder's
-    canvas.toml view. A reference copy left at `user/<name>` is included on
-    purpose: that page adopts it as a clone, as opening the canvas from the
-    Canvases list does, and the user asked for the canvas, not its file.
-    Null for team/public copies, a removed environment's clone, and while
-    the `canvases_enabled` preference is off (no canvas page then). A cheap
-    local read: no X-Fused guard, nothing written, no CLI run."""
+    """What the explorer's canvas menu needs to know about the canvas folder
+    `path` (owner, 2026-12-14): `{canvas, open, web, signed_in}`.
+
+    `canvas`: `{env, name}` when `path` IS a canvas folder under a known
+    environment's `user/` (`current_apps.clone_folder_of`), else null:
+    "Open as Canvas" opens its canvas page (/canvases/<env>/<name>). A
+    reference copy left at `user/<name>` is included on purpose: that page
+    adopts it as a clone, as opening the canvas from the Canvases list does,
+    and the user asked for the canvas, not its file.
+
+    `open`: for a canvas folder that has no canvas page yet, how "Open as
+    Canvas" makes one (`_uncloned_canvas_of`): `{how: "copy", env, name, id}`
+    for a team/public reference copy (copied into the account, as its card
+    on the Canvases page does: "Clone canvas"). Null otherwise.
+
+    `web`: `{base, name, handle}` for the hosted workbench's own page of the
+    canvas (`<base>/workbench/<handle>/<name>`, "Open in Workbench"), or
+    null for a team/public copy, whose owner's handle the marker does not
+    carry. `handle` is the marker's owner, else this process's cached
+    whoami answer, else null (the page fills it from the handle it
+    remembers). `signed_in`: the canvas's environment has a `fused login`.
+
+    All null for anything else, and while the `canvases_enabled` preference
+    is off (no canvas page then). A cheap local read: no X-Fused guard,
+    nothing written, no CLI run."""
     from fused_render._view_url_codec import canonical_fs_path
     from fused_render.current_apps import clone_folder_of
     from fused_render.shell import prefs
 
     if not isinstance(path, str) or not os.path.isabs(os.path.expanduser(path)):
         return _error("'path' must be an absolute path")
+    none = {"canvas": None, "open": None, "web": None, "signed_in": False}
     if not prefs.canvases_enabled():
-        return {"canvas": None}
-    found = clone_folder_of(canonical_fs_path(os.path.expanduser(path)))
-    return {"canvas": {"env": found[0], "name": found[1]} if found else None}
+        return none
+    folder = canonical_fs_path(os.path.expanduser(path))
+    found = clone_folder_of(folder)
+    if found:
+        env, name, clone_dir = found
+        return {"canvas": {"env": env, "name": name}, "open": None,
+                "web": _canvas_web(env, name, clone_dir), "signed_in": _logged_in(env)}
+    make = _uncloned_canvas_of(folder)
+    if make is None:
+        return none
+    return {"canvas": None, "open": make, "web": None, "signed_in": _logged_in(make["env"])}
+
+
+def _canvas_web(env: str, name: str, folder: str) -> dict:
+    """The hosted workbench page's parts for the account's own canvas
+    (`api_canvases_clone_of`'s `web`): the env's web origin, the name, and
+    the handle — a user-scope marker's owner (a reference copy of the
+    account's canvas names it), else the cached whoami answer, else None."""
+    marker = canvas_marker.read(folder)
+    owner = marker.owner if marker is not None and marker.scope == _CLONES_SCOPE else None
+    return {"base": workbench_base_url(env), "name": name,
+            "handle": owner or _cached_handle(env)}
+
+
+def _uncloned_canvas_of(folder: str) -> dict | None:
+    """How "Open as Canvas" makes the canvas folder `folder` a live clone
+    (see `api_canvases_clone_of`'s `open`), or None. By the path's shape under
+    the canvas base, then a `canvas.toml` in it:
+      `<env>/team/<name>`, `<env>/public/<name>`  a reference copy: copied,
+                                                  by its marker's collection id
+    Old-layout canvases (`<name>`, `<env>/<name>`) get nothing: no new user
+    has them (owner, 2026-12-14). Never raises; no CLI run."""
+    folder = os.path.normpath(folder)
+    base = canvases_base()
+    rel = None
+    for root in {os.path.normpath(base), os.path.realpath(base)}:
+        if is_within(folder, root, strict=True):
+            rel = folder[len(root) + 1:]
+            break
+    if rel is None:
+        return None
+    parts = rel.split(os.sep)
+    if not os.path.isfile(os.path.join(folder, "canvas.toml")):
+        return None
+    envs = workbench_env_choices()
+    if len(parts) == 3 and parts[0] in envs and parts[1] in SCOPE_DIRS and parts[1] != _CLONES_SCOPE:
+        marker = canvas_marker.read(folder)
+        if marker is None or not marker.id:
+            return None
+        return {"how": "copy", "env": parts[0], "name": marker.name or parts[2], "id": marker.id}
+    return None
 
 
 @router.post("/api/canvases/layout-shot")
@@ -2767,11 +2916,33 @@ def _optional_env(env: str) -> tuple[str | None, JSONResponse | None]:
     return _require_env(env)
 
 
+def _end_login(login: _ActiveLogin) -> None:
+    """Stop a login child and wait for it to be gone, so the next status read
+    already says no sign-in is out (a cancel answered before the child died
+    left the page re-adopting it) and its callback port is free for the next
+    one. Callers hold no lock."""
+    login.proc.terminate()
+    try:
+        login.proc.wait(3)
+    except subprocess.TimeoutExpired:
+        login.proc.kill()
+        try:
+            login.proc.wait(2)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 @router.post("/api/canvases/login")
-def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)):
+def api_canvases_login(env: str = "", takeover: bool = False,
+                       x_fused: str | None = Header(default=None)):
     """Start the browser `fused login` for `env` (default: the auth env).
     A named deployment signs in against its table's `[auth]` tenant. One
-    login at a time, whatever its env."""
+    login at a time, whatever its env (every tenant calls back on the same
+    localhost ports). `takeover`: a person pressed Sign in for THIS env, so
+    another env's sign-in still waiting in the browser is one they left
+    (2026-12-14: a first run started Fused prod's, moved on to their
+    company's deployment, and its Sign in sat disabled behind the abandoned
+    one for five minutes) — it is stopped and this one starts."""
     guard = _require_fused(x_fused)
     if guard is not None:
         return guard
@@ -2783,6 +2954,10 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
         return _no_cli_error()
     global _active_login
     store = credentials_file(env)
+    if takeover:
+        other = _reap_login()
+        if other is not None and other.store != store:
+            _end_login(other)
     with _LOGIN_LOCK:
         login = _active_login
         if login is not None and login.proc.poll() is None and login.store != store:
@@ -2836,6 +3011,7 @@ def api_canvases_login(env: str = "", x_fused: str | None = Header(default=None)
                 return _error(f"could not run the fused CLI ({cli.command[0]}): {e}")
             _cli_cache_clear()
             _forget_staff(store)
+            _last_login_error.pop(store, None)
             login = _ActiveLogin(proc=proc, started_at=time.time(), store=store, env=env)
             _active_login = login
             threading.Thread(target=_watch_login, args=(login,), daemon=True).start()
@@ -2851,7 +3027,8 @@ def api_canvases_login_cancel(x_fused: str | None = Header(default=None)):
         return guard
     login = _reap_login()
     if login is not None:
-        login.proc.terminate()
+        _end_login(login)
+        _last_login_error.pop(login.store, None)
     return {"ok": True, "canceled": login is not None}
 
 
@@ -3338,6 +3515,13 @@ edit files; you never run a sync command.
 - **Never run `fused workbench canvas pull` or `fused workbench canvas push`
   here.** Both are refused inside this folder (a push only prints the
   folder's sync state). There is nothing to pull and nothing to push by hand.
+- **To rename this canvas, call the `canvas_rename` tool**, never `fused
+  workbench canvas rename` (refused for a canvas with a clone: the folder
+  would stay under the old name and could no longer publish). The tool
+  renames it when your turn ends, on the server and here, folder included.
+  Do not rename the folder or edit `name` in canvas.toml yourself. If the
+  tool is not in your list, tell the user to use "Rename…" on the canvas in
+  fused-render's sidebar.
 - **Verify your work** with the `canvas_screenshot` tool and
   `fused workbench canvas validate .` — an invalid canvas is not published,
   and its errors reach the user. If a publish failed, the canvas view shows
@@ -8023,6 +8207,23 @@ class _SyncManager:
             "[[canvas.nodes]] row in canvas.toml: a file without a row stays off the canvas.")}
 
     def hook_post(self, session_id: str) -> dict:
+        """`_hook_post`, plus a queued rename of this canvas that did not
+        happen (`_RENAME_FAILED`): told once, to the next session that asks."""
+        answer = self._hook_post(session_id)
+        if not session_id:
+            return answer
+        with _RENAME_QUEUE_LOCK:
+            failed = _RENAME_FAILED.pop((self.env, self.name), None)
+        if failed is None:
+            return answer
+        note = (f"The rename of this canvas to {failed['new']!r} that was queued did NOT "
+                f"happen: {failed['error']}. The canvas is still named {self.name!r}. "
+                "Tell the user; they can retry with the canvas_rename tool, or use "
+                "\"Rename…\" on the canvas in fused-render's sidebar.")
+        said = answer.get("context")
+        return {**answer, "context": note + ("\n" + said if said else "")}
+
+    def _hook_post(self, session_id: str) -> dict:
         """PostToolUse for a Claude session in this clone: what the user did
         in the workbench since this session's previous tool call, as context
         for its next step. Nothing on a session's first call (what happened
@@ -9033,6 +9234,7 @@ class _SyncManager:
             "embed_heal_seq": fr.embed_heal_seq,
             "owner": {"pid": os.getpid(), "port": canvas_sync_state.server_port()},
             "other_watchers": _other_watchers(self.env, self.name),
+            **_rename_state(self.env, self.name),
             "error_detail": list(self.error_detail),
             # The Fix-with-Claude button's one input.
             "fix_active": self.active_fix_run_id is not None,
@@ -9169,9 +9371,21 @@ def _unwatched_state(env: str, name: str) -> dict:
         "saved_seq": 0,
         "owner": others[0] if others else None,
         "other_watchers": others,
+        **_rename_state(env, name),
         "error_detail": [],
         "fix_active": False,
     }
+
+
+def _rename_state(env: str, name: str) -> dict:
+    """sync/state's view of a queued rename of this canvas: `rename_queued`
+    (the new name, while it waits) and `rename_failed` ({new, error, at}
+    for one that did not happen), each None otherwise."""
+    with _RENAME_QUEUE_LOCK:
+        job = _RENAME_QUEUE.get((env, name))
+        failed = _RENAME_FAILED.get((env, name))
+    return {"rename_queued": job["new"] if job else None,
+            "rename_failed": dict(failed) if failed else None}
 
 
 class _CanvasOwned(Exception):
@@ -9799,6 +10013,195 @@ def _rename_held(env: str, name: str, new: str):
     return {"ok": True, "env": env, "name": new, "old_name": name}
 
 
+# -- a rename asked for from inside the clone (the `canvas_rename` tool, D1651)
+#
+# A Claude session working in a clone cannot have its canvas renamed while it
+# runs: `_rename_held` refuses (`sessions_live`), since the session's
+# transcript and working folder would move under it. Its `canvas_rename` tool
+# (claude_agent/permission_server.py) therefore QUEUES the rename here, and
+# `_rename_queue_worker` runs the ordinary rename (server, folder, `.sync`,
+# stores, sessions) once no session is live in the clone: after the turn
+# end has published the folder and the chat's host has gone idle. Never the
+# raw `fused workbench canvas rename`, which renames the server canvas and
+# leaves the clone under the old name (the canvas_233 incident, 2026-12-14).
+
+#: How often the worker looks at the queue, and how long a queued rename
+#: waits for the clone's sessions to go idle before it is dropped.
+RENAME_QUEUE_POLL_S = 3.0
+RENAME_QUEUE_TTL_S = 30 * 60.0
+
+_RENAME_QUEUE: dict[tuple[str, str], dict] = {}
+_RENAME_QUEUE_LOCK = threading.Lock()
+_rename_queue_thread: threading.Thread | None = None
+#: `(env, old) -> new` for every rename this process made: a canvas page
+#: still open on the old route is sent to the new one (sync/start's 409
+#: `renamed`) instead of trying to clone a name the server no longer has.
+_RENAMED_TO: dict[tuple[str, str], str] = {}
+#: `(env, name) -> {"new", "error", "at"}`: a queued rename that did not
+#: happen. The next tool call of a session in that clone is told
+#: (`hook_post`), and sync/state carries it (`rename_failed`), so the
+#: "renamed when this turn ends" the tool answered is never left standing.
+_RENAME_FAILED: dict[tuple[str, str], dict] = {}
+
+
+@router.post("/api/canvases/rename/queue")
+def api_canvases_rename_queue(body: dict = Body(...), x_fused: str | None = Header(default=None)):
+    """Queue a rename of canvas (env, name) to `new_name`, to run once no
+    Claude session is live in its clone. The checks that can fail now are
+    made now, so the caller hears about them at once: the names, a clone to
+    rename, no canvas or folder with the new name. `{ok, queued, name,
+    new_name}`; queuing again replaces the pending new name."""
+    guard = _require_fused(x_fused)
+    if guard is not None:
+        return guard
+    name = body.get("name")
+    new = body.get("new_name")
+    if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
+        return _error("'name' must be a canvas name (letters, digits, underscore)")
+    if not isinstance(new, str) or not _NAME_RE.fullmatch(new):
+        return _error("Canvas names may only use letters, digits, and underscores "
+                      "(at most 128)")
+    env, bad = _require_env(body.get("env"))
+    if bad is not None:
+        return bad
+    if new == name:
+        return _error(f"the canvas is already named {name!r}")
+    if not _logged_in(env):
+        return _signed_out()
+    if not _is_live_clone(env, name):
+        return _error(f"canvas {name!r} has no clone on this computer to rename", 409)
+    others = ([] if _sync_manager(env, name, create=False) is not None
+              else _other_watchers(env, name))
+    if others:
+        return JSONResponse(
+            {"error": f"canvas {_sync_key(env, name)!r} is synced by another fused-render "
+                      f"(pid {others[0].get('pid')}, port {others[0].get('port')}); rename "
+                      "it from there", "code": "owned"}, status_code=409)
+    if os.path.lexists(_canvas_dir(env, new)) and (
+            os.path.normcase(_canvas_dir(env, new)) != os.path.normcase(_canvas_dir(env, name))):
+        return JSONResponse(
+            {"error": f"a canvas folder named {new!r} already exists on this computer; "
+                      "pick another name", "code": "exists"}, status_code=409)
+    entries, err = _list_entries_uncached(env)
+    if err is not None:
+        return err
+    if any(isinstance(e, dict) and isinstance(e.get("name"), str)
+           and e["name"].lower() == new.lower() and e["name"] != name
+           for e in entries or ()):
+        return JSONResponse(
+            {"error": f"a canvas named {new!r} already exists; pick another name",
+             "code": "exists"}, status_code=409)
+    with _RENAME_QUEUE_LOCK:
+        _RENAME_QUEUE[(env, name)] = {"new": new, "queued_at": time.time()}
+        _RENAME_FAILED.pop((env, name), None)
+        _start_rename_queue_worker()
+    logger.info("canvas %s: rename to %r queued until no session is live in it",
+                _sync_key(env, name), new)
+    return {"ok": True, "queued": True, "env": env, "name": name, "new_name": new}
+
+
+def _start_rename_queue_worker() -> None:
+    """Start the worker if it is not running. Caller holds _RENAME_QUEUE_LOCK."""
+    global _rename_queue_thread
+    if _rename_queue_thread is not None and _rename_queue_thread.is_alive():
+        return
+    _rename_queue_thread = threading.Thread(
+        target=_rename_queue_worker, name="canvas-rename-queue", daemon=True)
+    _rename_queue_thread.start()
+
+
+def _rename_queue_worker() -> None:
+    while True:
+        time.sleep(RENAME_QUEUE_POLL_S)
+        with _RENAME_QUEUE_LOCK:
+            if not _RENAME_QUEUE:
+                return
+            pending = list(_RENAME_QUEUE.items())
+        for key, job in pending:
+            try:
+                _run_queued_rename(key, job)
+            except Exception as exc:  # noqa: BLE001 — one job must not stop the others
+                logger.warning("canvas %s: queued rename failed", _sync_key(*key),
+                               exc_info=True)
+                _drop_queued_rename(key, job, f"{type(exc).__name__}: {exc}")
+
+
+def _drop_queued_rename(key: tuple[str, str], job: dict, error: str | None = None) -> None:
+    """Take `job` off the queue; with `error`, record that it failed and why
+    (`_RENAME_FAILED`), and say so in the canvas's sync log."""
+    with _RENAME_QUEUE_LOCK:
+        if _RENAME_QUEUE.get(key) is job:
+            del _RENAME_QUEUE[key]
+        if error is not None:
+            _RENAME_FAILED[key] = {"new": job["new"], "error": error, "at": time.time()}
+    if error is not None:
+        manager = _sync_manager(*key, create=False)
+        if manager is not None:
+            manager.log_event("watcher", "rename failed", ok=False,
+                              detail=f"to {job['new']!r}: {error}")
+            manager._bump()
+
+
+def _run_queued_rename(key: tuple[str, str], job: dict) -> str:
+    """One look at one queued rename: "waiting" (a session is still live in
+    the clone, or its sync is busy), "done", or "dropped" (timed out, or the
+    rename refused for good: the reason is logged)."""
+    from fused_render import canvas_mirror, claude_session_move
+
+    env, name = key
+    new = job["new"]
+    if time.time() - job["queued_at"] > RENAME_QUEUE_TTL_S:
+        why = (f"a Claude session stayed busy in this folder for "
+               f"{int(RENAME_QUEUE_TTL_S // 60)} min")
+        logger.warning("canvas %s: queued rename to %r dropped: %s",
+                       _sync_key(env, name), new, why)
+        _drop_queued_rename(key, job, why)
+        return "dropped"
+    if claude_session_move.held_sessions(_canvas_dir(env, name)):
+        return "waiting"
+    manager = _sync_manager(env, name, create=False)
+    if manager is not None and (manager.push_state == "pushing"
+                                or manager._agent_run_id):
+        return "waiting"
+    with canvas_mirror.hold(env):
+        res = _rename_held(env, name, new)
+    if isinstance(res, dict) and res.get("ok"):
+        _note_renamed(env, name, new)
+        _drop_queued_rename(key, job)
+        return "done"
+    status = getattr(res, "status_code", 0)
+    try:
+        detail = json.loads(getattr(res, "body", b"") or b"{}")
+    except ValueError:
+        detail = {}
+    if status == 409 and (detail.get("code") == "sessions_live"
+                          or "still syncing" in str(detail.get("error") or "")):
+        return "waiting"  # a turn started meanwhile, or a push is finishing
+    why = str(detail.get("error") or f"the rename failed (HTTP {status})")
+    logger.warning("canvas %s: queued rename to %r refused: %s", _sync_key(env, name), new, why)
+    _drop_queued_rename(key, job, why)
+    return "dropped"
+
+
+def _note_renamed(env: str, old: str, new: str) -> None:
+    """Remember `old -> new` for pages still on the old route; a name that
+    is now in use again (`new`) is nobody's old name any more."""
+    _RENAMED_TO.pop((env, new), None)
+    _RENAMED_TO[(env, old)] = new
+
+
+def _renamed_target(env: str, name: str) -> str | None:
+    """Where a page on (env, name) should go: the newest name of a canvas
+    this process renamed from `name`, followed while each step is still not
+    a live clone, and only to a live clone. None when there is no such hop."""
+    seen = {name}
+    cur = _RENAMED_TO.get((env, name))
+    while cur is not None and cur not in seen and not _is_live_clone(env, cur):
+        seen.add(cur)
+        cur = _RENAMED_TO.get((env, cur))
+    return cur if cur is not None and _is_live_clone(env, cur) else None
+
+
 def _sync_start_layout(env: str, name: str):
     """The layout report sync/start acts on. A canvas whose clone is still at
     its pre-D1476 path is moved NOW (`force`), with this process's mirror run
@@ -9821,6 +10224,12 @@ def _sync_start_response(env: str, name: str):
         return refusal
     # A reference copy at `user/<name>` (marker `mirror`) is not a clone: no
     # manager, no watcher, no push of its content over the user's canvas.
+    renamed_to = None if _is_live_clone(env, name) else _renamed_target(env, name)
+    if renamed_to is not None:
+        # Renamed by this process since the page opened (a queued rename,
+        # `_run_queued_rename`): the page goes to the new route.
+        return JSONResponse({"error": f"canvas {name!r} was renamed to {renamed_to!r}",
+                             "code": "renamed", "new_name": renamed_to}, status_code=409)
     if not _is_live_clone(env, name):
         # Say which: "no canvas.toml" for a folder that holds one sent people
         # looking in the wrong place.

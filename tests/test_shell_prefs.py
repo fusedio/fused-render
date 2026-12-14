@@ -255,6 +255,28 @@ def test_put_rejects_bad_tasks_left_enabled(tmp_path, monkeypatch):
     assert not (home / "prefs.json").exists()
 
 
+def test_tasks_inbox_enabled_defaults_off_and_toggles(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["tasks_inbox_enabled"] is False
+    body = client.put("/api/prefs", json={"tasks_inbox_enabled": True}, headers=FUSED).json()
+    assert body["tasks_inbox_enabled"] is True
+    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+    assert stored["tasks_inbox_enabled"] is True
+    assert client.get("/api/prefs").json()["tasks_inbox_enabled"] is True
+    assert client.put("/api/prefs", json={"tasks_inbox_enabled": False}, headers=FUSED).json()[
+        "tasks_inbox_enabled"
+    ] is False
+
+
+def test_put_rejects_bad_tasks_inbox_enabled(tmp_path, monkeypatch):
+    client, home = _client(tmp_path, monkeypatch)
+    assert (
+        client.put("/api/prefs", json={"tasks_inbox_enabled": "yes"}, headers=FUSED).status_code
+        == 400
+    )
+    assert not (home / "prefs.json").exists()
+
+
 def test_marketplace_and_contrib_are_always_on(tmp_path, monkeypatch):
     """The Community and the contribution loop stopped being switches on
     2026-10-29: the payload says on, a stored key is ignored, and a PUT of
@@ -1554,7 +1576,7 @@ def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatc
     """Switches that are always on now (task icons, the rail's extras and the
     three rail switches folded into them, the rail section cap, the task and
     project peeks, Experts, Breakout) or gone with their feature (the left
-    sidebar preview), and tabs mode, the only mode now: their old keys left
+    sidebar preview, the rail rows' folder-after-title flag, D1649), and tabs mode, the only mode now: their old keys left
     in prefs.json are ignored, the payloads no longer name them, a PUT of one
     alone names nothing known, and one riding along with a known key is
     skipped."""
@@ -1564,14 +1586,15 @@ def test_retired_rail_task_and_experts_switches_are_ignored(tmp_path, monkeypatc
                "rail_extras_enabled": False, "rail_section_cap_enabled": False,
                "left_rail_peek_enabled": True, "task_peek_enabled": False,
                "project_peek_enabled": False, "experts_enabled": False,
-               "breakout_enabled": False, "workspace_tabs_enabled": False}
+               "breakout_enabled": False, "workspace_tabs_enabled": False,
+               "task_row_place_end_enabled": True}
     home.mkdir(parents=True, exist_ok=True)
     (home / "prefs.json").write_text(json.dumps(retired), encoding="utf-8")
     got = client.get("/api/prefs")
     assert got.status_code == 200
     for name in ("rail_mode_doors", "rail_expand", "rail_free_pins", "task_icons",
                  "rail_extras", "rail_section_cap", "left_rail_peek", "task_peek",
-                 "experts", "breakout", "workspace_tabs"):
+                 "experts", "breakout", "workspace_tabs", "task_row_place_end"):
         assert name not in got.json()
     config = client.get("/api/config").json()
     assert "rail_section_cap_enabled" not in config
@@ -1606,24 +1629,6 @@ def test_task_summary_titles_defaults_off_toggles_and_rejects_junk(tmp_path, mon
     assert prefs_mod.task_summary_titles_enabled() is False
 
 
-def test_task_search_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """Search conversations (D1608): default off, only a stored `true` is on."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["task_search"] == {"enabled": False}
-    body = client.put("/api/prefs", json={"task_search_enabled": True},
-                      headers=FUSED).json()
-    assert body["task_search"]["enabled"] is True
-    stored = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
-    assert stored["task_search_enabled"] is True
-    assert prefs_mod.task_search_enabled() is True
-    bad = client.put("/api/prefs", json={"task_search_enabled": "yes"},
-                     headers=FUSED)
-    assert bad.status_code == 400
-    assert "task_search_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"task_search_enabled": 1}),
-                                     encoding="utf-8")
-    assert prefs_mod.task_search_enabled() is False
-
 def test_task_summary_titles_solo_put_saves_and_turns_off(tmp_path, monkeypatch):
     """Regression: the handler set the pref but never marked the write changed,
     so a PUT carrying ONLY this key came back 400 "no known preference"."""
@@ -1634,24 +1639,6 @@ def test_task_summary_titles_solo_put_saves_and_turns_off(tmp_path, monkeypatch)
     off = client.put("/api/prefs", json={"task_summary_titles_enabled": False}, headers=FUSED)
     assert off.status_code == 200
     assert client.get("/api/prefs").json()["task_summary_titles"] == {"enabled": False}
-
-
-def test_task_row_place_end_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
-    """The rail rows' folder-after-title flag: opt-in, a solo PUT saves, junk
-    is refused, only a stored `true` is on."""
-    client, home = _client(tmp_path, monkeypatch)
-    assert client.get("/api/prefs").json()["task_row_place_end"] == {"enabled": False}
-    on = client.put("/api/prefs", json={"task_row_place_end_enabled": True}, headers=FUSED)
-    assert on.status_code == 200
-    assert on.json()["task_row_place_end"]["enabled"] is True
-    assert prefs_mod.task_row_place_end_enabled() is True
-    off = client.put("/api/prefs", json={"task_row_place_end_enabled": False}, headers=FUSED)
-    assert off.json()["task_row_place_end"] == {"enabled": False}
-    bad = client.put("/api/prefs", json={"task_row_place_end_enabled": "yes"}, headers=FUSED)
-    assert bad.status_code == 400
-    assert "task_row_place_end_enabled" in bad.json()["error"]
-    (home / "prefs.json").write_text(json.dumps({"task_row_place_end_enabled": 1}), encoding="utf-8")
-    assert prefs_mod.task_row_place_end_enabled() is False
 
 
 def test_claude_strict_mcp_defaults_off_toggles_and_rejects_junk(tmp_path, monkeypatch):
@@ -2024,8 +2011,9 @@ def test_update_unavailable_off_windows_names_pip(everything_present, monkeypatc
 
     monkeypatch.setattr(update, "manager", lambda: None)
     monkeypatch.setattr(update, "supported", lambda: False)
-    reason = prefs_mod._unavailable_features()["update"]
-    assert "pip install -U fused-render" in reason
+    out = prefs_mod._unavailable_features()
+    assert "pip install -U fused-render" in out["update"]
+    assert "fused-render serve" in out["update_track"]
 
 
 def test_update_unavailable_with_check_only_pypi_manager(everything_present,
@@ -2042,8 +2030,10 @@ def test_update_unavailable_with_check_only_pypi_manager(everything_present,
     monkeypatch.setattr(update, "manager", lambda: pypi.manager())
     monkeypatch.setattr(update, "supported", lambda: False)
     assert update.manager() is inst
-    reason = prefs_mod._unavailable_features()["update"]
-    assert "pip install -U fused-render" in reason
+    out = prefs_mod._unavailable_features()
+    assert "pip install -U fused-render" in out["update"]
+    # The notice follows the beta track, so that switch stays live.
+    assert "update_track" not in out
 
 
 def test_update_is_available_when_supported_but_not_started(everything_present,
@@ -2065,6 +2055,7 @@ def test_windows_reasons(everything_present, monkeypatch):
                         lambda: {"enabled": True, "available": False})
     out = prefs_mod._unavailable_features()
     assert out["update"] == "Not available on Windows"
+    assert out["update_track"] == "Not available on Windows"
     assert out["native_windows"] == "Not available on Windows"
 
 
@@ -2122,3 +2113,31 @@ def test_update_supported_follows_start_rules(monkeypatch):
     assert update.supported() is False
     monkeypatch.setenv(DEV_MANAGER_ENV, "1")
     assert update.supported() is True
+
+
+def test_beta_updates_persist_and_immediately_check_the_selected_feed(tmp_path, monkeypatch):
+    import threading
+    from fused_render.update import common, mac
+
+    client, home = _client(tmp_path, monkeypatch)
+    assert client.get("/api/prefs").json()["update"]["beta"] is False
+    assert client.put("/api/prefs", json={"beta_updates": 1}, headers=FUSED).status_code == 400
+    manager = mac.UpdateManager(method="dmg", check_only=True)
+    monkeypatch.setattr(mac, "_manager", manager)
+    urls = []
+    done = threading.Event()
+
+    def fetch(url):
+        urls.append(url)
+        return {"version": "99.0.0" if url.endswith("beta.json") else "0.0.1"}
+
+    monkeypatch.setattr(common, "fetch_manifest", fetch)
+    monkeypatch.setattr(manager, "maybe_auto_install", done.set)
+    for enabled, feed in [(True, "/beta.json"), (False, "/latest.json")]:
+        done.clear()
+        result = client.put("/api/prefs", json={"beta_updates": enabled}, headers=FUSED)
+        assert result.json()["update"] == {"beta": enabled, "auto_download": False}
+        assert json.loads((home / "prefs.json").read_text())["beta_updates"] is enabled
+        assert done.wait(5)
+        assert urls[-1].endswith(feed)
+        assert manager.status()["latest_version"] == ("99.0.0" if enabled else None)

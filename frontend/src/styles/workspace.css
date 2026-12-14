@@ -175,14 +175,31 @@
   opacity: 0.4;
   cursor: default;
 }
-/* THE CHEVRON SHOWS ONLY ONCE THE TABS REACH THAT GAP (`.is-full`; D1626,
-   Akshil, 2026-12-12: "chevron should be on right end, show up when we hit
-   the 80px gap … in between"): with the end box (`.has-end`) it is not
-   drawn at the bar's start at all; when the tabs run out of room it comes
-   up between the last tab and the +, where the tabs it lists ran out. It
-   takes the +'s seat over the strip's flare gutter and the + stands 2px
-   after it. Coming up it takes 26px from the tabs, and going it gives them
-   back, so the two states cannot trade places (TabStrip `END_SLACK`).
+/* ITS MARK ALONE WHILE THE CHEVRON STANDS (`.is-full`; D1680, Akshil,
+   2026-12-14: "when chevron comes up we show claude icon only, and hide 'ask
+   ai' so it is much cleaner"): a 24px square, its mark centred, as the + and
+   the chevron are; its name stays the button's (`aria-label`). …and while the
+   chevron stays for its open list (`.is-open`, below), so the two never
+   stand side by side with the words. */
+.ws-strip-bar.is-full .ws-strip-ask,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask {
+  width: 24px;
+  justify-content: center;
+  padding: 0;
+}
+.ws-strip-bar.is-full .ws-strip-ask-label,
+.ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask-label {
+  display: none;
+}
+/* THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`.is-full`; D1680,
+   Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron …
+   between tab and +"; D1626 showed it at the 80px gap): with the end box
+   (`.has-end`) it is not drawn at the bar's start at all; once the bar has
+   shrunk its tabs to 120px it comes up between the last tab and the +,
+   where the tabs it lists ran out. It takes the +'s seat over the strip's
+   flare gutter and the + stands 2px after it. Coming up it takes 26px from
+   the tabs, and going it gives them back, so the two states cannot trade
+   places (workspace-lib `stripFull`, `CHEVRON_TAKE`).
    …AND STAYS WHILE ITS LIST IS OPEN (`.is-open`): closing tabs from the list
    makes room again, and the list must not lose the button it hangs from. */
 .ws-strip-bar.has-end:not(.is-full) > .ws-strip-search:not(.is-open) {
@@ -424,6 +441,22 @@
     max-width: 280px;
   }
 }
+/* THE BAR'S + IS THE TASKS LIST ITSELF (NewTabMenu, D1629): the menu's own
+   box is the list's — its head rows stay, the tasks under the hairline
+   scroll — at the width the list had as a submenu. */
+.ws-newmenu.ws-newmenu-roottasks {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* …or what the window leaves beside the bar (QA, 2026-12-13): as a submenu
+     the list went down to 280px under 1000px, to fit beside its menu; as the
+     menu itself nothing stands beside it, and at 280px its titles were cut
+     to a few letters in a 700px window with 600px free. 72px: the bar, the
+     gap and the window's inset. */
+  min-width: min(380px, calc(100vw - 72px));
+  max-width: min(480px, calc(100vw - 72px));
+  max-height: min(var(--available-height), 420px);
+}
 .ws-newmenu .ws-newmenu-tasks {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -449,6 +482,33 @@
 .ws-newmenu .ws-newmenu-tasks > .claude-rail-more-row.is-current {
   background: var(--row-bg-hover);
   color: var(--fg);
+}
+/* A BOT'S ROW AMONG THE TASKS (NewTabMenu, D1630): its face in the ring's
+   cell; then a task row's own cells (D1643) — its name in the folder's pill
+   (`.place-tag`) and the last thing said in the title's place
+   (`.claude-rail-more-title`), with no styles of its own. */
+/* …and the box its status dot sits on (D1639; `.bot-dot`). */
+/* …and in the count item's list (RailMoreList), which rows the inbox's
+   hidden bots the same way (D1640). */
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface {
+  position: relative;
+}
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: -2px;
+}
+/* The face's own geometry, which styles/bots.css scopes to `.bots-page`:
+   Face moves `.face` and each eye by the bot's mood, and without these
+   origins a running or waiting bot's eyes draw off their place. */
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface :is(.face, .body, .ribbons) {
+  transform-origin: 50px 50px;
+  transform-box: view-box;
+}
+:is(.ws-newmenu, .claude-rail-more-list) .ws-newmenu-botface :is(.eyeg, .eye, .mark) {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 .ws-newmenu .ws-newmenu-empty {
   display: flex;
@@ -1458,12 +1518,6 @@ html.ws-panel-detaching * {
   background: rgba(var(--tint), 0.14);
   box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
 }
-/* THE BOTS DOOR AT THE BAR'S FOOT (ClaudeRail `.claude-rail-nav-foot`;
-   D1624): under the rail's last ring, a door's step over the setup ring and
-   Settings below it. */
-#sidebar .sidebar-rail-seat .claude-rail-nav-foot {
-  margin: 4px 0;
-}
 /* …the bar's 28px wash, not the rings' wider one (claude-rail.css
    `.claude-rail-nav .sidebar-rail-btn::after`). */
 #sidebar .sidebar-rail-seat .claude-rail-nav > [data-rail-door="new-tab"]:is(:hover, .is-open)::after {
@@ -1532,16 +1586,142 @@ html.ws-panel-detaching * {
   overflow-x: visible;
   overflow-y: clip;
 }
-/* THE COUNT ITEM'S TAB, mirrored (claude-rail.css `.claude-rail-attach-tab`;
-   the panel's own tab stands on no rail on the left, D1615): its list stands
-   right of the rail, so the tab runs from the item's wash to the bar's outer
-   edge — over that line — and is open on the right, where the list is. */
-#sidebar .sidebar-rail-seat .claude-rail-attach-tab {
-  left: auto;
-  right: 0;
-  border: 1px solid var(--border);
-  border-right: 0;
-  border-radius: 8px 0 0 8px;
+/* THE LEFT BAR'S MEASURE (D1641; owner, 2026-12-13: "the padding in left
+   rail task is too much … contain/fill the icon and have only 10px padding
+   around, including plus, everything on the left rail … icon itself should
+   be 30x30" — then: "top and bottom padding … 5px instead 10px, because
+   otherwise padding between icons would be 20px rather than 10px gap"). With
+   the tasks on it, every item of the bar — the +, a task's ring, a bot's
+   face, the count item, Settings — is a 30px seat in a 50 × 40 box: 10px to
+   each side of it, 5px over and under (its icon 20px since D1644, below). The
+   bar is that box's 50px and its edge line. A task's ring is the Tasks
+   list's 16px one drawn at 30 (every mark inside it scales with it); a bot's
+   face is drawn at 30 too ("reduce size of bots icons": it stood at 27 beside
+   16px rings). */
+:root.ws-host.tasks-left #sidebar.sidebar-collapsed {
+  flex: 0 0 51px;
+  width: 51px;
+}
+:root.ws-host.tasks-left #sidebar .claude-rail {
+  width: 51px;
+}
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn {
+  width: 30px;
+  height: 30px;
+}
+/* THE ICON IS 20px IN THAT 30px SEAT (D1644; owner, 2026-12-13: "have
+   instead 15px padding left and right, and 10px on top and bottom, this is
+   too much" — "50x50 we increase padding so icon gets smaller"): 15px to
+   each side of it and 10px over and under, so two icons stand 20px apart.
+   The seat, its wash and its hit area keep D1641's measure. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn > svg {
+  width: 20px;
+  height: 20px;
+}
+/* THE FUSED LOGO FILLS ITS SEAT (owner, 2026-12-13: "don't mess up fused
+   icon, fill it"): the bar's one mark that is not an item's icon stays 30px. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-logo svg {
+  width: 30px;
+  height: 30px;
+}
+/* …AND THE HEADER LINE STAYS ON THE STRIP'S (owner, 2026-12-13: "don't mess
+   up the line"): the rule under the logo is the tab bar's own line, at y 42
+   (sidebar.css `.sidebar-rail-items`, D1584), counted for a 28px head. The
+   30px head takes 28px of the column, 1px over each edge, so the rule does
+   not drop 2px under the strip's. */
+:root.ws-host.tasks-left #sidebar > .sidebar-rail-btn {
+  margin-block: -1px;
+}
+:root.ws-host.tasks-left #sidebar :is(.sidebar-rail-items, .claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
+  gap: 10px;
+}
+:root.ws-host.tasks-left #sidebar .claude-rail-chat > .schedule-ring {
+  transform: scale(1.25);
+}
+:root.ws-host.tasks-left #sidebar .claude-rail-more-count {
+  font-size: 12px;
+}
+/* The face's drawing is three quarters of its box (Face's viewBox): a 28px
+   box puts a 21px face in the middle of the 30px seat — as big as a ring. */
+:root.ws-host.tasks-left #sidebar .claude-rail-bot-face {
+  width: 28px;
+  height: 28px;
+  margin: 1px;
+}
+:root.ws-host.tasks-left #sidebar .sidebar-rail-sep {
+  width: 30px;
+}
+/* A DIVIDER STANDS 10px FROM THE ICON OVER IT AND THE ICON UNDER IT (owner,
+   2026-12-13, of the rule between the starred tasks and the pinned bots:
+   "reduce the padding … around divider"): half the 20px two icons keep, so
+   a rule sits in the middle of one step of the column. It took the column's
+   10px gap on each side and margins on top (4px; 10px over the faces), 19px
+   and 25px from the icons; it gives 5px of each gap back. */
+:root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-sep.is-tight {
+  margin: -5px 0;
+}
+/* The item's box — its wash and its hit area: 5px over the icon, 10px to the
+   bar's edges (it was 2px and 9px round a 28px seat), and the list's clip
+   gives it that 5px. */
+:root.ws-host.tasks-left #sidebar :is(.claude-rail-chat, .claude-rail-bot)::after {
+  inset: -5px -10px;
+}
+:root.ws-host.tasks-left #sidebar :is(.claude-rail-chats, .claude-rail-favs, .claude-rail-bots) {
+  padding: 5px 0;
+  margin: -5px 0;
+}
+/* THE FAVOURITES ARE ITEMS OF THE BAR TOO (owner, 2026-12-13, of starred
+   tasks standing 4px apart: "30x30px should be icon and have left and right
+   10px and 5px on top and bottom"): the same gap and box as the list above,
+   and their floor (claude-rail.css `--fav-floor`) counted in this measure's
+   40px rows. */
+:root.ws-host.tasks-left #sidebar .claude-rail-favs {
+  min-height: calc(var(--fav-floor, 3) * 40px);
+}
+/* The list is as tall as its rows at this measure (claude-rail.css
+   `--list-rows`), and NO FADE at its edges (owner, 2026-12-13: "we have fade
+   out logic remove that logic in left rail, i think we had it for scrollable
+   items we don't have it anymore"): the inbox draws five rings and a count
+   item, nothing scrolls under an edge. */
+:root.ws-host.tasks-left #sidebar .claude-rail.is-scroll .claude-rail-chats {
+  max-height: calc(var(--list-rows, 10) * 30px + (var(--list-rows, 10) - 1) * 10px + 10px);
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+/* WHAT THE BAR OPENS STANDS OFF IT, IN A STRONGER EDGE (D1645; owner,
+   2026-12-13: "the gap between them is too much … make them close", then of
+   a tab joining each to its icon: "remove C section thing bad idea … there
+   is no contrast the window blends in with the bg … add border better for
+   contrast"): a task's, a favourite's or a bot's window, the count list and
+   the + menu stand 4px off the bar (rail-peek-lib `LEFT_BAR_GAP`, NewTabMenu
+   `sideOffset`, GlobalSidebar `togglePrefsMenu`) in their own four edges,
+   drawn in the menus' strong edge (`--nt-card-border-strong`, the Settings
+   menu's own) rather than the page's hairline, which vanished on the page's
+   ground. The count list is one of them here: no tab, no open side. */
+:root.tasks-left :is(.claude-rail-peek-card, .claude-rail-more-list, .ws-newmenu.ws-newmenu-roottasks) {
+  border-color: var(--nt-card-border-strong);
+}
+:root.tasks-left .claude-rail-more-list {
+  border: 1px solid var(--nt-card-border-strong);
+  border-radius: 10px;
+  clip-path: none;
+}
+/* THE GEAR, HELD WHILE ITS MENU IS UP (SidebarFrame `data-menu-open`): the
+   +'s own held look (above, `.is-open.is-pinned`), so the menu beside it
+   says which icon it came from. */
+:root.ws-host.tasks-left #sidebar .sidebar-rail-btn[data-menu-open] {
+  background: rgba(var(--tint), 0.14);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.22);
+  color: var(--fg);
+}
+/* THE FIRST ITEM'S BOX IS NOT CUT (owner, 2026-12-13: "first item gets
+   clipped border top … every first item in left rail"): the rail's item
+   column clips 2px past its items (sidebar.css), 3px short of the 5px an
+   item's box stands over its icon here, so the top item's held border lost
+   its top line. The column gives the same 5px the sections do. */
+:root.ws-host.tasks-left #sidebar .claude-rail .sidebar-rail-items {
+  padding-block: 5px;
+  margin-block: -5px;
 }
 /* THE BAR STAYS ON A NARROW WINDOW (sidebar.css hides it under 700px): it
    carries the tasks now, and the right rail it replaces never hid. */

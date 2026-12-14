@@ -30,12 +30,13 @@ describe('Explorer listing', () => {
     await expect(notes.getByRole('contentinfo')).toHaveText('1 item');
   });
 
-  test('the breadcrumb goes back up to the parent folder', async ({ app, agent, browser, seedFolder }) => {
+  test('the breadcrumb goes back up to the parent folder', async ({ app, browser, seedFolder }) => {
     const root = seedFolder(twoFolders);
     await app.open(explorerPath(join(root, 'notes')));
     await browser.frameLocator(tabFrame('notes')).getByRole('cell', 'journal.md').waitFor();
 
-    await agent.act('go up to the {folder} folder using the breadcrumb', { params: { folder: PROJECT } });
+    // A recent folder with the same name can also appear in the shell.
+    await browser.frameLocator(tabFrame('notes')).getByRole('link', PROJECT).tap();
 
     const project = browser.frameLocator(tabFrame(PROJECT));
     await expect(project.getByRole('cell', 'data')).toBeVisible();
@@ -92,5 +93,29 @@ describe('Explorer listing', () => {
     await expect(page.getByRole('cell', 'readme.txt')).toBeVisible();
     expect(statSync(join(root, 'reports')).isDirectory()).toBe(true);
     expect(existsSync(join(root, 'readme.txt'))).toBe(true);
+  });
+  test('the Up button climbs a folder, and a search can switch to the whole machine', async ({ app, browser, seedFolder }) => {
+    const root = seedFolder(twoFolders);
+    await app.open(explorerPath(join(root, 'notes')));
+    const notes = browser.frameLocator(tabFrame('notes'));
+    await notes.getByRole('cell', 'journal.md').waitFor();
+
+    // Searching shows the scope switch: this folder (default) or the whole machine.
+    await notes.getByRole('searchbox').fill('journal');
+    const scope = notes.getByRole('radiogroup', 'Search scope');
+    await expect(scope).toBeVisible();
+    await expect(scope.getByRole('radio', 'notes')).toBeChecked();
+    await scope.getByRole('radio', /This (Mac|computer)/).click();
+    await expect(scope.getByRole('radio', /This (Mac|computer)/)).toBeChecked();
+    await scope.getByRole('radio', 'notes').click();
+    await expect(scope.getByRole('radio', 'notes')).toBeChecked();
+
+    // Clearing the search takes the switch away; Up goes to the parent folder.
+    await notes.getByRole('button', 'Clear search').click();
+    await expect(scope).toBeHidden();
+    await notes.getByRole('button', 'Up one folder').click();
+    const project = browser.frameLocator(tabFrame(PROJECT));
+    await expect(project.getByRole('cell', 'data')).toBeVisible();
+    await expect(project.getByRole('cell', 'notes')).toBeVisible();
   });
 });

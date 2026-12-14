@@ -5,8 +5,7 @@
 // menu and favourites nested menu, remove all other options"), in order:
 //   - Search, heading it (below);
 //   - the "+" rows, right under it ("shifted right below search"; they were
-//     the first rows of their kinds' submenus): + New app (the sidebar's
-//     composer, in the window's modal), + Canvas (the catalog; only with the
+//     the first rows of their kinds' submenus): + App (/apps), + Canvas (the catalog; only with the
 //     canvases feature);
 //   - the kinds, each a row with its list behind it — Apps (the word
 //     "Projects" is gone), Canvases, Recent files, Favourites (newtab-lib
@@ -50,7 +49,7 @@
 // CLOSES: after a pick of a page, to the tab that pick shows (a new one, or
 // the one it switched to — so a pick of the page already on screen does not
 // leave the keys nowhere); after one that opens something of its own (the
-// New app modal, the search), nowhere; closed by the window losing
+// search), nowhere; closed by the window losing
 // focus, nowhere — the reader put the keys where they are; by a press
 // outside it (the menu's own backdrop takes a press on the page, so the
 // page never hears it), to the tab on screen, which is what was pressed;
@@ -80,7 +79,7 @@
 // in a nested dropdown is not scrollable, visible every time, the rest is")
 // both copies of the menu read Search, Tasks, Canvases (with the feature),
 // Local apps, Files — each of the four a row with a list behind it
-// (`NestMenu`): its head row ("+ New task", "+ Canvas", "+ New app", "Home")
+// (`NestMenu`): its head row ("+ New task", "+ Canvas", "+ App", "Home")
 // stays in view, and under a hairline the list scrolls — the rail's own
 // tasks, rowed as its count item's list rows them (rail-menu-tasks,
 // RailMoreList `MoreRowCells`; a pick opens the chat as a pick there does),
@@ -90,7 +89,7 @@
 // row, S3, the S3 home that Home's S3 tile leads to (Akshil, 2026-12-11: "if
 // empty show empty state below … and below home have another option s3 that
 // opens s3 thing like we have in home page"). Community is the apps' second
-// head row, under "+ New app" and over the hairline (Akshil, 2026-12-11:
+// head row, under "+ App" and over the hairline (Akshil, 2026-12-11:
 // "community should be inside apps below + new and above separator"). No
 // list has a search field: Search is the menu's first row. And the bar's +
 // is a door like its neighbours (Bots, Tasks, New task): the pointer resting
@@ -101,7 +100,7 @@
 //
 // D1624 (Akshil, 2026-12-12), over the above: the Tasks list is headed by
 // "+ New task in <folder>" — the shown tab's folder, else Fused; the panel's
-// new chat on it (`onNewTask`, `newTaskIn`) — and "Open all tasks", the Tasks
+// new chat on it (`onNewTask`, `newTaskIn`) — and "Open tasks" (D1634; "Open all tasks" before), the Tasks
 // page in a tab, now that the bar has no Tasks or New task door. The Files
 // list is headed by the user's directory ("~", the account's name, its path)
 // and "S3 Buckets" (s3://): an icon, a name and a path, as a favourite's row.
@@ -109,7 +108,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { spaLinkProps } from "@platform/lib/router";
 import { REMOTE_HOME } from "@platform/lib/remote";
 import { Clock, FolderOpen, Plus, Search, Star, Store } from "lucide-react";
-import { railOpensTo } from "@platform/lib/rail-side";
+import { LEFT_BAR_GAP, railOnLeft, railOpensTo } from "@platform/lib/rail-side";
 import { useTasksLeft } from "@platform/lib/tasks-left-flag";
 import { marketplacePulseTitle, useMarketplacePulse } from "@platform/lib/marketplacePulse";
 import { armBookmark } from "@platform/lib/bookmarks";
@@ -130,6 +129,7 @@ import { hydrateRecents } from "@apps/explorer/lib/recents";
 import { TabIcon } from "./TabStrip";
 import {
   filterNewTabRows,
+  NEW_TAB_APPS_PAGE,
   NEW_TAB_CANVASES_PAGE,
   newTabMenu,
   newTabNestMenu,
@@ -137,8 +137,12 @@ import {
   type NewTabRow,
   type NewTabSectionId,
 } from "./newtab-lib";
-import { TASKS_ICON } from "@shell/nav-icons";
-import { MoreRowCells } from "@shell/claude-rail/RailMoreList";
+import { BOTS_ICON, TASKS_ICON } from "@shell/nav-icons";
+import { useBotsRows, type BotPulseRow } from "@platform/lib/botsPulse";
+import { useBotsAvailable, useBotsMissing } from "@platform/lib/bots-available";
+import { botHref } from "@shell/claude-rail/BotPeek";
+import { botColumn, menuRank, mixMenuRows } from "@shell/claude-rail/rail-menu-rows";
+import { BotRowCells, MoreRowCells, botRowTitle, type MoreListItem } from "@shell/claude-rail/RailMoreList";
 import { railMenuTasks } from "@shell/claude-rail/rail-menu-tasks";
 import { setPlusMenuHeld, useRailWindowOpen } from "@shell/claude-rail/plus-menu-store";
 import { RowIcon, useNewTabInput } from "./newtab-rows";
@@ -210,6 +214,7 @@ function KindMenu({
   onLive,
   finalFocus,
   onPick,
+  bound,
 }: {
   kind: NewTabMenuKind;
   /** The whole menu is up. */
@@ -219,6 +224,8 @@ function KindMenu({
   onLive: (open: boolean) => void;
   finalFocus: () => boolean | HTMLElement;
   onPick: (r: NewTabRow) => void;
+  /** The box the list keeps to (the menu's `bound`, D1681). */
+  bound?: Element;
 }) {
   const [query, setQuery] = useState("");
   const rows = filterNewTabRows(kind.rows, query);
@@ -297,6 +304,7 @@ function KindMenu({
       <DropdownMenuSubContent
         finalFocus={finalFocus}
         sideOffset={6}
+        collisionBoundary={bound}
         aria-label={kind.title}
         className={className + " ws-newmenu-searchable"}
         style={heldWidth === null ? undefined : { width: heldWidth }}
@@ -436,6 +444,7 @@ function NestMenu({
   className,
   onLive,
   finalFocus,
+  bound,
 }: {
   label: string;
   glyph: ReactNode;
@@ -452,6 +461,8 @@ function NestMenu({
   className: string;
   onLive: (open: boolean) => void;
   finalFocus: () => boolean | HTMLElement;
+  /** The box the list keeps to (the menu's `bound`, D1681). */
+  bound?: Element;
 }) {
   const actions = useRef<MenuRootActions | null>(null);
   return (
@@ -466,6 +477,7 @@ function NestMenu({
       <DropdownMenuSubContent
         finalFocus={finalFocus}
         sideOffset={6}
+        collisionBoundary={bound}
         aria-label={label}
         className={className + " ws-newmenu-nest"}
         onKeyDown={(e) => {
@@ -495,6 +507,11 @@ function NestMenu({
  *  frame while they can be read. Focusing a FRAME hands the keys to its
  *  document, not back to the field that had them, so the field itself is
  *  what a preview must give them back to. Null: nothing (the body). */
+// A right-click's point as the menu's anchor (Base UI's virtual element).
+function pointAnchor(at: { x: number; y: number }) {
+  return { getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }) };
+}
+
 function keyboardHolder(): HTMLElement | null {
   let el: Element | null = document.activeElement;
   while (el && el.tagName === "IFRAME") {
@@ -519,11 +536,11 @@ export default function NewTabMenu({
   onOpenPage,
   onNewTask,
   newTaskIn = "Fused",
-  onNewApp,
   onSearch,
   returnFocus,
   rail = false,
   holdSeq = 0,
+  at = null,
 }: {
   home: string;
   open: boolean;
@@ -535,10 +552,9 @@ export default function NewTabMenu({
   onNewTask: () => void;
   /** The folder that row names: the shown tab's, else "Fused" (D1624). */
   newTaskIn?: string;
-  /** The sidebar's New app composer, in the window's modal. */
-  onNewApp: () => void;
-  /** The window's in-app search (SPEC §57). */
-  onSearch: () => void;
+  /** The window's in-app search (SPEC §57), opened on `seed` when the
+   *  menu's Search field was typed or pasted into (D1636). */
+  onSearch: (seed?: string) => void;
   /** Where the keyboard goes when the menu closes (header): the shown tab's
    *  frame (`toShownTab`: a page was picked, or the page was pressed); else
    *  the frame ⌘T was pressed in. Null: the menu's own default (the +).
@@ -549,6 +565,9 @@ export default function NewTabMenu({
   /** Counts up when the host wants the standing menu HELD (⌘T pressed while
    *  the bar's copy only previews): a preview becomes a held menu. */
   holdSeq?: number;
+  /** Opened by a right-click on its bar's empty space (WorkspaceHost): the
+   *  menu stands at that point, as a context menu does, not at the +. */
+  at?: { x: number; y: number } | null;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -574,10 +593,46 @@ export default function NewTabMenu({
   // SEARCH (header): its shortcut as Settings › Keyboard has it — it can be
   // rebound there. The search takes the keyboard itself.
   const searchKeys = useSearchKeyLabel();
-  const search = () => {
+  const search = (seed?: string) => {
     picked.current = "own";
-    onSearch();
+    onSearch(seed);
+    onOpenChange(false);
   };
+  // SEARCH IS THE MENU'S FIRST, ACTIVE FIELD (D1636; Akshil, 2026-12-13:
+  // "when we click on + the first thing active will be search so search will
+  // be active input and will have cursor blinking … when you type or paste
+  // the cmd k prompt will show up"): the row is a field that takes the keys
+  // as the menu opens; the first character typed or pasted hands over to the
+  // window's search, opened on that text. An IME's composition is handed
+  // over whole, at its end.
+  const rootField = useRef<HTMLInputElement | null>(null);
+  const composing = useRef(false);
+  // (The left bar's copy has no Search: D1631.)
+  const leftBar = useTasksLeft();
+  const hasRootField = !(leftBar && rail);
+  // THE BOX THE TAB BAR'S MENU STAYS IN (D1681; Akshil, 2026-12-14: "the
+  // dropdown … shouldn't overlap with right panel … it opens only in left
+  // tab … unless there is width issue"): the tabs' column (`.ws-left`), so
+  // the menu slides left and its lists open to the left rather than over the
+  // right panel; only a column too narrow for them lets one spill over. The
+  // left bar's copy (`rail`) keeps to the window, as every menu.
+  const [plusEl, setPlusEl] = useState<HTMLButtonElement | null>(null);
+  const bound = (!rail && plusEl?.closest(".ws-left")) || undefined;
+  useEffect(() => {
+    if (!open || !hasRootField) return;
+    let raf = 0;
+    let tries = 0;
+    const take = () => {
+      const f = rootField.current;
+      if (f && f.isConnected) {
+        f.focus({ preventScroll: true });
+        if (document.activeElement === f) return;
+      }
+      if (tries++ < 20) raf = requestAnimationFrame(take);
+    };
+    raf = requestAnimationFrame(take);
+    return () => cancelAnimationFrame(raf);
+  }, [open, hasRootField]);
 
   const input = useNewTabInput(home, opens);
   // THE USER'S DIRECTORY (D1624): the Files list's first row — its name the
@@ -591,9 +646,28 @@ export default function NewTabMenu({
   const nest = community ? newTabNestMenu(input) : null;
   const { adds, kinds } = newTabMenu(input);
   // The rail's tasks, read as the menu opens (rail-menu-tasks).
-  const rail_ = nest && open ? railMenuTasks() : null;
+  const rail_ = nest && rail && open ? railMenuTasks() : null;
   const taskRows = rail_ ? rail_.items() : [];
-  const taskPlaceEnd = rail_ ? rail_.placeEnd() : false;
+  // THE BOTS, AMONG THE TASKS (D1630): the left +'s list is one list — every
+  // bot the Bots page lists, EXPERTS TOO (D1638; Akshil, 2026-12-13: "it
+  // should show expert bots" — the server lists an expert's session as no
+  // task, so without its row here it was nowhere in the menu). Hidden ones
+  // are off every list. Seated by status and then by its last message
+  // (rail-menu-rows), as the tasks are.
+  // A server that runs no bots (Windows) still has experts: the rows are
+  // read there too, and are the experts alone.
+  const botsOffered = useBotsAvailable(!!nest && rail);
+  const botsMissing = useBotsMissing(!!nest && rail);
+  const botRows = useBotsRows(!!nest && rail && (botsOffered || botsMissing));
+  type MenuRow = { rank: number; at: number } & ({ task: MoreListItem } | { bot: BotPulseRow });
+  const listRows: MenuRow[] = rail_
+    ? mixMenuRows<MenuRow>([
+        ...taskRows.map((it) => ({ task: it, rank: it.rank ?? menuRank("done"), at: it.at ?? 0 })),
+        ...botRows
+          .filter((b) => !b.hidden && (botsOffered || b.expert === true))
+          .map((b) => ({ bot: b, rank: menuRank(botColumn(b.status)), at: b.last_ts || b.last_user_ts || b.created || 0 })),
+      ])
+    : [];
   // THE BAR'S + IS A DOOR (header; D1621): `held` — a click opened it, or
   // took its preview; false while the pointer's rest alone shows it.
   const [held, setHeld] = useState(true);
@@ -621,7 +695,11 @@ export default function NewTabMenu({
   // preview, as no ring or door of the rail does; and the menu HELD quiets
   // the rail's previews in turn.
   const railOpen = useRailWindowOpen();
-  const previews = hovers && !railOpen;
+  // CLICK ONLY (D1660; owner, 2026-12-14: "in one window this hover '+' and on
+  // other window it is click. it should be click always now … on hover we
+  // show tooltip instead"): the door never previews — with a rail window open
+  // it already did not, which is the two behaviours the owner saw. A click
+  // opens the menu held; resting on the door shows its caption.
   useEffect(() => {
     if (!hovers) return;
     setPlusMenuHeld(open && held);
@@ -787,6 +865,107 @@ export default function NewTabMenu({
       +
     </span>
   );
+  // THE TASKS LIST'S ROWS (D1624), in the bar's + itself (D1629): the two
+  // head rows, then the rail's tasks.
+  const taskHead = (
+    <>
+      <DropdownMenuItem
+        className={ITEM + " ws-newmenu-add"}
+        title={`New task in ${newTaskIn}`}
+        onClick={() => {
+          // The panel's new chat on the folder the row names —
+          // the shown tab's, else Fused — opened if it is closed
+          // (D1624; the bar has no New task door any more).
+          picked.current = "own";
+          onNewTask();
+        }}
+      >
+        {plusIco}
+        {/* The folder is its tag, the pill the task rows under
+            it wear (`.place-tag`; Akshil, 2026-12-12: "the tag
+            fused same css in New task in fused"). */}
+        <span className="ws-newmenu-name ws-newmenu-tagged">
+          New task in <span className="place-tag">{newTaskIn}</span>
+        </span>
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        className={ITEM}
+        onClick={() => {
+          // The Tasks page in its tab: what the bar's Tasks door
+          // opened (D1624).
+          picked.current = "page";
+          onOpenPage("/tasks");
+        }}
+      >
+        <span className="ws-newtab-ico" aria-hidden="true">
+          {TASKS_ICON}
+        </span>
+        <span className="ws-newmenu-name">Open tasks</span>
+      </DropdownMenuItem>
+      {botsOffered && (
+        <DropdownMenuItem
+          className={ITEM}
+          onClick={() => {
+            // The Bots page in its tab: what the bar's Bots door opened
+            // (D1630: the door left the bar's foot for this row).
+            picked.current = "page";
+            onOpenPage("/bots");
+          }}
+        >
+          <span className="ws-newtab-ico" aria-hidden="true">
+            {BOTS_ICON}
+          </span>
+          <span className="ws-newmenu-name">Open bots</span>
+        </DropdownMenuItem>
+      )}
+    </>
+  );
+  const taskList = (
+    <>
+      {listRows.map((row) => {
+        if ("bot" in row) {
+          // A BOT'S ROW (D1630): its face where a task wears its ring, then
+          // a task row's cells (D1643) — its name in the folder's pill, the
+          // last thing said where the title is — how many messages, how
+          // long ago.
+          const b = row.bot;
+          const name = b.name || b.id;
+          return (
+            <DropdownMenuItem
+              key={"bot:" + b.id}
+              className="claude-rail-more-row ws-newmenu-botrow"
+              title={botRowTitle(b)}
+              label={name}
+              onClick={() => {
+                picked.current = "page";
+                onOpenPage(botHref(b.id));
+              }}
+            >
+              {/* The row's cells, the count item's list's too (RailMoreList). */}
+              <BotRowCells b={b} />
+            </DropdownMenuItem>
+          );
+        }
+        const it = row.task;
+        return (
+          <DropdownMenuItem
+            key={it.key}
+            className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
+            {...(it.current ? { "aria-current": "true" as const } : {})}
+            // A cut title's whole words, as the menu's other rows say theirs.
+            title={it.place ? `${it.title} — ${it.place}` : it.title}
+            label={it.title}
+            onClick={() => {
+              picked.current = "own";
+              rail_?.pick(it.key);
+            }}
+          >
+            <MoreRowCells it={it} />
+          </DropdownMenuItem>
+        );
+      })}
+    </>
+  );
   /** One page row of a nested list: its glyph, its name, its place. */
   const rowOf = (r: NewTabRow) => (
     <DropdownMenuItem key={r.key} className={ITEM} title={r.location ? `${r.name} — ${r.location}` : r.name} onClick={() => pick(r)}>
@@ -839,11 +1018,6 @@ export default function NewTabMenu({
       }}
     >
       <DropdownMenuTrigger
-        // The door previews as its neighbours do (rail-peek-lib's 150 ms in,
-        // 250 ms of grace out).
-        openOnHover={previews}
-        delay={150}
-        closeDelay={250}
         render={
           rail ? (
             // The bar's door (header): its caption is the rail's own row
@@ -865,18 +1039,17 @@ export default function NewTabMenu({
               onClick={() => {
                 if (hovers && openNow.current && !heldNow.current) setHeld(true);
               }}
-              // …and with its menu previewing on a hover (D1621) the menu
-              // is the caption: no row hint to stand over it.
-              data-hint={open || previews ? "" : "New tab"}
+              // Its caption on a hover (D1660), gone while the menu stands.
+              data-hint={open ? "" : "New tab"}
               data-hint-side={railOpensTo()}
-              {...(open || previews ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
+              {...(open ? {} : { "data-hint-row": "", "data-hint-title": "New tab", "data-hint-window": "none" })}
             >
               <Plus size={16} aria-hidden="true" />
-              {marketWaits && <span className="sidebar-rail-dot is-update" title={marketTip} />}
             </button>
           ) : (
             // A pointer target like the arrows; the keyboard has ⌘T.
             <button
+              ref={setPlusEl}
               type="button"
               className={"ws-strip-new" + (open ? " is-open" : "")}
               tabIndex={-1}
@@ -889,90 +1062,96 @@ export default function NewTabMenu({
         }
       />
       <DropdownMenuContent
-        side={rail ? railOpensTo() : "bottom"}
+        side={at ? "bottom" : rail ? railOpensTo() : "bottom"}
         align="start"
+        collisionBoundary={bound}
         // The bar's copy: clear of the bar (its edge is 10px past the door)
-        // by the 8px the rail's cards keep from it.
-        sideOffset={rail ? 18 : 4}
+        // by the 8px the rail's cards keep from it. On the left bar, the
+        // 4px its windows keep (10px, its 1px line, `LEFT_BAR_GAP`; D1645).
+        // At a right-click's point: right at it (`at`).
+        sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
+        {...(at ? { anchor: pointAnchor(at) } : {})}
         aria-label="New tab"
-        className={POPUP}
+        className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
       >
-        <DropdownMenuItem className={ITEM} onClick={search}>
-          <span className="ws-newtab-ico" aria-hidden="true">
-            <Search {...LUCIDE} />
-          </span>
-          <span className="ws-newmenu-name">Search</span>
-          {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
-        </DropdownMenuItem>
-        {nest ? (
-          <>
-            <NestMenu
-              label="Tasks"
-              glyph={TASKS_ICON}
-              className={subClass("tasks")}
-              onLive={onLive("tasks")}
-              finalFocus={subFinalFocus}
-              rows={taskRows.length}
-              empty="No tasks yet"
-              listClass="ws-newmenu-tasks"
-              head={
-                <>
-                  <DropdownMenuItem
-                    className={ITEM + " ws-newmenu-add"}
-                    title={`New task in ${newTaskIn}`}
-                    onClick={() => {
-                      // The panel's new chat on the folder the row names —
-                      // the shown tab's, else Fused — opened if it is closed
-                      // (D1624; the bar has no New task door any more).
-                      picked.current = "own";
-                      onNewTask();
-                    }}
-                  >
-                    {plusIco}
-                    {/* The folder is its tag, the pill the task rows under
-                        it wear (`.place-tag`; Akshil, 2026-12-12: "the tag
-                        fused same css in New task in fused"). */}
-                    <span className="ws-newmenu-name ws-newmenu-tagged">
-                      New task in <span className="place-tag">{newTaskIn}</span>
-                    </span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className={ITEM}
-                    onClick={() => {
-                      // The Tasks page in its tab: what the bar's Tasks door
-                      // opened (D1624).
-                      picked.current = "page";
-                      onOpenPage("/tasks");
-                    }}
-                  >
-                    <span className="ws-newtab-ico" aria-hidden="true">
-                      {TASKS_ICON}
-                    </span>
-                    <span className="ws-newmenu-name">Open all tasks</span>
-                  </DropdownMenuItem>
-                </>
-              }
-            >
-              {taskRows.map((it) => (
-                <DropdownMenuItem
-                  key={it.key}
-                  className={"claude-rail-more-row" + (it.current ? " is-current" : "") + (it.off ? " is-off" : "")}
-                  {...(it.current ? { "aria-current": "true" as const } : {})}
-                  // A cut title's whole words, as the menu's other rows say theirs.
-                  title={it.place ? `${it.title} — ${it.place}` : it.title}
-                  label={it.title}
-                  onClick={() => {
-                    picked.current = "own";
-                    rail_?.pick(it.key);
+        {/* SEARCH HEADS THE TAB BAR'S MENU, NOT THE LEFT BAR'S (D1631; Akshil,
+            2026-12-13: "remove search from the left rail +"): the left + is
+            the tasks and bots list, and Search has its own row in the bar. */}
+        {!(nest && rail) && (
+          <div className="ws-newmenu-search ws-newmenu-rootsearch">
+            <span className="ws-newtab-ico" aria-hidden="true">
+              <Search {...LUCIDE} />
+            </span>
+            <DropdownMenuItem
+              className="ws-newmenu-field"
+              closeOnClick={false}
+              // Nothing for the typeahead to match.
+              label=""
+              role="searchbox"
+              aria-label="Search"
+              onKeyDown={(e) => {
+                const k = e.key;
+                if (!e.nativeEvent.isComposing) {
+                  // The menu's own keys pass on: the rows, Tab, Esc.
+                  if (k === "ArrowDown" || k === "ArrowUp" || k === "Tab" || k === "Escape") return;
+                  // The app's shortcuts (⌘W, ⌘K…) are still heard.
+                  if ((e.metaKey || e.ctrlKey) && k.length === 1 && k.toLowerCase() !== "v") return;
+                }
+                // Everything else is the field's: no typeahead, and Enter or
+                // Space never "press" it.
+                e.preventBaseUIHandler();
+                e.stopPropagation();
+                if (e.nativeEvent.isComposing) return;
+                if (k === "Enter") {
+                  e.preventDefault();
+                  search();
+                }
+              }}
+              render={
+                <input
+                  ref={rootField}
+                  type="text"
+                  value=""
+                  onCompositionStart={() => {
+                    composing.current = true;
                   }}
-                >
-                  <MoreRowCells it={it} placeEnd={taskPlaceEnd} />
-                </DropdownMenuItem>
-              ))}
-            </NestMenu>
+                  onCompositionEnd={(e) => {
+                    composing.current = false;
+                    const text = e.currentTarget.value || e.data;
+                    if (text) search(text);
+                  }}
+                  onChange={(e) => {
+                    if (composing.current) return;
+                    if (e.target.value) search(e.target.value);
+                  }}
+                  placeholder="Search"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              }
+            />
+            {searchKeys && <kbd className="ws-newmenu-kbd">{searchKeys}</kbd>}
+          </div>
+        )}
+        {nest && rail ? (
+          // THE BAR'S + IS THE TASKS LIST (header; D1629): its two head rows
+          // and, under a hairline, the rail's tasks — in the menu itself.
+          <>
+            {taskHead}
+            <DropdownMenuSeparator className="ws-newmenu-sep" />
+            {listRows.length > 0 ? (
+              <div className="ws-newmenu-list ws-newmenu-tasks">{taskList}</div>
+            ) : (
+              <div className="ws-newmenu-empty">No tasks yet</div>
+            )}
+          </>
+        ) : nest ? (
+          <>
             {nest.canvases && (
               <NestMenu
+                bound={bound}
                 label="Canvases"
                 glyph={KIND_GLYPH.canvases}
                 className={subClass("canvases")}
@@ -997,6 +1176,7 @@ export default function NewTabMenu({
               </NestMenu>
             )}
             <NestMenu
+              bound={bound}
               label="Local apps"
               glyph={KIND_GLYPH.projects}
               className={subClass("projects")}
@@ -1010,12 +1190,12 @@ export default function NewTabMenu({
                   <DropdownMenuItem
                     className={ITEM + " ws-newmenu-add"}
                     onClick={() => {
-                      picked.current = "own";
-                      onNewApp();
+                      picked.current = "page";
+                      onOpenPage(NEW_TAB_APPS_PAGE);
                     }}
                   >
                     {plusIco}
-                    <span className="ws-newmenu-name">New app</span>
+                    <span className="ws-newmenu-name">App</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className={ITEM}
@@ -1037,6 +1217,7 @@ export default function NewTabMenu({
               {nest.apps.map(rowOf)}
             </NestMenu>
             <NestMenu
+              bound={bound}
               label="Files"
               glyph={<FolderOpen {...LUCIDE} />}
               className={subClass("files")}
@@ -1089,9 +1270,8 @@ export default function NewTabMenu({
                 key={a.key}
                 className={ITEM + " ws-newmenu-add"}
                 onClick={() => {
-                  picked.current = a.href === null ? "own" : "page";
-                  if (a.href === null) onNewApp();
-                  else onOpenPage(a.href);
+                  picked.current = "page";
+                  onOpenPage(a.href);
                 }}
               >
                 {plusIco}
@@ -1107,6 +1287,7 @@ export default function NewTabMenu({
                 </DropdownMenuItem>
               ) : (
                 <KindMenu
+                  bound={bound}
                   key={k.id}
                   kind={k}
                   menuOpen={open}

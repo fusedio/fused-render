@@ -33,12 +33,17 @@ import {
   normalizeOpenUrl,
   pageUrlOf,
   parseHostUrl,
+  isTabsListUrl,
+  isPinnableUrl,
+  cleanPins,
+  mergePins,
   hostOnHome,
   deskOpenStamp,
   bootOpenStamp,
   closeAsk,
   navReplay,
   parseRight,
+  blankChat,
   homeFollowsTab,
   placeOfUrl,
   openMovesTab,
@@ -54,6 +59,9 @@ import {
   splitArrival,
   gitSideAsMode,
   tabFit,
+  stripFull,
+  CHEVRON_TAKE,
+  TAB_FULL_AT,
   TAB_CLOSE_MIN,
   TAB_LABEL_MIN,
   searchTabs,
@@ -1175,6 +1183,44 @@ describe("the tab strip: what a tab shows at its width", () => {
   });
 });
 
+// D1680 (Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron
+// … between tab and +"): `shrunk` is every cut tab's width, the bar's share.
+describe("the tab strip: full at 120px (the chevron, the icon-only Ask AI)", () => {
+  test("no tab shrunk: never full, whatever it was", () => {
+    expect(stripFull(false, [])).toBe(false);
+    expect(stripFull(true, [])).toBe(false);
+  });
+  test("comes up once the share is 120px or less (a sub-pixel over still counts)", () => {
+    expect(TAB_FULL_AT).toBe(120);
+    expect(stripFull(false, [121, 121])).toBe(false);
+    expect(stripFull(false, [120.4, 120.4])).toBe(true);
+    expect(stripFull(false, [80, 80, 80])).toBe(true);
+  });
+  test("the chevron's 26px do not flip it back: it holds until the share would still be past the line without it", () => {
+    expect(CHEVRON_TAKE).toBe(26);
+    // Came up at 120 over two tabs: the chevron took 13 from each.
+    expect(stripFull(true, [107, 107])).toBe(true);
+    // Room grows: 108 + 13 = 121, still within the slack.
+    expect(stripFull(true, [108, 108])).toBe(true);
+    // 110 + 13 = 123: without it the tabs would stand past 120 — it goes.
+    expect(stripFull(true, [110, 110])).toBe(false);
+    // One cut tab carries the whole 26.
+    expect(stripFull(true, [96])).toBe(true);
+    expect(stripFull(true, [97])).toBe(false);
+  });
+  test("no flicker: each state, once taken, is the one its own layout reads", () => {
+    // Without the chevron at 120 over four tabs; with it, 26 / 4 less each.
+    const off = 120;
+    const on = off - CHEVRON_TAKE / 4;
+    expect(stripFull(false, [off, off, off, off])).toBe(true);
+    expect(stripFull(true, [on, on, on, on])).toBe(true);
+    // And back: let go at a share whose no-chevron width is past the line.
+    const wide = 116;
+    expect(stripFull(true, [wide, wide, wide, wide])).toBe(false);
+    expect(stripFull(false, [wide + CHEVRON_TAKE / 4, wide + CHEVRON_TAKE / 4, wide + CHEVRON_TAKE / 4, wide + CHEVRON_TAKE / 4])).toBe(false);
+  });
+});
+
 describe("tab search (the strip's chevron)", () => {
   const T = [
     { id: "h", label: "Home" },
@@ -1341,6 +1387,51 @@ describe("pinned tabs in the host URL (`_pinned`, owner 2026-12-02)", () => {
     // …and round trip: what it reads back builds the same URL.
     const p = parseHostUrl(two);
     expect(buildHostUrl(p.tabs, p.active, p.right, p.pinned)).toBe(two);
+  });
+});
+
+// A host's `_tabs` re-encoded by a query round trip (`,` → `%2C`) is one item
+// that decodes to the whole list: no tab, and never a shared pin.
+describe("a mangled `_tabs` list is no tab and no pin", () => {
+  const strip = ["/home", "/explorer/view/ws/reports", "/explorer/view/ws/Fav%20folder", "/claude-config?tab=plugins"];
+  const host = buildHostUrl(strip, 3, null, 4);
+  const mangled = (() => {
+    const q = host.slice(host.indexOf("?") + 1);
+    return "/claude-config?" + new URLSearchParams(q).toString();
+  })();
+  const junk = "/home,/explorer/view/ws/reports,/explorer/view/ws/Fav%20folder,.";
+  test("the list read whole is recognised", () => {
+    expect(isTabsListUrl(junk)).toBe(true);
+    expect(isTabsListUrl("/,/explorer/view/a,.")).toBe(true);
+    expect(isTabsListUrl("/home")).toBe(false);
+    // A comma of a page's own — in a path, or in Home's own query — is not one.
+    expect(isTabsListUrl("/explorer/view/ws/a,b.txt")).toBe(false);
+    expect(isTabsListUrl("/explorer/view/home,/x")).toBe(false);
+    expect(isTabsListUrl("/tasks?q=a,b")).toBe(false);
+    expect(isTabsListUrl("/homework,x")).toBe(false);
+    expect(isTabsListUrl("/home?q=a,b")).toBe(false);
+    // Home with a query of its own heads a list as plain Home does (review
+    // on #2926): the items after it are still the list's.
+    expect(isTabsListUrl("/home?x=1,/explorer/view/a,.")).toBe(true);
+    expect(isTabsListUrl("/home?x=1,!/explorer/view/a")).toBe(true);
+    expect(isTabsListUrl("/home?x=1")).toBe(false);
+    expect(isTabsListUrl("/home,notes")).toBe(false);
+  });
+  test("parseHostUrl drops it instead of opening it as a tab", () => {
+    const parsed = parseHostUrl(mangled);
+    expect(parsed.tabs).toEqual(["/home", "/claude-config?tab=plugins"]);
+    expect(parsed.tabs.some((u) => u.includes(","))).toBe(false);
+    // The host's own spelling still reads back whole.
+    expect(parseHostUrl(host).tabs).toEqual(strip);
+  });
+  test("it is never pinnable, so a stored one leaves the list", () => {
+    expect(isPinnableUrl(junk)).toBe(false);
+    expect(isPinnableUrl("/explorer/view/ws/a,b.txt")).toBe(true);
+    expect(cleanPins(["/explorer/view/ws/reports", junk, "/claude-config?tab=plugins"])).toEqual([
+      "/explorer/view/ws/reports",
+      "/claude-config?tab=plugins",
+    ]);
+    expect(mergePins(["/explorer/view/ws/reports"], [junk])).toEqual(["/explorer/view/ws/reports"]);
   });
 });
 
@@ -1603,6 +1694,19 @@ describe("one tab per settings page and section (owner, 2026-12-04)", () => {
     expect(planOpen(urls, "/ai-models/playground")).toEqual({ kind: "activate", index: 1, navigate: true });
     expect(planOpen(urls, "/ai-models/local")).toEqual({ kind: "activate", index: 1, navigate: false });
     expect(planOpen(urls, "/marketplace/app/x")).toEqual({ kind: "activate", index: 2, navigate: true });
+  });
+});
+
+describe("blankChat (D1627: Ask AI is greyed only on the new chat)", () => {
+  test("no task named: blank", () => {
+    expect(blankChat("")).toBe(true);
+    expect(blankChat("backend=codex")).toBe(true);
+  });
+  test("a session, a queued entry or a run is a task's chat", () => {
+    expect(blankChat("session_id=s1")).toBe(false);
+    expect(blankChat("queued=q1")).toBe(false);
+    expect(blankChat("run=r1")).toBe(false);
+    expect(blankChat("?run=r1")).toBe(false);
   });
 });
 

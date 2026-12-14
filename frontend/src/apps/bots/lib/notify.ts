@@ -5,6 +5,7 @@ import { handoverAsk } from "./derive";
 import { botsMounted } from "./root";
 import { BOTS_TITLE_MARK, botHref, parseBotsPath } from "../routes";
 import { isPageHidden, TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
+import { readerHere, subscribeReaderHere } from "@platform/lib/reader-here";
 import { openInWorkspace } from "@platform/lib/workspace-bridge";
 
 export const NOTIFY_ROLES: Record<string, string> = { question: "asks you", approval: "needs approval", done: "finished", error: "hit an error" };
@@ -105,11 +106,13 @@ export function installNotify(): () => void {
     // Coming back to the tab only updates the unread bookkeeping; the "new" rule stays where it was when you opened this bot.
     // A mark held for the tab's showing (SPEC §56 WS-50; the window came back with the tab already shown) is spent
     // only on the bot's chat, by `markShown`, which places its "New" rule first.
-    if (!isPageHidden() && b) { if (shownBotIs(b.id)) markShown(b); else markSeenAtEnd(b.id, b.seq); }
+    // …and only with the reader HERE (reader-here, D1631): visible is not enough, the app must be in front.
+    if (readerHere() && b) { if (shownBotIs(b.id)) markShown(b); else markSeenAtEnd(b.id, b.seq); }
     touch();
   };
   document.addEventListener("click", askNotify, { once: true });
   document.addEventListener("visibilitychange", onVis);
+
   // …and the page's workspace tab shown again (SPEC §56 WS-50; the host also says so on every load of the frame): the
   // window never stopped being visible. Only where a bot's chat is what the page shows — on its Tasks or Apps the
   // chat is off screen, the rule pollOnce keeps for its own first mark.
@@ -129,7 +132,11 @@ export function installNotify(): () => void {
     }, 0);
   };
   window.addEventListener(TAB_VISIBILITY_EVENT, onTabVis);
+  // The app coming back to the front with the page already on screen (reader-here, D1631): what landed meanwhile is
+  // read now, by the same deferred path (a commit, so Thread's own end-of-thread mark runs too).
+  const offReader = subscribeReaderHere(onTabVis);
   return () => {
+    offReader();
     document.removeEventListener("click", askNotify);
     document.removeEventListener("visibilitychange", onVis);
     window.removeEventListener(TAB_VISIBILITY_EVENT, onTabVis);

@@ -30,11 +30,24 @@
 // a component and a piece of state per mark is a lot of machinery to say a file
 // path.
 
+import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
+
 /** How far the panel sits from the cursor's hotspot. Below and right, like the
  *  platform's own tooltips, so the panel never covers the thing being pointed
  *  at — a caption you have to move the pointer off to read is worse than none. */
 const OFFSET_X = 12;
 const OFFSET_Y = 18;
+/** …AND FROM A HAND (D1659; owner, 2026-12-14: "the tooltip was quite far off
+ *  from the cursor for the drag to pin thing make it closer"). Those offsets
+ *  clear the ARROW, which hangs below and right of its hotspot. Over a part
+ *  that grabs (`data-hint-grab`) the cursor is the open hand, drawn AROUND its
+ *  hotspot, so the same offsets leave a gap under it. */
+const GRAB_OFFSET_X = 8;
+const GRAB_OFFSET_Y = 12;
+/** How far from the pointer `el`'s caption stands: [right, down]. */
+export function pointerOffset(el: Element | null): [number, number] {
+  return el !== null && el.getAttribute("data-hint-grab") ? [GRAB_OFFSET_X, GRAB_OFFSET_Y] : [OFFSET_X, OFFSET_Y];
+}
 /** Keep the panel this far inside the viewport before flipping it. */
 const EDGE = 8;
 
@@ -65,8 +78,29 @@ function ensurePanel(): HTMLDivElement {
 function hintOf(target: EventTarget | null): Element | null {
   if (!(target instanceof Element)) return null;
   const el = target.closest("[data-hint]");
-  if (!el) return null;
+  if (!el || grabMiss(el, target)) return null;
   return (el.getAttribute("data-hint") || "").trim() ? el : null;
+}
+
+/** A HINT FOR THE PART THAT GRABS ONLY (D1641; owner, 2026-12-13: "when
+ *  border shows and when pointer is in draggable areas, there should be a
+ *  tooltip saying click and drag to pin the chat"). A box that says
+ *  `data-hint-grab="<selector>"` beside its `data-hint` captions only the
+ *  pointer resting inside that part of it (a rail window's head row), and not
+ *  on one of the part's controls (`data-hint-grab-not`, a selector): anywhere
+ *  else in the box this hint is not there, and the walk goes on as if the box
+ *  had none. */
+export function grabVerdict(el: Element, node: Element): "hit" | "control" | "away" {
+  const part = el.getAttribute("data-hint-grab");
+  if (!part) return "hit";
+  const grab = node.closest(part);
+  if (!grab || !el.contains(grab)) return "away";
+  const not = el.getAttribute("data-hint-grab-not");
+  const ctl = not ? node.closest(not) : null;
+  return ctl && grab.contains(ctl) ? "control" : "hit";
+}
+function grabMiss(el: Element, node: Element): boolean {
+  return grabVerdict(el, node) !== "hit";
 }
 
 /** The hinted element under a POINT, piercing overlays.
@@ -103,7 +137,14 @@ function hintAt(x: number, y: number, target: EventTarget | null): Element | nul
   if (typeof document.elementsFromPoint !== "function") return hintOf(target);
   for (const node of document.elementsFromPoint(x, y)) {
     const el = node.closest("[data-hint]");
-    if (el) return (el.getAttribute("data-hint") || "").trim() ? el : null;
+    if (el) {
+      const verdict = grabVerdict(el, node);
+      // A control of the grab part says nothing of its own here (its own hint
+      // would have been the nearest `[data-hint]`): the head row beneath it in
+      // the stack is not the caption's place either (D1641).
+      if (verdict === "control") return null;
+      if (verdict === "hit") return (el.getAttribute("data-hint") || "").trim() ? el : null;
+    }
     if (node.closest(".modal-overlay, [data-hint-stop]")) return null;
   }
   return null;
@@ -187,9 +228,17 @@ function placeBeside(el: Element): void {
   // was: beside itself.
   const col = p.classList.contains("is-row") ? el.closest("[data-hint-edge]") : null;
   const farEdge = col ? col.getBoundingClientRect().right : r.right;
-  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, farEdge + 8) : left;
+  const x = anchoredSide(el) === "right" ? Math.min(window.innerWidth - EDGE - w, besideRight(el, farEdge)) : left;
   p.style.left = `${Math.round(x)}px`;
   p.style.top = `${Math.round(top)}px`;
+}
+
+/** WHERE A HINT OPENING TO THE RIGHT STANDS (D1645): an item of the left bar
+ *  (the bar carries the tasks) stands LEFT_BAR_GAP off the BAR's edge, as every
+ *  window the bar opens does; anywhere else, 8px off `farEdge`. */
+export function besideRight(el: Element, farEdge: number): number {
+  const bar = railOnLeft() ? el.closest("#sidebar") : null;
+  return bar ? bar.getBoundingClientRect().right + LEFT_BAR_GAP : farEdge + 8;
 }
 
 function place(x: number, y: number): void {
@@ -210,12 +259,13 @@ function place(x: number, y: number): void {
   // depends on the width.
   const w = shownW;
   const h = shownH;
-  let left = x + OFFSET_X;
-  let top = y + OFFSET_Y;
+  const [dx, dy] = pointerOffset(host);
+  let left = x + dx;
+  let top = y + dy;
   // Flip rather than clamp when the panel would leave the viewport: a clamped
   // panel sits under the cursor and covers what the reader is pointing at.
-  if (left + w > window.innerWidth - EDGE) left = Math.max(EDGE, x - OFFSET_X - w);
-  if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, y - OFFSET_Y - h);
+  if (left + w > window.innerWidth - EDGE) left = Math.max(EDGE, x - dx - w);
+  if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, y - dy - h);
   p.style.left = `${Math.round(left)}px`;
   p.style.top = `${Math.round(top)}px`;
 }
@@ -359,15 +409,8 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   // `name / title` string ("we have the pill thing, let's have it
   // consistent").
   const place = (el.getAttribute("data-hint-place") || "").trim();
-  // …OR AFTER IT, BESIDE THE COUNT (owner, 2026-12-10, the Experimental
-  // "Folder after title in task rows"; the ring says so with
-  // `data-hint-place-at="end"`): `title … folder · count · time`, the
-  // count item's list's own order (RailMoreList). There the pill is the
-  // first thing a narrow row gives up (`fitRowPlace`).
-  const atEnd = el.getAttribute("data-hint-place-at") === "end";
-  if (place && !atEnd) row.append(span("place-tag hint-row-place", place));
+  if (place) row.append(span("place-tag hint-row-place", place));
   row.append(span("hint-row-title", title));
-  if (place && atEnd) row.append(span("place-tag hint-row-place is-end", place));
   const count = (el.getAttribute("data-hint-count") || "").trim();
   if (count) {
     const c = span("hint-row-count", count);
@@ -407,31 +450,6 @@ function renderRowHint(p: HTMLDivElement, el: Element): boolean {
   // rail; only a task's row wraps at its measure (tasks.css `.is-name`).
   p.classList.toggle("is-name", !place && !count && !when);
   return true;
-}
-
-/** THE FOLDER AFTER THE TITLE GOES WHOLE WHEN IT COSTS THE TITLE A LINE
- *  (owner, 2026-12-10: "folder pill must disappear, never half-cut, when
- *  there's no room … check how we make msg count, time etc disappear"). The
- *  title is the row and wraps; the pill, the count and the time never
- *  shrink. So the pill stays only where it rides the title's line for free:
- *  the title is measured with it and without it, at the panel's own measure
- *  (`--hint-row-room`, from the left edge as `measureWidth` reads it), and a
- *  pill that pushes a word onto another line — or the title's longest word
- *  out of the room — is dropped. Measured against the same words both ways,
- *  never a breakpoint, and once per show: nothing it hides feeds back. */
-function fitRowPlace(p: HTMLDivElement): void {
-  const pill = p.querySelector<HTMLElement>(".hint-row-place.is-end");
-  const title = p.querySelector<HTMLElement>(".hint-row-title");
-  if (!pill || !title) return;
-  p.style.left = "0px";
-  pill.style.display = "none";
-  const bare = title.getBoundingClientRect().height;
-  pill.style.display = "";
-  const worn = title.getBoundingClientRect().height;
-  // A title squeezed below its longest word breaks inside it (the panel's
-  // `overflow-wrap`) without growing a line — read as overflow instead.
-  const squeezed = title.scrollWidth > title.clientWidth + 1;
-  if (worn > bare + 1 || squeezed) pill.style.display = "none";
 }
 
 /** THE LIST MOVED, THE POINTER DID NOT (Akshil, 2026-11-17: "when I scroll
@@ -513,7 +531,6 @@ function show(el: Element, x: number, y: number): void {
   p.classList.toggle("is-task", task);
   if (!task) p.classList.remove("is-reply");
   p.classList.add("is-on");
-  if (row) fitRowPlace(p);
   markRowDim();
   sizeOnce(p);
   if (anchoredSide(el)) {
@@ -541,9 +558,25 @@ export function hideHint(): void {
   }
 }
 
+/** PUT AWAY BY ESCAPE, AND STAYING AWAY: the element whose caption the reader
+ *  dismissed. Its children are still under the pointer, and a `pointerover`
+ *  onto one of them (or the next move over a `data-hint-through` row) would
+ *  bring the caption straight back. It stays away until the pointer is on
+ *  another hinted element or on none, or the keyboard comes to it afresh. */
+let dismissed: Element | null = null;
+
+/** Is `el`'s caption still put away? Anything else under the pointer — another
+ *  hint, or none — ends that. */
+function putAway(el: Element | null): boolean {
+  if (el && el === dismissed) return true;
+  dismissed = null;
+  return false;
+}
+
 function onOver(e: PointerEvent): void {
   pointed(e);
   const el = hintAt(e.clientX, e.clientY, e.target);
+  if (putAway(el)) return;
   if (!el) {
     if (host) hideHint();
     return;
@@ -575,6 +608,7 @@ function onMove(e: PointerEvent): void {
     return;
   }
   const el = hintAt(e.clientX, e.clientY, e.target);
+  if (putAway(el)) return;
   if (!el) {
     if (host) hideHint();
     return;
@@ -603,10 +637,38 @@ function onFocus(e: FocusEvent): void {
   const el = hintOf(e.target);
   if (!el) return;
   const r = el.getBoundingClientRect();
+  dismissed = null;
   host = el;
   // The keyboard brought this one: it is the reader's, whatever scrolled.
   passing = false;
   show(el, r.left + r.width / 2 - OFFSET_X, r.bottom - OFFSET_Y + 6);
+}
+
+/** THE WORD A FRAME SAYS UP: its reader pressed Escape. The host (and each
+ *  frame between) keeps its own caption panel, and the keyboard is in only one
+ *  document — a tab's page holding the focus swallows the press the host's
+ *  Home or Settings hint needs to hear. Said on the parent window, as the
+ *  workspace's other cross-frame words are (`SEARCH_REREAD_EVENT`). */
+const HIDE_UP_EVENT = "fused-render:hide-hint";
+
+/** Put this document's caption away, then ask the parent's to go too. */
+function hideUp(): void {
+  const was = host;
+  hideHint();
+  dismissed = was;
+  try {
+    const up = window.parent;
+    if (up && up !== window) up.dispatchEvent(new (up as Window & typeof globalThis).Event(HIDE_UP_EVENT));
+  } catch {
+    /* a parent we may not reach has no panel of ours */
+  }
+}
+
+/** Escape puts the caption away, from the pointer or from focus alike. The
+ *  listener only listens: it neither stops the event nor prevents it, so a
+ *  menu or a window still gets its Escape. */
+export function onKey(e: Pick<KeyboardEvent, "key">): void {
+  if (e.key === "Escape") hideUp();
 }
 
 /** Install the one listener set. Idempotent, so a re-render or a second caller
@@ -625,6 +687,8 @@ export function installHints(): void {
   // A press means the reader has decided; the caption has nothing left to add,
   // and on a control that navigates it would otherwise outlive the page.
   document.addEventListener("pointerdown", hideHint, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener(HIDE_UP_EVENT, hideUp);
   // Anything that moves the page out from under a fixed panel: the panel is
   // anchored to viewport coordinates the scroll has just invalidated.
   window.addEventListener("scroll", hideHint, true);

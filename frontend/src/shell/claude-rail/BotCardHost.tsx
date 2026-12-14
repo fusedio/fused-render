@@ -23,6 +23,9 @@ import {
   useBotCardState,
 } from "./bot-card-store";
 import { pinnedBots } from "./claude-rail-lib";
+import { inboxCardBots } from "./rail-inbox";
+import { railOnLeft } from "@platform/lib/rail-side";
+import { useTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { useFavPeekState } from "./fav-peek-store";
 import { viewPress } from "./rail-pin-lib";
 import { useUrlVersion } from "@platform/lib/hooks";
@@ -60,7 +63,10 @@ const noRing = () => null;
 export function BotCardHost({ slot = FREE_X }: { slot?: Slot } = {}) {
   const offered = useBotsAvailable(true);
   const rows = useBotsRows(offered);
-  const bots = useMemo(() => pinnedBots(rows), [rows]);
+  // THE INBOX'S BOTS HAVE THE SAME CARD (D1632; rail-inbox `inboxCardBots`):
+  // while the left bar's list is an inbox a bot's ring stands in it unpinned.
+  const inbox = useTasksInbox() && railOnLeft();
+  const bots = useMemo(() => (inbox ? inboxCardBots(rows) : pinnedBots(rows)), [rows, inbox]);
   const { rail } = useFavPeekState();
   const card = useBotCardState();
   const intent = botCardIntent();
@@ -108,8 +114,9 @@ export function BotCardHost({ slot = FREE_X }: { slot?: Slot } = {}) {
   );
   useEffect(() => {
     if (pinnedId === null || slot.closing || !offered || !botsPulseAnswered()) return;
-    if (!pinnedBots(botsRowsNow()).some((b) => b.id === pinnedId)) dropBotPin(pinnedId);
-  }, [pinnedId, slot.closing, offered, bots]);
+    const live = inbox ? inboxCardBots(botsRowsNow()) : pinnedBots(botsRowsNow());
+    if (!live.some((b) => b.id === pinnedId)) dropBotPin(pinnedId);
+  }, [pinnedId, slot.closing, offered, bots, inbox]);
   // A PINNED SLOT LET GO FADES OUT WHERE IT STANDS (rail-slots-lib): the bot
   // it showed, drawn hidden until the slot goes.
   const fadeBot = useRef<typeof liveBot>(null);

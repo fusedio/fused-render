@@ -72,6 +72,8 @@ export default function MessagePopupCard() {
     >
       <NotificationCard
         title={notification.title}
+        // The pop-up says its whole message: a failure's reason is in the title.
+        titleMode="full"
         secondary={notification.detail}
         // CHANGE 1 — the popup half needs the same "who raised this" caption
         // the retained row draws (`MessageRowView`, RepoUpdatesDock.tsx):

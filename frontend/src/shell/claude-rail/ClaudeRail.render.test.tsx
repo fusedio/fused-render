@@ -295,17 +295,16 @@ describe("ClaudeRail beside the workspace's panel", () => {
   // card door): the bar has no New task door — a new task is the + menu's
   // "New task in …" and the tab bar's button — and the Bots door stands at
   // the rail's foot, after the rings' column; no Tasks door is drawn.
-  test("beside a rail on the left: no New task door, no Tasks door, the Bots door after the rings' column", async () => {
+  test("beside a rail on the left: no New task door, no Tasks door, no Bots door (D1630: Open bots is a row of the + menu)", async () => {
     setRailOnLeft(true);
     try {
       for (const open of [false, true]) {
         const r = await mountRail({ chats: [chat("a")], panel: { open } });
         expect(byLabel(r, "New task on demo").length).toBe(0);
         const doors = r.root.findAll((n) => typeof n.type === "string" && typeof n.props["data-rail-door"] === "string").map((n) => n.props["data-rail-door"]);
-        expect(doors).toEqual(["bots"]);
+        expect(doors).toEqual([]);
         const column = aside(r).children.filter((c): c is ReactTestInstance => typeof c !== "string");
-        const at = (cls: string) => column.findIndex((c) => String(c.props.className ?? "").split(" ").includes(cls));
-        expect(at("claude-rail-nav-foot")).toBeGreaterThan(at("sidebar-rail-items"));
+        expect(column.some((c) => String(c.props.className ?? "").split(" ").includes("claude-rail-nav-foot"))).toBe(false);
       }
     } finally {
       setRailOnLeft(false);

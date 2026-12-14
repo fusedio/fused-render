@@ -67,8 +67,16 @@ import { RailRowMenu, canvasRowHref, useDeskAppsOrdered } from "@shell/CurrentAp
 import { canvasNameFromPath } from "@apps/canvases/api";
 import { CanvasTile } from "@apps/canvases/tile";
 import { EnvCornerChip } from "@apps/canvases/EnvChip";
-import { useRestartFlow } from "@platform/lib/restart-store";
-import { updateWaiting, useUpdateStatus } from "@platform/lib/update-status";
+import { LEFT_BAR_GAP, railOnLeft } from "@platform/lib/rail-side";
+import { setSettingsMenuOpen } from "@shell/claude-rail/plus-menu-store";
+
+/** Where the Settings menu stands. `docked`: beside the gear, off the bar
+ *  that carries the tasks (D1645), not over the bar above it. */
+interface PrefsPos {
+  left: number;
+  bottom: number;
+  docked?: boolean;
+}
 
 // The Bots and Tasks glyphs live in shell/nav-icons.tsx (beside the Git
 // glyph the tab strip and the task head wear).
@@ -239,7 +247,7 @@ function PreferencesPopover({
   onClose,
   triggerRef,
 }: {
-  pos: { left: number; bottom: number };
+  pos: PrefsPos;
   entries: (PrefsMenuEntry | "separator")[];
   onClose: () => void;
   /** The element that opened this popover — see useDismiss. */
@@ -369,13 +377,6 @@ export default function GlobalSidebar({ config }: { config: Config }) {
   // its icon; and it is border-box against the other's `content-box`, so its 1px
   // ring ate the dot down to 5px of fill beside a 7px neighbour. One dot
   // vocabulary in this sidebar, one class that draws it.
-  // An update waiting (update-status `updateWaiting`): a dot on Settings.
-  const updateStatus = useUpdateStatus();
-  const restartFlow = useRestartFlow();
-  const updateDot = updateWaiting(updateStatus, restartFlow.stage) ? (
-    <span className="sidebar-rail-dot is-update" title="Update available. Act on it from the Updates chip in the status bar" />
-  ) : undefined;
-
   const residentDot = residentModels.length ? (
     <span
       className="sidebar-rail-dot is-resident"
@@ -453,10 +454,23 @@ export default function GlobalSidebar({ config }: { config: Config }) {
 
   // Owned here, not inside the icon, because the popover renders as a
   // sibling of SidebarFrame.
-  const [prefsPos, setPrefsPos] = useState<{ left: number; bottom: number } | null>(null);
+  const [prefsPos, setPrefsPos] = useState<PrefsPos | null>(null);
   // Which trigger opened it — the popover's outside-click check must not
   // treat a re-click on this element as "outside" (see PreferencesPopover).
   const prefsTriggerRef = useRef<HTMLElement | null>(null);
+  // ONE OF THE BAR'S WINDOWS WHILE IT IS UP (plus-menu-store): the + beside
+  // it does not preview its menu over this one, nor a ring its card.
+  const prefsOpen = prefsPos !== null;
+  useEffect(() => {
+    setSettingsMenuOpen(prefsOpen);
+    return () => setSettingsMenuOpen(false);
+  }, [prefsOpen]);
+  // PLACED ONCE, FOR THE BAR IT OPENED ON: when the tasks move onto or off
+  // the bar under an open menu (the flag flipped in another tab), the place
+  // is the other layout's, so the menu closes instead of standing there.
+  useEffect(() => {
+    setPrefsPos(null);
+  }, [railRides]);
   const togglePrefsMenu = (el: HTMLElement) => {
     if (prefsPos) {
       setPrefsPos(null);
@@ -464,6 +478,15 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     }
     prefsTriggerRef.current = el;
     const r = el.getBoundingClientRect();
+    // BESIDE THE BAR WHEN THE BAR CARRIES THE TASKS (D1645): 4px off its
+    // edge and level with the gear's foot, as every window the bar opens;
+    // the gear is held meanwhile (`menuOpen`).
+    const bar = railOnLeft() ? el.closest("#sidebar") : null;
+    if (bar) {
+      const left = bar.getBoundingClientRect().right + LEFT_BAR_GAP;
+      setPrefsPos({ left, bottom: window.innerHeight - r.bottom, docked: true });
+      return;
+    }
     // Grows upward: pinned by its bottom edge just above the trigger.
     setPrefsPos({ left: r.left, bottom: window.innerHeight - r.top + 4 });
   };
@@ -509,9 +532,11 @@ export default function GlobalSidebar({ config }: { config: Config }) {
     // The Settings popover, not a straight nav — the rail otherwise has no
     // way to reach Templates/etc.
     onClick: (e) => togglePrefsMenu(e.currentTarget),
-    // An update waiting shows as a dot — else, with the Models row in this
-    // menu, a model resident in memory does (the AI Models icon's dot).
-    badge: updateDot ?? (railRides ? residentDot : undefined),
+    menuOpen: prefsPos?.docked === true,
+    // NO DOT ON SETTINGS (D1639; Akshil, 2026-12-13: "in settings icon
+    // there should be no dot, it doesn't make sense remove it"): an update
+    // waiting is the status bar's Updates chip, a model in memory the AI
+    // Models row's own mark.
   };
 
   // ---- THE RAIL (owner, 2026-12-03) ----------------------------------------

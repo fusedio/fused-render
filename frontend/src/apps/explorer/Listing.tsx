@@ -44,11 +44,12 @@ import {
 } from "@platform/lib/router";
 import { dirname, join, normDir } from "@apps/explorer/lib/fs-actions";
 import { useUrlVersion } from "@platform/lib/hooks";
-import { getAppEntry, statPath } from "@platform/lib/api";
+import { getAppEntry } from "@platform/lib/api";
 import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
-import { isMod } from "@platform/lib/platform";
+import { isMac, isMod } from "@platform/lib/platform";
+import { allS3Hop, folderScopeLabel, globalScopeLabel, scopeSwitchOffered } from "@apps/explorer/listing/search-scope";
 import { formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
@@ -56,7 +57,7 @@ import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
 import { useClipboard } from "@apps/explorer/lib/fs-clipboard";
 import ContextMenu from "@platform/ui/ContextMenu";
 import { OverflowMenu } from "@apps/explorer/BarMenu";
-import { canvasCloneOf, canvasTopSlot, entryMenu } from "@apps/explorer/lib/bar-menus";
+import { canvasCloneOf, entryMenu } from "@apps/explorer/lib/bar-menus";
 import type { MenuEntry } from "@platform/ui/ContextMenu";
 import { PromptDialog, ConfirmDialog } from "@apps/explorer/FsDialogs";
 import { AccessDenied, isAccessDenied } from "@apps/explorer/AccessDenied";
@@ -86,12 +87,13 @@ import {
   GitAheadMark,
   renderHighlightPath,
   measureScrollAnchor,
+  ScopeSwitch,
 } from "@apps/explorer/listing/bits";
 import { gitRowClass } from "@apps/explorer/listing/git-mark";
 import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
 import { useAppShareOffered } from "@platform/lib/share-app-flag";
 import { MenuIcons } from "@platform/ui/MenuIcons";
-import { CANVAS_ENTRY, CANVAS_MARK, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
+import { CANVAS_ENTRY, canvasMenuRows } from "@apps/explorer/lib/canvas-rows";
 import { canonFsPath, isRemoteLocation } from "@platform/lib/path-url";
 import { passedDragSlop } from "@apps/explorer/listing/marquee";
 import {
@@ -133,6 +135,8 @@ export default function Listing({
   fsPath,
   provisional = false,
   barChrome = false,
+  localQuery,
+  canvasModes = false,
 }: {
   fsPath: string;
   // `provisional`: this Listing is rendering inside the pre-stat loading
@@ -151,6 +155,11 @@ export default function Listing({
   // row instead of at the far end of the bar. False for every other host: the
   // learn variant has no crumb bar to claim.
   barChrome?: boolean;
+  /** The host owns the URL. Seed its committed search and keep listing state local. */
+  localQuery?: string;
+  /** The bar shows this canvas folder's Canvas | Listing switch: the
+   *  folder's own menus leave out "Open as Canvas" (the switch is it). */
+  canvasModes?: boolean;
 }) {
   // --- browsing this folder under a git snapshot (`_snapshot`) --------------
   // The resolution itself lives in useSnapshotForFolder (listing/), extracted
@@ -172,6 +181,7 @@ export default function Listing({
   // read-only bucket with nothing on this disk cannot have — every write
   // (useFileOps `readOnly`, no move-drag), the app rows (MCP among them) and
   // the index-scan caveat, each gated on this below.
+  const syncUrl = localQuery === undefined;
   const remote = isRemoteLocation(fsPath);
   const urlVersion = useUrlVersion();
   const { resolvedSnapshot, backToLive } = useSnapshotForFolder(fsPath, urlVersion);
@@ -192,14 +202,14 @@ export default function Listing({
   const [{ sort, order }, setSortState] = useState<{
     sort: SortKey;
     order: SortOrder;
-  }>(() => resolveSort(fsPath));
+  }>(() => resolveSort(fsPath, syncUrl));
   // When the sort was restored from saved state (URL carried none), reflect it
   // in the URL so the address bar, bookmarks, and Back-button history match
   // what's shown — as if the column had been clicked. Only syncs a genuinely
   // saved order; an unsorted folder keeps its clean, param-free URL. replaceState
   // (not navigate) so the view doesn't remount.
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
+    if (!syncUrl || new URLSearchParams(location.search).get("sort")) return; // URL is authoritative
     const s = new URLSearchParams(getViewState(fsPath));
     // No stored SORT → leave default sort + clean URL.
     if (!s.get("sort")) return;
@@ -214,10 +224,12 @@ export default function Listing({
       sort: key,
       order: key === sort && order === "asc" ? "desc" : "asc",
     };
-    const params = new URLSearchParams(location.search);
-    params.set("sort", next.sort);
-    params.set("order", next.order);
-    replaceSearch(location.pathname + "?" + params.toString());
+    if (syncUrl) {
+      const params = new URLSearchParams(location.search);
+      params.set("sort", next.sort);
+      params.set("order", next.order);
+      replaceSearch(location.pathname + "?" + params.toString());
+    }
     setSortState(next);
     // Remember this folder's choice so returning to it later restores this sort.
     // Only sort/order are persisted — the in-folder search `q` stays transient.
@@ -272,7 +284,9 @@ export default function Listing({
     gateOpen,
     commitSearch,
     rerunQuery,
-  } = useListingSearch(fsPath, home, refresh, true, () => setIndexNonce((n) => n + 1));
+    scopeGlobal,
+    setScopeGlobal,
+  } = useListingSearch(fsPath, home, refresh, syncUrl, () => setIndexNonce((n) => n + 1));
 
   // Decision 5: is the typed query itself a filesystem address? Resolved
   // independently of the ranked search above — Enter checks this first.
@@ -345,15 +359,6 @@ export default function Listing({
   // Where the search row's `⋮` stands when this listing does not own the bar:
   // the same surfaces, less a workspace tab (whose `⋮` rides the bar).
   const kebabHere = barChrome || (appRowsEnabled && !IS_WS_FRAME);
-  // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
-  // §56 WS-20): this folder says what that rail should show, as data.
-  const railPlace = useMemo(() => ({ kind: "folder" as const, dir: fsPath }), [fsPath]);
-  useWorkspacePlace(
-    IS_WS_FRAME && !remote
-      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
-      : null,
-  );
-
   const clipboard = useClipboard();
 
   // Search input, so a keystroke anywhere in the listing can focus it — and
@@ -364,6 +369,18 @@ export default function Listing({
   // effect focuses — one ref, so every path to "the search input" agrees on
   // which element that is.
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearch = useRef(localQuery);
+  // Continue typing in the listing after the host hands off a search.
+  useLayoutEffect(() => {
+    const seed = pendingSearch.current;
+    if (!seed) return;
+    if (query !== seed) {
+      rerunQuery(seed);
+      return;
+    }
+    pendingSearch.current = undefined;
+    searchInputRef.current?.focus();
+  }, [query, rerunQuery]);
 
   // Path -> RowCtx for the rendered rows, read by the once-registered keydown
   // handler so Enter can pass the row's is_dir as a nav hint (assigned each
@@ -613,6 +630,23 @@ export default function Listing({
     }
     return m;
   }, [showsSearchHits, visibleHits, sortedEntries, base, searchBase]);
+
+  // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
+  // §56 WS-20): this folder says what that rail should show, as data.
+  // …AND THE ONE FILE SELECTED IN IT (D1682; Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the right panel's home
+  // lists that file's chats first, then the folder's others. A folder row,
+  // several rows or none: the folder alone. The new chat stays the folder's.
+  const selFile = selectedSet.size <= 1 && selectedPath && rowCtxByPath.get(selectedPath)?.isDir === false ? selectedPath : null;
+  const railPlace = useMemo(
+    () => ({ kind: "folder" as const, dir: fsPath, ...(selFile ? { file: selFile } : {}) }),
+    [fsPath, selFile],
+  );
+  useWorkspacePlace(
+    IS_WS_FRAME && !remote
+      ? { place: railPlace, newTask: { target: fsPath, waiting: null, on: null }, fileModes: null }
+      : null,
+  );
   rowCtxByPathRef.current = rowCtxByPath;
 
   // OPENING A FOLDER SELECTS NOTHING (FS-16, D278). There is no folder
@@ -751,15 +785,8 @@ export default function Listing({
 
   // A canvas clone's own rows (lib/canvas-rows, shared with its canvas.toml).
   const canvasRows = (dir: string): Pick<RowKind, "open" | "share"> => canvasMenuRows(dir, home);
-  // A canvas folder: by its shape, or — one level under canvas/, where an
-  // environment folder sits too — by the canvas.toml this listing shows.
-  const folderCanvas =
-    !remote &&
-    appRowsEnabled &&
-    (!!canvasCloneOf(fsPath, fusedDir) ||
-      (canvasTopSlot(fsPath, fusedDir) &&
-        state.status === "ok" &&
-        state.entries.some((e) => e.name === CANVAS_ENTRY && !e.is_dir)));
+  // A canvas folder, by its shape.
+  const folderCanvas = !remote && appRowsEnabled && !!canvasCloneOf(fsPath, fusedDir);
 
   // THE FOLDER MENU — one list, three surfaces (the kebab, the background
   // right-click, the crumb bar's right-click through `folderMenuRef`), and the
@@ -782,7 +809,15 @@ export default function Listing({
       create: own.create,
       clipboard: own.clipboard,
     };
-    if (folderCanvas) return entryMenu("canvas", { ...rows, ...canvasRows(normDir(fsPath)) });
+    if (folderCanvas) {
+      // The full canvas list, its open rows included: the mode switch's
+      // Canvas mode is a view of this folder, not these rows (owner,
+      // 2026-12-14 — one canvas list on every surface).
+      // Where the bar shows the Canvas | Listing switch, the switch is "Open
+      // as Canvas" (owner, 2026-12-14).
+      const { open, share } = canvasMenuRows(normDir(fsPath), home, { here: canvasModes });
+      return entryMenu("canvas", { ...rows, open, share });
+    }
     return entryMenu("app", { ...rows, open: appRows.openAs, share: appRows.share, settings: appRows.settings });
   };
   folderMenuRef.current = () => buildFolderMenu();
@@ -795,26 +830,12 @@ export default function Listing({
   // late answer upgrading the open menu); the entry page of THIS folder is
   // known already (`appEntryPath`) and gets the folder's own app rows.
   // `needsEntry`: the rows whose kind waits on that answer.
-  // One level under canvas/ the question is "does it hold a canvas.toml?"
-  // (an old-layout canvas, or an environment folder) — answered CANVAS_MARK;
-  // without one it is asked the app question, as its own folder view asks.
-  const fusedDirRef = useRef(fusedDir);
-  fusedDirRef.current = fusedDir;
-  const entryCacheRef = useRef(
-    makeEntryCache((path) => {
-      const appEntry = () => getAppEntry(path).then((r) => r.entry);
-      return canvasTopSlot(path, fusedDirRef.current)
-        ? statPath(join(path, CANVAS_ENTRY)).then((s) => (s.is_dir ? appEntry() : CANVAS_MARK), appEntry)
-        : appEntry();
-    }),
-  );
+  const entryCacheRef = useRef(makeEntryCache((path) => getAppEntry(path).then((r) => r.entry)));
   // A folder's app-ness is only as fresh as the listing that shows it: a new
   // listing (navigation, refresh, a dir-watch update) asks again.
   // An answer asked of an OLD listing (`listingGen` moved since the press)
   // is not trusted: the menu opens as a plain folder's, and a late upgrade is
   // dropped — the folder may have changed since. The menu itself still opens.
-  // `fusedDir` landing changes which question a row is asked (canvasTopSlot),
-  // so an answer cached before it is dropped too.
   const listingGen = useRef(0);
   useEffect(() => {
     entryCacheRef.current.clear();
@@ -848,7 +869,7 @@ export default function Listing({
         app: { rename: own.rename, duplicate: own.duplicate, reveal: own.reveal, bot: own.bot },
       };
     }
-    if (canvasCloneOf(row.path, fusedDir) || entry === CANVAS_MARK) return { kind: "canvas", ...canvasRows(row.path) };
+    if (canvasCloneOf(row.path, fusedDir)) return { kind: "canvas", ...canvasRows(row.path) };
     if (!entry) return undefined;
     return { kind: "app", ...appMenuRows({ dir: row.path, name: row.name, entry, sharing: appSharing }) };
   };
@@ -1867,8 +1888,31 @@ export default function Listing({
                       const baseText = searchBase === home ? "~" : contractHome(searchBase, home);
                       const baseLabel = searchBase ? `Path in ${baseText}` : "";
                       return (
-                        <th className="col-name col-search-base" title={baseLabel || undefined}>
-                          {searchBase ? (
+                        <th className="col-name col-search-base" title={(!scopeGlobal && baseLabel) || undefined}>
+                          {/* D1642: Finder's "This Mac | <folder>" — the same query,
+                              from the folder open or from the home root (the root the
+                              home page's box searches). Rides the header's own
+                              "Path in …" row. Not on home itself. The machine first,
+                              the folder second and the one selected at first; "Path
+                              in …" is the folder scope's alone (owner, 2026-12-13:
+                              "this computer should be first option, and don't show
+                              path in in this case"). In S3 it is "All S3 | <folder>",
+                              and "All S3" opens the S3 home on the same query
+                              (search-scope.ts allS3Hop). */}
+                          {scopeSwitchOffered(fsPath, home) && (
+                            <ScopeSwitch
+                              globalLabel={globalScopeLabel(isMac, remote)}
+                              folder={folderScopeLabel(fsPath)}
+                              global={scopeGlobal}
+                              onPick={(global) => {
+                                if (!remote) return setScopeGlobal(global);
+                                if (!global) return;
+                                const hop = allS3Hop(fsPath, query);
+                                navigate(hop.to, { isDir: hop.isDir, q: hop.q, sel: hop.sel });
+                              }}
+                            />
+                          )}
+                          {scopeGlobal ? null : searchBase ? (
                             <>
                               Path in <span className="col-search-base-path">{baseText}</span>
                             </>
@@ -1993,8 +2037,9 @@ export default function Listing({
 // control Preview portals there (`.crumb-actions-last` orders it last,
 // whichever portal mounted first). Its own component so the slot's
 // subscription exists only in a workspace tab frame — outside one the listing
-// renders its `⋮` in the search row and never reads the slot.
-function InBarActionsLast({ children }: { children: ReactNode }) {
+// renders its `⋮` in the search row and never reads the slot. The S3 home
+// (shell/S3Home.tsx) puts its `⋮` here too.
+export function InBarActionsLast({ children }: { children: ReactNode }) {
   const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
   return slot ? createPortal(<div className="crumb-actions-last">{children}</div>, slot) : null;
 }

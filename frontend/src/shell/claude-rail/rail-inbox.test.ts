@@ -1,0 +1,183 @@
+// The left bar's inbox: who is in it (rail-inbox.ts, D1632, D1640).
+import { describe, expect, test } from "bun:test";
+import type { TaskPulseTask } from "@platform/lib/api";
+import type { BotPulseRow } from "@platform/lib/botsPulse";
+import { botsTabsOf, inboxBotKeep, inboxCardBots, inboxItems, inboxKeep, inboxSeatOrder, inboxWantsBot, NO_BOTS_TABS, tabsAndUnread, unreadAnywhere } from "./rail-inbox";
+
+const task = (over: Partial<TaskPulseTask>): TaskPulseTask =>
+  ({ key: "k", status: "done", unread: 0, session_id: "s", ...over }) as TaskPulseTask;
+const bot = (over: Partial<BotPulseRow>): BotPulseRow => ({ id: "b", status: "idle", seq: 3, ...over }) as BotPulseRow;
+const none = new Set<string>();
+
+describe("unreadAnywhere (D1661)", () => {
+  test("unread, blocked and needs attention join the list from anywhere", () => {
+    expect(unreadAnywhere(task({ status: "blocked" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "needs_attention" }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "done", unread: 2 }))).toBe(true);
+    expect(unreadAnywhere(task({ status: "in_progress", unread: 1 }))).toBe(true);
+  });
+
+  test("a read one does not, in progress or finished; nor an archived one, nor a row with no chat", () => {
+    expect(unreadAnywhere(task({ status: "in_progress" }))).toBe(false);
+    expect(unreadAnywhere(task({ status: "done", unread: 0 }))).toBe(false);
+    expect(unreadAnywhere(task({ status: "archived", unread: 3 }))).toBe(false);
+    expect(unreadAnywhere(task({ status: "done", unread: 2, session_id: "" }))).toBe(false);
+  });
+});
+
+describe("tabsAndUnread (D1661): the open tabs' tasks, then the unread from anywhere", () => {
+  const seat = (key: string, over: Partial<TaskPulseTask> = {}) => ({ pulse: task({ key, ...over }), row: null });
+  test("every tab task stays, read or not; an archived one does not; an unread one is seated once", () => {
+    const tabs = [seat("a"), seat("b", { unread: 1 }), seat("gone", { status: "archived" })];
+    const unread = [seat("b", { unread: 1 }), seat("far", { unread: 3 })];
+    expect(tabsAndUnread(tabs, unread).map((s) => s.pulse.key)).toEqual(["a", "b", "far"]);
+  });
+  test("no tab open on a task's place: the unread alone", () => {
+    expect(tabsAndUnread([], [seat("far", { unread: 1 })]).map((s) => s.pulse.key)).toEqual(["far"]);
+  });
+});
+
+// D1640: an unread or blocked item nothing has moved on for a week has left
+// the bar; one in progress never does.
+describe("the week's limit", () => {
+  const now = 1_000_000_000_000; // ms
+  const at = (daysAgo: number) => now / 1000 - daysAgo * 24 * 60 * 60;
+
+  test("unread or blocked for more than a week: not wanted; within it: wanted", () => {
+    expect(unreadAnywhere(task({ status: "done", unread: 2, happened_at: at(8) }), now)).toBe(false);
+    expect(unreadAnywhere(task({ status: "blocked", happened_at: at(8) }), now)).toBe(false);
+    expect(unreadAnywhere(task({ status: "done", unread: 2, happened_at: at(6) }), now)).toBe(true);
+    expect(unreadAnywhere(task({ status: "blocked", last_active: at(6) }), now)).toBe(true);
+  });
+
+  test("a row with no time is not old", () => {
+    expect(unreadAnywhere(task({ status: "done", unread: 1 }), now)).toBe(true);
+  });
+
+  test("bots: the same rule", () => {
+    expect(inboxWantsBot(bot({ news_seq: 5, seen_seq: 3, last_ts: at(8) }), now)).toBe(false);
+    expect(inboxWantsBot(bot({ status: "waiting", last_ts: at(8) }), now)).toBe(false);
+    expect(inboxWantsBot(bot({ news_seq: 5, seen_seq: 3, last_ts: at(2) }), now)).toBe(true);
+    expect(inboxWantsBot(bot({ status: "running", last_ts: at(30) }), now)).toBe(true);
+  });
+});
+
+describe("inboxWantsBot", () => {
+  test("waiting, in error, running and unread are wanted", () => {
+    expect(inboxWantsBot(bot({ status: "waiting" }))).toBe(true);
+    expect(inboxWantsBot(bot({ status: "error" }))).toBe(true);
+    expect(inboxWantsBot(bot({ status: "running" }))).toBe(true);
+    expect(inboxWantsBot(bot({ news_seq: 5, seen_seq: 3 }))).toBe(true);
+  });
+
+  test("an idle, read bot is not; nor a hidden one or an expert", () => {
+    expect(inboxWantsBot(bot({ news_seq: 3, seen_seq: 3 }))).toBe(false);
+    expect(inboxWantsBot(bot({ status: "running", hidden: true }))).toBe(false);
+    expect(inboxWantsBot(bot({ status: "running", expert: true } as Partial<BotPulseRow>))).toBe(false);
+  });
+});
+
+describe("inboxKeep", () => {
+  const rows = [task({ key: "a", unread: 1 }), task({ key: "b" }), task({ key: "c" })];
+  const keys = (o: Parameters<typeof inboxKeep>[3]) => inboxKeep(rows, (t) => t.key, unreadAnywhere, o).map((t) => t.key);
+
+  test("only what calls for the reader", () => {
+    expect(keys({ was: none, open: none })).toEqual(["a"]);
+  });
+
+  test("read while open: it stays until the card closes", () => {
+    // `b` was in the inbox, has just been read, and its chat is still open.
+    expect(keys({ was: new Set(["a", "b"]), open: new Set(["b"]) })).toEqual(["a", "b"]);
+    // The card closed: gone.
+    expect(keys({ was: new Set(["a", "b"]), open: none })).toEqual(["a"]);
+  });
+
+  test("opening a chat that was never here does not add it", () => {
+    expect(keys({ was: new Set(["a"]), open: new Set(["c"]) })).toEqual(["a"]);
+  });
+
+  test("a pinned window's task stands while the pin does", () => {
+    expect(keys({ was: none, open: none, pinned: new Set(["c"]) })).toEqual(["a", "c"]);
+  });
+});
+
+describe("the inbox's list (inboxSeatOrder, inboxItems)", () => {
+  const seat = (key: string, over: Partial<TaskPulseTask> = {}) => ({ pulse: task({ key, ...over }), row: null });
+  const kinds = (items: ReturnType<typeof inboxItems>) =>
+    items.map((x) => (x.kind === "seat" ? x.seat.pulse.key : x.kind === "bot" ? `bot:${x.bot.id}` : `+${x.hidden}`));
+
+  test("tasks are in the menu's order: status first, newest first", () => {
+    const order = inboxSeatOrder([
+      seat("done-new", { status: "done", unread: 1, last_active: 30 }),
+      seat("run-old", { status: "in_progress", last_active: 10 }),
+      seat("run-new", { status: "in_progress", last_active: 20 }),
+    ]).map((s) => s.pulse.key);
+    expect(order).toEqual(["run-new", "run-old", "done-new"]);
+  });
+
+  test("the tasks' order is the same with a bot in the list", () => {
+    const seats = inboxSeatOrder([
+      seat("a", { status: "done", unread: 1, last_active: 30 }),
+      seat("b", { status: "in_progress", last_active: 10 }),
+    ]);
+    const without = kinds(inboxItems(seats, [], 6));
+    const withBot = kinds(inboxItems(seats, [bot({ id: "x", status: "idle", last_ts: 20 })], 6)).filter((k) => !k.startsWith("bot:"));
+    expect(withBot).toEqual(without);
+  });
+
+  test("more tasks than seats: the order's tail goes behind one count item", () => {
+    const seats = inboxSeatOrder(["a", "b", "c", "d", "e"].map((k, i) => seat(k, { status: "in_progress", last_active: 50 - i })));
+    expect(kinds(inboxItems(seats, [], 4))).toEqual(["a", "b", "c", "+2"]);
+  });
+
+  // D1640: five rings at most, tasks and bots together; the rest behind the
+  // count item, bots included.
+  test("five rings at most, whatever the room: the rest is the count item's", () => {
+    const seats = inboxSeatOrder(
+      Array.from({ length: 14 }, (_, i) => seat("t" + i, { status: "in_progress", last_active: 100 - i })),
+    );
+    expect(kinds(inboxItems(seats, [], 12))).toEqual(["t0", "t1", "t2", "t3", "t4", "+9"]);
+    // Five that fit are five rings, no count item.
+    expect(kinds(inboxItems(seats.slice(0, 5), [], 12))).toEqual(["t0", "t1", "t2", "t3", "t4"]);
+  });
+
+  test("bots count towards the five and go behind the count item too", () => {
+    const seats = inboxSeatOrder(["a", "b", "c", "d"].map((k, i) => seat(k, { status: "in_progress", last_active: 50 - i })));
+    const bots = [bot({ id: "x", status: "running", last_ts: 49.5 }), bot({ id: "y", status: "running", last_ts: 1 }), bot({ id: "z", status: "running", last_ts: 0.5 })];
+    const items = inboxItems(seats, bots, 12);
+    expect(kinds(items)).toEqual(["a", "bot:x", "b", "c", "d", "+2"]);
+    const more = items[items.length - 1]!;
+    expect(more.kind === "more" && more.seats.length).toBe(0);
+    expect(more.kind === "more" && more.bots?.map((b) => b.id)).toEqual(["y", "z"]);
+  });
+
+  test("a card can show any bot the reader can see", () => {
+    const rows = [bot({ id: "a" }), bot({ id: "h", hidden: true }), bot({ id: "e", expert: true })];
+    expect(inboxCardBots(rows).map((b) => b.id)).toEqual(["a"]);
+  });
+});
+
+describe("the Bots tabs keep the inbox's bots (D1673)", () => {
+  test("botsTabsOf reads the Bots page and the bot each tab names", () => {
+    expect(botsTabsOf(["/home", "/tasks"])).toEqual(NO_BOTS_TABS);
+    expect(botsTabsOf(["/home", "/bots"])).toEqual({ open: true, ids: [] });
+    expect(botsTabsOf(["/bots/b%202?x=1", "/bots/b1#top", "/bots/b1"])).toEqual({ open: true, ids: ["b 2", "b1"] });
+    expect(botsTabsOf(["/botsy", "/folder/bots/b1"])).toEqual(NO_BOTS_TABS);
+  });
+
+  const was = new Set(["read", "card"]);
+  const keep = (tabs: typeof NO_BOTS_TABS, card: string | null = null) => {
+    const o = inboxBotKeep(was, tabs, card, []);
+    return inboxKeep(["read", "card", "tab", "other"], (k) => k, () => false, { was, ...o });
+  };
+
+  test("while a Bots tab is open a listed bot stays, read or not; the tab's bot is listed", () => {
+    expect(keep({ open: true, ids: [] })).toEqual(["read", "card"]);
+    expect(keep({ open: true, ids: ["tab"] })).toEqual(["read", "card", "tab"]);
+  });
+
+  test("with no Bots tab the read ones go, bar the one whose card is open", () => {
+    expect(keep(NO_BOTS_TABS)).toEqual([]);
+    expect(keep(NO_BOTS_TABS, "card")).toEqual(["card"]);
+  });
+});

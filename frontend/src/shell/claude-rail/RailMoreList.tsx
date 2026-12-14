@@ -28,9 +28,6 @@
 // own (ScheduleTaskViews `StatusIcon`, the same facts — ClaudeRail
 // `ringFacts`), so a hidden task reads as its ring would.
 //
-// FOLDER AFTER THE TITLE (`placeEnd`, the Experimental "Folder after title in
-// task rows"; owner, 2026-12-10): `ring · title … folder · count · time`.
-//
 // THE PILL IS THE ROW'S OWN, NEVER A COLUMN (owner, 2026-12-11: titles cut at
 // half the width with empty space before the folder "because of another
 // folder name being big, make sure you handle cases like this"): it rides in
@@ -39,9 +36,24 @@
 // the list. And NO WIDTH LADDER here (owner, 2026-12-11: the narrow-width
 // drop "should be applied on tasks page actually, if applied anywhere else
 // wrong"): the list is window A's width, and a long title just ellipsises.
+//
+// THE INBOX'S LIST (D1640; owner, 2026-12-13: "have a dropdown at bottom → on
+// dropdown let's have a option of mark all as read → only for the dropdown
+// tasks"): with the inbox on, the count item stands for the bots that do not
+// fit too — their rows are the left +'s (`BotRowCells`), among the tasks in
+// the one order — and the list opens on "Mark all as read", which reads the
+// list's own items and nothing else (`onReadAll`; absent with nothing unread).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
+import { CheckCheck } from "lucide-react";
 import { StatusIcon } from "@shell/ScheduleTaskViews";
+import { relativeWhen } from "@shell/tasks-lib";
+import { botHasUnread, type BotPulseRow } from "@platform/lib/botsPulse";
+import { BotDot } from "@platform/ui/BotDot";
+import { Face } from "@apps/bots/components/Face";
+import type { FaceSubject } from "@apps/bots/lib/face";
+import { botStatusWords } from "./claude-rail-lib";
+import { botColumn, menuRank, mixMenuRows } from "./rail-menu-rows";
 import type { Box } from "./rail-peek-lib";
 import { railBackKey, railOpensTo } from "@platform/lib/rail-side";
 import { fromKeyboard } from "@shell/rail-menu-lib";
@@ -66,6 +78,10 @@ export interface MoreListItem {
   off?: boolean;
   /** Its status ring, as its rail ring draws it (ClaudeRail `ringFacts`). */
   ring: RingFacts;
+  /** Where the left +'s list seats it among the bots (rail-menu-rows;
+   *  D1630): its status's rank, and when it last moved. */
+  rank?: number;
+  at?: number;
 }
 
 /** What a task's status ring is drawn from — `StatusIcon`'s own facts. */
@@ -90,19 +106,17 @@ export function CountIcon() {
  *  or not: the count and the time line up down the list (claude-rail.css, a
  *  subgrid). The pill and the title are ONE cell — the title right after its
  *  own pill, never after the widest pill in the list (owner, 2026-12-07: "it
- *  should be tag and name, why is there unnecessary padding") — or the title
- *  then its pill (`placeEnd`), the pill pushed against the count by the
- *  title's slack: either way the row's own width. */
-export function MoreRowCells({ it, placeEnd = false }: { it: MoreListItem; placeEnd?: boolean }) {
+ *  should be tag and name, why is there unnecessary padding"): the row's own
+ *  width. */
+export function MoreRowCells({ it }: { it: MoreListItem }) {
   return (
     <>
       <span className="claude-rail-more-ring">
         <StatusIcon {...it.ring} quiet />
       </span>
       <span className="claude-rail-more-name">
-        {it.place && !placeEnd ? <span className="place-tag">{it.place}</span> : null}
+        {it.place ? <span className="place-tag">{it.place}</span> : null}
         <span className={"claude-rail-more-title" + (it.unread ? " is-unread" : "")}>{it.title}</span>
-        {it.place && placeEnd ? <span className="place-tag">{it.place}</span> : null}
       </span>
       <span className="tasks-row-msgs">
         {it.count ? (
@@ -119,6 +133,47 @@ export function MoreRowCells({ it, placeEnd = false }: { it: MoreListItem; place
   );
 }
 
+/** A BOT'S ROW'S CELLS (D1630): its face where a task wears its ring, with
+ *  the one bot dot (D1639); then a task row's own cells (D1643) — its name in
+ *  the pill a task's folder wears, the last thing said in its chat where a
+ *  task's title is (bold while unread); how many messages; how long ago. No "Bot" / "Expert" tag. The left +'s
+ *  list (NewTabMenu) and the count item's (below) draw the same row. */
+export function BotRowCells({ b }: { b: BotPulseRow }) {
+  const name = b.name || b.id;
+  const subject: FaceSubject = { id: b.id, name, face: (b.face ?? null) as FaceSubject["face"], status: b.status as FaceSubject["status"] };
+  const unread = botHasUnread(b);
+  return (
+    <>
+      <span className="claude-rail-more-ring ws-newmenu-botface" aria-hidden="true">
+        <Face b={subject} />
+        <BotDot status={b.status} unread={unread} blocked={b.needs_you === true} />
+      </span>
+      <span className="claude-rail-more-name">
+        <span className="place-tag">{name}</span>
+        <span className={"claude-rail-more-title" + (unread ? " is-unread" : "")}>{b.last_text || ""}</span>
+      </span>
+      <span className="tasks-row-msgs">
+        {b.msgs ? (
+          <>
+            {b.msgs}
+            <span className="tasks-row-msgs-icon" aria-hidden="true">
+              <CountIcon />
+            </span>
+          </>
+        ) : null}
+      </span>
+      <span className="tasks-row-time">{relativeWhen(b.last_ts || 0)}</span>
+    </>
+  );
+}
+
+/** A bot row's hover words: its name, its state, the last thing said. */
+export function botRowTitle(b: BotPulseRow): string {
+  return `${b.name || b.id} — ${botStatusWords(b.status)}${b.last_text ? " — " + b.last_text : ""}`;
+}
+
+const NO_BOTS: readonly BotPulseRow[] = [];
+
 const sameBox = (a: Box | null, b: Box | null) =>
   a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 
@@ -132,8 +187,11 @@ export default function RailMoreList({
   onPointerLeave,
   onPressInside,
   onClose,
-  placeEnd = false,
   onRowMenu,
+  bots = NO_BOTS,
+  onPickBot,
+  onBotMenu,
+  onReadAll,
 }: {
   id: string;
   label: string;
@@ -150,11 +208,19 @@ export default function RailMoreList({
   /** Escape, the arrow towards the rail (rail-side `railBackKey`), Tab: the
    *  window goes, the keyboard back to its ring. */
   onClose: () => void;
-  /** The folder pill after the title, beside the count (see the header). */
-  placeEnd?: boolean;
   /** A row's right-click: its task's menu at the pointer (ClaudeRail
    *  `openTaskMenuAt`, the ⋮'s own rows). */
   onRowMenu?: (key: string, x: number, y: number, at: Element, kbd: boolean) => void;
+  /** The inbox's hidden bots (D1640), rowed among the tasks in the one order
+   *  (rail-menu-rows `mixMenuRows`). */
+  bots?: readonly BotPulseRow[];
+  /** A bot row's press. */
+  onPickBot?: (id: string) => void;
+  /** A bot row's right-click: its ring's own menu. */
+  onBotMenu?: (id: string, x: number, y: number, at: Element, kbd: boolean) => void;
+  /** "Mark all as read", the list's first row: THIS list's items read, no
+   *  others. Absent: no such row (nothing here is unread). */
+  onReadAll?: (() => void) | undefined;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -165,6 +231,11 @@ export default function RailMoreList({
   const rowsSig = items
     .map((i) => `${i.key}\u0000${i.title}\u0000${i.place}\u0000${i.count}\u0000${i.when}\u0000${i.unread ? 1 : 0}${i.current ? 1 : 0}`)
     .join("\u0001");
+  // Tasks and bots in the one order: status first, newest first.
+  const rows = mixMenuRows<{ rank: number; at: number; task?: MoreListItem; bot?: BotPulseRow }>([
+    ...items.map((task) => ({ task, rank: task.rank ?? 0, at: task.at ?? 0 })),
+    ...bots.map((bot) => ({ bot, rank: menuRank(botColumn(bot.status)), at: bot.last_ts || bot.last_user_ts || bot.created || 0 })),
+  ]);
 
   // WHERE WINDOW A STANDS, read before the paint on every render (the rail
   // re-renders as its rings move) and on a resize or a scroll of the rail's
@@ -203,10 +274,12 @@ export default function RailMoreList({
   }, []);
 
   // A CUT TITLE SAYS ITSELF WHOLE in the app's hint (platform/lib/hints),
-  // beside the row; a title that fits says nothing more.
+  // beside the row; a title that fits says nothing more. A task's row only:
+  // a bot's row says its last line whole in its own `title` (`botRowTitle`),
+  // and a hint beside that would be the same words twice (D1643).
   useLayoutEffect(() => {
     if (!box) return;
-    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? [])) {
+    for (const row of Array.from(ref.current?.querySelectorAll<HTMLElement>("[role='menuitem']:not([data-bot-id])") ?? [])) {
       const t = row.querySelector<HTMLElement>(".claude-rail-more-title");
       if (t && t.scrollWidth > t.clientWidth + 1) {
         row.setAttribute("data-hint", t.textContent ?? "");
@@ -216,7 +289,7 @@ export default function RailMoreList({
         row.removeAttribute("data-hint-side");
       }
     }
-  }, [box, rowsSig, placeEnd]);
+  }, [box, rowsSig]);
 
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>("[role='menuitem']") ?? []);
@@ -249,7 +322,42 @@ export default function RailMoreList({
       onPointerDownCapture={(e) => onPressInside(isMac && e.button === 0 && e.ctrlKey ? 2 : e.button)}
       onKeyDown={onKey}
     >
-      {items.map((it) => (
+      {onReadAll ? (
+        <button type="button" role="menuitem" tabIndex={-1} className="claude-rail-more-row" data-more-act="read-all" onClick={onReadAll}>
+          <span className="claude-rail-more-ring" aria-hidden="true">
+            <CheckCheck size={16} strokeWidth={1.6} />
+          </span>
+          <span className="claude-rail-more-name">
+            <span className="claude-rail-more-title">Mark all as read</span>
+          </span>
+          <span className="tasks-row-msgs" />
+          <span className="tasks-row-time" />
+        </button>
+      ) : null}
+      {rows.map(({ task: it, bot: b }) =>
+        b ? (
+          <button
+            key={"bot:" + b.id}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className="claude-rail-more-row ws-newmenu-botrow"
+            data-bot-id={b.id}
+            title={botRowTitle(b)}
+            onClick={() => onPickBot?.(b.id)}
+            {...(onBotMenu
+              ? {
+                  onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onBotMenu(b.id, e.clientX, e.clientY, e.currentTarget, fromKeyboard(e));
+                  },
+                }
+              : {})}
+          >
+            <BotRowCells b={b} />
+          </button>
+        ) : it ? (
         <button
           key={it.key}
           type="button"
@@ -269,9 +377,10 @@ export default function RailMoreList({
               }
             : {})}
         >
-          <MoreRowCells it={it} placeEnd={placeEnd} />
+          <MoreRowCells it={it} />
         </button>
-      ))}
+        ) : null,
+      )}
     </div>,
     document.body,
   );

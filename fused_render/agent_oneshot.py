@@ -130,8 +130,11 @@ OPENCODE_POINTER = GEMINI_POINTER
 
 #: The levels the Copilot CLI's `--reasoning-effort` takes (1.0.102 `--help`).
 COPILOT_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-#: The levels Codex's `model_reasoning_effort` takes (config reference).
-CODEX_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
+#: The levels Codex's `model_reasoning_effort` takes. Since 0.177.4 the
+#: app-server schema types an effort as any string a model advertises
+#: (`model/list`'s `supportedReasoningEfforts`); every model listed there
+#: takes low…max, and `minimal` is kept for older CLIs.
+CODEX_EFFORTS = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 
 class OneShotError(Exception):

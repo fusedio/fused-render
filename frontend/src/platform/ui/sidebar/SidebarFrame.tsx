@@ -44,7 +44,9 @@ export interface SidebarRailItem {
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void;
   /** Set (open or not) on an ACTION icon whose click opens a menu of the
       owner's (the shell's favourites "more" button): the button says it has
-      one (`aria-haspopup`) and whether it is up (`aria-expanded`). */
+      one (`aria-haspopup`) and whether it is up (`aria-expanded`). On a LINK
+      icon whose click opens a menu (the shell's Settings), true marks it
+      `data-menu-open` while the menu is up, for the owner's styles. */
   menuOpen?: boolean;
 }
 
@@ -57,8 +59,10 @@ function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null
   // rail's opens to its left. The right rail's door says its name in the task
   // rings' row panel (`data-hint-row`, ClaudeRail `doorHint`), a window dimmed
   // by none: the same panel here.
+  // An item holding its own menu up says nothing: the menu stands beside it
+  // (an empty hint is the opt-out, platform/lib/hints `hintOf`), as the + does.
   const hintProps = {
-    "data-hint": item.label,
+    "data-hint": item.menuOpen ? "" : item.label,
     "data-hint-side": "right",
     "data-hint-row": "",
     "data-hint-title": item.label,
@@ -109,6 +113,7 @@ function renderRailItem(item: SidebarRailItem, seat?: (el: HTMLDivElement | null
             ((item.active ?? location.pathname === item.href) ? " active" : "")
           }
           aria-label={item.label}
+          {...(item.menuOpen ? { "data-menu-open": "" } : {})}
           {...hintProps}
           {...(item.onContextMenu ? { onContextMenu: railMenu } : {})}
           onClick={(e) => {

@@ -9,11 +9,15 @@
 //           listing or a plain file's own field — it portals in here, so its
 //           column has one header strip instead of two (search-slot.ts)
 //
+// An Up button (↑, D1642) opens the bar: it goes to the PARENT folder — the
+// click twin of the go-up chord and of clicking the previous crumb — and is
+// disabled at the filesystem root. Remote locations (s3://) get none.
+//
 // The star sits where its own subject ends: immediately after the last crumb,
 // reading as "this path, starred", which is how a browser's location bar
 // arranges it. The bar has no ‹ › history arrows of its own — the window's
 // titlebar carries the one global pair, and a second pair here was a
-// duplicate answer to "where was I".
+// duplicate answer to "where was I". (Up is not history: it climbs the path.)
 //
 // The Finder glyph used to live INSIDE the crumb strip, welded to the last
 // path segment. Reveal/copy then moved into a `···` overflow, and have now left
@@ -26,6 +30,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { navigate, currentUrl, IS_EMBED, IS_WS_FRAME } from "@platform/lib/router";
 import { basename } from "@platform/lib/format";
+import { ArrowUp } from "lucide-react";
+import { dirname, normDir } from "@apps/explorer/lib/fs-actions";
 import { isMod } from "@platform/lib/platform";
 import {
   addBookmark,
@@ -48,7 +54,7 @@ import {
 } from "@platform/lib/hooks";
 import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
 import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
-import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
+import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation, remoteParent } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
 import { openTopbarMenu } from "@apps/explorer/topbar-menu";
@@ -307,7 +313,13 @@ function BarSearchSlot() {
 // breadcrumb today (App.tsx's Home route), so this is the backstop for any
 // bar that ever comes to stand there — no star rather than a dead one
 // (`addBookmark` refuses a Home url).
-export function BookmarkStar({ name, id }: { name: string; id?: string }) {
+export const BookmarkOverride = React.createContext<React.ReactNode>(null);
+
+export function BookmarkStar(props: { name: string; id?: string }) {
+  return React.useContext(BookmarkOverride) ?? <ViewBookmarkStar {...props} />;
+}
+
+function ViewBookmarkStar({ name, id }: { name: string; id?: string }) {
   useUrlVersion();
   useBookmarksVersion();
   if (isHomeBookmarkUrl(currentUrl())) return null;
@@ -473,30 +485,23 @@ function onBarContextMenu(e: React.MouseEvent): void {
   e.preventDefault();
 }
 
-// The bar's DEAD SPACE is the path field's target, the way a browser's location
-// bar works: the strip's own whitespace, the vertical padding above and below the
-// crumbs, and the gap between the path and the search box (which the search row's
-// auto margin took over when it moved up here — see .crumb-search-slot in
-// explorer.css, where that loss of reach is noted).
+// ONLY THE PATH BOX opens the path field (owner, 2026-12-14; D1662): a click inside
+// the `.crumbs` strip — its whitespace, the "/" separators, the current
+// folder's own (unlinked) crumb, the strip's full-height padding — enters edit
+// mode; a click anywhere outside it, the bar's empty stretch included, does
+// not. The whole-bar target it replaces turned every stray click near the
+// path into an open field.
 //
-// Everything that is its own control is excluded: the ★, the crumb links, the
-// kebabs, the search box and the mode/actions cluster (`.crumb-actions`, which
-// also covers the mode dropdown's popup, a DOM child of the bar). A click on
-// those is a click on them.
-//
-// Listed as a selector tested with `closest` rather than as "is this the bar
-// itself?" because the dead space is not one element: it is the bar's own
-// background, the strip's padding, and the empty parts of the containers that
-// portal into it.
-const BAR_EDIT_EXCLUDE =
-  "a, button, input, textarea, select, .crumb-actions, .crumb-search-slot," +
-  " .listing-search, .bar-overflow, .bar-menu-popup, .context-menu";
+// Inside the box, what is its own control is still excluded: a crumb link
+// navigates and the `···` opens its menu (`.bar-overflow`, and the popups a
+// DOM child of the bar may hold). A click on those is a click on them.
+const PATH_BOX_EXCLUDE = "a, button, input, textarea, select, .bar-overflow, .bar-menu-popup, .context-menu";
 
-function barClickEntersEdit(target: HTMLElement | null): boolean {
+function clickInPathBox(target: HTMLElement | null): boolean {
   if (!target) return false;
-  // Only this bar's own clicks — the listener is document-level (see the effect).
-  if (!target.closest("#breadcrumb")) return false;
-  return target.closest(BAR_EDIT_EXCLUDE) === null;
+  // Only this bar's own path strip — the listener is document-level (see the effect).
+  if (!target.closest("#breadcrumb .crumbs")) return false;
+  return target.closest(PATH_BOX_EXCLUDE) === null;
 }
 
 export function Breadcrumb({
@@ -511,6 +516,7 @@ export function Breadcrumb({
   // Recents, for its sidebar row) so "My DB app" beats "index.html".
   renderedTitle?: string | null;
 }) {
+  const bookmarkOverride = React.useContext(BookmarkOverride);
   const crumbsRef = useRef<HTMLDivElement | null>(null);
   const [editing, setEditing] = useState(false);
   // Read by the always-on click-away listener, which must not rebind on every toggle.
@@ -582,19 +588,15 @@ export function Breadcrumb({
     refreshDropTarget();
   }, [fsPath, armedTarget, editing]);
 
-  // CLICK-TO-EDIT, over the whole bar. It used to stop at the crumb strip's own
-  // box, on the argument that "a click meant for the chrome kept turning into an
-  // open path field" — but the chrome is all real controls, every one of them
-  // excluded by name (BAR_EDIT_EXCLUDE), and what the narrow target actually cost
-  // was the obvious gesture: clicking the empty stretch of a path bar to type a
-  // path. The strip stopped growing when the search row moved into the bar
-  // (explorer.css), so most of that empty stretch is not even the strip's any
-  // more.
+  // CLICK-TO-EDIT, inside the path box only (clickInPathBox; owner,
+  // 2026-12-14). The bar's empty stretch, the ★, the search box and the
+  // mode/actions cluster open nothing.
   //
-  // Document-level, because the box this fires for — `#breadcrumb` — is rendered
-  // by BreadcrumbBar ABOVE this component, so a React handler here would never
-  // see a click that landed on the bar's own background. One listener for the
-  // whole bar, in place of the strip's own onClick.
+  // Document-level, one listener for the bar's lifetime (editingRef and
+  // claimedRef keep it reading fresh state without rebinding). Over a CLAIMED
+  // bar there is no `.crumbs` strip — the merged search field is the path box
+  // and handles its own clicks — so the claimed branch below only stands for a
+  // strip that is still painting while the claim lands.
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0) return; // left click only
@@ -603,7 +605,7 @@ export function Breadcrumb({
       // it, discarding whatever had been typed.
       if (closedByClickAwayRef.current) return;
       if (editingRef.current) return;
-      if (!barClickEntersEdit(e.target as HTMLElement | null)) return;
+      if (!clickInPathBox(e.target as HTMLElement | null)) return;
       if (claimedRef.current) {
         requestSearchFocus(displayPathRef.current);
         return;
@@ -614,11 +616,13 @@ export function Breadcrumb({
     return () => document.removeEventListener("click", onClick);
   }, []);
 
-  // Click-away, closing the path field. `onBlur` alone is not enough: whether
-  // a mouse-down on non-focusable chrome (the bar's own background, a gap in
-  // the search row) moves focus at all is browser-dependent, so the field could
-  // sit there open and focused-looking under a click that clearly landed
-  // outside it. A pointerdown listener answers the question directly.
+  // Click-away, closing the path field: a press anywhere outside the field
+  // closes it, the bar's empty stretch included (owner, 2026-12-14). `onBlur`
+  // alone is not enough: whether a mouse-down on non-focusable chrome (the
+  // bar's own background, a gap in the search row) moves focus at all is
+  // browser-dependent, so the field could sit there open and focused-looking
+  // under a click that clearly landed outside it. A pointerdown listener
+  // answers the question directly.
   //
   // The `···` is the one exception: it belongs to the path, and its button
   // deliberately doesn't take focus (BarMenu.tsx), so its menu opens over an
@@ -637,14 +641,8 @@ export function Breadcrumb({
       if (!t) return;
       if (t.classList?.contains("crumb-edit")) return;
       if (t.closest?.(".bar-overflow, .bar-menu-popup, .context-menu")) return;
-      // The bar's dead space IS the edit affordance (barClickEntersEdit) —
-      // a press there must not close the field it just opened. Without this,
-      // a double-click on the gap opened edit on the first click, this
-      // handler dismissed it on the second press, and closedByClickAwayRef
-      // then blocked the second click from reopening — the affordance
-      // appeared to do nothing. Closing stays with presses that land on
-      // something else: a row, the star, the search box, anywhere off-bar.
-      if (barClickEntersEdit(t)) return;
+      // While the field is open the path box is the field itself (the strip
+      // is swapped out), so every other press is outside it.
       setEditing(false);
       closedByClickAwayRef.current = true;
     };
@@ -809,8 +807,25 @@ export function Breadcrumb({
     }
   });
 
+  // D1642: the parent folder, which is the folder itself at a root. An S3
+  // location's is the prefix above it, then the S3 home (`s3://`), which is
+  // the root there.
+  const here = remote ? fsPath : normDir(fsPath);
+  const parentDir = remote ? (remoteParent(fsPath) ?? here) : dirname(here);
+  const atRoot = parentDir === here;
+
   return (
     <>
+      <button
+        type="button"
+        className="bar-ctl bar-ctl-icon"
+        aria-label="Up one folder"
+        title="Up one folder"
+        disabled={atRoot}
+        onClick={() => navigate(parentDir, { isDir: true, sel: cameFromSelParam(parentDir, here) })}
+      >
+        <ArrowUp size={16} aria-hidden="true" />
+      </button>
       {claimed ? null : editing ? (
         <input
           className="crumb-edit"
@@ -836,10 +851,9 @@ export function Breadcrumb({
         />
       ) : (
         // Click-to-edit — the "/" separators, the current folder's own (unlinked)
-        // crumb, the strip's whitespace and the bar's dead space around it — is
-        // the document-level listener above, not an onClick here: the bar's own
-        // background is rendered a level up (BreadcrumbBar) and a handler on this
-        // div could never see it. One rule for the whole bar, one exclusion list.
+        // crumb and the strip's whitespace, this box and nothing outside it — is
+        // the document-level listener above (clickInPathBox), not an onClick
+        // here, so the box's rule and its exclusion list are written once.
         <div className="crumbs" ref={crumbsRef} onWheel={onWheel}>
           {pieces}
         </div>
@@ -878,7 +892,7 @@ export function Breadcrumb({
           bar had no right-click AT ALL, so the gesture people try first did
           nothing, and a four-item dropdown was standing in for it three pixels
           from the path. The path field's own affordance is the same bet. */}
-      <UpdateBookmarkButton />
+      {bookmarkOverride == null && <UpdateBookmarkButton />}
       <TopbarActionsSlot />
     </>
   );

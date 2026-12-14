@@ -385,7 +385,14 @@ export async function linkifyPaths(
     marked += 1;
   }
   for (const g of remoteProse) {
-    const best = g.candidates.find((c) => remoteHits.has(c.url));
+    // Longest confirmed candidate; an `assumed` hit (no index to confirm it)
+    // only as the first word (the last, shortest candidate), so a guess never
+    // runs into the words after the address.
+    const shortest = g.candidates[g.candidates.length - 1];
+    const best = g.candidates.find((c) => {
+      const h = remoteHits.get(c.url);
+      return !!h && (!h.assumed || c === shortest);
+    });
     if (best) confirmed.push({ node: g.node, start: g.start, end: best.end, attrs: remoteAttrs(remoteHits.get(best.url)!) });
   }
   marked += wrapProse(confirmed).length;

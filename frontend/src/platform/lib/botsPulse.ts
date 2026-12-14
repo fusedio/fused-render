@@ -38,6 +38,15 @@ export interface BotPulseRow {
    *  older server: 0. */
   last_user_ts?: number;
   created?: number;
+  /** WHAT WAS SAID LAST (bot.py `last_message`; D1630): how many messages
+   *  the chat holds, the newest one's text (one line) and its time — the
+   *  left +'s bot rows. Absent on an older server. */
+  msgs?: number;
+  last_text?: string;
+  last_ts?: number;
+  /** THE BOT HANDED ITS BROWSER TO THE READER (routes.py `needs_you`; D1639):
+   *  blocked on them whatever its status says. Absent otherwise. */
+  needs_you?: boolean;
   /** AN EXPERT'S ROW (`expertPulseRow`): a task session, not a bot of the
    *  bots backend — pinned, it stands on the rail like a bot. It has no
    *  event seqs, so it is never unread; working, it counts as running. */
@@ -49,6 +58,10 @@ export function expertPulseRow(e: Expert): BotPulseRow {
   return {
     id: e.id, status: e.working ? "running" : "idle", seq: 0, pinned: !!e.pinned, name: e.name, face: e.face,
     last_user_ts: 0, created: e.last?.at || e.created || 0, expert: true,
+    // Its last line and when, for the left +'s row (D1638) — what it is
+    // about until it has a chat, as its row on the Bots page reads; no
+    // message count.
+    last_text: (e.last?.text || e.about || "").replace(/\s+/g, " ").trim(), last_ts: e.last?.at || 0,
   };
 }
 
@@ -285,14 +298,42 @@ async function expertRows(prev: readonly BotPulseRow[]): Promise<BotPulseRow[]> 
   }
 }
 
+/** THE SERVER RUNS NO BOTS (Windows; bots-available `settle` says so): its
+ *  Bots page is the experts alone, and so is this feed — `/api/bots/pulse` is
+ *  not asked, where it would fail and take the experts' answer down with it
+ *  (Bugbot and CodeRabbit on #2906: the left +'s list had no expert there). */
+let noBots = false;
+export function setBotsMissing(missing: boolean): void {
+  noBots = missing;
+}
+
+/** One poll's rows: the bots (none asked for on a server without them), then
+ *  the experts. Exported for its test. */
+export async function pollRows(
+  before: readonly BotPulseRow[],
+  io: { pulse: () => Promise<{ bots: BotPulseRow[] }>; experts: (prev: readonly BotPulseRow[]) => Promise<BotPulseRow[]> } = {
+    pulse: getBotsPulse,
+    experts: expertRows,
+  },
+): Promise<BotPulseRow[]> {
+  const [r, experts] = await Promise.all([noBots ? Promise.resolve({ bots: [] as BotPulseRow[] }) : io.pulse(), io.experts(before)]);
+  return [...(await withPins(r.bots ?? [], before.filter((b) => !b.expert))), ...experts];
+}
+
+/** A nudge landed while a poll was in the air: that answer may predate the
+ *  change, so one more poll runs as soon as it settles. */
+let again = false;
+
 async function poll() {
-  if (inFlight) return;
+  if (inFlight) {
+    again = true;
+    return;
+  }
   inFlight = true;
+  again = false;
   const departed = generation;
   try {
-    const before = current();
-    const [r, experts] = await Promise.all([getBotsPulse(), expertRows(before)]);
-    const rows = [...(await withPins(r.bots ?? [], before.filter((b) => !b.expert))), ...experts];
+    const rows = await pollRows(current());
     if (feeders === 0 && generation === departed) publishBots(rows);
   } catch {
     // Bots off, no owner (503), or a restart mid-poll: not news. The row keeps
@@ -300,8 +341,51 @@ async function poll() {
     // Bots page explains an unreachable worker itself.
   } finally {
     inFlight = false;
-    schedule();
+    if (again && feeders === 0 && listeners.size + rowListeners.size > 0) void poll();
+    else schedule();
   }
+}
+
+// ---- "a bot just changed" ----------------------------------------------------
+//
+// THE SAME DOCUMENT AND EVERY OTHER ONE. A change a reader makes to a bot's
+// status in one document — Ignore on a red bot (D1669), in the rail's bot
+// window, the Bots page or another tab — must reach every left-bar ring now,
+// not on the next idle tick (30 s). The pulse has no server feed to wake it,
+// so the press throws a signal over the wall, as the chat's CHAT_ACTIVITY_KEY
+// does for tasks: a window event for this document, a localStorage stamp
+// (`ts:nonce`, never read as a fact) that every other document of this origin
+// hears through `storage` — a second tab, the shell around an embedded page.
+// Each reader then asks the server; the answer, not the signal, is the news.
+// A document whose Bots page feeds the store polls on its own short clock
+// (1.5–3 s) and is left to it.
+
+export const BOTS_CHANGED_EVENT = "fused-render:bots-changed";
+export const BOTS_ACTIVITY_KEY = "fused-render:bots-activity";
+
+export function announceBotsChanged(): void {
+  try {
+    localStorage.setItem(BOTS_ACTIVITY_KEY, `${Date.now()}:${Math.random().toString(36).slice(2)}`);
+  } catch {
+    /* no storage: this document still hears the event below */
+  }
+  window.dispatchEvent(new Event(BOTS_CHANGED_EVENT));
+}
+
+/** Ask now, if anyone here reads the pulse and no page feeds it. */
+export function nudgeBotsPulse(): void {
+  if (feeders > 0 || listeners.size + rowListeners.size === 0) return;
+  void poll();
+}
+
+let heard = false;
+function hearBotsChanged(): void {
+  if (heard || typeof window === "undefined") return;
+  heard = true;
+  window.addEventListener(BOTS_CHANGED_EVENT, nudgeBotsPulse);
+  window.addEventListener("storage", (e: StorageEvent) => {
+    if (e.key === BOTS_ACTIVITY_KEY) nudgeBotsPulse();
+  });
 }
 
 /** Arm the next self-poll — or, with a feeder up or nobody reading, do not. */
@@ -354,6 +438,7 @@ export function useBotsPulse(enabled: boolean = true): BotsPulse {
   useEffect(() => {
     // Bots unavailable on this server (Windows): no reader, so no poll.
     if (!enabled) return;
+    hearBotsChanged();
     listeners.add(setCurrent);
     setCurrent(pulse);
     if (feeders === 0) void poll();
@@ -372,6 +457,7 @@ export function useBotsRows(enabled: boolean = true): BotPulseRow[] {
   const [current, setCurrent] = useState<BotPulseRow[]>(rows);
   useEffect(() => {
     if (!enabled) return;
+    hearBotsChanged();
     rowListeners.add(setCurrent);
     setCurrent(rows);
     if (feeders === 0) void poll();
@@ -387,6 +473,7 @@ const EMPTY_ROWS: BotPulseRow[] = [];
 
 /** Test seam: forget every answer and owner. */
 export function resetBotsPulseForTests() {
+  noBots = false;
   pulse = EMPTY_BOTS_PULSE;
   rows = [];
   answered = false;
@@ -399,6 +486,7 @@ export function resetBotsPulseForTests() {
   generation = 0;
   feeders = 0;
   inFlight = false;
+  again = false;
   if (timer !== null && typeof window !== "undefined") window.clearTimeout(timer);
   timer = null;
   listeners.clear();

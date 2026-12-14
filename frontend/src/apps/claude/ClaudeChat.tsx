@@ -22,7 +22,9 @@
 //                         (T:16435)
 import {
   useCallback,
+  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -205,10 +207,13 @@ import { StatusIcon } from "@shell/ScheduleTaskViews";
 import { shortTaskId } from "@shell/tasks-lib";
 import { AgentMark } from "@platform/ui/AgentMark";
 import { queueCaption } from "@platform/lib/queue";
-import { hasWhereTag, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { hasWhereTag, homeSplit, homeTask, isTasksUrl, ownPlace, placeTabHref, railScope } from "@shell/claude-rail/claude-rail-lib";
+import { PanelHomeContext } from "./ui/panel-home";
+import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
+import { TaskStuckBanner } from "./ui/TaskStuckBanner";
 import { stripTasksFor } from "./protocol/exchanges";
 import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
@@ -1223,7 +1228,11 @@ function ChatBody(props: ChatBodyProps) {
   // no look at it, no page signal handled. Its target is
   // told there is no page (ChatView), and the hand-over below releases it.
   const foreignHidden = foreign && !!props.seatHidden;
-  useEffect(() => {
+  // THE FIRST LOOK BEFORE THE FIRST PAINT (owner, 2026-12-14: "header of
+  // sidebar … flashes"): a layout effect, so a chat mounted as its tab comes
+  // on screen (the panel's home following the tab) paints its tools as the
+  // page has them — not disabled for a frame or two, then lit.
+  useLayoutEffect(() => {
     if (!foreign || foreignHidden) {
       if (!foreign) {
         foreignLast.current = { page: null, since: null };
@@ -1249,7 +1258,9 @@ function ChatBody(props: ChatBodyProps) {
     annRef.current?.target.poll();
   }, [foreign, foreignHidden]);
   const pageSignal = props.pageSignal;
-  useEffect(() => {
+  // …and a switch under a chat that stays: the tools change in the frame
+  // that shows the new tab, with the head's tags (same reason).
+  useLayoutEffect(() => {
     if (!foreign || foreignHidden || pageSignal === undefined) return;
     // THE ANNOTATION TARGET TOO, AT ONCE. It finds a moved frame on its own
     // 750 ms poll, and the tools wait on its answer (`ann.capable`): without
@@ -3020,7 +3031,7 @@ function ChatBody(props: ChatBodyProps) {
         // taken and cleared before this ran. A follow-up is the existing answer
         // to "something wants to send while a turn is live" (T:19250-19266).
         if (controller.getState().status === "idle") await sender.sendMessage(ask);
-        else await sender.sendFollowUp(ask);
+        else await sender.sendFollowUp(ask, { orStart: true });
         if (cancelled) return;
         markReady();
       } else if (sessionId || runId) {
@@ -3380,11 +3391,30 @@ function ChatBody(props: ChatBodyProps) {
    * declared with the other gestures further down.
    */
   const [leftLive, setLeftLive] = useState(false);
-  const recent = useRecentTasks(
+  /**
+   * THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
+   * associated first with a limit, and see more... and below it we show it of
+   * that folder … except the chats included in section above"). On the right
+   * panel, a home whose target IS the active tab's (`PanelHomeContext`, the
+   * workspace host's) lists the rail's two sections: the open file's chats,
+   * then its folder's; the selected node's, then the canvas's
+   * (claude-rail-lib `homeSplit`). The list reads the second pane's rows too
+   * (`also`); `recent` stays this target's own — the held draft, the landing
+   * reads and the ready gate below are about the target, not the folder.
+   */
+  const panelHome = useContext(PanelHomeContext);
+  const splitPlace = panelHome && file && panelHome.home === file ? JSON.stringify(panelHome.place) : null;
+  const homeCut = useMemo(() => (splitPlace ? homeSplit(JSON.parse(splitPlace)) : null), [splitPlace]);
+  const recentWide = useRecentTasks(
     !inChat,
     file,
     undefined,
     leftLive,
+    homeCut?.wide ?? null,
+  );
+  const recent = useMemo(
+    () => (homeCut && recentWide ? recentWide.filter((t) => taskInPane(t, file)) : recentWide),
+    [homeCut, recentWide, file],
   );
   /**
    * THE DRAFT THE LANDING COMPOSER HOLDS (Akshil, 2026-09-17).
@@ -4484,10 +4514,25 @@ function ChatBody(props: ChatBodyProps) {
             ...(optimisticKey ? { optimisticKey } : {}),
             ...(queueClaim ? { queueClaim } : {}),
             clientId,
-            // A drained line was typed to be said whatever the run does: if
-            // the run it waited behind has ended by now, it opens a fresh turn
-            // rather than coming back "no run to attach" (`orStart`).
-            ...(parked ? { orStart: true } : {}),
+            // Every line was typed to be said whatever the run does: if the
+            // run it was routed to (or parked behind) has ended by now, it
+            // opens a fresh turn rather than coming back "no run to attach"
+            // (`orStart`). A direct follow-up needs it as much as a parked
+            // one: the status the composer routed on is a render old, and
+            // the queue check and `beginSend` above are awaits the turn can
+            // end inside.
+            ...(parked || followUp ? { orStart: true } : {}),
+            // …and when it does, the door shuts again for that `start` the
+            // way it does for any fresh send, and opens on the first live
+            // status (the effect above) or at this send's end (`finally`).
+            // A door another send already holds is left to it.
+            onOpensTurn: () => {
+              if (sendHolder.current) return;
+              sendBusy.current = true;
+              setSendLocked(true);
+              sendHolder.current = sendId;
+              liveWait.current = sendId;
+            },
           };
           let ok = true;
           try {
@@ -7152,6 +7197,15 @@ function ChatBody(props: ChatBodyProps) {
     inChat && !showHead && props.headGitHost ? (state.sessionId ?? null) : null,
     file,
   );
+  // …AND THE ROW THE RED-TASK BANNER READS (D1668), wherever the composer is
+  // drawn: the head's row when there is one, else its own (the same shared
+  // feed, narrowed to this session). A compact tile has no composer and asks
+  // for nothing.
+  const ownRow = useSessionTask(
+    inChat && !compact && !showHead && !props.headGitHost ? (state.sessionId ?? null) : null,
+    file,
+  );
+  const stuckRow = state.sessionId ? (head.task ?? hostHead.task ?? ownRow.task) : null;
   breakoutTitle.current = head.task?.title || undefined;
   // "New chat" until the chat has a session; then its task's title; nothing
   // (no destination shown) for a session whose title is not read yet.
@@ -8058,6 +8112,9 @@ function ChatBody(props: ChatBodyProps) {
                 onJump={() => jumpToCard.current?.()}
               />
             ) : null}
+            {/* A RED TASK'S WAY OUT (D1668): Retry or Mark as archived,
+                directly above the box, never over a turn that is running. */}
+            {!compact && !running ? <TaskStuckBanner task={stuckRow} /> : null}
             {!compact ? (
               <Composer
                 {...card}
@@ -8098,6 +8155,7 @@ function ChatBody(props: ChatBodyProps) {
             {...(file ? { path: file } : {})}
             placeholder={homePlaceholderFor(pane.noun, agentLabel(chatBackend))}
             recent={recent}
+            {...(homeCut ? { split: homeCut, splitRows: recentWide } : {})}
             onOpenSession={onOpenSession}
             onFillDraft={onFillDraft}
             listsDisabled={ann.locked}
@@ -8106,6 +8164,7 @@ function ChatBody(props: ChatBodyProps) {
             heldHanded={handedHere ? handed!.seq : 0}
             onHeldGone={onHeldGone}
             worktree={worktreeMenu}
+            holdsPanelDraft={foreign && !seatHidden}
           />
         )}
         {/* THE NOTE COMPOSER'S IDLE HOME (T:7291): ONE node, parked in the chat

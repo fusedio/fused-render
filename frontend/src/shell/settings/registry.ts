@@ -145,7 +145,7 @@ export interface SettingEntry {
 }
 
 /** The keys of `prefs.unavailable` (fused_render/shell/prefs.py). */
-export type DeviceFeature = "index" | "hf" | "fused" | "update" | "native_windows" | "terminal";
+export type DeviceFeature = "index" | "hf" | "fused" | "update" | "update_track" | "native_windows" | "terminal";
 
 export interface SettingsContext {
   prefs: Prefs;
@@ -207,7 +207,7 @@ const ENTRIES = [
     group: "general",
     section: "Keyboard",
     label: "Open search",
-    description: "Search apps, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
+    description: "Search apps, tasks, bots and files from anywhere in the app window. To change it, click the key and press the new combination; Esc cancels.",
     keywords: "hotkey shortcut keyboard search apps bots files command k palette",
   },
   {
@@ -228,6 +228,16 @@ const ENTRIES = [
     label: "Download updates automatically",
     description: "In the background. You still choose when to restart.",
     keywords: "update upgrade version download install auto release check now",
+  },
+  {
+    id: "beta-updates",
+    // Also steers the pip/uv install's update notice, which cannot install.
+    needs: "update_track",
+    group: "general",
+    section: "Windows & updates",
+    label: "Include beta releases",
+    description: "Try new builds early. Turn this off to wait for the next stable update without downgrading.",
+    keywords: "beta stable updates channel release preview",
   },
   {
     id: "rollback",
@@ -513,13 +523,14 @@ const ENTRIES = [
     description: "Show the task rail and the chat panel on the left side of the window. Recent apps leave the left bar while this is on.",
     keywords: "tasks rail left panel layout sidebar chat experimental",
   },
+  // The left bar's list as an inbox (D1632): only drawn with the flag above.
   {
-    id: "task-search",
+    id: "tasks-inbox",
     group: "features",
     section: "Other",
-    label: "Search conversations",
-    description: "Tasks search also finds words in conversations and shows where they matched.",
-    keywords: "search find conversation transcript messages match highlight tasks experimental flag",
+    label: "Inbox on the left bar",
+    description: "With Tasks on the left: the list under the + shows every task of the open tabs, plus unread and blocked tasks and bots from anywhere, pinned bots included. One click on a task opens its tab and its chat, on a bot its Bots tab; a tab's task, and a listed bot while a Bots tab is open, stays until the tab is closed.",
+    keywords: "inbox unread blocked in progress tasks bots left bar rail experimental",
   },
   {
     id: "chromium-windows",
@@ -540,17 +551,6 @@ const ENTRIES = [
     keywords: "spotlight command space launchpad dock applications raycast alfred search",
     macOnly: true,
     available: ({ prefs }) => !!prefs.spotlight_apps?.available,
-  },
-  // THE RIGHT RAIL'S TASK ROWS (owner, 2026-12-10): `status ring · title …
-  // folder · count · time` in the count item's list and a ring's hover row,
-  // the folder dropping first where the row runs out of room.
-  {
-    id: "task-row-place-end",
-    group: "features",
-    section: "Other",
-    label: "Folder after title in task rows",
-    description: "In the Tasks page list, the right rail's +N list and a task ring's hover row, the folder tag sits after the title, beside the message count. The hover row drops it when it would push the title onto another line.",
-    keywords: "folder tag pill place project after title tasks list right rail more list tooltip row order",
   },
 
   // ── Phone access ─────────────────────────────────────────────────────────

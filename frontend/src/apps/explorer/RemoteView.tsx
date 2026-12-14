@@ -163,8 +163,9 @@ export function RemoteErrorBody({ error, onRetry }: { error: RemoteApiError; onR
       detail = error.message;
       break;
     case "unsupported_bucket": {
-      // No index in this bucket for the account (the server's sentence says
-      // so). The buckets that DO open are offered instead.
+      // A FOLDER in a bucket with no index for the account (a file there
+      // opens by its full address; the server's sentence says so). The
+      // buckets that can be browsed are offered instead.
       title = "This bucket is not available";
       detail = error.message;
       buckets = true;

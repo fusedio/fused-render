@@ -70,6 +70,13 @@ The differentiating feature is the **renderable HTML** system: HTML files can ca
 
 - **FS-1** Directory listing with name, size, modified time, type; sortable columns (sort state in URL params `sort`/`order`; **name** sorts purely alphabetically with dirs and files interleaved, **size**/**mtime** group dirs first since a dir has neither meaningfully; dot-entries always last).
 - **FS-2** Breadcrumb navigation. *(tree pane, keyboard nav: follow-up)*
+  AS OF D1642, over what follows: the path bar opens with an Up button (↑,
+  "Up one folder") that goes to the parent folder, disabled at a root and
+  absent on remote locations. While a search shows results, its "Path in …"
+  header row carries a two-way switch, the open folder's name or "This Mac"
+  ("This computer" off a Mac); "This Mac" runs the same query from the home
+  root, the search the home page's box uses. The scope returns to the folder
+  on navigation or when the search is cleared.
 - **FS-3** **DECIDED:** the explorer browses the **entire computer** — there is no root-scoping concept. The CLI may take a *start directory* (`--start-dir`, default home) but it is only the initial UI location, not a restriction.
 - **FS-4** v1 shows all files including dotfiles. *(hide/toggle: follow-up)*
 - **FS-5** Opening a file shows its preview (§5); opening a directory navigates into it. **What OPENS is a plain press's RELEASE, provided it never left the row — no drag, no sweep — or `Enter`; a MODIFIED press (Shift/Mod) only selects — on every row, in every listing, at every window width** (FS-15, D460). *This clause has gone through three shapes. It first said a single click opened, with a second click model taking over "with the split preview pane on" — two press models chosen by a pane the user no longer switched on (FS-9), so the same click in the same folder opened a file or not depending on how wide the window happened to be. That became double-click-opens, uniformly, because the pane still needed a plain click to be able to SELECT a row without navigating away from it — the pane's own Preview mode showed whatever was selected. D460 deleted that dependency (the pane is folder-scoped now, FS-10/FS-11) and with it the reason double-click ever existed, so a plain click is back to opening — this time for every row in every listing alike, with no width or pane-state exception anywhere in it.*
@@ -13778,7 +13785,11 @@ off side.
   query changes from outside it (a ring, Back), never on its own writes. Its
   composer is the full card always — it never folds to the idle line, with
   the keyboard in it or not (D1558) — so switching tasks or clicking into a
-  tab never resizes the transcript above it.
+  tab never resizes the transcript above it. With no session on the active
+  tab's own target, its Recent chats are the rail's two sections: the open
+  file's chats (five, then "See more") then its folder's others, or the
+  selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
+  and a whole canvas keep one list (D1682).
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
@@ -14551,7 +14562,99 @@ off side.
   the menu's own item sends the reopen to the front host window, and with
   no window open (the menu-bar app) the newest entry opens as a window (a
   tab's on its page).
-- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627; a preference, off by default).
+- **WS-62 Tasks on the left** (D1614, D1615, D1616, D1617, D1619, D1620, D1621, D1624, D1625, D1626, D1627, D1629, D1630; a preference, off by default).
+  AS OF D1632 and D1633, over what follows: a second preference, "Inbox on
+  the left bar" (`tasks_inbox_enabled`, Experimental, off by default), turns
+  the list under the + into an inbox: every task that is blocked, in
+  progress or unread and every bot that is waiting, in error, running or
+  unread, in one list in the + menu's order; an item leaves once it is read
+  and no longer active, and never while its card is open or pinned. Starred
+  tasks keep their section and a bot pinned to the foot its seat. And every
+  open of a task from the left bar shows its place as the active left tab
+  with its chat in the right panel, on the Tasks page too.
+  AS OF D1640, over the inbox above: an unread or blocked item nothing has
+  moved on for a week leaves the bar (one in progress stays); the bar draws
+  five rings at most, tasks and bots together, the rest behind one count
+  item whose list rows them and opens on "Mark all as read" (that list's
+  items only); a list bot's card stands at the list's top; a bot's
+  right-click has Pin / Unpin; "Mark as unread" is offered with the chat on
+  screen too and kept until it closes.
+  AS OF D1661, over the inbox above: the list is every task of the open
+  tabs (archived aside), read or not, until its tab closes, plus every
+  unread or blocked task from anywhere (the week's limit is theirs) and the
+  bots as before, by status and then recency; a task ring's one click shows
+  its place in the left tab and its chat in the right panel, and its hover
+  says its title.
+  AS OF D1673, over the inbox above: a bot pinned to the foot is listed
+  too while it is waiting, in error, running or unread; its foot seat
+  stays. Listed bots stay as tasks do: while a Bots tab is open, read or
+  not, and the Bots tab's bot is listed; read ones go once none is open.
+  A listed bot's click opens its Bots tab (no card).
+  AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
+  apart, in a 50px bar; the list has no edge fade; a movable window's border
+  lights only where a press would drag it, with the caption "Click and drag
+  to pin the chat".
+  AS OF D1644: the bar's icons are 20px, 15px from each side and 20px
+  apart; the starred tasks stand at the same measure; the Fused logo fills
+  its seat at 30px.
+  AS OF D1645: what an item of the bar opens (a task's, starred task's or
+  bot's window, the count list, the + menu, the Settings menu) stands 4px
+  off the bar, beside its icon, in its own four edges and a stronger border;
+  no icon wears a tab, the count item's included.
+  AS OF D1668 and D1669: an inbox item that stays because it is red has its
+  way out above its chat's composer: a task whose run broke offers Retry and
+  Mark as archived, a bot in error Retry and Ignore (its status becomes idle
+  on the server). A task on a card, a usage-limited one and a waiting bot
+  offer nothing there: their card or the limit's own Retry now is the way.
+  AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
+  AS OF D1638: the left +'s list holds the experts too, each a row tagged
+  "Expert" that opens it on the Bots page.
+  AS OF D1643: a bot's or expert's row there is a task's row — its name in
+  the folder's pill, its last line where the title is — with no "Bot" or
+  "Expert" tag.
+  AS OF D1649: the Experimental preference "Folder after title in task rows"
+  is removed; every task row (the rail's count list, a ring's hover row, the
+  Tasks page) draws its folder pill before the title.
+  AS OF D1639 (with the preference on or off): every bot icon wears one
+  status dot — blinking yellow in progress, red blocked, green unread, none
+  when done — and the Settings icon wears none.
+  AS OF D1637: the left +'s "New task in <folder>", on a tab that names no
+  folder of its own (Home, Tasks, Bots…), also shows the default folder as
+  the active left tab, the new chat riding on that history step. A canvas,
+  folder or file tab stays as it is.
+  AS OF D1635 and D1636 (both with the preference on or off): a rail window
+  has no pin icon — it is pinned by dragging its head, a pinned window keeps
+  its ×, the Pin button shows only under keyboard focus — a pinned task's
+  ring wears a 1px border, and a movable window's border lights while the
+  pointer rests on its head's first row. The + menu's Search row is a field
+  holding the keyboard as the menu opens; text typed or pasted there opens
+  the window's search on it.
+  AS OF D1648: a read inbox item keeps its seat on the left bar only under
+  the bar's own card for it (or a pinned window), not while its chat merely
+  sits in the right panel.
+  AS OF D1647: the chat's own seen mark counts a reply as finished once the
+  restore has said whether a run is live, not after the whole ~3 s live-run
+  watch, so a short look at a read chat leaves no NEW rule behind.
+  AS OF D1631, over what follows: the left +'s menu has no Search row (the
+  tab bar's + keeps its own). And nothing is marked read automatically
+  unless the reader is here (`platform/lib/reader-here`): the window
+  visible, the app's window focused, the document's tab the shown one. That
+  one rule gates a task's unread (open in the panel, a pinned card, its
+  page), the chat's own NEW mark, and a bot's seen mark; a hover preview
+  moves none of them.
+  AS OF D1630, over what follows: the bar has no Bots door. The left +'s
+  menu reads Search, "+ New task in <folder>", "Open all tasks", "Open bots"
+  (the Bots page in a tab), a hairline, then ONE list of tasks and bots:
+  status first (the Tasks list's rank; a bot running is In progress, waiting
+  is Blocked, in error is Needs attention, else Done), newest first within a
+  status. A bot's row: face, name, "Bot" tag, last message, message count,
+  time; a press opens the bot in a tab. Hidden bots and experts are not rows.
+  AS OF D1629, over what follows: the two + menus hold different rows. The
+  left bar's + is Search, then the Tasks list at the menu's root — "+ New
+  task in <folder>", "Open all tasks", a hairline, the rail's tasks — with
+  no Canvases, Local apps or Files row and no update dot on its door. The
+  tab bar's + is Search, Canvases, Local apps (Community in it) and Files,
+  with no Tasks row.
   AS OF D1624, over what follows: the bar's column reads the +, the chats,
   the favourites and the pinned bots, then the Bots door at its foot, over
   the setup ring and Settings. There is no Tasks door and no New task door
@@ -14564,18 +14667,23 @@ off side.
   and "S3 Buckets" (s3://), each an icon, a name and a path, as the
   favourites under them. The tab bar ends in a box never narrower than 80px,
   so its + stops 80px from the panel's seam or the window's edge. The
-  chevron (tab search) is not drawn while every tab fits; once the tabs
-  reach that box it stands between the last tab and the + (D1626), and it
-  stays while its list is open. The box holds "Ask AI" under the default
-  agent's mark (D1625), panel open or closed (D1626), which opens the panel
-  on the shown tab's new chat; it is greyed, and takes no click, while the
-  open panel already shows that new chat (D1627).
+  chevron (tab search) is not drawn while the tabs have room; once the bar
+  has shrunk them to 120px each or less (D1680; at that box until then,
+  D1626) it stands between the last tab and the +, and it stays while its
+  list is open. The box holds "Ask AI" under the default agent's mark
+  (D1625), its mark alone while the chevron stands (D1680), panel open or
+  closed (D1626), which opens the panel on the shown tab's new chat; it is
+  greyed, and takes no click, while the open panel already shows that new
+  chat (D1627). The tab bar's + menu and its lists keep over the tabs'
+  column, off the right panel, unless the column is too narrow (D1681).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which
   reads, under the Fused mark and with no hairline: a copy of the strip's +
   (WS-44: the same menu, opening beside the bar; the strip keeps its own, and
-  its shortcut; D1621: a hover previews the menu, a click holds it (D1622:
+  its shortcut; AS OF D1660: the bar's + opens on a click only, and a hover
+  shows its caption "New tab", so what follows about its preview is history;
+  D1621: a hover previews the menu, a click holds it (D1622:
   the preview leaves the keyboard where it was, the held menu is not modal,
   and it and the rail's windows quiet each other's previews), and with
   the preference on the menu reads Search, Tasks, Canvases, Local apps,
@@ -14696,6 +14804,25 @@ has both.
   tab, and the Bots row or a bot the Bots tab (WS-50); the keyboard goes to
   the tab shown. In a plain window it is that window's navigation (Home the
   front door, a bot `/bots/<id>`).
+- **IS-7 Pages (Cmd+K only, D1665).** The native panel keeps its rows, its
+  Home row and ⌥0 as they are; none of this reaches it (`view=palette`,
+  `host.palette`). Cmd+K has no shell row ("Fused Render" / "Open the shell"):
+  Home is a page result. A tab strip under the field, "All" and "Pages",
+  switches by click, Tab / Shift+Tab, or the typed `:page ` / `:pages `
+  prefix. The server holds the one page list (`launcher.page_rows`): Home,
+  Tasks, Bots, Canvases (only when canvases are offered), Apps, Community, Installed apps, Skills,
+  Claude Code config, Templates, Preferences (Monitor only when its flag is on), a row for every
+  Preferences group in the settings registry, and every AI Models tab; a test
+  fails when a registry group has no row. Page rows are searched by name, url
+  path (`claude-config`, `ai-models/engines`) and keywords ("settings"; Home also
+  answers to the app's name and "shell"), a keyword ranking just under a name's
+  tiers. The "Fused Bot" row is gone from Cmd+K too: the Bots page is the one
+  row that opens /bots. On All an empty query lists no pages and a typed
+  one ranks at most five (substring and prefix matches only) into the one list,
+  tagged "Page"; the Pages tab lists them all on an empty query and filters
+  them as the user types. A pick opens a settings page (Preferences group,
+  Skills, Claude Code, Templates) as the settings modal on that group, as the
+  settings menu does; any other page opens as a new tab (IS-5).
 - **IS-6 Doors.** The sidebar's Search row — in a host in Home's place
   (WS-31), in a plain window under Home, collapsed and expanded, on every
   platform — the + menu's Search row (WS-44) and the shortcut. ⌘K belongs to the search alone: the keyboard

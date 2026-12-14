@@ -37,7 +37,10 @@ import {
 } from "@apps/canvases/api";
 import { DeploymentDialog } from "@apps/canvases/DeploymentDialog";
 import { EnvChip } from "@apps/canvases/EnvChip";
-import { putWorkbenchEnvsEnabled } from "@platform/lib/api";
+import { SignInPageLinks } from "@apps/canvases/SignInPageLinks";
+import { putCanvasesEnabled, putWorkbenchEnvsEnabled } from "@platform/lib/api";
+import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
+import { deploymentSetupOf, SETTINGS_OPEN_EVENT } from "@platform/lib/settings-modal";
 import { cn } from "@platform/lib/utils";
 import {
   switchEnvsOf,
@@ -63,6 +66,7 @@ import {
   type KeyHint,
 } from "./frame";
 import { getProgress, reportStage } from "./progress";
+import { clearSetupLink, peekSetupLink } from "./setup-link";
 
 type SignIn = ReturnType<typeof useWorkbenchSignIn>;
 
@@ -208,7 +212,9 @@ function DeploymentLine({
         ) : signIn.signedIn ? null : (
           <PrimaryButton
             size="sm"
-            disabled={!signIn.status || signIn.busy || !usable || !!signIn.waitingOn}
+            // Another deployment's sign-in waiting does not hold this one:
+            // the press takes over (`startLogin`).
+            disabled={!signIn.status || signIn.busy || !usable}
             onClick={() => void signIn.onLogin()}
           >
             Sign in
@@ -216,9 +222,7 @@ function DeploymentLine({
         )}
       </div>
       {signIn.loggingIn && signIn.loginUrl && (
-        <TextLink className="ml-[30px] text-[12.5px]" href={signIn.loginUrl}>
-          Open sign-in page
-        </TextLink>
+        <SignInPageLinks className="ml-[30px] text-[12.5px] text-[var(--ob-muted)]" url={signIn.loginUrl} />
       )}
       {signIn.error && <Problem>{signIn.error}</Problem>}
     </div>
@@ -239,8 +243,35 @@ const remembered: { main?: Facts } = {};
 
 export function SignInStep() {
   const { status, error: loadError } = useWorkbenchShared();
-  // The Add/Edit deployment dialog: `null` key adds one.
-  const [deploymentDialog, setDeploymentDialog] = useState<{ key: string | null } | null>(null);
+  // The Add/Edit deployment dialog: `null` key adds one; `setup`, the
+  // workbench's setup link it starts from; `n` re-mounts it on a new one.
+  const [deploymentDialog, setDeploymentDialog] = useState<
+    { key: string | null; setup?: string; n?: number } | null
+  >(() => {
+    // The wizard moved here for a setup link (OnboardingWizard).
+    const setup = peekSetupLink();
+    return setup ? { key: null, setup, n: 1 } : null;
+  });
+  useEffect(() => clearSetupLink(), []);
+  // THE WORKBENCH'S SETUP LINK COMES BACK HERE. "Continue in workbench" sends
+  // the person to their workbench, whose "Open in Fused Render" link the
+  // native side hands this window as a settings page
+  // (`window_policy.settings_open_script`). The wizard draws no settings
+  // modal, so unheard the event fell through to a navigation that LEFT the
+  // wizard for Home (2026-12-14, a first run on a company deployment). Taken
+  // here, in the capture phase, it fills the step's own Add dialog.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const setup = deploymentSetupOf((e as CustomEvent).detail);
+      if (!setup) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setPicked("company");
+      setDeploymentDialog((d) => ({ key: null, setup, n: (d?.n ?? 0) + 1 }));
+    };
+    window.addEventListener(SETTINGS_OPEN_EVENT, onOpen, { capture: true });
+    return () => window.removeEventListener(SETTINGS_OPEN_EVENT, onOpen, { capture: true });
+  }, []);
   const [error, setError] = useState<string | null>(null);
 
   // The named deployments, in file order: the company list's lines.
@@ -272,7 +303,7 @@ export function SignInStep() {
   // one only for a machine that already points at a deployment AND is not
   // signed in to hosted: someone signed in to hosted must land on "You're in",
   // not on a deployment they may have set up once and forgotten.
-  const [picked, setPicked] = useState<View | null>(null);
+  const [picked, setPicked] = useState<View | null>(() => (deploymentDialog?.setup ? "company" : null));
   const companyRelevant = !!status && !pinned && deployments.some((k) => status.envs?.[k]?.available);
   const view: View = pinned
     ? "hosted"
@@ -479,7 +510,7 @@ export function SignInStep() {
           <QuietButton disabled={signIn.busy} onClick={() => void signIn.onCancel()}>
             Cancel
           </QuietButton>
-          {signIn.loginUrl && <TextLink href={signIn.loginUrl}>Open sign-in page</TextLink>}
+          {signIn.loginUrl && <SignInPageLinks className="text-[var(--ob-muted)]" url={signIn.loginUrl} />}
         </Actions>
       </>
     );
@@ -514,10 +545,22 @@ export function SignInStep() {
 
       {deploymentDialog && (
         <DeploymentDialog
+          key={deploymentDialog.n ?? 0}
           envKey={deploymentDialog.key}
+          initialSetup={deploymentDialog.setup}
           status={status}
           onClose={() => setDeploymentDialog(null)}
-          onSaved={() => void onDeploymentChanged()}
+          onSaved={() => {
+            // Adding one is asking for Fused Workbench, as in Preferences: the
+            // switch may be off (a wizard reopened after it was turned off).
+            if (!deploymentDialog.key) {
+              void putCanvasesEnabled(true).then(
+                (saved) => publishCanvasesEnabled(saved.canvases.enabled),
+                () => undefined,
+              );
+            }
+            void onDeploymentChanged();
+          }}
           onRemoved={() => void onDeploymentChanged()}
         />
       )}

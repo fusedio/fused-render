@@ -407,61 +407,6 @@ a.sidebar-rail-btn {
   filter: brightness(1.06);
 }
 
-/* The composer, in the modal: the hero's bottom margin was spacing under a
-   masthead and is dead space inside a dialog body. */
-.current-apps-compose .home-composer-wrap {
-  margin-bottom: 0;
-}
-
-/* The modal's heading is an input (CurrentAppsSection.tsx NewAppModal): it
-   wears the h2's own type with no border or fill, and its muted
-   "Untitled (optional)" placeholder is what says it is a field. A faint wash
-   on hover/focus; red words when the composer asks for a name
-   (`aria-invalid`, see onNameNeeded). */
-.current-apps-compose .deploy-head h2 {
-  flex: 1;
-  min-width: 0;
-  /* The h2's own `overflow: hidden` (deploy.css) clipped the input's bottom
-     edge, which hangs 2px past it (negative margin) — an underscore, which
-     sits below the baseline, was typed but never seen. The input clips its
-     own text, so the heading need not. */
-  overflow: visible;
-}
-
-.current-apps-compose .current-apps-compose-name {
-  box-sizing: border-box;
-  width: calc(100% + 6px);
-  margin: -2px 0 -2px -6px;
-  padding: 2px 6px;
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  outline: none;
-}
-
-.current-apps-compose .current-apps-compose-name::placeholder {
-  color: var(--fg-muted);
-  font-weight: 400;
-  opacity: 1;
-}
-
-.current-apps-compose .current-apps-compose-name:hover,
-.current-apps-compose .current-apps-compose-name:focus {
-  background: var(--bg-alt);
-}
-
-/* The name is wanted: red words, nothing else. Not a ring or a rule — the
-   input runs edge to edge in the head, where any box reads as a stray mark. */
-.current-apps-compose .current-apps-compose-name[aria-invalid="true"] {
-  color: var(--error);
-}
-
-.current-apps-compose .current-apps-compose-name[aria-invalid="true"]::placeholder {
-  color: var(--error);
-}
-
 /* -- The setup meter (shell/onboarding/SetupProgress) --------------------------
    The ring the rail shows above Settings, filling with the accent — this is
    the one icon that is an invitation rather than a destination, and the
@@ -500,7 +445,7 @@ a.sidebar-rail-btn {
 /* -- The Updates popover's parts (shell/UpdatesDock) ---------------------------
    The accent button, the indeterminate bar and the spinner. --on-accent is the
    token for text on an accent fill, so the button holds in both themes. The
-   rail shows an update waiting as `.sidebar-rail-dot.is-update` on Settings. */
+   No dot on Settings for an update waiting (D1639): the status bar's Updates chip says it. */
 .update-card-actions {
   display: flex;
   align-items: center;

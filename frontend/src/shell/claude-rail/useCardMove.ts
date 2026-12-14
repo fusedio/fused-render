@@ -50,6 +50,7 @@ import {
 import { flushSync } from "react-dom";
 import type { Size } from "./rail-move-lib";
 import {
+  MOVE_CONTROL_SELECTOR,
   clampPos,
   headPress,
   isFloating,
@@ -118,6 +119,8 @@ export function useRailResizing(resizing: boolean): void {
  *  selects (claude-rail.css). */
 const MOVING_CLASS = "rail-card-moving";
 
+const NO_HINT: Record<string, string> = {};
+
 export interface CardMove {
   /** Pinned AND placed by the reader: the card stands at `pos`, not beside
    *  the rail. */
@@ -130,6 +133,11 @@ export interface CardMove {
    *  ` is-dragging`, ` is-front` (pressed last, rail-move-lib `raised`) —
    *  "" while none applies, so a card with nothing to move renders as it was. */
   className: string;
+  /** For a CHAT's box (D1641): the head row's caption where a press would
+   *  grab it — "Click and drag to pin the chat" on a non-pin, "…to move…" on
+   *  a pinned one — and nowhere else in the box (platform/lib/hints
+   *  `data-hint-grab`). Empty while the head grabs nothing. */
+  grabHint: Record<string, string>;
   /** A FREE PIN'S z-index (rail-move-store `pinZ`: last pressed on top), for
    *  the box's inline style; null for every other card (its class rules). */
   z: number | null;
@@ -439,6 +447,14 @@ export function useCardMove(o: {
       // A FREE PIN (rail-slots-lib): under the non-pins, and never dimmed by a
       // ring's hover row (claude-rail.css).
       (freePin ? " is-free-pin" : ""),
+    grabHint:
+      (movable || dragPins) && !dragging
+        ? {
+            "data-hint": dragPins ? "Click and drag to pin the chat" : "Click and drag to move the chat",
+            "data-hint-grab": headSelector,
+            "data-hint-grab-not": MOVE_CONTROL_SELECTOR,
+          }
+        : NO_HINT,
     z: freePin ? z : null,
     key,
     onPointerDown,

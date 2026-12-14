@@ -41,11 +41,13 @@
 // the listed rows rather than above them — a chat that just finished takes
 // its place under the running ones, not the rail's head.
 import type { Task, TaskPulseTask } from "@platform/lib/api";
+import type { BotPulseRow } from "@platform/lib/botsPulse";
 import { isDraftTask, sortForList, taskColumn, upcomingEditEntry } from "@shell/tasks-lib";
 import { SCHEDULE_URL } from "@apps/claude/sched/scheduled";
 import { canvasPagePath, type WorkbenchEnv } from "@apps/canvases/api";
 import { urlForFsPath } from "@platform/lib/router";
 import { isBlockedChat } from "./rail-peek-lib";
+import { railOnLeft } from "@platform/lib/rail-side";
 // The Tasks page test, for an app (the panel chat) that may reach this lib
 // but not the Tasks tab's own (check-boundaries).
 export { isTasksUrl } from "@shell/tasks-tab-lib";
@@ -87,6 +89,10 @@ export type RailPlace =
       /** What the card calls the whole of it: "App" on the app page,
        *  "Folder" (the default) in the explorer. */
       word?: string;
+      /** The one file selected in the folder's listing (its full path), or
+       *  null/absent. The rail still lists the folder as a whole; the right
+       *  panel's home lists that file's chats first (`homeSplit`, D1682). */
+      file?: string | null;
       sessionless?: boolean;
     }
   | {
@@ -129,6 +135,13 @@ function inFolder(t: Pick<TaskPulseTask, "target" | "project">, dir: string): bo
 export function onRail(t: TaskPulseTask, place: RailPlace): boolean {
   if (!t.session_id && !place.sessionless) return false;
   if (taskColumn(t) === "archived") return false;
+  return inScope(t, place);
+}
+
+/** Is the row in this place AS NARROWED: in it (`inPlace`) and, on a canvas
+ *  with a node selected, that node's — `onRail` with the session and the
+ *  archive left out (the panel home's two sections, `splitHome`). */
+export function inScope(t: Pick<TaskPulseTask, "canvas" | "target" | "project">, place: RailPlace): boolean {
   if (!inPlace(t, place)) return false;
   if (place.kind !== "canvas" || !place.file) return true;
   const named = !!t.canvas && t.canvas.env === place.env && t.canvas.name === place.name;
@@ -521,6 +534,59 @@ function widePlace(place: RailPlace): RailPlace {
   return place;
 }
 
+/** THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
+ *  associated first with a limit, and see more... and below it we show it of
+ *  that folder … except the chats included in section above"; "canvas when
+ *  we select a node … other nodes"; "the behaviour should be consistent in
+ *  APP as well, py files and html files"): the rail's own narrowing
+ *  (`railRows`: the open file in its folder, the selected node on its
+ *  canvas), for the right panel's Recent chats on the active tab's home.
+ *  `narrow`: the place the first section is (`inScope`); `wide`: the folder
+ *  whose list (`taskInPane`) the second holds — the file's folder (the one
+ *  it was opened in, else its parent), the canvas's clone. `ours` / `rest`:
+ *  the two headings — the file's or the node's name; the folder's name, or
+ *  the canvas's folder name (Akshil, 2026-12-14: "recent chats 'folder
+ *  name' below and recent chats 'widget5'"). Null — one list, as before — for a folder, an app page, a
+ *  canvas with no node selected or not cloned yet. */
+export interface HomeSplit {
+  narrow: RailPlace;
+  wide: string;
+  ours: string;
+  rest: string;
+}
+
+export function homeSplit(place: RailPlace): HomeSplit | null {
+  // A file selected in a folder's listing (Akshil, 2026-12-14: "it should
+  // happen in file selection in listing as well"): the file's chats, then
+  // the rest of this folder's — the file page's split, on the folder.
+  if (place.kind === "folder" && place.file) {
+    return homeSplit({ kind: "file", file: place.file, dir: place.dir });
+  }
+  if (place.kind === "file") {
+    const file = trimSlash(place.file);
+    const wide = trimSlash(place.dir || file.slice(0, file.lastIndexOf("/")));
+    if (!wide || wide === file) return null;
+    return { narrow: place, wide, ours: lastSegment(file), rest: lastSegment(wide) || wide };
+  }
+  if (place.kind === "canvas" && place.file && place.dir) {
+    const wide = trimSlash(place.dir);
+    return { narrow: place, wide, ours: nodeName(place.file), rest: lastSegment(wide) || wide };
+  }
+  return null;
+}
+
+/** The rows cut into the split's two sections, each in the order given (the
+ *  List's): the narrow place's first, every other row after. */
+export function splitHome<T extends Pick<TaskPulseTask, "canvas" | "target" | "project">>(
+  rows: readonly T[],
+  split: HomeSplit,
+): { ours: T[]; rest: T[] } {
+  const ours: T[] = [];
+  const rest: T[] = [];
+  for (const t of rows) (inScope(t, split.narrow) ? ours : rest).push(t);
+  return { ours, rest };
+}
+
 /** One place's seats, in the List's order, and its narrow place (the node,
  *  the open file) when it has one — `railRows`' groups are cut from it. */
 function placeSeats(
@@ -657,13 +723,16 @@ export type SectionSlots = Record<RailSection, number>;
 /** The px one slot takes in the list (claude-rail.css: a 28px seat and the
  *  4px gap), and what the tabs' hairline adds (1px, 2px margins, its gap). */
 const SLOT_PX = 32;
+/** …and on the left bar (D1641, workspace.css "THE LEFT BAR'S MEASURE"): a
+ *  30px icon and the 10px gap. */
+const SLOT_PX_LEFT = 40;
 const SECTION_SEP_PX = 9;
 
 /** HOW MANY SLOTS FIT A LIST `px` TALL (its box, wash padding included — the
  *  padding is what the last slot's missing gap gives back), `sep` when the
  *  tabs' hairline stands in it. */
 export function slotsThatFit(px: number, sep: boolean): number {
-  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / SLOT_PX));
+  return Math.max(0, Math.floor((px - (sep ? SECTION_SEP_PX : 0)) / (railOnLeft() ? SLOT_PX_LEFT : SLOT_PX)));
 }
 
 /**
@@ -687,7 +756,15 @@ export function sectionSlots(active: number, others: number, room: number): Sect
  *  count item — the door to the tasks it does not draw. */
 export type RailItem =
   | { kind: "seat"; seat: RailRow }
-  | { kind: "more"; section: RailSection; hidden: number; seats: RailRow[] };
+  | {
+      kind: "more";
+      section: RailSection;
+      hidden: number;
+      seats: RailRow[];
+      /** The inbox's hidden bots (rail-inbox `inboxItems`, D1640): the count
+       *  item's list rows them among its tasks. */
+      bots?: BotPulseRow[];
+    };
 
 /** The two sections of a workspace rail (`railRows`): the active tab's
  *  tasks, and every other tab's (the seats that carry `at`). */
@@ -759,6 +836,12 @@ export function capList(seats: readonly RailRow[], slots: number): RailItem[] {
   const rest = seats.slice(n - 1);
   out.push({ kind: "more", section: "active", hidden: rest.length, seats: rest });
   return out;
+}
+
+/** The count item's name, and its list's: how many it stands for — tasks,
+ *  and the inbox's bots when some are behind it (D1640). */
+export function moreWords(hidden: number, withBots = false): string {
+  return `${hidden} more ${withBots ? "tasks and bots" : "tasks"}`;
 }
 
 /** The count item's words: how many tasks it stands for, then a plus —

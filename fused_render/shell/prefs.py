@@ -31,15 +31,14 @@ in a scaled iframe — opt-in, default off; see ``live_previews_enabled``),
 **tasks_left_enabled** (whether the task rail and the chat panel stand on the
 left of the window and the left bar's recent apps leave it — opt-in, default
 off; see ``tasks_left_enabled``),
+**tasks_inbox_enabled** (whether the left bar's list under its + is an inbox:
+only the blocked, in-progress and unread tasks and bots — opt-in, default
+off; see ``tasks_inbox_enabled``),
 **monitor_enabled** (whether the process Monitor — status-bar System chip
 and /monitor page — is offered; opt-in, default off; see ``monitor_enabled``),
 **spotlight_apps_enabled** (whether the macOS app keeps a launcher bundle per
 ``~/Fused/app`` app in ``~/Applications/Fused Apps`` for Spotlight —
 experimental, opt-in, default off; see ``spotlight_apps_enabled``),
-**task_row_place_end_enabled** (whether a task row in the right rail's
-count-item list and its ring's hover row says its folder pill AFTER the
-title, beside the message count — experimental, opt-in, default off; see
-``task_row_place_end_enabled``),
 **marketplace_enabled** and **contrib_enabled** (legacy, no longer read: the
 Community and the GitHub contribution loop were opt-in switches until
 2026-10-29 and are always on now — ``marketplace_enabled()`` and
@@ -385,6 +384,17 @@ def tasks_left_enabled() -> bool:
     return read_prefs().get("tasks_left_enabled") is True
 
 
+def tasks_inbox_enabled() -> bool:
+    """Whether the left bar's list under its + is an INBOX (default off — opt-in,
+    D1632): only the tasks and bots that are blocked, in progress or unread,
+    each leaving once it is read. Only drawn with `tasks_left_enabled` on.
+
+    Same idiom as `tasks_left_enabled`: only a stored `true` turns it on. A
+    client-side layout switch — not consulted by any server route.
+    """
+    return read_prefs().get("tasks_inbox_enabled") is True
+
+
 def monitor_enabled() -> bool:
     """Whether the process Monitor is offered (default off — opt-in).
 
@@ -504,16 +514,6 @@ def canvas_shot_slow_fallback_enabled() -> bool:
     return read_prefs().get("canvas_shot_slow_fallback_enabled") is True
 
 
-def task_row_place_end_enabled() -> bool:
-    """Whether a task row in the right rail's count-item list (the "+N"
-    item's list) and its ring's hover row draws its folder pill AFTER the
-    title — `status ring · title … folder · count · time` — rather than
-    before it (owner, 2026-12-10). An Experimental flag: default off, only a
-    stored `true` is on (the `project_queue_enabled` idiom). The server reads
-    nothing off it; the rail does (GET /api/prefs → `task_row_place_end`)."""
-    return read_prefs().get("task_row_place_end_enabled") is True
-
-
 def task_summary_titles_enabled() -> bool:
     """Whether Tasks rows are titled ONLY by the server's stable `title` (a
     name the reader chose, else the app's own haiku AI title refreshed every
@@ -524,14 +524,6 @@ def task_summary_titles_enabled() -> bool:
     Rows then carry `title_mode: "summary"`; the key is absent when off."""
     return read_prefs().get("task_summary_titles_enabled") is True
 
-
-def task_search_enabled() -> bool:
-    """Whether the Tasks search also searches every conversation and shows
-    where it matched (D1608): the transcript index (`tasks_search`), its two
-    endpoints, and the page's marks, match lines and chat landings. Default
-    off; only a stored `true` is on. Off, `/api/tasks/search` answers
-    `disabled` without starting the index and the page filters as before."""
-    return read_prefs().get("task_search_enabled") is True
 # ---- moved off localStorage (D1386) -----------------------------------------
 #
 # The four below were browser localStorage keys until D1386. localStorage is
@@ -546,7 +538,7 @@ def task_search_enabled() -> bool:
 #: what it does not know, so a newer client's tab survives an older server.
 _TASKS_VIEW_TAB_RE = re.compile(r"^[a-z_]{1,24}$")
 MAX_TASKS_VIEW_TABS = 8
-MAX_PINNED_TASKS = 500
+# The old ``pinned_tasks`` pref is retired: starred tasks form the Favourites group (D1652).
 #: The workspace's shared pinned tabs (SPEC §56 WS-58): one list for every
 #: window, each a page's same-origin path+query.
 MAX_PINNED_TABS = 50
@@ -585,24 +577,20 @@ def tasks_view_tabs() -> list[str]:
     return list(dict.fromkeys(tabs))[:MAX_TASKS_VIEW_TABS]
 
 
-def pinned_tasks() -> list[str]:
-    """Task keys pinned to the top of the Tasks page's Detailed view, in order.
-    ``[]`` when unset or unreadable; never raises."""
-    value = read_prefs().get("pinned_tasks")
-    if not isinstance(value, list):
-        return []
-    return list(dict.fromkeys(t for t in value if isinstance(t, str) and t))[:MAX_PINNED_TASKS]
-
-
 def is_pinned_tab_url(value) -> bool:
     """A pinned tab's page: a same-origin path+query — one leading ``/``
     (never ``//``), no backslash or control character (frontend workspace-lib
-    `isPlainPath`), and not Home (tab 0 is always pinned and never listed)."""
+    `isPlainPath`), not Home (tab 0 is always pinned and never listed), and
+    not a host's whole ``_tabs`` list read as one item (`isTabsListUrl`:
+    ``/home,/explorer/view/…,.``, stored by an older build's legacy-url
+    rewrite; dropped here, so a stored one leaves the list on load)."""
     if not isinstance(value, str) or not value.startswith("/") or value.startswith("//"):
         return False
     if len(value) > MAX_PINNED_TAB_URL or _PINNED_TAB_BAD.search(value):
         return False
     path = value.split("?", 1)[0].split("#", 1)[0]
+    if path.split(",", 1)[0] in ("/", "/home") and "," in path:
+        return False
     return path not in ("/", "/home")
 
 
@@ -968,6 +956,10 @@ def git_auto_sync_enabled() -> bool:
     return read_prefs().get("git_auto_sync_enabled") is not False
 
 
+def beta_updates_enabled() -> bool:
+    return read_prefs().get("beta_updates") is True
+
+
 def auto_download_updates_enabled() -> bool:
     """Whether a found app update is downloaded without a click (default OFF).
 
@@ -1240,6 +1232,16 @@ def _unavailable_features() -> dict:
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only the packaged desktop app updates itself \u2014 "
                "update with pip install -U fused-render")
+    # The track also steers the CLI's check-only notice, so only a process
+    # with no update check at all lacks it.
+    def track_missing() -> bool:
+        from fused_render import update
+
+        return update.manager() is None and not update.supported()
+
+    probe("update_track", track_missing,
+          lambda: "Not available on Windows" if _platform.IS_WINDOWS
+          else "Only the desktop app and fused-render serve check for updates")
     probe("native_windows", lambda: not _native_windows_state()["available"],
           lambda: "Not available on Windows" if _platform.IS_WINDOWS
           else "Only in the desktop app")
@@ -1278,6 +1280,8 @@ def _prefs_response() -> dict:
         # Whether the task rail and chat panel stand on the left of the window
         # (opt-in, default off); see `tasks_left_enabled`.
         "tasks_left_enabled": tasks_left_enabled(),
+        # Whether the left bar's list is an inbox (opt-in, default off; D1632).
+        "tasks_inbox_enabled": tasks_inbox_enabled(),
         # Whether the process Monitor (status-bar System chip + /monitor page)
         # is offered (opt-in, default off). Not an API guard; see
         # `monitor_enabled`.
@@ -1329,11 +1333,6 @@ def _prefs_response() -> dict:
         "canvas_shot": {"slow_fallback": canvas_shot_slow_fallback_enabled()},
         # Stable AI Tasks titles (`task_summary_titles_enabled`).
         "task_summary_titles": {"enabled": task_summary_titles_enabled()},
-        # The rail's task rows: folder pill after the title
-        # (`task_row_place_end_enabled`, Experimental, default off).
-        "task_row_place_end": {"enabled": task_row_place_end_enabled()},
-        # Search conversations on the Tasks page (`task_search_enabled`, D1608).
-        "task_search": {"enabled": task_search_enabled()},
         # Lean Claude sessions (`claude_strict_mcp_enabled`, default off).
         "claude_strict_mcp": {"enabled": claude_strict_mcp_enabled()},
         "claude_default_permission": claude_default_permission(),
@@ -1342,7 +1341,6 @@ def _prefs_response() -> dict:
         "bots": {"autostage": bots_autostage(), "sounds": bots_sounds(),
                  "clear_enabled": bots_clear_enabled()},
         "tasks_view_tabs": tasks_view_tabs(),
-        "pinned_tasks": pinned_tasks(),
         # The workspace's pinned tabs, one list for every window (WS-58).
         "pinned_tabs": pinned_tabs(),
         # Local-network sharing of ~/Fused/local (lan.py): the STORED switch plus
@@ -1369,7 +1367,7 @@ def _prefs_response() -> dict:
         # auto fast-forwarded on app open (default ON).
         "git": {"auto_sync": git_auto_sync_enabled()},
         # Whether a found app update is downloaded unattended (default OFF).
-        "update": {"auto_download": auto_download_updates_enabled()},
+        "update": {"auto_download": auto_download_updates_enabled(), "beta": beta_updates_enabled()},
         # Which local-model backend serves each capability (D302). The STORED
         # choice, what is actually resolving, and — when those differ — why, in
         # the registry's own words. Same discipline as `engine` above and
@@ -1624,6 +1622,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'tasks_left_enabled' must be a boolean"}, status_code=400)
             prefs["tasks_left_enabled"] = value
             changed = True
+        if "tasks_inbox_enabled" in body:
+            value = body.get("tasks_inbox_enabled")
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'tasks_inbox_enabled' must be a boolean"}, status_code=400)
+            prefs["tasks_inbox_enabled"] = value
+            changed = True
         if "monitor_enabled" in body:
             value = body.get("monitor_enabled")
             if not isinstance(value, bool):
@@ -1734,20 +1738,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                                     status_code=400)
             prefs["task_summary_titles_enabled"] = value
             changed = True
-        if "task_row_place_end_enabled" in body:
-            value = body.get("task_row_place_end_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'task_row_place_end_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["task_row_place_end_enabled"] = value
-            changed = True
-        if "task_search_enabled" in body:
-            value = body.get("task_search_enabled")
-            if not isinstance(value, bool):
-                return JSONResponse({"error": "'task_search_enabled' must be a boolean"},
-                                    status_code=400)
-            prefs["task_search_enabled"] = value
-            changed = True
         for key in ("bots_autostage", "bots_sounds", "bots_clear_enabled"):
             if key in body:
                 value = body.get(key)
@@ -1767,16 +1757,6 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                     status_code=400)
             # Order kept, repeats dropped; [] stores "use the defaults".
             prefs["tasks_view_tabs"] = list(dict.fromkeys(value))
-            changed = True
-        if "pinned_tasks" in body:
-            value = body.get("pinned_tasks")
-            if (not isinstance(value, list) or len(value) > MAX_PINNED_TASKS
-                    or not all(isinstance(t, str) and t for t in value)):
-                return JSONResponse(
-                    {"error": "'pinned_tasks' must be a list of at most "
-                              f"{MAX_PINNED_TASKS} non-empty task keys"},
-                    status_code=400)
-            prefs["pinned_tasks"] = list(dict.fromkeys(value))
             changed = True
         if "pinned_tabs" in body:
             value = body.get("pinned_tabs")
@@ -1914,6 +1894,12 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 return JSONResponse({"error": "'git_auto_sync_enabled' must be a boolean"},
                                     status_code=400)
             prefs["git_auto_sync_enabled"] = value
+            changed = True
+        if "beta_updates" in body:
+            value = body["beta_updates"]
+            if not isinstance(value, bool):
+                return JSONResponse({"error": "'beta_updates' must be a boolean"}, status_code=400)
+            prefs["beta_updates"] = value
             changed = True
         if "auto_download_updates" in body:
             value = body.get("auto_download_updates")
@@ -2107,7 +2093,7 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
         if not changed:
             return JSONResponse(
                 {"error": "no known preference in request (expected 'engine', "
-                          "'engines', 'model_engines', 'reader_enabled', 'canvases_enabled', 'app_sharing_enabled', 'live_previews_enabled', 'tasks_left_enabled', 'monitor_enabled', 'marketplace_enabled', "
+                          "'engines', 'model_engines', 'reader_enabled', 'canvases_enabled', 'app_sharing_enabled', 'live_previews_enabled', 'tasks_left_enabled', 'tasks_inbox_enabled', 'monitor_enabled', 'marketplace_enabled', "
                           "'contrib_enabled', 'contrib_remix_enabled', "
                           "'native_windows_enabled', 'chromium_windows_enabled', "
                           "'task_notify_terminal_sessions', "
@@ -2116,18 +2102,16 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                           "'holiday_decorations_enabled', "
                           "'canvas_shot_slow_fallback_enabled', "
                           "'task_summary_titles_enabled', "
-                          "'task_row_place_end_enabled', "
-                          "'task_search_enabled', "
                           "'claude_strict_mcp_enabled', 'claude_default_permission', "
                           "'bots_autostage', 'bots_sounds', 'bots_clear_enabled', "
-                          "'tasks_view_tabs', 'pinned_tasks', "
+                          "'tasks_view_tabs', "
                           "'lan_enabled', 'lan_remote_enabled', "
                           "'claude_enabled', 'copilot_enabled', 'codex_enabled', "
                           "'gemini_enabled', 'opencode_enabled', 'cursor_enabled', "
                           "'default_backend', 'indexing_enabled', 'ranked_search_enabled', "
                           "'warm_run_enabled', "
                           "'index_low_impact_enabled', "
-                          "'git_auto_sync_enabled', 'auto_download_updates', "
+                          "'git_auto_sync_enabled', 'auto_download_updates', 'beta_updates', "
                           "'calls_enabled', "
                           "'calls_params', 'calls_retention_days', "
                           "'claude_max_concurrent_sessions', "
@@ -2136,6 +2120,13 @@ def put_prefs(body: dict = Body(...), x_fused: str | None = Header(default=None)
                 status_code=400,
             )
         _store(prefs)
+    if "beta_updates" in body:
+        from fused_render import update
+
+        # The CLI's PyPI notice switches feeds too (update/pypi.py).
+        manager = update.manager()
+        if manager is not None:
+            manager.refresh_track()
     if body.get("canvases_enabled") is True:
         # AFTER the write, like `lan_enabled`: the shipped experts wait for Canvases (experts/seed.py).
         _canvases_on_for_experts()

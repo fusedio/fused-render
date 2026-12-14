@@ -5818,6 +5818,7 @@ Supersedes D1584 (centring of a tab's label on the header line).
 - **Why.** Owner: "if after folder we have a file associated it should open the file; for a node it should focus on node". A fresh canvas selected the node before layout and did not zoom.
 
 ## D1604: Beside the open panel a rail click or window Open shows the chat's place in the left tab (2026-12-07)
+Amended by D1633.
 - **Decision.** Panel closed: a ring's click opens its window as before; the window's Open shows the chat's place tab (`showPlaceTab`) and opens the chat in the panel. Panel open: a list ring's click does both directly; +N picks too. While the Tasks tab is on screen the left tab never moves. A place already on screen is left as is.
 - **Why.** Owner: "plain and cmd + click no different".
 
@@ -5836,7 +5837,8 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 - **Why.** In that shape `result` is the model's whole reply, so it was being shown as an error. Real failures (limit hits, "Not logged in") are `terminal_reason: "api_error"` with the text in `result`. Each site keeps its own copy because agent.py is loaded by path and cannot be imported from the others.
 
 ## D1608: The Tasks search matches what a view prints and every transcript word, and every result shows what matched (2026-12-10)
-- **Decision.** Words are ANDed across fields (a `"quoted run"` is one phrase), case and accents folded; under 3 characters they match at a word start, longer ones as substrings. A row matches on text its view prints (T001, t1, TASK-001 agree) plus its transcript, via an incremental SQLite FTS5 trigram index (`tasks_search.py`). Matches are marked in place; one line under a List row quotes the newest message holding every token (speaker glyph + snippet) or labels an unprinted field ("Branch: x"); the chevron opens every matching message when there are two or more. Board and Detailed cards add a two-line snippet when the title does not match. Opening a result's chat lands on that message with the tokens marked (`msg=uuid~words\u0001tokens`, CSS highlights), cleared with the search. Ships behind `task_search_enabled` (Preferences › Search conversations), default off: off, the endpoints answer `disabled` without building, and the page filters as before (gate: `shell/task-search-pref.ts`, read in `Scheduled.tsx`).
+Amended by D1646.
+- **Decision.** Words are ANDed across fields (a `"quoted run"` is one phrase), case and accents folded; under 3 characters they match at a word start, longer ones as substrings. A row matches on text its view prints (T001, t1, TASK-001 agree) plus its transcript, via an incremental SQLite FTS5 trigram index (`tasks_search.py`). Matches are marked in place; one line under a List row quotes the newest message holding every token (speaker glyph + snippet) or labels an unprinted field ("Branch: x"); the chevron opens every matching message when there are two or more. Board and Detailed cards add a two-line snippet when the title does not match. Opening a result's chat lands on that message with the tokens marked (`msg=uuid~words\u0001tokens`, CSS highlights), cleared with the search. On for everyone (D1646): no preference, no off path.
 - **Why.** Owner: "i searched for T001 and didn't show me … when they match it should show up highlighted in search results". A kept row with no visible reason reads as a broken search.
 ## D1610: The Tasks index is stamped by its derivation; a new stamp adopts the last one's facts (2026-12-10)
 - **Decision.** `tasks_index` stamps its file with the derivation's source, and the package version only where no source is readable. A stamp with no index lists from the newest other one; `_reindex` re-reads every transcript in the background and only re-derived facts are stored. A listing pass asks the disk each question once (`_disk_memo`).
@@ -5855,7 +5857,7 @@ Supersedes D630 ("a re-stage wipes the template `.venv`").
 - **Why.** A headless Chrome registers as a regular app for its first ~15-150 ms, which put a second Chrome in the Dock and among the recent apps after every picture (owner report). Same picture (Chromium 0.003% of pixels differ, WebKit 0.6-0.8%) at the same or better speed. Rejected: `chrome-headless-shell` (a ~90 MB download), an `LSUIElement` wrapper around Chrome (breaks its signature).
 
 ## D1614: "Tasks on the left" is the right rail's geometry in a mirror, behind a preference (2026-12-11)
-Amended by D1615, D1616, D1619.
+Amended by D1615, D1616, D1619, D1645.
 - **Decision.** A Preferences switch (`tasks_left_enabled`, off by default; under Experimental flags) moves the task rail into the left bar's column (`SidebarFrame` `railSeat`; `ClaudeRail` portals its column into it), drops Recent from that bar, and puts the panel left of the tabs with CSS `order`. The row's DOM order is untouched. Placement rules stay written for a rail on the right: each rule that knows the side (`peekPlacement`, `dragResize`, `snapWidth`, `pushedPos`, `defaultPinBox`, `popoverPlacement`, `popoverDrag`, the safe cone) turns its boxes about the viewport's middle, asks the right-hand rule and turns the answer back (`platform/lib/rail-side`). Grip names in the rules stay as on a right rail; `dockGrips` and `dockEdge` translate to and from what is on screen. SPEC §56 WS-62.
 - **Why.** Akshil with Isaac: "see if we can move the task rail to the left side … under flag"; "one column, we remove recent apps and move right rail into left one"; "all interaction and UX and functionality should stay intact". A hand-written left-hand copy of each rule would drift from the right-hand one. A tab frame moved in the DOM reloads (TM-5), so the swap is CSS only.
 
@@ -5878,7 +5880,7 @@ Amends D1615, D1616.
 
 ## D1619: Carrying the task rail, the left bar reads +, Bots, Tasks, New task; Models and Community move into the menus (2026-12-11)
 Amends D1614, D1616.
-Amended by D1620, D1621, D1623, D1624.
+Amended by D1620, D1621, D1623, D1624, D1629, D1630.
 - **Decision.** With "Tasks on the left" on, the left bar's top is the +, Bots, Tasks and the New task door: one run, no hairline. The + is drawn in a box of the bar's own above its icons (`SidebarFrame` `railTop`, `rail-seat` `setRailTopSeat`; the host portals `NewTabMenu` `rail` into it), not in the rail's column. AI Models leaves the bar and heads the Settings menu as "Models"; it still opens the page in a tab of its own, not the settings modal. Community leaves the bar and is a row of the + menu under the "+" rows, in both copies. Their dots follow: a resident model shows on Settings when no update does, a waiting Community update on the bar's + and its row. Switch off: nothing changes.
 - **Why.** Akshil: "we move ai models page from left sidebar to settings dropdown 1st item … UI change no functionality change"; "move community button … inside the + dropdown right below + canvas"; "reorder left sidebar like img and have no separator in top part of the rail". Bots and Tasks are the bar's icons and the + is the host's, so the + needed its own seat.
 
@@ -5890,13 +5892,13 @@ Amended by D1624.
 
 ## D1621: With the task rail on the left, the + menu is four nested lists and the bar's + previews on hover (2026-12-11)
 Amends D1616, D1619.
-Amended by D1622, D1624.
+Amended by D1622, D1624, D1629, D1660 (no hover preview: a click only).
 - **Decision.** With "Tasks on the left" on, both copies of the + menu read: Search, Tasks, Canvases (with the feature), Local apps, Files. Each is a row with a list behind it (`NestMenu`): its head ("+ New task"; "+ Canvas"; "+ New app", Community; "Home", S3) stays in view, and under a hairline the list scrolls: the recent tasks, rowed as the rail's count item's list rows them (`rail-menu-tasks`, `MoreRowCells`; a pick opens the chat as there), recent canvases, recent apps (`newTabNestMenu`), the favourites, or an empty line. The bar's + behaves as its neighbour doors: the pointer resting on it previews the menu (150 ms in, 250 ms of grace out), a click holds it until the door's next click, an outside press, Esc or a pick. Flag off, the menu is unchanged.
 - **Why.** Akshil: "we are missing the + menu window A behaviour to make it consistent", then "second item tasks, nested dropdown, first item + new task, then a separator and the list of tasks, reuse the +9 dropdown menu … above the separator is not scrollable". The tasks list is the rail's own rows, not a lookalike.
 
 ## D1622: The bar's + is one window among the rail's: a preview leaves the keyboard alone, a held menu is not modal (2026-12-11)
 Amends D1621.
-Amended by D1623.
+Amended by D1623, D1660 (no hover preview: a click only).
 - **Decision.** With "Tasks on the left" on: the + menu's hover preview never takes the keyboard (focus the menu library puts in the popup goes straight back to the field that had it, inside its tab's frame; `keyboardHolder`); a click on a preview always holds it (decided as the press starts; focus leaving never closes the bar's copy); the bar's copy is not modal, so a press on another door closes it and opens that door; a held menu quiets the rail's hover previews and an open rail window stops the + previewing (`plus-menu-store`); Cmd/Ctrl+T over a preview holds it. The menu's Tasks list leaves archived tasks out; a task with no ring on this rail opens in the panel or on its page; "New task" keeps a New task card already up. A pin restore that comes late leaves the reader's own temp card. The Bots/Tasks doors' "current page" follows the address.
 - **Why.** A QA pass after D1621 (two browser testers, Chromium and WebKit, and a code review) found each: words typed in a composer were lost while the pointer rested on the +, and WebKit closed the menu the click had just held.
 
@@ -5908,7 +5910,7 @@ Amended by D1624.
 
 ## D1624: The left bar is the + over the rings and Bots at its foot; a new task is the panel's, from the + menu and the tab bar (2026-12-12)
 Amends D1615, D1619, D1620, D1621, D1623.
-Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI).
+Amended by D1625 (the tab bar's button), D1626 (the chevron, Ask AI), D1629 (which + holds which list), D1630, D1632 (the list as an inbox), D1637 (the row brings the folder's tab).
 - **Decision.** With "Tasks on the left" on: the bar has no Tasks door and no New task door; the Bots door stands at the rail's foot, over Settings. The + menu's Tasks list is headed by "+ New task in <folder>" (the shown tab's canvas or folder, else "Fused"), which opens the panel on that folder's new chat, and by "Open all tasks" (the Tasks page in a tab). Its Files list is headed by the user's directory ("~", name, path) and "S3 Buckets" (s3://). The tab bar keeps 80px between its + and its right edge; once the tabs reach that, the chevron moves between the last tab and the +. While the panel is closed, a button at the bar's far right opens it on the same new chat.
 - **Why.** Akshil, 2026-12-12: "the bot icon … goes all the way down above settings"; "we remove the tasks button … 'open all tasks'"; "we remove the new chat/task pen square icon"; "+ new task in <folder tag> … expand sidebar and open the new page"; "a expand sidebar icon … only shown when sidebar is collapsed"; "80px gap. fixed always"; "icon name path".
 
@@ -5920,7 +5922,7 @@ Amended by D1626 (Ask AI stays).
 
 ## D1626: The tab bar's chevron shows only at the 80px limit; Ask AI never goes (2026-12-12)
 Amends D1624, D1625.
-Amended by D1627 (Ask AI greyed on the new chat).
+Amended by D1627 (Ask AI greyed on the new chat), D1680 (the chevron at 120px, Ask AI its mark alone).
 - **Decision.** With "Tasks on the left" on: the chevron (tab search) is not drawn at the bar's start. It shows only once the tabs reach the 80px gap, between the last tab and the +, and stays while its list is open. "Ask AI" stands in the 80px with the panel open or closed; a click opens the shown tab's new chat. With the switch off the chevron stays at the bar's start.
 - **Why.** Akshil, 2026-12-12, on a screenshot with the chevron left of Home: "chevron should be on right end, show up when we hit the 80px gap between the next tab and + icon in between"; "the ask ai button should never go away when click on it, it opens new chat page for the active tab". While every tab fits there is nothing for the list to reach that the bar does not show.
 
@@ -5932,3 +5934,223 @@ Amends D1626.
 ## D1628: Holiday decorations: a Santa hat on the rail's Fused mark and snow on the header band, Dec 1 – Jan 7 (2026-12-12)
 - **Decision.** A "Holiday decorations" switch under General › Appearance, on by default. While it is on and the local date is Dec 1 to Jan 7, the left rail's Fused mark wears Fused Workbench's Santa hat (onboarding's mark stays plain) and light snow falls across the tabs host's header band, never taking a click, and none under reduced motion. Off applies at once and holds across a reload.
 - **Why.** Akshil, 2026-12-12: match the workbench's holiday decorations (same hat art, same season rule), with a switch for anyone who does not want them.
+## D1628: The MLX Whisper runner's venv installs no torch (2026-12-13)
+- **Decision.** `ai/runners/mlx_whisper/pyproject.toml` overrides `torch` away (`override-dependencies = ["torch; sys_platform == 'never'"]`). `mlx-whisper` declares it, but only its checkpoint converter (`torch_whisper.py`) imports it; the transcribe path never does. The venv drops from ~1.3GB to ~670MB and a rebuild no longer downloads the ~140MB torch wheel. `test_mlx_whisper_keeps_torch_out_of_its_venv` pins the override and that no runner body imports torch.
+- **Why.** Akshil, 2026-12-13: "everytime i update i have to wait for whisper download". Every rebuild of this venv (the `FusedRender.app` → `Fused Render.app` rename made every runner venv's interpreter dangle; a bundled-uv cache-format bump misses the wheels already cached) paid the torch download, seen as "Preparing MLX Whisper — downloading torch" on the first dictation. Verified by hand: a venv built with the bundled uv from this manifest transcribes a real recording on `mlx-community/whisper-tiny.en-8bit` with torch absent, and `worker.py`, `vad.py` and `diarize.py` import in it.
+
+## D1629: The left bar's + is the Tasks list; the tab bar's + has no Tasks (2026-12-13)
+Amends D1619, D1621, D1624.
+Amended by D1630, D1631, D1634, D1636.
+- **Decision.** With "Tasks on the left" on, the two + menus no longer hold the same rows. The left bar's + shows Search, then the Tasks list itself at the menu's root: "+ New task in <folder>", "Open all tasks", a hairline, and the rail's tasks (they scroll; "No tasks yet" when there are none). It has no Canvases, Local apps or Files row. The tab bar's + shows Search, Canvases, Local apps and Files, and no Tasks row. Community is therefore reached from the tab bar's + (Local apps), and the left bar's + no longer wears the update dot. With the preference off, the tab bar's + is unchanged.
+- **Why.** Akshil, 2026-12-13: "the left side plus let's remove canvas, local apps and files options. [hide] and since we only have tasks, we shift tasks to the root"; "from new tab topbar + options remove tasks". One list behind a row is a wasted step, so the row goes and its list stands in its place. The dot left the bar's + because the row it pointed at is no longer in that menu.
+
+## D1630: Bots are rows of the left +'s list, among the tasks; the bar has no Bots door (2026-12-13)
+Amends D1619, D1624, D1629.
+Amended by D1631, D1632, D1638 (experts are listed), D1639 (the status dot).
+- **Decision.** With "Tasks on the left" on: the Bots door leaves the bar's foot. The left +'s menu gains "Open bots" (the Bots page in a tab) under "Open all tasks". Under the hairline, tasks and bots are one list, ordered by status first and recency second (`rail-menu-rows`): the Tasks list's rank, newest first within a rank. A bot's status reads as a lane: running is In progress, waiting is Blocked, error is Needs attention, anything else Done. A bot's row is its face, its name, a "Bot" tag, its last message, its message count and how long ago; a press opens the bot in a tab. `/api/bots/pulse` carries `msgs`, `last_text` and `last_ts` for it (`Bot.last_message`: thoughts, actions and system notes are not messages). Hidden bots and experts are not listed.
+- **Why.** Akshil, 2026-12-13: "remove bots icon from bottom … we add below open tasks open bots with icon"; "task items and bots items … intermixed … status as 1st priority and recency as 2nd priority"; "[bot icon] bot name bot tag last message msg count time ago". The pulse carries the fields so the menu fetches no bot's events.
+
+## D1631: Nothing is marked read unless the reader is here; the left + has no Search (2026-12-13)
+Amends D1629, D1630.
+Amended by D1647 (when the chat's own mark counts a reply as finished).
+- **Decision.** One rule for every automatic read mark, `platform/lib/reader-here`: the window is visible, the app's window has the focus (any frame of it), and the document's workspace tab is the shown one. A task open in the panel, a pinned card or its own page is marked read only then (`task-open-read`); so is the chat's own NEW mark (`chatSeen`), and a bot's `seen_seq`. A hover preview of a chat moves neither mark; the press that opens it moves both, and the card's head shows the ring's unread. The reader coming back marks what landed meanwhile. Explicit marks (Mark as read, sending a message) are unchanged. Separately, the left bar's + menu drops its Search row; the tab bar's + keeps it.
+- **Why.** Akshil, 2026-12-13: "the unread dot on right task, and inside chat is not same condition"; "you have to focus on the page to mark it as [read], even if we have it"; "remove search from the left rail +". A chat left open in a window behind another app was read as replies landed. Grok Bot clears unread on opening the chat with the app in front. Rejected: `visibilityState` alone (a covered window is still "visible").
+
+## D1632: Behind its own flag, the left bar's list is an inbox of tasks and bots (2026-12-13)
+Amends D1624, D1630.
+Amended by D1640 (a week, five rings, the count list).
+Amended by D1648 (a chat in the right panel keeps no seat).
+Amended by D1661 (the open tabs' tasks and the unread; one click opens).
+Amended by D1673 (a pinned bot that calls for the reader is listed too).
+- **Decision.** A new Experimental preference, "Inbox on the left bar" (`tasks_inbox_enabled`, off by default, acted on only with "Tasks on the left"). On, the list under the + is no longer the open tabs' tasks: it holds every task that is blocked (or needs attention), in progress or unread, and every bot that is waiting, in error, running or unread, in one list ordered as the + menu's (`rail-inbox`, `rail-menu-rows`). An item that is only unread leaves once it is read (D1631's rule); a blocked or running one stays until that ends, then leaves once read. An item whose card is open, or pinned, keeps its seat until the card closes, so it never vanishes under the pointer. Starred tasks keep their own section; a bot pinned to the foot stays there and is not repeated. The + menu is unchanged.
+- **Why.** Akshil, 2026-12-13: "the left side below tasks, we show blocked, in progress and unread. And once you read those they disappear. Like an inbox"; "same for bots … tasks and bots together"; "under flag". Asked which rule, he chose "stays while active". Rejected: dropping running items on read (work in flight would vanish).
+
+## D1633: From the left bar, an open shows the chat's place in the left tab on the Tasks page too (2026-12-13)
+Amends D1604.
+- **Decision.** With the rail on the left, every open of a task from it (a ring's double-click, its card's Open, a + menu pick) shows the task's place as the active left tab and its chat in the right panel, whatever page is on screen: the Tasks page no longer holds its tab (`place-tab` `showPlaceTab`). With the rail on the right, D1604 stands: the Tasks tab never moves. A ring's single press and a count-list pick still open the card first (D1615); its Open is the open.
+- **Why.** Akshil, 2026-12-13: "from left rail any time we open or double click it opens left tab as well as right tab, no matter if it is tasks page or not". On the left the rail is the window's task list, not the Tasks page's companion, so one press should always land on the same two panes.
+
+## D1634: The left +'s Tasks-page row reads "Open tasks" (2026-12-13)
+Amends D1629.
+- **Decision.** The row of the left bar's + menu that opens the Tasks page in a tab is labelled "Open tasks", not "Open all tasks". Nothing else about it changes.
+- **Why.** Akshil, 2026-12-13: "instead of open all tasks in left rail + option call it open tasks". It sits over "Open bots", and the two now read alike.
+
+## D1635: A rail window has no pin icon; a pinned task's ring wears a border, and the window's border lights on its head row (2026-12-13)
+Amended by D1641 (lit only where a press grabs; a caption).
+- **Decision.** The pin glyph leaves the rail's windows and rings. A window is pinned by dragging its head's first row (`useCardMove` `dragPins`, as before); a pinned window keeps its × (it closes, it is not a pin). The Pin button stays in the head for the keyboard, which cannot drag: unseen until it holds a visible focus (`.rail-pin-btn.is-quiet`). On the rail, the ring, face or door of a pinned window wears a 1px border (`.has-pin`) where the small pin glyph sat. While the pointer rests on a movable window's first head row, and under the drag, a 1px border lights round the whole window (the resize grips' ring look, half as thick); it goes when the pointer leaves the row.
+- **Why.** Akshil, 2026-12-13: "remove the pin icon, from the window and from task ring as well"; "a border around the task to let user know this window is pinned/dragged"; "the border … active [like we do when resize] but the whole window border, and make it thinner … an indicator of the window being able to move". Rejected: removing the button outright (a keyboard user could no longer pin).
+
+## D1636: The + menu's Search row is its active field; text entered there opens the search on it (2026-12-13)
+Amends D1629.
+- **Decision.** Wherever the + menu has a Search row (the tab bar's; not the left bar's, D1631), that row is a text field that takes the keyboard as the menu opens, caret blinking. The first character typed, or a paste, closes the menu and opens the window's search (`openSearch(from, seed)`) on that text, the caret after it; an IME composition is handed over whole at its end. Enter on the empty field opens the search empty; ArrowDown, ArrowUp, Tab and Esc are the menu's as before. The shortcut hint stays at the row's end.
+- **Why.** Akshil, 2026-12-13: "when we click on + the first thing active will be search so search will be active input and will have cursor blinking … when you type or paste the cmd k prompt will show up and show you your stuff". One field for the query (the search's own), so the menu never grows a second result list.
+
+## D1637: The left +'s "New task in Fused" brings the Fused folder's tab too (2026-12-13)
+Amends D1624.
+- **Decision.** With "Tasks on the left" on, the left bar's "+ New task in <folder>" on a tab that names no folder of its own (Home, Tasks, Bots, Apps…) shows the default folder as the active left tab (the tab already on it, else a new one) and opens the panel on that folder's new chat, one history step: Back takes both. The keyboard goes to the chat's composer. On a canvas, folder or file tab the row's folder is already on screen, so the tab stays as it was. The tab bar's "Ask AI" is unchanged: it opens the panel only.
+- **Why.** Akshil, 2026-12-13: "in left rail we have +, for + new task in ..., if not already open it should open the left tab as well. so in home tasks etc it will open fused". The same pairing as a ring's open from the left bar (D1633): the chat and the place it is about read as one.
+
+## D1638: Experts are rows of the left +'s list too, tagged "Expert" (2026-12-13)
+Amends D1630.
+Amended by D1643 (the name in the pill; no tag).
+- **Decision.** With "Tasks on the left" on, the left +'s list holds every expert the Bots page lists, among the tasks and bots: its face, its name, an "Expert" tag where a bot wears "Bot", its last line (what it is about until it has a chat) and how long ago; no message count. It is seated as a bot is: working reads as In progress, anything else Done, newest first within a rank. A press opens it on the Bots page in a tab. Hidden bots stay off the list. The inbox list (D1632) is unchanged: an expert has no unread, so it never calls for the reader there.
+- **Why.** Akshil, 2026-12-13: "it should show expert bots". D1630 left experts out on the ground that an expert's session would row as a task, but the server lists no expert session as a task (`_expert_session`), so an expert was nowhere in the menu.
+## D1639: One status dot on every bot icon; no dot on Settings (2026-12-13)
+Amends D1630.
+- **Decision.** A bot's icon wears one dot by one rule (`platform/ui/BotDot`): blinking yellow while it works (`running`), red when blocked (`waiting`, `error`, or its browser handed to the reader), green when done with something unread, none when done and read. In progress outranks blocked outranks unread. The same dot is on the left +'s bot rows, the left bar's bot seats, the Bots page's list and cards' heads, and Home's Bots card. It replaces the Bots list's own colours (green running, amber "needs you", yellow paused, accent unread); the list's unread badge turns green too. The Settings icon wears no dot: an update waiting stays the status bar's Updates chip.
+- **Why.** Akshil, 2026-12-13: "in the bot icon, we have a dot green for unread. in progress blinking yellow dot. and if it is blocked then red. if it is done then no dot. fix this in list in + and in bots sidebar all places where we see bot icons"; "in settings icon there should be no dot, it doesn't make sense remove it". The Tasks hues, so a colour means one thing on a task and on a bot.
+
+## D1640: The inbox holds a week, draws five rings, and its count list rows the rest (2026-12-13)
+Amends D1632.
+Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed).
+- **Decision.** With "Inbox on the left bar" on: an unread or blocked task or bot nothing has moved on for seven days leaves the bar (one in progress always stays). The bar draws five rings at most, tasks and bots together; the rest are behind one count item whose list rows them and opens on "Mark all as read", which reads that list's items only. A list bot's hover card stands where window A does, at the list's top, not at the bar's foot. A bot's right-click offers Pin or Unpin. A task's window ⋮ and right-click offer "Mark as unread" with its chat on screen too: the mark is kept until that chat closes.
+- **Why.** Akshil, 2026-12-13: "left sidebar no more than a week"; "not more than 5 tasks shown +9 … mark all as read → only for the dropdown tasks"; "allow pin options … in right click"; "it should follow window A rule, not open in bottom"; "give option to make tasks unread in kebab menu". Asked, he chose "Unread and blocked" for the week and "Tasks and bots together" for the five.
+
+## D1641: The left bar's items are 30px icons in 50 × 40 boxes; a window's border lights only where a press grabs it (2026-12-13)
+Amends D1635.
+Amended by D1644 (20px icons; the favourites too).
+Amended by D1659 (the resize border is the same line; the caption stands nearer).
+- **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
+- **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
+
+## D1642: Explorer search scope switch and an Up button (2026-12-13)
+Amended by D1672 (S3: Up, and "All S3 | <folder>").
+- **Decision.** The folder bar opens with an Up arrow ("Up one folder") that goes to the parent; it is disabled at a root and absent on remote locations. While a search shows results, the "Path in …" header row holds a two-way switch: "This Mac" ("This computer" off a Mac) first, then the open folder's name, selected at first; "Path in …" shows for the folder only. "This Mac" re-runs the same query from the home root through the same `/api/index/rank` the home page's box uses; no new endpoint. The scope returns to the folder on navigation or when the search is cleared. No switch on remote locations, or inside home itself, where both would search the same tree.
+- **Why.** Owner, 2026-12-13: "the path we have in explorer doubles down as search as well, it should have a option of global search … like finder have option to switch to this mac … also left side of path have a up arrow button that goes up a directory". Home is the root the file index covers, so it is the machine-wide search we have.
+
+## D1643: A bot's row is a task's row: its name in the pill, no "Bot" or "Expert" tag (2026-12-13)
+Amends D1638.
+Amended by D1649 (the preference is removed).
+- **Decision.** In the left +'s list and the inbox's count list, a bot's or expert's row uses a task row's own cells and styles: its name stands in the pill a task's folder wears (`.place-tag`) and the last thing said stands where a task's title does (`.claude-rail-more-title`, bold while unread). The "Bot" and "Expert" tags are gone. "Folder after title in task rows" moves a bot's pill as it moves a task's. The face, its status dot, the count and the time are unchanged.
+- **Why.** Akshil, 2026-12-13: "have bot name same css and folder pill tag … remove this tag for now, we can add later … same CSS so we follow tasks css and look more uniform in for dropdown". The tag on the right on hover is left for later, as he said.
+
+## D1644: The left bar's icons are 20px, 15px from each side and 20px apart; the favourites keep the same measure (2026-12-13)
+Amends D1641.
+- **Decision.** With "Tasks on the left" on, every icon of the bar (the +, a task's ring, a favourite's glyph, a bot's face, the count, Settings) is drawn at 20px in D1641's 30px seat; the Fused logo alone fills it at 30px: 15px to each side of it in the 50px bar, 10px over and under, so two icons stand 20px apart. The seat, its wash and its hit area are unchanged. The starred tasks' section, which D1641 missed and left 4px apart, has the list's gap and box. A divider stands 10px from the icon over it and the icon under it.
+- **Why.** Akshil, 2026-12-13, of starred tasks standing tight under 30px rings: "what the heck is this"; then "have instead 15px padding left and right, and 10px on top and bottom, this is too much"; asked which he meant, "50x50 we increase padding so icon gets smaller"; of the logo, "don't mess up fused icon, fill it"; of the dividers, "reduce the padding … around divider".
+
+## D1645: What the left bar opens stands 4px off it, beside its icon, in a stronger border and with no tab (2026-12-13)
+Amends D1614.
+- **Decision.** With "Tasks on the left" on, everything an item of the bar opens (a task's, a starred task's or a bot's window, the count list, the + menu, the Settings menu) stands 4px off the bar's edge, not 8px, and beside its icon: the Settings menu opens to the right of the gear, not over the bar above it. Each keeps its own four edges, drawn in the menus' strong border (`--nt-card-border-strong`). No icon wears a tab; the count list, which had one and an open side, is a window like the others. The open item keeps its wash, and the gear is held while its menu is up. The top item's box is no longer cut by the column's clip. The right rail is unchanged.
+- **Why.** Akshil, 2026-12-13: "the gap between them is too much … make them close". A tab joining window and icon was tried first: "remove C section thing bad idea, let's have what we had previously way of highlighting"; "there is no contrast, the window blends in with the bg … add border better for contrast"; "first item gets clipped border top … every first item in left rail".
+
+## D1646: While the Tasks page searches, everything holding a result is open; clearing restores the reader's folds (2026-12-14)
+Amends D1608.
+- **Decision.** The conversation search ships to everyone: the `task_search_enabled` switch and its off path are gone. While the box holds words, every List result with two or more matching messages shows them, and every Recent/Project/PR section, Board lane and Detailed group holding a result is open (Project sections uncapped). A fold the reader makes meanwhile lasts until the query changes. The search's state is kept apart from the stored folds and never written, so clearing it brings back exactly the folds from before. Empty lanes stay rolled up. Opened results do not pin their rows: a row outside the List's band stays folded, and an accordion asks for its lines when it comes into view, at most four at a time (`task-transcript-search.tsx`).
+- **Why.** Akshil, 2026-12-14: "when searching everything should be open; when exiting search it should remain as is … it should be open unless user closes it".
+
+## D1647: A chat's seen mark counts the reply finished once the restore has answered (2026-12-14)
+Amends D1631.
+- **Decision.** The chat's seen mark (`chatSeen`, `k:d:r`) writes `d` = finished when the chat is idle, nothing streams, and the restore has said whether a run is live (`adopting` is down): `seenSettled`. It no longer waits out the whole live-run watch (`adoptingRun`), whose laps look on for about 3 s after every open for a run that might start later. A run the watch does find streams, and the next measure writes `d` = 0.
+- **Why.** Akshil, 2026-12-14: "some favorites still have 'new message' inside even though I read them". A mark written during the watch said "left mid-reply", so the next open drew NEW and "N new messages" over replies already read, with the ring's dot gone. A starred task's window mounts its chat afresh on every open, so any look under 3 s left that mark. Accepted: a chat closed in the one round trip between the history landing and the watch finding a live run is marked finished, and that reply's end shows no NEW. Rejected: holding the mark until the watch ends (the bug).
+
+## D1648: A read inbox item leaves the bar even while its chat sits in the right panel (2026-12-14)
+Amends D1632.
+- **Decision.** The inbox keeps a read item's seat only while a card of the bar shows its chat (the rail's pressed window, a starred task's) or its window is pinned. A chat open in the right panel no longer keeps it: `task-open-read` counts a card's hold apart (`holdOpenTask(key, "card")`, `useCardHeldTasks`), and the rail's inbox reads only those. The panel's hold still marks its task read as replies land (D1631).
+- **Why.** Akshil, 2026-12-14: "when I click on the inbox item in left it was unread, while I had it open in the right sidebar. When I click outside, the window went away but the inbox item stayed there". D1632 kept a seat "until the card closes" so a ring never vanished under the card it opened; the code counted every open chat, the panel's included. The panel stays open for hours, so a task shown there never left the inbox however often it was read. Rejected: dropping the keep altogether (a pressed ring would vanish under its own card as the press read it).
+
+## D1649: The "Folder after title in task rows" preference is removed (2026-12-13)
+Amends D1643.
+- **Decision.** The Experimental preference "Folder after title in task rows" (`task_row_place_end_enabled`) is gone, with its code. A task's row, in the right rail's count list, a ring's hover row and the Tasks page, always draws its folder pill before the title, and a bot's pill before its last line. A stored key is ignored; a PUT of it names no known preference.
+- **Why.** Akshil, 2026-12-13: "remove this flag it should be off and remove code … we don't need it, bad feature — Folder after title in task rows".
+
+## D1650: Opening the Tasks or Bots page closes the right panel (2026-12-14)
+- **Decision.** An open that lands on the Tasks page (`/tasks`) or a Bots page (`/bots`, `/bots/<id>`) closes the right panel: the + menu's Open tasks, Open bots and bot rows, the bar's Tasks and Bots doors and their Open, and links inside pages (Home's See all), all through the host's `open()`. The close is a replace after the tab's own push, so Back brings the last tab with its panel. It does not fire when the reader is already on that tab at that address, on a tab-strip switch, ⌘⇧T reopen, Back/Forward or reload: the panel opened again on those pages stays.
+- **Why.** Akshil, 2026-12-14: "The bots page or tasks page, or bots opened from + menu should close the sidebar … if we navigate to these pages, it should close the right sidebar."
+
+## D1651: A session renames its canvas with a queued `canvas_rename` tool; the CLI may not rename a cloned canvas (2026-12-14)
+- **Decision.** A session in a clone gets `canvas_rename(new_name)`. It is not pre-allowed and is never offered to a breakout. The tool queues `/api/canvases/rename/queue`, which refuses up front what it can (names, no clone, a taken name, another owner). A worker runs the sidebar's `_rename_held` once no session is live there, and drops a job after 30 min. A failure is reported in sync/state, the sync log, and the session's next hook. sync/start on the old name answers `renamed`, but only toward a live clone. The `fused` wrapper refuses `canvas rename` of a cloned canvas.
+- **Why.** canvas_233: a session's raw CLI rename stranded the clone, and its publish by name trashed the files. `_rename_held` refuses mid-turn, so the rename is queued. Owner chose a render-side tool. A hosted-workbench rename is still unhandled.
+
+## D1652: The Detailed view's first group is Favourites, not Pinned (2026-12-14)
+- **Decision.** The Tasks page's Detailed view leads with a "Favourites" group: every non-archived task whose `task.starred` is true (the global star, `TaskStar`), newest star first by `starred_at` (an unknown one last, ties in row order). Archived tasks stay in Archived. Per-card pins, the `p` key and the `pinned_tasks` pref are removed. A stored `pinned_tasks` is ignored and not migrated to favourites. This supersedes the pins of D1436.
+- **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
+
+## D1653: Cmd+K becomes a palette; both search hosts get type filters (2026-12-14)
+Amended by D1665.
+Amended by D1654.
+- **Decision.** `GET /api/launcher` takes `type` (file, app, canvas, task, bot, s3; anything else is ignored) and `view=palette`. A `type` reply holds only that group (`:file` adds `files_total` and `files_more`, a 200-hit fetch cut to 20 rows). `view=palette` with no text adds `recents` (canvases, files, apps; at most 4 each); with text it adds `mixed`, one list ranked by `mixed_rank` (text score, then a bonus for apps, canvases and recents; the new-canvas row first; capped at 9). The default reply is unchanged. In the view, type filters (`:file ` typed first, or a chip; Backspace on an empty field, then Esc, takes it off) work in BOTH hosts. Palette mode (the compact look, recents heads, the mixed list, match marks, no ⌥digits or hints) is the app's Cmd+K ONLY (`host.palette`); the native ⌥Space page keeps its two-line rows.
+- **Why.** Cmd+K was a launcher list with heads and ⌥digit hints; as the one place to find canvases and files it needed to be one ranked list with recents and a way to narrow by type. The native page is a separate window with its own look, so it gets only the filters.
+
+## D1654: Cmd+K does not search tasks; the native launcher still does (2026-12-14)
+Amends D1653.
+Amended by D1664.
+- **Decision.** `GET /api/launcher?view=palette` never runs the task search: `tasks` and `mixed` hold no task row, and `view=palette&type=task` answers empty (no 400). Without `view=palette` (the native ⌥Space page) `tasks`, `type=task` and the `:task` filter are unchanged. In palette mode the view offers no Tasks chip, and `:task `, `:ta` and `:t` are plain query text: `parseFilter` takes the filters the host offers, the same gate that already hides Canvases and S3 chips when canvases are off. Bots stay in both.
+- **Why.** Owner decision on the Cmd+K palette: it does not search tasks. The native page keeps them.
+
+## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
+Amends D1621, D1622.
+- **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
+- **Why.** Akshil, 2026-12-14: "Single click on the +. On hover we show tooltip instead. In one window this hover + and on other window it is click. It should be click always now." The + previewed only while no rail window was open (D1622), so the same door opened on a hover in one window and on a click in another.
+
+## D1661: Under the inbox flag the left bar lists the open tabs' tasks and the unread, and one click opens a task (2026-12-14)
+Amends D1632, D1640.
+Amended by D1673.
+- **Decision.** With "Inbox on the left bar" on, the list under the + is every task of the open tabs, archived aside, as without the flag, plus every unread or blocked task from anywhere; bots are listed as before (waiting, in error, running, unread). The order is status, then recency. A tab's task stays, read or not, until its tab closes; the week's limit is for the tasks from elsewhere. One click on a task's ring shows its place in the left tab and its chat in the right panel, opening the panel when it is closed; resting on a ring shows its title, not a window. A draft's ring, a pinned task's ring, the favourites, the five rings and the count item are unchanged.
+- **Why.** Akshil, 2026-12-14: "one click on them should directly open left side tab and right side chat as well … we had them as inbox, so once unread it goes away. Instead of that … show all tasks of open tabs [like before the flag] … and unread tasks from all tasks as well … order them by status and recency … the task item won't disappear unless we close the tab itself."
+
+## D1662: Canvas folders read Canvas and Preview, one canvas menu everywhere, only the path box opens the path field (2026-12-14)
+- **Decision.** A canvas folder's live mode shows as "Canvas" (canvas glyph), its canvas.toml view as "Preview" with the other Preview's icon; keys unchanged. Every canvas menu lists Open as Canvas · Open in Workbench | Download canvas | Reveal in Finder · Send to bot…, then the surface's own groups; where the Canvas | Listing switch shows, the folder's own menus drop Open as Canvas. Open as Canvas stays in the tab, and lands in Canvas mode even on a tab left in Listing; on a team/public canvas the row is "Clone canvas" (copied in, then opened). A failure says so and opens the Preview. A node click in the Preview opens its file in the same tab. Old-layout canvas folders get no canvas rows or clone. Only a click inside the path box opens the path field.
+- **Why.** Owner, 2026-12-14: modes were misnamed, menus differed by surface, the switch already opens the canvas, a node click moved the wrong window, the env-less folders are early leftovers, and the bar's empty stretch kept opening the path field.
+
+## D1663: The panel's new chat holding a draft keeps its folder when the tab changes (2026-12-14)
+Amends the panel's home-follows-tab rule (2026-12-07).
+- **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
+- **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
+## D1659: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
+Amends D1641.
+- **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
+- **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
+
+## D1680: The tab bar's chevron shows once the tabs are down to 120px, and Ask AI is then its mark alone (2026-12-14)
+Amends D1626.
+- **Decision.** With "Tasks on the left" on, the chevron comes up between the last tab and the + once the bar has shrunk its tabs (unpinned, cut below their own names) to 120px each or less, not when the + reaches the 80px end gap. It goes only when the tabs would still stand past 120px with its 26px handed back, or once none is shrunk, so it never flickers on the line; it still stays while its list is open. While it stands, "Ask AI" shows the agent's mark alone in a 24px square, named "Ask AI" for assistive tech. The 80px end gap is unchanged.
+- **Why.** Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron … between tab and +"; "when chevron comes up we show claude icon only, and hide 'ask ai' so it is much cleaner".
+
+## D1681: The tab bar's + menu and its lists stay over the tabs' column (2026-12-14)
+- **Decision.** The tab bar's + menu (not the left bar's) keeps inside the tabs' column (`.ws-left`): the menu slides left and its Canvases, Local apps, Files and kind lists open to the left rather than over the right panel. Only a column too narrow for them lets one spill over. Every other menu keeps the window as its bounds.
+- **Why.** Akshil, 2026-12-14: "the dropdown … shouldn't overlap with right panel … it opens only in left tab … unless there is width issue".
+
+## D1682: The panel's home on the active tab lists the open file's or selected node's chats first, then the rest of its folder or canvas (2026-12-14)
+- **Decision.** When the right panel shows the new chat of the active tab's own target, its Recent chats are two sections, the rail's narrowing: on a file (any kind, in an app or a folder), the file's chats under "Recent chats · <file>", five then "See more" (all, in place), then the folder's other chats under "Recent chats · <folder>"; on a canvas with a node selected, the node's chats, then the canvas's rest under its folder's name. An empty section is not drawn; with no first section the rest is the one list as before. A folder, an app page, a whole canvas and any other home keep one list.
+- **Why.** Akshil, 2026-12-14: "we show file associated first with a limit, and see more... and below it we show it of that folder … except the chats included in section above"; "the behaviour should be consistent in APP as well, py files and html files".
+- **Listing selection.** One file selected in a folder's listing splits the same way; the rail and the new chat stay the folder's. Akshil: "it should happen in file selection in listing".
+
+## D1668: A failed task's chat offers Retry and Mark as archived above its composer (2026-12-14)
+- **Decision.** Every task in the Blocked lane (`showsStuckBanner`: not one parked on a card, which is `needs_attention`) shows one small banner directly above its composer, in every chat host: "This task stopped with an error." (a usage-limited one: "This task hit the usage limit."; its chat keeps its own Retry now) with Retry (exactly the Board's Blocked → In Progress drop, `stuckRetryAction` = `dropAction(task, "in_progress")`, performed by the Board's own `performRetry`: a message already waiting is fired, else the one whose run broke is sent again; hidden exactly when that drop is not offered) and Mark as archived (`archiveTask`). A press shows progress, holds both buttons, says a refusal in the banner, and the banner goes when it lands. Never over a running turn.
+- **Why.** Akshil, 2026-12-14: "task in red >> have retry or mark as archive when task is red". The inbox keeps a blocked task until that state ends, so the reader needs the way out where they open it. The row carries no error text; the transcript above shows it. Akshil, same day, on the usage-limited case: "all blocked should have retry mark as archived banner".
+
+## D1669: A bot in error offers Retry and Ignore above its composer; Ignore settles the status to idle (2026-12-14)
+- **Decision.** A bot in `error` shows the same banner above its composer (Bots page, rail card): the error's words, Retry and Ignore. Retry re-sends the newest user line's full text only when that line is the failed task: typed here (no `via`), not a reply, no `done` after it, equal to the task's label. Otherwise (routine, hand-off, app, text, setup, queued) Retry is hidden; a label is never sent. Ignore is `POST /api/bots/<id>/ignore`: `error` becomes `idle` on disk, also while the task thread still tears down (its status reset holds the bot lock, so cannot restore `error`). Every dot and list agrees across reloads, and the bot is marked read; other tabs' rings re-ask at once (a localStorage stamp). A reply still `error` is not landed; the banner says so. A `waiting` bot gets no banner: its card answers it.
+- **Why.** Akshil, 2026-12-14: "bots in red >> have retry & ignore when bot is red". A real status change needs no code per surface. Rejected: an "ignored at" stamp each reader compares.
+## D1664: Cmd+K searches tasks again and lists recent tasks when empty (2026-12-14)
+Amends D1654.
+- **Decision.** Reversed at the owner's request: `GET /api/launcher?view=palette` searches tasks again. `tasks` and `mixed` hold matching task rows, `view=palette&type=task` returns them, and the view offers the Tasks chip, `:task ` and the `:` menu entry. The empty state gains a Tasks section after Apps: the four most recently active tasks, by `last_active`, as the router's `_recent_task_rows` builds them and passes them to `palette_recents`. A section with no history is hidden (no head), and "Nothing opened yet" shows only when all four are empty. Nothing is added to fill a section: no desk, registry or home-folder rows.
+- **Why.** The owner wants tasks reachable from Cmd+K and a task list on open, but no filler rows that are not the user's own history.
+
+## D1665: Cmd+K drops the shell row and searches every page, with a Pages tab (2026-12-14)
+Amends D1653.
+Amended by D1666.
+- **Decision.** In Cmd+K only (`view=palette`), the "Fused Render" / "Open the shell" row is gone, empty query and typed, and there is no 0 shortcut; the native panel keeps it. The server's page list (`launcher.page_rows`: the top-level pages, every Preferences group, every AI Models tab, Monitor behind its flag) is searchable: typed matches join the one ranked list as "Page" rows (at most five, no fuzzy matches), and a tab strip "All" / "Pages" (Tab / Shift+Tab, or `:pages `) lists them all. Picking a settings page opens the settings modal on that group. The "Fused Bot" bottom row goes with the shell row (the Bots page row opens /bots), and Home answers to the app's name and "shell".
+- **Why.** The shell row is noise in an in-app search: the user is already in the shell and Home is a page. Settings and other pages should be reachable from the one search instead of only through menus.
+
+## D1666: Cmd+K drops the All/Pages tab strip; Pages is a type filter, top-level pages only (2026-12-14)
+Amends D1665.
+Amended by D1667.
+- **Decision.** There is no tab row under the Cmd+K field. Pages are reached by typing (they join the All list as "Page" rows) or by the `:pages ` / `:page ` filter, shown as the in-field token like every other filter; Tab no longer toggles to Pages and stays inert unless it completes a filter being typed. The page list is top-level pages only (`launcher.page_rows`): one "Preferences" row and one "AI Models" row, with "settings"/"preferences" and "ai"/"models" kept as keywords; no per-Preferences-group rows and no per-AI-Models-tab rows.
+- **Why.** The user removed the chip row from Cmd+K and wants no row of buttons under the field: one way to filter. Sub-groups of a settings page are noise in a page list.
+
+## D1667: Cmd+K typing only narrows: a type chip lists the whole type, and letters-in-order is a fallback (2026-12-14)
+Amends D1666.
+- **Decision.** With nothing typed, the Apps, Canvases and Bots filters list every row of that type (recents first, in their recent order, then the rest in registry order, at most 20, the `:file` cap) instead of only the recents; Files, Tasks and S3 stay as they were and Pages already listed all. `launcher.search` drops its letters-in-order hits (score 30/31) whenever any row matched better (prefix, word start, keyword, substring); with no better hit they stay. Pages, apps, canvases, bots and the mixed list all rank through `search`, so one rule covers them.
+- **Why.** The Apps chip showed 4 rows empty, then "dis" showed more (Audio Share, HF Model Insights: d...i...s in order), so typing widened the list. Typing must only narrow, and weak letters-in-order hits padded a list that had real matches.
+
+## D1672: The `s3://` page is a folder of linked buckets, with the dashboard folded at the end (2026-12-14)
+Amends D1642.
+- **Decision.** The bare `s3://` page lists each linked bucket index as an explorer folder row (the listing's look and keys). A prefix index reads `bucket/prefix` and opens its prefix; one that cannot open yet is dimmed, its state in words, its remedy as tooltip. The old dashboard (totals, bucket table with Sync / Remove / Retry / Open, Refresh all) sits in one fold after the rows, closed unless no bucket opens. Search is the crumb bar's own field, as in a bucket (owner: "search should be like explorer"); matches replace the rows. In S3, D1642's scope switch reads "All S3 | <folder>": "All S3" opens this page on the query, with "All S3" selected and the folder's chip leading back. The bar has Up (disabled) and `⋮` (Open in New Tab, Copy path, Refresh all). No file operations on its rows.
+- **Why.** Owner: "s3:// is like a dashboard. what i want is a explorer view where folders are the s3 buckets … so i can easily navigate in and out of the main s3 'home'." The rows reuse the listing's markup, not the real Listing, which assumes a real folder (selection, drag, menus, in-folder search).
+
+## D1673: Under the inbox flag a pinned bot that calls for the reader is listed too (2026-12-14)
+Amends D1632, D1661.
+- **Decision.** With "Inbox on the left bar" on, a bot pinned to the foot is also listed under the +, with the tasks, while it is waiting, in error, running or unread (a week's limit included); its foot seat stays. Listed bots behave as tasks: while any Bots tab is open a listed bot stays, read or not, and the bot a Bots tab shows is listed; with no Bots tab open the read ones go. A listed bot's one click opens its Bots tab, no card; a bot with a pinned window raises it; the foot's seat keeps its card.
+- **Why.** Akshil, 2026-12-14: "if i open it and it goes it doesn't show up on left side"; "essentiyally there is no difference between bots and tasks in left side"; "bots should also one click open".

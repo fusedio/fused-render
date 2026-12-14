@@ -20,7 +20,7 @@
 //     first one pre-selected, Enter on one switches.
 //   - With the box empty, one column under it: the SECTIONS BY KIND, laid out
 //     as the sidebar lists a kind (owner, 2026-11-30) — Projects ("+ New
-//     app", the sidebar's composer in the window's modal), Canvases ("+ Canvas",
+//     app", /apps), Canvases ("+ Canvas",
 //     the catalog), Favourites and Recent files, three rows each; "See more"
 //     under the first three lists the whole kind in place (newtab-lib).
 //     A click or Enter opens here; Shift (WS-5) opens a new tab; ↑↓
@@ -36,12 +36,10 @@ import { navigateUrl } from "@platform/lib/router";
 import { TAB_VISIBILITY_EVENT } from "@platform/lib/pause-while-hidden";
 import { newTabHost, workspaceHost, type OpenGesture, type WsOpenTab } from "@platform/lib/workspace-bridge";
 import { FilesSearch, type SearchLeadRows } from "@apps/explorer/FilesHome";
-import { NewAppModal } from "@shell/CurrentAppsSection";
 import { TabIcon } from "./TabStrip";
 import { matchOpenTabs, type TabKind } from "./workspace-lib";
 import {
   NEW_TAB_SECTION_MAX,
-  addRowKey,
   newTabOrder,
   newTabSections,
   stepNewTab,
@@ -118,14 +116,6 @@ export default function NewTab({ config }: { config: Config }) {
   // A kind shows the rest of its rows in place once its "See more" is
   // pressed, for as long as this page stands.
   const [expanded, setExpanded] = useState<ReadonlySet<NewTabSectionId>>(() => new Set());
-  // "+ New app": the sidebar's composer in its modal. The HOST draws it, over
-  // the whole window as the sidebar's own is (`openNewApp`); only where no
-  // host takes it does this document draw it itself.
-  const [composing, setComposing] = useState(false);
-  const newApp = () => {
-    // Closed with no app made, the keyboard comes back to the row it left.
-    if (!host?.openNewApp?.(() => els.get(addRowKey("projects"))?.focus())) setComposing(true);
-  };
   const sections = newTabSections(useNewTabInput(home), expanded);
 
   const order = newTabOrder(sections);
@@ -282,29 +272,17 @@ export default function NewTab({ config }: { config: Config }) {
             {sections.map((s) => (
               <section key={s.id} className="ws-newtab-section" aria-label={s.title}>
                 <h2 className="ws-newtab-heading">{s.title}</h2>
-                {s.add &&
-                  (s.add.href === null ? (
-                    // The composer opens over this page: Shift is the same click.
-                    <button
-                      type="button"
-                      className="ws-newtab-row ws-newtab-item ws-newtab-add"
-                      {...itemProps(s.add.key, newApp)}
-                      onClick={newApp}
-                    >
-                      {plus}
-                      <span className="ws-newtab-name">{s.add.label}</span>
-                    </button>
-                  ) : (
-                    <a
-                      href={s.add.href}
-                      className="ws-newtab-row ws-newtab-item ws-newtab-add"
-                      {...itemProps(s.add.key, (newTab) => go(s.add!.href!, newTab))}
-                      onClick={(e) => onLinkClick(e, s.add!.href!)}
-                    >
-                      {plus}
-                      <span className="ws-newtab-name">{s.add.label}</span>
-                    </a>
-                  ))}
+                {s.add && (
+                  <a
+                    href={s.add.href}
+                    className="ws-newtab-row ws-newtab-item ws-newtab-add"
+                    {...itemProps(s.add.key, (newTab) => go(s.add!.href, newTab))}
+                    onClick={(e) => onLinkClick(e, s.add!.href)}
+                  >
+                    {plus}
+                    <span className="ws-newtab-name">{s.add.label}</span>
+                  </a>
+                )}
                 {s.rows.map(row)}
                 {s.more && (
                   // The rest of the kind, in place: Shift is the same click.
@@ -323,7 +301,6 @@ export default function NewTab({ config }: { config: Config }) {
           </>
         )}
       </div>
-      {composing && <NewAppModal onClose={() => setComposing(false)} />}
     </div>
   );
 }

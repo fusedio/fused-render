@@ -57,11 +57,14 @@
 // that gap limit is hit we show the chevron … we move it between tab and +
 // button"): the bar ends in a box never narrower than 80px, so the + stops
 // that far from the panel's seam or the window's edge and the tabs shrink
-// sooner. THE CHEVRON SHOWS ONLY THEN (`full`; D1626, Akshil, 2026-12-12:
-// "chevron should be on right end, show up when we hit the 80px gap between
-// the next tab and + icon in between"): not at the bar's start, but between
-// the last tab and the + — where the tabs it lists ran out — and not at all
-// while every tab fits. The box's far end seats the host's `tail`: "Ask AI".
+// sooner. THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`full`;
+// D1680, Akshil, 2026-12-14: "when tab size reaches 120px we show the
+// chevron … between tab and +"; D1626 showed it at the 80px gap): not at the
+// bar's start, but between the last tab and the + — where the tabs it lists
+// ran out — and not at all while the tabs have more room than that. The box's
+// far end seats the host's `tail`: "Ask AI", its mark alone while the
+// chevron stands (D1680: "when chevron comes up we show claude icon only, and
+// hide 'ask ai' so it is much cleaner"; workspace.css).
 import {
   cloneElement,
   memo,
@@ -84,15 +87,7 @@ import { CanvasGlyph } from "@apps/canvases/glyph";
 import { CanvasTile } from "@apps/canvases/tile";
 import { GIT_ICON } from "@shell/nav-icons";
 import TabSearch from "./TabSearch";
-import { dragPlace, dragShift, pressMove, tabFit, type DragBox, type TabKind } from "./workspace-lib";
-
-/** THE END GAP (header; workspace.css `.ws-strip-end` holds the same floor). */
-const END_GAP = 80;
-/** How far past `END_GAP` the end box must be before the chevron goes
- *  again. The chevron takes room as it comes and gives it back as it goes,
- *  so the two states cannot trade places; the slack only keeps a width that
- *  sits on the line from flipping on a sub-pixel. */
-const END_SLACK = 6;
+import { dragPlace, dragShift, pressMove, stripFull, tabFit, type DragBox, type TabKind } from "./workspace-lib";
 
 /** A drag under way: the tab, its group (ids, left to right) and where in
  *  it the tab started, the pointer's start, the group's resting boxes, the
@@ -224,6 +219,25 @@ export function TabIcon({ tab }: { tab: Pick<StripTab, "kind" | "icon" | "home" 
 // The tab search's rows wear the strip's own icons.
 const searchIcon = (t: StripTab) => <TabIcon tab={t} />;
 
+/** THE SHRUNK TABS' WIDTHS (`full`, workspace-lib `stripFull`): every
+ *  unpinned tab whose name the bar has cut — its label clipped while still
+ *  short of its own cap, so it is the bar's share and not the 235px cap
+ *  that cut it. A label hidden down to the icon (`[data-icon-only]`) keeps
+ *  its box (`visibility`), so it still reads clipped. */
+function shrunkWidths(els: Iterable<HTMLElement>): number[] {
+  const out: number[] = [];
+  if (typeof getComputedStyle !== "function") return out;
+  for (const el of els) {
+    if (el.classList.contains("is-pinned")) continue;
+    const label = el.querySelector<HTMLElement>(".ws-tab-label");
+    if (!label || label.scrollWidth <= label.clientWidth + 0.5) continue;
+    const cap = parseFloat(getComputedStyle(label).maxWidth);
+    if (Number.isFinite(cap) && label.clientWidth >= cap - 0.5) continue;
+    out.push(el.getBoundingClientRect().width);
+  }
+  return out;
+}
+
 /** WHAT A TAB SHOWS AT ITS WIDTH, marked on the tab itself (`data-icon-only`,
  *  `data-tight`; workspace.css reads them, workspace-lib `tabFit` decides).
  *  Measured, not a container query: a tab that fits its name cannot be a size
@@ -265,6 +279,7 @@ function TabStrip({
   onPin,
   onReorder,
   plus,
+  onEmptyMenu,
   endGap = false,
   tail = null,
 }: {
@@ -281,47 +296,47 @@ function TabStrip({
   onReorder?: (id: string, to: number) => void;
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
-  /** THE BAR'S END (header, "THE END GAP"; D1624): keep `END_GAP` px clear
-   *  between the + and the bar's right edge, and show the chevron — beside
-   *  the + — only once the tabs reach it (D1626). */
+  /** A right-click on the bar's empty space (not a tab, not a button): the
+   *  host opens the + menu at that point. */
+  onEmptyMenu?: (at: { x: number; y: number }) => void;
+  /** THE BAR'S END (header, "THE END GAP"; D1624): keep 80px clear between
+   *  the + and the bar's right edge, and show the chevron — beside the + —
+   *  only once the tabs are down to 120px (D1626, D1680). */
   endGap?: boolean;
   /** What stands at the bar's far right, inside that gap (the host's "Ask
    *  AI"). Drawn only with `endGap`. */
   tail?: ReactNode;
 }) {
-  // THE END GAP IS REACHED (`endGap`): the end box is down to its floor, so
-  // the tabs have begun to shrink, and the chevron comes up beside the +
-  // (workspace.css `.is-full`). `full` lets go only once the box is
-  // `END_SLACK` past its floor (Bugbot on #2883: an earlier build's move
-  // freed 4px and the chevron flipped each frame inside them).
-  const endEl = useRef<HTMLDivElement | null>(null);
+  // THE TABS ARE DOWN TO 120px (`endGap`; D1680, amends D1626): the bar
+  // has shrunk its tabs to an equal share of 120px or less, and the chevron
+  // comes up beside the + (workspace.css `.is-full`), and Ask AI is its mark
+  // alone. Read off the tabs (`shrunkWidths`) whenever one changes size —
+  // the window, the panel's seam, a tab opened or closed (`fitWatch`, below)
+  // — and after every render; workspace-lib `stripFull` holds the line
+  // (it was the end box at its 80px floor until 2026-12-14).
+  const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
   const [full, setFull] = useState(false);
+  const readFull = useRef<() => void>(() => {});
   useLayoutEffect(() => {
-    const el = endGap ? endEl.current : null;
-    if (!el || typeof ResizeObserver === "undefined") {
+    if (!endGap || typeof ResizeObserver === "undefined") {
       setFull(false);
       return;
     }
-    const read = () => {
-      const w = el.getBoundingClientRect().width;
-      setFull((was) => (w <= END_GAP + 0.5 ? true : w > END_GAP + END_SLACK ? false : was));
-    };
+    const read = () => setFull((was) => stripFull(was, shrunkWidths(tabEls.values())));
     read();
-    // Read on the next frame: a state change inside the observer's own
-    // callback can move the box again in the same frame (WebKit reports a
+    // Read on the next frame: a state change inside a resize observer's own
+    // callback can move the boxes again in the same frame (WebKit reports a
     // "ResizeObserver loop").
     let raf = 0;
-    const ro = new ResizeObserver(() => {
+    readFull.current = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(read);
-    });
-    ro.observe(el);
+    };
     return () => {
       cancelAnimationFrame(raf);
-      ro.disconnect();
+      readFull.current = () => {};
     };
-  }, [endGap]);
-  const tabEls = useRef(new Map<string, HTMLDivElement>()).current;
+  }, [endGap, tabEls]);
   // THE TAB'S MENU (right-click, or the keyboard's menu key), the sidebar's
   // own ContextMenu. `kbd`: opened from the keyboard, which gets the tab back.
   // Never Home's: it has nothing to offer (header).
@@ -374,6 +389,7 @@ function TabStrip({
     if (typeof ResizeObserver === "undefined") return;
     const ro = (fitWatch.current ??= new ResizeObserver((entries) => {
       markFit(entries.map((e) => e.target as HTMLElement));
+      readFull.current();
     }));
     const now = new Set<HTMLElement>(tabEls.values());
     for (const el of watched) {
@@ -387,6 +403,7 @@ function TabStrip({
       watched.add(el);
     }
     markFit(now);
+    readFull.current();
   });
   useEffect(
     () => () => {
@@ -614,7 +631,25 @@ function TabStrip({
   };
 
   return (
-    <div className={"ws-strip-bar" + (endGap ? " has-end" : "") + (full ? " is-full" : "")} onPointerLeave={() => setHold(null)}>
+    <div
+      className={"ws-strip-bar" + (endGap ? " has-end" : "") + (full ? " is-full" : "")}
+      onPointerLeave={() => setHold(null)}
+      // THE BAR'S EMPTY SPACE, RIGHT-CLICKED (owner, 2026-12-14: "on right
+      // clicking on the empty space in the top tab bar, we should show the
+      // dropdown … we do when we click on the new tab plus"): the + menu. A
+      // tab has its own menu (it stops the event); a button is left alone.
+      onContextMenu={(e) => {
+        if (!onEmptyMenu) return;
+        const at = e.target instanceof Element ? e.target : null;
+        // In the bar's own DOM only: React bubbles a portal's events through
+        // its owner, so a right-click in the tab search's list, a tab's menu
+        // or the + menu itself would land here too (Bugbot on #2957).
+        if (!at || !e.currentTarget.contains(at)) return;
+        if (at.closest("button, a, input, [role='tab']")) return;
+        e.preventDefault();
+        onEmptyMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
       {/* Its popup is a portal: the pointer moving onto it leaves the bar
           with no `pointerleave` here (a React child still), so its coming up
           lets go of the hold. */}
@@ -706,7 +741,7 @@ function TabStrip({
       {/* Beside the strip, not in it: it is never clipped. */}
       {plus}
       {endGap && (
-        <div ref={endEl} className="ws-strip-end">
+        <div className="ws-strip-end">
           {tail}
         </div>
       )}

@@ -170,6 +170,23 @@ export function isHomeUrl(url: string): boolean {
   return path === HOME_URL || path === "/" || path === "";
 }
 
+/** Is `url` a whole `_tabs` list read as one item — the host's comma-joined
+ *  list re-encoded by a query round trip (`,` → `%2C`) and decoded whole:
+ *  `/home,/explorer/view/…,.`. Home is every strip's tab 0, so such a list
+ *  starts with Home — its own query and all (`/home?x=1,/explorer/…,.`) —
+ *  and every item after it is one the list writes: a path, or `.` for the
+ *  page itself, either marked active (`!`). No page's own url reads so:
+ *  `/home,…` is no route, and a comma in Home's own query (`/home?q=a,b`) is
+ *  followed by a word, not by a path. */
+export function isTabsListUrl(url: string): boolean {
+  const items = url.split(",");
+  if (items.length < 2 || !isHomeUrl(items[0])) return false;
+  return items.slice(1).every((item) => {
+    const body = item.startsWith(EXPLICIT_ACTIVE) ? item.slice(EXPLICIT_ACTIVE.length) : item;
+    return body === "." || body.startsWith("/");
+  });
+}
+
 // Segment by segment, as the router reads a path (`fsPathFromLocation`):
 // `decodeURI` leaves `%3B`, `%2C`, `%23` … encoded, so `a%3Bb.html` and
 // `a;b.html` — one file — read as two pages. A segment that does not decode
@@ -834,6 +851,8 @@ export function parseHostUrl(url: string): ParsedHost {
       // Same-origin paths only: an item becomes an iframe src, so a
       // hand-edited `https://…` or `javascript:` must not become a tab.
       if (!isPlainPath(decoded)) continue;
+      // A mangled list read as one item is no tab (`isTabsListUrl`).
+      if (isTabsListUrl(decoded)) continue;
       if (explicit && active === -1) active = tabs.length;
       tabs.push(stripHash(decoded));
     }
@@ -1593,9 +1612,15 @@ export function sameRight(
 export function homeFollowsTab(right: string | null, home: string): string | null {
   const v = parseRight(right);
   if (v?.kind !== "chat" || !home || v.file === home) return null;
-  const q = new URLSearchParams(v.query);
-  if (q.get("session_id") || q.get("queued") || q.get("run")) return null;
+  if (!blankChat(v.query)) return null;
   return encodeRight({ ...v, file: home });
+}
+
+/** A chat view's query names no task: no session, no queued entry and no run
+ *  (a first send shows its run before a session id exists). */
+export function blankChat(query: string): boolean {
+  const q = new URLSearchParams(query.replace(/^\?/, ""));
+  return !(q.get("session_id") || q.get("queued") || q.get("run"));
 }
 
 /** A chat's own param write that turns a run into its session (`run=R` gone,
@@ -1701,7 +1726,7 @@ export function asRailPlace(x: unknown): RailPlace | null {
   const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
   const optStr = (v: unknown) => v === undefined || v === null || typeof v === "string";
   if (p.kind === "folder" && str(p.dir)) {
-    return { kind: "folder", dir: p.dir, ...(str(p.word) ? { word: p.word } : {}) };
+    return { kind: "folder", dir: p.dir, ...(str(p.word) ? { word: p.word } : {}), ...(str(p.file) ? { file: p.file } : {}) };
   }
   if (p.kind === "file" && str(p.file) && optStr(p.dir)) {
     return { kind: "file", file: p.file, dir: (p.dir as string | null | undefined) ?? null };
@@ -2114,6 +2139,34 @@ export function tabFit(content: number, clipped: boolean): { iconOnly: boolean; 
   return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: clipped && content < TAB_CLOSE_MIN };
 }
 
+/** THE TAB WIDTH THE CHEVRON COMES UP AT (D1680; Akshil, 2026-12-14: "when
+ *  tab size reaches 120px we show the chevron … between tab and +"). */
+export const TAB_FULL_AT = 120;
+/** What the chevron takes from the tabs as it comes up between the last tab
+ *  and the + (its 24px, and the + standing 2px past it; workspace.css
+ *  `.is-full`) — and gives back as it goes. */
+export const CHEVRON_TAKE = 26;
+/** How far past the line the share must stand before the chevron goes: a
+ *  width sitting on the line does not flip on a sub-pixel. */
+export const TAB_FULL_SLACK = 2;
+
+/** IS THE TAB BAR FULL (D1680; TabStrip `full`: the chevron, the icon-only
+ *  Ask AI). `shrunk`: the width of every tab the bar has shrunk below its
+ *  own name (unpinned, not Home). The bar shares its room among those
+ *  equally, so they stand at one width, the share; full once the share is
+ *  `TAB_FULL_AT` or less. A full bar LETS GO only when the share would still
+ *  be past the line with the chevron's `CHEVRON_TAKE` handed back — each
+ *  shrunk tab's part of it, a lower bound (a tab that grows back to its name
+ *  leaves more for the rest) — or once no tab is shrunk. So the chevron
+ *  coming up never makes the bar not full, nor its going full again: no
+ *  flicker on the line, on opening or closing a tab or a window resize. */
+export function stripFull(was: boolean, shrunk: readonly number[]): boolean {
+  if (shrunk.length === 0) return false;
+  const share = Math.max(...shrunk);
+  if (!was) return share <= TAB_FULL_AT + 0.5;
+  return share + CHEVRON_TAKE / shrunk.length <= TAB_FULL_AT + TAB_FULL_SLACK;
+}
+
 /** The tabs a TAB SEARCH query names (the strip's chevron, TabSearch; owner,
  *  2026-12-04), in strip order: every word of the query in the tab's label
  *  (what the strip shows), case aside. An empty query names every tab. */
@@ -2152,9 +2205,13 @@ export const MAX_SHARED_PINS = 50;
 export const MAX_PIN_URL = 8 * 1024;
 
 /** May `url` stand in the shared pin list: a plain same-origin path
- *  (`isPlainPath`), not Home, no longer than the server keeps. */
+ *  (`isPlainPath`), not Home, not a mangled `_tabs` list (`isTabsListUrl`:
+ *  one stored before the fix is dropped on load), no longer than the server
+ *  keeps. */
 export function isPinnableUrl(url: unknown): url is string {
-  return typeof url === "string" && url.length <= MAX_PIN_URL && isPlainPath(url) && !isHomeUrl(url);
+  return (
+    typeof url === "string" && url.length <= MAX_PIN_URL && isPlainPath(url) && !isHomeUrl(url) && !isTabsListUrl(url)
+  );
 }
 
 /** A change of the shared pins, as the server applies it (shell/prefs.py

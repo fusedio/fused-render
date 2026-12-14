@@ -8,6 +8,7 @@
 // re-navigated over unsaved edits. Only a frame with no page to ask (not
 // loaded, or nobody there answered) is loaded on the mode's URL instead.
 import { WS_SWITCH_MODE_EVENT } from "@platform/lib/workspace-bridge";
+import { canvasNameFromPath } from "@apps/canvases/api";
 import { planModeSwitch } from "./workspace-lib";
 
 export interface ModeSwitchHost {
@@ -86,5 +87,30 @@ export function takeModeSwitch(
     return true;
   }
   showOnMode(h, other, plan.mode, plan.navigate);
+  return true;
+}
+
+/** Prefer the same environment, then any open catalog. Keep its filters and
+ * scroll position. Activate before closing so close records one history step
+ * and the editor frame can finish its pending writes via the normal close path. */
+export function returnToCatalog(h: ModeSwitchHost, win: Window): boolean {
+  const self = h.selfOf(win);
+  const ids = h.ids();
+  if (self <= 0 || ids[self] !== h.activeId()) return false;
+  const urls = h.urls();
+  const canvas = canvasNameFromPath(urls[self].split(/[?#]/)[0]);
+  if (!canvas) return false;
+  let target = -1;
+  for (const [index, url] of urls.entries()) {
+    if (url.split(/[?#]/)[0] !== "/canvases") continue;
+    if (target === -1) target = index;
+    if (new URL(url, "http://localhost").searchParams.get("env") === canvas.env) {
+      target = index;
+      break;
+    }
+  }
+  if (target === -1) return false;
+  h.activate(ids[target], "none");
+  h.close(ids[self]);
   return true;
 }

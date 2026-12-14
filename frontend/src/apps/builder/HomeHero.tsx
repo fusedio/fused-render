@@ -1,4 +1,4 @@
-// The Home hero — wordmark, headline, and the prompt-first composer that
+// The prompt-first composer that
 // names (app-name.ts: haiku via /api/ai, else the prompt's words), scaffolds (POST /api/apps/new), and lands in the
 // new app's agent chat. Shared by Home ("/") and the /apps hub, which is why
 // it lives in the builder app rather than the shell.
@@ -8,7 +8,8 @@
 // on, else the one that is on — so Claude switched off in Preferences with
 // Copilot on still builds apps (owner, 2026-10-19; this reverses the earlier
 // "building an app is Claude's" line that closed the composer).
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import { Modal } from "@platform/ui/modal/Modal";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createApp,
   getHomeApps,
@@ -46,8 +47,6 @@ import { effortLabel, modelDescription } from "@platform/lib/model-vocab";
 import { Popover, PopoverContent, PopoverTrigger } from "@platform/shadcn/ui/popover";
 import { startersFor } from "./starterPrompts";
 import { suggestAppName, type ClaudeGap } from "./app-name";
-import logoMarkDark from "@assets/logo-black-bg-transparent.png";
-import logoMarkLight from "@assets/logo-white-bg-transparent.png";
 import { TextArea, TextInput } from "@platform/ui/field/fields";
 import { type AppAnnotation } from "@platform/lib/appAnnotation";
 import { announceTasksChanged } from "@platform/lib/tasksChanged";
@@ -68,11 +67,6 @@ function userNameError(name: string): string | null {
   return null;
 }
 
-// The banner a hosted composer shows when it hands naming to the host's field
-// (onNameNeeded). A constant so the clear-on-edit effect can tell it apart
-// from every other message `error` carries.
-const NAME_ABOVE_MSG = "Couldn't name it automatically — type a name above.";
-
 // Why the composer is asking for a name. Claude Code missing or signed out is
 // said outright: auto-naming is Claude's (haiku) whichever agent builds the
 // app, and "couldn't name it" would send the user looking for a bug.
@@ -81,15 +75,6 @@ const NAME_WHY: Record<ClaudeGap | "none", string> = {
   install: "Auto-naming needs Claude Code, which isn't installed",
   login: "Auto-naming needs Claude Code, which isn't signed in",
 };
-const nameAboveMsg = (why: ClaudeGap | "none") =>
-  why === "none" ? NAME_ABOVE_MSG : `${NAME_WHY[why]} — type a name above.`;
-const NAME_ABOVE_MSGS = new Set((["none", "install", "login"] as const).map(nameAboveMsg));
-// Our own two sentences above, by identity — never a match on server text: the
-// install / sign-in gap names the screen that closes it (platform/lib/fixes).
-const nameGapFix = (msg: string): string | null =>
-  msg === nameAboveMsg("install") ? "agent-install:claude"
-    : msg === nameAboveMsg("login") ? "agent-login:claude" : null;
-
 // The prefill offered when naming failed: "my-app-<n>", n one past the highest
 // my-app-N already on the home row. Cosmetic only — createAppUnderFreeName
 // suffixes on a 409 anyway — so a failed lookup just yields my-app-1. Never
@@ -324,49 +309,14 @@ function ComposerPick<T extends string>({
   );
 }
 
-// The hero's prompt box — the claude.ai / v0 "what do you want to build?"
-// composer. Submitting names the app (`givenName` from the host if it gave one,
-// else haiku via /api/ai), scaffolds it, and lands in the new folder's claude
-// chat exactly like the New-app panel does.
-// Exported on its own (without the wordmark) for the sidebar's "Current apps"
-// + button (shell/CurrentAppsSection.tsx, D489), which opens THIS composer in a
-// modal: same naming, same scaffold, same landing in the new app's chat. One
-// create path, three doors.
+// The hero's prompt box — "What do you want to build?"
 export function HeroComposer({
   onCreated,
-  autoFocus = false,
-  givenName,
-  onNameNeeded,
-  submitRef,
+  dialog,
 }: {
   onCreated: () => void;
-  /** Focus the prompt on mount (onboarding: the focus ring IS the step's cue). */
-  autoFocus?: boolean;
-  /**
-   * A name the HOST collected (the New-app modal's editable heading). Non-blank
-   * means "call it this": the folder is created under it verbatim (the server's
-   * own folder-name rules apply, nothing stricter — the user typed it on
-   * purpose) and the haiku call, the slow part of a create, is skipped. Blank
-   * or absent means name it for me, with the ask row as the fallback. The
-   * composer rendered on its own (hero, Build widget, onboarding) has no name
-   * field: naming is the AI's job there.
-   */
-  givenName?: string;
-  /**
-   * The host OWNS A NAME FIELD (the New-app modal's heading input). Called
-   * when the app needs a name from the user — the prompt gave none, or the
-   * exact name the host gave is already taken — instead of unfolding the
-   * composer's own ask row: the host marks its field and focuses it, and the
-   * next Build goes through `givenName`. Absent on the hostless composers
-   * (hero, Build widget, onboarding), which keep the ask row.
-   */
-  onNameNeeded?: () => void;
-  /**
-   * Filled with the composer's own Build action, so the host's name field can
-   * submit on Enter — the ask row it replaces confirmed on Enter, and a
-   * keyboard left on a focused name with nowhere to go is a dead end.
-   */
-  submitRef?: MutableRefObject<(() => void) | null>;
+  /** The gallery unmounts just the modal, keeping the draft and uploads here. */
+  dialog?: { open: boolean; onClose: () => void };
 }) {
   const [prompt, setPrompt] = useState("");
   // The chip above the box — set by the Playground's "Build an app with this
@@ -477,6 +427,8 @@ export function HeroComposer({
   const [nameDraft, setNameDraft] = useState("");
   // Why it is asking (NAME_WHY) — set on the way into "askName".
   const [nameWhy, setNameWhy] = useState<ClaudeGap | "none">("none");
+  const [givenName, setGivenName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Claude would not start for an app that WAS created — see the submit path.
@@ -515,7 +467,7 @@ export function HeroComposer({
   // a starter chip's brief (the longest text that lands in here, and it never
   // goes through onChange) open at its full height rather than three lines with
   // the rest scrolled away.
-  const { ref: inputRef } = useAutoGrow(prompt);
+  const { ref: inputRef } = useAutoGrow(prompt, undefined, dialog?.open);
 
   // A `?annot=` in the URL pre-fills the chip — the Playground's "Build an
   // app with this AI" hands its model + tuned settings through here as a
@@ -537,10 +489,6 @@ export function HeroComposer({
     replaceSearch(location.pathname + (search ? "?" + search : ""));
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
-
-  useEffect(() => {
-    if (autoFocus) requestAnimationFrame(() => inputRef.current?.focus());
-  }, [autoFocus]);
 
   const busy = phase !== "idle";
   const canSubmit = prompt.trim().length > 0 && !busy;
@@ -622,20 +570,17 @@ export function HeroComposer({
       : trimmed;
   };
 
-  // Second half of a create: the app has a name, scaffold it and land in its
-  // chat. Shared by the automatic path (app-name.ts named it) and the ask path (the
-  // user did), so both end up in exactly the same place. `back` is where a
-  // failure returns to: the ask row keeps the name the user typed (a retry
-  // from idle would re-run naming and overwrite it with a fresh my-app-N),
-  // the automatic path goes back to the prompt. `exact` is a name the USER
-  // typed (the host's field, or the ask row): a 409 there is an error to show
-  // ("'reports' already exists"), not a cue to ship reports-2 — the user chose
-  // that word; a model's name is nobody's choice, so it takes the suffix.
-  const createNamed = async (
-    name: string,
-    back: "idle" | "askName",
-    exact = false,
-  ) => {
+  // On failure, return to the step that supplied the name. The ask row
+  // preserves the user's exact choice so they can correct a conflict.
+  // Automatically suggested names can take a suffix if already in use.
+  const promptForName = (message: string) => {
+    setNameError(message);
+    setPhase("idle");
+    requestAnimationFrame(() => nameRef.current?.select());
+  };
+
+  const createNamed = async (name: string, source: "auto" | "heading" | "askName") => {
+    const back = source === "askName" ? "askName" : "idle";
     setError(null);
     setSessionError(null);
     setPhase("creating");
@@ -651,7 +596,7 @@ export function HeroComposer({
         return;
       }
       const images = imagesRef.current.map((i) => i.path).filter(Boolean);
-      const res = exact
+      const res = source !== "auto"
         ? await createApp(name, fullPrompt(), model, effort, images, agent)
         : await createAppUnderFreeName(
             name,
@@ -694,51 +639,40 @@ export function HeroComposer({
       }
     } catch (e) {
       if (alive.current) {
+        if (source === "heading" && (e as { status?: number }).status === 409) {
+          promptForName((e as Error).message);
+          return;
+        }
         setError((e as Error).message);
         setPhase(back);
         // The row remounts on the way back; put the caret where it was so
         // Escape / a corrected name work without a click first.
         if (back === "askName")
           requestAnimationFrame(() => nameRef.current?.select());
-        // A host-given name the server refused as TAKEN ("'reports' already
-        // exists", 409): the fix is in the host's field, so send the user
-        // there. Any other failure (a 500, the network) is not the name's
-        // fault, and a red field would say it was.
-        else if (exact && (e as { status?: number }).status === 409)
-          onNameNeeded?.();
       }
     }
   };
 
-  // First half: name the app. A host-given name is used as-is and no model
-  // is asked. Otherwise app-name.ts names it (haiku, then the prompt's own
-  // subject words when haiku cannot) and creation follows at once; only a
-  // prompt with no subject word at all leaves it empty-handed, and the
-  // composer then asks for a name.
+  // Ask for a name if automatic naming fails.
   const submit = async () => {
     if (!canSubmit) return;
     setError(null);
     setSessionError(null);
-    const given = givenName?.trim();
-    if (given) {
-      await createNamed(given, "idle", true);
+    setNameError(null);
+    if (dialog && givenName.trim()) {
+      await createNamed(givenName.trim(), "heading");
       return;
     }
     setPhase("naming");
     const named = await suggestAppName(prompt.trim());
     if (!alive.current) return;
     if (named.name) {
-      await createNamed(named.name, "idle");
+      await createNamed(named.name, "auto");
       return;
     }
     const why = named.claude ?? "none";
-    // A host with a name field takes it from here: its field goes red and
-    // takes focus, the prompt stays put, and the next Build arrives with
-    // `givenName` set. No ask row — the modal would then have two name inputs.
-    if (onNameNeeded) {
-      setError(nameAboveMsg(why));
-      setPhase("idle");
-      onNameNeeded();
+    if (dialog) {
+      promptForName(`${NAME_WHY[why]} — type a name above.`);
       return;
     }
     // Offer the prompt's own subject words when there are any (Claude Code
@@ -751,29 +685,20 @@ export function HeroComposer({
     requestAnimationFrame(() => nameRef.current?.select());
   };
 
-  // The host's Enter key reaches Build through this (see submitRef). Kept
-  // current every render: `submit` closes over this render's state.
-  if (submitRef) submitRef.current = submit;
-  // The "type a name above" banner is answered by typing a name above: clear
-  // THAT message when the host's name changes, and only that one — an
-  // attachment failure in `error` is still news.
-  useEffect(() => {
-    setError((e) => (e !== null && NAME_ABOVE_MSGS.has(e) ? null : e));
-  }, [givenName]);
-
   const nameOk = userNameError(nameDraft) === null;
   const confirmName = () => {
     if (phase !== "askName" || !nameOk) return;
     // The user typed this one, so it is exact: a 409 is an error to fix here,
     // not a cue to ship "reports-2" (see createNamed).
-    void createNamed(nameDraft.trim(), "askName", true);
+    void createNamed(nameDraft.trim(), "askName");
   };
   const cancelName = () => {
     setPhase("idle");
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
-  return (
+  if (dialog && !dialog.open) return null;
+  const content = (
     <div className="home-composer-wrap">
       <div
         className={
@@ -922,6 +847,7 @@ export function HeroComposer({
                     confirmName();
                   } else if (e.key === "Escape") {
                     e.preventDefault();
+                    e.stopPropagation();
                     cancelName();
                   }
                 }}
@@ -1053,7 +979,8 @@ export function HeroComposer({
           </svg>
         </button>
       </div>
-      {error && <ErrorBanner fix={nameGapFix(error)}>{error}</ErrorBanner>}
+      {nameError && <ErrorBanner>{nameError}</ErrorBanner>}
+      {error && <ErrorBanner>{error}</ErrorBanner>}
       {/* THE OTHER PLACE A USER REACHES FOR AN AGENT, and the one where being
           told to install it matters most: they typed what to build. The app
           folder is already there, so the card says so rather than reading as a
@@ -1074,38 +1001,38 @@ export function HeroComposer({
       )}
     </div>
   );
-}
-
-// The hero card itself — wordmark, headline, and the prompt composer.
-// Exported so /apps can show the exact same hero above its grid; `onCreated`
-// lets each page refresh its own app list once the folder exists.
-export function HomeHero({ onCreated }: { onCreated: () => void }) {
+  if (!dialog) return content;
   return (
-    <header className="home-hero">
-      {/* Fused mark + headline. The "App" wordmark that used to sit between
-          them is gone — the sidebar entry that got you here already names the
-          page — so the mark stands alone beside the tagline. Both theme
-          renders are in the DOM; CSS shows the one matching data-theme. */}
-      <h1 className="home-hero-brand">
-        <img
-          className="home-hero-logo home-hero-logo-dark"
-          src={logoMarkDark}
-          alt=""
-          aria-hidden="true"
+    <Modal
+      ariaLabel="New app"
+      title={
+        <input
+          ref={nameRef}
+          className="apps-new-name"
+          aria-label="App name (optional)"
+          aria-invalid={!!nameError}
+          placeholder="Untitled (optional)"
+          value={givenName}
+          disabled={busy}
+          onChange={(e) => {
+            setGivenName(e.target.value);
+            setNameError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void submit();
+          }}
         />
-        <img
-          className="home-hero-logo home-hero-logo-light"
-          src={logoMarkLight}
-          alt=""
-          aria-hidden="true"
-        />
-        <span className="home-hero-tagline">
-          Build your next <span className="home-hero-accent">local app</span>
-        </span>
-      </h1>
-      {/* The hero's only verb, prompt-first: describe the app right here
-          and a named, scaffolded folder + claude session comes back. */}
-      <HeroComposer onCreated={onCreated} />
-    </header>
+      }
+      dialogClassName="apps-new-dialog"
+      width="min(640px, 100%)"
+      plainBody
+      initialFocus={nameError ? nameRef : inputRef}
+      busy={phase === "naming" || phase === "creating"}
+      onClose={dialog.onClose}
+    >
+      {content}
+    </Modal>
   );
 }

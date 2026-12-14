@@ -113,6 +113,8 @@ export interface WorkspaceHostApi {
    *  it is another tab's page — the asking tab closes, the other is shown
    *  (shell/workspace mode-switch-host). */
   takeModeSwitch?(win: Window, url: string, defaultMode: string, how?: "dry" | "settle"): boolean;
+  /** Focus the open canvas catalog and retire the requesting editor tab. */
+  returnToCatalog?(win: Window): boolean;
   /** A tab frame's arrival URL naming a chat door (`_side=claude`,
    *  `_mode=claude`, a canvas task's `session_id`): the host opens that chat
    *  on the right when `win` is the shown tab, and answers the URL the tab
@@ -166,13 +168,6 @@ export interface WorkspaceHostApi {
   /** A new tab's new chat: what the rail's + opens — the Claude home, in the
    *  panel, of the active tab's place (a new tab has none: the Fused folder). */
   openClaudeHome?(): void;
-  /** A new tab's "+ New app": the New app composer, in a modal over the
-   *  WHOLE WINDOW — the host's document, where the sidebar opens the same
-   *  one — not inside the tab's frame. True when the host took it.
-   *  `onClosed` is called once the modal is gone without an app made: the
-   *  page takes its keyboard back (the modal held the focus in the host's
-   *  document, and a frame handed the focus back has no focused element). */
-  openNewApp?(onClosed?: () => void): boolean;
   /** Is a card of the window's rail up that a press into a frame closes
    *  (ClaudeRail `onCardPinned`)? A canvas tab asks before it hands its
    *  workbench frame the focus on a mere hover (§56 WS-47). */
@@ -249,6 +244,7 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     joinNextRight: () => impl?.joinNextRight?.(),
     openRight: (view, opts) => impl?.openRight?.(view, opts),
     takeHop: (url, role, win, hint) => impl?.takeHop?.(url, role, win, hint) ?? false,
+    returnToCatalog: (win) => impl?.returnToCatalog?.(win) ?? false,
     takeModeSwitch: (win, url, defaultMode, how) => impl?.takeModeSwitch?.(win, url, defaultMode, how) ?? false,
     adoptArrival: (win, url) => impl?.adoptArrival?.(win, url) ?? null,
     publishPlace: (win, info) => impl?.publishPlace?.(win, info),
@@ -265,7 +261,6 @@ export function bootWorkspaceHost(fallback: (url: string) => void): void {
     openTabs: (from) => impl?.openTabs?.(from) ?? [],
     switchToTab: (from, id) => impl?.switchToTab?.(from, id),
     openClaudeHome: () => impl?.openClaudeHome?.(),
-    openNewApp: (onClosed) => impl?.openNewApp?.(onClosed) ?? false,
     railCardPinned: () => impl?.railCardPinned?.() ?? false,
     panelChat: () => impl?.panelChat?.() ?? null,
     tasksDialog: (win, req) => impl?.tasksDialog?.(win, req) ?? null,

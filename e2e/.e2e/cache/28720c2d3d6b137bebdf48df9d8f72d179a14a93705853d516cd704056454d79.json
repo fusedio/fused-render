@@ -1,6 +1,6 @@
 {
   "schemaVersion": "trace-1",
-  "createdAt": "2026-12-10T11:08:53.902Z",
+  "createdAt": "2026-12-13T04:08:41.298Z",
   "payload": {
     "actions": [
       {
@@ -32,37 +32,41 @@
       "callIndex": 0,
       "agent": "default"
     },
-    "summary": "Hovered the Tasks tab to reveal its \"Close Tasks\" button and tapped it. The Tasks tab is gone; the tablist now shows only Home and Preferences (selected), and the URL is /preferences?_tabs=%2Fhome,.",
-    "startPath": "/tasks?_tabs=%2Fhome,.,%2Fpreferences",
-    "endPath": "/preferences?_tabs=%2Fhome,.",
+    "summary": "Hovered the Tasks tab to reveal its \"Close Tasks\" button and tapped it. The tablist now shows only Home and Templates, and the Templates tab is selected (path /templates?_tabs=%2Fhome,.). The Tasks tab is gone.",
+    "startPath": "/tasks?_tabs=%2Fhome,.,%2Ftemplates",
+    "endPath": "/templates?_tabs=%2Fhome,.",
     "endAnchors": [
       {
         "role": "button",
-        "name": "Close Preferences"
+        "name": "Close Templates"
       },
       {
         "role": "heading",
-        "name": "Preferences"
+        "name": "Templates"
       },
       {
-        "role": "searchbox",
-        "name": "Search settings",
-        "placeholder": "Search 64 settings"
+        "text": "Manage which templates render each file type, browse the template pool, and import or export user templates."
       },
       {
-        "text": "General"
+        "role": "button",
+        "name": "File bindings"
       },
       {
-        "text": "Integrations"
+        "role": "button",
+        "name": "Library"
       },
       {
-        "text": "Coding agents"
+        "role": "textbox",
+        "name": "Search by key or template…",
+        "placeholder": "Search by key or template…"
       },
       {
-        "text": "Chats & tasks"
+        "role": "button",
+        "name": "All"
       },
       {
-        "text": "Claude Code"
+        "role": "button",
+        "name": "Modified"
       }
     ],
     "goneAnchors": [
@@ -95,7 +99,7 @@
         "text": "New task"
       }
     ],
-    "endWaitMs": 13047,
+    "endWaitMs": 13675,
     "keyedBy": {
       "cacheSchema": "trace-1",
       "policyVersion": "conservative/6",

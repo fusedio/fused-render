@@ -878,3 +878,26 @@ def test_every_third_party_import_of_a_shared_body_is_declared_in_all_siblings(f
             elif normalized not in declared:
                 missing.add(imp)
         assert not missing, f"{name}: undeclared imports {missing}"
+
+
+_MLX_WHISPER_BODIES = ("mlx_whisper/worker.py", "worker_base.py", "stt_common.py",
+                       "vad.py", "diarize.py", "partial.py", "formats.py")
+
+
+def test_mlx_whisper_keeps_torch_out_of_its_venv():
+    """`mlx-whisper` declares `torch` for its checkpoint converter only, and that
+    one wheel was half the venv and most of every rebuild's download — the wait
+    users saw after an update moved the venv. The manifest overrides it away;
+    this pins both halves: the override stays, and nothing the runner runs
+    starts importing torch (which would then be missing at transcribe time)."""
+    with open(os.path.join(RUNNERS_DIR, "mlx_whisper", "pyproject.toml"), "rb") as handle:
+        overrides = tomllib.load(handle)["tool"]["uv"].get("override-dependencies", [])
+    assert "torch; sys_platform == 'never'" in overrides
+    for body in _MLX_WHISPER_BODIES:
+        with open(os.path.join(RUNNERS_DIR, body)) as handle:
+            tree = ast.parse(handle.read())
+        for node in ast.walk(tree):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            assert not any(n.split(".")[0] == "torch" for n in names), \
+                f"{body} imports torch, which the mlx_whisper venv no longer installs"

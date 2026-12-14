@@ -33,7 +33,6 @@ const stubStorage = (): void => {
 };
 beforeEach(() => {
   dropSharedPrefsRead();
-  pinnedPref = [];
   for (const k of Object.keys(store)) delete store[k];
   store["fused.tasks.workspace.collapsed"] = JSON.stringify({ clear: false, archived: false });
   stubStorage();
@@ -50,14 +49,13 @@ const task = (over: Partial<Task>): Task =>
     status: "done", unread: 0, started: 1, ...over,
   }) as Task;
 
-let pinnedPref: string[] = [];
 function serve() {
   const posts: { url: string; body: unknown }[] = [];
   globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     posts.push({ url, body });
     const reply: Record<string, unknown> = {
-      "/api/prefs": { pinned_tasks: pinnedPref },
+      "/api/prefs": {},
       "/api/tasks/ports": { ports: {} },
       "/api/tasks/holds": { holds: {} },
       "/api/tasks/archive": { ok: true, key: body?.key, cancelled: 0, filed: true },
@@ -93,7 +91,7 @@ test("rows run newest first, archived ones included", async () => {
   expect(rows.map((n) => n.props["data-key"])).toEqual(["b", "a", "c"]);
 });
 
-test("a draft row sits under Needs you, opens its form on a press, and cannot be pinned or archived", async () => {
+test("a draft row sits under Needs you, opens its form on a press, and cannot be archived", async () => {
   const posts = serve();
   const opened: string[] = [];
   const draft = task({
@@ -702,165 +700,40 @@ test("a PR status GitHub did not give adds no badge, no shimmer", async () => {
   resetPrStatusForTests();
 });
 
-// ---- Pins -------------------------------------------------------------------
+// ---- Favourites -------------------------------------------------------------
 const heads = (r: ReturnType<typeof create>) =>
   r.root.findAll((n) => typeof n.props.className === "string" && n.props.className.includes("ws-group-head"));
 
-test("a pinned task renders under the Pinned head, first", async () => {
-  pinnedPref = ["b"];
+test("a starred task renders under the Favourites head, first; an unstarred one does not", async () => {
   serve();
-  const r = await render([task({ key: "a", started: 2 }), task({ key: "b", started: 1, status: "needs_attention" })]);
-  expect(text(heads(r)[0])).toBe("Pinned1Select all");
-  const rows = r.root.findAll((n) => typeof n.props.className === "string" && /^ws-card( |$)/.test(n.props.className));
-  expect(rows[0].props["data-key"]).toBe("b");
-  expect(r.root.findByProps({ "data-key": "b" }).findByProps({ "aria-label": "Unpin" }).props["aria-pressed"]).toBe(true);
+  const r = await render([
+    task({ key: "a", started: 2 }),
+    task({ key: "b", started: 1, status: "needs_attention", starred: true, starred_at: 5 }),
+  ]);
+  expect(text(heads(r)[0])).toBe("Favourites1Select all");
+  expect(heads(r).map((h) => text(h)).filter((t) => t.startsWith("Favourites"))).toHaveLength(1);
+  const fav = r.root.findAll((n) => n.props["data-key"] === "b" && typeof n.props.className === "string");
+  expect(fav.length).toBeGreaterThan(0);
+  expect(r.root.findAllByProps({ "data-key": "a" }).length).toBeGreaterThan(0);
+  expect(heads(r).map((h) => text(h))).not.toContain("Pinned1Select all");
 });
 
-test("the pin button writes the new key list and does not select the card", async () => {
-  pinnedPref = ["b"];
-  const posts = serve();
-  const r = await render([task({ key: "a", started: 2, status: "needs_attention" }), task({ key: "b", started: 1, status: "needs_attention" })]);
-  const btn = r.root.findByProps({ "data-key": "a" }).findByProps({ "aria-label": "Pin to top" });
-  let stopped = false;
-  await act(async () => {
-    btn.props.onClick({ stopPropagation: () => (stopped = true) });
-  });
-  expect(stopped).toBe(true);
-  const put = posts.filter((p) => p.url === "/api/prefs" && p.body);
-  expect(put.map((p) => p.body)).toEqual([{ pinned_tasks: ["b", "a"] }]);
-  expect(text(heads(r)[0])).toBe("Pinned2Select all");
-});
-
-test("a failed pin write reverts the card", async () => {
+test("no card has a pin button", async () => {
   serve();
-  const base = globalThis.fetch;
-  globalThis.fetch = mock(async (url: string, init?: RequestInit) =>
-    url === "/api/prefs" && init?.method === "PUT"
-      ? new Response(JSON.stringify({ error: "nope" }), { status: 400 })
-      : base(url, init),
-  ) as unknown as typeof fetch;
-  const r = await render([task({ key: "a", status: "needs_attention" })]);
-  await act(async () => {
-    r.root.findByProps({ "aria-label": "Pin to top" }).props.onClick({ stopPropagation() {} });
-  });
-  expect(r.root.findAllByProps({ "aria-label": "Unpin" })).toHaveLength(0);
-  expect(heads(r).map((h) => text(h))).not.toContain("Pinned1");
+  const r = await render([task({ key: "a", started: 2, starred: true }), task({ key: "b", started: 1 })]);
+  expect(r.root.findAll((n) => typeof n.props.className === "string" && /\bws-pin\b/.test(n.props.className))).toHaveLength(0);
+  expect(r.root.findAllByProps({ "aria-label": "Pin to top" })).toHaveLength(0);
 });
 
-// ---- Pin hygiene --------------------------------------------------------------
-const putBodies = (posts: { url: string; body: unknown }[]) =>
-  posts.filter((p) => p.url === "/api/prefs" && p.body).map((p) => (p.body as { pinned_tasks: string[] }).pinned_tasks);
-const clickPin = (r: ReturnType<typeof create>, key: string, label: string) =>
-  act(async () => {
-    r.root.findByProps({ "data-key": key }).findByProps({ "aria-label": label }).props.onClick({ stopPropagation() {} });
-  });
-
-test("archiving a pinned task from the view drops its pin and persists the list", async () => {
-  pinnedPref = ["a", "other"];
-  const posts = serve();
-  const r = await render([task({ key: "a", title: "Fix it" })]);
-  const btn = r.root.findByProps({ className: "tasks-idslot" }).findByProps({ className: "tasks-act tasks-act--archive" });
-  await act(async () => {
-    btn.props.onClick({ stopPropagation() {} });
-  });
-  await act(async () => {});
-  expect(putBodies(posts)).toEqual([["other"]]);
-});
-
-test("a bulk archive drops the pins of the tasks it archived", async () => {
-  pinnedPref = ["k0"];
-  const posts = serve();
-  const r = await render(many(1));
-  await press(byClass(r, "tasks-group-check")[0] as never, "onCheckedChange");
-  await press(barButton(r, "Archive"));
-  expect(archived(posts)).toEqual(["k0"]);
-  expect(putBodies(posts)).toEqual([[]]);
-});
-
-test("every pin write prunes keys of tasks known to be archived", async () => {
-  pinnedPref = ["gone", "a"];
-  const posts = serve();
-  const r = await render([task({ key: "gone", status: "archived" }), task({ key: "a", status: "needs_attention" })]);
-  await clickPin(r, "a", "Unpin");
-  expect(putBodies(posts)).toEqual([[]]);
-});
-
-test("a failed write reverts only its own key; the last write carries the other toggle", async () => {
-  const posts = serve();
-  const base = globalThis.fetch;
-  let puts = 0;
-  globalThis.fetch = mock(async (url: string, init?: RequestInit) =>
-    url === "/api/prefs" && init?.method === "PUT" && puts++ === 0
-      ? (posts.push({ url, body: JSON.parse(String(init.body)) }),
-        new Response(JSON.stringify({ error: "nope" }), { status: 400 }))
-      : base(url, init),
-  ) as unknown as typeof fetch;
-  const r = await render([task({ key: "a", status: "needs_attention" }), task({ key: "b", status: "needs_attention", started: 0 })]);
-  await act(async () => {
-    r.root.findByProps({ "data-key": "a" }).findByProps({ "aria-label": "Pin to top" }).props.onClick({ stopPropagation() {} });
-    r.root.findByProps({ "data-key": "b" }).findByProps({ "aria-label": "Pin to top" }).props.onClick({ stopPropagation() {} });
-  });
-  await act(async () => {});
-  expect(putBodies(posts)).toEqual([["a", "b"], ["b"]]);
-  expect(r.root.findByProps({ "data-key": "b" }).findAllByProps({ "aria-label": "Unpin" }).length).toBeGreaterThan(0);
-  expect(r.root.findByProps({ "data-key": "a" }).findAllByProps({ "aria-label": "Unpin" })).toHaveLength(0);
-});
-
-// The page's Workspace and the rail's Tasks card's, both up (CodeRabbit,
-// 2026-11-08): a pin on one side shows on the other, and the other's next
-// write carries it — not its own stale copy.
-test("two Workspaces share one pin list: the second write carries the first's pin", async () => {
-  const posts = serve();
-  const rows = [task({ key: "a", status: "needs_attention" }), task({ key: "b", status: "needs_attention", started: 0 })];
-  const page = await render(rows);
-  const card = await render(rows);
-  await clickPin(page, "a", "Pin to top");
-  expect(card.root.findByProps({ "data-key": "a" }).findAllByProps({ "aria-label": "Unpin" }).length).toBeGreaterThan(0);
-  await clickPin(card, "b", "Pin to top");
-  await act(async () => {});
-  expect(putBodies(posts)).toEqual([["a"], ["a", "b"]]);
-  expect(page.root.findByProps({ "data-key": "b" }).findAllByProps({ "aria-label": "Unpin" }).length).toBeGreaterThan(0);
-});
-
-test("a toggle after a failed pin load re-reads the stored pins first, so they are not wiped", async () => {
-  const posts = serve();
-  const base = globalThis.fetch;
-  let gets = 0;
-  globalThis.fetch = mock(async (url: string, init?: RequestInit) =>
-    url === "/api/prefs" && init?.method !== "PUT" && gets++ === 0
-      ? new Response(JSON.stringify({ error: "down" }), { status: 500 })
-      : base(url, init),
-  ) as unknown as typeof fetch;
-  pinnedPref = ["x"];
-  const r = await render([task({ key: "a", status: "needs_attention" })]);
-  await clickPin(r, "a", "Pin to top");
-  await act(async () => {});
-  expect(putBodies(posts)).toEqual([["x", "a"]]);
-});
-
-test("if the pins cannot be read, a toggle sends no write", async () => {
-  const posts = serve();
-  const base = globalThis.fetch;
-  globalThis.fetch = mock(async (url: string, init?: RequestInit) =>
-    url === "/api/prefs" ? new Response(JSON.stringify({ error: "down" }), { status: 500 }) : base(url, init),
-  ) as unknown as typeof fetch;
-  const r = await render([task({ key: "a", status: "needs_attention" })]);
-  await clickPin(r, "a", "Pin to top");
-  await act(async () => {});
-  expect(putBodies(posts)).toEqual([]);
-  expect(r.root.findAllByProps({ "aria-label": "Unpin" })).toHaveLength(0);
-});
-
-test("n unfolds a folded Pinned group that holds the only task needing you", async () => {
-  pinnedPref = ["p"];
-  store["fused.tasks.workspace.collapsed"] = JSON.stringify({ pinned: true });
+test("n unfolds a folded Favourites group that holds the only task needing you", async () => {
+  store["fused.tasks.workspace.collapsed"] = JSON.stringify({ favourites: true });
   serve();
   const handlers: ((e: unknown) => void)[] = [];
   const realAdd = window.addEventListener;
   window.addEventListener = ((type: string, fn: (e: unknown) => void) => {
     if (type === "keydown") handlers.push(fn);
   }) as typeof window.addEventListener;
-  const r = await render([task({ key: "p", status: "needs_attention" }), task({ key: "w", status: "in_progress" })]);
+  const r = await render([task({ key: "p", status: "needs_attention", starred: true }), task({ key: "w", status: "in_progress" })]);
   window.addEventListener = realAdd;
   expect(r.root.findAllByProps({ "data-key": "p" })).toHaveLength(0);
   await act(async () => {

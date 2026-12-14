@@ -9,14 +9,17 @@ first) filling any gap below them; typing searches every app this machine
 knows — those, every app in the workspace (``app_listing.workspace_apps``,
 which covers the ``showcase`` and ``local`` tags), the linked folders
 (``registered_apps``). The same set the /apps hub shows — a ``.fused`` file
-is an installer, not an app (AF-14), and is not listed — and, by typing only,
-every bot (`_bot_registry`, ``kind: "bot"``, opened on the Bots page as the
-Dock opens one) and, with Canvases on, every canvas of the account, cloned
-or not (``kind: "canvas"``, opened in its editor) — and for "new canvas
+is an installer, not an app (AF-14), and is not listed — and, with Canvases
+on, every canvas of the account, cloned or not (``kind: "canvas"``, opened
+in its editor) — and for "new canvas
 <name>" a "Create canvas <name>" row at the top (`new_canvas_row`,
 ``kind: "new-canvas"``), which makes it in the Canvases catalog and opens it. Under the app rows, a non-empty query also lists files
 and folders from the file index (``file_results``): the home search box's
-engine, a handful of rows, opened in the explorer — and, with Canvases on,
+engine, a handful of rows, opened in the explorer — its own groups of BOTS
+(``bot_results``: every bot and every expert, ``kind: "bot"``, opened on the
+Bots page as the Dock opens one) and TASKS (``task_results``: the Tasks
+listing matched on title and number, ``kind: "task"``), so neither competes
+with the apps for their nine rows — and, with Canvases on,
 a few objects from the indexed S3 buckets (``remote_results``,
 ``kind: "s3"``: the Home search's "Fused assets" group), opened in the
 explorer at their ``s3://`` address. The bottom rows
@@ -440,11 +443,12 @@ def new_canvas_row(query: str) -> dict | None:
             "pinned": False, "recent": False, "running": False, "icon": None}
 
 
-def recent_rows(limit: int = MAX_RESULTS) -> list[dict]:
+def recent_rows(limit: int = MAX_RESULTS, *, with_opened_at: bool = False) -> list[dict]:
     """The recently opened apps, newest open first — Home's definition
     (`routers.apps.recent_apps`), so the panel and the Home strip never
     disagree about what was opened last. Folders carry the page's title the
     way desk rows do; ``pinned`` says whether the row is also on the desk.
+    ``with_opened_at`` adds each row's ``opened_at`` (the palette's recents).
     Never raises: a store that cannot be read is zero rows, and the desk
     still fills the empty query."""
     from fused_render import app_listing, current_apps
@@ -465,12 +469,16 @@ def recent_rows(limit: int = MAX_RESULTS) -> list[dict]:
     rows = []
     for a in apps:
         if a.get("kind") == "appfile":
-            rows.append(_appfile_row(a, recent=True))
-            continue
-        entry = a.get("entry")
-        title = app_listing.entry_title(entry) if entry else None
-        pinned = os.path.realpath(a["path"]) in desk
-        rows.append(_folder_row({**a, "title": title}, pinned=pinned, recent=True))
+            row = _appfile_row(a, recent=True)
+        else:
+            entry = a.get("entry")
+            title = app_listing.entry_title(entry) if entry else None
+            pinned = os.path.realpath(a["path"]) in desk
+            row = _folder_row({**a, "title": title}, pinned=pinned, recent=True)
+        if with_opened_at:
+            opened = a.get("opened_at")
+            row["opened_at"] = float(opened) if isinstance(opened, (int, float)) else None
+        rows.append(row)
     return rows
 
 
@@ -507,7 +515,8 @@ def desk_rows() -> list[dict]:
 def _bot_registry() -> list[dict]:
     """The bot rows: every listed bot (``dock._bot_rows``, the one bot.json
     reader the Dock uses too), pinned first by name (casefold, the Dock's
-    order), then the rest most recently updated first. Neither ``recent``
+    order), then the rest most recently updated first, then every expert
+    (`_expert_rows`). Neither ``recent``
     nor ``pinned`` is set: bots are found by TYPING only — the empty list,
     and so the nine global digit shortcuts, stay the recently opened apps.
     ``path`` is the bot id:
@@ -519,7 +528,7 @@ def _bot_registry() -> list[dict]:
         bots = dock._bot_rows()  # noqa: SLF001 — the Dock's reader, deliberately shared
     except Exception:  # noqa: BLE001 — see docstring
         logger.debug("bot rows failed", exc_info=True)
-        return []
+        return _expert_rows()  # the experts are their own store: still listed
     pinned = sorted((b for b in bots if b["pinned"]), key=lambda b: (b["name"].casefold(), b["id"]))
     rest = sorted((b for b in bots if not b["pinned"]), key=lambda b: -b["updated"])
 
@@ -529,7 +538,110 @@ def _bot_registry() -> list[dict]:
                 "status": b["status"], "running": b["running"],
                 "pinned": False, "recent": False}
 
-    return [row(b) for b in pinned + rest]
+    return [row(b) for b in pinned + rest] + _expert_rows()
+
+
+def _expert_rows() -> list[dict]:
+    """Every expert (`experts.store.all`, by name) as a bot row: the Bots page
+    lists them beside the bots and opens one at the same ``/bots/<id>``
+    (the left + menu rows them as bots too, D1638). Their working state is
+    the experts routes' business, not read here: idle. Never raises."""
+    from fused_render import dock
+    from fused_render.experts import store as experts_store
+
+    try:
+        specs = experts_store.all()
+    except Exception:  # noqa: BLE001 — an experts root that cannot be read is zero rows
+        logger.debug("expert rows failed", exc_info=True)
+        return []
+    return [{"kind": "bot", "id": s.id, "path": s.id, "url": dock.bot_view_path(s.id),
+             "name": s.name, "title": s.name, "icon": None, "face": s.face or {},
+             "status": "idle", "running": False, "expert": True,
+             "pinned": False, "recent": False} for s in specs]
+
+
+#: Bot rows shown for a non-empty query: their own group (``bots`` in the
+#: reply), under the apps — so a query that matches nine apps still finds them.
+BOT_RESULTS = 4
+
+
+def bot_results(query: str, limit: int = BOT_RESULTS) -> list[dict]:
+    """The bots and experts a typed query matches (`search`'s ranking); none
+    for an empty one — the empty list stays the recently opened apps."""
+    if not str(query or "").strip():
+        return []
+    return search(query, _bot_registry(), limit)
+
+
+# ---- tasks -----------------------------------------------------------------------------
+
+#: Task rows shown for a non-empty query (``tasks`` in the reply).
+TASK_RESULTS = 5
+
+#: What a task row carries for the in-app search's door (tasks-lib `taskHref`,
+#: the shell's one rule for where a task opens): the listing row's own fields.
+_TASK_DOOR_FIELDS = ("key", "session_id", "target", "project", "entry", "entry_origin",
+                     "canvas", "status")
+
+
+def task_page_for(key: str) -> str | None:
+    """The shell URL PATH a task row opens at where only a path will do (the
+    native panel, app.py ``_open_from_launcher``): the Tasks page with that
+    task's chat in its side panel (``/tasks?peek=<key>``, the "Open in Tasks"
+    deep link)."""
+    if not isinstance(key, str) or not key:
+        return None
+    return "/tasks?peek=" + urllib.parse.quote(key, safe="")
+
+
+def task_results(query: str, rows: list[dict], limit: int = TASK_RESULTS) -> list[dict]:
+    """The tasks a typed query matches among the Tasks listing's ``rows``
+    (routers/tasks.py `launcher_task_rows`): by title — a name that starts
+    with it, a word that does, the text inside it; no letters-in-order match,
+    which a long title answers for almost any query — or by number
+    (``TASK-012``). Open tasks before closed (archived) ones, then the better
+    match, then the most recently active. Drafts are not tasks here. None for
+    an empty query. Pure."""
+    q = str(query or "").strip().lower()
+    if not q:
+        return []
+    scored = []
+    for r in rows:
+        if not isinstance(r, dict) or r.get("kind") == "draft" or not r.get("key"):
+            continue
+        title = str(r.get("title") or "").strip()
+        tid = str(r.get("task_id") or "")
+        score = _score(q, {"name": title})
+        if score is not None and score >= 30:
+            score = None
+        # By number only when the query has a digit: every id reads "TASK-…",
+        # so "t" or "task" alone would match them all.
+        if tid and any(c.isdigit() for c in q) and q in tid.lower() and (score is None or score > 5):
+            score = 5
+        if score is None:
+            continue
+        closed = r.get("status") == "archived"
+        try:
+            at = float(r.get("last_active") or r.get("started") or 0)
+        except (TypeError, ValueError):
+            at = 0.0
+        scored.append((closed, score, -at, len(scored), r))
+    scored.sort(key=lambda t: t[:4])
+    return task_rows_for([t[4] for t in scored[:limit]])
+
+
+def task_rows_for(rows: list[dict]) -> list[dict]:
+    """Launcher task rows (the shape the search emits) for listing ``rows``, in order."""
+    out = []
+    for r in rows:
+        key = str(r["key"])
+        title = str(r.get("title") or "").strip() or str(r.get("task_id") or "") or "Untitled task"
+        out.append({"kind": "task", "id": str(r.get("task_id") or ""), "path": key,
+                    "url": task_page_for(key), "name": title, "title": title,
+                    "status": str(r.get("status") or ""), "icon": None, "running": False,
+                    "pinned": False, "recent": False,
+                    "task": {f: r.get(f) for f in _TASK_DOOR_FIELDS}})
+    return out
 
 
 def _registry_uncached() -> list[dict]:
@@ -591,9 +703,7 @@ def _registry_uncached() -> list[dict]:
                 continue
             seen.add(k)
             rows.append(_canvas_row(env, name, clone_dir, pinned=False))
-    # Bots last, search-only (`_bot_registry`): a bot id is not a path, so it
-    # is not run through the realpath dedupe above.
-    rows.extend(_bot_registry())
+    # Bots are not here: they are their own group (`bot_results`).
     return rows
 
 
@@ -609,9 +719,6 @@ def registry(running=frozenset()) -> list[dict]:
     never-opened one with the same match.
 
     Rows: ``{path, url, name, title, kind, pinned, recent, running, icon}``.
-    Bot rows (`_bot_registry`) add ``id``, ``face``, ``status``; their
-    ``running`` is the bot's own status, not a window, so ``running``
-    (window paths) is not applied to them.
     """
     global _cache
     now = time.monotonic()
@@ -622,8 +729,7 @@ def registry(running=frozenset()) -> list[dict]:
             rows = _registry_uncached()
             _cache = (now, rows)
     running_abs = {os.path.realpath(p) for p in running}
-    return [r if r.get("kind") == "bot"
-            else {**r, "running": os.path.realpath(r["path"]) in running_abs} for r in rows]
+    return [{**r, "running": os.path.realpath(r["path"]) in running_abs} for r in rows]
 
 
 def invalidate() -> None:
@@ -638,6 +744,9 @@ def invalidate() -> None:
 def _subsequence(q: str, s: str) -> bool:
     it = iter(s)
     return all(ch in it for ch in q)
+
+
+_SUBSEQUENCE_TIER = 30  # `_score` at or above this = letters-in-order only (D1667)
 
 
 def _score(q: str, row: dict) -> int | None:
@@ -660,6 +769,12 @@ def _score(q: str, row: dict) -> int | None:
         score += penalty
         if best is None or score < best:
             best = score
+    # A page row's other words ("settings" for a Preferences group): a match there ranks just under a name's (a prefix under its word-start tier, a substring under its substring tier).
+    for word in row.get("keywords") or ():
+        w = str(word).lower()
+        score = 15 if w.startswith(q) else 25 if q in w else None
+        if score is not None and (best is None or score < best):
+            best = score
     return best
 
 
@@ -677,6 +792,9 @@ def search(query: str, rows: list[dict], limit: int = MAX_RESULTS) -> list[dict]
         s = _score(q, r)
         if s is not None:
             scored.append((s, i, r))
+    # Letters-in-order hits (score 30/31, D1667) are a fallback: typing only narrows, so they show only when nothing better matched.
+    if any(t[0] < _SUBSEQUENCE_TIER for t in scored):
+        scored = [t for t in scored if t[0] < _SUBSEQUENCE_TIER]
     scored.sort(key=lambda t: (t[0], t[1]))
     return [r for _s, _i, r in scored[:limit]]
 
@@ -758,7 +876,15 @@ def path_row(query: str) -> dict | None:
     return None
 
 
-def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
+#: The type filter's file list (``type=file``): a screenful, with the count of
+#: what else matched (`RANK_FETCH` hits are fetched to say it).
+FILE_FILTER_RESULTS = 20
+#: Home's `RANK_FETCH_LIMIT`: how many hits a counted file search fetches.
+RANK_FETCH = 200
+
+
+def file_results(query: str, limit: int = FILE_RESULTS, exclude=(), total: bool = False,
+                 sizes: bool = False) -> dict:
     """Files and folders under ``~`` matching ``query``, from the file index
     — the ranked engine behind the shell's home search (`_rank_body`, so
     ``~``/``/`` bases, whitespace wildcards and the mount guard all behave
@@ -771,7 +897,10 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
     empty query, a missing index, a closed engine, an import failure on a
     build without duckdb all read as zero rows. App search must not fail
     because file search did. ``exclude`` holds paths already shown as app
-    rows, so an app folder is not listed twice."""
+    rows, so an app folder is not listed twice. ``total`` fetches
+    `RANK_FETCH` hits and adds ``total`` (how many came back) and ``more``
+    (the index says it cut the matches off) to the reply, still keeping only ``limit`` rows;
+    ``sizes`` puts each hit's ``size`` (bytes or None) on its row."""
     q = str(query or "").strip()
     if not q:
         return {"files": [], "reason": ""}
@@ -782,7 +911,8 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
         cfg = load_config()
         root = os.path.expanduser(FILE_SEARCH_ROOT)
         # A few over the cap: the app-row overlap is dropped below.
-        out = _rank_body(cfg, root, q, limit=limit + len(exclude) + 4)
+        out = _rank_body(cfg, root, q,
+                         limit=RANK_FETCH if total else limit + len(exclude) + 4)
         base = str(out.get("base") or root)
         if not out.get("hits"):
             # `_rank_body` only ever says `uncovered`/`package`; "a scan is
@@ -800,10 +930,19 @@ def file_results(query: str, limit: int = FILE_RESULTS, exclude=()) -> dict:
         path = os.path.join(base, rel) if rel else base
         if os.path.realpath(path) in skip:
             continue
-        rows.append(_file_row(path, bool(hit.get("is_dir"))))
+        row = _file_row(path, bool(hit.get("is_dir")))
+        if sizes:
+            size = hit.get("size")
+            row["size"] = size if isinstance(size, int) else None
+        rows.append(row)
         if len(rows) >= limit:
             break
-    return {"files": rows, "reason": str(out.get("reason") or "")}
+    reply = {"files": rows, "reason": str(out.get("reason") or "")}
+    if total:
+        n = len(out.get("hits") or [])
+        reply["total"] = n
+        reply["more"] = bool(out.get("truncated"))  # the index's own flag: exactly-RANK_FETCH matches are not "more"
+    return reply
 
 
 # ---- indexed S3 buckets ------------------------------------------------------------
@@ -881,6 +1020,347 @@ def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
 
     hits = [h for h in (out.get("hits") or []) if addressable(str(h.get("key") or ""))]
     return [_remote_row(h) for h in hits[:limit]]
+
+
+# ---- type filters and the Cmd+K palette -------------------------------------------
+
+#: The `type` values of GET /api/launcher: one group, searched on its own.
+#: ``page`` (the Pages filter) is Cmd+K's alone: the native page ignores it.
+FILTER_TYPES = ("file", "app", "canvas", "task", "bot", "s3", "page")
+
+#: Rows per group in the palette's empty-state recents.
+PALETTE_RECENTS = 4
+# A type chip on with nothing typed lists that one type's recents, a longer page than a section.
+PALETTE_FILTER_RECENTS = 9
+# ...and when that type has no recents, its first few items instead (never mixed with recents).
+PALETTE_FILTER_FALLBACK = 6
+
+#: A row opened within this many seconds takes the recency lift in `mixed_rank`.
+_RECENT_WINDOW_S = 48 * 3600.0
+
+
+#: Pages in Cmd+K's one mixed list (the Pages filter lists them all).
+PAGE_MIXED_RESULTS = 5
+
+#: The shell's top-level pages Cmd+K can open: (url, name). Only top-level pages: no Preferences groups or AI Models tabs (D1666).
+_TOP_PAGES = (
+    ("/home", "Home"), ("/tasks", "Tasks"), ("/bots", "Bots"), ("/canvases", "Canvases"),
+    ("/apps", "Apps"), ("/marketplace", "Community"), ("/marketplace/installed", "Installed apps"),
+    ("/skills", "Skills"), ("/claude-config", "Claude Code config"), ("/templates", "Templates"),
+    ("/preferences", "Preferences"), ("/ai-models", "AI Models"),
+)
+_PAGE_KEYWORDS = {"/preferences": ("settings", "preferences"), "/ai-models": ("ai", "models"), "/skills": ("settings",), "/claude-config": ("settings",),
+                  "/templates": ("settings",), "/marketplace": ("marketplace", "store"),
+                  "/marketplace/installed": ("community",)}
+
+
+def _monitor_offered() -> bool:
+    try:
+        from fused_render.shell import prefs
+
+        return bool(prefs.monitor_enabled())
+    except Exception:  # noqa: BLE001 — a page that cannot be asked about is left out
+        return False
+
+
+def page_rows() -> list[dict]:
+    """The shell's pages as launcher rows (``kind: "page"``) — Cmd+K only: the
+    top-level pages only (one Preferences row, one AI Models row; no settings
+    groups or tabs, D1666). Monitor only while its flag is on. ``subtitle`` is the grey line;
+    ``keywords`` are extra words a search matches (`_score`)."""
+    def row(url: str, name: str, subtitle: str, keywords: tuple[str, ...] = ()) -> dict:
+        return {"kind": "page", "name": name, "title": name, "path": "", "url": url, "subtitle": subtitle,
+                "keywords": list(keywords), "pinned": False, "recent": False, "running": False, "icon": None}
+
+    top = [(u, n) for u, n in _TOP_PAGES if u != "/canvases" or _canvases_offered()]
+    if _monitor_offered():
+        top.append(("/monitor", "Monitor"))
+    # The url's path is searchable too: "claude-config", "ai-models/engines", "claude-cli".
+    def path_words(url: str) -> tuple[str, ...]:
+        path, _, query = url.partition("?")
+        words = [path.strip("/")] + path.strip("/").split("/") + [query.partition("=")[2]]
+        return tuple(dict.fromkeys(w for w in words if w))
+
+    def home_words() -> tuple[str, ...]:
+        return (_flavor.display_name(), "shell")
+
+    rows = [row(u, n, u, _PAGE_KEYWORDS.get(u, ()) + path_words(u) + (home_words() if u == "/home" else ()))
+            for u, n in top]
+    return rows
+
+
+def page_results(query: str, limit: int, *, fuzzy: bool = True) -> list[dict]:
+    """The page rows `query` matches, best first (`search`). With ``fuzzy`` off,
+    only a prefix, word-start or substring match counts: the mixed list does
+    not want a page for every query whose letters happen to appear in order in
+    a page's name."""
+    rows = page_rows()
+    if not str(query or "").strip():
+        return rows[:limit]
+    q = str(query).strip().lower()
+    if not fuzzy:
+        rows = [r for r in rows if (_score(q, r) or 0) < 30 and _score(q, r) is not None]
+    return search(query, rows, limit=limit)
+
+
+def filtered_apps(query: str, kind: str, running=frozenset()) -> list[dict]:
+    """The ``app`` or ``canvas`` type filter's rows. ``app``: `results`
+    narrowed to app folders, app files and the home rows. ``canvas``: the
+    canvas rows (and the "new canvas" row, which leads) — searched in a
+    registry cut down to canvases first, so the nine-row cap is not spent on
+    apps. Empty when canvases are off."""
+    if kind == "app":
+        # Searched in a registry cut down to non-canvases first (as `results`
+        # otherwise would, minus the canvas rows that crowd the cap).
+        pool = [r for r in registry(running) if r.get("kind") != "canvas"]
+        if not str(query or "").strip():
+            rows = list(search(query, pool)) + home_rows()
+        else:
+            rows = list(search(query, pool + home_rows()))
+        return [r for r in rows
+                if r.get("kind") in ("app", "appfile") or r.get("home")]
+    if kind == "canvas":
+        if not _canvases_offered():
+            return []
+        pool = [r for r in registry(running) if r.get("kind") == "canvas"]
+        rows = search(query, pool)
+        create = new_canvas_row(query)
+        return ([create] + rows)[:MAX_RESULTS] if create is not None else rows
+    return []
+
+
+def _opened_epoch(iso) -> float | None:
+    from datetime import datetime, timezone
+
+    try:
+        d = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.timestamp()
+
+
+def _recent_file_rows(limit: int) -> list[dict]:
+    """The file recents (`shell/recents`), newest first, each row's
+    ``opened_at`` the entry's open time. App entry pages and files that are
+    gone are skipped; the existence checks stop at the store's own
+    ``CHECK_BUDGET_S``. Never raises."""
+    try:
+        from fused_render.shell import recents
+
+        entries = recents._read()["entries"]  # noqa: SLF001
+        deadline = time.monotonic() + recents.CHECK_BUDGET_S
+        rows: list[dict] = []
+        for e in entries:
+            if len(rows) >= limit or time.monotonic() > deadline:
+                break
+            url = e.get("url")
+            if not isinstance(url, str):
+                continue
+            path = recents._decoded_fs_path(url)  # noqa: SLF001
+            if path is None or recents._is_app_entry(path):  # noqa: SLF001
+                continue
+            if not recents._local_exists(path):  # noqa: SLF001
+                continue
+            row = _file_row(path, os.path.isdir(path))
+            row["size"] = None
+            row["opened_at"] = _opened_epoch(e.get("openedAt"))
+            rows.append(row)
+        return rows
+    except Exception:  # noqa: BLE001 — an unreadable store is no recents
+        logger.debug("recent files failed", exc_info=True)
+        return []
+
+
+def stamp_file_recency(rows: list[dict]) -> None:
+    """Stamp ``opened_at`` (epoch seconds) onto the file rows whose path is in
+    the file recents, so `mixed_rank` lifts them. In place; never raises, an
+    empty or unreadable store is a no-op."""
+    try:
+        from fused_render.shell import recents
+
+        opened: dict[str, float] = {}
+        for e in recents._read()["entries"]:  # noqa: SLF001
+            url = e.get("url")
+            if not isinstance(url, str):
+                continue
+            path = recents._decoded_fs_path(url)  # noqa: SLF001
+            t = _opened_epoch(e.get("openedAt"))
+            if path is not None and t is not None:
+                opened.setdefault(_file_row(path, False)["path"], t)
+        if not opened:
+            return
+        for r in rows:
+            t = opened.get(r.get("path"))
+            if t is not None and r.get("opened_at") is None:
+                r["opened_at"] = t
+    except Exception:  # noqa: BLE001
+        logger.debug("stamp file recency failed", exc_info=True)
+
+
+def _recent_canvas_rows(limit: int) -> list[dict]:
+    """No canvas-open history exists: the clones on this machine, the most
+    recently touched clone dir first (``opened_at`` is None — it is not an
+    open time). Empty when canvases are off. Never raises."""
+    if not _canvases_offered():
+        return []
+    try:
+        from fused_render import canvases as canvases_mod
+
+        def mtime(c: tuple[str, str, str]) -> float:
+            try:
+                return os.stat(c[2]).st_mtime
+            except OSError:
+                return 0.0
+
+        clones = sorted(canvases_mod.cloned_canvases(), key=mtime, reverse=True)[:limit]
+        rows = []
+        for env, name, clone_dir in clones:
+            row = _canvas_row(env, name, clone_dir, pinned=False)
+            row["opened_at"] = None
+            rows.append(row)
+        return rows
+    except Exception:  # noqa: BLE001
+        logger.debug("recent canvases failed", exc_info=True)
+        return []
+
+
+def palette_recents(limit: int = PALETTE_RECENTS, tasks: list[dict] | None = None,
+                    only: str | None = None) -> dict:
+    """The Cmd+K palette's empty state: ``{"canvases", "files", "apps",
+    "tasks"}``, each at most ``limit`` rows, newest first, every row with
+    ``opened_at`` (epoch seconds or None). A section with no history is empty
+    (the view hides it); nothing is added to fill one. ``tasks`` are the
+    caller's launcher task rows, newest first. ``only`` (one of those keys)
+    fills that list alone and leaves the others empty without reading them.
+    Never raises."""
+    def want(k: str) -> bool:
+        return only is None or only == k
+
+    apps: list[dict] = []
+    if want("apps"):
+        try:
+            apps = recent_rows(limit, with_opened_at=True)[:limit]
+        except Exception:  # noqa: BLE001 — recent_rows never raises; belt and braces
+            apps = []
+    return {"canvases": _recent_canvas_rows(limit) if want("canvases") else [],
+            "files": _recent_file_rows(limit) if want("files") else [],
+            "apps": apps, "tasks": list(tasks or [])[:limit] if want("tasks") else []}
+
+
+def filter_all(key: str, limit: int = FILE_FILTER_RESULTS) -> list[dict]:
+    """A type chip with nothing typed (D1667): the WHOLE type, so typing only
+    narrows it. ``apps`` / ``canvases``: the recents first (their order), then
+    every other row of the type in registry order; ``bots``: `_bot_registry`.
+    At most ``limit``. Never raises."""
+    try:
+        if key == "bots":
+            return _bot_registry()[:limit]
+        if key == "apps":
+            first = recent_rows(limit, with_opened_at=True)[:limit]
+            rest = [r for r in registry() if r.get("kind") in ("app", "appfile")]
+        elif key == "canvases":
+            first = _recent_canvas_rows(limit)
+            rest = [r for r in registry() if r.get("kind") == "canvas"]
+        else:
+            return []
+        seen = {r.get("path") for r in first}
+        out = list(first)
+        for r in rest:
+            if r.get("path") not in seen:
+                seen.add(r.get("path"))
+                out.append({**r, "opened_at": None})
+        return out[:limit]
+    except Exception:  # noqa: BLE001
+        logger.debug("filter_all failed", exc_info=True)
+        return []
+
+
+def filter_fallback(key: str) -> list[dict]:
+    """What a type chip lists with nothing typed and no recents of that type
+    (``key`` as `palette_recents` names it): ``apps`` — the desk's apps, then
+    the registry's app/appfile rows, de-duplicated by path; ``files`` — the
+    existing Desktop, Documents and Downloads folders; ``bots`` — the first
+    bots in `_bot_registry` order. At most ``PALETTE_FILTER_FALLBACK``; none
+    for any other key. Never raises."""
+    n = PALETTE_FILTER_FALLBACK
+    try:
+        if key == "apps":
+            seen: set[str] = set()
+            out: list[dict] = []
+            reg = [r for r in registry() if r.get("kind") in ("app", "appfile")]
+            for r in [r for r in desk_rows() if r.get("kind") != "canvas"] + reg:
+                if r.get("kind") == "canvas" or r.get("path") in seen:
+                    continue
+                seen.add(r.get("path"))
+                out.append({**r, "opened_at": None})
+            return out[:n]
+        if key == "files":
+            home = os.path.expanduser("~")
+            rows = []
+            for d in ("Desktop", "Documents", "Downloads"):
+                path = os.path.join(home, d)
+                if os.path.isdir(path):
+                    row = _file_row(path, True)
+                    row["size"] = None
+                    row["opened_at"] = None
+                    rows.append(row)
+            return rows[:n]
+        if key == "bots":
+            return _bot_registry()[:n]
+    except Exception:  # noqa: BLE001 — a fallback that fails is no fallback
+        logger.debug("filter fallback failed", exc_info=True)
+    return []
+
+
+def _name_score(q: str, name: str) -> int:
+    """The row-name ladder for files and objects: 0 prefix, 10 word start, 20
+    substring; 40 when the name does not hold the whole query (a path match,
+    a glob, a multi-word query)."""
+    s = name.lower()
+    if not s or not q:
+        return 40
+    if s.startswith(q):
+        return 0
+    if any(w.startswith(q) for w in re.split(r"[\s\-_.]+", s) if w):
+        return 10
+    if q in s:
+        return 20
+    return 40
+
+
+def mixed_rank(query: str, groups: dict, now: float | None = None) -> list[dict]:
+    """ONE ranked list from the palette's groups (``apps`` — app, canvas, home
+    and new-canvas rows —, ``bots``, ``tasks``, ``files``, ``remote``, ``pages`` (at most
+    `PAGE_MIXED_RESULTS`), in that order, which is also the tiebreak between groups). Lower scores lead:
+    `_score` for the first three groups (25 for a row it rejects but its own
+    group matched, e.g. a task found by number), `_name_score` for files and
+    objects; then -5 for apps, app files, canvases and pages, -3 for a recent or
+    recently opened row (48h). A "new canvas" row always leads. At most
+    `MAX_RESULTS`; the sort is stable, so a group keeps its own order."""
+    q = str(query or "").strip().lower()
+    now = time.time() if now is None else now
+    scored = []
+    for gi, key in enumerate(("apps", "bots", "tasks", "files", "remote", "pages")):
+        for i, row in enumerate((groups.get(key) or [])[:PAGE_MIXED_RESULTS] if key == "pages"
+                                else groups.get(key) or []):
+            if key in ("files", "remote"):
+                score = _name_score(q, row.get("name") or "")
+            else:
+                score = _score(q, row)
+                if score is None:
+                    score = 25
+            if row.get("kind") in ("app", "appfile", "canvas", "page"):
+                score -= 5
+            opened = row.get("opened_at")
+            if row.get("recent") or (isinstance(opened, (int, float))
+                                     and 0 <= now - opened <= _RECENT_WINDOW_S):
+                score -= 3
+            lead = 0 if row.get("kind") == "new-canvas" else 1
+            scored.append(((lead, score, gi, i), row))
+    scored.sort(key=lambda t: t[0])
+    return [r for _k, r in scored[:MAX_RESULTS]]
 
 
 # ---- the panel beside the Claude rail ---------------------------------------------

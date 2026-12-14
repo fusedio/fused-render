@@ -77,7 +77,7 @@ import {
 } from "./schedule-lib";
 import type { BoardColumn, BoardLane, RunStatus } from "./schedule-lib";
 import { canvasPagePath } from "@apps/canvases/api";
-import { usageLimitCaption } from "@platform/lib/usage-limit";
+import { isUsageLimited, usageLimitCaption } from "@platform/lib/usage-limit";
 import { oneLine, SUMMARY_LINE_MAX } from "@platform/lib/one-line";
 
 // How many messages the LISTING carries per task — the server's window, not a
@@ -2481,6 +2481,46 @@ export function isFailedTask(task: Pick<Task, "status" | "kind" | "failed">): bo
 }
 
 /**
+ * DOES THIS TASK'S CHAT OFFER THE WAY OUT ABOVE ITS COMPOSER? (D1668; owner,
+ * 2026-12-14: "task in red >> have retry or mark as archive when task is
+ * red".) Every task in the Blocked lane, the usage-limited one included
+ * (owner, 2026-12-14: "all blocked should have retry mark as archived
+ * banner"; its own Retry now in the chat stays as it is). A run parked on a
+ * card is `needs_attention` (the card is its way out), and a Done task whose
+ * ring is red (`failed`) has already been moved on from, and is not in the
+ * inbox.
+ */
+export function showsStuckBanner(task: Pick<Task, "status" | "kind" | "blocked_reason">): boolean {
+  return taskColumn(task) === "blocked";
+}
+
+/** The banner's line: the row carries no failure text of its own (the
+ *  transcript above shows the error), so one plain sentence. */
+export const STUCK_TASK_LINE = "This task stopped with an error.";
+
+/** The line for a task the plan's usage limit stopped: not an error. */
+export const STUCK_LIMIT_LINE = "This task hit the usage limit.";
+
+/** Which of the two lines a blocked task's banner reads. */
+export function stuckTaskLine(task: Pick<Task, "status" | "kind" | "blocked_reason">): string {
+  return isUsageLimited(task) ? STUCK_LIMIT_LINE : STUCK_TASK_LINE;
+}
+
+/** The drops `performRetry` (ScheduleTaskViews) performs: fire a waiting
+ *  message, or re-run the one whose run broke. */
+export type RetryAction = Extract<DropAction, { kind: "run" | "resend" | "resay" }>;
+
+/** THE RED CHAT'S RETRY IS THE BOARD'S BLOCKED → IN PROGRESS DROP (D1668):
+ *  exactly `dropAction(task, "in_progress")` — a message already waiting on the
+ *  task is fired (`run`, `runNowTarget`), else the broken one is sent again
+ *  (`rerunAction`) — offered exactly when that drop would be, and null (no
+ *  Retry) when it would not. */
+export function stuckRetryAction(task: Task): RetryAction | null {
+  const a = dropAction(task, "in_progress");
+  return a && (a.kind === "run" || a.kind === "resend" || a.kind === "resay") ? a : null;
+}
+
+/**
  * Whether this task is waiting on the READER — a permission or question card
  * raised by its live run that nobody has answered (server: tasks.py
  * `_parked_runs`).
@@ -3617,8 +3657,13 @@ export function projectMatches(path: string, query: string): boolean {
 
 
 /** The transcript search's answer: task key → the token texts its
- *  conversation holds (`useTranscriptSearch`). */
-export type TranscriptHits = { get(key: string): ReadonlySet<string> | undefined };
+ *  conversation holds (`useTranscriptSearch`). `answered`: the token texts
+ *  the server LOOKED UP (it caps how many); null when it did not say (an
+ *  older server: every one asked). */
+export type TranscriptHits = {
+  get(key: string): ReadonlySet<string> | undefined;
+  answered?: ReadonlySet<string> | null;
+};
 
 // TODO: follow the Explorer's search ORDERING here too — a title match and a
 // path-only match rank the same today, and the Explorer ranks the name first.
@@ -3629,15 +3674,10 @@ export type TranscriptHits = { get(key: string): ReadonlySet<string> | undefined
 // this row carries. A token is satisfied by the row's fields OR by that answer
 // (so one word can be in the title and the next only in the thread); every
 // token must be. The Status, Project and Draft facets still apply first.
-//
-// `searchV2` false is the page with `task_search_enabled` off (D1608): the
-// search is the plain substring test it was before (`legacyTextMatches`), and
-// `transcriptHits` is not read.
 export function taskMatches(
   task: Task,
   filters: TaskFilters,
   transcriptHits?: TranscriptHits | null,
-  searchV2 = true,
 ): boolean {
   // By LANE (schedule-lib.laneOf): the Status menu offers the Board's lanes,
   // and a Blocked tick means everything the Blocked lane holds — the run that
@@ -3655,37 +3695,17 @@ export function taskMatches(
   // nothing at all about a row, ON keeps only the rows carrying unsent words of
   // any of the three sorts (`hasDraft`; design.md, Round 2).
   if (filters.draft && !hasDraft(task)) return false;
-  if (!searchV2) return legacyTextMatches(task, filters.search);
   const q = parsedSearch(filters.search);
   if (q.tokens.length === 0) return true;
   const said = transcriptHits?.get(task.key);
+  // A token the server did NOT look up (past its cap: `MAX_TOKENS`) is
+  // unknown, never a non-match: it may be deep in the conversation, which
+  // only the server reads (review, #2924).
+  const answered = transcriptHits?.answered;
+  const unknown = (t: SearchToken) => !!answered && !answered.has(t.text);
   // Only a token the index was ASKED can be satisfied by its answer: a PR
   // token shares its text with a quoted twin that was (review, PR #2797).
-  return q.tokens.every((t) => tokenOnTask(task, t) || (asksServer(t) && !!said?.has(t.text)));
-}
-
-/**
- * THE SEARCH BEFORE D1608, kept whole as the off path of `task_search_enabled`:
- * one case-folded substring over the row's fields and the messages it holds.
- */
-function legacyTextMatches(task: Task, search: string): boolean {
-  const q = search.trim().toLowerCase();
-  if (!q) return true;
-  return (
-    task.title.toLowerCase().includes(q) ||
-    // TASK-002 is a designed, printed identifier — searching it is how a
-    // person uses it.
-    task.task_id.toLowerCase().includes(q) ||
-    task.project.toLowerCase().includes(q) ||
-    task.target.toLowerCase().includes(q) ||
-    // The bodies we hold. A thread the user has not expanded is only searched
-    // as far as its three newest, which is the same window the row shows.
-    (task.messages ?? []).some((m) => m.body.toLowerCase().includes(q)) ||
-    // A session uuid is never PRINTED (it reads as a second, competing ID
-    // scheme beside TASK-n) but stays findable: someone holding one from a log
-    // or a URL can paste it in and land on the row.
-    task.session_id.toLowerCase().includes(q)
-  );
+  return q.tokens.every((t) => tokenOnTask(task, t) || (asksServer(t) && (!!said?.has(t.text) || unknown(t))));
 }
 
 /** `parseSearch`, remembered for the last string: the filter asks it once per
@@ -3815,10 +3835,8 @@ export function filterTasks(
   tasks: Task[],
   filters: TaskFilters,
   transcriptHits?: TranscriptHits | null,
-  /** `task_search_enabled` (D1608); false filters as before it. */
-  searchV2 = true,
 ): Task[] {
-  return tasks.filter((t) => taskMatches(t, filters, transcriptHits, searchV2));
+  return tasks.filter((t) => taskMatches(t, filters, transcriptHits));
 }
 
 // ---- per-lane order (the Board's one exception) -------------------------------

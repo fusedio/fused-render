@@ -1671,6 +1671,10 @@ export interface Prefs {
   // (opt-in, default off — shell/prefs.py `tasks_left_enabled`). OPTIONAL: an
   // older server answers without it; tasks-left-flag.ts reads absence as off.
   tasks_left_enabled?: boolean;
+  // Whether the left bar's list under its + is an INBOX (opt-in, default off
+  // — shell/prefs.py `tasks_inbox_enabled`, D1632). OPTIONAL: an older server
+  // answers without it; tasks-inbox-flag.ts reads absence as off.
+  tasks_inbox_enabled?: boolean;
   // Whether the process Monitor is OFFERED (opt-in, default off —
   // shell/prefs.py `monitor_enabled`): the status bar's System chip and the
   // /monitor page. Gates the entry points, not /api/system/activity. OPTIONAL:
@@ -1711,13 +1715,6 @@ export interface Prefs {
   // Stable AI titles: Tasks rows titled only by the stable `title` (`task_summary_titles_enabled`,
   // shell/prefs.py; off by default). Optional: absent reads as off.
   task_summary_titles?: { enabled: boolean };
-  // The rail's task rows say their folder pill after the title
-  // (`task_row_place_end_enabled`, shell/prefs.py; Experimental, off by
-  // default). Optional: absent reads as off.
-  task_row_place_end?: { enabled: boolean };
-  // Search conversations on the Tasks page (`task_search_enabled`, shell/prefs.py;
-  // off by default, D1608). Optional: absent reads as off.
-  task_search?: { enabled: boolean };
   // Lean Claude sessions (`claude_strict_mcp_enabled`, shell/prefs.py; OFF by
   // default). Optional: absent (older server) reads as off.
   claude_strict_mcp?: { enabled: boolean };
@@ -1738,9 +1735,6 @@ export interface Prefs {
    *  server-side as short identifiers only — the client still filters against
    *  tasks-lib.TASK_VIEWS, the one place a view NAME is decided. */
   tasks_view_tabs?: string[];
-  /** Task keys pinned to the top of the Tasks page's Detailed view
-   *  (shell/prefs.py `pinned_tasks`). */
-  pinned_tasks?: string[];
   /** The workspace's pinned tabs, ONE list for every window, in strip order
    *  after Home (shell/prefs.py `pinned_tabs`; SPEC §56 WS-58). Each a page's
    *  same-origin path+query; Home is never listed. */
@@ -1804,7 +1798,7 @@ export interface Prefs {
   git?: { auto_sync: boolean };
   // Download a found app update without a click (default OFF; shell/prefs.py's
   // `auto_download_updates`). Restart stays manual. OPTIONAL: older servers omit it.
-  update?: { auto_download: boolean };
+  update?: { auto_download: boolean; beta?: boolean };
   // The macOS launcher's shortcut (fused_render/launcher.py): the ⌥Space
   // panel hotkey. `available` is false off macOS, where the section is not
   // rendered; `bound` says whether the running app could register it (null
@@ -2265,6 +2259,10 @@ export function putTasksLeftEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { tasks_left_enabled: enabled });
 }
 
+export function putTasksInboxEnabled(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { tasks_inbox_enabled: enabled });
+}
+
 export function putMonitorEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { monitor_enabled: enabled });
 }
@@ -2287,14 +2285,6 @@ export function putProjectQueueEnabled(enabled: boolean): Promise<Prefs> {
 
 export function putTaskSummaryTitlesEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { task_summary_titles_enabled: enabled });
-}
-
-export function putTaskRowPlaceEndEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { task_row_place_end_enabled: enabled });
-}
-
-export function putTaskSearchEnabled(enabled: boolean): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { task_search_enabled: enabled });
 }
 
 export function putClaudeDefaultPermission(mode: string): Promise<Prefs> {
@@ -2332,11 +2322,6 @@ export function putBotsPref(
 /** The Tasks switcher's tab row (`Prefs.tasks_view_tabs`). */
 export function putTasksViewTabs(tabs: string[]): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { tasks_view_tabs: tabs });
-}
-
-/** The Detailed view's pinned task keys (`Prefs.pinned_tasks`). */
-export function putPinnedTasks(keys: string[]): Promise<Prefs> {
-  return putJson<Prefs>("/api/prefs", { pinned_tasks: keys });
 }
 
 /** ONE CHANGE of the workspace's shared pins (`Prefs.pinned_tabs`, WS-58),
@@ -2545,6 +2530,10 @@ export async function setLanDeviceRemote(id: string, remote: boolean): Promise<{
 
 export function putIndexingEnabled(enabled: boolean): Promise<Prefs> {
   return putJson<Prefs>("/api/prefs", { indexing_enabled: enabled });
+}
+
+export function putBetaUpdates(enabled: boolean): Promise<Prefs> {
+  return putJson<Prefs>("/api/prefs", { beta_updates: enabled });
 }
 
 export function putAutoDownloadUpdates(enabled: boolean): Promise<Prefs> {
@@ -3510,7 +3499,11 @@ export interface AppsPage {
   categories: string[];
 }
 
+export type GallerySort = "edited" | "name" | "oldest";
+
 export interface AppsPageParams {
+  sort?: GallerySort;
+  starred?: boolean;
   offset: number;
   limit: number;
   tag?: string | null;
@@ -3529,6 +3522,8 @@ export function getAppsPage(p: AppsPageParams, signal?: AbortSignal): Promise<Ap
   if (p.tag) params.set("tag", p.tag);
   if (p.category) params.set("category", p.category);
   if (p.q) params.set("q", p.q);
+  if (p.sort) params.set("sort", p.sort);
+  if (p.starred) params.set("starred", "1");
   if (p.fresh) params.set("fresh", "1");
   return getJson<AppsPage>(`/api/apps?${params.toString()}`, { signal });
 }

@@ -201,6 +201,12 @@ export interface SearchFieldProps {
   searchCountDetail: string | null;
   hasPin: boolean;
   widePin: boolean;
+  /** The id of the result row the keys stand on (the input's
+   *  aria-activedescendant), for a host whose rows are not a folder's. */
+  activeDescendant?: string;
+  /** The id of the result widget those rows stand in (the input's
+   *  aria-controls), given with `activeDescendant`. */
+  controls?: string;
   /**
    * Row-level chrome that sits AFTER the box, inside the same `.listing-search`
    * strip that stands the crumbs down and takes the whole width once
@@ -235,6 +241,8 @@ export function SearchField({
   searchCountDetail,
   hasPin,
   widePin,
+  activeDescendant,
+  controls,
   children,
 }: SearchFieldProps) {
   const crumbsPath = crumbsFsPath ?? fsPath;
@@ -683,6 +691,8 @@ export function SearchField({
           type="search"
           className="listing-search-input"
           placeholder={pinnedOpen ? (boxWide ? HINT_LONG : HINT_SHORT) : ""}
+          aria-activedescendant={activeDescendant}
+          aria-controls={controls}
           value={query}
           onMouseDown={() => {
             selectOnMouseUpRef.current =
@@ -1003,6 +1013,10 @@ export function SearchField({
             type="button"
             className="listing-search-clear"
             aria-label="Clear search"
+            // Out of the tab order: it acts on a press (not a click) and
+            // unmounts when the field blurs, so a Tab onto it dropped focus on
+            // <body>. One Tab from the field reaches the next real control.
+            tabIndex={-1}
             onMouseDown={(e) => {
               e.preventDefault();
               clearSearchQuery();

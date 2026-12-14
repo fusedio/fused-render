@@ -10,6 +10,7 @@ this thread — and is empty wherever there are no windows. The settings are
 part of `/api/prefs` (shell/prefs.py: `launcher_hotkey`), not a route of
 their own.
 """
+import logging
 import math
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -21,6 +22,7 @@ from fused_render import launcher
 from fused_render.server.common import STATIC_DIR, _error, _require_fused
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/launcher")
@@ -116,28 +118,175 @@ def api_launcher_shown():
         return {"shown": False}
 
 
-#: The bucket search runs beside the app and file searches rather than after
-#: them, so a keystroke pays for the slower of the two, not their sum.
-_remote_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="launcher-remote")
+#: The bucket search and the task match run beside the app and file searches
+#: rather than after them, so a keystroke pays for the slowest, not their sum.
+_remote_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="launcher-remote")
+
+
+def _task_rows(q: str, limit: int | None = None) -> list[dict]:
+    """The Tasks group (`launcher.task_results`) over the Tasks listing. A
+    listing that cannot be read is no tasks, never a failed search."""
+    try:
+        from fused_render.server.routers import tasks as tasks_router
+
+        rows = tasks_router.launcher_task_rows()
+        return (launcher.task_results(q, rows) if limit is None
+                else launcher.task_results(q, rows, limit))
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.debug("launcher task rows failed", exc_info=True)
+        return []
+
+
+def _recent_task_rows(limit: int) -> list[dict]:
+    """The ``limit`` most recently active tasks as launcher task rows (the
+    shape `launcher.task_results` emits), newest first by the listing's
+    ``last_active`` (``started`` when a task never ran). An unreadable
+    listing is no tasks."""
+    try:
+        from fused_render.server.routers import tasks as tasks_router
+
+        rows = [r for r in tasks_router.launcher_task_rows()
+                if isinstance(r, dict) and r.get("key") and r.get("kind") != "draft"]
+
+        def at(r: dict) -> float:
+            try:
+                return float(r.get("last_active") or r.get("started") or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        rows.sort(key=at, reverse=True)
+        return launcher.task_rows_for(rows[:limit])
+    except Exception:  # noqa: BLE001 — see docstring
+        logger.debug("recent task rows failed", exc_info=True)
+        return []
+
+
+def _sized(rows: list[dict]) -> list[dict]:
+    """Every file/folder row says its ``size`` (None where the source has none)."""
+    for r in rows:
+        if r.get("kind") in ("file", "folder"):
+            r.setdefault("size", None)
+    return rows
+
+
+_RECENT_KEY = {"app": "apps", "canvas": "canvases", "file": "files", "task": "tasks"}
+
+
+def _no_shell_row(rows: list[dict]) -> list[dict]:
+    """Cmd+K has no "Open the shell" row (D1665): the Home page is an ordinary
+    page row there. Nor a "Fused Bot" row: the Bots page is one too."""
+    return [r for r in rows if r.get("kind") not in ("home", "bots")]
+
+
+def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict:
+    """One group on its own (``type`` = file/app/canvas/task/bot/s3); the rest
+    empty. Nothing typed → nothing searched."""
+    reply: dict = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
+                   "files_reason": "", "remote": []}
+    if type_ == "page":  # the Pages filter: every page for no text (the list's own order), else ranked
+        reply["pages"] = launcher.page_results(q, limit=len(launcher.page_rows()))
+        return reply
+    if not q.strip():
+        key = _RECENT_KEY.get(type_)
+        if palette and key:
+            # A chip with nothing typed lists that type's recents (only that list is read); apps and canvases list the whole type, recents first (D1667).
+            reply["recents"] = launcher.palette_recents(
+                launcher.PALETTE_FILTER_RECENTS, only=key,
+                tasks=_recent_task_rows(launcher.PALETTE_FILTER_RECENTS) if key == "tasks" else None)
+            if key in ("apps", "canvases"):
+                reply["recents"][key] = launcher.filter_all(key)
+            elif not reply["recents"][key]:
+                reply["recents"][key] = launcher.filter_fallback(key)
+        elif palette and type_ == "bot":
+            reply["bots"] = launcher.filter_all("bots")
+        return reply
+    if type_ in ("file", "") and pasted is not None:
+        reply["files"] = [pasted]
+        if type_ == "file":
+            reply["files_total"] = 1  # the one row, nothing more
+            reply["files_more"] = False
+    elif type_ == "file":
+        found = launcher.file_results(q, limit=launcher.FILE_FILTER_RESULTS, exclude=(),
+                                      total=True, sizes=True)
+        reply["files"] = found["files"]
+        reply["files_reason"] = found["reason"]
+        reply["files_total"] = found.get("total", len(found["files"]))
+        reply["files_more"] = bool(found.get("more", False))
+    elif type_ in ("app", "canvas"):
+        reply["apps"] = launcher.filtered_apps(q, type_, _running())
+        if palette:
+            reply["apps"] = _no_shell_row(reply["apps"])
+    elif type_ == "task":
+        reply["tasks"] = _task_rows(q, 20)
+    elif type_ == "bot":
+        reply["bots"] = launcher.bot_results(q, limit=20)
+    elif type_ == "s3":
+        reply["remote"] = launcher.remote_results(q, limit=20)
+    if palette:
+        _sized(reply["files"])
+    return reply
 
 
 @router.get("/api/launcher")
-def api_launcher(q: str = Query(default="")):
-    """``apps`` as before; ``files`` (and the index's coverage ``reason``
-    when it had none to give) and ``remote`` (S3 bucket rows,
-    `launcher.remote_results`) for a non-empty query. Sync on purpose: the
-    index queries block, and FastAPI runs a plain ``def`` in its threadpool.
-    A query that is a path on disk (`launcher.path_row`) is not searched:
-    its one row, to open it."""
+def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
+                 view: str = Query(default="")):
+    """``apps`` as before; for a non-empty query ``bots`` (bots and experts,
+    `launcher.bot_results`), ``tasks`` (`launcher.task_results`), ``files``
+    (and the index's coverage ``reason`` when it had none to give) and
+    ``remote`` (S3 bucket rows, `launcher.remote_results`). Sync on purpose:
+    the index queries block, and FastAPI runs a plain ``def`` in its
+    threadpool. A query that is a path on disk (`launcher.path_row`) is not
+    searched: its one row, to open it.
+
+    ``type`` (file/app/canvas/task/bot/s3; anything else is ignored) searches
+    that one group only, more deeply, the others empty; with no query nothing
+    is searched. ``type=page`` (``view=palette`` only) is Cmd+K's Pages filter:
+    ``pages``, every page for no query, else the matching ones best first. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
+    query (`launcher.palette_recents`) and ``mixed`` — one ranked list
+    (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
+    # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
+    # It searches tasks like the native page, and its empty state lists recent ones (D1664, which amends D1654).
+    palette = view == "palette"
+    type_ = type if type in launcher.FILTER_TYPES and (palette or type != "page") else ""
     pasted = launcher.path_row(q)
+    if type_:
+        return _typed_reply(q, type_, pasted, palette)
     if pasted is not None:
-        return {"query": q, "apps": [], "files": [pasted], "files_reason": "", "remote": []}
-    remote =_remote_pool.submit(launcher.remote_results, q) if q.strip() else None
+        reply = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [pasted],
+                 "files_reason": "", "remote": []}
+        if palette:
+            _sized(reply["files"])
+            reply["mixed"] = [pasted]
+        return reply
+    typed = bool(q.strip())
+    remote = _remote_pool.submit(launcher.remote_results, q) if typed else None
+    tasks = _remote_pool.submit(_task_rows, q) if typed else None
     apps = launcher.results(q, _running())
-    files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")])
+    if palette:
+        apps = _no_shell_row(apps)
+    bots = launcher.bot_results(q)
+    # The palette's one mixed list takes up to 20 files; the rest ride along.
+    files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")],
+                                  **({"limit": launcher.FILE_FILTER_RESULTS, "sizes": True}
+                                     if palette else {}))
     try:
         remote_rows = remote.result() if remote is not None else []
     except Exception:  # noqa: BLE001 — remote_results never raises; belt and braces
         remote_rows = []
-    return {"query": q, "apps": apps, "files": files["files"],
-            "files_reason": files["reason"], "remote": remote_rows}
+    try:
+        task_rows = tasks.result() if tasks is not None else []
+    except Exception:  # noqa: BLE001 — _task_rows never raises; belt and braces
+        task_rows = []
+    reply = {"query": q, "apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
+             "files_reason": files["reason"], "remote": remote_rows}
+    if palette:
+        if typed:
+            launcher.stamp_file_recency(files["files"])
+            pages = launcher.page_results(q, launcher.PAGE_MIXED_RESULTS, fuzzy=False)
+            reply["mixed"] = launcher.mixed_rank(
+                q, {"apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
+                    "remote": remote_rows, "pages": pages})
+            _sized(reply["mixed"])
+        else:
+            reply["recents"] = launcher.palette_recents(tasks=_recent_task_rows(launcher.PALETTE_RECENTS))
+    return reply

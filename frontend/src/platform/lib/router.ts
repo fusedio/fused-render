@@ -50,14 +50,14 @@ export function rewriteLegacyUrl(url: string): string {
   if (p.startsWith("/view/") || p.startsWith("/embed/")) return "/explorer" + p + q;
   // `/claude-code` was this page's earlier path; the query rides along.
   // It goes through claudeConfigUrl so `?tab=skills` still reaches /skills.
-  if (p === "/claude-code") return claudeConfigUrl(new URLSearchParams(q.startsWith("?") ? q.slice(1) : q));
+  if (p === "/claude-code") return claudeConfigUrl(new RawQuery(q));
   // The retired /claude-md page folded into /claude-config, and the panel's
   // `?cctab=<section>` becomes
   // `?tab=<tab>`. Kept for good: the server's jobs and notifications
   // (claude_install.py, server/ai.py) name this page, and a running older
   // build keeps writing it.
   if (p === "/claude-config" || p === "/claude-md") {
-    const params = new URLSearchParams(q.startsWith("?") ? q.slice(1) : q);
+    const params = new RawQuery(q);
     const tab = claudeConfigTab(params.get("cctab"));
     params.delete("cctab");
     if (tab === "settings") return claudeCliUrl(params);
@@ -67,7 +67,7 @@ export function rewriteLegacyUrl(url: string): string {
   // `/preferences?tab=claude…` and `?s=claude-…` named the Claude groups
   // Preferences used to hold.
   if (p === "/preferences" && q) {
-    const params = new URLSearchParams(q.slice(1));
+    const params = new RawQuery(q);
     const tabParam = params.get("tab") ?? "";
     const s = params.get("s") ?? "";
     // `?tab=claude-cli` is the Claude Code group, which lives here.
@@ -91,7 +91,7 @@ export function rewriteLegacyUrl(url: string): string {
   // as-is; the page's own parser decides whether it names a bot.
   if (p === "/bots" && q) {
     const hash = q.indexOf("#");
-    const params = new URLSearchParams(hash === -1 ? q.slice(1) : q.slice(1, hash));
+    const params = new RawQuery(hash === -1 ? q : q.slice(0, hash));
     const id = params.get("bot");
     if (id) {
       params.delete("bot");
@@ -102,9 +102,55 @@ export function rewriteLegacyUrl(url: string): string {
   return url;
 }
 
+// A legacy url's query, edited TEXTUALLY, segment by segment: the segments a
+// rule does not touch come back byte for byte. A URLSearchParams round trip
+// re-encodes every one of them (`,` becomes `%2C`, `%20` becomes `+`), and a
+// workspace host's own `_tabs` / `_pinned` / `_right` ride on this URL: its
+// comma-joined `_tabs` list would come back as one item (workspace-lib
+// `parseHostUrl`). Names and values are read decoded, as URLSearchParams
+// reads them; a segment a rule sets is written `encodeURIComponent`-ed.
+class RawQuery {
+  private segs: string[];
+  constructor(query: string) {
+    const q = query.startsWith("?") ? query.slice(1) : query;
+    this.segs = q.split("&").filter((seg) => seg.length > 0);
+  }
+  private static part(seg: string, value: boolean): string {
+    const eq = seg.indexOf("=");
+    const raw = value ? (eq === -1 ? "" : seg.slice(eq + 1)) : eq === -1 ? seg : seg.slice(0, eq);
+    try {
+      return decodeURIComponent(raw.replace(/\+/g, " "));
+    } catch {
+      return raw;
+    }
+  }
+  get(name: string): string | null {
+    const seg = this.segs.find((s) => RawQuery.part(s, false) === name);
+    return seg === undefined ? null : RawQuery.part(seg, true);
+  }
+  delete(name: string): void {
+    this.segs = this.segs.filter((s) => RawQuery.part(s, false) !== name);
+  }
+  // The first segment of that name takes the value in its place, the others
+  // go; with none, it is appended.
+  set(name: string, value: string): void {
+    const seg = encodeURIComponent(name) + "=" + encodeURIComponent(value);
+    const at = this.segs.findIndex((s) => RawQuery.part(s, false) === name);
+    if (at === -1) {
+      this.segs.push(seg);
+      return;
+    }
+    this.segs = this.segs.filter((s, i) => i <= at || RawQuery.part(s, false) !== name);
+    this.segs[at] = seg;
+  }
+  toString(): string {
+    return this.segs.join("&");
+  }
+}
+
 // Skills left the Claude Code page for `/skills`; `?skill=` and the rest of
 // the query ride along, `?tab=` has no meaning there.
-function claudeConfigUrl(params: URLSearchParams): string {
+function claudeConfigUrl(params: RawQuery): string {
   if (params.get("tab") === "skills") {
     params.delete("tab");
     const sq = params.toString();
@@ -116,7 +162,7 @@ function claudeConfigUrl(params: URLSearchParams): string {
 
 // The settings.json rows live in Preferences' Claude Code group; a row id
 // (`s=claude-pref:<key>`) is kept, the dead ids of the old Settings group are not.
-function claudeCliUrl(params: URLSearchParams): string {
+function claudeCliUrl(params: RawQuery): string {
   params.set("tab", "claude-cli");
   if (!(params.get("s") ?? "").startsWith("claude-pref:")) params.delete("s");
   return "/preferences?" + params.toString();
@@ -515,6 +561,41 @@ export function registerLeaveGuard(guard: LeaveGuard): () => void {
  *  question up (the panel's home following the active tab) skips instead. */
 export function leaveWouldAsk(): boolean {
   return leaveGuards.size > 0;
+}
+
+/**
+ * THE PANEL'S EMPTY CHAT HOLDS A DRAFT (D1663; Akshil, 2026-12-14: "i am in
+ * folder a i attached some file photos comments or typed something and i
+ * switch tabs then it shouldn't switch the folder a to folder b in sidebar
+ * because i am still on draft"): its composer registers a live read of what
+ * it holds — words or files — and the host's home-follows-tab asks it before
+ * it re-points the panel to the new tab's folder.
+ */
+interface DraftHold {
+  file: string;
+  held: () => boolean;
+}
+const draftHolds = new Set<DraftHold>();
+export function registerDraftHold(file: string, held: () => boolean): () => void {
+  const hold: DraftHold = { file, held };
+  draftHolds.add(hold);
+  return () => {
+    draftHolds.delete(hold);
+  };
+}
+/** Does the composer of `file`'s empty chat hold words or files right now?
+ *  Only that file's: a box of another chat (a mount mid-swap) never pins
+ *  this one. A read that throws holds nothing. */
+export function draftWouldHold(file: string): boolean {
+  for (const hold of draftHolds) {
+    if (hold.file !== file) continue;
+    try {
+      if (hold.held()) return true;
+    } catch {
+      // a broken read never pins the panel
+    }
+  }
+  return false;
 }
 
 /**

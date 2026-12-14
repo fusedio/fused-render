@@ -29,7 +29,6 @@ import { useArchiveConfirm } from "@shell/archive-confirm";
 import { MenuIcons } from "@platform/ui/MenuIcons";
 import {
   landingAnchor,
-  MATCHES_SHOWN,
   matchReason,
   SearchFieldRow,
   SearchRankContext,
@@ -41,7 +40,6 @@ import {
   useTranscriptHit,
 } from "./task-transcript-search";
 import { measureSoon } from "./measure-batch";
-import { useTaskSearchEnabled } from "./task-search-pref";
 import { Highlight, useSearchQuery } from "./search-highlight";
 import { idNumber, queryKey } from "@platform/lib/search-query";
 import { selectableTask } from "@shell/task-selection";
@@ -117,6 +115,7 @@ import {
   GROUPS_SEEDED_KEY,
   parseSeededViews,
   seedCollapsedGroups,
+  groupFoldKeys,
   sectionsHolding,
   activityAt,
   groupSize,
@@ -198,6 +197,7 @@ import {
   prUrl,
 } from "./tasks-lib";
 import type {
+  RetryAction,
   PrRef,
   FilingIntent,
   LaneChoices,
@@ -213,7 +213,6 @@ import type {
 } from "./tasks-lib";
 import { missingFolderHint, taskFolder, toastMissingFolder } from "./useMissingFolders";
 import { useProjectQueueEnabled } from "@apps/claude/feature-flag";
-import { useTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import { usePrStatuses } from "@platform/lib/prStatus";
 import { prRefsOf } from "@platform/lib/task-prs";
 import { runAgent } from "@apps/claude/protocol/agent";
@@ -1667,16 +1666,11 @@ export function TaskFilterControls({
   hideArchiveStatus = false,
   hideUpcomingStatus = false,
   merged = false,
-  searchV2 = false,
   searchCount = null,
   searchMessages = 0,
   searching = false,
 }: {
   filters: TaskFilters;
-  /** `task_search_enabled` (D1608): the field's trailing seat (count,
-   *  spinner, ×), Esc clearing it, and its floor. Off, the field is the one
-   *  before D1608. */
-  searchV2?: boolean;
   /** How many matching messages the conversations answered with, over the
    *  tasks shown — "42 tasks · 118 messages" when the field has the room. */
   searchMessages?: number;
@@ -1734,17 +1728,11 @@ export function TaskFilterControls({
     // Guarded: a test renderer hands back host stubs with no `style` API.
     const pad = () => box.style?.setProperty?.("--search-status-w", `${Math.ceil(seat.getBoundingClientRect?.().width ?? 0) + 10}px`);
     pad();
-    // Unmounted with the switch: the field goes back to its own padding.
-    const unpad = () => box.style?.removeProperty?.("--search-status-w");
-    if (typeof ResizeObserver === "undefined") return unpad;
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(pad);
     ro.observe(seat);
-    return () => {
-      ro.disconnect();
-      unpad();
-    };
-    // The seat mounts with the switch (`searchV2`), live.
-  }, [searchV2]);
+    return () => ro.disconnect();
+  }, []);
   // THE COUNT NEVER EATS THE WORDS: it is drawn only in the room LEFT after
   // the typed text, measured — "N tasks · M messages", else "N tasks", else
   // nothing. The room is reckoned from the field's own width less the
@@ -1909,8 +1897,7 @@ export function TaskFilterControls({
         ref={searchBox}
         className={
           "schedule-tv-search"
-          + (!searchV2 ? "" : " schedule-tv-search--v2"
-            + (filters.search ? " has-text has-status" : searching ? " has-status" : ""))
+          + (filters.search ? " has-text has-status" : searching ? " has-status" : "")
         }
       >
         <span className="schedule-tv-search-icon" aria-hidden>{ICON_SEARCH}</span>
@@ -1923,11 +1910,6 @@ export function TaskFilterControls({
           aria-label="Search tasks"
           onChange={(e) => onChange({ ...filters, search: e.target.value })}
           onKeyDown={(e) => {
-            // Off (`searchV2`), Esc leaves the field, as it did before D1608.
-            if (!searchV2) {
-              if (e.key === "Escape") e.currentTarget.blur();
-              return;
-            }
             // An IME composing (Japanese, Chinese…) owns Esc: it cancels the
             // candidate, never the search.
             if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
@@ -1950,37 +1932,35 @@ export function TaskFilterControls({
             (the native one is hidden). The input's right padding is this
             seat's MEASURED width, so nothing in it overlaps another or the
             words (`useTrailingSeat`). */}
-        {searchV2 && (
-          <span className="schedule-tv-search-trail" ref={trail} data-fit-quiet="">
-            <span className="schedule-tv-search-status" role="status" aria-live="polite">
-              {searching && (
-                <span className="schedule-tv-search-spin" aria-label="Searching conversations">
-                  {MenuIcons.spinner}
-                </span>
-              )}
-              {tasksText && countFit !== "none" && (
-                <span className="schedule-tv-search-count">
-                  {tasksText}
-                  {countFit === "full" && msgsText}
-                </span>
-              )}
-            </span>
-            {filters.search && (
-              <button
-                type="button"
-                className="schedule-tv-search-clear"
-                aria-label="Clear search"
-                data-hint="Clear search (Esc)"
-                onClick={() => onChange({ ...filters, search: "" })}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+        <span className="schedule-tv-search-trail" ref={trail} data-fit-quiet="">
+          <span className="schedule-tv-search-status" role="status" aria-live="polite">
+            {searching && (
+              <span className="schedule-tv-search-spin" aria-label="Searching conversations">
+                {MenuIcons.spinner}
+              </span>
+            )}
+            {tasksText && countFit !== "none" && (
+              <span className="schedule-tv-search-count">
+                {tasksText}
+                {countFit === "full" && msgsText}
+              </span>
             )}
           </span>
-        )}
+          {filters.search && (
+            <button
+              type="button"
+              className="schedule-tv-search-clear"
+              aria-label="Clear search"
+              data-hint="Clear search (Esc)"
+              onClick={() => onChange({ ...filters, search: "" })}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          )}
+        </span>
       </div>
 
       {/* MERGED, at the toolbar's last rung (see `merged`): one trigger, both
@@ -2183,6 +2163,53 @@ async function performRun(
     };
   }
   return { note: "", queued: null };
+}
+
+/**
+ * WHAT A BLOCKED → IN PROGRESS DROP DOES, performed — and the same press for
+ * the red chat's Retry above its composer (D1668), so the two cannot drift.
+ * Which of the three it is was decided by `dropAction` (tasks-lib
+ * `stuckRetryAction` for the banner); this only performs it, and answers with
+ * the server's note ("" for the ordinary case). Refusals THROW.
+ *
+ *   * `run`: a message is already waiting on the task (the next occurrence,
+ *     a queued follow-up): it is FIRED now and its `due` is left alone, so
+ *     the thread reads as a run that happened early rather than a schedule
+ *     that was quietly rewritten. The Upcoming → In Progress drop is this too.
+ *   * `resend`: the scheduled message whose run broke goes again as a NEW
+ *     message in the same thread;
+ *   * `resay`: a typed message has no entry to copy, so the words travel as a
+ *     message into the session — created, then FIRED (Akshil, 2026-09-11: "it
+ *     shouldn't schedule it, it should rerun instantly"). run-now spawns before
+ *     it answers, the same road `resend` takes, so a reload right after already
+ *     finds the task In progress. `delay_seconds: 1` only because the endpoint
+ *     wants exactly one of due/delay; `immediate` keeps it off the calendar
+ *     (schedule-lib.taskChips) — nobody planned this for a time.
+ */
+export async function performRetry(
+  task: Pick<Task, "backend">,
+  action: RetryAction,
+): Promise<string> {
+  if (action.kind === "run") {
+    await runScheduledNow(action.entryId);
+    return "";
+  }
+  if (action.kind === "resend") {
+    const said = await performRun({ kind: "resend", entryId: action.entryId });
+    return said.note;
+  }
+  const made = await scheduleMessage({
+    target: action.target,
+    message: action.body,
+    session_id: action.sessionId,
+    // The thread's own agent (D2): a create naming none is pinned to the
+    // current default.
+    ...(task.backend ? { backend: task.backend } : {}),
+    delay_seconds: 1,
+    immediate: true,
+  });
+  await performRun({ kind: "run-now", entryId: made.entry.id });
+  return "";
 }
 
 /** What a run attempt actually did: a sentence to show ("" for the ordinary
@@ -2630,23 +2657,21 @@ export function TaskList({
   const memoryKey = listMemoryKey(groupBy);
   const memory = useRef<ListMemory>(readListMemory(memoryKey));
   // THE SEARCH'S OWN ACCORDION STATE (D1608): which results show their
-  // matching messages. Every result opens when there are five or fewer;
-  // clearing the box forgets it all, and the threads' state was never touched.
-  // The reader's own toggles OVERRIDE the auto-open (five or fewer results
-  // open by themselves) and last until the query changes.
+  // matching messages. WHILE SEARCHING EVERYTHING IS OPEN (D1646; Akshil,
+  // 2026-12-14: "it should be open unless user closes it") — every result
+  // with two or more matching messages, and every section below holding a
+  // result. The reader's own closes last until the query changes; clearing
+  // the box forgets them all, and the threads' and sections' own state was
+  // never touched (nor written to storage), so it comes back exactly.
   const listQuery = useSearchQuery();
   const searching = listQuery.tokens.length > 0;
-  // `task_search_enabled` (D1608): only the fold's placement of a fresh
-  // answer's rows asks it here; everything else reads the page's query.
-  const searchV2 = useTaskSearchEnabled();
   const searchKey = queryKey(listQuery);
   const [searchToggled, setSearchToggled] = useState<{ query: string; open: ReadonlyMap<string, boolean> }>(
     () => ({ query: "", open: new Map() }),
   );
   const toggledNow = searchToggled.query === searchKey ? searchToggled.open : null;
-  const autoOpen = searching && tasks.length <= MATCHES_SHOWN;
   const isOpen = (key: string) =>
-    searching ? (toggledNow?.get(key) ?? autoOpen) : expanded.has(key);
+    searching ? (toggledNow?.get(key) ?? true) : expanded.has(key);
   const [expanded, setExpanded] = useState<Set<string>>(
     () => new Set(memory.current.expanded),
   );
@@ -2768,19 +2793,47 @@ export function TaskList({
   // Project sections opened past PROJECT_GROUP_ROW_CAP ("Show N more"); in
   // memory only, so a reload starts every section capped again.
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  // …AND WHILE SEARCHING, THE SEARCH'S OWN (D1646): every section is open and
+  // uncapped (the groups are built from the results, so each one holds at
+  // least one). What the reader folds or caps meanwhile is kept here, for
+  // this query only, and never written to the fold store — the folds above
+  // are what the page shows again when the search clears.
+  const [searchGroups, setSearchGroups] = useState<{ query: string; closed: ReadonlySet<string>; capped: ReadonlySet<string> }>(
+    () => ({ query: "", closed: new Set(), capped: new Set() }),
+  );
+  const searchGroupsNow = searchGroups.query === searchKey ? searchGroups : null;
+  // …DROPPED AT EVERY QUERY CHANGE, the box emptying included (review, #2924):
+  // kept, "alpha" → clear → "alpha" brought the closes made for the first
+  // search back. The stored folds are not touched.
+  useEffect(() => {
+    setSearchGroups((cur) =>
+      cur.query === searchKey && cur.closed.size === 0 && cur.capped.size === 0
+        ? cur
+        : { query: searchKey, closed: EMPTY_KEYS, capped: EMPTY_KEYS },
+    );
+  }, [searchKey]);
+  const shownCollapsed: ReadonlySet<string> = searching ? (searchGroupsNow?.closed ?? EMPTY_KEYS) : collapsedGroups;
+  const allGroupKeys = useMemo(() => (groups && groupBy ? groupFoldKeys(groups, groupBy) : []), [groups, groupBy]);
+  const shownExpanded = useMemo<ReadonlySet<string>>(
+    () => (searching ? new Set(allGroupKeys.filter((k) => !searchGroupsNow?.capped.has(k))) : expandedGroups),
+    [searching, allGroupKeys, searchGroupsNow, expandedGroups],
+  );
   // A row the page points at (the selected "where you were" row, the peeked
   // one) that sits under a section's cap would not exist in the DOM: open
   // that section. Once per key, so a later "Show less" is not undone by the
   // next listing publish.
   const ensuredKeys = useRef(new Set<string>());
   useLayoutEffect(() => {
+    // Searching, every section is uncapped already; the ensure waits for the
+    // reader's own sections to come back.
+    if (searching) return;
     const want = [selected, peeked].filter((k): k is string => !!k && !ensuredKeys.current.has(k));
     if (!groups || groupBy !== "project" || want.length === 0) return;
     const open = cappedSectionsHolding(groups, groupBy, new Set(want));
     for (const k of want) if (groupedKeys(groups).has(k)) ensuredKeys.current.add(k);
     if (open.length === 0) return;
     setExpandedGroups((cur) => (open.every((k) => cur.has(k)) ? cur : new Set([...cur, ...open])));
-  }, [selected, peeked, groups, groupBy]);
+  }, [selected, peeked, groups, groupBy, searching]);
   // THE FIRST VISIT TO A GROUPED VIEW STARTS FOLDED (Akshil, 2026-10-19), bar
   // the sections about now — tasks-lib.openOnFirstVisit. Seeded once per view,
   // the moment it first has sections to fold (an empty list seeds nothing, so
@@ -2789,7 +2842,8 @@ export function TaskList({
   // not effect: the seeded state must be what the first paint draws, or every
   // section flashes open for a frame before folding.
   useLayoutEffect(() => {
-    if (!groupBy || !groups || groups.length === 0) return;
+    // Not from a search's groups: the seed is about the whole list.
+    if (!groupBy || !groups || groups.length === 0 || searching) return;
     if (readSeededViews().has(groupBy)) return;
     setCollapsedGroups((cur) => {
       const next = seedCollapsedGroups(cur, groups, groupBy, now);
@@ -2799,7 +2853,7 @@ export function TaskList({
     writeSeededView(groupBy);
     // `now` deliberately left out: the seed is a one-off, not a re-fold on
     // every tick of the clock.
-  }, [groupBy, groups]);
+  }, [groupBy, groups, searching]);
   // A NEW TASK OPENS ITS SECTION (Sina, 2026-10-21: "when I create a new task
   // it should open it, otherwise very confusing"). The folder's + and the New
   // task card both end in a listing refresh and nothing else, so a task made
@@ -2818,22 +2872,67 @@ export function TaskList({
   // has held: the first non-empty listing is the baseline, not a page of new
   // tasks (the seed's own folds must stand on first load).
   const heldKeys = useRef<Set<string> | null>(null);
+  // A SEARCH IS NOT AN ARRIVAL: its results, and the whole list coming back
+  // as it clears, are rows let back in, never new tasks — they must not
+  // unfold (and write) the reader's sections. Each query compares against
+  // its own results; the list from before the search is kept aside and is
+  // the baseline again when it clears, so a task made DURING the search
+  // still opens its section then.
+  // A LIST THAT MOUNTS (or turns grouped) MID-SEARCH starts from "" so it
+  // sees the search start too, and takes this view's last unsearched rows
+  // (`UNSEARCHED_KEYS`) as the baseline it never held (Bugbot, #2924).
+  const heldQuery = useRef("");
+  const preSearchKeys = useRef<Set<string> | null>(null);
+  // When the search began (ms): a task the cleared list did not hold before it,
+  // with activity since then, ARRIVED during it — the freshness window is
+  // measured from there, not from the moment it clears (review, #2924).
+  const searchFrom = useRef(0);
   useLayoutEffect(() => {
-    if (!groupBy || !groups) {
-      heldKeys.current = null;
-      return;
-    }
     // The number is per FOLDER (`Task.task_id`: "numbered per project"), so
     // it names a task only beside its folder (CodeRabbit, #1855).
     const nameOf = (t: Task) => (t.task_id ? `${t.project}\u0000${t.task_id}` : t.key);
+    if (!groupBy || !groups) {
+      // A flat view keeps no baseline, so none may be restored later: a
+      // search made here and cleared on a grouped view starts fresh.
+      heldKeys.current = null;
+      heldQuery.current = "";
+      preSearchKeys.current = null;
+      // …and its unsearched rows — every task, so more than any grouped view
+      // holds — are every view's baseline now (review, #2924): one kept from
+      // an earlier visit would count the tasks made since as arrivals.
+      if (!searching && rows.length > 0) {
+        const all = new Set(rows.map(nameOf));
+        for (const g of UNSEARCHED_KEYS.keys()) UNSEARCHED_KEYS.set(g, all);
+      }
+      return;
+    }
+    let windowFrom = Date.now();
+    if (heldQuery.current !== searchKey) {
+      const was = heldQuery.current;
+      heldQuery.current = searchKey;
+      // a search starts
+      if (!was) {
+        preSearchKeys.current = heldKeys.current ?? UNSEARCHED_KEYS.get(groupBy) ?? null;
+        searchFrom.current = Date.now();
+      }
+      if (searchKey) {
+        heldKeys.current = null;
+      } else {
+        heldKeys.current = preSearchKeys.current; // the search cleared
+        preSearchKeys.current = null;
+        windowFrom = Math.min(windowFrom, searchFrom.current || windowFrom);
+      }
+    }
     const keys = new Set(rows.map(nameOf));
+    if (!searching && keys.size > 0) UNSEARCHED_KEYS.set(groupBy, keys);
     const before = heldKeys.current;
     if (!before) {
       if (keys.size > 0) heldKeys.current = keys;
       return;
     }
     heldKeys.current = keys;
-    const since = Date.now() / 1000 - NEW_TASK_WINDOW_SEC;
+    if (searching) return; // every section is open while searching
+    const since = windowFrom / 1000 - NEW_TASK_WINDOW_SEC;
     const fresh = new Set(
       rows.filter((t) => !before.has(nameOf(t)) && activityAt(t) >= since).map((t) => t.key),
     );
@@ -2889,7 +2988,7 @@ export function TaskList({
         if (node.isConnected) node.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
       });
     });
-  }, [rows, groups, groupBy]);
+  }, [rows, groups, groupBy, searchKey, searching]);
   // SECTIONS SLIDE TO THEIR NEW PLACE rather than teleport (Akshil, 2026-10-22:
   // a folder at the bottom jumping to the top on a new task is expected, but
   // "if the experience was smoother it would be better"). FLIP over the
@@ -3078,7 +3177,7 @@ export function TaskList({
   // scroller, so the observer is rooted on `listRef` itself, and it is rebuilt
   // as the scroller mounts with the first rows and unmounts with the last
   // (`hasRows`, declared below this hook).
-  const fold = useRowFold(listRef, tasks.length > 0, undefined, searchV2);
+  const fold = useRowFold(listRef, tasks.length > 0, undefined, true);
   // The offset still owed to the reader, or null once it has been paid (or given
   // up on). Rows grow as their fetched threads land, so the wanted offset is
   // often past the end of the list for the first few frames; it is re-applied
@@ -3286,9 +3385,14 @@ export function TaskList({
         // the peeked and selected rows (the halo and the "where you were"
         // wash must not vanish under the reader), and the row the keyboard
         // is on (that last pin is `fold.folds`' own).
+        // …BUT NOT A SEARCH RESULT THAT IS OPEN ONLY BECAUSE SEARCHING OPENS
+        // EVERYTHING (D1646): pinned, every result would be drawn (and fetch its
+        // matching messages) at once. It folds like a closed row, and its
+        // accordion asks for its lines as it comes into the band. One the
+        // reader opened themselves is pinned, as a thread is.
         folded={
           fold.folds(rowKeys[ix] ?? task.key, ix, seedFrom)
-          && !isOpen(task.key)
+          && !(searching ? toggledNow?.get(task.key) === true : isOpen(task.key))
           && peeked !== task.key
           && selected !== task.key
         }
@@ -3392,10 +3496,24 @@ export function TaskList({
           every row at once is `read`, on a read action, which is rare and
           wanted. */}
       {groups && groupBy ? (
-        groupFrames(groups, rowAt, groupBy, collapsedGroups, onNewTaskIn, (next) => {
+        groupFrames(groups, rowAt, groupBy, shownCollapsed, onNewTaskIn, (next) => {
+          if (searching) {
+            setSearchGroups({ query: searchKey, closed: next, capped: searchGroupsNow?.capped ?? EMPTY_KEYS });
+            return;
+          }
           setCollapsedGroups(next);
           writeCollapsedGroups(next);
-        }, expandedGroups, setExpandedGroups, bulk)
+        }, shownExpanded, (next) => {
+          if (searching) {
+            setSearchGroups({
+              query: searchKey,
+              closed: searchGroupsNow?.closed ?? EMPTY_KEYS,
+              capped: new Set(allGroupKeys.filter((k) => !next.has(k))),
+            });
+            return;
+          }
+          setExpandedGroups(next);
+        }, bulk)
       ) : (
         <div className="tasks-list-frame">{rows.map(rowAt)}</div>
       )}
@@ -4356,6 +4474,18 @@ function TaskNode({
     onSelect(task.key);
     navigateUrl(to);
   };
+  // The result's best matching message as one line: the row's preview, and
+  // what its accordion shows until its own lines land.
+  const previewLine = why.hit ? (
+    <SearchMatchRow
+      role={why.hit.role}
+      backend={task.backend}
+      at={why.hit.at}
+      snippet={why.hit.snippet}
+      href={turnLink(landingAnchor(why.hit.anchor, why.hit.snippet, searchQ))}
+      onOpen={() => why.hit && openTurn(landingAnchor(why.hit.anchor, why.hit.snippet, searchQ))}
+    />
+  ) : null;
 
   const openMessage = (m: TaskMessage) => {
     // The same wall the task row's chat arm meets: a turn's URL is the Explorer
@@ -4726,13 +4856,6 @@ function TaskNode({
     </a>
   );
 
-  // THE FOLDER TAG, before the id — or AFTER THE TITLE, beside the message
-  // count (owner, 2026-12-11, the Experimental "Folder after title in task
-  // rows": the Tasks page's List reads `… title … folder · count · time`, as
-  // the right rail's +N list and a ring's hover row do). Moved, not changed:
-  // the a/b row never folds it (row-fit `ROW_DROP_SELECTOR.project`), so at
-  // the row's right end it keeps its whole width and the title gives way.
-  const placeEnd = useTaskRowPlaceEnd();
   const projectChip = showProject ? (
     <IdentityChip
       name={basename(task.project)}
@@ -4976,7 +5099,7 @@ function TaskNode({
         {/* THE FAVOURITE STAR sits over the count (`.tasks-bseat--fav`
             below). The a/b row puts the folder first: status, folder, id,
             title. */}
-        {!placeEnd && projectChip}
+        {projectChip}
         {/* THE ID SLOT (a/b row): TASK-nnn at rest, the filing button under
             the pointer, in the same box (`.tasks-idslot`, tasks.css) — the mark
             slot's technique, one seat to the right. The button is out of flow
@@ -5528,7 +5651,6 @@ function TaskNode({
             active={draftOn}
           />
         )}
-        {placeEnd && projectChip}
         {/* HOW MANY MESSAGES this task holds, between the folder and the time
             (Akshil, 2026-08-23). The row already says where the work happened
             and when it last moved; the one thing it could not say is how much
@@ -5674,16 +5796,7 @@ function TaskNode({
           replaces it when the row is opened. */}
       {searching && (why.hit || why.field) && !open && (
         <div className="tasks-thread tasks-thread--search">
-          {why.hit && (
-            <SearchMatchRow
-              role={why.hit.role}
-              backend={task.backend}
-              at={why.hit.at}
-              snippet={why.hit.snippet}
-              href={turnLink(landingAnchor(why.hit.anchor, why.hit.snippet, searchQ))}
-              onOpen={() => why.hit && openTurn(landingAnchor(why.hit.anchor, why.hit.snippet, searchQ))}
-            />
-          )}
+          {previewLine}
           {why.field && <SearchFieldRow field={why.field} />}
         </div>
       )}
@@ -5697,7 +5810,13 @@ function TaskNode({
           {/* The field that matched stays said when the row opens: the
               accordion lists conversation messages only. */}
           {why.field && <SearchFieldRow field={why.field} />}
-          <SearchMatchRows taskKey={task.key} backend={task.backend} hrefOf={turnLink} onOpen={openTurn} />
+          <SearchMatchRows
+            taskKey={task.key}
+            backend={task.backend}
+            hrefOf={turnLink}
+            onOpen={openTurn}
+            fallback={previewLine}
+          />
         </div>
       )}
       {open && !searching && (
@@ -6326,16 +6445,13 @@ export function TaskBoard({
   // waits for the row it was taken on (`heldRow`) to become a different
   // object, or none: the re-read that moved or removed the card. A drop the
   // server took without changing the row never gets one, so `DROP_HOLD_MS`
-  // frees it all the same. Search OFF, every new array IS a listing: the
-  // next one frees every settled drop, as before.
+  // frees it all the same. (A new array is not a listing: the search's held
+  // rows swap arrays without a re-read, D1608.)
   const settledRef = useRef<Set<string>>(new Set());
   const heldRow = useRef<Map<string, Task | undefined>>(new Map());
   const holdTimers = useRef<Map<string, number>>(new Map());
   const tasksNow = useRef(tasks);
   tasksNow.current = tasks;
-  const searchOn = useTaskSearchEnabled();
-  const searchOnRef = useRef(searchOn);
-  searchOnRef.current = searchOn;
   const unhold = useCallback((key: string) => {
     inFlightRef.current.delete(key);
     settledRef.current.delete(key);
@@ -6355,24 +6471,22 @@ export function TaskBoard({
     setInFlight(new Set(inFlightRef.current));
   };
   /** Free every settled drop the board has evidence for: its row re-read
-   *  since (search on), or any new listing at all (`listing`, search off). */
-  const freeMoved = useCallback((listing: boolean) => {
+   *  since. */
+  const freeMoved = useCallback(() => {
     if (!settledRef.current.size) return;
-    const any = listing && !searchOnRef.current;
     const now = new Map(tasksNow.current.map((t) => [t.key, t]));
     let freed = false;
     for (const key of [...settledRef.current]) {
-      if (!any && now.get(key) === heldRow.current.get(key)) continue;
+      if (now.get(key) === heldRow.current.get(key)) continue;
       unhold(key);
       freed = true;
     }
     if (freed) setInFlight(new Set(inFlightRef.current));
   }, [unhold]);
   /** The drop landed: keep the lock until the listing re-reads this row — at
-   *  once when one already did while the call was out (search on). */
+   *  once when one already did while the call was out. */
   const settleDrop = (key: string) => {
     settledRef.current.add(key);
-    if (!searchOnRef.current) return;
     holdTimers.current.set(
       key,
       window.setTimeout(() => {
@@ -6380,12 +6494,12 @@ export function TaskBoard({
         if (settledRef.current.has(key)) freeDrop(key);
       }, DROP_HOLD_MS),
     );
-    freeMoved(false);
+    freeMoved();
   };
   useEffect(() => {
     // Refs and one stable setter only, so `tasks` can be the sole dependency:
     // this is "the listing changed", and `freeMoved` asks which rows did.
-    freeMoved(true);
+    freeMoved();
   }, [tasks, freeMoved]);
   useEffect(() => {
     const timers = holdTimers.current;
@@ -6426,11 +6540,14 @@ export function TaskBoard({
         // line is gone from every surface; the drop kind keeps its old name
         // only because the lane detector files queued cards under it.
         await performForceStart(task);
-      } else if (action.kind === "run") {
-        // Upcoming → In Progress. The message goes out NOW and its `due` is
-        // left alone, so the thread reads as a run that happened early rather
-        // than a schedule that was quietly rewritten.
-        await runScheduledNow(action.entryId);
+      } else if (action.kind === "run" || action.kind === "resend" || action.kind === "resay") {
+        // Upcoming or Blocked → In Progress: fire the waiting message, or (out
+        // of Blocked with nothing waiting) RE-RUN the one whose run broke
+        // (tasks-lib .rerunAction). `performRetry` is the one performer, and
+        // the red chat's Retry presses it too (D1668). The server's note rides
+        // along when the conversation was mid-turn and the message queued.
+        const said = await performRetry(task, action);
+        if (said) setNote(said);
       } else if (action.kind === "run-draft") {
         // Draft → In Progress, the one drop that creates work (design.md §4).
         // The stored form is submitted as a real task due immediately and the
@@ -6463,33 +6580,6 @@ export function TaskBoard({
           kind: "run-now",
           entryId: await runRowDraftNow(task, action),
         });
-      } else if (action.kind === "resend") {
-        // Blocked → In Progress, nothing pending: the scheduled message whose
-        // run broke goes again as a NEW message in the same thread
-        // (tasks-lib.rerunAction). The server's note rides along when the
-        // conversation was mid-turn and the message queued instead.
-        const said = await performRun({ kind: "resend", entryId: action.entryId });
-        if (said.note) setNote(said.note);
-      } else if (action.kind === "resay") {
-        // Same drop, typed message: no entry to copy, so the words travel as a
-        // message into the session — created, then FIRED (Akshil, 2026-09-11:
-        // "it shouldn't schedule it, it should rerun instantly"). run-now
-        // spawns before it answers, the same road `resend` takes, so the
-        // reload below already finds the task In progress. `delay_seconds: 1`
-        // only because the endpoint wants exactly one of due/delay; `immediate`
-        // keeps it off the calendar (schedule-lib.taskChips) — nobody planned
-        // this for a time.
-        const made = await scheduleMessage({
-          target: action.target,
-          message: action.body,
-          session_id: action.sessionId,
-          // The thread's own agent (D2): a create naming none is pinned to
-          // the current default.
-          ...(task.backend ? { backend: task.backend } : {}),
-          delay_seconds: 1,
-          immediate: true,
-        });
-        await performRun({ kind: "run-now", entryId: made.entry.id });
       } else if (action.kind === "unarchive") {
         // Archive → anywhere else. ONE meaning whatever `lane` is: the filing is
         // dropped and the task lands in whatever lane it DERIVES to, which is
@@ -6618,6 +6708,23 @@ export function TaskBoard({
   // is exactly why the List's expanded thread got marked three messages deep.
   const transcripts = useContext(TranscriptContext);
   const boardQ = useSearchQuery();
+  // WHILE SEARCHING, EVERY LANE HOLDING A RESULT IS OPEN (D1646), a lane the
+  // reader rolled up included; one they roll up meanwhile stays rolled up
+  // until the query changes. Kept here, never in the lane store, so clearing
+  // the search brings the reader's own lanes back exactly. An empty lane
+  // keeps the rule (rolled up): there is nothing in it to find.
+  const boardSearching = boardQ.tokens.length > 0;
+  const boardSearchKey = queryKey(boardQ);
+  const [searchLanes, setSearchLanes] = useState<{ query: string; closed: Readonly<Partial<Record<BoardLane, boolean>>> }>(
+    () => ({ query: "", closed: {} }),
+  );
+  // Dropped at every query change, clearing included (review, #2924): the
+  // same query typed again starts with every lane open again.
+  useEffect(() => {
+    setSearchLanes((cur) => (cur.query === boardSearchKey && Object.keys(cur.closed).length === 0
+      ? cur
+      : { query: boardSearchKey, closed: {} }));
+  }, [boardSearchKey]);
   const openCard = (task: Task, intent: OpenThreadIntent) => {
     performOpen(
       task,
@@ -6665,6 +6772,15 @@ export function TaskBoard({
   // straight toggle because it is the only thing the empty case has: closing a
   // peeked lane is removing the peek, not recording "collapsed".
   const toggleLane = (key: BoardLane, nowCollapsed: boolean) => {
+    // Searching, a lane with cards is the search's: kept for this query and
+    // never written (`searchLanes`, below).
+    if (boardSearching && (byLane.get(key)?.length ?? 0) > 0) {
+      setSearchLanes((cur) => ({
+        query: boardSearchKey,
+        closed: { ...(cur.query === boardSearchKey ? cur.closed : {}), [key]: !nowCollapsed },
+      }));
+      return;
+    }
     if ((byLane.get(key)?.length ?? 0) === 0) {
       setPeeked((cur) => {
         const next = new Set(cur);
@@ -6736,7 +6852,9 @@ export function TaskBoard({
           // rather than messages (tasks-lib.laneUnread) because the header stands
           // over cards.
           const news = laneUnread(lane, read);
-          const rolled = laneRolledUp(col.key, lane.length, choices, peeked);
+          const rolled = boardSearching && lane.length > 0
+            ? (searchLanes.query === boardSearchKey && searchLanes.closed[col.key]) === true
+            : laneRolledUp(col.key, lane.length, choices, peeked);
           if (rolled) {
             // An empty rail is STILL A BUTTON. It briefly was not — empty
             // outranked the reader's choice, so the press did nothing and the
@@ -7681,6 +7799,14 @@ function writeSeededView(by: TaskGroupBy) {
     // A blocked store seeds again next page load; this load remembers.
   }
 }
+
+/** Each grouped view's rows as last listed WITHOUT a search, by task name —
+ *  for this page's life, so a List mounted mid-search has the baseline a
+ *  cleared search compares against (new tasks unfold their sections). */
+const UNSEARCHED_KEYS = new Map<TaskGroupBy, Set<string>>();
+
+/** No section keys: a search's folds before the reader has touched one. */
+const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 const ICON_GROUP_CHEVRON = icon(<path d="m9 18 6-6-6-6" />, 12);
 // lucide `external-link`, for a heading that is also a door (the PR view).

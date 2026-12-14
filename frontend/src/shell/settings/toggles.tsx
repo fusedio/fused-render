@@ -11,6 +11,7 @@ import {
   putCanvasesEnabled,
   putGitAutoSyncEnabled,
   putLivePreviewsEnabled,
+  putTasksInboxEnabled,
   putTasksLeftEnabled,
   putMonitorEnabled,
   putProjectQueueEnabled,
@@ -18,8 +19,6 @@ import {
   putTaskNotifyTerminalSessionsEnabled,
   putChatRecapEnabled,
   putTaskSummaryTitlesEnabled,
-  putTaskRowPlaceEndEnabled,
-  putTaskSearchEnabled,
   putClaudeDefaultPermission,
   putClaudeStrictMcpEnabled,
   putContribRemixEnabled,
@@ -28,16 +27,15 @@ import { publishContribFlags } from "@platform/lib/contrib-flags";
 import { publishCanvasesEnabled } from "@apps/canvases/feature-flag";
 import { publishAppSharingEnabled } from "@platform/lib/share-app-flag";
 import { publishLivePreviewsEnabled } from "@platform/lib/live-previews-flag";
+import { publishTasksInbox } from "@platform/lib/tasks-inbox-flag";
 import { publishTasksLeft } from "@platform/lib/tasks-left-flag";
 import { publishMonitorEnabled } from "@platform/lib/monitor-flag";
-import { publishTaskRowPlaceEnd } from "@platform/lib/task-row-place-end-flag";
 import {
   publishDefaultPermission,
   publishProjectQueueEnabled,
   publishChatRecapEnabled,
 } from "@apps/claude/feature-flag";
 import { publishTaskNotifyTerminalSessions } from "../task-notify-terminal-flag";
-import { publishTaskSearchEnabled } from "../task-search-pref";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { PERMISSION_LABELS } from "@apps/claude/protocol/summaries";
 import { PrefToggleRow, SettingRow, SettingSelect, usePrefWrite, type PrefControlProps } from "./SettingRow";
@@ -86,20 +84,6 @@ export function TaskSummaryTitlesControl({ prefs, onChange }: PrefControlProps) 
       id="task-summary-titles"
       checked={prefs.task_summary_titles?.enabled === true}
       put={putTaskSummaryTitlesEnabled}
-      onChange={onChange}
-    />
-  );
-}
-
-// Search conversations on the Tasks page (D1608). OFF unless stored true;
-// published so a Tasks page already on screen switches at once.
-export function TaskSearchControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="task-search"
-      checked={prefs.task_search?.enabled === true}
-      put={putTaskSearchEnabled}
-      after={(next) => publishTaskSearchEnabled(next.task_search?.enabled === true)}
       onChange={onChange}
     />
   );
@@ -228,6 +212,23 @@ export function TasksLeftControl({ prefs, onChange }: PrefControlProps) {
   );
 }
 
+// The left bar's list as an inbox (D1632). OFF by default; `=== true` because
+// a server that predates the field has no such pref. The publish reaches this
+// document's rail; the host's hears the prefs channel (tasks-inbox-flag).
+export function TasksInboxControl({ prefs, onChange }: PrefControlProps) {
+  return (
+    <PrefToggleRow
+      id="tasks-inbox"
+      checked={prefs.tasks_inbox_enabled === true}
+      put={putTasksInboxEnabled}
+      after={(next) => {
+        if (!prefsSuperseded(next)) publishTasksInbox(next.tasks_inbox_enabled === true);
+      }}
+      onChange={onChange}
+    />
+  );
+}
+
 // ── Community (preview) ────────────────────────────────────────────────────
 // Remix's switch. The contribution loop it rides on is always on since
 // 2026-10-29 (its own switch — four phase switches until 2026-10-22 — is
@@ -275,21 +276,6 @@ export function MonitorControl({ prefs, onChange }: PrefControlProps) {
       checked={prefs.monitor?.enabled === true}
       put={putMonitorEnabled}
       after={(next) => publishMonitorEnabled(next.monitor?.enabled === true)}
-      onChange={onChange}
-    />
-  );
-}
-
-// The right rail's task rows (the count item's list, a ring's hover row): the
-// folder pill after the title, beside the count. The rail beside this page
-// reads it from its own store, so the rows reorder with the switch.
-export function TaskRowPlaceEndControl({ prefs, onChange }: PrefControlProps) {
-  return (
-    <PrefToggleRow
-      id="task-row-place-end"
-      checked={prefs.task_row_place_end?.enabled === true}
-      put={putTaskRowPlaceEndEnabled}
-      after={(next) => publishTaskRowPlaceEnd(next.task_row_place_end?.enabled === true)}
       onChange={onChange}
     />
   );

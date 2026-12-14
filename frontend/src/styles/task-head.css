@@ -1773,3 +1773,20 @@
     border-top-color: currentColor;
   }
 }
+
+/* NO PIN ICON ON A WINDOW (RailPin `is-quiet`, D1635): a window is pinned by
+   dragging its head. The button is kept for the keyboard, which cannot drag:
+   out of the row and unseen until it holds a visible focus, then the head
+   button it always was. A pinned window's × (`.is-close`) is not a pin and
+   is always drawn. */
+:is(.task-head, .claude-rail-peek-head, .modal-popover) .rail-pin-btn.rail-pin-btn.is-quiet:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
+}

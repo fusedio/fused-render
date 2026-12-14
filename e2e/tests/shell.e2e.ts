@@ -55,31 +55,94 @@ describe('Tabs', () => {
     await expect(tabs.getByRole('tab', 'Home')).toHaveAttribute('aria-selected', 'false');
   });
 
-  test('New app in the New tab menu opens the New app dialog', async ({ app, agent, browser, screen }) => {
-    const dialog = screen.getByRole('dialog', 'New app');
-    // The dialog's idea chips are a Math.random shuffle (starterPrompts.tsx),
-    // and the recording checks the chips on its end screen: seed the shuffle
-    // so it replays. A seeded generator, not a constant, so nothing that
-    // draws several ids in a row gets the same one twice.
-    await browser.addInitScript((seed: number) => {
-      let state = seed;
-      Math.random = () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-      };
-    }, 2026);
+  test('App in the New tab menu opens the Apps page', async ({ app, browser }) => {
     await app.open('/home');
-    // The Home page, not just the strip: a recording made while the shell
-    // was still loading needed extra taps to keep the menu open.
     await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
 
-    await agent.act('open the New tab menu and choose New app');
+    await browser.locator('.ws-strip-new').click();
+    const appItem = browser.locator('.ws-newmenu-add:has-text("App")');
+    await expect(appItem).toHaveText(/^\+\s*App$/);
+    await appItem.click();
 
+    const apps = browser.frameLocator('iframe[title="Apps"]');
+    await expect(apps.getByRole('heading', 'Local apps')).toBeVisible();
+    const dialog = apps.getByRole('dialog', 'New app');
+    const prompt = dialog.getByRole('textbox', 'What do you want to build?');
+    await expect(dialog).toBeHidden();
+    await apps.getByRole('button', 'New app').click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('textbox', 'What do you want to build?')).toBeVisible();
+    await expect(prompt).toBeVisible();
+    await expect(apps.getByRole('button', 'Build it')).toBeDisabled();
+    const name = dialog.getByRole('textbox', 'App name (optional)');
+    await name.fill('Reading Log');
     await expect(dialog.getByRole('button', 'Build it')).toBeDisabled();
+    await prompt.fill('Track reading time');
+    await dialog.getByRole('button', 'Close').click();
+    await expect(dialog).toBeHidden();
+    await apps.getByRole('button', 'New app').click();
+    await expect(name).toHaveValue('Reading Log');
+    await expect(prompt).toHaveValue('Track reading time');
+    await browser.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(apps.getByRole('button', 'New app')).toBeVisible();
+  });
+
+  // Plain locators (D1636): the menu's first row is a Search field; what is
+  // typed or pasted there opens the window's search on that text.
+  test('text entered in the New tab menu\'s Search field opens the search on it', async ({ app, browser }) => {
+    await app.open('/home');
+    await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
+
+    await browser.locator('.ws-strip-new').click();
+    const field = browser.locator('.ws-newmenu input[placeholder="Search"]');
+    await field.waitFor();
+    await field.fill('notes');
+
+    await expect(browser.locator('input.lv-q')).toHaveValue('notes');
+    await expect(browser.locator('.ws-newmenu')).toHaveCount(0);
+  });
+
+  // Plain locators: the search's task rows are matched on the title
+  // (launcher.task_results).
+  test('the search finds a task by its title as a Task row', async ({ app, browser, tasks }) => {
+    await tasks.schedule('Quarterly zebra census');
+    await app.open('/home');
+    await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
+
+    await browser.locator('.ws-strip-new').click();
+    const field = browser.locator('.ws-newmenu input[placeholder="Search"]');
+    await field.waitFor();
+    await field.fill('zebra');
+
+    // The Cmd+K palette ranks one mixed list (no group heads); a row's type is its meta column.
+    const hit = browser.locator('.lv-row').filter({ hasText: 'Quarterly zebra census' });
+    await expect(hit).toBeVisible();
+    await expect(hit.locator('.lv-meta').filter({ hasText: 'Task' })).toBeVisible();
+  });
+
+  // Plain locators throughout: no agent.act (real-HOME data).
+  test('the search has no shell row, and the Pages filter opens Preferences', async ({ app, browser }) => {
+    await app.open('/home');
+    await browser.frameLocator('iframe[title="Home"]').getByRole('textbox', 'What do you want to build?').waitFor();
+
+    await browser.locator('.ws-strip-new').click();
+    const field = browser.locator('.ws-newmenu input[placeholder="Search"]');
+    await field.waitFor();
+    await field.fill('fused');
+    await expect(browser.locator('input.lv-q')).toHaveValue('fused');
+    // Results have arrived once the Home page row (keyword "fused") is there; only then is the absence meaningful.
+    await expect(browser.locator('.lv-row').filter({ hasText: 'Home' }).first()).toBeVisible();
+    await expect(browser.locator('.lv-row').filter({ hasText: 'Open the shell' })).toHaveCount(0);
+
+    await browser.locator('input.lv-q').fill('');
+    await browser.locator('input.lv-q').fill(':pages ');
+    await expect(browser.locator('.lv-token')).toHaveText('Pages');
+    await browser.locator('input.lv-q').fill('preferences');
+    const hit = browser.locator('.lv-row').filter({ hasText: 'Preferences' });
+    await expect(hit).toBeVisible();
+    await hit.click();
+
+    await expect(browser.locator('iframe[title="Preferences"]')).toBeVisible();
   });
 });
 

@@ -13,6 +13,12 @@
 // (its tenant), so a caller about one canvas names its env and
 // one that means "this machine's login" (Settings, Share, sidebar) omits it.
 import { getJson, httpError, postJson } from "@platform/lib/api";
+import {
+  canvasWorkspacePath as sharedWorkspacePath,
+  cloneCanvas,
+  copyCanvas,
+  listCanvasRows,
+} from "@platform/lib/canvas-open";
 import { ownerFromError, type SyncLogEvent, type SyncOwner, type SyncState } from "./sync-state";
 
 export type { SyncLeg, SyncLogEvent, SyncOwner, SyncState } from "./sync-state";
@@ -36,6 +42,10 @@ export interface CanvasesStatus {
   /** The sign-in page's address while that login waits (null until the server
    *  has it): the "browser did not open?" link, for WSL / ssh / a container. */
   login_url?: string | null;
+  /** Why this env's last sign-in ended without signing in, in the sign-in's
+   *  own words (a callback port held or refused, a proxy breaking the token
+   *  exchange); null when it did not say. Shown instead of "not completed". */
+  login_error?: string | null;
   /** The DEFAULT environment (fusedcli.workbench_env): the catalog's initial
    *  pick, the `fused` wrapper's env outside a clone, share uploads' target.
    *  Canvases keep the env they were cloned from regardless. A string, not a
@@ -523,12 +533,16 @@ export const loginBusyEnvOf = (e: unknown): string | null => {
 export const signingInText = (env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs"> | null) =>
   `Signing in to ${envInfo(env, status).label}…`;
 
+/** The title of a Sign in pressed while `env`'s sign-in waits: what the
+ *  press does to it (`startLogin` takes over). */
+export const takeoverTitle = (env: WorkbenchEnv, status?: Pick<CanvasesStatus, "envs"> | null) =>
+  `Stops the sign-in to ${envInfo(env, status).label} and starts this one`;
+
 /** A canvas workspace route: the env is a path segment because it is one on
  *  disk (~/Fused/canvas/<env>/<name>). The one-segment `/canvases/<name>` is
  *  deliberately unrecognised (a 404, not a redirect: which env it meant is
  *  unknowable once both can be open). */
-export const canvasWorkspacePath = (env: WorkbenchEnv, name: string) =>
-  `/canvases/${env}/${encodeURIComponent(name)}`;
+export const canvasWorkspacePath: (env: WorkbenchEnv, name: string) => string = sharedWorkspacePath;
 
 /** `/canvases/<env>/<name>` → {env, name}, else null — App.tsx's route and
  *  the inverse of canvasWorkspacePath. The name alphabet is the CLI's own, so
@@ -717,8 +731,15 @@ export const getWhoami = (env?: WorkbenchEnv) =>
     GUARD,
   );
 
-export const startLogin = (env?: WorkbenchEnv | null) =>
-  postJson<{ ok: boolean }>(env ? `/api/canvases/login?env=${env}` : "/api/canvases/login", {});
+/** Start the browser sign-in for `env`. Every press of a Sign in button is a
+ *  TAKEOVER: another env's sign-in still waiting in the browser is one the
+ *  person left, so the server stops it instead of answering 409
+ *  `login_busy` (which left the button dead until that one timed out). */
+export const startLogin = (env?: WorkbenchEnv | null) => {
+  const q = new URLSearchParams({ takeover: "1" });
+  if (env) q.set("env", env);
+  return postJson<{ ok: boolean }>(`/api/canvases/login?${q}`, {});
+};
 
 export const cancelLogin = () =>
   postJson<{ ok: boolean }>("/api/canvases/login/cancel", {});
@@ -745,12 +766,7 @@ export function loginOutcome(startedAt: number | null, now = Date.now()): string
  *  `stale: true` — the caller then asks again with `fresh` for the real one
  *  (a ~3s control-plane round trip on a large account). */
 export const listCanvases = (env: WorkbenchEnv, fresh = false, scope: CanvasScope = "self") =>
-  getJson<{ canvases: CanvasEntry[]; stale: boolean }>(
-    `/api/canvases/list?env=${env}${fresh ? "&fresh=1" : ""}${
-      scope === "self" ? "" : `&scope=${scope}`
-    }`,
-    GUARD,
-  );
+  listCanvasRows<CanvasEntry>(env, fresh, scope);
 
 /** Presigned preview URLs for the given collection ids, signed in parallel
  *  server-side. A missing or null entry just means "no preview" — the card
@@ -796,12 +812,7 @@ export async function importCanvas(env: WorkbenchEnv, name: string, file: File) 
   return data as { ok: boolean; name: string };
 }
 
-/** Copy a team or public canvas (collection `id`) into the account as
- *  canvas `name` (POST /api/canvases/copy): exported fresh by id, then
- *  pushed like an upload. 409 when the name is taken. The caller clones and
- *  opens it, as after createCanvas. */
-export const copyCanvas = (env: WorkbenchEnv, id: string, name: string) =>
-  postJson<{ ok: boolean; name: string }>("/api/canvases/copy", { env, id, name });
+export { copyCanvas };
 
 /** Delete the canvas on the server AND this machine (the embed's "Delete
  *  canvas" hands the confirmed delete to the host): sync stopped, CLI
@@ -829,8 +840,7 @@ export const renameCanvas = (env: WorkbenchEnv, name: string, newName: string) =
 export const logout = (env?: WorkbenchEnv | null) =>
   postJson<{ ok: boolean }>(env ? `/api/canvases/logout?env=${env}` : "/api/canvases/logout", {});
 
-export const cloneCanvas = (env: WorkbenchEnv, name: string) =>
-  postJson<{ ok: boolean; dir: string }>("/api/canvases/clone", { name, env });
+export { cloneCanvas };
 
 /** Embed v3: one workbench snapshot → the clone's canvas.toml
  *  (canvas_snapshot.py). Throws with `.status` 409 while a sync leg holds

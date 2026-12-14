@@ -58,17 +58,18 @@ export function canRenameBase(dir: string, guard: RenameBaseGuard): boolean {
 // WHAT A FOLDER (OR FILE) IS, for the menu: the kind picks the arrangement.
 //   plain   any folder that is neither of the two below
 //   app     a folder with an entry page (GET /api/apps/entry, D301)
-//   canvas  a canvas CLONE, `<fused_dir>/canvas/<env>/user/<name>` (see
+//   canvas  a canvas folder, `<fused_dir>/canvas/<env>/<scope>/<name>` (see
 //           `canvasCloneOf`)
 //   file    any file
 //   appFile an app's entry page: its folder's app menu
-//   canvasFile a canvas clone's canvas.toml: its folder's canvas menu
+//   canvasFile a canvas folder's canvas.toml: its folder's canvas menu
 export type EntryKind = "plain" | "app" | "canvas" | "file" | "appFile" | "canvasFile";
 
 // The rows a surface hands `entryMenu`, by role. Every one optional: a surface
 // fills what it may offer and the arrangement is the builder's.
 //   open       the open-type rows other than "Open in": Open, Open as App /
-//              Open as Canvas, Open With ▸ — in the order given
+//              Open as Canvas · Open in Workbench, Open With ▸ — in the order
+//              given
 //   openIn     the "Open in ▸" submenu (plain folder / file only)
 //   reveal     a flat "Reveal in Finder" (app / canvas only, in Open in's place)
 //   bot        Send to bot…
@@ -136,15 +137,32 @@ function relabel(rows: MenuEntry[] | undefined, label: string): MenuEntry[] | un
 //   app /   Open as App | Share… · Download app | Duplicate app · Rename app… |
 //   appFile Reveal in Finder · Send to bot… | (create / clipboard · Compress ▸)
 //           | (Delete) | App settings
-//   canvas  Open as Canvas | Download canvas | Reveal in Finder · Send to bot…
-//           | (create / clipboard · Compress ▸) | (Delete)
+//   canvas / Open as Canvas · Open in Workbench | Download canvas |
+//   canvasFile Reveal in Finder · Send to bot… | (create / clipboard ·
+//           Compress ▸) | (Delete)
 // An app or canvas takes no Open in ▸, Copy path or Refresh; the bracketed
 // groups are only what the surface passes (a row: Cut · Copy · Paste ·
 // Compress ▸ and Delete; the listing background: New Folder… · New File… ·
 // Paste; the kebab and the crumb bar: neither).
+//
+// THE CANVAS LIST IS ONE LIST (owner, 2026-12-14): the Canvas mode's kebab,
+// the listing's kebab, background and crumb bar, the folder's row, its
+// canvas.toml's kebab and row and the rail all take their rows from
+// canvas-rows' `canvasMenuRows` and this arrangement. Wherever the bar shows
+// the folder's Canvas | Listing switch (both its modes), the folder's own
+// menus leave out "Open as Canvas" — the switch is it — so "Open in
+// Workbench" leads there; its rows elsewhere keep it.
 export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
-  if (kind === "app" || kind === "appFile" || kind === "canvas" || kind === "canvasFile") {
-    const app = kind === "app" || kind === "appFile";
+  if (kind === "canvas" || kind === "canvasFile") {
+    return grouped([
+      [rows.open],
+      [rows.share],
+      [rows.reveal, rows.bot],
+      [rows.create, rows.clipboard, rows.compress],
+      [rows.remove],
+    ]);
+  }
+  if (kind === "app" || kind === "appFile") {
     // Owner, 2026-12-09: Open as App · Share… | Download … Reveal in Finder |
     // Send to bot… · App settings on the kebab and the crumb bar. A row or the
     // background keeps the first rule, then its file group between two rules,
@@ -153,11 +171,12 @@ export function entryMenu(kind: EntryKind, rows: EntryMenuRows): MenuEntry[] {
     const lead = [rows.open, rows.share?.filter(isShare)];
     const body = [
       rows.share?.filter((r) => !isShare(r)),
-      ...(app ? [relabel(rows.duplicate, "Duplicate app"), relabel(rows.rename, "Rename app…")] : []),
+      relabel(rows.duplicate, "Duplicate app"),
+      relabel(rows.rename, "Rename app…"),
       rows.reveal,
     ];
     const middle = [rows.create, rows.clipboard, rows.compress];
-    const settings = app ? rows.settings : undefined;
+    const settings = rows.settings;
     if (middle.every((g) => !g || g.length === 0) && !rows.remove?.length) {
       return grouped([lead, body, [rows.bot, settings]]);
     }
@@ -191,8 +210,9 @@ export function revealRow(onClick: () => void): MenuEntry[] {
 // with scope `user` (a clone), `team` or `public` (reference copies) — every
 // canvas the Fused folder holds gets the canvas menu (owner, 2026-12-09). The
 // folder itself, not anything in it. Null for anything else, or while
-// `fusedDir` is not known yet. (A pre-D1476 canvas sits one level under
-// `canvas/`, where an environment folder sits too: `canvasTopSlot`.)
+// `fusedDir` is not known yet. A folder straight under `canvas/` — an old
+// canvas from before the environment folders — is a plain folder now (owner,
+// 2026-12-14: one less surface; nobody new has one).
 export function canvasCloneOf(
   path: string,
   fusedDir: string | undefined,
@@ -203,11 +223,13 @@ export function canvasCloneOf(
   return m ? { env: m[1], name: m[2] } : null;
 }
 
-// One level under `<fusedDir>/canvas/`: an old-layout canvas or an environment
-// folder — the shape cannot tell them apart, its canvas.toml does.
-export function canvasTopSlot(path: string, fusedDir: string | undefined): boolean {
+// A canvas folder's scope (`canvasCloneOf`'s shape): "user" (the account's
+// own), "team" or "public" (reference copies), else null.
+export function canvasScopeOf(path: string, fusedDir: string | undefined): "user" | "team" | "public" | null {
   const rel = underCanvasRoot(path, fusedDir);
-  return rel !== null && /^[^/]+$/.test(rel);
+  if (rel === null) return null;
+  const m = /^[^/]+\/(user|team|public)\/[^/]+$/.exec(rel);
+  return m ? (m[1] as "user" | "team" | "public") : null;
 }
 
 function underCanvasRoot(path: string, fusedDir: string | undefined): string | null {

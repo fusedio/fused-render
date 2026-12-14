@@ -152,9 +152,8 @@ div.bots-page:is(.lcol, .lfit, .stage) .bots header #add svg { width: 24px; heig
 /* Collapsed rows are 60px circles so the hover/selected fill sits concentric with the 44px avatar (min-width, not width: the row hugs the panel while it slides, so it never floats centered mid-way). */
 div.bots-page:is(.lcol, .lfit, .stage) .bot { grid-template-columns: 44px; justify-content: center; min-width: 60px; height: 60px; padding: 8px; margin: 0 auto 2px; border-radius: 50%; }
 div.bots-page:is(.lcol, .lfit, .stage) .bot.sel { background: var(--bots-shell-selected); }  /* matches the shell nav selection, neutral rather than accent-washed */
-/* Collapsed rail: no second badge on the circle. Unread turns the status dot itself solid yellow (no pulse), and shows it even on an idle bot. */
+/* Collapsed rail: no second badge on the circle; the avatar's own dot says unread (green, D1639). */
 div.bots-page:is(.lcol, .lfit, .stage) .bot .badge { display: none; }
-div.bots-page:is(.lcol, .lfit, .stage) .av .dot.unread { display: block; background: var(--accent); animation: none; }
 div.bots-page:is(.lcol, .lfit, .stage) .bots .group { font-size: 0; padding: 6px; }
 div.bots-page:is(.lcol, .lfit, .stage) .bots .empty { display: none; }  /* "No bots yet" / "No bot matches" cannot fit the 72px rail */
 /* ONE SECONDARY SKIN (Akshil, 2026-10-08: "some buttons have fill some have outline", "I can barely see they are
@@ -175,6 +174,9 @@ div.bots-page:not(.rcol) #rcol { display: none; }
 .bots-page .av svg, .bots-page #cavt { display: block; width: 100%; height: 100%; overflow: visible; }
 .bots-page .face, .bots-page .body, .bots-page .ribbons { transform-origin: 50px 50px; transform-box: view-box; } .bots-page .eyeg, .bots-page .eye, .bots-page .mark, .bots-page .sparks path { transform-box: fill-box; transform-origin: center; } .bots-page .eyeg, .bots-page .eye { fill: #0f172a; }
 .bots-page .av .dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border: 2px solid var(--panel); }
+/* The avatar's status dot is the one bot dot (D1639; platform/ui/bot-dot.css): its hues and its blink, this list's size and ring. */
+.bots-page .av .bot-dot { right: -1px; bottom: -1px; width: 8px; height: 8px; border: 2px solid var(--panel); }
+.bots-page .av.sm .bot-dot { width: 6px; height: 6px; right: -2px; bottom: -2px; border-color: var(--bg); }
 .bots-page .av.sm .dot { width: 10px; height: 10px; right: -2px; bottom: -2px; border-color: var(--bg); }
 .bots-page #cav, .bots-page #bmface { cursor: pointer; }
 /* Settings avatar: big ringed face above Name; a pencil overlay and an "Edit avatar" label appear on hover. */
@@ -266,7 +268,8 @@ div.bots-page.lanim .bots header #add svg { width: 20px; height: 20px; }
 .bots-page .bot .name .rt.warn, .bots-page .bot .sub .warn, .bots-page .r .s .warn { color: var(--err); }
 .bots-page .r .s .msg { display: block; color: var(--text); opacity: .85; white-space: pre-wrap; margin-top: 2px; }
 /* Unread = a quiet dot (count in the tooltip); red when the bot is waiting on you. */
-.bots-page .bot .badge { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); font-size: 0; margin-right: 3px; }
+/* Unread is green everywhere a bot says it (D1639): this badge as the avatar's dot. */
+.bots-page .bot .badge { width: 9px; height: 9px; border-radius: 50%; background: var(--status-done); font-size: 0; margin-right: 3px; }
 .bots-page .bot .badge.q { background: var(--err); }
 .bots-page .bots .group { display: flex; align-items: center; gap: 6px; padding: 10px 10px 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); cursor: pointer; user-select: none; }
 .bots-page .bots .group:hover { color: var(--text); }
@@ -565,6 +568,8 @@ div.bots-page.sideapp .preview > :is(.shotwrap, .viewsw, .termwrap, .toast, .cap
 .bots-page .handoff-card.gated { background: none; border: 0; overflow: visible; width: min(48rem, 90%); }
 .bots-page .handoff-card.gated .ft { border-top: 0; padding: 6px 2px 0; }
 .bots-page .composer { padding: 6px var(--chatgut) 18px; display: flex; flex-direction: column; gap: 8px; }
+/* The red bot's banner (platform/ui StuckBanner, D1669): the column's gap is its air. */
+.bots-page .composer .stuck-banner { margin: 0; }
 /* Pause / Resume / Stop row: right-aligned, and gone entirely (no gap) while the bot is idle. */
 .bots-page .composer .ctl { display: flex; gap: 6px; align-items: center; justify-content: flex-end; padding: 0 6px; }
 .bots-page .composer .ctl button { font-size: 11px; padding: 4px 10px; }
