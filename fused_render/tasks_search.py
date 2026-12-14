@@ -130,6 +130,18 @@ _last_pass = 0.0  # monotonic end of the last pass
 _progress = (0, 0)  # (files done, files seen) of the running or last pass
 _stamp: str | None = None
 _pruned = False
+#: Set by `forget` while it waits for the running pass: the pass commits what
+#: it has and stops between two files, so the erase is not held for a whole
+#: cold build (the next search or re-ask starts the pass again).
+_YIELD = threading.Event()
+#: Index files `forget` could not finish scrubbing (a checkpoint blocked by a
+#: reader, a file Windows would not delete while it was open): name ->
+#: "checkpoint" or "unlink", redone by the next pass and at startup
+#: (`redo_pending`). On disk, so a restart in between still finishes it.
+_PENDING = "tasks-search-pending.json"
+#: How long a scrub's checkpoint waits on readers before it is left pending:
+#: the connection's own 30 s busy timeout held the erase that long.
+_CHECKPOINT_WAIT_MS = 1000
 
 
 def _has(line: bytes, needles: tuple[bytes, ...]) -> bool:
@@ -140,7 +152,10 @@ def _fingerprint() -> str:
     global _stamp
     if _stamp is not None:
         return _stamp
-    parts = [__version__]
+    # The sqlite library too: FTS5's secure-delete (`_connect`) writes its
+    # index in a format an older sqlite cannot read, so a downgrade is a
+    # fresh file, never an unreadable one.
+    parts = [__version__, sqlite3.sqlite_version]
     for mod in (tasks_store, sys.modules[__name__]):
         try:
             parts.append(inspect.getsource(mod))
@@ -225,8 +240,26 @@ def _connect() -> sqlite3.Connection:
             con.execute("DELETE FROM msgs")
             con.execute("INSERT OR REPLACE INTO meta VALUES ('version', ?)", (stamp,))
         con.execute("COMMIT")
+    _secure_delete(con)
     _prune()
     return con
+
+
+def _secure_delete(con: sqlite3.Connection) -> bool:
+    """Switch FTS5's `secure-delete` on for this file's `docs` (kept in the
+    table's config; sqlite 3.44+), so every delete — a rewritten transcript
+    re-indexed by a pass as much as an erase (`forget`) — takes the words out
+    of the index's segments instead of leaving delete markers beside them.
+    Set from the file's first connection, not the first erase (review, PR
+    #2797). False on a sqlite without the option."""
+    try:
+        row = con.execute("SELECT v FROM docs_config WHERE k='secure-delete'").fetchone()
+        if row is not None and row[0] == 1:
+            return True
+        con.execute("INSERT INTO docs(docs, rank) VALUES('secure-delete', 1)")
+        return True
+    except sqlite3.Error:
+        return False
 
 
 def _tokenizer(con: sqlite3.Connection) -> str:
@@ -522,6 +555,8 @@ def sync() -> int:
             pending = 0
             con.execute("BEGIN IMMEDIATE")
             for i, p in enumerate(paths):
+                if _YIELD.is_set():
+                    break  # a `forget` is waiting: commit, stop, run again later
                 try:
                     st = os.stat(p)
                 except OSError:
@@ -535,12 +570,14 @@ def sync() -> int:
                     pending = 0
                 with _STATE:
                     _progress = (i + 1, len(paths))
-            # Files gone from disk take their rows with them.
-            alive = set(paths)
-            for p, fid in known.items():
-                if p not in alive:
-                    _drop_file(con, fid)
-                    con.execute("DELETE FROM files WHERE id=?", (fid,))
+            stopped = _YIELD.is_set()
+            if not stopped:
+                # Files gone from disk take their rows with them.
+                alive = set(paths)
+                for p, fid in known.items():
+                    if p not in alive:
+                        _drop_file(con, fid)
+                        con.execute("DELETE FROM files WHERE id=?", (fid,))
             con.execute("COMMIT")
         except BaseException:
             if con.in_transaction:
@@ -548,6 +585,11 @@ def sync() -> int:
             raise
         finally:
             con.close()
+        _redo_pending()
+        if stopped:
+            # Not a whole pass: `building` stays as it was, and the next ask
+            # (a re-ask too, `ensure_started`) runs it again from here.
+            return wrote
         with _STATE:
             _built = True
             _failed = False
@@ -591,6 +633,20 @@ def ensure_fresh() -> None:
         _thread.start()
 
 
+def ensure_started() -> None:
+    """A RE-ASK'S PASS (`refresh=0`). A re-ask only reads, so polling waits out
+    the pass the first ask started instead of starting the next — but with no
+    pass running, and the index file missing or this process's first pass
+    never finished (a fresh process the page was already polling, a pass a
+    `forget` stopped), nothing would ever end `building` and the page would
+    poll forever. Then one is started (review, PR #2797)."""
+    with _STATE:
+        idle = _thread is None
+        unbuilt = not (_built or _failed)
+    if idle and (unbuilt or not os.path.exists(path())):
+        ensure_fresh()
+
+
 def status() -> dict:
     """`building` until this process's first pass ends, either way; `error`
     when the last pass failed, so a caller polling on `building` stops.
@@ -608,57 +664,183 @@ def forget(session_id: str, transcript: str | None = None) -> None:
     """AN ERASED SESSION'S WORDS LEAVE THE INDEX before the erase answers
     (`routers/tasks.erase_task`; review, PR #2797). The index is a second copy
     of the conversation on disk, and a pass only drops a gone file's rows the
-    next time somebody searches — so every `tasks-search-*` file in the state
-    dir (this stamp's and any other's) loses its rows for `<session_id>.jsonl`
-    in every project dir, and `transcript` itself. `secure_delete` zeroes the
-    freed pages rather than leaving the text in them.
+    next time somebody searches — so this stamp's file loses its rows for
+    `<session_id>.jsonl` in every project dir, and `transcript` itself.
+    Never raises.
 
-    Called AFTER the transcript is off the disk, and a pass writes under the
-    file's write lock: one that read the file before it went commits first and
-    this delete then takes its rows; one that starts after can no longer read
-    it. A file whose rows cannot be deleted (locked past the timeout, another
-    derivation's schema, corrupt) is unlinked instead: it is a cache, and the
-    next search rebuilds it. Never raises.
+    BETWEEN PASSES. It asks a running pass in this process to stop (`_YIELD`:
+    the pass commits and ends between two files) and takes the pass lock, so
+    it never scrubs, checkpoints or deletes a file a pass is writing. Another
+    process's pass writes under the file's write lock: one that read the
+    transcript before it went commits first and this delete then takes its
+    rows; one that starts after can no longer read it.
 
-    NO COPY LEFT IN THE FILE EITHER (review, PR #2797): FTS5's
-    `secure-delete` option (sqlite 3.44+; kept in the table's config, so later
-    passes' deletes are scrubbed too) takes the words out of the index's
-    segments rather than adding delete markers beside them, and a TRUNCATE
-    checkpoint drops the WAL frames that still held the old pages. A sqlite
-    without the option cannot scrub its segments: the file is unlinked, as
-    above."""
+    NO COPY LEFT IN THE FILE. FTS5 `secure-delete` (`_secure_delete`, on since
+    the file was made; switched on here for an older file, then `optimize`
+    merges away the segments its earlier deletes only marked) takes the words
+    out of the index's segments; `secure_delete` zeroes freed pages; a TRUNCATE
+    checkpoint drops the WAL frames that still held them. A checkpoint a
+    reader blocks is not waited on (`_CHECKPOINT_WAIT_MS`) and not answered by
+    deleting the live file: it is recorded and retried (`redo_pending`).
+
+    OTHER FILES ARE DROPPED WHOLE: older builds' files (kept for a downgrade,
+    `_prune`) were written without secure-delete, so they are deleted rather
+    than edited, as is a file whose rows cannot be deleted (locked past the
+    timeout, corrupt, a sqlite without the option) — a cache, rebuilt by the
+    next search. A file the OS will not delete yet (Windows, while a
+    connection holds it) is recorded and deleted later the same way."""
     name = f"{session_id}.jsonl"
     state = tasks_store.STATE_DIR
     try:
         files = [n for n in os.listdir(state) if n.startswith(_PREFIX) and n.endswith(_SUFFIX)]
     except OSError:
         return
-    for fname in files:
-        full = os.path.join(state, fname)
-        try:
-            con = sqlite3.connect(full, timeout=30.0, isolation_level=None)
-            try:
-                con.execute("PRAGMA secure_delete=ON")
-                con.execute("BEGIN IMMEDIATE")
-                con.execute("INSERT INTO docs(docs, rank) VALUES('secure-delete', 1)")
-                for fid, p in con.execute("SELECT id, path FROM files").fetchall():
-                    if p == transcript or os.path.basename(p) == name:
-                        _drop_file(con, fid)
-                        con.execute("DELETE FROM files WHERE id=?", (fid,))
-                con.execute("COMMIT")
-                busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-                if busy and busy[0]:
-                    raise sqlite3.OperationalError("WAL checkpoint blocked")
-            finally:
-                con.close()
-        except Exception:  # noqa: BLE001 - the words must still go: drop the cache
-            logger.warning("tasks search: could not forget %s in %s; removing it",
-                           session_id, fname, exc_info=True)
-            for suffix in ("", "-wal", "-shm"):
+    current = os.path.basename(path())
+    _YIELD.set()
+    try:
+        with _LOCK:
+            _YIELD.clear()
+            for fname in files:
+                full = os.path.join(state, fname)
+                if fname != current:
+                    _unlink_or_mark(fname)
+                    continue
                 try:
-                    os.unlink(full + suffix)
-                except OSError:
-                    pass
+                    _scrub(full, name, transcript)
+                except Exception:  # noqa: BLE001 - the words must still go: drop the cache
+                    logger.warning("tasks search: could not forget %s in %s; removing it",
+                                   session_id, fname, exc_info=True)
+                    _unlink_or_mark(fname)
+            _redo_pending()
+    finally:
+        _YIELD.clear()
+
+
+def _scrub(full: str, name: str, transcript: str | None) -> None:
+    """Delete one transcript's rows from the index at `full`, scrubbed
+    (`forget`). Raises when the rows could not be deleted; a checkpoint that
+    readers block is left pending instead."""
+    con = sqlite3.connect(full, timeout=30.0, isolation_level=None)
+    try:
+        con.execute("PRAGMA secure_delete=ON")
+        con.execute("BEGIN IMMEDIATE")
+        had = con.execute("SELECT v FROM docs_config WHERE k='secure-delete'").fetchone()
+        con.execute("INSERT INTO docs(docs, rank) VALUES('secure-delete', 1)")
+        for fid, p in con.execute("SELECT id, path FROM files").fetchall():
+            if p == transcript or os.path.basename(p) == name:
+                _drop_file(con, fid)
+                con.execute("DELETE FROM files WHERE id=?", (fid,))
+        if had is None or had[0] != 1:
+            # Deletes made before the option was on left the words in the
+            # segments behind markers: one merge rewrites them without.
+            con.execute("INSERT INTO docs(docs) VALUES('optimize')")
+        con.execute("COMMIT")
+        if not _checkpoint(con):
+            _mark_pending(os.path.basename(full), "checkpoint")
+    finally:
+        con.close()
+
+
+def _checkpoint(con: sqlite3.Connection) -> bool:
+    """A TRUNCATE checkpoint waiting at most `_CHECKPOINT_WAIT_MS` on readers;
+    True when it completed (the WAL is empty)."""
+    con.execute(f"PRAGMA busy_timeout={_CHECKPOINT_WAIT_MS}")
+    try:
+        busy = con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return not (busy and busy[0])
+
+
+def _unlink(fname: str) -> bool:
+    """Delete one index file and its WAL/SHM; True when none is left."""
+    full = os.path.join(tasks_store.STATE_DIR, fname)
+    left = False
+    for suffix in ("", "-wal", "-shm"):
+        try:
+            os.unlink(full + suffix)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left = True
+    return not left
+
+
+def _unlink_or_mark(fname: str) -> None:
+    if not _unlink(fname):
+        _mark_pending(fname, "unlink")
+
+
+def _read_pending() -> dict[str, str]:
+    try:
+        with open(os.path.join(tasks_store.STATE_DIR, _PENDING), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in data.items() if v in ("checkpoint", "unlink")} \
+        if isinstance(data, dict) else {}
+
+
+def _write_pending(pending: dict[str, str]) -> None:
+    target = os.path.join(tasks_store.STATE_DIR, _PENDING)
+    try:
+        if not pending:
+            if os.path.exists(target):
+                os.unlink(target)
+            return
+        tmp = target + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(pending, fh)
+        os.replace(tmp, target)
+    except OSError:
+        logger.warning("tasks search: could not record a pending scrub", exc_info=True)
+
+
+def _mark_pending(fname: str, what: str) -> None:
+    pending = _read_pending()
+    if pending.get(fname) != "unlink":
+        pending[fname] = what
+    _write_pending(pending)
+
+
+def _redo_pending() -> None:
+    """Finish what an earlier `forget` could not: delete the files it could not
+    delete, checkpoint the ones whose checkpoint a reader blocked. Run after
+    every pass, every forget and at startup (`routers/tasks.warm`). Never
+    raises; whatever is still blocked stays recorded."""
+    try:
+        pending = _read_pending()
+        if not pending:
+            return
+        for fname, what in list(pending.items()):
+            full = os.path.join(tasks_store.STATE_DIR, fname)
+            if not os.path.exists(full):
+                done = _unlink(fname)  # a stray WAL/SHM
+            elif what == "unlink":
+                done = _unlink(fname)
+            else:
+                try:
+                    con = sqlite3.connect(full, timeout=5.0, isolation_level=None)
+                    try:
+                        done = _checkpoint(con)
+                    finally:
+                        con.close()
+                except sqlite3.Error:
+                    done = _unlink(fname)
+            if done:
+                pending.pop(fname)
+        _write_pending(pending)
+    except Exception:  # noqa: BLE001 - retried at the next pass
+        logger.debug("tasks search: pending scrub failed", exc_info=True)
+
+
+def redo_pending() -> None:
+    """At startup: finish a scrub a previous process left pending, between
+    passes (takes the pass lock; returns at once when nothing is recorded)."""
+    if not os.path.exists(os.path.join(tasks_store.STATE_DIR, _PENDING)):
+        return
+    with _LOCK:
+        _redo_pending()
 
 
 # --------------------------------------------------------------------- query

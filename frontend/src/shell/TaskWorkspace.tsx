@@ -30,6 +30,7 @@ import { closePeek, openPeek, peekItemProps, PEEK_OPEN_CLASS, usePeekedKey, work
 import { useNow } from "@platform/lib/clock";
 import { FileAct, IdChip, IdentityChip, PrNumChip, RingSeat, StatusIcon } from "@shell/ScheduleTaskViews";
 import { Highlight, useSearchQuery } from "./search-highlight";
+import { queryKey } from "@platform/lib/search-query";
 import { SearchSnippet, searchLanding, TranscriptContext } from "./task-transcript-search";
 import { MESSAGE_ANCHOR_PARAM, type SearchField } from "./tasks-lib";
 
@@ -98,6 +99,8 @@ const POLL_MS = 15000;
 /** The server answers at most this many ids per read. */
 const MAX_IDS = 100;
 const COLLAPSED_KEY = "fused.tasks.workspace.collapsed";
+/** No search folds yet: every group holding a result is open. */
+const NO_FOLDS: Readonly<Record<string, boolean>> = {};
 
 /** Group headers the reader folded (true) or unfolded (false); absent = default. */
 function readCollapsed(): Record<string, boolean> {
@@ -539,15 +542,25 @@ export function TaskWorkspace({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
   // WHILE THE PAGE SEARCHES, EVERY GROUP HOLDING A MATCH IS OPEN (D1608): a
   // folded "Archived" hid most of a search's answers. The reader's folds in
-  // the meantime live here, never in the stored ones, so clearing the search
-  // brings their own layout back exactly.
+  // the meantime live here, never in the stored ones, for THIS query (D1646: a new
+  // query opens everything again), so clearing the search brings their own
+  // layout back exactly.
   const pageQuery = useSearchQuery();
   const pageSearch = pageQuery.tokens.length > 0;
+  const pageKey = queryKey(pageQuery);
   const transcripts = useContext(TranscriptContext);
-  const [searchFolds, setSearchFolds] = useState<Readonly<Record<string, boolean>>>({});
-  useEffect(() => {
-    if (!pageSearch) setSearchFolds({});
-  }, [pageSearch]);
+  const [searchFoldsAt, setSearchFoldsAt] = useState<{ query: string; folds: Readonly<Record<string, boolean>> }>(
+    () => ({ query: "", folds: {} }),
+  );
+  const searchFolds = searchFoldsAt.query === pageKey ? searchFoldsAt.folds : NO_FOLDS;
+  const pageKeyRef = useRef(pageKey);
+  pageKeyRef.current = pageKey;
+  const setSearchFolds = useCallback((edit: (f: Readonly<Record<string, boolean>>) => Record<string, boolean>) => {
+    setSearchFoldsAt((cur) => {
+      const q = pageKeyRef.current;
+      return { query: q, folds: edit(cur.query === q ? cur.folds : NO_FOLDS) };
+    });
+  }, []);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [undo, setUndo] = useState<{ key: string; text: string } | null>(null);
@@ -723,7 +736,7 @@ export function TaskWorkspace({
     const next = { ...live.current.collapsed, [key]: !groupCollapsed(key, live.current.collapsed) };
     writeCollapsed(next);
     setCollapsed(next);
-  }, []);
+  }, [setSearchFolds]);
 
   useEffect(
     () => () => {
@@ -916,7 +929,7 @@ export function TaskWorkspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, close, onNewTask, togglePin]);
+  }, [open, close, onNewTask, togglePin, setSearchFolds]);
 
   useEffect(() => {
     if (!selected) return;

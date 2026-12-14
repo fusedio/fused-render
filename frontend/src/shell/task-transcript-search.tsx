@@ -29,6 +29,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 import {
   searchTaskMessages,
@@ -543,6 +544,45 @@ function cachedMatches(key: string): { messages: MatchList; total: number } | nu
   return held;
 }
 
+/** At most this many accordions ask the server at once. Searching opens every
+ *  result (D1646): the List folds rows outside its band, so only those near
+ *  the viewport mount and ask — and those queue here rather than landing on
+ *  the server as one burst. */
+const MATCH_FETCH_LIMIT = 4;
+let matchInFlight = 0;
+const matchQueue: Array<() => void> = [];
+
+function nextMatchFetch(): void {
+  while (matchInFlight < MATCH_FETCH_LIMIT && matchQueue.length > 0) matchQueue.shift()!();
+}
+
+/** `run` once a slot is free; an abort while queued drops it unasked. */
+function queuedMatchFetch<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const aborted = () => reject(new DOMException("Aborted", "AbortError"));
+    const go = () => {
+      if (signal?.aborted) return aborted();
+      matchInFlight += 1;
+      run().then(resolve, reject).finally(() => {
+        matchInFlight -= 1;
+        nextMatchFetch();
+      });
+    };
+    matchQueue.push(go);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        const at = matchQueue.indexOf(go);
+        if (at < 0) return;
+        matchQueue.splice(at, 1);
+        aborted();
+      },
+      { once: true },
+    );
+    nextMatchFetch();
+  });
+}
+
 interface MatchAnswer {
   messages: MatchList;
   total: number;
@@ -563,9 +603,12 @@ interface MatchAnswer {
  * map is refreshing, is asked again until it settles. A query that changes
  * mid-fetch aborts it.
  */
-export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
+export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend, fallback }: {
   taskKey: string;
   backend?: string | null;
+  /** Drawn until the first answer lands — the row's own preview line, so an
+   *  accordion opening as it scrolls in does not flash a loading line. */
+  fallback?: ReactNode;
   hrefOf: (anchor: string) => string | null;
   onOpen: (anchor: string) => void;
 }) {
@@ -604,7 +647,7 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
     let timer = 0;
     const ask = (again = false) => {
       const limit = Math.min(Math.max(loadedRef.current, MATCHES_PAGE), MATCHES_MAX);
-      searchTaskMessages(taskKey, sent, ctrl.signal, limit, !again)
+      queuedMatchFetch(() => searchTaskMessages(taskKey, sent, ctrl.signal, limit, !again), ctrl.signal)
         .then((r) => {
           if (ctrl.signal.aborted) return;
           const answer = { messages: r.messages, total: r.total, building: !!r.building, error: !!r.error };
@@ -619,7 +662,14 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
           }
         })
         .catch(() => {
-          if (!ctrl.signal.aborted) setFailed(true);
+          if (ctrl.signal.aborted) return;
+          // A FAILED RE-ASK KEEPS WHAT IS LOADED (review, PR #2797): it only
+          // stops catching up. Only a first ask that failed says so.
+          if (again && loadedRef.current > 0) {
+            setGot((g) => (g ? { ...g, building: false } : g));
+            return;
+          }
+          setFailed(true);
         });
     };
     ask();
@@ -629,7 +679,7 @@ export function SearchMatchRows({ taskKey, hrefOf, onOpen, backend }: {
     };
   }, [cacheKey, sent, taskKey]);
   if (failed) return <p className="tasks-msg-error">Could not load the matching messages.</p>;
-  if (!got) return <p className="tasks-thread-loading">Loading matching messages…</p>;
+  if (!got) return fallback ? <>{fallback}</> : <p className="tasks-thread-loading">Loading matching messages…</p>;
   if (got.messages.length === 0) {
     return got.error && !got.building ? (
       <p className="tasks-msg-error">Couldn't search this conversation.</p>
