@@ -12,7 +12,7 @@ import { useLandingReads } from "./useLandingReads";
 export interface HomeProps extends HomeCardProps {
   /** The chats about this target, as TASKS — see `Lists`' own prop. */
   recent: Task[] | null;
-  /** The panel home's two sections (D1672; ClaudeChat `split`) and the rows
+  /** The panel home's two sections (D1682; ClaudeChat `split`) and the rows
    *  they are cut from — this target's and the second pane's. */
   split?: HomeSplit | null;
   splitRows?: Task[] | null;
@@ -44,7 +44,7 @@ export function Home({
   heldKey,
   ...cardProps
 }: HomeProps) {
-  // The list draws the split's rows when there is one (D1672), less the held
+  // The list draws the split's rows when there is one (D1682), less the held
   // draft either way.
   const listed = split ? splitRows : recent;
   const shown = useMemo(

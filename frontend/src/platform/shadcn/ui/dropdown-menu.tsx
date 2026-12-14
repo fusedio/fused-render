@@ -49,7 +49,7 @@ function DropdownMenuContent({
         // (the shell's rail "more" button, GlobalSidebar).
         anchor={anchor}
         // The box the menu keeps inside, flipping or sliding to stay in it
-        // (the tab bar's + keeps off the right panel, D1671); unset, Base
+        // (the tab bar's + keeps off the right panel, D1681); unset, Base
         // UI's own (the clipping ancestors, the window).
         {...(collisionBoundary ? { collisionBoundary } : {})}
       >

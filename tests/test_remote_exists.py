@@ -128,15 +128,23 @@ def test_route_anything_else_does_not_exist(stores):
         "s3://demo-bucket/data/a",                # a prefix of a name is not a folder
         "s3://demo-bucket/data/a.parquet/",       # a file is not a folder
         "s3://demo-bucket/nope/",
-        "s3://other-bucket/elsewhere/x.csv",      # outside the indexed prefix
-        "s3://unindexed-bucket/data/a.parquet",
+        "s3://unindexed-bucket/data/",            # a folder no index covers
         "s3://demo-bucket/data/../data/a.parquet",
+        "s3://Not_A_Bucket/a.parquet",
         "https://example.com/data/a.parquet",
         "s3://",
         "",
     ]
     res = _ask(urls).json()["results"]
     assert res == {u: {"exists": False, "is_dir": False} for u in urls}
+
+
+def test_route_a_file_no_index_covers_is_assumed(stores):
+    """A file anywhere opens while signed in, so one no index covers (another
+    bucket, or outside an indexed prefix) links unconfirmed: `assumed`."""
+    urls = ["s3://other-bucket/elsewhere/x.csv", "s3://unindexed-bucket/data/a.parquet"]
+    res = _ask(urls).json()["results"]
+    assert res == {u: {"exists": True, "is_dir": False, "assumed": True} for u in urls}
 
 
 def test_route_off_or_signed_out_is_does_not_exist(stores, monkeypatch):

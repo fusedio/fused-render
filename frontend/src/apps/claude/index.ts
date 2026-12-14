@@ -12,7 +12,7 @@ export { ChatFramePlaceholder } from "./ChatPlaceholder";
 // A chat-only target's noun, stat ahead of its mount (the workspace panel's
 // home following the tab): a leaf module, no pane chrome.
 export { primePaneNoun } from "./pane/known-nouns";
-// The active tab's home and place, for the panel's Recent chats (D1672): a
+// The active tab's home and place, for the panel's Recent chats (D1682): a
 // leaf module, the context alone.
 export { PanelHomeContext, type PanelHome } from "./ui/panel-home";
 

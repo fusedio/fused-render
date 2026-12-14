@@ -1,4 +1,4 @@
-// THE ACTIVE TAB'S HOME, SAID TO THE RIGHT PANEL (D1672; the workspace host
+// THE ACTIVE TAB'S HOME, SAID TO THE RIGHT PANEL (D1682; the workspace host
 // provides it around its panel, WorkspaceHost): the folder or file the panel's
 // new chat opens on for the tab on screen (`home`, the + menu's "New task in
 // …" target) and where that tab stands (`place`, the rail's). A Claude home

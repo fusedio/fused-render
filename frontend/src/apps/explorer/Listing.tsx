@@ -49,8 +49,8 @@ import { shortSha, snapshotListing } from "@platform/lib/snapshot-param";
 import { useSnapshotForFolder } from "@apps/explorer/listing/useSnapshotForFolder";
 import { acquireOverlay, releaseOverlay } from "@platform/lib/ui-overlay";
 import { isMac, isMod } from "@platform/lib/platform";
-import { globalScopeLabel, scopeSwitchOffered } from "@apps/explorer/listing/search-scope";
-import { basename, formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
+import { allS3Hop, folderScopeLabel, globalScopeLabel, scopeSwitchOffered } from "@apps/explorer/listing/search-scope";
+import { formatSize, formatMtime, formatMtimeFull } from "@platform/lib/format";
 import { iconForEntry } from "@platform/ui/FileIcons";
 import { getViewState, setViewState } from "@platform/lib/viewstate";
 import { useFlip, FLIP_KEY_ATTR } from "@platform/lib/flip";
@@ -87,6 +87,7 @@ import {
   GitAheadMark,
   renderHighlightPath,
   measureScrollAnchor,
+  ScopeSwitch,
 } from "@apps/explorer/listing/bits";
 import { gitRowClass } from "@apps/explorer/listing/git-mark";
 import { appMenuRows, useAppActionRows } from "@apps/explorer/EntryActionsMenu";
@@ -632,7 +633,7 @@ export default function Listing({
 
   // IN A WORKSPACE TAB the window's one rail shows this folder's chats (SPEC
   // §56 WS-20): this folder says what that rail should show, as data.
-  // …AND THE ONE FILE SELECTED IN IT (D1672; Akshil, 2026-12-14: "it should
+  // …AND THE ONE FILE SELECTED IN IT (D1682; Akshil, 2026-12-14: "it should
   // happen in file selection in listing as well"): the right panel's home
   // lists that file's chats first, then the folder's others. A folder row,
   // several rows or none: the folder alone. The new chat stays the folder's.
@@ -1891,35 +1892,25 @@ export default function Listing({
                           {/* D1642: Finder's "This Mac | <folder>" — the same query,
                               from the folder open or from the home root (the root the
                               home page's box searches). Rides the header's own
-                              "Path in …" row, the existing segmented control
-                              (.mode-tabs); the mousedown swallow keeps the search
-                              field focused. Not on remote locations or home itself.
-                              The machine first, the folder second and the one
-                              selected at first; "Path in …" is the folder scope's
-                              alone (owner, 2026-12-13: "this computer should be
-                              first option, and don't show path in in this case"). */}
+                              "Path in …" row. Not on home itself. The machine first,
+                              the folder second and the one selected at first; "Path
+                              in …" is the folder scope's alone (owner, 2026-12-13:
+                              "this computer should be first option, and don't show
+                              path in in this case"). In S3 it is "All S3 | <folder>",
+                              and "All S3" opens the S3 home on the same query
+                              (search-scope.ts allS3Hop). */}
                           {scopeSwitchOffered(fsPath, home) && (
-                            <>
-                              <span className="mode-tabs" role="radiogroup" aria-label="Search scope">
-                                <span className="mode-tabs-group">
-                                  {([true, false] as const).map((global) => (
-                                    <button
-                                      key={String(global)}
-                                      type="button"
-                                      role="radio"
-                                      aria-checked={scopeGlobal === global}
-                                      className={"bar-ctl mode-tab" + (scopeGlobal === global ? " active" : "")}
-                                      onMouseDown={(e) => e.preventDefault()}
-                                      onClick={() => setScopeGlobal(global)}
-                                    >
-                                      <span className="mode-tab-label">
-                                        {global ? globalScopeLabel(isMac) : basename(fsPath) || fsPath}
-                                      </span>
-                                    </button>
-                                  ))}
-                                </span>
-                              </span>{" "}
-                            </>
+                            <ScopeSwitch
+                              globalLabel={globalScopeLabel(isMac, remote)}
+                              folder={folderScopeLabel(fsPath)}
+                              global={scopeGlobal}
+                              onPick={(global) => {
+                                if (!remote) return setScopeGlobal(global);
+                                if (!global) return;
+                                const hop = allS3Hop(fsPath, query);
+                                navigate(hop.to, { isDir: hop.isDir, q: hop.q, sel: hop.sel });
+                              }}
+                            />
                           )}
                           {scopeGlobal ? null : searchBase ? (
                             <>
@@ -2046,8 +2037,9 @@ export default function Listing({
 // control Preview portals there (`.crumb-actions-last` orders it last,
 // whichever portal mounted first). Its own component so the slot's
 // subscription exists only in a workspace tab frame — outside one the listing
-// renders its `⋮` in the search row and never reads the slot.
-function InBarActionsLast({ children }: { children: ReactNode }) {
+// renders its `⋮` in the search row and never reads the slot. The S3 home
+// (shell/S3Home.tsx) puts its `⋮` here too.
+export function InBarActionsLast({ children }: { children: ReactNode }) {
   const slot = useSyncExternalStore(subscribeTopbarSlot, topbarSlot, () => null);
   return slot ? createPortal(<div className="crumb-actions-last">{children}</div>, slot) : null;
 }

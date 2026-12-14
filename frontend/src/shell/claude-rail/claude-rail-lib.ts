@@ -91,7 +91,7 @@ export type RailPlace =
       word?: string;
       /** The one file selected in the folder's listing (its full path), or
        *  null/absent. The rail still lists the folder as a whole; the right
-       *  panel's home lists that file's chats first (`homeSplit`, D1672). */
+       *  panel's home lists that file's chats first (`homeSplit`, D1682). */
       file?: string | null;
       sessionless?: boolean;
     }
@@ -534,7 +534,7 @@ function widePlace(place: RailPlace): RailPlace {
   return place;
 }
 
-/** THE PANEL HOME'S TWO SECTIONS (D1672; Akshil, 2026-12-14: "we show file
+/** THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
  *  associated first with a limit, and see more... and below it we show it of
  *  that folder … except the chats included in section above"; "canvas when
  *  we select a node … other nodes"; "the behaviour should be consistent in

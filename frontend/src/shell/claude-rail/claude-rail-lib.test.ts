@@ -554,7 +554,7 @@ describe("railRows on an open file (the folder's list, the file's first; 2026-11
   });
 });
 
-// D1672 (Akshil, 2026-12-14): the panel home on the active tab's target lists
+// D1682 (Akshil, 2026-12-14): the panel home on the active tab's target lists
 // the rail's narrowing as two sections — the file's then its folder's, the
 // node's then the canvas's; a folder or a whole canvas keeps one list.
 describe("homeSplit / splitHome (the panel home's two sections)", () => {

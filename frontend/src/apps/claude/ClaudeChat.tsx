@@ -213,6 +213,7 @@ import { taskInPane } from "./ui/list-rows";
 import { AgentPeekContext, AllowDeniedContext, TasksChip, TasksContext, tasksPanelScope, useTasksOpen } from "./ui";
 import { FilePreviewProvider } from "./ui/filePreview";
 import { QueuedStrip } from "./ui/QueuedStrip";
+import { TaskStuckBanner } from "./ui/TaskStuckBanner";
 import { stripTasksFor } from "./protocol/exchanges";
 import { agentModelLabel, statusLabel, taskIndex } from "./protocol/tasks";
 import { recapAnchor } from "./protocol/recap";
@@ -3391,7 +3392,7 @@ function ChatBody(props: ChatBodyProps) {
    */
   const [leftLive, setLeftLive] = useState(false);
   /**
-   * THE PANEL HOME'S TWO SECTIONS (D1672; Akshil, 2026-12-14: "we show file
+   * THE PANEL HOME'S TWO SECTIONS (D1682; Akshil, 2026-12-14: "we show file
    * associated first with a limit, and see more... and below it we show it of
    * that folder … except the chats included in section above"). On the right
    * panel, a home whose target IS the active tab's (`PanelHomeContext`, the
@@ -7196,6 +7197,15 @@ function ChatBody(props: ChatBodyProps) {
     inChat && !showHead && props.headGitHost ? (state.sessionId ?? null) : null,
     file,
   );
+  // …AND THE ROW THE RED-TASK BANNER READS (D1668), wherever the composer is
+  // drawn: the head's row when there is one, else its own (the same shared
+  // feed, narrowed to this session). A compact tile has no composer and asks
+  // for nothing.
+  const ownRow = useSessionTask(
+    inChat && !compact && !showHead && !props.headGitHost ? (state.sessionId ?? null) : null,
+    file,
+  );
+  const stuckRow = state.sessionId ? (head.task ?? hostHead.task ?? ownRow.task) : null;
   breakoutTitle.current = head.task?.title || undefined;
   // "New chat" until the chat has a session; then its task's title; nothing
   // (no destination shown) for a session whose title is not read yet.
@@ -8102,6 +8112,9 @@ function ChatBody(props: ChatBodyProps) {
                 onJump={() => jumpToCard.current?.()}
               />
             ) : null}
+            {/* A RED TASK'S WAY OUT (D1668): Retry or Mark as archived,
+                directly above the box, never over a turn that is running. */}
+            {!compact && !running ? <TaskStuckBanner task={stuckRow} /> : null}
             {!compact ? (
               <Composer
                 {...card}

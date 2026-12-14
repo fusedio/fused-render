@@ -175,7 +175,7 @@
   opacity: 0.4;
   cursor: default;
 }
-/* ITS MARK ALONE WHILE THE CHEVRON STANDS (`.is-full`; D1670, Akshil,
+/* ITS MARK ALONE WHILE THE CHEVRON STANDS (`.is-full`; D1680, Akshil,
    2026-12-14: "when chevron comes up we show claude icon only, and hide 'ask
    ai' so it is much cleaner"): a 24px square, its mark centred, as the + and
    the chevron are; its name stays the button's (`aria-label`). …and while the
@@ -191,7 +191,7 @@
 .ws-strip-bar.has-end:has(> .ws-strip-search.is-open) .ws-strip-ask-label {
   display: none;
 }
-/* THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`.is-full`; D1670,
+/* THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`.is-full`; D1680,
    Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron …
    between tab and +"; D1626 showed it at the 80px gap): with the end box
    (`.has-end`) it is not drawn at the bar's start at all; once the bar has

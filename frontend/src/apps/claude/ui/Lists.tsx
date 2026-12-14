@@ -51,7 +51,7 @@ export const LIST_LABELS: Record<ListName, string> = {
 };
 
 /** The rows the panel home's first section shows before its "See more"
- *  (D1672; Akshil, 2026-12-14: "we show file associated first with a limit,
+ *  (D1682; Akshil, 2026-12-14: "we show file associated first with a limit,
  *  and see more"). */
 export const SECTION_CAP = 5;
 
@@ -92,7 +92,7 @@ export interface ListsProps {
    *  hides the section entirely — no heading, no empty state, no error
    *  (T:18452-18477). */
   recent: Task[] | null;
-  /** THE PANEL HOME'S TWO SECTIONS (D1672; claude-rail-lib `homeSplit`):
+  /** THE PANEL HOME'S TWO SECTIONS (D1682; claude-rail-lib `homeSplit`):
    *  `recent` is then the rows of both, and is cut into the narrow place's
    *  (the open file's, the selected node's) — `SECTION_CAP` of them and a
    *  "See more" — and the rest under the wide place's name. No row of the
@@ -228,7 +228,7 @@ export function Lists({
    */
   const queueOn = useProjectQueueEnabled();
 
-  // ---- the two sections (D1672) ----------------------------------------------
+  // ---- the two sections (D1682) ----------------------------------------------
   // The narrow place's rows first, `SECTION_CAP` of them until "See more" is
   // pressed — which holds for this home and narrowing only — then the rest.
   // `rows` is the list as drawn, top to bottom: what the fold and the arrow
@@ -525,7 +525,7 @@ export function Lists({
       {rows === null ? (
         <RecentSkeleton />
       ) : sections && split ? (
-        // THE TWO SECTIONS (D1672), each under its own heading as the lists
+        // THE TWO SECTIONS (D1682), each under its own heading as the lists
         // stand under theirs — "Recent chats · <file or node>", then
         // "Recent chats · <folder>" (Akshil, 2026-12-14), in the same frame of the same rows. "See more"
         // is the Tasks page's capped section's own last row
@@ -689,7 +689,7 @@ export function Lists({
           .filter((name) => view.shown[name])
           .map((name) => (
             <div className="c-list-panel" key={name}>
-              {/* The two sections head themselves (D1672). */}
+              {/* The two sections head themselves (D1682). */}
               {!(name === "recent" && sections) && (
                 <div className="c-head">
                   <span>{LIST_LABELS[name]}</span>

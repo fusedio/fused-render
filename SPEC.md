@@ -13789,7 +13789,7 @@ off side.
   tab's own target, its Recent chats are the rail's two sections: the open
   file's chats (five, then "See more") then its folder's others, or the
   selected node's then the canvas's (each "Recent chats · <name>"); a folder, an app page
-  and a whole canvas keep one list (D1672).
+  and a whole canvas keep one list (D1682).
 - **WS-19 The other view.** Mode: the file drawn in that mode, its head the
   hide and a title at the task head's height. (Bots was one until it became
   a tab, WS-50.)
@@ -14585,6 +14585,11 @@ off side.
   bots as before, by status and then recency; a task ring's one click shows
   its place in the left tab and its chat in the right panel, and its hover
   says its title.
+  AS OF D1673, over the inbox above: a bot pinned to the foot is listed
+  too while it is waiting, in error, running or unread; its foot seat
+  stays. Listed bots stay as tasks do: while a Bots tab is open, read or
+  not, and the Bots tab's bot is listed; read ones go once none is open.
+  A listed bot's click opens its Bots tab (no card).
   AS OF D1641: the bar's items are 30px icons, 10px to each side and 10px
   apart, in a 50px bar; the list has no edge fade; a movable window's border
   lights only where a press would drag it, with the caption "Click and drag
@@ -14596,6 +14601,11 @@ off side.
   bot's window, the count list, the + menu, the Settings menu) stands 4px
   off the bar, beside its icon, in its own four edges and a stronger border;
   no icon wears a tab, the count item's included.
+  AS OF D1668 and D1669: an inbox item that stays because it is red has its
+  way out above its chat's composer: a task whose run broke offers Retry and
+  Mark as archived, a bot in error Retry and Ignore (its status becomes idle
+  on the server). A task on a card, a usage-limited one and a waiting bot
+  offer nothing there: their card or the limit's own Retry now is the way.
   AS OF D1634: the left +'s "Open all tasks" row reads "Open tasks".
   AS OF D1638: the left +'s list holds the experts too, each a row tagged
   "Expert" that opens it on the Bots page.
@@ -14658,14 +14668,14 @@ off side.
   favourites under them. The tab bar ends in a box never narrower than 80px,
   so its + stops 80px from the panel's seam or the window's edge. The
   chevron (tab search) is not drawn while the tabs have room; once the bar
-  has shrunk them to 120px each or less (D1670; at that box until then,
+  has shrunk them to 120px each or less (D1680; at that box until then,
   D1626) it stands between the last tab and the +, and it stays while its
   list is open. The box holds "Ask AI" under the default agent's mark
-  (D1625), its mark alone while the chevron stands (D1670), panel open or
+  (D1625), its mark alone while the chevron stands (D1680), panel open or
   closed (D1626), which opens the panel on the shown tab's new chat; it is
   greyed, and takes no click, while the open panel already shows that new
   chat (D1627). The tab bar's + menu and its lists keep over the tabs'
-  column, off the right panel, unless the column is too narrow (D1671).
+  column, off the right panel, unless the column is too narrow (D1681).
   Preferences → Experimental flags, "Tasks on the left"
   (`tasks_left_enabled`, on only when stored `true`). On, the task rail
   leaves the window's right edge and rides the left bar's column, which

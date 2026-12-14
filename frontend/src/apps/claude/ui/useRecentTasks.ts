@@ -122,7 +122,7 @@ export function useRecentTasks(
    */
   coverWrite = false,
   /**
-   * A SECOND PANE whose rows the list also holds (D1672): the folder of the
+   * A SECOND PANE whose rows the list also holds (D1682): the folder of the
    * file the panel's home is on, the canvas clone of its node — the rows of
    * the home's second section (claude-rail-lib `homeSplit`). The caller cuts
    * them apart again. Null: this pane's alone, as before.

@@ -2139,7 +2139,7 @@ export function tabFit(content: number, clipped: boolean): { iconOnly: boolean; 
   return { iconOnly: clipped && content <= TAB_LABEL_MIN, tight: clipped && content < TAB_CLOSE_MIN };
 }
 
-/** THE TAB WIDTH THE CHEVRON COMES UP AT (D1670; Akshil, 2026-12-14: "when
+/** THE TAB WIDTH THE CHEVRON COMES UP AT (D1680; Akshil, 2026-12-14: "when
  *  tab size reaches 120px we show the chevron … between tab and +"). */
 export const TAB_FULL_AT = 120;
 /** What the chevron takes from the tabs as it comes up between the last tab
@@ -2150,7 +2150,7 @@ export const CHEVRON_TAKE = 26;
  *  width sitting on the line does not flip on a sub-pixel. */
 export const TAB_FULL_SLACK = 2;
 
-/** IS THE TAB BAR FULL (D1670; TabStrip `full`: the chevron, the icon-only
+/** IS THE TAB BAR FULL (D1680; TabStrip `full`: the chevron, the icon-only
  *  Ask AI). `shrunk`: the width of every tab the bar has shrunk below its
  *  own name (unpinned, not Home). The bar shares its room among those
  *  equally, so they stand at one width, the share; full once the share is

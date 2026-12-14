@@ -1183,7 +1183,7 @@ describe("the tab strip: what a tab shows at its width", () => {
   });
 });
 
-// D1670 (Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron
+// D1680 (Akshil, 2026-12-14: "when tab size reaches 120px we show the chevron
 // … between tab and +"): `shrunk` is every cut tab's width, the bar's share.
 describe("the tab strip: full at 120px (the chevron, the icon-only Ask AI)", () => {
   test("no tab shrunk: never full, whatever it was", () => {

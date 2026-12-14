@@ -1009,7 +1009,7 @@ test("RECENT KEEPS STARRED CHATS: every row it was handed, in order", () => {
   expect(rowsOf(r).map((x) => x.key)).toEqual(["s1", "fav1", "s2", "old"]);
 });
 
-// ---- THE PANEL HOME'S TWO SECTIONS (D1672) --------------------------------
+// ---- THE PANEL HOME'S TWO SECTIONS (D1682) --------------------------------
 // On the active tab's home a file's chats head the list, five of them before
 // "See more", and the folder's others follow under the folder's name.
 

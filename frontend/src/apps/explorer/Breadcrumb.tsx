@@ -54,7 +54,7 @@ import {
 } from "@platform/lib/hooks";
 import { urlScheme, fileUrlToPath } from "@platform/lib/path-url";
 import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
-import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation } from "@platform/lib/remote";
+import { REMOTE_HOME, canonicalRemoteUrl, isRemoteHome, isRemoteLocation, remoteParent } from "@platform/lib/remote";
 import { remoteCrumbs } from "@apps/explorer/listing/remote-crumbs";
 import { notify } from "@platform/lib/notifications";
 import { openTopbarMenu } from "@apps/explorer/topbar-menu";
@@ -807,25 +807,25 @@ export function Breadcrumb({
     }
   });
 
-  // D1642: the parent folder, which is the folder itself at a root.
-  const here = normDir(fsPath);
-  const parentDir = dirname(here);
+  // D1642: the parent folder, which is the folder itself at a root. An S3
+  // location's is the prefix above it, then the S3 home (`s3://`), which is
+  // the root there.
+  const here = remote ? fsPath : normDir(fsPath);
+  const parentDir = remote ? (remoteParent(fsPath) ?? here) : dirname(here);
   const atRoot = parentDir === here;
 
   return (
     <>
-      {!remote && (
-        <button
-          type="button"
-          className="bar-ctl bar-ctl-icon"
-          aria-label="Up one folder"
-          title="Up one folder"
-          disabled={atRoot}
-          onClick={() => navigate(parentDir, { isDir: true, sel: cameFromSelParam(parentDir, here) })}
-        >
-          <ArrowUp size={16} aria-hidden="true" />
-        </button>
-      )}
+      <button
+        type="button"
+        className="bar-ctl bar-ctl-icon"
+        aria-label="Up one folder"
+        title="Up one folder"
+        disabled={atRoot}
+        onClick={() => navigate(parentDir, { isDir: true, sel: cameFromSelParam(parentDir, here) })}
+      >
+        <ArrowUp size={16} aria-hidden="true" />
+      </button>
       {claimed ? null : editing ? (
         <input
           className="crumb-edit"

@@ -58,12 +58,12 @@
 // button"): the bar ends in a box never narrower than 80px, so the + stops
 // that far from the panel's seam or the window's edge and the tabs shrink
 // sooner. THE CHEVRON SHOWS ONLY ONCE THE TABS ARE DOWN TO 120px (`full`;
-// D1670, Akshil, 2026-12-14: "when tab size reaches 120px we show the
+// D1680, Akshil, 2026-12-14: "when tab size reaches 120px we show the
 // chevron … between tab and +"; D1626 showed it at the 80px gap): not at the
 // bar's start, but between the last tab and the + — where the tabs it lists
 // ran out — and not at all while the tabs have more room than that. The box's
 // far end seats the host's `tail`: "Ask AI", its mark alone while the
-// chevron stands (D1670: "when chevron comes up we show claude icon only, and
+// chevron stands (D1680: "when chevron comes up we show claude icon only, and
 // hide 'ask ai' so it is much cleaner"; workspace.css).
 import {
   cloneElement,
@@ -279,6 +279,7 @@ function TabStrip({
   onPin,
   onReorder,
   plus,
+  onEmptyMenu,
   endGap = false,
   tail = null,
 }: {
@@ -295,15 +296,18 @@ function TabStrip({
   onReorder?: (id: string, to: number) => void;
   /** The + and what it opens (`.ws-strip-new`), seated after the tabs. */
   plus: ReactNode;
+  /** A right-click on the bar's empty space (not a tab, not a button): the
+   *  host opens the + menu at that point. */
+  onEmptyMenu?: (at: { x: number; y: number }) => void;
   /** THE BAR'S END (header, "THE END GAP"; D1624): keep 80px clear between
    *  the + and the bar's right edge, and show the chevron — beside the + —
-   *  only once the tabs are down to 120px (D1626, D1670). */
+   *  only once the tabs are down to 120px (D1626, D1680). */
   endGap?: boolean;
   /** What stands at the bar's far right, inside that gap (the host's "Ask
    *  AI"). Drawn only with `endGap`. */
   tail?: ReactNode;
 }) {
-  // THE TABS ARE DOWN TO 120px (`endGap`; D1670, amends D1626): the bar
+  // THE TABS ARE DOWN TO 120px (`endGap`; D1680, amends D1626): the bar
   // has shrunk its tabs to an equal share of 120px or less, and the chevron
   // comes up beside the + (workspace.css `.is-full`), and Ask AI is its mark
   // alone. Read off the tabs (`shrunkWidths`) whenever one changes size —
@@ -627,7 +631,25 @@ function TabStrip({
   };
 
   return (
-    <div className={"ws-strip-bar" + (endGap ? " has-end" : "") + (full ? " is-full" : "")} onPointerLeave={() => setHold(null)}>
+    <div
+      className={"ws-strip-bar" + (endGap ? " has-end" : "") + (full ? " is-full" : "")}
+      onPointerLeave={() => setHold(null)}
+      // THE BAR'S EMPTY SPACE, RIGHT-CLICKED (owner, 2026-12-14: "on right
+      // clicking on the empty space in the top tab bar, we should show the
+      // dropdown … we do when we click on the new tab plus"): the + menu. A
+      // tab has its own menu (it stops the event); a button is left alone.
+      onContextMenu={(e) => {
+        if (!onEmptyMenu) return;
+        const at = e.target instanceof Element ? e.target : null;
+        // In the bar's own DOM only: React bubbles a portal's events through
+        // its owner, so a right-click in the tab search's list, a tab's menu
+        // or the + menu itself would land here too (Bugbot on #2957).
+        if (!at || !e.currentTarget.contains(at)) return;
+        if (at.closest("button, a, input, [role='tab']")) return;
+        e.preventDefault();
+        onEmptyMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
       {/* Its popup is a portal: the pointer moving onto it leaves the bar
           with no `pointerleave` here (a React child still), so its coming up
           lets go of the hold. */}

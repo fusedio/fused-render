@@ -79,6 +79,7 @@ import { TasksDialogDesk, type DeskTell } from "./tasks-dialog-desk";
 import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shell/tasks-tab-lib";
 import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
+import { botsTabsOf, type BotsTabs } from "@shell/claude-rail/rail-inbox";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
 import { PanelHomeContext, primePaneNoun, type AnnPage, type PanelHome } from "@apps/claude";
 import { useHomeFollow } from "./home-follow";
@@ -1198,6 +1199,7 @@ export default function WorkspaceHost({
     const from = document.activeElement;
     menuReturn.current = from instanceof HTMLIFrameElement ? from : null;
     window.focus();
+    setNewMenuAt(null);
     setNewMenu(true);
     return true;
   };
@@ -2243,6 +2245,12 @@ export default function WorkspaceHost({
   const [newMenu, setNewMenu] = useState(false);
   // …and its copy on the left bar ("Tasks on the left"; D1616).
   const [railMenu, setRailMenu] = useState(false);
+  // Where a right-click on a bar's empty space opened its menu (NewTabMenu
+  // `at`); null when it was opened at its + (a click, ⌘T). Left as it is on
+  // a close, so the menu's exit stays where it stood.
+  type MenuAt = { x: number; y: number } | null;
+  const [newMenuAt, setNewMenuAt] = useState<MenuAt>(null);
+  const [railMenuAt, setRailMenuAt] = useState<MenuAt>(null);
   const [railHold, setRailHold] = useState(0);
   // That copy goes with its bar — the switch flipped off, or the bar gone
   // from under it (its box over the bar's icons, D1619; the rail's column
@@ -2581,6 +2589,11 @@ export default function WorkspaceHost({
       }),
   );
   const railRoot = placeRoot(railPlace);
+  // THE BOTS TABS (rail-inbox `botsTabsOf`; D1673): every tab's URL, the
+  // active one's included — while one shows the Bots page the inbox's bots
+  // stay, as a tab's tasks do.
+  const botsTabsJson = JSON.stringify(botsTabsOf(st.order.map((id) => st.tabs.get(id)?.url ?? "")));
+  const botsTabs = useMemo(() => JSON.parse(botsTabsJson) as BotsTabs, [botsTabsJson]);
   const otherPlaces = useMemo(() => {
     const roots = new Set([railRoot]);
     const out: RailPlace[] = [];
@@ -2813,12 +2826,18 @@ export default function WorkspaceHost({
   const home = config.home;
   // …and the left bar's copy of it (D1616): the same menu behind a door of
   // that bar, with its own open state.
-  const plusOf = (open: boolean, onOpenChange: (open: boolean) => void, rail: boolean) => (
+  const plusOf = (open: boolean, setOpen: (open: boolean) => void, rail: boolean, at: MenuAt) => (
       <NewTabMenu
         home={home}
         open={open}
-        onOpenChange={onOpenChange}
+        onOpenChange={(next) => {
+          // Opened at its + (its door's click): not at an earlier
+          // right-click's point.
+          if (next) (rail ? setRailMenuAt : setNewMenuAt)(null);
+          setOpen(next);
+        }}
         rail={rail}
+        at={at}
         holdSeq={rail ? railHold : 0}
         onOpenPage={(href) => {
           menuReturn.current = null;
@@ -2866,10 +2885,38 @@ export default function WorkspaceHost({
         }}
       />
   );
-  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false), [home, newMenu, frames, st, newTaskTag]);
+  const plus = useMemo(() => plusOf(newMenu, setNewMenu, false, newMenuAt), [home, newMenu, newMenuAt, frames, st, newTaskTag]);
+  // A RIGHT-CLICK ON THE STRIP'S EMPTY SPACE (TabStrip `onEmptyMenu`) opens
+  // the strip's + menu, as ⌘T does (`newTab`), at the pointer. One callback
+  // for the memoed strip.
+  const openNewMenuFromStrip = useCallback((at: { x: number; y: number }) => {
+    live.current.newTab();
+    setNewMenuAt(at);
+  }, []);
+  // …AND ON THE LEFT BAR'S EMPTY SPACE, the bar's + menu (D1616), at the
+  // pointer, held as a click on its door holds it. The bar is the shell's (GlobalSidebar) and
+  // the rail is drawn into it through a portal, so this listens on the
+  // document: a right-click inside #sidebar that nothing else took (a door's
+  // or a row's own menu prevents the default) and that is not on a control.
+  const railPlusShown = tasksLeft && !!(railTopSeat || railSeat);
+  useEffect(() => {
+    if (!railPlusShown) return;
+    const onMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (!at?.closest("#sidebar")) return;
+      if (at.closest("button, a, input, textarea, select, [role='button'], [role='menuitem'], [role='tab'], [role='link']")) return;
+      e.preventDefault();
+      setRailMenuAt({ x: e.clientX, y: e.clientY });
+      setRailMenu(true);
+      setRailHold((n) => n + 1);
+    };
+    document.addEventListener("contextmenu", onMenu);
+    return () => document.removeEventListener("contextmenu", onMenu);
+  }, [railPlusShown]);
   const railPlus = useMemo(
-    () => (tasksLeft ? plusOf(railMenu, setRailMenu, true) : undefined),
-    [home, railMenu, railHold, frames, st, tasksLeft, newTaskTag, homeTabHref],
+    () => (tasksLeft ? plusOf(railMenu, setRailMenu, true, railMenuAt) : undefined),
+    [home, railMenu, railMenuAt, railHold, frames, st, tasksLeft, newTaskTag, homeTabHref],
   );
   // THE STRIP'S END (D1624, D1625; Akshil, 2026-12-12: "ask ai in the
   // remaining 80px with the default harness icon. instead of the expand
@@ -2896,7 +2943,7 @@ export default function WorkspaceHost({
           className="ws-strip-ask"
           data-ws-ask=""
           // Its name, also while the bar is full and it is its mark alone
-          // (D1670, workspace.css `.is-full`).
+          // (D1680, workspace.css `.is-full`).
           aria-label="Ask AI"
           title={`New task in ${newTaskTag}`}
           disabled={askStands}
@@ -2909,7 +2956,7 @@ export default function WorkspaceHost({
     [tasksLeft, newTaskTag, askAgent, askStands],
   );
 
-  // THE ACTIVE TAB'S HOME, SAID TO THE PANEL (D1672): its new chat's target
+  // THE ACTIVE TAB'S HOME, SAID TO THE PANEL (D1682): its new chat's target
   // and the tab's place, so the panel's home on that target lists the rail's
   // two sections — the open file's chats then its folder's, the selected
   // node's then the canvas's (apps/claude `PanelHomeContext`). Keyed by the
@@ -2960,6 +3007,7 @@ export default function WorkspaceHost({
           onPin={doors.onPin}
           onReorder={doors.onReorder}
           plus={plus}
+          onEmptyMenu={openNewMenuFromStrip}
           endGap={tasksLeft}
           tail={stripTail}
         />
@@ -3010,6 +3058,7 @@ export default function WorkspaceHost({
         {...(canvasSelect ? { onSelectNode: doors.onSelectNode, onTagSelect: doors.onTagSelect } : {})}
         panel={panel}
         otherPlaces={otherPlaces}
+        botsTabs={botsTabs}
       />}
       {/* THE BAR'S + STANDS OVER THE BAR'S OWN ICONS (D1619; Akshil,
           2026-12-11: the bar reads +, Bots, Tasks, New task): drawn in the
