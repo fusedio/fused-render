@@ -427,6 +427,8 @@ export function HeroComposer({
   const [nameDraft, setNameDraft] = useState("");
   // Why it is asking (NAME_WHY) — set on the way into "askName".
   const [nameWhy, setNameWhy] = useState<ClaudeGap | "none">("none");
+  const [givenName, setGivenName] = useState("");
+  const [nameError, setNameError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   // Claude would not start for an app that WAS created — see the submit path.
@@ -571,7 +573,14 @@ export function HeroComposer({
   // On failure, return to the step that supplied the name. The ask row
   // preserves the user's exact choice so they can correct a conflict.
   // Automatically suggested names can take a suffix if already in use.
-  const createNamed = async (name: string, back: "idle" | "askName") => {
+  const promptForName = (message: string) => {
+    setNameError(message);
+    setPhase("idle");
+    requestAnimationFrame(() => nameRef.current?.select());
+  };
+
+  const createNamed = async (name: string, source: "auto" | "heading" | "askName") => {
+    const back = source === "askName" ? "askName" : "idle";
     setError(null);
     setSessionError(null);
     setPhase("creating");
@@ -587,7 +596,7 @@ export function HeroComposer({
         return;
       }
       const images = imagesRef.current.map((i) => i.path).filter(Boolean);
-      const res = back === "askName"
+      const res = source !== "auto"
         ? await createApp(name, fullPrompt(), model, effort, images, agent)
         : await createAppUnderFreeName(
             name,
@@ -630,6 +639,10 @@ export function HeroComposer({
       }
     } catch (e) {
       if (alive.current) {
+        if (source === "heading" && (e as { status?: number }).status === 409) {
+          promptForName((e as Error).message);
+          return;
+        }
         setError((e as Error).message);
         setPhase(back);
         // The row remounts on the way back; put the caret where it was so
@@ -645,14 +658,23 @@ export function HeroComposer({
     if (!canSubmit) return;
     setError(null);
     setSessionError(null);
+    setNameError(null);
+    if (dialog && givenName.trim()) {
+      await createNamed(givenName.trim(), "heading");
+      return;
+    }
     setPhase("naming");
     const named = await suggestAppName(prompt.trim());
     if (!alive.current) return;
     if (named.name) {
-      await createNamed(named.name, "idle");
+      await createNamed(named.name, "auto");
       return;
     }
     const why = named.claude ?? "none";
+    if (dialog) {
+      promptForName(`${NAME_WHY[why]} — type a name above.`);
+      return;
+    }
     // Offer the prompt's own subject words when there are any (Claude Code
     // unavailable), else "my-app-<n>".
     const offered = named.suggestion || (await genericAppName());
@@ -957,6 +979,7 @@ export function HeroComposer({
           </svg>
         </button>
       </div>
+      {nameError && <ErrorBanner>{nameError}</ErrorBanner>}
       {error && <ErrorBanner>{error}</ErrorBanner>}
       {/* THE OTHER PLACE A USER REACHES FOR AN AGENT, and the one where being
           told to install it matters most: they typed what to build. The app
@@ -981,11 +1004,31 @@ export function HeroComposer({
   if (!dialog) return content;
   return (
     <Modal
-      title="New app"
+      ariaLabel="New app"
+      title={
+        <input
+          ref={nameRef}
+          className="apps-new-name"
+          aria-label="App name (optional)"
+          aria-invalid={!!nameError}
+          placeholder="Untitled (optional)"
+          value={givenName}
+          disabled={busy}
+          onChange={(e) => {
+            setGivenName(e.target.value);
+            setNameError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            void submit();
+          }}
+        />
+      }
       dialogClassName="apps-new-dialog"
       width="min(640px, 100%)"
       plainBody
-      initialFocus={phase === "askName" ? nameRef : inputRef}
+      initialFocus={nameError ? nameRef : inputRef}
       busy={phase === "naming" || phase === "creating"}
       onClose={dialog.onClose}
     >

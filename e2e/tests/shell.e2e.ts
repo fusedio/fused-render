@@ -73,10 +73,14 @@ describe('Tabs', () => {
     await expect(dialog).toBeVisible();
     await expect(prompt).toBeVisible();
     await expect(apps.getByRole('button', 'Build it')).toBeDisabled();
+    const name = dialog.getByRole('textbox', 'App name (optional)');
+    await name.fill('Reading Log');
+    await expect(dialog.getByRole('button', 'Build it')).toBeDisabled();
     await prompt.fill('Track reading time');
     await dialog.getByRole('button', 'Close').click();
     await expect(dialog).toBeHidden();
     await apps.getByRole('button', 'New app').click();
+    await expect(name).toHaveValue('Reading Log');
     await expect(prompt).toHaveValue('Track reading time');
     await browser.keyboard.press('Escape');
     await expect(dialog).toBeHidden();

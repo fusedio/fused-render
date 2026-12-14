@@ -2,6 +2,48 @@
    inset previews local to the gallery so Home keeps its compact cards. */
 .apps-new { margin-left: auto; }
 .apps-new-dialog { min-width: 0; }
+.apps-new-dialog .deploy-head h2 {
+  flex: 1;
+  min-width: 0;
+  /* The h2's own `overflow: hidden` (deploy.css) clipped the input's bottom
+     edge, which hangs 2px past it (negative margin) — an underscore, which
+     sits below the baseline, was typed but never seen. The input clips its
+     own text, so the heading need not. */
+  overflow: visible;
+}
+
+.apps-new-dialog .apps-new-name {
+  box-sizing: border-box;
+  width: calc(100% + 6px);
+  margin: -2px 0 -2px -6px;
+  padding: 2px 6px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  outline: none;
+}
+
+.apps-new-dialog .apps-new-name::placeholder {
+  color: var(--fg-muted);
+  font-weight: 400;
+  opacity: 1;
+}
+
+.apps-new-dialog .apps-new-name:hover,
+.apps-new-dialog .apps-new-name:focus {
+  background: var(--bg-alt);
+}
+
+.apps-new-dialog .apps-new-name[aria-invalid="true"] {
+  color: var(--error);
+}
+
+.apps-new-dialog .apps-new-name[aria-invalid="true"]::placeholder {
+  color: var(--error);
+}
+
 .apps-new-dialog .home-composer-wrap { margin-bottom: 0; }
 .apps-tile {
   position: relative;
