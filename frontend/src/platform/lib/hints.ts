@@ -579,9 +579,25 @@ export function hideHint(): void {
   }
 }
 
+/** PUT AWAY BY ESCAPE, AND STAYING AWAY: the element whose caption the reader
+ *  dismissed. Its children are still under the pointer, and a `pointerover`
+ *  onto one of them (or the next move over a `data-hint-through` row) would
+ *  bring the caption straight back. It stays away until the pointer is on
+ *  another hinted element or on none, or the keyboard comes to it afresh. */
+let dismissed: Element | null = null;
+
+/** Is `el`'s caption still put away? Anything else under the pointer — another
+ *  hint, or none — ends that. */
+function putAway(el: Element | null): boolean {
+  if (el && el === dismissed) return true;
+  dismissed = null;
+  return false;
+}
+
 function onOver(e: PointerEvent): void {
   pointed(e);
   const el = hintAt(e.clientX, e.clientY, e.target);
+  if (putAway(el)) return;
   if (!el) {
     if (host) hideHint();
     return;
@@ -613,6 +629,7 @@ function onMove(e: PointerEvent): void {
     return;
   }
   const el = hintAt(e.clientX, e.clientY, e.target);
+  if (putAway(el)) return;
   if (!el) {
     if (host) hideHint();
     return;
@@ -641,6 +658,7 @@ function onFocus(e: FocusEvent): void {
   const el = hintOf(e.target);
   if (!el) return;
   const r = el.getBoundingClientRect();
+  dismissed = null;
   host = el;
   // The keyboard brought this one: it is the reader's, whatever scrolled.
   passing = false;
@@ -656,7 +674,9 @@ const HIDE_UP_EVENT = "fused-render:hide-hint";
 
 /** Put this document's caption away, then ask the parent's to go too. */
 function hideUp(): void {
+  const was = host;
   hideHint();
+  dismissed = was;
   try {
     const up = window.parent;
     if (up && up !== window) up.dispatchEvent(new (up as Window & typeof globalThis).Event(HIDE_UP_EVENT));
