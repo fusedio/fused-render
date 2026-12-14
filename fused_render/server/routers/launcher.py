@@ -172,11 +172,20 @@ def _sized(rows: list[dict]) -> list[dict]:
 _RECENT_KEY = {"app": "apps", "canvas": "canvases", "file": "files", "task": "tasks"}
 
 
+def _no_shell_row(rows: list[dict]) -> list[dict]:
+    """Cmd+K has no "Open the shell" row (D1663): the Home page is an ordinary
+    page row there. The Bots row stays."""
+    return [r for r in rows if r.get("kind") != "home"]
+
+
 def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict:
     """One group on its own (``type`` = file/app/canvas/task/bot/s3); the rest
     empty. Nothing typed → nothing searched."""
     reply: dict = {"query": q, "apps": [], "bots": [], "tasks": [], "files": [],
                    "files_reason": "", "remote": []}
+    if type_ == "page":  # the Pages tab: every page for no text (the list's own order), else ranked
+        reply["pages"] = launcher.page_results(q, limit=len(launcher.page_rows()))
+        return reply
     if not q.strip():
         key = _RECENT_KEY.get(type_)
         if palette and key:
@@ -200,6 +209,8 @@ def _typed_reply(q: str, type_: str, pasted: dict | None, palette: bool) -> dict
         reply["files_more"] = bool(found.get("more", False))
     elif type_ in ("app", "canvas"):
         reply["apps"] = launcher.filtered_apps(q, type_, _running())
+        if palette:
+            reply["apps"] = _no_shell_row(reply["apps"])
     elif type_ == "task":
         reply["tasks"] = _task_rows(q, 20)
     elif type_ == "bot":
@@ -224,13 +235,14 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
 
     ``type`` (file/app/canvas/task/bot/s3; anything else is ignored) searches
     that one group only, more deeply, the others empty; with no query nothing
-    is searched. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
+    is searched. ``type=page`` (``view=palette`` only) is Cmd+K's Pages tab:
+    ``pages``, every page for no query, else the matching ones best first. ``view=palette`` (Cmd+K only) adds ``recents`` for an empty
     query (`launcher.palette_recents`) and ``mixed`` — one ranked list
     (`launcher.mixed_rank`) — for a typed one, and ``size`` on file rows."""
     # Cmd+K is a palette (D1653): ``view=palette`` swaps the native list for recents + one ranked list.
     # It searches tasks like the native page, and its empty state lists recent ones (D1662, which amends D1654).
     palette = view == "palette"
-    type_ = type if type in launcher.FILTER_TYPES else ""
+    type_ = type if type in launcher.FILTER_TYPES and (palette or type != "page") else ""
     pasted = launcher.path_row(q)
     if type_:
         return _typed_reply(q, type_, pasted, palette)
@@ -245,6 +257,8 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     remote = _remote_pool.submit(launcher.remote_results, q) if typed else None
     tasks = _remote_pool.submit(_task_rows, q) if typed else None
     apps = launcher.results(q, _running())
+    if palette:
+        apps = _no_shell_row(apps)
     bots = launcher.bot_results(q)
     # The palette's one mixed list takes up to 20 files; the rest ride along.
     files = launcher.file_results(q, exclude=[a["path"] for a in apps if a.get("path")],
@@ -263,9 +277,10 @@ def api_launcher(q: str = Query(default=""), type: str = Query(default=""),
     if palette:
         if typed:
             launcher.stamp_file_recency(files["files"])
+            pages = launcher.page_results(q, launcher.PAGE_MIXED_RESULTS, fuzzy=False)
             reply["mixed"] = launcher.mixed_rank(
                 q, {"apps": apps, "bots": bots, "tasks": task_rows, "files": files["files"],
-                    "remote": remote_rows})
+                    "remote": remote_rows, "pages": pages})
             _sized(reply["mixed"])
         else:
             reply["recents"] = launcher.palette_recents(tasks=_recent_task_rows(launcher.PALETTE_RECENTS))

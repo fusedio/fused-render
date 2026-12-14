@@ -766,6 +766,12 @@ def _score(q: str, row: dict) -> int | None:
         score += penalty
         if best is None or score < best:
             best = score
+    # A page row's other words ("settings" for a Preferences group): a match there ranks just under a name's.
+    for word in row.get("keywords") or ():
+        w = str(word).lower()
+        score = 6 if w.startswith(q) else 24 if q in w else None
+        if score is not None and (best is None or score < best):
+            best = score
     return best
 
 
@@ -1013,7 +1019,8 @@ def remote_results(query: str, limit: int = REMOTE_RESULTS) -> list[dict]:
 # ---- type filters and the Cmd+K palette -------------------------------------------
 
 #: The `type` values of GET /api/launcher: one group, searched on its own.
-FILTER_TYPES = ("file", "app", "canvas", "task", "bot", "s3")
+#: ``page`` (the Pages tab) is Cmd+K's alone: the native page ignores it.
+FILTER_TYPES = ("file", "app", "canvas", "task", "bot", "s3", "page")
 
 #: Rows per group in the palette's empty-state recents.
 PALETTE_RECENTS = 4
@@ -1024,6 +1031,76 @@ PALETTE_FILTER_FALLBACK = 6
 
 #: A row opened within this many seconds takes the recency lift in `mixed_rank`.
 _RECENT_WINDOW_S = 48 * 3600.0
+
+
+#: Pages in Cmd+K's one mixed list (the Pages tab lists them all).
+PAGE_MIXED_RESULTS = 5
+
+#: The shell's pages Cmd+K can open: (url, name). Labels for the Preferences groups and the AI Models tabs
+#: are the pages' own (frontend/src/shell/settings/registry.ts, apps/ai_models/routes.ts); a test fails when
+#: a group or a tab is missing here.
+_TOP_PAGES = (
+    ("/home", "Home"), ("/tasks", "Tasks"), ("/bots", "Bots"), ("/canvases", "Canvases"),
+    ("/apps", "Apps"), ("/marketplace", "Community"), ("/marketplace/installed", "Installed apps"),
+    ("/skills", "Skills"), ("/claude-config", "Claude Code"), ("/templates", "Templates"),
+    ("/preferences", "Preferences"),
+)
+_PREFERENCES_GROUPS = (
+    ("general", "General"), ("integrations", "Integrations"), ("features", "Experimental flags"),
+    ("ai", "Coding agents"), ("tasks", "Chats & tasks"), ("claude-cli", "Claude Code"),
+    ("apps", "Sharing & sync"), ("indexing", "File index"), ("lan", "Phone access"),
+    ("advanced", "Debugging"),
+)
+_AI_MODELS_TABS = (
+    ("playground", "Playground"), ("local", "Models"), ("benchmark", "Benchmark"),
+    ("engines", "Engines"), ("usage", "Usage"),
+)
+_PAGE_KEYWORDS = {"/preferences": ("settings",), "/skills": ("settings",), "/claude-config": ("settings",),
+                  "/templates": ("settings",), "/marketplace": ("marketplace", "store"),
+                  "/marketplace/installed": ("community",)}
+
+
+def _monitor_offered() -> bool:
+    try:
+        from fused_render.shell import prefs
+
+        return bool(prefs.monitor_enabled())
+    except Exception:  # noqa: BLE001 — a page that cannot be asked about is left out
+        return False
+
+
+def page_rows() -> list[dict]:
+    """The shell's pages as launcher rows (``kind: "page"``) — Cmd+K only: the
+    top-level pages, then one row per Preferences group, then the AI Models
+    tabs. Monitor only while its flag is on. ``subtitle`` is the grey line;
+    ``keywords`` are extra words a search matches (`_score`)."""
+    def row(url: str, name: str, subtitle: str, keywords: tuple[str, ...] = ()) -> dict:
+        return {"kind": "page", "name": name, "title": name, "path": "", "url": url, "subtitle": subtitle,
+                "keywords": list(keywords), "pinned": False, "recent": False, "running": False, "icon": None}
+
+    top = list(_TOP_PAGES)
+    if _monitor_offered():
+        top.append(("/monitor", "Monitor"))
+    rows = [row(u, n, u, _PAGE_KEYWORDS.get(u, ())) for u, n in top]
+    rows += [row(f"/preferences?tab={g}", n, "Preferences", ("settings", "preferences"))
+             for g, n in _PREFERENCES_GROUPS]
+    rows += [row(f"/ai-models/{t}", f"AI Models › {n}", f"/ai-models/{t}", ("ai", "models"))
+             for t, n in _AI_MODELS_TABS]
+    return rows
+
+
+def page_results(query: str, limit: int, *, fuzzy: bool = True) -> list[dict]:
+    """The page rows `query` matches, best first (`search`). With ``fuzzy`` off,
+    only a prefix, word-start or substring match counts: the mixed list does
+    not want a page for every query whose letters happen to appear in order in
+    a page's name."""
+    rows = page_rows()
+    if not str(query or "").strip():
+        return rows[:limit]
+    q = str(query).strip().lower()
+    if not fuzzy:
+        rows = [r for r in rows if (_score(q, r) or 0) < 30 and _score(q, r) is not None]
+    return search(query, rows, limit=limit)
 
 
 def filtered_apps(query: str, kind: str, running=frozenset()) -> list[dict]:
@@ -1227,8 +1304,8 @@ def _name_score(q: str, name: str) -> int:
 
 def mixed_rank(query: str, groups: dict, now: float | None = None) -> list[dict]:
     """ONE ranked list from the palette's groups (``apps`` — app, canvas, home
-    and new-canvas rows —, ``bots``, ``tasks``, ``files``, ``remote``, in that
-    order, which is also the tiebreak between groups). Lower scores lead:
+    and new-canvas rows —, ``bots``, ``tasks``, ``files``, ``remote``, ``pages`` (at most
+    `PAGE_MIXED_RESULTS`), in that order, which is also the tiebreak between groups). Lower scores lead:
     `_score` for the first three groups (25 for a row it rejects but its own
     group matched, e.g. a task found by number), `_name_score` for files and
     objects; then -5 for apps, app files and canvases, -3 for a recent or
@@ -1237,8 +1314,9 @@ def mixed_rank(query: str, groups: dict, now: float | None = None) -> list[dict]
     q = str(query or "").strip().lower()
     now = time.time() if now is None else now
     scored = []
-    for gi, key in enumerate(("apps", "bots", "tasks", "files", "remote")):
-        for i, row in enumerate(groups.get(key) or []):
+    for gi, key in enumerate(("apps", "bots", "tasks", "files", "remote", "pages")):
+        for i, row in enumerate((groups.get(key) or [])[:PAGE_MIXED_RESULTS] if key == "pages"
+                                else groups.get(key) or []):
             if key in ("files", "remote"):
                 score = _name_score(q, row.get("name") or "")
             else:
