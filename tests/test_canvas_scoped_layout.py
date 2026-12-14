@@ -716,3 +716,128 @@ def test_rename_leaves_a_reference_copy_where_it_is(harness, monkeypatch):
     assert ["workbench", "canvas", "rename", "alpha", "gamma"] in harness.calls()
     assert (harness.clones / "alpha" / MARKER).is_file()
     assert not (harness.clones / "gamma").exists()
+
+
+# -- the queued rename (a Claude session's `canvas_rename` tool) -----------------
+
+
+def test_a_queued_rename_waits_for_the_session_then_moves_the_clone(
+        harness, tmp_path, monkeypatch, fake_agent):
+    """canvas_233 (2026-12-14): a session renamed its own canvas with the raw
+    CLI and stranded the clone. Its tool queues the app's rename instead,
+    which runs once no session is live in the clone and moves the folder."""
+    from fused_render import claude_session_move
+
+    _quiet_watcher(monkeypatch)
+    _cloned_shim_harness(harness, tmp_path, monkeypatch)
+    _start(harness)
+    monkeypatch.setattr(canvases_mod, "_start_rename_queue_worker", lambda: None)
+    monkeypatch.setattr(claude_session_move, "relocate",
+                        lambda old, new, **kw: {"moved": [], "pending": [], "complete": True})
+    res = harness.client.post("/api/canvases/rename/queue", headers=GUARD,
+                              json={"env": ENV, "name": "alpha", "new_name": "gamma"})
+    assert res.status_code == 200, res.text
+    assert res.json()["queued"] is True
+    job = canvases_mod._RENAME_QUEUE[(ENV, "alpha")]
+
+    live = ["s1"]
+    monkeypatch.setattr(claude_session_move, "held_sessions", lambda root: list(live))
+    assert canvases_mod._run_queued_rename((ENV, "alpha"), job) == "waiting"
+    assert (harness.clones / "alpha" / "canvas.toml").is_file()
+    assert ["workbench", "canvas", "rename", "alpha", "gamma"] not in harness.calls()
+
+    live.clear()
+    assert canvases_mod._run_queued_rename((ENV, "alpha"), job) == "done"
+    assert (ENV, "alpha") not in canvases_mod._RENAME_QUEUE
+    assert not (harness.clones / "alpha").exists()
+    assert (harness.clones / "gamma" / "canvas.toml").is_file()
+    assert _marker(harness, "gamma").name == "gamma"
+    # A page still open on the old route is sent to the new one.
+    res = harness.client.post("/api/canvases/sync/start", headers=GUARD,
+                              json={"env": ENV, "name": "alpha"})
+    assert res.status_code == 409
+    assert res.json()["code"] == "renamed" and res.json()["new_name"] == "gamma"
+    canvases_mod._RENAMED_TO.clear()
+
+
+def test_a_queued_rename_is_refused_at_once_when_it_cannot_run(harness, monkeypatch):
+    harness.log_in()
+    monkeypatch.setattr(canvases_mod, "_start_rename_queue_worker", lambda: None)
+    # No clone of it here.
+    res = harness.client.post("/api/canvases/rename/queue", headers=GUARD,
+                              json={"env": ENV, "name": "alpha", "new_name": "gamma"})
+    assert res.status_code == 409 and "no clone" in res.json()["error"]
+    _canvas_folder(harness.clones / "alpha", "live")
+    # A canvas of that name on the server (the stub lists alpha and beta).
+    res = harness.client.post("/api/canvases/rename/queue", headers=GUARD,
+                              json={"env": ENV, "name": "alpha", "new_name": "beta"})
+    assert res.status_code == 409 and res.json()["code"] == "exists"
+    res = harness.client.post("/api/canvases/rename/queue", headers=GUARD,
+                              json={"env": ENV, "name": "alpha", "new_name": "bad name"})
+    assert res.status_code == 400
+    assert canvases_mod._RENAME_QUEUE == {}
+
+
+def test_a_queued_rename_is_dropped_after_its_time(monkeypatch):
+    job = {"new": "gamma", "queued_at": 0.0}
+    canvases_mod._RENAME_QUEUE[(ENV, "alpha")] = job
+    try:
+        assert canvases_mod._run_queued_rename((ENV, "alpha"), job) == "dropped"
+        assert (ENV, "alpha") not in canvases_mod._RENAME_QUEUE
+    finally:
+        canvases_mod._RENAME_QUEUE.clear()
+
+
+def test_a_queued_rename_that_fails_is_told_to_the_next_session_and_the_page(
+        harness, tmp_path, monkeypatch, fake_agent):
+    """The tool already answered "renamed when this turn ends": a refusal
+    after that must reach someone, not only the log."""
+    from fastapi.responses import JSONResponse
+
+    from fused_render import claude_session_move
+
+    _quiet_watcher(monkeypatch)
+    _cloned_shim_harness(harness, tmp_path, monkeypatch)
+    m = _start(harness)
+    monkeypatch.setattr(canvases_mod, "_start_rename_queue_worker", lambda: None)
+    monkeypatch.setattr(claude_session_move, "held_sessions", lambda root: [])
+    res = harness.client.post("/api/canvases/rename/queue", headers=GUARD,
+                              json={"env": ENV, "name": "alpha", "new_name": "gamma"})
+    assert res.status_code == 200, res.text
+    state = harness.client.get(f"/api/canvases/sync/state?env={ENV}&name=alpha").json()
+    assert state["rename_queued"] == "gamma" and state["rename_failed"] is None
+    monkeypatch.setattr(canvases_mod, "_rename_held", lambda env, name, new: JSONResponse(
+        {"error": "the server said no"}, status_code=500))
+    job = canvases_mod._RENAME_QUEUE[(ENV, "alpha")]
+    assert canvases_mod._run_queued_rename((ENV, "alpha"), job) == "dropped"
+    state = harness.client.get(f"/api/canvases/sync/state?env={ENV}&name=alpha").json()
+    assert state["rename_queued"] is None
+    assert state["rename_failed"]["new"] == "gamma"
+    assert state["rename_failed"]["error"] == "the server said no"
+    assert (harness.clones / "alpha" / "canvas.toml").is_file()
+    note = m.hook_post("s1")["context"]
+    assert "did NOT happen: the server said no" in note and "'alpha'" in note
+    assert "did NOT happen" not in (m.hook_post("s1").get("context") or "")
+
+
+def test_the_renamed_hop_follows_only_to_a_live_clone(monkeypatch):
+    live = {"b"}
+    monkeypatch.setattr(canvases_mod, "_is_live_clone", lambda env, name: name in live)
+    monkeypatch.setattr(canvases_mod, "_RENAMED_TO", {})
+    canvases_mod._note_renamed(ENV, "a", "b")
+    assert canvases_mod._renamed_target(ENV, "a") == "b"
+    # b renamed on to c: a page on a goes to c.
+    canvases_mod._note_renamed(ENV, "b", "c")
+    live = {"c"}
+    monkeypatch.setattr(canvases_mod, "_is_live_clone", lambda env, name: name in live)
+    assert canvases_mod._renamed_target(ENV, "a") == "c"
+    # c renamed back to a: a is a name in use again, nobody's old name.
+    canvases_mod._note_renamed(ENV, "c", "a")
+    live = {"a"}
+    monkeypatch.setattr(canvases_mod, "_is_live_clone", lambda env, name: name in live)
+    assert canvases_mod._renamed_target(ENV, "a") is None
+    assert canvases_mod._renamed_target(ENV, "b") == "a"
+    # A target with no clone is no hop.
+    live = set()
+    monkeypatch.setattr(canvases_mod, "_is_live_clone", lambda env, name: name in live)
+    assert canvases_mod._renamed_target(ENV, "b") is None

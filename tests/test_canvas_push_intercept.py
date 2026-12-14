@@ -880,3 +880,75 @@ def test_a_plain_folder_under_an_environment_is_not_a_clone(root, monkeypatch):
     server = _Server(200, _watching())
     code, _, _ = _intercept(["workbench", "canvas", "push", str(stray)], monkeypatch, server)
     assert code is None and server.calls == []
+
+
+# -- canvas rename ----------------------------------------------------------------
+
+
+def test_the_rename_matcher():
+    assert _canvas_push.parse_rename(["workbench", "canvas", "rename", "alpha", "beta"]) == {
+        "ref": "alpha", "new": "beta", "by_id": False, "env": None}
+    assert _canvas_push.parse_rename(
+        ["--env", "x", "workbench", "--env", "unstable", "canvas", "rename", "--id", "c1", "b"]
+    ) == {"ref": "c1", "new": "b", "by_id": True, "env": "unstable"}
+    assert _canvas_push.parse_rename(["workbench", "canvas", "rename", "--help"]) is None
+    assert _canvas_push.parse_rename(["workbench", "canvas", "rename", "alpha"]) is None
+    assert _canvas_push.parse_rename(["workbench", "canvas", "list", "alpha"]) is None
+
+
+def test_renaming_a_canvas_with_a_live_clone_is_refused(root, monkeypatch):
+    """The canvas_233 incident: the raw rename left the clone under the old
+    name, and its next publish created an empty canvas there. Refused from
+    anywhere (not only from inside the clone), pointing at the in-app
+    rename that moves the folder too."""
+    (root / "user" / "alpha" / "canvas.toml").write_text('type = "canvas"\n')
+    monkeypatch.chdir(root.parent.parent)
+    code, out, err = _intercept(["workbench", "canvas", "rename", "alpha", "beta"],
+                                monkeypatch)
+    assert code == 1 and out == ""
+    assert "synced to a folder on this computer" in err and "Rename" in err
+
+
+def test_renaming_by_id_finds_the_clone_by_its_marker(root, monkeypatch):
+    clone = root / "user" / "alpha"
+    (clone / "canvas.toml").write_text('type = "canvas"\n')
+    (clone / ".fused-canvas.json").write_text(json.dumps(
+        {"version": 1, "sync": "live", "scope": "user", "id": "c-alpha", "name": "alpha"}))
+    code, _out, err = _intercept(
+        ["workbench", "canvas", "rename", "--id", "c-alpha", "beta"], monkeypatch)
+    assert code == 1 and "synced to a folder" in err
+    assert _intercept(["workbench", "canvas", "rename", "--id", "c-other", "beta"],
+                      monkeypatch)[0] is None
+
+
+def test_renaming_a_canvas_with_no_clone_or_only_a_reference_copy_runs(root, monkeypatch):
+    assert _intercept(["workbench", "canvas", "rename", "gamma", "beta"],
+                      monkeypatch)[0] is None
+    mirror = root / "user" / "delta"
+    mirror.mkdir()
+    (mirror / "canvas.toml").write_text('type = "canvas"\n')
+    (mirror / ".fused-canvas.json").write_text(json.dumps(
+        {"version": 1, "sync": "mirror", "scope": "user", "id": "c-d", "name": "delta"}))
+    assert _intercept(["workbench", "canvas", "rename", "delta", "beta"],
+                      monkeypatch)[0] is None
+
+
+def test_a_rename_in_another_environment_is_not_refused(root, monkeypatch):
+    """An unstable clone named alpha says nothing about prod's alpha."""
+    (root / "user" / "alpha" / "canvas.toml").write_text('type = "canvas"\n')
+    (root.parent / OTHER_ENV).mkdir()
+    monkeypatch.setenv("FUSED_ENV", OTHER_ENV)
+    assert _intercept(["workbench", "canvas", "rename", "alpha", "beta"],
+                      monkeypatch)[0] is None
+    assert _intercept(["workbench", "--env", ENV, "canvas", "rename", "alpha", "beta"],
+                      monkeypatch)[0] == 1
+
+
+def test_the_in_app_rename_is_never_refused(root, monkeypatch):
+    """`_rename_held` renames on the server through this same wrapper while
+    the clone is still under the old name: its child carries the internal
+    marker, checked before anything else."""
+    (root / "user" / "alpha" / "canvas.toml").write_text('type = "canvas"\n')
+    monkeypatch.setenv(_canvas_push.INTERNAL_ENV, "1")
+    assert _intercept(["workbench", "canvas", "rename", "alpha", "beta"],
+                      monkeypatch)[0] is None
