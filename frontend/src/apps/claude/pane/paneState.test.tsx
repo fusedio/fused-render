@@ -24,10 +24,12 @@ import type { StatResult } from "@platform/lib/api";
 
 const { usePaneState, AppPane } = await import("./AppPane");
 const { createMemoryParamsStore } = await import("../params/store");
+const { primePaneNoun, forgetNoun, knownNoun, resetKnownNounsForTests } = await import("./known-nouns");
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+  resetKnownNounsForTests();
 });
 
 const statFor = (path: string): StatResult => ({
@@ -165,6 +167,116 @@ test("the no-pane latch re-arms with the target, so the next paneless hop still 
     await Promise.resolve();
   });
   expect(last(seen)).toBe(false);
+});
+
+// ---- a chat-only mount starts on its target's noun ------------------------
+//
+// The workspace panel's home is a NEW chat mount each time it follows the tab
+// (panel-chats: a home is never kept). Its head's place tags and its
+// placeholder come from the noun, and a mount that waits for its own stat
+// painted a head of a lone ⋮ first, then the tags (owner, 2026-12-14:
+// "header of sidebar … flashes"). These read the noun a synchronous reader
+// sees at the FIRST render, while the mount's own stat is still held open.
+
+/** The nouns every render of a chat-only mount on `file` saw. */
+function mountChatOnly(file: string) {
+  const nouns: string[] = [];
+  function Probe() {
+    nouns.push(usePaneState({ file, chatOnly: true }).noun);
+    return null;
+  }
+  let r!: ReactTestRenderer;
+  act(() => {
+    r = create(createElement(Probe));
+  });
+  return { nouns, unmount: () => act(() => r.unmount()) };
+}
+
+test("a chat-only target statted before starts its next mount on that noun", async () => {
+  const pending = heldFetch();
+  const first = mountChatOnly("/w/notes.md");
+  expect(first.nouns).toEqual([""]);
+  await act(async () => {
+    pending.find((p) => p.path === "/w/notes.md")!.send();
+    await Promise.resolve();
+  });
+  expect(last(first.nouns)).toBe("file");
+  first.unmount();
+
+  // The home following the tab back: a new mount, its stat out again.
+  const again = mountChatOnly("/w/notes.md");
+  expect(again.nouns[0]).toBe("file");
+  expect(again.nouns).not.toContain("");
+});
+
+test("a primed target starts even its first mount on its noun", async () => {
+  const pending = heldFetch();
+  const primed = primePaneNoun("/w/script.py");
+  // One ask per target, however often it is primed.
+  void primePaneNoun("/w/script.py");
+  expect(pending.filter((p) => p.path === "/w/script.py")).toHaveLength(1);
+  await act(async () => {
+    pending.find((p) => p.path === "/w/script.py")!.send();
+    await primed;
+  });
+  const m = mountChatOnly("/w/script.py");
+  expect(m.nouns[0]).toBe("file");
+});
+
+test("a remembered target whose stat now fails loses its noun, and its next mount starts blank", async () => {
+  const pending = heldFetch();
+  const first = mountChatOnly("/w/gone.md");
+  await act(async () => {
+    pending.find((p) => p.path === "/w/gone.md")!.send();
+    await Promise.resolve();
+  });
+  expect(last(first.nouns)).toBe("file");
+  first.unmount();
+
+  // The file is deleted: the next mount starts on the remembered noun, its
+  // stat fails, and the noun goes with it.
+  globalThis.fetch = (() => Promise.resolve(new Response("gone", { status: 404 }))) as unknown as typeof fetch;
+  const again = mountChatOnly("/w/gone.md");
+  expect(again.nouns[0]).toBe("file");
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(last(again.nouns)).toBe("");
+  again.unmount();
+  expect(mountChatOnly("/w/gone.md").nouns[0]).toBe("");
+});
+
+test("a prime that began before its target was forgotten does not remember its late answer", async () => {
+  const pending = heldFetch();
+  const primed = primePaneNoun("/w/late.md");
+  // The mount's own stat failed meanwhile: the target is forgotten.
+  forgetNoun("/w/late.md");
+  await act(async () => {
+    pending.find((p) => p.path === "/w/late.md")!.send();
+    await primed;
+  });
+  expect(knownNoun("/w/late.md")).toBeUndefined();
+});
+
+test("a target never statted still starts blank, and a pane target always does", async () => {
+  const pending = heldFetch();
+  expect(mountChatOnly("/w/new.md").nouns[0]).toBe("");
+  // A target with a pane of its own starts "resolving" as before, even one
+  // whose noun is known: the noun comes with its decision, never ahead of it.
+  const primed = primePaneNoun("/w/x.html");
+  await act(async () => {
+    pending.find((p) => p.path === "/w/x.html")!.send();
+    await primed;
+  });
+  const seen: string[] = [];
+  function Probe() {
+    seen.push(usePaneState({ file: "/w/x.html", chatOnly: false }).noun);
+    return null;
+  }
+  act(() => {
+    create(createElement(Probe));
+  });
+  expect(seen[0]).toBe("");
 });
 
 // ---- the left bar's two-pass re-measure (T:5661-5667) ---------------------

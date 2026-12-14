@@ -80,7 +80,8 @@ import { TASKS_PATH, WS_TASKS_DIALOG_EVENT, type TasksDialogAnswer } from "@shel
 import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
-import type { AnnPage } from "@apps/claude";
+import { primePaneNoun, type AnnPage } from "@apps/claude";
+import { useHomeFollow } from "./home-follow";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatDoor, taskChatTarget, taskHref } from "@shell/tasks-lib";
 import { folderHref } from "@shell/schedule-lib";
@@ -2675,25 +2676,42 @@ export default function WorkspaceHost({
   // (D1637); null on a tab that does, and on a canvas whose folder is not
   // known yet.
   const homeTabHref = !railNewTask.target && homeKnown && config.fused_dir ? urlForFsPath(config.fused_dir) : null;
-  const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
-  // A follow held back (a leave guard, a draft): asked again on the next tab
-  // switch even when that tab's home is the same one — Home then Tasks both
-  // read the default folder (CodeRabbit on #2931) — and never the moment the
-  // box empties.
-  const followOwed = useRef(false);
-  const activeTab = st.active;
+  // …before the switch is painted (home-follow.ts).
+  // …and an empty chat holding a draft (words, files) stays on its folder
+  // too: the reader is still writing there (D1663). A held follow is asked
+  // again on the next tab switch (home-follow.ts).
+  useHomeFollow(
+    homeOf,
+    homeKnown,
+    (home) => {
+      const next = homeFollowsTab(st.right, home);
+      if (!next) return true;
+      if (leaveWouldAsk() || draftWouldHold(parseRight(st.right)?.file ?? "")) return false;
+      setRight(next, "replace");
+      return true;
+    },
+    st.active,
+  );
+  // …AND EVERY TAB'S HOME IS STATTED WHILE A HOME SHOWS (same report): the
+  // home a switch brings is a new chat mount, and one that knows its target's
+  // noun paints its place tags in its first frame (apps/claude known-nouns).
+  // Each tab's as the + would open it: what its page said, else its URL's
+  // place, else the default folder.
+  const homesJson = JSON.stringify(
+    st.order.map((id) => {
+      const info = liveInfo(R.places.get(id), frames.get(id));
+      const said = (info?.newTask as NewTaskSeed | undefined)?.target;
+      if (said) return said;
+      const t = st.tabs.get(id);
+      const p = (info?.place as RailPlace | undefined) ?? (t ? (t.place ?? placeOfUrl(t.url)) : null);
+      return (p?.kind === "folder" ? p.dir : p?.kind === "file" ? p.file : null) || config.fused_dir || "";
+    }),
+  );
+  const homeShown = view?.kind === "chat" && blankChat(view.query);
   useEffect(() => {
-    if (!homeKnown) return;
-    if (homeSeen.current === homeOf && !followOwed.current) return;
-    const first = homeSeen.current === null;
-    homeSeen.current = homeOf;
-    if (first) return;
-    const next = homeFollowsTab(st.right, homeOf);
-    // …and an empty chat holding a draft (words, files) stays on its folder
-    // too: the reader is still writing there (D1663).
-    followOwed.current = !!next && (leaveWouldAsk() || draftWouldHold(parseRight(st.right)?.file ?? ""));
-    if (next && !followOwed.current) setRight(next, "replace");
-  }, [homeOf, homeKnown, activeTab]);
+    if (!homeShown) return;
+    for (const f of new Set(JSON.parse(homesJson) as string[])) if (f) void primePaneNoun(f);
+  }, [homeShown, homesJson]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close
   // over nothing stale that way); handed down as they are, they made every

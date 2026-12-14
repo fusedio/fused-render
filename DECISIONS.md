@@ -6005,6 +6005,7 @@ Amended by D1661 (a tab's task has no week; in progress elsewhere is not listed)
 ## D1641: The left bar's items are 30px icons in 50 × 40 boxes; a window's border lights only where a press grabs it (2026-12-13)
 Amends D1635.
 Amended by D1644 (20px icons; the favourites too).
+Amended by D1659 (the resize border is the same line; the caption stands nearer).
 - **Decision.** With "Tasks on the left" on, every item of the bar (the +, a task's ring, a bot's face, the count item, Settings) is a 30px icon with 10px to each side and 5px over and under, so icons stand 10px apart; the bar is 50px and its edge line. The list no longer fades at its edges. A movable window's border lights only while the pointer is on a part of the head row a press would drag by, not on its buttons or links; it is a third of the text colour, not half. There the window says "Click and drag to pin the chat" ("…to move…" once pinned).
 - **Why.** Akshil, 2026-12-13: "the padding in left rail task is too much … icon itself should be 30x30"; "top and bottom padding … 5px instead 10px, because otherwise padding between icons would be 20px"; "we have fade out logic remove that"; "on clickable buttons like nasa and canvas we should not show the border … reduce the opacity a little bit"; "a tooltip saying click and drag to pin the chat".
 
@@ -6078,3 +6079,7 @@ Amends D1632, D1640.
 Amends the panel's home-follows-tab rule (2026-12-07).
 - **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
 - **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
+## D1659: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
+Amends D1641.
+- **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
+- **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
