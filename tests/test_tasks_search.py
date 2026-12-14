@@ -472,13 +472,17 @@ def test_forget_waits_for_a_running_pass(projects_dir, state_dir, monkeypatch):
         return real(*a, **k)
 
     monkeypatch.setattr(tasks_search, "_index_one", slow)
+    real_scrub = tasks_search._scrub
+    # Recorded inside the lock: the stopped pass resumes after the forget
+    # (`_resume_locked`) and indexes again.
+    monkeypatch.setattr(tasks_search, "_scrub",
+                        lambda *a, **k: (order.append("forget"), real_scrub(*a, **k))[1])
     pass_thread = threading.Thread(target=tasks_search.sync)
     pass_thread.start()
     assert entered.wait(5)
     gone = projects_dir / "-tmp-proj" / "sess-0.jsonl"
     gone.unlink()
-    forgot = threading.Thread(target=lambda: (tasks_search.forget("sess-0", str(gone)),
-                                              order.append("forget")))
+    forgot = threading.Thread(target=tasks_search.forget, args=("sess-0", str(gone)))
     forgot.start()
     for _ in range(100):  # forget asks the pass to stop
         if tasks_search._YIELD.is_set():
@@ -487,8 +491,9 @@ def test_forget_waits_for_a_running_pass(projects_dir, state_dir, monkeypatch):
     release.set()
     pass_thread.join(5)
     forgot.join(5)
-    assert order.count("index") == 1  # the pass stopped after the file it was on
-    assert order[-1] == "forget"
+    # The pass stopped after the file it was on, then the forget ran.
+    assert order[:2] == ["index", "forget"]
+    tasks_search.reset()  # the resumed pass, done
     assert os.path.exists(tasks_search.path())  # the live file is kept
     keys = _keys(*[projects_dir / "-tmp-proj" / f"sess-{i}.jsonl" for i in range(6)])
     assert {h["key"] for h in tasks_search.search("walrus", keys)} == {f"sess-{i}" for i in range(1, 6)}
