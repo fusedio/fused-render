@@ -499,6 +499,11 @@ function NestMenu({
  *  frame while they can be read. Focusing a FRAME hands the keys to its
  *  document, not back to the field that had them, so the field itself is
  *  what a preview must give them back to. Null: nothing (the body). */
+// A right-click's point as the menu's anchor (Base UI's virtual element).
+function pointAnchor(at: { x: number; y: number }) {
+  return { getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }) };
+}
+
 function keyboardHolder(): HTMLElement | null {
   let el: Element | null = document.activeElement;
   while (el && el.tagName === "IFRAME") {
@@ -527,6 +532,7 @@ export default function NewTabMenu({
   returnFocus,
   rail = false,
   holdSeq = 0,
+  at = null,
 }: {
   home: string;
   open: boolean;
@@ -551,6 +557,9 @@ export default function NewTabMenu({
   /** Counts up when the host wants the standing menu HELD (⌘T pressed while
    *  the bar's copy only previews): a preview becomes a held menu. */
   holdSeq?: number;
+  /** Opened by a right-click on its bar's empty space (WorkspaceHost): the
+   *  menu stands at that point, as a context menu does, not at the +. */
+  at?: { x: number; y: number } | null;
 }) {
   // Each opening reads the lists again (header). The recents store says it
   // changed only when the sidebar's three slots did, so the read's own
@@ -1036,12 +1045,14 @@ export default function NewTabMenu({
         }
       />
       <DropdownMenuContent
-        side={rail ? railOpensTo() : "bottom"}
+        side={at ? "bottom" : rail ? railOpensTo() : "bottom"}
         align="start"
         // The bar's copy: clear of the bar (its edge is 10px past the door)
         // by the 8px the rail's cards keep from it. On the left bar, the
         // 4px its windows keep (10px, its 1px line, `LEFT_BAR_GAP`; D1645).
-        sideOffset={rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
+        // At a right-click's point: right at it (`at`).
+        sideOffset={at ? 0 : rail ? (railOnLeft() ? 11 + LEFT_BAR_GAP : 18) : 4}
+        {...(at ? { anchor: pointAnchor(at) } : {})}
         aria-label="New tab"
         className={POPUP + (nest && rail ? " ws-newmenu-nest ws-newmenu-roottasks" : "")}
         finalFocus={finalFocus}
