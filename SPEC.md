@@ -13666,6 +13666,9 @@ off side.
   too), another settings page, a link to another page — and the asking tab stays where it is. A pinned tab
   keeps only its very page (WS-7). An in-page hop onto a page another tab
   already shows shows that tab instead (WS-46).
+  AS OF D1656: Back / Forward inside a tab stays in that tab when the page
+  it lands on may be duplicated (a copy returns to the page it was copied
+  on); a page that is one tab by rule still yields to its tab.
   AS OF D1657: where the rule finds more than one tab on the page (a
   duplicate, WS-53), the right-most — nearest the + — is shown, even when
   another of them is on screen: every open above, a bare open of an app's
