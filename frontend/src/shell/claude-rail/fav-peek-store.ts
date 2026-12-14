@@ -56,7 +56,7 @@ export interface RailPage {
   root: string;
   node: string | null;
   /** A copy of this page's tab stands right of the shown one (a duplicate,
-   *  D1656): the card's place chip is a door to it (D1657), not "here". */
+   *  D1670): the card's place chip is a door to it (D1671), not "here". */
   copyRight?: boolean;
   /** The same place in words, for a floating bot chat's screen note
    *  (platform/lib/screen-context); not part of the page's identity. */

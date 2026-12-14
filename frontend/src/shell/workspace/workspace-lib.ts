@@ -445,7 +445,7 @@ function oneTabPerPage(url: string): boolean {
   return isHomeUrl(url) || ownTabKind(url) !== null || isCanvasPage(url) || singletonPage(url) !== null;
 }
 
-/** CAN A TAB ON `url` BE DUPLICATED (the tab's menu, D1656)? Every page but
+/** CAN A TAB ON `url` BE DUPLICATED (the tab's menu, D1670)? Every page but
  *  the ones that are one tab by rule (`oneTabPerPage`): a second Home, Tasks
  *  or Bots tab, settings page or section would be found by nothing, and two
  *  frames on one canvas would both write its clone (WS-46). */
@@ -453,7 +453,7 @@ export function canDuplicateTab(url: string): boolean {
   return !oneTabPerPage(url);
 }
 
-/** THE RIGHT-MOST TAB WINS (D1657; owner, 2026-12-14: "the right most
+/** THE RIGHT-MOST TAB WINS (D1671; owner, 2026-12-14: "the right most
  *  [closer to + button] tab should be active"): the highest index of `list`
  *  that `pred` holds for, else -1. Every pick of a tab among several on one
  *  page asks this, never the first. */
@@ -512,10 +512,10 @@ export function showNavigates(at: string, url: string): boolean {
  *     D1595), which shows a tab rendering that page whatever its query.
  * The tab on screen is never taken over, so nothing there is left and its
  * leave guard is never asked. Of several tabs a rule finds (a duplicate,
- * D1656), the right-most is shown (D1657).
+ * D1670), the right-most is shown (D1671).
  */
 export function planOpen(urls: readonly string[], url: string): OpenPlan {
-  // OF SEVERAL TABS ON THE PAGE, THE RIGHT-MOST (D1657): a duplicate (D1656)
+  // OF SEVERAL TABS ON THE PAGE, THE RIGHT-MOST (D1671): a duplicate (D1670)
   // makes two on one address, and the one nearest the + is shown — the tab on
   // screen too gives way to it.
   if (oneTabPerPage(url)) {
@@ -524,7 +524,7 @@ export function planOpen(urls: readonly string[], url: string): OpenPlan {
   }
   // A bare entry open asks by PAGE from the start (below): the right-most
   // tab rendering it, its bare tab or one whose page wrote a query since —
-  // an exact bare tab further left must not win over it (D1657; CodeRabbit
+  // an exact bare tab further left must not win over it (D1671; CodeRabbit
   // on #2949).
   const entry = isBareRenderedHtml(url);
   let hit = entry ? -1 : lastIndexWhere(urls, (u) => sameUrl(u, url));
@@ -535,7 +535,7 @@ export function planOpen(urls: readonly string[], url: string): OpenPlan {
   // (owner, 2026-12-07, PR #2723). An open that carries a query or a hash
   // keeps the exact-address rule (a hash navigates the tab it lands on, which
   // would drop that tab's own query). Of several tabs on the page: the
-  // right-most (D1657; it was the one on screen, else the newest).
+  // right-most (D1671; it was the one on screen, else the newest).
   if (entry) hit = lastIndexWhere(urls, (u) => sameRenderedPage(u, url));
   return hit === -1 ? { kind: "append" } : { kind: "activate", index: hit, navigate: splitUrl(url).hash !== "" };
 }
@@ -650,7 +650,7 @@ export function tabAlreadyOn(urls: readonly string[], self: number, url: string)
   // The Bots tab going to another of its own pages is not moving either; any
   // other tab on a Bots page is the ONE Bots tab's place (`sameTab`, WS-50).
   if (own === undefined || sameTab(own, url)) return -1;
-  // Of several, the right-most (D1657).
+  // Of several, the right-most (D1671).
   return lastIndexWhere(urls, (u, i) => i !== self && sameTab(u, url));
 }
 
@@ -1276,7 +1276,7 @@ export function annotatePageOf(
 /**
  * THE OPEN TAB WHOSE PAGE IS `key`, or null (SPEC §56 WS-55): what a chip of
  * another page's note switches to. `tabs` carry each tab's CURRENT address,
- * in strip order; of two on the same page the right-most wins (D1657; it was
+ * in strip order; of two on the same page the right-most wins (D1671; it was
  * the active one, else the first).
  */
 export function findTabByPageKey(tabs: readonly { id: string; url: string }[], key: string): string | null {
@@ -1286,7 +1286,7 @@ export function findTabByPageKey(tabs: readonly { id: string; url: string }[], k
 /** THE OPEN TAB ON THE SAME PLACE AS `key` in another view (the file's Preview
  *  while the note was made in its Code view), or null: the door switches that
  *  tab's view rather than opening the file a second time. The right-most of
- *  several (D1657). */
+ *  several (D1671). */
 export function findTabByPlace(tabs: readonly { id: string; url: string }[], key: string): string | null {
   const place = annotatePlaceKey(key);
   return tabs[lastIndexWhere(tabs, (t) => annotatePlaceKey(annotatePageKey(t.url)) === place)]?.id ?? null;

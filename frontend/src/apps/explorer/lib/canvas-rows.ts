@@ -29,7 +29,7 @@ import {
   startSyncForOpen,
   workbenchWebUrl,
 } from "@platform/lib/canvas-open";
-import { notify } from "@platform/lib/notifications";
+import { dismissPopup, getPopupNotification, notify } from "@platform/lib/notifications";
 import { canonFsPath } from "@platform/lib/path-url";
 import { navigateUrl, urlForFsPath } from "@platform/lib/router";
 import { openShareBot } from "@platform/lib/share-bot";
@@ -177,23 +177,66 @@ async function openCanvasIn(dir: string): Promise<void> {
     notify({ title: `Sign in to Fused to open ${name} as a canvas`, tone: "error" });
     return preview();
   }
+  // Said at once and kept up until the canvas opens: the account's list
+  // alone can take seconds and the copy ~20 s, while a notice pops for 2.5 s
+  // — the click must never look like it did nothing.
+  const progress = standingNotice(`Cloning ${name}…`);
   try {
-    const target = await copyIntoAccount(make.env, make.id, make.name);
+    const target = await copyIntoAccount(make.env, make.id, make.name, progress.step);
+    progress.step(`Opening ${target}…`);
     // A no-op on a canvas that is a clone already (the server's own rule).
     await cloneCanvas(make.env, target);
     await startSyncForOpen(make.env, target);
+    progress.done();
     void navigateUrl(canvasWorkspaceOpenUrl(make.env, target), { stay: true });
   } catch (e) {
+    progress.done();
     notify({ title: `Could not open ${name} as a canvas`, detail: (e as Error).message, tone: "error" });
     preview();
   }
 }
 
+// How often a standing notice is re-armed: inside a popup's 2.5 s life.
+const NOTICE_REARM_MS = 1500;
+
+// One info notice for a multi-step open: shown now, retitled per step,
+// re-armed (notify's replaceId) until `done` takes it down. Only while it is
+// still the card on screen: once the user closed it, or another notice took
+// its place, it stays down — neither a re-arm nor a later step brings it back.
+function standingNotice(title: string): { step: (title: string) => void; done: () => void } {
+  let current = title;
+  let id = notify({ title: current, tone: "info" });
+  const onScreen = () => {
+    const live = getPopupNotification();
+    return !!live && live.id === id && !live.leaving;
+  };
+  const show = () => {
+    if (onScreen()) id = notify({ title: current, tone: "info" }, id);
+  };
+  const timer = setInterval(show, NOTICE_REARM_MS);
+  return {
+    step: (next) => {
+      current = next;
+      show();
+    },
+    done: () => {
+      clearInterval(timer);
+      dismissPopup(id);
+    },
+  };
+}
+
 // The account's copy of a team/public canvas: its `<name>_copy` when the
 // account already has one (opened, not copied again), else a fresh copy under
 // the first free copy name (Canvases.tsx runCopy's rule; a 409 — the name was
-// taken after all — picks again from a fresh list, once).
-async function copyIntoAccount(env: string, id: string, name: string): Promise<string> {
+// taken after all — picks again from a fresh list, once). `step` retitles the
+// open's standing notice while the copy runs.
+async function copyIntoAccount(
+  env: string,
+  id: string,
+  name: string,
+  step: (title: string) => void,
+): Promise<string> {
   // The name a first copy gets (copyName truncates long names), so a copy
   // made earlier is found again rather than copied a second time.
   const first = copyName(name, new Set()).toLowerCase();
@@ -201,11 +244,8 @@ async function copyIntoAccount(env: string, id: string, name: string): Promise<s
   const lower = (list: { name: string }[]) => new Set(list.map((c) => c.name.toLowerCase()));
   let own = (await listCanvasRows(env)).canvases;
   const had = existing(own);
-  if (had) {
-    notify({ title: `Opening ${had}…`, tone: "info" });
-    return had;
-  }
-  notify({ title: `Copying ${name} into your canvases…`, tone: "info" });
+  if (had) return had;
+  step(`Copying ${name} into your canvases…`);
   let target = copyName(name, lower(own));
   try {
     await copyCanvas(env, id, target);
@@ -217,7 +257,6 @@ async function copyIntoAccount(env: string, id: string, name: string): Promise<s
     target = copyName(name, lower(own));
     await copyCanvas(env, id, target);
   }
-  notify({ title: `Opening ${target}…`, tone: "info" });
   return target;
 }
 

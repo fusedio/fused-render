@@ -131,7 +131,7 @@ export function SystemCardView({
     <div className="dl-host sys-chip" {...hostProps}>
       <StatusChip
         label={label}
-        tone="on"
+        tone="idle"
         open={!collapsed}
         pinned={pinned}
         title={collapsed ? "Show what Fused Render is using" : "Hide"}

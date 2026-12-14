@@ -31,7 +31,7 @@ function pagePath(url: string): string {
 /** The address of the right-most of `tabs` (strip order) that stands right
  *  of the tab on screen and is a COPY of it for place address `href` — on
  *  exactly `href`, or on exactly the shown tab's own address (a duplicate,
- *  D1656) — else null (D1657). Another VIEW of the page (`?_mode=git`,
+ *  D1670) — else null (D1671). Another VIEW of the page (`?_mode=git`,
  *  `?_mode=code`, another sort) is not a copy: with no duplicate a click on
  *  a place already on screen moves nothing, as before. */
 export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">[], href: string): string | null {
@@ -43,7 +43,7 @@ export function rightOfShownTab(tabs: readonly Pick<WsOpenTab, "url" | "active">
 }
 const rightOfShown = (href: string) => rightOfShownTab(topWorkspaceHost()?.openTabs?.(window.top ?? window) ?? [], href);
 
-/** THE PLACE CHIP'S COPY (D1656/D1657): the address a press on the chip for
+/** THE PLACE CHIP'S COPY (D1670/D1671): the address a press on the chip for
  *  place address `href` shows when the tab on screen is on that page and a
  *  copy of it (`rightOfShownTab`) stands further right — else null: the chip
  *  reads "here" on that page, and is an ordinary door on any other. ONE rule
@@ -66,7 +66,7 @@ export function placeDoorHref(href: string): string {
 /** Show `t`'s place (`placeTabHref`) as the active tab; whether it did. No
  *  workspace, the Tasks tab on screen beside a rail on the right, a row with
  *  no place, or the place's page already on screen (whatever its query)
- *  with no copy of it further right (D1657): nothing. */
+ *  with no copy of it further right (D1671): nothing. */
 export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "project">): boolean {
   if (!topWorkspaceHost()) return false;
   // The active tab's page (`currentPageUrl`): the host's own address mirrors
@@ -77,7 +77,7 @@ export function showPlaceTab(t: Pick<TaskPulseTask, "canvas" | "target" | "proje
   if (!tab) return false;
   if (pagePath(tab) === pagePath(here)) {
     // …unless a tab RIGHT of the one on screen is on it too (a duplicate,
-    // D1656): the right-most is the place's tab (D1657), shown by its own
+    // D1670): the right-most is the place's tab (D1671), shown by its own
     // address.
     const right = rightOfShown(tab);
     if (!right || !openInNewTab(right)) return false;

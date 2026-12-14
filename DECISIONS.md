@@ -5736,7 +5736,7 @@ Superseded by D1597 (centring of a tab's label on the header line).
 ## D1585: Tabs mode: cross-page opens are a new tab or the exact-address tab; in-page hops stay (2026-12-04)
 Superseded by D1591 ("a file opened from a listing or a search is cross-page").
 Amended by D1596 (an exception to its exact-address rule).
-Amended by D1657 (of several tabs on the page, the right-most).
+Amended by D1671 (of several tabs on the page, the right-most).
 - **Relation.** Supersedes WS-5's "the active tab goes there", WS-4/WS-46's page-level match for opens, and D1576's page-level match.
 - **Decision.** `planOpen` never takes over the tab on screen: a tab on the identical address (`sameUrl`: path and query exact, hash aside) is shown, else a new tab. One-tab pages whatever their query: Home, Tasks, Bots, a canvas editor (two frames would write one clone), and the settings pages, AI Models and Community (`singletonPage`). A frame's hop stays in its tab when `hopStaysInTab` says it is the same page, a section's sub-page, an explorer folder, or a replace; a file from a listing is cross-page.
 - **Why.** Owner: "anything that will be opened in left side ... should be new tab, unless it is already open"; cross-page only, exact URL, in-page navigation stays like Chrome. Preferences writes `?s=` into its address, so exact match duplicated it, hence singletons.
@@ -5789,7 +5789,7 @@ Supersedes D1585 ("a file opened from a listing or a search is cross-page"), D15
 
 ## D1596: A bare open of a rendered `.html` page shows the tab already on it, whatever its query (2026-12-07)
 Amends D1585 (an exception to its exact-address rule).
-Amended by D1657 (of several, the right-most, not the shown one).
+Amended by D1671 (of several, the right-most, not the shown one).
 - **Decision.** In `planOpen`, an open of an `.html` explorer view with no query and no hash shows a tab already rendering that page (no `_mode` or `_render`), whatever its query; the shown tab wins, else the newest. Opens with a query or hash keep the exact rule; code/Git/chat views never match. Uninstall goes to the hub when the page on screen is under the app's folder.
 - **Why.** After D1595 quick links send a bare entry URL, but apps write state into their address (pin-remake's `?d=01-tokyo`), so every Recent click opened a new tab. A hash navigates the tab it lands on and would drop that tab's query.
 
@@ -6063,6 +6063,18 @@ Amends D1643.
 - **Decision.** The Tasks page's Detailed view leads with a "Favourites" group: every non-archived task whose `task.starred` is true (the global star, `TaskStar`), newest star first by `starred_at` (an unknown one last, ties in row order). Archived tasks stay in Archived. Per-card pins, the `p` key and the `pinned_tasks` pref are removed. A stored `pinned_tasks` is ignored and not migrated to favourites. This supersedes the pins of D1436.
 - **Why.** The star already marks the tasks a reader wants first, on the rail and everywhere else; a second, separate pin list kept the two out of step. Pins stored on a machine are dropped, not converted, by choice.
 
+## D1653: Cmd+K becomes a palette; both search hosts get type filters (2026-12-14)
+Amended by D1665.
+Amended by D1654.
+- **Decision.** `GET /api/launcher` takes `type` (file, app, canvas, task, bot, s3; anything else is ignored) and `view=palette`. A `type` reply holds only that group (`:file` adds `files_total` and `files_more`, a 200-hit fetch cut to 20 rows). `view=palette` with no text adds `recents` (canvases, files, apps; at most 4 each); with text it adds `mixed`, one list ranked by `mixed_rank` (text score, then a bonus for apps, canvases and recents; the new-canvas row first; capped at 9). The default reply is unchanged. In the view, type filters (`:file ` typed first, or a chip; Backspace on an empty field, then Esc, takes it off) work in BOTH hosts. Palette mode (the compact look, recents heads, the mixed list, match marks, no ⌥digits or hints) is the app's Cmd+K ONLY (`host.palette`); the native ⌥Space page keeps its two-line rows.
+- **Why.** Cmd+K was a launcher list with heads and ⌥digit hints; as the one place to find canvases and files it needed to be one ranked list with recents and a way to narrow by type. The native page is a separate window with its own look, so it gets only the filters.
+
+## D1654: Cmd+K does not search tasks; the native launcher still does (2026-12-14)
+Amends D1653.
+Amended by D1664.
+- **Decision.** `GET /api/launcher?view=palette` never runs the task search: `tasks` and `mixed` hold no task row, and `view=palette&type=task` answers empty (no 400). Without `view=palette` (the native ⌥Space page) `tasks`, `type=task` and the `:task` filter are unchanged. In palette mode the view offers no Tasks chip, and `:task `, `:ta` and `:t` are plain query text: `parseFilter` takes the filters the host offers, the same gate that already hides Canvases and S3 chips when canvases are off. Bots stay in both.
+- **Why.** Owner decision on the Cmd+K palette: it does not search tasks. The native page keeps them.
+
 ## D1660: The left bar's + opens on a click only; a hover shows its caption (2026-12-14)
 Amends D1621, D1622.
 - **Decision.** With "Tasks on the left" on, the bar's + no longer previews its menu when the pointer rests on it. A click opens the menu and holds it, as a click always did; resting on the + shows its caption, "New tab", beside it. The menu itself is unchanged (New task, Open tasks, Open bots, the tasks and bots), and so is the rest of D1622: the held menu is not modal, a press on another door closes it, and it quiets the rail's hover previews. The count item at the list's foot and its "Mark all as read" are untouched.
@@ -6077,16 +6089,43 @@ Amends D1632, D1640.
 - **Decision.** A canvas folder's live mode shows as "Canvas" (canvas glyph), its canvas.toml view as "Preview" with the other Preview's icon; keys unchanged. Every canvas menu lists Open as Canvas · Open in Workbench | Download canvas | Reveal in Finder · Send to bot…, then the surface's own groups; where the Canvas | Listing switch shows, the folder's own menus drop Open as Canvas. Open as Canvas stays in the tab, and lands in Canvas mode even on a tab left in Listing; on a team/public canvas the row is "Clone canvas" (copied in, then opened). A failure says so and opens the Preview. A node click in the Preview opens its file in the same tab. Old-layout canvas folders get no canvas rows or clone. Only a click inside the path box opens the path field.
 - **Why.** Owner, 2026-12-14: modes were misnamed, menus differed by surface, the switch already opens the canvas, a node click moved the wrong window, the env-less folders are early leftovers, and the bar's empty stretch kept opening the path field.
 
+## D1663: The panel's new chat holding a draft keeps its folder when the tab changes (2026-12-14)
+Amends the panel's home-follows-tab rule (2026-12-07).
+- **Decision.** The open panel's empty chat follows the active tab's folder only while its box is empty. Words, files or pictures (an uploading chip counts), a restored saved draft, or unsent notes keep the panel on its folder across tab switches; once the box is empty the next switch follows. The composer registers a live read of its box under its chat's file (`registerDraftHold`); the host asks it first (`draftWouldHold`). Ask AI and the + menu's New task still open the active tab's folder.
+- **Why.** Akshil, 2026-12-14: "i am in folder a i attached some file photos comments or typed something and i switch tabs then it shouldn't switch the folder a to folder b in sidebar because i am still on draft in empty state."
+
 ## D1659: A window's resize border is the move border's line, and the drag caption stands nearer the hand (2026-12-14)
 Amends D1641.
 - **Decision.** The border a rail window or the New task card lights where a resize would move it (an edge or a corner) is the line its head row lights for a move: 1px at a third of the text colour, a half under the drag. It was 2px at 55%, 75% under the drag. The caption on the head row ("Click and drag to pin the chat", "…to move…") stands 8px right of and 12px under the pointer, not 12 and 18: those clear the arrow, which hangs below its hotspot, and the open hand is drawn around its own. Every other caption keeps 12 and 18.
 - **Why.** Akshil, 2026-12-14: "the normal hover for resize looks thick, we made border changes for click to drag thing, apply same border changes here as well. Also the tooltip was quite far off from the cursor for the drag to pin thing, make it closer as well."
 
-## D1656: Every tab's menu has Duplicate, except on pages that are one tab by rule (2026-12-14)
+## D1664: Cmd+K searches tasks again and lists recent tasks when empty (2026-12-14)
+Amends D1654.
+- **Decision.** Reversed at the owner's request: `GET /api/launcher?view=palette` searches tasks again. `tasks` and `mixed` hold matching task rows, `view=palette&type=task` returns them, and the view offers the Tasks chip, `:task ` and the `:` menu entry. The empty state gains a Tasks section after Apps: the four most recently active tasks, by `last_active`, as the router's `_recent_task_rows` builds them and passes them to `palette_recents`. A section with no history is hidden (no head), and "Nothing opened yet" shows only when all four are empty. Nothing is added to fill a section: no desk, registry or home-folder rows.
+- **Why.** The owner wants tasks reachable from Cmd+K and a task list on open, but no filler rows that are not the user's own history.
+
+## D1665: Cmd+K drops the shell row and searches every page, with a Pages tab (2026-12-14)
+Amends D1653.
+Amended by D1666.
+- **Decision.** In Cmd+K only (`view=palette`), the "Fused Render" / "Open the shell" row is gone, empty query and typed, and there is no 0 shortcut; the native panel keeps it. The server's page list (`launcher.page_rows`: the top-level pages, every Preferences group, every AI Models tab, Monitor behind its flag) is searchable: typed matches join the one ranked list as "Page" rows (at most five, no fuzzy matches), and a tab strip "All" / "Pages" (Tab / Shift+Tab, or `:pages `) lists them all. Picking a settings page opens the settings modal on that group. The "Fused Bot" bottom row goes with the shell row (the Bots page row opens /bots), and Home answers to the app's name and "shell".
+- **Why.** The shell row is noise in an in-app search: the user is already in the shell and Home is a page. Settings and other pages should be reachable from the one search instead of only through menus.
+
+## D1666: Cmd+K drops the All/Pages tab strip; Pages is a type filter, top-level pages only (2026-12-14)
+Amends D1665.
+Amended by D1667.
+- **Decision.** There is no tab row under the Cmd+K field. Pages are reached by typing (they join the All list as "Page" rows) or by the `:pages ` / `:page ` filter, shown as the in-field token like every other filter; Tab no longer toggles to Pages and stays inert unless it completes a filter being typed. The page list is top-level pages only (`launcher.page_rows`): one "Preferences" row and one "AI Models" row, with "settings"/"preferences" and "ai"/"models" kept as keywords; no per-Preferences-group rows and no per-AI-Models-tab rows.
+- **Why.** The user removed the chip row from Cmd+K and wants no row of buttons under the field: one way to filter. Sub-groups of a settings page are noise in a page list.
+
+## D1667: Cmd+K typing only narrows: a type chip lists the whole type, and letters-in-order is a fallback (2026-12-14)
+Amends D1666.
+- **Decision.** With nothing typed, the Apps, Canvases and Bots filters list every row of that type (recents first, in their recent order, then the rest in registry order, at most 20, the `:file` cap) instead of only the recents; Files, Tasks and S3 stay as they were and Pages already listed all. `launcher.search` drops its letters-in-order hits (score 30/31) whenever any row matched better (prefix, word start, keyword, substring); with no better hit they stay. Pages, apps, canvases, bots and the mixed list all rank through `search`, so one rule covers them.
+- **Why.** The Apps chip showed 4 rows empty, then "dis" showed more (Audio Share, HF Model Insights: d...i...s in order), so typing widened the list. Typing must only narrow, and weak letters-in-order hits padded a list that had real matches.
+
+## D1670: Every tab's menu has Duplicate, except on pages that are one tab by rule (2026-12-14)
 - **Decision.** A tab's right-click menu (and its keyboard menu) reads Pin / Unpin, Duplicate, Close. Duplicate adds a new tab on the address the tab stands on now (query and mode included) at the strip's right end, beside the +, and shows it: one history step. The source tab keeps its place, pin and scroll; the copy is never pinned; the right panel is unchanged. Duplicates are ordinary tabs: own id and frame, kept by reload and Back / Forward, closed and pinned one at a time. Back / Forward inside a tab stays in it when the page it lands on may be duplicated; a one-tab page still yields (WS-46). On Home, Tasks, Bots, a canvas, the settings pages, AI Models and the Community the row is greyed with "This page opens in one tab only".
 - **Why.** Owner, 2026-12-14: "every tab should have duplicate tab in right click … NOTHING else should change". The one-tab pages stay one tab (D1585): a second one would never be found by an open, and two frames on one canvas would both write its clone (WS-46).
 
-## D1657: Of several tabs an open matches, the right-most is shown (2026-12-14)
+## D1671: Of several tabs an open matches, the right-most is shown (2026-12-14)
 Amends D1585, D1596.
-- **Decision.** Wherever an open finds more than one tab on its page (two duplicates, D1656), the one nearest the + is shown, even when another of them is on screen: every open by the open rules (rail and sidebar rows, favourites, the + menu, search, notifications, links and place tags in a chat, a reopened tab, a pin another window made), a bare open of an app's entry page (was: the tab on screen, else the newest), an in-page hop or mode switch onto another tab's page, a note chip's page, and a rail chat's place. A tab moving within its own page is no open and is unchanged.
+- **Decision.** Wherever an open finds more than one tab on its page (two duplicates, D1670), the one nearest the + is shown, even when another of them is on screen: every open by the open rules (rail and sidebar rows, favourites, the + menu, search, notifications, links and place tags in a chat, a reopened tab, a pin another window made), a bare open of an app's entry page (was: the tab on screen, else the newest), an in-page hop or mode switch onto another tab's page, a note chip's page, and a rail chat's place. A tab moving within its own page is no open and is unchanged.
 - **Why.** Owner, 2026-12-14: "the right most [closer to + button] tab should be active … when i click for new task in Fused, or click on Fused in right side claude sidebar it should open right most tab in tabbar".

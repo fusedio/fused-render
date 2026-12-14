@@ -136,7 +136,7 @@ export function PlaceTags({ scope, at, pageRoot, onSelectNode, sessionId, onNavi
     if (ws) {
       onTabDoor?.();
       // The place chip on the page it names, with a copy of the shown tab
-      // further right (D1656): that copy, by its own address (place-tab).
+      // further right (D1670): that copy, by its own address (place-tab).
       ws.openPage(tag.kind === "place" ? placeDoorHref(bareHref(door.href)) : withoutSession(door.href), { newTab: true });
       return;
     }

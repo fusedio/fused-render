@@ -901,7 +901,7 @@ export function ClaudeRail({
    *  nothing changed: the seats derive from it. */
   otherPlaces: readonly RailPlace[];
   /** A COPY OF THE PLACE'S TAB STANDS RIGHT OF THE SHOWN ONE (a duplicate,
-   *  D1656): a card's place chip is then a door to it (D1657) instead of
+   *  D1670): a card's place chip is then a door to it (D1671) instead of
    *  reading "here" — the workspace panel's chip does the same. */
   placeCopyRight?: boolean;
   /** THE LEFT BAR'S SEAT ("Tasks on the left"; platform/lib/rail-seat): given,
@@ -1303,7 +1303,7 @@ export function ClaudeRail({
   // rail (a seat that is not there is pruned as ever).
   const root = placeRoot(place);
   // What a card's place chip compares itself to: nothing while a copy of this
-  // place's tab stands further right, so the chip is a door to it (D1657).
+  // place's tab stands further right, so the chip is a door to it (D1671).
   const chipRoot = placeCopyRight ? null : root;
   const rootRef = useRef(root);
   useEffect(() => {

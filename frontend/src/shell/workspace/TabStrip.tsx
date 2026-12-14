@@ -29,7 +29,7 @@
 //
 // PINNED TABS (owner, 2026-12-02; Chrome's): the strip's first ones after
 // Home, each its icon alone, no ×. RIGHT-CLICK A TAB for the app's own context
-// menu (the left sidebar's): Pin / Unpin, Duplicate (D1656: greyed, saying
+// menu (the left sidebar's): Pin / Unpin, Duplicate (D1670: greyed, saying
 // why, on a page that is one tab by rule) and Close. What they mean is the
 // host's.
 //
@@ -197,13 +197,13 @@ export interface StripTab {
   pinned: boolean;
   /** A × is drawn: unpinned. */
   closable: boolean;
-  /** The menu's Duplicate is offered (D1656): not on a page that is one tab
+  /** The menu's Duplicate is offered (D1670): not on a page that is one tab
    *  by rule (Home, Tasks, Bots, a canvas, the settings pages, AI Models,
    *  the Community). */
   duplicable?: boolean;
 }
 
-/** Why a tab's Duplicate is greyed (D1656), its row's tooltip. */
+/** Why a tab's Duplicate is greyed (D1670), its row's tooltip. */
 export const NO_DUPLICATE_HINT = "This page opens in one tab only";
 
 /** "1 unsent note" / "3 unsent notes", for the tab's accessible name. */
@@ -286,7 +286,7 @@ function TabStrip({
   onMenuClose: (id: string) => void;
   /** The menu's Pin (true) / Unpin (false). */
   onPin: (id: string, pinned: boolean) => void;
-  /** The menu's Duplicate (D1656): a new tab on the same address, at the end. */
+  /** The menu's Duplicate (D1670): a new tab on the same address, at the end. */
   onDuplicate?: (id: string) => void;
   /** A drag dropped tab `id` at strip index `to` (the host clamps it). */
   onReorder?: (id: string, to: number) => void;

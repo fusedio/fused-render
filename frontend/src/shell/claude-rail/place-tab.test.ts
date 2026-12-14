@@ -4,7 +4,7 @@ import { placeCopyRight, rightOfShownTab } from "./place-tab";
 const A = "/explorer/view/w/Fused";
 const B = "/explorer/view/w/other";
 
-describe("a place on screen in the left of two tabs (D1656): the right-most shows (D1657)", () => {
+describe("a place on screen in the left of two tabs (D1670): the right-most shows (D1671)", () => {
   test("a duplicate right of the shown tab is the place's tab", () => {
     const tabs = [{ url: "/home" }, { url: A, active: true }, { url: B }, { url: A }];
     expect(rightOfShownTab(tabs, A)).toBe(A);
@@ -31,7 +31,7 @@ describe("a place on screen in the left of two tabs (D1656): the right-most show
   });
 });
 
-describe("the place chip's copy (D1656): a door only where its press lands on one", () => {
+describe("the place chip's copy (D1670): a door only where its press lands on one", () => {
   test("a duplicate in Code mode, or of a sorted folder, is found by its own address", () => {
     const code = "/explorer/view/w/a.py?_mode=code";
     expect(placeCopyRight([{ url: code, active: true }, { url: B }, { url: code }], "/explorer/view/w/a.py")).toBe(code);
@@ -45,7 +45,7 @@ describe("the place chip's copy (D1656): a door only where its press lands on on
   test("the shown tab is on another page: no copy, whatever stands right of it", () => {
     expect(placeCopyRight([{ url: B, active: true }, { url: B }, { url: A }], A)).toBeNull();
   });
-  test("the right-most tab on the place's own address is the place's tab (D1657)", () => {
+  test("the right-most tab on the place's own address is the place's tab (D1671)", () => {
     expect(placeCopyRight([{ url: A + "?sort=name", active: true }, { url: A }], A)).toBe(A);
   });
 });

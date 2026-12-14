@@ -150,13 +150,13 @@ describe("planOpen (D1585: a new tab, or the tab on exactly that address)", () =
     // to the hash would drop its own query.
     expect(planOpen(tabs, ENTRY + "#details")).toEqual({ kind: "append" });
     // Several tabs on the page: the right-most, the one on screen too
-    // giving way (D1657).
+    // giving way (D1671).
     const two = ["/home", ENTRY + "?d=1", FOLDER, ENTRY + "?d=2"];
     expect(planOpen(two, ENTRY)).toEqual({ kind: "activate", index: 3, navigate: false });
     expect(planOpen(["/home", ENTRY + "?d=1", FOLDER], ENTRY)).toEqual({ kind: "activate", index: 1, navigate: false });
   });
 
-  test("of several tabs on one address (a duplicate, D1656), the right-most is shown (D1657)", () => {
+  test("of several tabs on one address (a duplicate, D1670), the right-most is shown (D1671)", () => {
     const FILE_CODE = FILE + "?_mode=code";
     const strip = ["/home", FOLDER, FILE_CODE, FOLDER, "/tasks", FOLDER];
     expect(planOpen(strip, FOLDER)).toEqual({ kind: "activate", index: 5, navigate: false });
@@ -424,7 +424,7 @@ describe("a tab moving by itself (WS-46)", () => {
   test("a frame that is no tab of the strip is not asked", () => {
     expect(tabAlreadyOn(tabs, -1, CANVAS)).toBe(-1);
   });
-  test("of several tabs on the page (duplicates, D1656), the right-most (D1657)", () => {
+  test("of several tabs on the page (duplicates, D1670), the right-most (D1671)", () => {
     // A folder tab hopping to a subfolder two other tabs show.
     const SUB = FOLDER + "/sub";
     expect(tabAlreadyOn(["/home", SUB, FOLDER, SUB], 2, SUB)).toBe(3);
@@ -462,7 +462,7 @@ describe("a tab moving by itself (WS-46)", () => {
     test("Listing → Git beside a Git tab: that tab is shown, nothing navigated", () => {
       expect(planModeSwitch(["/home", git, FOLDER], 2, git, "_listing")).toEqual({ index: 1, mode: null, navigate: null });
     });
-    test("beside two Git tabs (a duplicate, D1656): the right-most is shown (D1657)", () => {
+    test("beside two Git tabs (a duplicate, D1670): the right-most is shown (D1671)", () => {
       expect(planModeSwitch(["/home", git, FILE, git, FOLDER], 4, git, "_listing")).toEqual({ index: 3, mode: null, navigate: null });
     });
     test("Git → Listing beside a listing tab", () => {
@@ -1804,7 +1804,7 @@ describe("panelPinMigration: the stored `_panel` pin takes its landing's spellin
   });
 });
 
-describe("Duplicate (D1656): which tabs may be duplicated", () => {
+describe("Duplicate (D1670): which tabs may be duplicated", () => {
   test("any page but the ones that are one tab by rule", () => {
     for (const u of [FOLDER, FILE, FILE + "?_mode=code", FOLDER + "?_mode=git", "/explorer/view/w/app/index.html?d=1", "/render?path=%2Fa.html", "/canvases", "/new-tab"])
       expect(canDuplicateTab(u)).toBe(true);

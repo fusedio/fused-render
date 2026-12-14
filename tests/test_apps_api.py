@@ -1499,3 +1499,32 @@ def test_doctor_fix_task_is_lean(client, workspace, monkeypatch):
                     headers={"X-Fused": "1"})
     assert r.status_code == 200, r.text
     assert seen.get("strict_mcp") is True
+
+
+def test_gallery_orders_and_filters_before_paging(client, workspace):
+    paths = [_app_dir(workspace, name) for name in ("Zebra", "Apple", "Birch")]
+    for i, folder in enumerate(paths):
+        for item in [folder / "index.html", folder]:
+            os.utime(item, (100 + i, 100 + i))
+
+    def page(**params):
+        response = client.get("/api/apps", params={"limit": 1, **params})
+        assert response.status_code == 200
+        return response.json()["apps"]
+
+    assert page(sort="edited")[0]["name"] == "Birch"
+    assert page(sort="name")[0]["name"] == "Apple"
+    assert page(sort="oldest")[0]["name"] == "Zebra"
+    assert page(sort="edited", offset=1)[0]["name"] == "Apple"
+    from fused_render._view_url_codec import explorer_view_path
+    url = explorer_view_path(str(paths[0] / "index.html"))
+    headers = {"X-Fused": "1"}
+    tree = [{"type": "folder", "name": "Work", "children": [
+        {"id": "a", "name": "Zebra", "url": url},
+        {"id": "b", "name": "Dashboard", "url": "/tasks"},
+    ]}]
+    assert client.put("/api/bookmarks", headers=headers, json=tree).is_success
+    assert page(starred=True, sort="edited")[0]["name"] == "Zebra"
+    assert page(starred=True, q="birch") == []
+    assert client.put("/api/bookmarks", headers=headers, json=[]).is_success
+    assert page(starred=True) == []

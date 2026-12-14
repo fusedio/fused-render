@@ -1,31 +1,18 @@
-// Apps hub — lives at "/apps", chrome-free like Home (no sidebar, no
-// breadcrumb). Every detected app in the workspace (GET /api/apps, one PAGE
-// at a time — see PAGE_SIZE) as a grid of big preview cards — each thumbnail is the app itself rendered in a
-// scaled, non-interactive iframe (AppPreviewCard). The list is narrowed by a
-// filter row — a Category/Folders mode selector with chips derived from the
-// apps themselves (categories from each folder's metadata.json, ordered
-// curated-first then locale-alphabetical by app-categories; folders from the
-// top-level tag dirs, plain code-unit sort) — and a search box
-// (name/title/tag/category, case-insensitive); the selector sits at the row's
-// left edge with the chips and search gathered at the right.
-// Order is always recently-opened (modified time stands in
-// for an app never opened); filtering never reorders cards relative to each
-// other. Filter, search, order and the chip rows are all the SERVER's
-// (routers/apps.py `_paged_apps`): the grid appends pages in the order they
-// arrive and never re-sorts, because re-sorting would interleave page 2 into
-// page 1 under the reader.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getAppsPage, getBackgroundAppsRunning } from "@platform/lib/api";
-import type { AppInfo, AppsPage, Config } from "@platform/lib/api";
+import type { AppInfo, AppsPage, Config, GallerySort } from "@platform/lib/api";
 import { useCurrentAppsChanged } from "@platform/lib/tasksChanged";
 import { appCardMenu } from "@platform/lib/appCardMenu";
 import ContextMenu, { type MenuEntry } from "@platform/ui/ContextMenu";
 import { ErrorBanner } from "@platform/ui/ErrorBanner";
 import { AppPreviewCard } from "@platform/ui/AppPreviewCard";
-import { orderCategories } from "@apps/builder/app-categories";
-import { useNavEpoch } from "@platform/lib/hooks";
-import { navigateUrl } from "@platform/lib/router";
-import { HomeHero } from "./HomeHero";
+import { ChevronDown, Plus, Search, X } from "lucide-react";
+import { addBookmark, allBookmarks, bookmarksHydrated, deleteBookmark } from "@platform/lib/bookmarks";
+import { blockedCardHref, openTargetFor, projectHref } from "@platform/lib/appEntry";
+import { BookmarkStarIcon } from "@platform/ui/BookmarkStarIcon";
+import { notifyBookmarksChanged, useBookmarksVersion, useNavEpoch } from "@platform/lib/hooks";
+import { navigateUrl, viewUrlForFsPath } from "@platform/lib/router";
+import { HeroComposer } from "./HomeHero";
 import { SkeletonLines } from "@platform/ui/Skeleton";
 import { FdaStrip } from "@platform/ui/FdaStrip";
 
@@ -46,30 +33,6 @@ const PAGE_SIZE = 24;
 // takes: a card for an app deleted since is clickable and 404s on open, the
 // same as one deleted while the page sat open.
 const firstPages = new Map<string, AppsPage>();
-
-// The chip rows from the most recent answer, whatever filter it was for.
-// Chips speak for the WHOLE catalog, so any page's rows are valid for every
-// filter — and a filter the reader has not visited yet has no `page` to read
-// them from until its request returns. Without this the toolbar collapsed on
-// every new chip or search for one round trip.
-let lastChips: { tags: string[]; categories: string[] } = { tags: [], categories: [] };
-
-// Which facet the chips filter by. "category" reads each app's authored
-// metadata.json category; "repo" is the top-level workspace folder (tag):
-// all / examples / app in a stock workspace.
-type FilterMode = "category" | "repo";
-
-// The `key`s are internal (mode is local state derived from which URL param is
-// set, never a param itself), so the labels are free to say what a user calls
-// the thing: the "repo" facet's chips are the top-level workspace FOLDERS apps
-// were scanned out of, which is what a reader of the chip row sees.
-const MODES: { key: FilterMode; label: string }[] = [
-  { key: "category", label: "Category" },
-  { key: "repo", label: "Folders" },
-];
-
-const modeLabel = (m: FilterMode): string =>
-  MODES.find((x) => x.key === m)?.label ?? m;
 
 // Folder paths (keys of GET /api/apps/background/running) whose background
 // daemon is currently live — feeds the "running" badge on background-app
@@ -97,40 +60,60 @@ function useRunningBackgroundApps(): Set<string> {
 export default function Apps({ config }: { config: Config }) {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  // The selected filter lives in the URL (`?category=` or `?tag=`), not in
-  // state — the AiModels pattern: it makes the filter bookmarkable, survives a
-  // reload, and puts the choice on the back button. useNavEpoch counts
-  // pushState and popstate alike, so back/forward re-reads the URL. Default
-  // (All) is the ABSENCE of both params, keeping /apps the clean URL for the
-  // page. The two params are mutually exclusive — the chips are one selector,
-  // so picking in one facet clears the other.
+  const [starred, setStarred] = useState(false);
+  const [sort, setSort] = useState<GallerySort>("edited");
+  // Keep the draft owner mounted after the dialog is first opened.
+  // The AI Playground hands us a model with its Build an app link.
+  const [composer, setComposer] = useState<"unused" | "open" | "closed">(
+    () => new URLSearchParams(location.search).has("annot") ? "open" : "unused",
+  );
+  const creating = composer === "open";
+  const bookmarkVersion = useBookmarksVersion();
+  const saved = useMemo(() => new Map(allBookmarks().map(b => [b.url, b.id])), [bookmarkVersion]);
+  const favouritesVersion = starred ? bookmarkVersion : 0;
+  const [saving, setSaving] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (creating) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName ?? "")) return;
+      if (!searchRef.current?.offsetParent) return;
+      e.preventDefault();
+      searchRef.current.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [creating]);
+
+  // Keep existing folder and category deep links usable and clearable.
   const navEpoch = useNavEpoch();
   const { tag, category } = useMemo(() => {
     const params = new URLSearchParams(location.search);
     return { tag: params.get("tag"), category: params.get("category") };
   }, [navEpoch]);
-  const setFilter = (facet: FilterMode, next: string | null) => {
+  function clearFilter() {
     const params = new URLSearchParams(location.search);
     params.delete("tag");
     params.delete("category");
-    if (next !== null) params.set(facet === "repo" ? "tag" : "category", next);
-    const search = params.toString();
-    // No-op only when the WHOLE search is unchanged — comparing just this
-    // facet's value would make "All" a dead click while the other facet still
-    // has a (hidden) selection to clear.
-    if (search === new URLSearchParams(location.search).toString()) return;
-    // navigateUrl (pushState), not replaceSearch: each chip selection is a
-    // history entry so back/forward walks the filter history.
-    navigateUrl(location.pathname + (search ? "?" + search : ""));
-  };
-  // Which chip set is showing. State (not derived) so flipping the selector
-  // with nothing chosen sticks; the effect below re-derives it from the URL so
-  // back/forward restores the facet a bookmarked filter belongs to.
-  const [mode, setMode] = useState<FilterMode>(tag !== null ? "repo" : "category");
-  useEffect(() => {
-    if (tag !== null) setMode("repo");
-    else if (category !== null) setMode("category");
-  }, [tag, category]);
+    navigateUrl(location.pathname + (params.size ? "?" + params : ""));
+  }
+
+  async function toggleStar(app: AppInfo, url: string, id?: string) {
+    setSaving(true);
+    try {
+      if (id) await deleteBookmark(id);
+      else await addBookmark(app.title || app.name, blockedCardHref(app) ?? url);
+      setError(null);
+      notifyBookmarksChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   // Bumped when the panel creates an app, and on the desk-changed announcement
   // (an icon picked from the sidebar's Projects row while the grid is on
   // screen): refetches the grid without clearing it, so the card's mark
@@ -158,7 +141,7 @@ export default function Apps({ config }: { config: Config }) {
     return () => clearTimeout(t);
   }, [query]);
 
-  // The filter this grid is for. A new chip or query is a new list and its
+  // The filter this grid is for. A new sort or query is a new list and its
   // first page is the right place to land, so the pages below are keyed by
   // it and discarded the render it changes — DURING render (React re-renders
   // before committing), not in an effect after paint: an effect would commit
@@ -166,13 +149,13 @@ export default function Apps({ config }: { config: Config }) {
   // reader who had scrolled a hundred cards deep is a hundred mounts, image
   // requests and observers for cards about to vanish. `nonce` is deliberately
   // not in the key: a refetch after create/sync keeps the reader's place.
-  const filterKey = `${tag ?? ""}\u0000${category ?? ""}\u0000${q}`;
+  const filterKey = JSON.stringify([tag, category, q, sort, starred]);
   // A new list starts at its top. The scroller (`.apps-page`) keeps its
   // scrollTop across the collapse to a first page, and a reader who typed a
   // query from deep in a grown grid would otherwise be left clamped to the
   // new list's bottom — first cards off screen, sentinel already in view and
   // asking for more. Clamp to the toolbar's top rather than zero: a reader
-  // already above it (hero in view) is not moved, one below it comes back to
+  // already above it (header in view) is not moved, one below it comes back to
   // the row they just used. Not on mount: a deep link or a back/forward
   // restore arrives with the scroll position it should keep.
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -216,7 +199,7 @@ export default function Apps({ config }: { config: Config }) {
   //
   // "Is this a refetch" is "did `nonce` change since this effect last ran",
   // held in a ref — NOT `nonce > 0`. After the first create or sync that
-  // test would stay true for every later chip click and search keystroke,
+  // test would stay true for every later tab change and search keystroke,
   // and each would carry `fresh=1` and put the workspace walk back into the
   // request path, which is exactly what the server's snapshot exists to
   // remove.
@@ -238,11 +221,10 @@ export default function Apps({ config }: { config: Config }) {
     // grown past that comes back as 200 with `hasMore` still true — one page
     // shorter, never wrong. Not worth a second request to avoid.
     const limit = Math.max(PAGE_SIZE, firstPages.get(filterKey)?.apps.length ?? 0);
-    getAppsPage({ offset: 0, limit, tag, category, q, fresh: refetch }, ctl.signal).then(
+    getAppsPage({ offset: 0, limit, tag, category, q, sort, starred, fresh: refetch }, ctl.signal).then(
       (res) => {
         if (ctl.signal.aborted) return;
         firstPages.set(filterKey, res);
-        lastChips = { tags: res.tags, categories: res.categories };
         setError(null);
         setLoaded({ key: filterKey, page: res });
       },
@@ -252,7 +234,7 @@ export default function Apps({ config }: { config: Config }) {
     );
     return () => ctl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tag/category/q are inside filterKey
-  }, [filterKey, nonce]);
+  }, [filterKey, nonce, favouritesVersion]);
 
   // The next page, appended. One in flight at a time, guarded by the REF
   // (`moreCtl`), not by `loadingMore` state: the sentinel's observer calls
@@ -277,7 +259,7 @@ export default function Apps({ config }: { config: Config }) {
     setMoreFailed(false);
     const key = filterKey;
     getAppsPage(
-      { offset: page.apps.length, limit: PAGE_SIZE, tag, category, q },
+      { offset: page.apps.length, limit: PAGE_SIZE, tag, category, q, sort, starred },
       ctl.signal,
     ).then(
       (res) => {
@@ -289,7 +271,6 @@ export default function Apps({ config }: { config: Config }) {
         if (!cur || cur.apps.length !== res.offset) return;
         const grown = { ...res, offset: 0, apps: [...cur.apps, ...res.apps] };
         firstPages.set(key, grown);
-        lastChips = { tags: res.tags, categories: res.categories };
         setLoaded((l) => (l.key === key ? { key, page: grown } : l));
       },
       (e: Error) => {
@@ -335,87 +316,53 @@ export default function Apps({ config }: { config: Config }) {
   }, [hasMore, shownCount, moreFailed, filterKey]);
 
   const runningPaths = useRunningBackgroundApps();
-  // Chips speak for the WHOLE catalog, which is why the server sends them
-  // with every page rather than the client deriving them from the cards it
-  // holds. Folders: the server's sorted tag list (minus exported `.fused`
-  // rows — see app-categories repoChips for why). Categories: orderCategories
-  // puts the curated running order (starters, local-ai, productivity,
-  // geospatial) first, then locale-alphabetical for anything else a workspace
-  // turns up. Card order in the grid is unaffected.
-  const tags = page?.tags ?? lastChips.tags;
-  // The retired Showcase's folder chip (a clone from before the Community
-  // replaced it, 2026-10-29, left on disk) is not offered — unless it is the
-  // filter in force, so the reader can still clear it.
-  const folderChips = tags.filter((t) => t !== "showcase" || tag === t);
-  const categories = orderCategories(page?.categories ?? lastChips.categories);
-  const chips = mode === "repo" ? folderChips : categories;
-  const active = mode === "repo" ? tag : category;
-
   return (
-    <div className="apps-page">
-      <div className="apps-inner">
-        {/* Same hero as Home: prompt composer that names, scaffolds, and lands
-            in the new app's claude chat. Creating from here refreshes the grid. */}
-        <HomeHero onCreated={() => setNonce((n) => n + 1)} />
-        {/* No coding-agent card: setting one up is the setup wizard's Agent
-            step (and Preferences). The TroubleCard still explains a session
-            that fails for want of the CLI. */}
+    <div className="apps-page canvases-page">
+      <div className="canvases-inner">
+        <div className="canvases-head">
+          <h1 className="canvases-title">Local apps</h1>
+          <button
+            type="button"
+            className="btn btn-primary canvases-new apps-new"
+            aria-haspopup="dialog"
+            onClick={() => setComposer("open")}
+          >
+            <Plus className="canvases-new-icon" aria-hidden />
+            New app
+          </button>
+        </div>
+        {composer !== "unused" && (
+          <HeroComposer
+            dialog={{ open: creating, onClose: () => setComposer("closed") }}
+            onCreated={() => setNonce(n => n + 1)}
+          />
+        )}
         <FdaStrip />
-
-        <div className="apps-toolbar" ref={toolbarRef}>
-          {/* Facet selector: which chip set filters the grid. Switching facets
-              resets the filter to All — a selection from the old facet would
-              otherwise keep narrowing the grid invisibly under the new chips. */}
-          <div className="apps-filter-mode" role="group" aria-label="Filter by">
-            {MODES.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                className={"apps-filter-mode-btn" + (mode === m.key ? " is-active" : "")}
-                onClick={() => {
-                  setMode(m.key);
-                  setFilter(m.key, null);
-                }}
-              >
-                {m.label}
-              </button>
-            ))}
+        <div className="canvases-bar has-tabs" ref={toolbarRef}>
+          <div className="canvases-tabs" role="group" aria-label="Show apps">
+            <button className="canvases-tab" aria-pressed={!starred} onClick={() => setStarred(false)}>Your apps</button>
+            <button className="canvases-tab" aria-pressed={starred} onClick={() => setStarred(true)}>Favourites</button>
           </div>
-          {(chips.length > 0 || tag !== null || category !== null) && (
-            <div className="apps-tags" role="group" aria-label={`Filter by ${modeLabel(mode)}`}>
-              {/* Active only when nothing filters; clicking clears both params. */}
-              <button
-                type="button"
-                className={"apps-tag-chip" + (tag === null && category === null ? " is-active" : "")}
-                onClick={() => setFilter(mode, null)}
-              >
-                All
-              </button>
-              {chips.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={"apps-tag-chip" + (active === c ? " is-active" : "")}
-                  onClick={() => setFilter(mode, active === c ? null : c)}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
+          <label className="canvases-search">
+            <Search className="canvases-search-icon" aria-hidden />
+            <input type="search" aria-label="Search apps" placeholder="Search apps"
+              ref={searchRef} value={query} onChange={e => setQuery(e.target.value)} />
+            {!query && <kbd aria-hidden>/</kbd>}
+          </label>
+        </div>
+        <div className="canvases-caption">
+          {(tag || category) && (
+            <button className="btn" onClick={clearFilter}>{tag || category}<X size={14} aria-label="Clear filter" /></button>
           )}
-          <div className="apps-search">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.3-4.3" />
-            </svg>
-            <input
-              type="search"
-              placeholder="Search apps…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              autoFocus
-            />
-          </div>
+          <label className="canvases-sort">
+            Sort:
+            <select value={sort} onChange={e => setSort(e.target.value as GallerySort)}>
+              <option value="edited">Last edited</option>
+              <option value="name">Name</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+            <ChevronDown className="canvases-sort-chevron" aria-hidden />
+          </label>
         </div>
 
         {error && <ErrorBanner>{error}</ErrorBanner>}
@@ -424,30 +371,41 @@ export default function Apps({ config }: { config: Config }) {
         {page === null && !error && <SkeletonLines rows={4} label="Loading apps" />}
         {page !== null && (
           <>
-            {/* The FILTER count, never the page: "24 of 300" would read as a
-                filter the reader did not set. */}
-            <div className="apps-count">
-              {page.total === page.total_all
-                ? `${page.total_all} app${page.total_all === 1 ? "" : "s"}`
-                : `${page.total} of ${page.total_all} apps`}
-            </div>
             {page.apps.length === 0 ? (
               <div className="home-empty">
-                {page.total_all === 0
-                  ? "No apps yet. Describe one in the composer above to create it."
-                  : "No apps match — clear the search or filter."}
+                {q || tag || category ? "No apps match your search or filter."
+                  : starred ? "Star an app to add it to Favourites."
+                  : "Choose New app to build your first local app."}
               </div>
             ) : (
               <>
-                <div className="apps-cards">
-                  {page.apps.map((app) => (
-                    <AppPreviewCard
-                      key={app.path}
-                      app={app}
-                      onContextMenu={openCardMenu}
-                      badge={runningPaths.has(app.path) ? "running" : undefined}
-                    />
-                  ))}
+                <div className="canvases-grid">
+                  {page.apps.map((app) => {
+                    const url = viewUrlForFsPath(openTargetFor(app).path);
+                    const id = saved.get(url) ?? saved.get(projectHref(app));
+                    const action = id ? "Remove from favourites" : "Add to favourites";
+                    return (
+                      <div className="apps-tile" key={app.path}>
+                        <AppPreviewCard
+                          app={app}
+                          showEdited
+                          onContextMenu={openCardMenu}
+                          badge={runningPaths.has(app.path) ? "running" : undefined}
+                        />
+                        <button
+                          type="button"
+                          className={"bookmark-star-btn apps-star" + (id ? " active" : "")}
+                          aria-pressed={!!id}
+                          title={action}
+                          aria-label={`${action} — ${app.title || app.name}`}
+                          disabled={saving || !bookmarksHydrated()}
+                          onClick={() => void toggleStar(app, url, id)}
+                        >
+                          <BookmarkStarIcon filled={!!id} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
                 {hasMore && (
                   <>

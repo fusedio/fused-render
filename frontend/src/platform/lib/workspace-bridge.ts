@@ -73,7 +73,7 @@ export interface WsOpenTab {
   /** The canvas it shows, by name (its initials tile), else null. */
   canvas?: string | null;
   home: boolean;
-  /** The tab on screen (D1657: of two on one page, a door asks which). */
+  /** The tab on screen (D1671: of two on one page, a door asks which). */
   active?: boolean;
 }
 

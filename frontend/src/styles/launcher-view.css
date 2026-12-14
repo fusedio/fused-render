@@ -68,6 +68,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: 520px;
+  overflow-y: auto;
 }
 
 .lv-list:empty {
@@ -301,4 +303,255 @@
 
 .lv-shortcut:hover {
   background: var(--lv-kbd-bg);
+}
+
+/* ---- The type chips (both hosts): All and the six types under the field. ----
+   Preflight is off in the app, so the button is reset by hand. On: the selection
+   wash, no border. Pending (a filter word half typed after a colon): the accent
+   border. */
+.lv-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 10px 0;
+}
+
+.lv-chip,
+.lv-token {
+  box-sizing: border-box;
+  height: 24px;
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--lv-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lv-fg-dim);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.lv-token {
+  flex: none;
+}
+
+.lv-chip[hidden],
+.lv-token[hidden] {
+  display: none;
+}
+
+.lv-chip:hover {
+  background: var(--lv-kbd-bg);
+}
+
+.lv-chip[aria-pressed="true"],
+.lv-token {
+  border-color: transparent;
+  background: var(--lv-sel-bg);
+  color: var(--lv-fg);
+  font-weight: 500;
+}
+
+.lv-chip.lv-pending {
+  border-color: var(--lv-accent);
+  color: var(--lv-fg);
+}
+
+.lv-foot .lv-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-foot .lv-count:empty {
+  display: none;
+}
+
+/* ---- Palette mode (the app's Cmd+K only; `lv-palette` on the panel) ----------
+   Compact one-line rows on a card with no padding of its own: the field, the
+   chips, the list, then a foot band running edge to edge. */
+.lv-palette {
+  padding: 0;
+  font-family: inherit;
+}
+
+.lv-palette .lv-field {
+  gap: 10px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--lv-line);
+}
+
+.lv-palette .lv-q {
+  font-size: 15px;
+  font-family: inherit;
+}
+
+.lv-palette .lv-mark {
+  order: -1;
+}
+
+.lv-palette .lv-list {
+  margin: 0;
+  padding: 6px;
+  gap: 0;
+  max-height: min(396px, calc(100vh - 240px));
+  overflow-y: auto;
+}
+
+.lv-palette .lv-list:empty {
+  padding: 0;
+}
+
+.lv-palette .lv-row {
+  position: relative;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+
+.lv-palette .lv-row.lv-sel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--lv-accent);
+}
+
+.lv-palette .lv-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.lv-palette .lv-icon img,
+.lv-palette .lv-icon .lv-mono {
+  border-radius: 5px;
+}
+
+.lv-palette .lv-icon .lv-mono {
+  font-size: 11px;
+}
+
+.lv-palette .lv-icon .lv-canvas-tile {
+  border-radius: 5px;
+  font-size: 9px;
+}
+
+.lv-palette .lv-icon .lv-glyph svg {
+  width: 16px;
+  height: 16px;
+}
+
+.lv-palette .lv-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lv-palette .lv-row.lv-file .lv-name {
+  font-size: 13.5px;
+}
+
+.lv-palette .lv-sub {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--lv-fg-faint);
+  white-space: nowrap;
+}
+
+.lv-palette .lv-sub .lv-hl {
+  color: var(--lv-fg-dim);
+  font-weight: 500;
+}
+
+.lv-palette .lv-sep {
+  padding: 0 2px;
+  color: var(--lv-fg-faint);
+}
+
+.lv-palette .lv-hl {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--lv-fg);
+  font-weight: 650;
+}
+
+.lv-palette .lv-meta {
+  flex: none;
+  font-size: 12px;
+  color: var(--lv-fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-palette .lv-sect {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.lv-palette .lv-sect:first-child {
+  padding-top: 4px;
+}
+
+.lv-palette .lv-empty {
+  padding: 20px 14px 12px;
+}
+
+.lv-palette .lv-foot {
+  margin-top: 0;
+  gap: 14px;
+  padding: 8px 14px;
+  background: var(--lv-foot-bg);
+  font-size: 11.5px;
+}
+
+.lv-palette .lv-foot .lv-keys {
+  gap: 14px;
+}
+
+.lv-palette .lv-foot kbd {
+  padding: 0 5px;
+  border: 1px solid var(--lv-line);
+  border-radius: 4px;
+  background: transparent;
+  font-size: 11px;
+  color: var(--lv-fg-dim);
+  margin: 0 5px 0 0;
+}
+
+.lv-palette .lv-token {
+  border-color: transparent;
+  padding: 0 8px;
+}
+
+
+/* The footer's ":" hint is a button: it opens the filter menu. */
+.lv-foot .lv-hint-btn {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.lv-foot .lv-hint-btn:hover {
+  color: var(--lv-fg);
+}
+
+.lv-palette .lv-foot .lv-hint-btn:hover kbd {
+  border-color: color-mix(in srgb, var(--lv-fg) 35%, var(--lv-line));
 }

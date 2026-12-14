@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BAR_COUNT, BAR_REST, bars, combineStates, formatElapsed, iconFor, MAX_ICONS, shapeLevel, smoothLevel, visibleApps } from "./lib";
+import { BAR_COUNT, BAR_REST, bars, combineStates, formatElapsed, groupByApp, iconFor, MAX_ICONS, shapeLevel, smoothLevel, visibleApps } from "./lib";
 
 describe("bars", () => {
   test("silence rests as five 2px dots of a 24px max", () => {
@@ -75,20 +75,49 @@ describe("iconFor", () => {
 
 const pi = (id: string) => ({ id, name: id, app: "", icon: null, canPause: true, mode: "audio" });
 
+const pa = (id: string, app: string) => ({ ...pi(id), app });
+const ids = (gs: { ids: string[] }[]) => gs.map((g) => g.ids);
+
+describe("groupByApp", () => {
+  test("two captures of one app become one group with both ids; the newest supplies the info", () => {
+    const g = groupByApp([pa("a1", "/apps/a"), pa("a2", "/apps/a")]);
+    expect(g).toHaveLength(1);
+    expect(g[0].key).toBe("/apps/a");
+    expect(g[0].ids).toEqual(["a2", "a1"]);
+    expect(g[0].info.id).toBe("a2");
+  });
+  test("captures with no app are never merged; they key by id", () => {
+    const g = groupByApp([pi("x"), pi("y")]);
+    expect(ids(g)).toEqual([["y"], ["x"]]);
+    expect(g.map((x) => x.key)).toEqual(["y", "x"]);
+  });
+  test("groups order newest-first by each group's newest capture", () => {
+    const g = groupByApp([pa("a1", "/a"), pa("b1", "/b"), pa("a2", "/a")]);
+    expect(ids(g)).toEqual([["a2", "a1"], ["b1"]]);
+  });
+});
+
 describe("visibleApps", () => {
+  const g = (...s: string[]) => groupByApp(s.map(pi));
   test("up to MAX_ICONS show all, newest first", () => {
-    expect(visibleApps([pi("a")])).toEqual({ shown: [pi("a")], extra: 0 });
-    expect(visibleApps([pi("a"), pi("b"), pi("c")]).shown.map((x) => x.id)).toEqual(["c", "b", "a"]);
-    expect(visibleApps([pi("a"), pi("b"), pi("c")]).extra).toBe(0);
+    expect(visibleApps(g("a")).extra).toBe(0);
+    expect(visibleApps(g("a", "b", "c")).shown.map((x) => x.info.id)).toEqual(["c", "b", "a"]);
+    expect(visibleApps(g("a", "b", "c")).extra).toBe(0);
   });
   test("over MAX_ICONS the last slot becomes a +N chip", () => {
-    const r4 = visibleApps([pi("a"), pi("b"), pi("c"), pi("d")]);
-    expect(r4.shown.map((x) => x.id)).toEqual(["d", "c"]);
+    const r4 = visibleApps(g("a", "b", "c", "d"));
+    expect(r4.shown.map((x) => x.info.id)).toEqual(["d", "c"]);
     expect(r4.extra).toBe(2);
-    const r6 = visibleApps(["a", "b", "c", "d", "e", "f"].map(pi));
-    expect(r6.shown.map((x) => x.id)).toEqual(["f", "e"]);
+    expect(r4.hidden.map((x) => x.info.id)).toEqual(["b", "a"]);
+    const r6 = visibleApps(g("a", "b", "c", "d", "e", "f"));
     expect(r6.extra).toBe(4);
     expect(MAX_ICONS).toBe(3);
+  });
+  test("the chip counts groups, not captures", () => {
+    const six = [pa("a1", "/a"), pa("a2", "/a"), pa("b1", "/b"), pa("b2", "/b"), pa("c1", "/c"), pa("c2", "/c")];
+    const r = visibleApps(groupByApp(six));
+    expect(r.shown).toHaveLength(3);
+    expect(r.extra).toBe(0);
   });
 });
 

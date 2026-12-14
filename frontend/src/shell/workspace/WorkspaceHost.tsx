@@ -30,6 +30,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, use
 import { createPortal } from "react-dom";
 import {
   confirmLeave,
+  draftWouldHold,
   installNavSink,
   leaveWouldAsk,
   NAV_EVENT,
@@ -55,7 +56,7 @@ import {
   type WsPublishedPlace,
 } from "@platform/lib/workspace-bridge";
 import type { WsRole } from "@platform/lib/router";
-import { isAlwaysModalHref, openSettingsModal } from "@platform/lib/settings-modal";
+import { isAlwaysModalHref, isSettingsModalHref, openSettingsModal } from "@platform/lib/settings-modal";
 import { focusAnyChatComposer } from "@platform/lib/chat-focus";
 import { pendingEntryId } from "@platform/lib/queue";
 import { popClosed, pushClosedTab, type Task, type TaskPulseTask } from "@platform/lib/api";
@@ -80,7 +81,8 @@ import { isBotsPath } from "@apps/bots/routes";
 import { placeRoot, type RailPlace } from "@shell/claude-rail/claude-rail-lib";
 import { placeCopyRight } from "@shell/claude-rail/place-tab";
 import type { RailPanel, RailPanelShows } from "@shell/claude-rail/rail-panel";
-import type { AnnPage } from "@apps/claude";
+import { primePaneNoun, type AnnPage } from "@apps/claude";
+import { useHomeFollow } from "./home-follow";
 import { readListing, readTasksRows, subscribeListing } from "@shell/tasksPulse";
 import { taskChatDoor, taskChatTarget, taskHref } from "@shell/tasks-lib";
 import { folderHref } from "@shell/schedule-lib";
@@ -752,7 +754,7 @@ export default function WorkspaceHost({
       const self = st.order.indexOf(id);
       const on = tabAlreadyOn(urls, self, loc);
       // BACK / FORWARD INSIDE A TAB STAYS IN IT when the page it lands on may
-      // stand in two tabs (`canDuplicateTab`, D1656): a copy that walked into
+      // stand in two tabs (`canDuplicateTab`, D1670): a copy that walked into
       // a subfolder goes Back to the page it was copied on, although its
       // source still shows it — that step is the tab's own history. (It was
       // handed to the other tab, and Forward then did nothing.) A page that
@@ -1187,7 +1189,7 @@ export default function WorkspaceHost({
     shut();
   };
 
-  // DUPLICATE (the tab's menu; D1656, owner, 2026-12-14: "every tab should
+  // DUPLICATE (the tab's menu; D1670, owner, 2026-12-14: "every tab should
   // have duplicate tab in right click … NOTHING else should change"): a new
   // tab on the address the tab stands on NOW (its frame's own location: a
   // query, a mode), at the strip's end beside the +, shown — one history
@@ -1269,7 +1271,7 @@ export default function WorkspaceHost({
   // A picked row opens as a NEW TAB by the open rules (a page already in a
   // tab is switched to: Home is the Home tab, and the Bots page, a bot
   // included, the Bots tab, WS-50).
-  const openSearchRow = (row: LauncherRow) => {
+  const openSearchRow = (row: LauncherRow): boolean => {
     // A TASK opens as the left +'s Tasks list opens it — its chat in the
     // panel (rail-menu-tasks) — when that list holds it; else as a press in
     // the Tasks tab does (WS-49): its chat door into the panel, which asks
@@ -1280,7 +1282,7 @@ export default function WorkspaceHost({
       const rail = railMenuTasks();
       if (rail && rail.items().some((it) => it.key === row.path)) {
         rail.pick(row.path);
-        return;
+        return false;
       }
       const t = row.task;
       const door = t
@@ -1288,10 +1290,17 @@ export default function WorkspaceHost({
         : null;
       const url = (door && (taskChatDoor(door) ?? taskHref(door) ?? folderHref(door))) || row.url;
       if (url && !openInNewTab(url)) open(url, { newTab: true });
-      return;
+      return false;
+    }
+    // A PAGE row (Cmd+K's Pages) that is a settings page (Preferences group,
+    // Skills, Claude Code, Templates) opens the settings modal on it, as the
+    // settings menu does, never a blank tab.
+    if (row.kind === "page" && row.url && isSettingsModalHref(row.url)) {
+      if (openSettingsModal(row.url)) return true;
     }
     const url = row.home ? (row.kind === "bots" ? "/bots" : "/home") : row.url;
     if (url) open(url, { newTab: true });
+    return false;
   };
 
   // What a new tab's page lists to switch to: every other tab, plain data.
@@ -2607,8 +2616,8 @@ export default function WorkspaceHost({
   );
   const railRoot = placeRoot(railPlace);
   // THE PANEL CHAT'S PLACE CHIP IS A DOOR while a COPY of the shown tab
-  // stands right of it (a duplicate, D1656): the right-most is that place's
-  // tab (D1657), so the chip goes there rather than reading "here". One rule
+  // stands right of it (a duplicate, D1670): the right-most is that place's
+  // tab (D1671), so the chip goes there rather than reading "here". One rule
   // with the chip's own press (place-tab `placeCopyRight`): a copy is a tab
   // on exactly the place's address or exactly the shown tab's own (a
   // duplicate in Code mode, a sorted folder), never another view of the page
@@ -2690,9 +2699,9 @@ export default function WorkspaceHost({
   // "like canvas a and canvas b, if i switch, if right side is in new chat
   // switch it here as well"): keyed on the home only, so a chat's Back that
   // leaves another folder's home stays until the tab changes. A replace (Back
-  // takes the tab, not each re-point); unsent words keep under their file's
-  // draft key, and a chat holding notes or a round (a leave guard) stays put
-  // rather than ask on every switch. Not at load: the URL's panel is kept.
+  // takes the tab, not each re-point); a chat holding notes or a round (a
+  // leave guard) stays put rather than ask on every switch, and so does an
+  // empty chat whose box holds words or files (D1663). Not at load: the URL's panel is kept.
   // …ONLY ONCE THE HOME IS KNOWN: a canvas says no target until its clone
   // exists, and its `config.fused_dir` stand-in meanwhile is no home of its
   // own — following it re-pointed the chat twice (default folder, then the
@@ -2724,15 +2733,42 @@ export default function WorkspaceHost({
   // (D1637); null on a tab that does, and on a canvas whose folder is not
   // known yet.
   const homeTabHref = !railNewTask.target && homeKnown && config.fused_dir ? urlForFsPath(config.fused_dir) : null;
-  const homeSeen = useRef<string | null>(homeKnown ? homeOf : null);
+  // …before the switch is painted (home-follow.ts).
+  // …and an empty chat holding a draft (words, files) stays on its folder
+  // too: the reader is still writing there (D1663). A held follow is asked
+  // again on the next tab switch (home-follow.ts).
+  useHomeFollow(
+    homeOf,
+    homeKnown,
+    (home) => {
+      const next = homeFollowsTab(st.right, home);
+      if (!next) return true;
+      if (leaveWouldAsk() || draftWouldHold(parseRight(st.right)?.file ?? "")) return false;
+      setRight(next, "replace");
+      return true;
+    },
+    st.active,
+  );
+  // …AND EVERY TAB'S HOME IS STATTED WHILE A HOME SHOWS (same report): the
+  // home a switch brings is a new chat mount, and one that knows its target's
+  // noun paints its place tags in its first frame (apps/claude known-nouns).
+  // Each tab's as the + would open it: what its page said, else its URL's
+  // place, else the default folder.
+  const homesJson = JSON.stringify(
+    st.order.map((id) => {
+      const info = liveInfo(R.places.get(id), frames.get(id));
+      const said = (info?.newTask as NewTaskSeed | undefined)?.target;
+      if (said) return said;
+      const t = st.tabs.get(id);
+      const p = (info?.place as RailPlace | undefined) ?? (t ? (t.place ?? placeOfUrl(t.url)) : null);
+      return (p?.kind === "folder" ? p.dir : p?.kind === "file" ? p.file : null) || config.fused_dir || "";
+    }),
+  );
+  const homeShown = view?.kind === "chat" && blankChat(view.query);
   useEffect(() => {
-    if (!homeKnown || homeSeen.current === homeOf) return;
-    const first = homeSeen.current === null;
-    homeSeen.current = homeOf;
-    if (first) return;
-    const next = homeFollowsTab(st.right, homeOf);
-    if (next && !leaveWouldAsk()) setRight(next, "replace");
-  }, [homeOf, homeKnown]);
+    if (!homeShown) return;
+    for (const f of new Set(JSON.parse(homesJson) as string[])) if (f) void primePaneNoun(f);
+  }, [homeShown, homesJson]);
   // WHAT THE STRIP, THE PANEL AND THE RAIL CALL, UNDER ONE IDENTITY FOR LIFE
   // (2026-12-03). The handlers above are made anew each render (they close
   // over nothing stale that way); handed down as they are, they made every

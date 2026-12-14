@@ -64,6 +64,7 @@ function open(app: LauncherRow) {
   else location.href = app.url || "/";
 }
 function close() {
+  view.cancelQueued();
   bridge()?.postMessage({ type: "close" });
 }
 
@@ -168,6 +169,8 @@ shortcut.addEventListener("click", () => {
 
 // ---------- native hooks ----------
 window.launcherShown = () => { reset(); loadSettings(); };
+// The panel losing key (click-away) settles a typed-ahead ↩; the host sends no hide event.
+window.addEventListener("blur", () => view.cancelQueued());
 window.launcherSettings = (h) => setSettings(h || {});
 
 new ResizeObserver(report).observe(panel);

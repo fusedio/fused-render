@@ -157,11 +157,11 @@
 }
 
 .canvases-tab:hover,
-.canvases-tab[aria-selected="true"] {
+.canvases-tab:is([aria-selected="true"], [aria-pressed="true"]) {
   color: var(--fg);
 }
 
-.canvases-tab[aria-selected="true"]::after {
+.canvases-tab:is([aria-selected="true"], [aria-pressed="true"])::after {
   content: "";
   position: absolute;
   left: 0;

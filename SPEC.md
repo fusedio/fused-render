@@ -13666,10 +13666,10 @@ off side.
   too), another settings page, a link to another page — and the asking tab stays where it is. A pinned tab
   keeps only its very page (WS-7). An in-page hop onto a page another tab
   already shows shows that tab instead (WS-46).
-  AS OF D1656: Back / Forward inside a tab stays in that tab when the page
+  AS OF D1670: Back / Forward inside a tab stays in that tab when the page
   it lands on may be duplicated (a copy returns to the page it was copied
   on); a page that is one tab by rule still yields to its tab.
-  AS OF D1657: where the rule finds more than one tab on the page (a
+  AS OF D1671: where the rule finds more than one tab on the page (a
   duplicate, WS-53), the right-most — nearest the + — is shown, even when
   another of them is on screen: every open above, a bare open of an app's
   entry page (it was the tab on screen, else the newest), an in-page hop
@@ -14458,7 +14458,7 @@ off side.
   Forward never pin or unpin (a tab the traversal keeps keeps its pin).
   The pins are every window's (WS-58, D1593); a tab is dragged along its
   own group (WS-59).
-  AS OF D1656: the menu reads Pin / Unpin, Duplicate, Close (the keyboard's
+  AS OF D1670: the menu reads Pin / Unpin, Duplicate, Close (the keyboard's
   menu too). Duplicate opens a new tab on the address the tab stands on now
   (its query and mode) at the strip's right end, beside the +, and shows
   it, one history step; the source tab, the pins and the right panel stay
@@ -14807,6 +14807,25 @@ has both.
   tab, and the Bots row or a bot the Bots tab (WS-50); the keyboard goes to
   the tab shown. In a plain window it is that window's navigation (Home the
   front door, a bot `/bots/<id>`).
+- **IS-7 Pages (Cmd+K only, D1665).** The native panel keeps its rows, its
+  Home row and ⌥0 as they are; none of this reaches it (`view=palette`,
+  `host.palette`). Cmd+K has no shell row ("Fused Render" / "Open the shell"):
+  Home is a page result. A tab strip under the field, "All" and "Pages",
+  switches by click, Tab / Shift+Tab, or the typed `:page ` / `:pages `
+  prefix. The server holds the one page list (`launcher.page_rows`): Home,
+  Tasks, Bots, Canvases (only when canvases are offered), Apps, Community, Installed apps, Skills,
+  Claude Code config, Templates, Preferences (Monitor only when its flag is on), a row for every
+  Preferences group in the settings registry, and every AI Models tab; a test
+  fails when a registry group has no row. Page rows are searched by name, url
+  path (`claude-config`, `ai-models/engines`) and keywords ("settings"; Home also
+  answers to the app's name and "shell"), a keyword ranking just under a name's
+  tiers. The "Fused Bot" row is gone from Cmd+K too: the Bots page is the one
+  row that opens /bots. On All an empty query lists no pages and a typed
+  one ranks at most five (substring and prefix matches only) into the one list,
+  tagged "Page"; the Pages tab lists them all on an empty query and filters
+  them as the user types. A pick opens a settings page (Preferences group,
+  Skills, Claude Code, Templates) as the settings modal on that group, as the
+  settings menu does; any other page opens as a new tab (IS-5).
 - **IS-6 Doors.** The sidebar's Search row — in a host in Home's place
   (WS-31), in a plain window under Home, collapsed and expanded, on every
   platform — the + menu's Search row (WS-44) and the shortcut. ⌘K belongs to the search alone: the keyboard

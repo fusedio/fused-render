@@ -197,7 +197,7 @@ describe("findTabByPageKey — a chip of another page's door", () => {
     expect(findTabByPageKey(tabs.slice(0, 2), annotatePageKey("/explorer/view/w/b.html"))).toBe("b");
   });
 
-  test("two tabs on one page: the right-most wins (D1657)", () => {
+  test("two tabs on one page: the right-most wins (D1671)", () => {
     const key = annotatePageKey("/explorer/view/w/b.html");
     expect(findTabByPageKey(tabs, key)).toBe("c");
     expect(findTabByPageKey(tabs.slice(0, 2), key)).toBe("b");
@@ -241,7 +241,7 @@ describe("annotatePlaceKey — a page whatever its view", () => {
     expect(tabNoteCounts([{ id: "t", url: "/explorer/view/w/d.html?_snapshot=abc" }], counts).size).toBe(0);
   });
 
-  test("findTabByPlace: the tab on the same file in another view, the right-most of several (D1657)", () => {
+  test("findTabByPlace: the tab on the same file in another view, the right-most of several (D1671)", () => {
     const tabs = [
       { id: "a", url: "/explorer/view/w/d.html" },
       { id: "b", url: "/explorer/view/w/d.html?_mode=code" },
