@@ -1,7 +1,8 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
 import {
   cancelAfterClose,
+  deploymentSetupOf,
   closeSettingsModalThen,
   frameHasInnerModal,
   frameHoldsEscape,
@@ -297,4 +298,16 @@ test("a file hop out of the frame opens the address the frame built, never one o
     return true;
   }, "/explorer/view/tmp/a.py");
   expect(seen).toEqual([{ call, href: "/explorer/view/tmp/a.py" }]);
+});
+
+describe("deploymentSetupOf", () => {
+  test("reads the workbench setup link off a Preferences hand-off", () => {
+    const href = "/preferences?tab=integrations&s=workbench-deployments&add-deployment=eyJhIjoxfQ";
+    expect(deploymentSetupOf({ href })).toBe("fused-render://open?deployment=eyJhIjoxfQ");
+  });
+  test("any other settings page, or no page, is not one", () => {
+    expect(deploymentSetupOf({ href: "/preferences?tab=integrations" })).toBeNull();
+    expect(deploymentSetupOf({ href: "/canvases?add-deployment=x" })).toBeNull();
+    expect(deploymentSetupOf(null)).toBeNull();
+  });
 });

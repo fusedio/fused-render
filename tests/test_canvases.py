@@ -1826,6 +1826,64 @@ def test_a_login_for_another_store_is_neither_reused_nor_cancelled(harness, tmp_
     assert res.status_code == 200 and canvases_mod._active_login.proc is proc
 
 
+def test_a_takeover_login_stops_another_stores_waiting_sign_in(harness, tmp_path, monkeypatch):
+    """A Sign in pressed for one env while another env's sign-in still waits
+    in the browser (one the person walked away from) stops that one and
+    starts its own, instead of the 409 that held the button for five
+    minutes. Without `takeover` the old refusal stands."""
+    hosted, _custom = _custom_auth_home(monkeypatch, tmp_path)
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    canvases_mod._active_login = canvases_mod._ActiveLogin(
+        proc=proc, started_at=time.time(), store=str(hosted), env="prod")
+    res = harness.client.post("/api/canvases/login?env=custom&takeover=1", headers=GUARD)
+    assert res.status_code == 200, res.text
+    assert proc.poll() is not None, "the abandoned sign-in was left running"
+    assert canvases_mod._active_login.proc is not proc
+    assert canvases_mod._active_login.env == "custom"
+    canvases_mod._active_login.proc.wait(10)
+
+
+def test_status_says_why_the_last_sign_in_ended(harness):
+    """The driver's `FUSED_LOGIN_ERROR` line is what the page says once the
+    child is gone (it was "Sign-in was not completed" whatever happened); the
+    next sign-in for that store drops it."""
+    script = "print('FUSED_LOGIN_ERROR Port 3000 is in use by another program.', flush=True)"
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE)
+    login = canvases_mod._ActiveLogin(
+        proc=proc, started_at=time.time(), store=canvases_mod.credentials_file(ENV), env=ENV)
+    canvases_mod._active_login = login
+    threading.Thread(target=canvases_mod._drain_login, args=(login,), daemon=True).start()
+    proc.wait(10)
+    body = harness.client.get(f"/api/canvases/status?env={ENV}").json()
+    assert body["login_in_flight"] is False
+    assert body["login_error"] == "Port 3000 is in use by another program."
+    canvases_mod._last_login_error.clear()
+
+
+def test_a_sign_in_error_is_dropped_once_the_store_is_signed_in(harness, tmp_path, monkeypatch):
+    """A failure kept for the page goes once the store signs in by any route,
+    so signing out later does not show it again."""
+    store = canvases_mod.credentials_file(ENV)
+    canvases_mod._last_login_error[store] = "Port 3000 is in use by another program."
+    assert harness.client.get(f"/api/canvases/status?env={ENV}").json()["login_error"]
+    monkeypatch.setattr(canvases_mod, "_logged_in", lambda env=None: True)
+    assert harness.client.get(f"/api/canvases/status?env={ENV}").json()["login_error"] is None
+    assert store not in canvases_mod._last_login_error
+
+
+def test_cancel_answers_once_the_sign_in_is_gone(harness):
+    """Cancel waits for the child to exit, so the very next status read says
+    no sign-in is out (a page reading it in between re-adopted the one just
+    cancelled)."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    canvases_mod._active_login = canvases_mod._ActiveLogin(
+        proc=proc, started_at=time.time(), store=canvases_mod.credentials_file(ENV), env=ENV)
+    res = harness.client.post("/api/canvases/login/cancel", headers=GUARD)
+    assert res.status_code == 200 and res.json()["canceled"] is True
+    assert proc.poll() is not None
+    assert harness.client.get(f"/api/canvases/status?env={ENV}").json()["login_in_flight"] is False
+
+
 def test_logout_for_custom_stops_only_its_stores_watchers(harness, tmp_path, monkeypatch):
     """custom's login is its own store: signing out of it leaves the hosted
     envs' watchers (and their store) alone."""
@@ -3789,6 +3847,42 @@ def test_parse_reads_a_workbench_setup_link_and_its_json(harness):
     bad = harness.client.post("/api/canvases/deployments/parse",
                               json={"text": "fused-render://open?deployment=%%%"}, headers=GUARD)
     assert bad.status_code == 400 and bad.json()["code"] == "invalid_setup"
+
+
+def test_parse_reads_a_setup_link_a_gateway_rewrote_or_wrapped(harness):
+    """The setup link as a company's mail or web gateway hands it on: inside
+    the gateway's own address, percent-encoded (twice), with a rewriter's
+    trailing `__;!!…`, or broken across lines by a chat client."""
+    import base64
+    from urllib.parse import quote
+
+    setup = {"label": "Acme", "base_url": "https://fused.acme.example.com/server/v1",
+             "auth": {"client_id": "abc"}}
+    b64 = base64.urlsafe_b64encode(json.dumps(setup).encode()).decode()
+    link = f"fused-render://open?deployment={b64}"
+    texts = [
+        f"https://safe.gateway.example.com/{link}",
+        f"https://urldefense.example.com/v3/__{link}__;!!Ab12-x$",
+        "https://gw.example.com/?u=" + quote(link, safe=""),
+        quote(quote(link, safe=""), safe=""),
+        "\n".join(link[i:i + 30] for i in range(0, len(link), 30)),
+    ]
+    for text in texts:
+        res = harness.client.post("/api/canvases/deployments/parse", json={"text": text}, headers=GUARD)
+        assert res.status_code == 200, (text, res.text)
+        (d,) = res.json()["deployments"]
+        assert (d["label"], d["url"]) == ("Acme", setup["base_url"]), text
+
+
+def test_parse_reads_settings_that_mention_deployment_eq(harness):
+    """Settings whose address holds `deployment=` are settings, not a broken
+    setup link."""
+    text = ('[envs.acme]\nlabel = "Acme"\n'
+            'base_url = "https://fused.acme.example.com/server/v1?deployment=main"\n')
+    res = harness.client.post("/api/canvases/deployments/parse", json={"text": text}, headers=GUARD)
+    assert res.status_code == 200, res.text
+    (d,) = res.json()["deployments"]
+    assert (d["key"], d["label"]) == ("acme", "Acme")
 
 
 def test_check_reports_a_gated_workbench(harness, monkeypatch):

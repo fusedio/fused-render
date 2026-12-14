@@ -178,6 +178,19 @@ export function settingsOpenTarget(detail: unknown): string | null {
   return isSettingsModalHref(href) ? href : null;
 }
 
+/** The workbench setup link a `SETTINGS_OPEN_EVENT` carries (deeplink.py
+ *  lands one on Preferences as `?add-deployment=<base64url>`), spelled as the
+ *  link itself for an Add deployment dialog to read; null for any other page.
+ *  A page that draws its own Add dialog (the first-run Sign in step, which
+ *  has no settings modal) takes the event with this before it falls through
+ *  to a navigation that would leave the page. */
+export function deploymentSetupOf(detail: unknown): string | null {
+  const href = settingsOpenTarget(detail);
+  if (!href) return null;
+  const setup = new URLSearchParams(splitUrl(href).query).get("add-deployment");
+  return setup ? `fused-render://open?deployment=${setup}` : null;
+}
+
 /** What the window drawing the modal offers its frames (SettingsModalHost). */
 export interface SettingsModalApi {
   open: (href: string) => void;

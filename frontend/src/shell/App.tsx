@@ -105,7 +105,8 @@ import { TeardownNotifier } from "@shell/teardown-notice";
 import { ModelConflictNotifier } from "@shell/useModelConflictNotify";
 import ShortcutsOverlay, { SHORTCUTS_OPEN_EVENT } from "@platform/ui/ShortcutsOverlay";
 import SettingsModalHost from "@shell/SettingsModalHost";
-import { IS_SETTINGS_FRAME, deferSettingsOpen } from "@platform/lib/settings-modal";
+import { IS_SETTINGS_FRAME, deferSettingsOpen, deploymentSetupOf } from "@platform/lib/settings-modal";
+import { stashSetupLink } from "@shell/onboarding/setup-link";
 import { closeSearch } from "@shell/search/search-store";
 import { handleSlashKey } from "@platform/lib/chat-focus";
 import { reconcileOsClipboard } from "@apps/explorer/lib/os-clipboard";
@@ -812,9 +813,25 @@ export default function App({ config }: { config: Config }) {
   // loads it (a direct URL, a deep link) shows Home with the modal over it.
   // Only where the modal is drawn (SettingsModalHost, below); a host's tab on
   // it is the host's to close (WorkspaceHost `adoptArrival`).
+  // One deep link IS the wizard's business: a workbench's setup link on a
+  // first run (the app opened by "Open in Fused Render"). It goes to the
+  // wizard, which answers the question Yes and opens its Sign in step's Add
+  // dialog on the link (setup-link.ts), rather than Home with Preferences
+  // over it and the wizard skipped. Before both Preferences paths below (a
+  // tab host's and this document's own), so it holds for either.
+  if (location.pathname === "/preferences" && !NO_SHELL_CHROME && !autoShowDecided && shouldAutoShow(config)) {
+    const setup = deploymentSetupOf({ href: location.pathname + location.search });
+    if (setup) {
+      stashSetupLink(setup);
+      history.replaceState(null, "", onboardingUrl(config.onboarding));
+    }
+  }
+  // Not the front door (the wizard's auto-show below): it is a deep link.
+  let settingsDeepLink = false;
   if (location.pathname === "/preferences" && !wsHost && !NO_SHELL_CHROME) {
     deferSettingsOpen(location.pathname + location.search + location.hash);
     history.replaceState(null, "", "/home");
+    settingsDeepLink = true;
   }
   // The server runs no bots on Windows, but the Bots page still opens there for
   // the experts (task sessions, not bots: docs/experts.md; the page
@@ -828,9 +845,15 @@ export default function App({ config }: { config: Config }) {
   // "/" above; the flag the rule reads is the server's, so a completed or
   // dismissed wizard stays gone across ports and browsers. The URL names the
   // first step still to do (progress.ts onboardingUrl).
+  // Preferences loaded by a link is a deep link too, though it now reads
+  // /home: the wizard took the window and the modal — which the wizard does
+  // not draw — never opened (2026-12-14: a workbench's "Open in Fused Render"
+  // on a first run landed on the wizard's first screen and the deployment
+  // was silently dropped).
   if (
     !NO_SHELL_CHROME &&
     !autoShowDecided &&
+    !settingsDeepLink &&
     location.pathname === "/home" &&
     shouldAutoShow(config)
   ) {
