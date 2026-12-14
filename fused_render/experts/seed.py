@@ -10,10 +10,12 @@ expert of their own is marked done and not installed. Its skills are the files i
 **Updates.** A newer build's text for an installed shipped expert reaches it piece by piece (its `about`, its
 subject, each skill), but only a piece still exactly as last shipped: one the user or a learning run changed is
 theirs and stays. `<root>/.state/shipped.json` records, per key, the installed expert's id and a hash of each
-piece as last shipped. An expert installed before that record existed is matched to its key by name, and its
-home's first commit ("Created", the text it was installed with) stands in for the record, once that commit is
-proved to be the shipped expert (one piece of it is the shipped text today) and not the user's own of the same
-name. A deleted expert is never recreated, and one with a session open is left for the next pass.
+piece as last shipped. An expert installed before that record existed is matched to its key by name, and the
+app's own commits in its home stand in for the record: the first ("Created", the text it was installed with) and
+the specialists-to-experts rename (`migrate.py`, which rewrote words in the subject) — a piece equal to either is
+untouched. They are trusted only once proved to be the shipped expert (one piece the install wrote is the shipped
+text today), never the user's own of the same name. A deleted expert is never recreated, and one with a session
+open or a learning run in flight is left for the next pass. Only the files it rewrites are committed.
 """
 from __future__ import annotations
 
@@ -69,30 +71,37 @@ def _installed(s: store.Expert, names) -> dict[str, str | None]:
     return _pieces(s.about, _subject_of(hm.read_text(os.path.join(s.home, "CLAUDE.md"))), skills)
 
 
-def _first_commit(home: str, names) -> dict[str, str | None] | None:
-    """The pieces as the home's first commit holds them (the install, for an expert seeded before the record),
-    or None when there is no such commit to read."""
+#: The app's own commits whose text stands in for the record of an expert seeded before it (module docstring).
+_APP_COMMITS = ("Created", "Specialists are now experts")
+
+
+def _baselines(home: str, names) -> list[dict[str, str | None]]:
+    """The pieces at each of the app's own commits in the home (`_APP_COMMITS`), the install first; [] when
+    the home's history does not start with its install."""
     if not history._ready(home):
-        return None
+        return []
 
-    def show(path: str) -> str | None:
-        res = history._git(home, "show", f"{root}:{path}")
-        return res.stdout if res.returncode == 0 else None
+    def at(rev: str) -> dict[str, str | None]:
+        def show(path: str) -> str | None:
+            res = history._git(home, "show", f"{rev}:{path}")
+            return res.stdout if res.returncode == 0 else None
 
-    try:
-        roots = history._git(home, "rev-list", "--max-parents=0", "HEAD").stdout.split()
-        if len(roots) != 1 or history._git(home, "log", "-1", "--format=%s", roots[0]).stdout.strip() != "Created":
-            return None
-        root = roots[0]
         try:
             # `specialist.json` in a home installed before the rename (experts/migrate.py).
             about = json.loads(show(paths.MANIFEST) or show("specialist.json") or "{}").get("about")
         except ValueError:
             about = None
-        skills = {n: show(f".claude/skills/{n}/SKILL.md") for n in names}
-        return _pieces(about, _subject_of(show("CLAUDE.md") or ""), skills)
+        return _pieces(about, _subject_of(show("CLAUDE.md") or ""),
+                       {n: show(f".claude/skills/{n}/SKILL.md") for n in names})
+
+    try:
+        log = history._git(home, "log", "--first-parent", "--reverse", "--format=%H %s", "HEAD").stdout
+        commits = [ln.split(" ", 1) for ln in log.splitlines() if " " in ln]
+        if not commits or commits[0][1] != "Created":
+            return []
+        return [at(sha) for sha, subject in commits if subject in _APP_COMMITS]
     except (OSError, subprocess.SubprocessError):
-        return None
+        return []
 
 
 def _write(s: store.Expert, piece: str, text: str) -> None:
@@ -118,36 +127,41 @@ def _refresh(key: str, record: dict | None) -> dict | None:
         s = store.find(man.get("name") or "")
     if s is None:
         return None  # deleted (stays deleted), or the user's own of that name was kept
-    if next(agent_module()._live_runs_in(s.home, idle=True), None) is not None:
-        return None  # a session is writing here: the next pass
+    if next(agent_module()._live_runs_in(s.home, idle=True), None) is not None \
+            or os.path.exists(paths.learn_dir(s.id)):
+        return None  # a session or a learning run is writing here: the next pass
     names = set(skills)
     if record:
         names |= {p.removeprefix("skill:") for p in record.get("hashes", {}) if p.startswith("skill:")}
     new = _pieces(man.get("about"), subject, skills)
     have = _installed(s, sorted(names))
     if record:
-        base = record.get("hashes") or {}
+        base = {p: {h} for p, h in (record.get("hashes") or {}).items()}
     else:
-        first = _first_commit(s.home, sorted(names))
+        olds = _baselines(s.home, sorted(names))
         # The shipped expert, not the user's own of the same name: some piece it was installed with is the
         # shipped text today.
-        if first is None or not any(first.get(p) is not None and first.get(p) == t for p, t in new.items()):
+        if not olds or not any(olds[0].get(p) is not None and olds[0].get(p) == t for p, t in new.items()):
             return None
-        base = {p: _digest(t) for p, t in first.items()}
+        base = {p: {_digest(o.get(p)) for o in olds} for p in set().union(*olds)}
     hashes, changed = {}, []
     for piece in sorted(set(new) | set(base)):
         text, cur = new.get(piece), have.get(piece)
-        untouched = _digest(cur) == base.get(piece)
+        untouched = _digest(cur) in base.get(piece, {None})
         if text is not None and untouched and cur != text:
             _write(s, piece, text)
             changed.append(piece)
             hashes[piece] = _digest(text)
+        elif cur == text or untouched:
+            hashes[piece] = _digest(cur)  # current, or as last shipped
         else:
-            # Kept as it is: the user's edit (its last shipped hash stays, so it reads as edited next time too),
-            # or text already current.
-            hashes[piece] = _digest(text) if cur == text else base.get(piece)
+            # The user's edit: a last-shipped hash stays, so it reads as edited next time too.
+            hashes[piece] = next(iter(sorted(h for h in base.get(piece, ()) if h)), None)
     if changed:
-        history.commit(s.home, "Shipped update")
+        files = sorted(paths.MANIFEST if p == "about" else "CLAUDE.md" if p == "subject"
+                       else os.path.join(".claude", "skills", p.removeprefix("skill:"), "SKILL.md")
+                       for p in changed)
+        history.commit(s.home, "Shipped update", sorted(set(files + (["CLAUDE.md"] if "about" in changed else []))))
         logger.info("experts: shipped update to %s: %s", s.name, ", ".join(changed))
     return {"id": s.id, "hashes": {p: h for p, h in hashes.items() if h is not None}}
 

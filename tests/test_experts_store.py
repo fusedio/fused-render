@@ -159,6 +159,12 @@ def test_a_newer_build_updates_only_what_the_user_left_untouched(tmp_path, monke
     data = next(s for s in store.all() if s.name == "Data")
     if legacy:
         os.remove(os.path.join(paths.state_root(), "shipped.json"))
+        # The app's rename commit rewrote words in the subject: still untouched, not an edit.
+        charter = os.path.join(data.home, "CLAUDE.md")
+        open(charter, "w").write(open(charter).read().replace("## Subject\n", "## Subject\nRenamed. "))
+        from fused_render.experts import history
+
+        history.commit(data.home, "Specialists are now experts")
     # The user (or a learning run) rewrites one skill; the others stay as shipped.
     edited = os.path.join(data.home, ".claude", "skills", "finding-datasets", "SKILL.md")
     open(edited, "w").write("mine\n")
